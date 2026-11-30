@@ -390,6 +390,24 @@ loopback; numbers are quoted as measured.
     batch receiver, or a receiver that decodes at this one. It was not rerun
     there because the phones would have to be moved by hand.
 
+    **Rerun on 2026-11-30, candidate 7: no answer again.** The phones were
+    reported plugged in and ready; where they lay was again not measured.
+    The Mac's output was at 94%, and the checkout was `main@9a97744`. On
+    both phones every decode completed and no block of any of the eight
+    frames was CRC-valid, the dense controls of profile 2 included. The
+    Moto G's recording differs from 2026-11-22: a control frame's power was
+    32.6 dB above the noise, against 24.5 dB, and the strongest later
+    arrival was 23.1 dB below the first chirp's peak, 119 samples after it,
+    against 1.3 dB below. The research receiver's error vector magnitude on
+    the Moto G was 0.78 to 1.21, against 1.23 to 3.19, and it still
+    recovered 0 of 75 blocks of every frame. The Pixel 7a read 21.9 dB
+    above the noise, with a later arrival 8.3 dB down at 733 samples.
+    Profile 2 is the Moto G's near-field profile, so a stronger and cleaner
+    arrival on that phone that still decodes nothing is not explained by
+    these measurements. Whether the placement is still too far, or
+    something else in the path is at fault, is untested. Archive:
+    `scrambler-air-20261130-a`; the same two commands reproduce it.
+
 ## Measurement-integrity reminders (process, not physics)
 
 - **Set-membership block verification overstates correctness.** Counting any
