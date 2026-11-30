@@ -351,3 +351,7 @@ scrambled short record transmitted and received at a dense frame's level, where
 the unscrambled one is about 5 dB down. The screen is still open. It needs the
 phones placed where the parent profile's dense frame decodes, and that needs
 someone at the bench.
+
+A rerun on 2026-11-30 with candidate 7 gave no answer again: no frame decoded
+on either phone, although the Moto G's recording was stronger and had a much
+weaker late arrival than on 2026-11-22 (entry 28).
