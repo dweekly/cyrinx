@@ -31,6 +31,7 @@
   "plan:C3-05",
   "plan:C3-06",
   "plan:C3-10",
+  "plan:C3-12",
   "plan:C3-14",
   "plan:C3-17",
   "plan:C3-18",
@@ -40,7 +41,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 300,
+   "experimental": 305,
    "replace": 126,
    "retain": 45
   },
@@ -3260,6 +3261,54 @@
    "replacement": "module:CCyrinxDSP"
   },
   {
+   "id": "c:CCyrinx:c.func:cyrinx_rs16_decode",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_rs16_decode",
+   "declaration": "cyrinx_abi_status_t cyrinx_rs16_decode(uint8_t *codeword, size_t codeword_len, const uint8_t *erasures, size_t erasure_count, uint32_t *out_corrected);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_rs16.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "0829c9f559f7425bd815e5c93f76bd0bcefc9d501f20c92c20836edd046394e5",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control bearer RS(15,11) over GF(16) errors-and-erasures codec (docs/CONTROL_BEARER.md), checked against scratch/hw20k/rs16.py. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; behavior is pinned by CyrinxRS16Tests and Tests/Fixtures/control/rs16_vectors.json.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_rs16_encode",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_rs16_encode",
+   "declaration": "cyrinx_abi_status_t cyrinx_rs16_encode(const uint8_t *message, size_t codeword_len, uint8_t *codeword);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_rs16.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "203edc5b2d0515ba1ae2236e643e1aa790b1cffa6731a498af89fe7b0a4f2573",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control bearer RS(15,11) over GF(16) errors-and-erasures codec (docs/CONTROL_BEARER.md), checked against scratch/hw20k/rs16.py. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; behavior is pinned by CyrinxRS16Tests and Tests/Fixtures/control/rs16_vectors.json.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
    "id": "c:CCyrinx:c.func:cyrinx_select_cp_samples",
    "language": "c",
    "kind": "c.func",
@@ -5020,6 +5069,72 @@
     "all"
    ],
    "replacement": "plan:C3-03"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_RS16_MAX_K",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_RS16_MAX_K",
+   "declaration": "#define CYRINX_RS16_MAX_K 11u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_rs16.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "669f86ab5935a1d968f82ee5d5ffe89958525f59565d7ce6850bc64acfaf6821",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control bearer RS(15,11) over GF(16) errors-and-erasures codec (docs/CONTROL_BEARER.md), checked against scratch/hw20k/rs16.py. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; behavior is pinned by CyrinxRS16Tests and Tests/Fixtures/control/rs16_vectors.json.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_RS16_MAX_N",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_RS16_MAX_N",
+   "declaration": "#define CYRINX_RS16_MAX_N 15u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_rs16.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4d5ad4664d1bcd30772eed9e26305965001ceef4d781fbf215d49e4b85fbbfdc",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control bearer RS(15,11) over GF(16) errors-and-erasures codec (docs/CONTROL_BEARER.md), checked against scratch/hw20k/rs16.py. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; behavior is pinned by CyrinxRS16Tests and Tests/Fixtures/control/rs16_vectors.json.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_RS16_PARITY",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_RS16_PARITY",
+   "declaration": "#define CYRINX_RS16_PARITY 4u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_rs16.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c6d65ca3cda780f4cd25773ddd7ea2b75fba3225307f7135ce36c1ac16e3ab56",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control bearer RS(15,11) over GF(16) errors-and-erasures codec (docs/CONTROL_BEARER.md), checked against scratch/hw20k/rs16.py. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; behavior is pinned by CyrinxRS16Tests and Tests/Fixtures/control/rs16_vectors.json.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
   },
   {
    "id": "c:CCyrinx:c.macro:CYRINX_SOUNDER_CP_CAP_MS",
