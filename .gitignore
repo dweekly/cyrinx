@@ -56,3 +56,4 @@ docs/whitepaper/*.toc
 *.p12
 *.keystore
 *.jks
+Apps/HIL/android/**/.cxx/
