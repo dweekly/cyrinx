@@ -24,6 +24,12 @@ audio, did the same. No message has crossed real air through this code yet;
 here is qualified, and parts of it (role election, connections, transfers) are
 a stand-in for session-engine work that has not landed.
 
+This document describes the whole live-link change, which lands as a stack:
+the header first (#156), then the core (#157), the transfer stand-in and its
+tests (#158, #159), the Mac tool (#160) and Android with the bench script
+(#161). A checkout of an earlier part of the stack has only what that part
+adds.
+
 ## What is connected to what
 
 ```text
@@ -54,7 +60,7 @@ inputs to the stand-in.
 |---|---|---|
 | Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
 | Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
-| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_snapshot` | one thread of the caller's choosing |
+| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_snapshot` | one thread of the caller's choosing |
 | Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
 
 Time is the sample clock: the larger of the frames captured (gaps included) and
@@ -152,7 +158,8 @@ outcomes:
 | Delivered | accepted, rendering, rendered, awaiting receipt, terminal `receipt-confirmed` (mask full) | receiving, terminal `received`, message in the mailbox |
 | Some fragments lost | terminal `partial` with the receiver's mask | terminal `partial` with the same mask; nothing in the mailbox |
 | Every fragment lost, or the only fragment | terminal `failed` (`remote-incomplete`, or `timeout` if no receipt arrives) | no transfer (none is created before a valid fragment) |
-| Cancelled | `cancelled` with stage before, during (with the rendered sample range) or after render | `partial` or nothing |
+| Cancelled before any frame was rendered | `cancelled` (before render) | nothing |
+| Cancelled during or after rendering | `cancelled` (during render, with the rendered sample range, or after render) | whatever it decoded: `partial`, nothing, or, when the frames had all arrived, `received`. A cancel does not reach the peer and cannot withdraw a delivered message, so after a cancel the message may still have been delivered |
 | Stop | every open transfer `cancelled`, connection `closed`, then `stopped` | as the sender |
 
 Partial bytes are never handed to the application as a message.
@@ -161,18 +168,40 @@ Partial bytes are never handed to the application as a message.
 
 Multi-byte fields are big-endian.
 
-- Frame envelope (frame bearer), in the first bytes of a bulk frame's payload:
-  `C7`, kind (1 engine control, 2 link control, 3 data), a 16-bit length, the
-  message, then a CRC-32 (zlib) over everything before it.
+- Every bulk frame the link sends starts with `C7` and a kind byte: 1 engine
+  control, 2 link control, 3 data. Any other kind is a foreign frame.
+- Control envelope (kinds 1 and 2, frame bearer only): `C7`, kind, a 16-bit
+  length, the message, then a CRC-32 (zlib) over everything before it. Kind 1
+  carries only engine messages and kind 2 only link control messages; the
+  receiver dispatches by kind. On the MFSK bearer there is no envelope, and
+  the first byte of the message tells the two apart.
 - Link control messages: `C1` CONNECT (sender u32, target u32, nonce u16,
   token u16), `C2` ACCEPT (sender, target, token), `C3` RECEIPT (sender,
   transfer u16, status u8, count u8, mask u32), each ending with a
   CRC-16/CCITT-FALSE. The first byte never equals the engine wire's `0x11`.
-- Data fragment: a 34-byte header (`C7`, kind 3, flags, index, count, sender,
-  target, transfer, message length, message CRC-32, fragment offset and length,
-  header CRC-16), the fragment bytes, and their CRC-32. The header lies in the
-  frame's first 256-byte block, so a frame whose later blocks were lost still
-  says which fragment it was.
+- Data fragment (kind 3), a 34-byte header, then the fragment bytes and
+  their CRC-32 (zlib):
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 0 | 1 | `C7` |
+  | 1 | 1 | kind, 3 |
+  | 2 | 1 | flags: bit 0 receipt requested |
+  | 3 | 1 | fragment index |
+  | 4 | 1 | fragment count, 1 to 32 |
+  | 5 | 1 | zero |
+  | 6 | 4 | sender wire id |
+  | 10 | 4 | target wire id |
+  | 14 | 2 | transfer number, nonzero |
+  | 16 | 4 | message length |
+  | 20 | 4 | message CRC-32 |
+  | 24 | 4 | fragment offset: index times the sender's fragment capacity |
+  | 28 | 2 | fragment length: the capacity, or the remainder for the last |
+  | 30 | 2 | zero |
+  | 32 | 2 | CRC-16/CCITT-FALSE of bytes 0 to 31 |
+
+  The header lies in the frame's first 256-byte block, so a frame whose later
+  blocks were lost still says which fragment it was.
 
 ### Unauthenticated input
 
@@ -188,7 +217,11 @@ wire id. The link limits what such a sender can do:
   when a reassembly starts or ends, so no byte of one message can complete
   another. A test forges such fragments after a real message and fails on the
   code before this rule.
-- Duplicates of a decided message are ignored.
+- A repeat of any of the last 16 messages decided on the connection (by
+  transfer number) is ignored, also while another message is being received.
+  An older repeat is not recognised and can be delivered again: there is no
+  replay protection, and an application that must not act twice on one
+  message has to recognise repeats itself.
 
 It cannot stop a forged message that is otherwise well formed, a forged receipt,
 or a jammer. Received text is escaped before either tool prints or logs it
@@ -203,7 +236,7 @@ raw text.
 | Accepted outbound messages | `outbound_capacity`, 1 to 16 (default 4) | `rejected` event, `QUEUE_FULL` |
 | Mailbox | `mailbox_capacity`, 1 to 16 (default 4) | inbound `failed(mailbox-full)`, receipt `refused` |
 | Commands | `command_capacity`, 1 to 64 (default 16) | the command call returns `ERR_BUSY` |
-| Events | `event_capacity`, 1 to 256 (default 64) | dropped and counted, then one `events-lost` event; mailbox entries are unaffected |
+| Events | `event_capacity`, 1 to 256 (default 64) | dropped and counted; one `events-lost` event follows as soon as a slot is free. Mailbox entries are unaffected, and `cyrinx_link_mailbox_peek` finds one whose events were lost |
 | Pending transmissions | 32 | an engine message gets `TX_DONE` with a failure; a link message is dropped and its timeout recovers |
 | Own-transmission history | 16 ranges | the oldest is forgotten |
 | Clock positions | below 2^62 samples | the real-time call is refused and changes nothing |
