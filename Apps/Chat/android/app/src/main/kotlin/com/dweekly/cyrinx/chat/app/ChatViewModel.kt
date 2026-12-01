@@ -8,11 +8,14 @@ import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.SimulatedChatPair
 import com.dweekly.cyrinx.chat.VirtualTimeSource
+import com.dweekly.cyrinx.chat.app.live.LiveChatBench
+import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
 import com.dweekly.cyrinx.chat.toHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,6 +86,16 @@ class ChatViewModel(
      * client has no PRNG-derived identity a real [SimulatedChatPair] would
      * supply. Ignored when [transportClientOverride] is null. */
     private val overrideLocalPeerIdHex: String? = null,
+    /**
+     * Live mode (`chat.simulated false`): builds the live transport once the microphone permission
+     * is granted ([startLive]). Null outside debuggable builds, where live mode only shows
+     * [LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON]. Apps/Chat/LIVE.md.
+     */
+    private val liveTransportFactory: ((CoroutineScope) -> LiveChatTransportClient)? = null,
+    /** Bench automation for live mode, from intent extras; see [LiveChatBench]. */
+    private val liveBench: LiveChatBench? = null,
+    private val liveResultWriter: (name: String, json: String) -> Unit = { _, _ -> },
+    private val liveLog: (String) -> Unit = {},
 ) : ViewModel() {
     private val ownedScope: CoroutineScope = scope
     private val timeSourceRef: VirtualTimeSource = timeSource
@@ -97,7 +110,7 @@ class ChatViewModel(
      * the flag, this ViewModel still starts up with an explanatory
      * disconnected banner (see `NOT_YET_AVAILABLE_REASON` below). DECISION
      * (not pinned by the brief). */
-    private val transportClient: ChatTransportClient?
+    @Volatile private var transportClient: ChatTransportClient?
 
     /** This client's own idHex -- [com.dweekly.cyrinx.chat.ChatMessage
      * .senderPeerIdHex] for messages THIS client sends. See
@@ -105,7 +118,7 @@ class ChatViewModel(
      * the reducer, must supply this (only the transport-client OWNER knows its
      * own identity; [ChatTransportClient]'s interface deliberately does not
      * expose an `id` property, to stay adapter-agnostic for C3-31). */
-    private val localPeerIdHex: String?
+    @Volatile private var localPeerIdHex: String?
 
     init {
         if (transportClientOverride != null) {
@@ -130,6 +143,11 @@ class ChatViewModel(
             ownedScope.launch { pair.clientA.start() }
             ownedScope.launch { pair.clientB.start() }
             ownedScope.launch { pair.clientA.events.collect(::applyEvent) }
+        } else if (liveTransportFactory != null) {
+            // Waits for startLive() (microphone permission) or liveUnavailable().
+            transportClient = null
+            localPeerIdHex = null
+            _uiState.value = ChatUiState(liveTransport = true)
         } else {
             transportClient = null
             localPeerIdHex = null
@@ -222,7 +240,7 @@ class ChatViewModel(
                 // "per accepted send()" counter.
                 val sequence = nextOutgoingSequence.getAndIncrement()
                 val sentAtMs = timeSourceRef.nowMs()
-                val senderIdHex = localPeerIdHex
+                val senderIdHex = localPeerIdHex ?: liveClient?.diagnostics()?.localWireIdHex
                 _uiState.update { current ->
                     val withMessage =
                         if (senderIdHex != null) {
@@ -266,11 +284,77 @@ class ChatViewModel(
         _uiState.update { it.copy(transientError = null) }
     }
 
+    @Volatile private var liveClient: LiveChatTransportClient? = null
+    private var liveStarted = false
+    private var liveEnded = false
+
+    /**
+     * Live mode, after the microphone permission was granted: opens the audio and the link and
+     * starts the transport. Idempotent (rotation calls it again).
+     */
+    fun startLive() {
+        val factory = liveTransportFactory ?: return
+        synchronized(this) {
+            if (liveStarted) return
+            liveStarted = true
+        }
+        ownedScope.launch(Dispatchers.IO) {
+            val client =
+                try {
+                    factory(ownedScope)
+                } catch (e: Exception) {
+                    liveUnavailable(AUDIO_UNAVAILABLE_REASON)
+                    return@launch
+                }
+            // Opening the audio can take a moment; if the app left the foreground or the view
+            // model was cleared meanwhile, release it at once rather than leave it running.
+            synchronized(this@ChatViewModel) {
+                if (liveEnded || !isActive) {
+                    teardownScope.launch { client.stop() }
+                    return@launch
+                }
+                liveClient = client
+            }
+            transportClient = client
+            launch { client.events.collect(::applyEvent) }
+            try {
+                client.start()
+            } catch (e: ChatTransportError) {
+                liveUnavailable(AUDIO_UNAVAILABLE_REASON)
+                return@launch
+            }
+            liveBench?.run(uiState, client, ::sendMessage, { client.disconnect() }, liveResultWriter, liveLog)
+        }
+    }
+
+    /** Live mode could not start (permission denied, no audio): shown as a disconnected reason. */
+    fun liveUnavailable(reason: String) {
+        _uiState.update {
+            it.copy(connection = ChatConnectionState.Disconnected(reason), banner = ChatBanner.mapReason(reason))
+        }
+        liveLog("chat live unavailable: $reason")
+    }
+
+    /** The app left the foreground (not a rotation): a live session ends, releasing the microphone
+     * and speaker. The simulated transport is unaffected. */
+    fun onBackgrounded() {
+        val client = synchronized(this) { liveEnded = true; liveClient } ?: return
+        teardownScope.launch { client.disconnect() }
+    }
+
     override fun onCleared() {
+        // The live link must stop with its audio still running, then release it; that outlives
+        // this view model's own scope.
+        synchronized(this) { liveEnded = true; liveClient }?.let { client -> teardownScope.launch { client.stop() } }
         ownedScope.cancel()
     }
 
+    private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     companion object {
+        const val MICROPHONE_DENIED_REASON: String = "microphoneDenied"
+        const val AUDIO_UNAVAILABLE_REASON: String = "audioUnavailable"
+
         /** DECISION (not pinned by the brief): CONTRACT.md section 1.2's
          * `reason` vocabulary is free-text, and this condition ("live mode
          * requested, but C3-31 has not landed yet") is entirely this app's own
@@ -279,6 +363,6 @@ class ChatViewModel(
          * [ChatBanner.mapReason]'s "unknown reason -> raw string verbatim"
          * fallback to surface it as-is. */
         const val LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON: String =
-            "Live acoustic transport is not available yet (arrives in C3-31). This build supports the simulated transport only."
+            "Live transport is available only in debug builds."
     }
 }

@@ -35,7 +35,7 @@ object ChatProjection {
                 is ChatEvent.PeerUpdated -> withGap.copy(peers = upsertPeerSorted(withGap.peers, event.peer))
                 is ChatEvent.PeerLost -> applyPeerLost(withGap, event.peerIdHex, event.reason)
                 is ChatEvent.ConnectionChanged -> applyConnectionChanged(withGap, event.state)
-                is ChatEvent.LinkBudgetChanged -> recomputeBanner(withGap.copy(budget = event.budget))
+                is ChatEvent.LinkBudgetChanged -> recomputeBanner(withGap.copy(budget = event.budget, budgetObserved = true))
                 is ChatEvent.MessageReceived -> withGap.copy(messages = withGap.messages + event.message)
                 is ChatEvent.MessageGap -> applyMessageGap(withGap, event.fromSequence, event.toSequence)
                 is ChatEvent.MessageStatusChanged -> applyMessageStatusChanged(withGap, event.messageIdHex, event.status)

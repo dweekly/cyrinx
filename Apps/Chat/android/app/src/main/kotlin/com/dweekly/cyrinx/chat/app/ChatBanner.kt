@@ -53,6 +53,11 @@ object ChatBanner {
             ChatReasonStrings.USER_INITIATED -> "Disconnected."
             ChatReasonStrings.STOPPED -> "Session ended."
             ChatReasonStrings.PEER_LOST -> "Peer lost."
+            // The live link's reasons (Apps/Chat/LIVE.md).
+            "timeout" -> "Connection timed out."
+            ChatReasonStrings.TRANSPORT_FAULT -> "Audio link failed."
+            "microphoneDenied" -> "Microphone access denied."
+            "audioUnavailable" -> "Audio unavailable."
             else -> reason
         }
 }

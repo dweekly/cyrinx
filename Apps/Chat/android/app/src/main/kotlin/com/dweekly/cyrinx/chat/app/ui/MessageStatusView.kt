@@ -1,5 +1,10 @@
 package com.dweekly.cyrinx.chat.app.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -42,7 +49,21 @@ fun MessageStatusView(status: ChatMessageDisplayStatus, modifier: Modifier = Mod
                 .semantics(mergeDescendants = true) { contentDescription = visual.longDescription },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(visual.icon, contentDescription = null, tint = visual.tint, modifier = Modifier.size(14.dp))
+        // A live transfer can stay in flight for tens of seconds: keep it visibly moving.
+        val inFlight = status == ChatMessageDisplayStatus.Queued || status == ChatMessageDisplayStatus.Transmitting
+        val pulse =
+            if (inFlight) {
+                val value by rememberInfiniteTransition(label = "status").animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.3f,
+                    animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+                    label = "statusPulse",
+                )
+                value
+            } else {
+                1f
+            }
+        Icon(visual.icon, contentDescription = null, tint = visual.tint, modifier = Modifier.size(14.dp).alpha(pulse))
         Text(
             text = visual.label,
             style = MaterialTheme.typography.labelSmall,

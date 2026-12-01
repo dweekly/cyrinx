@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatTestTags
+import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import com.dweekly.cyrinx.chat.app.ChatMessageGapNotice
 import com.dweekly.cyrinx.chat.toHexString
 
@@ -150,7 +151,9 @@ private fun MessageRow(message: ChatMessage) {
     val bubbleColor = if (isOutgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val bubbleTextColor =
         if (isOutgoing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val rowDescription = (if (isOutgoing) "You: " else "Peer: ") + message.body
+    // Peer text is shown as plain text with hidden or reordering controls made visible.
+    val body = ChatDisplayText.visible(message.body)
+    val rowDescription = (if (isOutgoing) "You: " else "Peer: ") + body
 
     Box(
         modifier =
@@ -171,7 +174,7 @@ private fun MessageRow(message: ChatMessage) {
                         .background(bubbleColor, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Text(text = message.body, color = bubbleTextColor, style = MaterialTheme.typography.bodyLarge)
+                Text(text = body, color = bubbleTextColor, style = MaterialTheme.typography.bodyLarge)
             }
             if (isOutgoing) {
                 MessageStatusView(status = message.status, modifier = Modifier.padding(top = 2.dp, end = 4.dp))
