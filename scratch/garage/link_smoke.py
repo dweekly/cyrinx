@@ -15,9 +15,12 @@ scratch/garage/retain.py's directory (outside the checkout). No volume is change
 --mac-volume is given; then the Mac's output is set, read back and restored.
 
 Usage:
-  link_smoke.py --serial 38291JEHN00306 [--seconds 150] [--speakers both|left|right]
-                [--channels 2] [--bearer frame|mfsk] [--mac-text TEXT] [--phone-text TEXT]
-                [--mac-volume PCT] [--outdir DIR]
+  link_smoke.py --serial 38291JEHN00306 [--seconds 240] [--speakers both|left|right]
+                [--channels 2] [--bearer frame|mfsk] [--mac-text TEXT | --mac-file PATH]
+                [--phone-text TEXT] [--mac-volume PCT] [--outdir DIR]
+
+Messages go through the session engine's reliable delivery (selective retransmission);
+--mac-file sends a file of up to 32,768 bytes from the Mac.
 """
 import argparse
 import contextlib
@@ -93,17 +96,23 @@ def end_summary(summary, events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--serial", required=True, help="the phone")
-    parser.add_argument("--seconds", type=int, default=150, help="how long each end runs at most")
+    parser.add_argument("--seconds", type=int, default=240, help="how long each end runs at most")
     parser.add_argument("--speakers", choices=["both", "left", "right"], default="both")
     parser.add_argument("--channels", type=int, choices=[1, 2], default=2, help="phone capture channels")
     parser.add_argument("--bearer", choices=["frame", "mfsk"], default="frame")
     parser.add_argument("--mac-text", default=None)
+    parser.add_argument("--mac-file", default=None, help="send this file (up to 32768 bytes) from the Mac")
     parser.add_argument("--phone-text", default=None)
     parser.add_argument("--mac-volume", type=int, default=None, help="Mac output percent, restored after")
     parser.add_argument("--outdir", default=None, help="default: retain.py's directory")
     args = parser.parse_args()
+    if args.mac_text is not None and args.mac_file is not None:
+        parser.error("give at most one of --mac-text and --mac-file")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     mac_text = args.mac_text or f"hello from the Mac {stamp}"
+    mac_bytes = Path(args.mac_file).read_bytes() if args.mac_file else mac_text.encode("utf-8")
+    if len(mac_bytes) > 32768:
+        parser.error("--mac-file is over the 32768-byte message limit")
     phone_text = args.phone_text or f"hello from the phone {stamp}"
     base = Path(retain.session_dir(args.outdir))
     folder = base / f"link-smoke-{args.serial}-{stamp}-{os.getpid()}"
@@ -112,7 +121,9 @@ def main():
     mac_dir = unique(folder, "mac")
     tool = build_mac_tool()
     facts = {"request": request, "serial": args.serial, "seconds": args.seconds, "speakers": args.speakers,
-             "channels": args.channels, "bearer": args.bearer, "mac_text": mac_text, "phone_text": phone_text,
+             "channels": args.channels, "bearer": args.bearer, "mac_text": None if args.mac_file else mac_text,
+             "mac_file": args.mac_file, "mac_bytes": len(mac_bytes),
+             "phone_text": phone_text,
              "revision": subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True,
                                         text=True).stdout.strip(),
              "mac_output_before": harness.mac_get_output_state()}
@@ -128,7 +139,8 @@ def main():
         mac_log = unique(folder, "mac.stdout.txt")
         with volume, open(mac_log, "w") as log:
             mac = subprocess.run(
-                [str(tool), "--send-text", mac_text, "--speakers", args.speakers, "--seconds", str(args.seconds),
+                [str(tool), *(["--send-file", args.mac_file] if args.mac_file else ["--send-text", mac_text]),
+                 "--speakers", args.speakers, "--seconds", str(args.seconds),
                  "--bearer", args.bearer, "--tx-profile", "12", "--rx-profile", "14", "--out", str(mac_dir)],
                 stdout=log, stderr=subprocess.STDOUT, timeout=args.seconds + 60)
         facts["mac_exit"] = mac.returncode
@@ -159,15 +171,15 @@ def main():
     mac_claimed = claimed_hashes(sorted(mac_dir.glob("received-*.bin")))
     phone_claimed = claimed_hashes(sorted(folder.glob("phone.received-*.bin")))
 
-    def delivered(sender, requested_text, receiver, claimed):
-        expected = hashlib.sha256(requested_text.encode("utf-8")).hexdigest()
+    def delivered(sender, requested, receiver, claimed):
+        expected = hashlib.sha256(requested).hexdigest()
         return {"sender_outcome": sender["outbound_outcome"], "expected_sha256": expected,
                 "sender_sent_requested_text": sender["sent_sha256"] == expected,
                 "receiver_has_it": expected in claimed,
                 "receiver_outcomes": [i.get("outcome") for i in receiver["inbound"]]}
 
-    rows = {"mac->phone": delivered(mac, mac_text, phone, phone_claimed),
-            "phone->mac": delivered(phone, phone_text, mac, mac_claimed)}
+    rows = {"mac->phone": delivered(mac, mac_bytes, phone, phone_claimed),
+            "phone->mac": delivered(phone, phone_text.encode("utf-8"), mac, mac_claimed)}
     facts["directions"] = rows
     (folder / "smoke.json").write_text(json.dumps(facts, indent=1, default=str) + "\n")
     shutil.copyfile(__file__, folder / Path(__file__).name)
