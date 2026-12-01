@@ -121,7 +121,8 @@ How it decides, all on absolute sample positions:
    computed in blocks of 10,625 lags (one 16,384-point FFT each) on a grid
    anchored at the start of the current continuous segment. A block is
    computed only when all of its samples have arrived. The first lag where
-   either channel reaches the threshold is the detection. A window far
+   either channel's |correlation| reaches the threshold is the detection, so
+   an inverted polarity detects alike. A window far
    quieter (90 dB) than the loudest in its block is floored so FFT rounding
    cannot fake a correlation.
 2. **Refine.** Each channel's frame start is the lag of its largest
@@ -134,7 +135,9 @@ How it decides, all on absolute sample positions:
    checks. Two channels try channel 0, channel 1, then the sum of both energy
    matrices each normalized to unit total, as `mfsk.demodulate` does. If a
    gap ends the segment first, a channel whose own frame lies wholly before
-   it is still decoded alone; the combined path needs both.
+   it is still decoded alone; the combined path needs both. Only a channel
+   whose own correlation reaches the threshold near the detection is decoded
+   (alone or combined), so a reported start is always a located chirp.
 4. **Resume.** After a delivery the search resumes 480 samples before the
    frame's end, so a frame sent back to back is not stepped over; after a
    detection that decodes as nothing, 2,400 samples after the detection.
@@ -221,6 +224,9 @@ Receiver (`CyrinxControlRxTests.swift`):
 - a gap that cuts only the later channel's copy of a frame still delivers it
   from the earlier channel;
 - the worker never consumes past the producer position a snapshot reports;
+- a stereo frame whose channel 0 lost its chirp is timed by channel 1; an
+  inverted copy of a weak frame under a 1 kHz hum gives byte-identical events;
+  a crossing whose candidate is abandoned still counts as a detection;
 - configuration, NULL and index-ceiling checks (a gap declared to just below
   2^62 is reported, a frame there is delivered, pushes past it are refused,
   run under AddressSanitizer), class masks, and reset.

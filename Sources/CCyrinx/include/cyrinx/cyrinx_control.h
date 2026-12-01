@@ -253,7 +253,7 @@ typedef struct cyrinx_control_rx_snapshot {
     uint64_t producer_position; /* next absolute index a push will assign */
     uint64_t consumer_position; /* next absolute index the worker will read */
     uint64_t search_position;   /* next lag the detector will examine */
-    uint64_t detections;        /* threshold crossings that became candidates */
+    uint64_t detections;        /* threshold crossings (each starts a candidate) */
     uint64_t decode_attempts;   /* class decodes tried */
     uint64_t messages_delivered;
     uint64_t candidates_rejected;  /* candidates that decoded as no class */

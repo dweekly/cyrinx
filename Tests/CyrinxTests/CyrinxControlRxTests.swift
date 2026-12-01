@@ -262,6 +262,52 @@ import Testing
 }
 
 extension CyrinxControlRxTests {
+    /// A stereo frame whose channel 0 lost its chirp is timed by channel 1's chirp, never by an
+    /// arbitrary position on the channel that has none.
+    @Test func aChannelWithoutAChirpNeverTimesAMessage() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        var muted = ack
+        for n in 0..<5_760 { muted[n] = 0 }
+        let tail = [Float](repeating: 0, count: 4_800)
+        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        let samples = Control.interleave([muted + tail, ack + tail])
+        let events = Control.run(receiver, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 })
+        #expect(events.count == 1)
+        #expect(events.first?.frame_start_sample == 0 && events.first?.frame_end_sample == UInt64(ack.count))
+        #expect(events.first?.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL1)
+    }
+
+    /// Inverting the signal's polarity changes no decision: the detector uses |correlation|.
+    @Test func polarityDoesNotChangeDecisions() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let hum = (0..<(ack.count + 9_000)).map {
+            Float(0.4 * sin(2 * Double.pi * 1_000 * Double($0) / 48_000))
+        }
+        let weak =
+            [Float](repeating: 0, count: 3_000) + ack.map { $0 * 0.15 } + [Float](repeating: 0, count: 6_000)
+        let samples = Control.add(weak, hum)
+        var results: [[cyrinx_control_rx_event_t]] = []
+        for sign in [Float(1), -1] {
+            let receiver = try ControlReceiver(ControlReceiver.config())
+            let piece = Control.Piece(samples: samples.map { $0 * sign })
+            results.append(Control.run(receiver, [piece], chunk: { _, _ in 4_096 }))
+        }
+        #expect(results[0].count == 1 && results[1].count == 1)
+        #expect(results[0].map(Control.bytes) == results[1].map(Control.bytes))
+        #expect(results[0].first?.frame_start_sample == 3_000)
+    }
+
+    /// A threshold crossing counts as a detection even when its candidate is abandoned.
+    @Test func detectionsCountCrossingsEvenWhenAbandoned() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let receiver = try ControlReceiver(ControlReceiver.config())
+        _ = receiver.push(ack[0..<5_760])
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 1) == CYRINX_STATUS_OK)
+        _ = receiver.processAndDrain()
+        let snapshot = receiver.snapshot()
+        #expect(snapshot.detections == 1 && snapshot.candidates_abandoned == 1)
+    }
+
     /// The absolute index stops at CYRINX_CONTROL_RX_MAX_POSITION: a gap to just below it is
     /// reported, the worker reads nothing it does not hold (run under AddressSanitizer by
     /// scripts/test-sanitizers.sh), a frame there is still delivered, and pushes past it are refused.
