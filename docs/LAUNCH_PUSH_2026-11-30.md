@@ -152,18 +152,21 @@ None block the session. Recorded here for his return:
 
 ## Progress
 
-As of 2026-12-01 02:45 PST. "Parked" means built and passing its gates on a
-branch, not merged, and waiting on a decision below. The previous version of
+As of 2026-12-01 02:45 PST. "Parked" means not merged and waiting on a decision below.
+It does not mean the workstream's gate passed. The previous version of
 this section was stamped 00:45 and was written at 00:36.
 
 **On `main`:**
 
 - **Air Link.** The clock-corrected receiver (PR #132) and desk profiles 11
-  to 15 (PR #137). Its over-the-air gate passed on 2026-12-01: the screen of
-  profiles 11, 12 and 13 through `cyrinx_batch_decode_v2` decoded every dense
-  control in full and recovered both records on both phones (one block of 42
-  lost in one Pixel 7a record frame). The screen's script and the doc are
-  parked in PR #147; the results are in a comment there.
+  to 15 (PR #137). The over-the-air screen passed on 2026-12-01: profiles 11,
+  12 and 13 through `cyrinx_batch_decode_v2` decoded every dense control in
+  full and recovered both records on both phones (one block of 42 lost in one
+  Pixel 7a record frame). The rest of the workstream's gate is open: those
+  captures are not yet replay fixtures decoded identically through C, Swift
+  and Kotlin/JNI; the cross-binding fixture of profile 13 is generated. The
+  screen's script and the doc are parked in PR #147; the results are in a
+  comment there.
 - **Stream Out.** The transmitter's C code (PR #127).
 - **Session Engine.** The reducer and its tests (PRs #139, #149); hardening
   of discovery against an unauthenticated flood is in progress.
@@ -182,7 +185,8 @@ comparison (#131, #130); Machine Gates (#129); Air Link's doc and script
 connects the session engine to the streaming audio.
 
 **The end-of-session smoke test passed in part.** On the branch
-`integration/launch-push`, which merges the parked branches with `main`,
+`integration/launch-push`, which combined the streaming receiver, the desk
+profiles and the Apple and Android audio adapters with `main` for this test,
 frames crossed the desk in both directions with each end encoding or decoding
 on-device through the C streaming contexts. Those were test frames. A message
 through the session engine has not crossed yet; Live Link is that step.
@@ -196,8 +200,10 @@ as passed.
 
 ### Decisions waiting on David
 
-The review tool escalated these and will not review the branch again until a
-decision is recorded with `codex-review --decided`.
+For items 1 to 3, 5 and 6, and for #125 in item 4, the review tool escalated
+and will not review the branch again until a decision is recorded with
+`codex-review --decided`. #133 has no lock of its own: it waits on #125.
+Item 7 is a question with no branch.
 
 1. **PR #134, transmitter tests.** The second review round found seven defects
    in the tests, none in the transmitter, and recommended keeping the tests.
