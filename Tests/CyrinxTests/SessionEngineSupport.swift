@@ -140,6 +140,9 @@ final class SessionEngine {
                 $0.output = UnsafeMutableRawPointer(pointer)
             }
         }
+        if outcome.status == CYRINX_STATUS_OK {
+            withUnsafeBytes(of: &snapshot) { trace.append(contentsOf: $0) }
+        }
         return (outcome, snapshot)
     }
 

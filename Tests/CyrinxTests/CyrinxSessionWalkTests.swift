@@ -168,6 +168,10 @@ private struct LifecycleWalk {
             case CYRINX_STATUS_ERR_NOT_FOUND:
                 return
             case CYRINX_STATUS_ERR_STATE:
+                let snapshot = engine.snapshot()
+                if snapshot.cursor_id == cursor && snapshot.cursor_overflow == 0 {
+                    model.violations.append("gap reported for a live cursor without overflow")
+                }
                 guard recover() else { return }
             case CYRINX_STATUS_OK:
                 guard let commit, consume(commit) else { return }
