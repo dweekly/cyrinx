@@ -15,6 +15,8 @@ public final class JoinedLinkPair: @unchecked Sendable {
     private let lock = NSLock()
     private var attached = [true, true]
     private var running = false
+    /// Each start gets its own generation, so a thread from an earlier run never steps a later one.
+    private var generation = 0
     private var thread: Thread?
     private let chunk = 960
     private var renderedA: [Float] = []
@@ -22,8 +24,6 @@ public final class JoinedLinkPair: @unchecked Sendable {
     private var base = 0
     private var position = 0
     private var noise: UInt64
-    /// Called on the channel thread after every step.
-    public var afterStep: (@Sendable () -> Void)?
 
     /// Simulated seconds so far.
     public var simulatedSeconds: Double { lock.withLock { Double(position) / 48_000 } }
@@ -42,13 +42,16 @@ public final class JoinedLinkPair: @unchecked Sendable {
 
     deinit { stop() }
 
-    public func start() {
+    /// Starts the channel thread; it calls `afterStep` after every step (pump the adapters there).
+    public func start(afterStep: @escaping @Sendable () -> Void) {
         lock.withLock {
             guard !running else { return }
             running = true
+            generation += 1
+            let mine = generation
             let thread = Thread { [weak self] in
-                while let self, self.step() {
-                    self.afterStep?()
+                while let self, self.step(generation: mine) {
+                    afterStep()
                 }
             }
             thread.name = "joined-link-channel"
@@ -80,9 +83,9 @@ public final class JoinedLinkPair: @unchecked Sendable {
     }
 
     /// One 20 ms step of both ends; false when the channel should stop.
-    private func step() -> Bool {
+    private func step(generation mine: Int) -> Bool {
         lock.withLock {
-            guard running, attached[0] || attached[1] else { return false }
+            guard running, generation == mine, attached[0] || attached[1] else { return false }
             var outA = [Float](repeating: 0, count: chunk)
             var outB = [Float](repeating: 0, count: chunk)
             if attached[0] {

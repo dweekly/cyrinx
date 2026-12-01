@@ -49,13 +49,12 @@ struct JoinedLinkChatTests {
         let pair = try JoinedLinkPair(seed: 3)
         let a = LiveChatTransportClient(port: pair.a, pumpInterval: nil)
         let b = LiveChatTransportClient(port: pair.b, pumpInterval: nil)
-        pair.afterStep = {
+        try await a.start()
+        try await b.start()
+        pair.start {
             a.pumpOnce()
             b.pumpOnce()
         }
-        try await a.start()
-        try await b.start()
-        pair.start()
 
         let connected = await waitFor(seconds: 60) {
             a.connectionState == .connected && b.connectionState == .connected

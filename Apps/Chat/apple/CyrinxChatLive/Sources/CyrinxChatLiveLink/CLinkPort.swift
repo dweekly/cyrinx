@@ -46,7 +46,7 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
     }
 
     /// Runs `action` in `shutdown()`, before the link is destroyed.
-    public func onShutdown(_ action: @escaping () -> Void) { beforeDestroy = action }
+    func onShutdown(_ action: @escaping () -> Void) { beforeDestroy = action }
 
     public func start() -> Bool { cyrinx_link_start(link, nil) == CYRINX_STATUS_OK }
 
@@ -62,7 +62,9 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         return .refused(status: status)
     }
 
-    public func cancel(transfer: UInt64) -> Bool { cyrinx_link_cancel(link, transfer, nil) == CYRINX_STATUS_OK }
+    public func cancel(transfer: UInt64) -> Bool {
+        cyrinx_link_cancel(link, transfer, nil) == CYRINX_STATUS_OK
+    }
 
     public func service() { _ = cyrinx_link_service(link) }
 

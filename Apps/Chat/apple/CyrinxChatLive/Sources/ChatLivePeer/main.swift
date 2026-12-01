@@ -24,7 +24,7 @@ struct Arguments {
     var speakers = SpeakerRouting.both
     var capture = CaptureLayout.automatic
     var seconds = 150.0
-    var linger = 15.0
+    var linger: Double?
     var seed: UInt64?
     var result: String?
     var dryRun = false
@@ -33,7 +33,10 @@ struct Arguments {
         var index = 1
         func value() throws -> String {
             index += 1
-            guard index < argv.count else { throw UsageError("missing value for \(argv[index - 1])") }
+            // An option where a value belongs is a missing value (spell such a file ./--name).
+            guard index < argv.count, !argv[index].hasPrefix("--") else {
+                throw UsageError("missing value for \(argv[index - 1])")
+            }
             return argv[index]
         }
         while index < argv.count {
@@ -87,23 +90,27 @@ func fail(_ message: String, code: Int32) -> Never {
 
 @MainActor
 func runLive(_ args: Arguments) async -> Bool {
-    let port: CLinkPort
-    do {
-        port = try MacLiveLink.makePort(
-            .init(speakers: args.speakers, capture: args.capture, seed: args.seed))
-    } catch { fail("\(error)", code: 2) }
-    let client = LiveChatTransportClient(port: port)
-    let model = ChatModel(transport: client)
-    model.start()
-    do { try await client.start() } catch { fail("link start failed: \(error)", code: 2) }
-    print("chat-live-peer: live, speakers \(args.speakers.rawValue)")
-    let driver = LiveChatBenchDriver(
-        model: model, client: client,
-        options: .init(
-            sendText: args.sendText, resultPath: args.result, seconds: args.seconds,
-            lingerSeconds: args.linger),
-        label: "mac")
-    return await driver.run()
+    #if os(macOS)
+        let port: CLinkPort
+        do {
+            port = try MacLiveLink.makePort(
+                .init(speakers: args.speakers, capture: args.capture, seed: args.seed))
+        } catch { fail("\(error)", code: 2) }
+        let client = LiveChatTransportClient(port: port)
+        let model = ChatModel(transport: client)
+        model.start()
+        do { try await client.start() } catch { fail("link start failed: \(error)", code: 2) }
+        print("chat-live-peer: live, speakers \(args.speakers.rawValue)")
+        let driver = LiveChatBenchDriver(
+            model: model, client: client,
+            options: .init(
+                sendText: args.sendText, resultPath: args.result, seconds: args.seconds,
+                lingerSeconds: args.linger ?? 15),
+            label: "mac")
+        return await driver.run()
+    #else
+        fail("live mode needs the Mac's audio devices; use --dry-run", code: 2)
+    #endif
 }
 
 @MainActor
@@ -112,10 +119,6 @@ func runDryRun(_ args: Arguments) async -> Bool {
     do { pair = try JoinedLinkPair(seed: args.seed ?? 1) } catch { fail("\(error)", code: 2) }
     let clientA = LiveChatTransportClient(port: pair.a, pumpInterval: nil)
     let clientB = LiveChatTransportClient(port: pair.b, pumpInterval: nil)
-    pair.afterStep = {
-        clientA.pumpOnce()
-        clientB.pumpOnce()
-    }
     let modelA = ChatModel(transport: clientA)
     let modelB = ChatModel(transport: clientB)
     modelA.start()
@@ -124,18 +127,21 @@ func runDryRun(_ args: Arguments) async -> Bool {
         try await clientA.start()
         try await clientB.start()
     } catch { fail("link start failed: \(error)", code: 2) }
-    pair.start()
+    pair.start {
+        clientA.pumpOnce()
+        clientB.pumpOnce()
+    }
     let driverA = LiveChatBenchDriver(
         model: modelA, client: clientA,
         options: .init(
             sendText: args.sendText ?? "hello from the Mac (dry run)", resultPath: args.result,
-            seconds: args.seconds, lingerSeconds: 4),
+            seconds: args.seconds, lingerSeconds: args.linger ?? 4),
         label: "mac")
     let driverB = LiveChatBenchDriver(
         model: modelB, client: clientB,
         options: .init(
             sendText: "hello back (dry run)", resultPath: args.result.map { $0 + ".peer.json" },
-            seconds: args.seconds, lingerSeconds: 4),
+            seconds: args.seconds, lingerSeconds: args.linger ?? 4),
         label: "peer")
     async let a = driverA.run()
     async let b = driverB.run()
