@@ -1,0 +1,650 @@
+/* Cyrinx 3.0 session engine: manual-profile best-effort messages (C3-19).
+ * See docs/SESSION_ENGINE.md, "Messages".
+ *
+ * A message is copied at acceptance, cut into segments that each fill one
+ * block of a bulk frame of the caller's profile (block_bytes minus an 8-byte
+ * header), announced, and sent in the sender's turn. The receiver admits a
+ * block only at the offset and length the announcement implies, never
+ * overwrites a held segment, and reports `received` only after every segment
+ * is held and the message digest matches. Buffers are zeroed between
+ * messages. The engine does no DSP: the host supplies the profile's block
+ * size and frame capacity and reports each received frame's block validity. */
+#include <string.h>
+
+#include "cyrinx/cyrinx_control.h"
+#include "cyrinx_session_internal.h"
+#include "cyrinx_session_wire.h"
+
+static bool transfer_terminal(const session_transfer_t *transfer) {
+    return transfer->state == CYRINX_SESSION_TRANSFER_TERMINAL;
+}
+
+static session_transfer_t *find_transfer(cyrinx_session_engine_t *session, uint64_t id) {
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS && id != 0; i++) {
+        if (session->transfers[i].id == id) {
+            return &session->transfers[i];
+        }
+    }
+    return NULL;
+}
+
+static void publish(cyrinx_session_engine_t *session, const session_transfer_t *transfer) {
+    uint32_t detail = transfer->direction | (transfer->outcome << 8) |
+                      ((transfer->flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX) != 0 ? 1u << 16 : 0u);
+    session_add_change(session, CYRINX_SESSION_CHANGE_TRANSFER, transfer->state, transfer->reason, detail,
+                       transfer->id, (uint64_t)transfer->done | ((uint64_t)transfer->segments << 32));
+}
+
+static void set_transfer(cyrinx_session_engine_t *session, session_transfer_t *transfer, uint32_t state,
+                         uint32_t outcome, uint32_t reason) {
+    transfer->state = state;
+    transfer->outcome = outcome;
+    transfer->reason = reason;
+    publish(session, transfer);
+}
+
+/* A free record, else the oldest terminal one that is not in the mailbox;
+ * NULL when every record is pinned (configuration keeps one free). */
+static session_transfer_t *new_record(cyrinx_session_engine_t *session) {
+    session_transfer_t *oldest = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        session_transfer_t *transfer = &session->transfers[i];
+        if (transfer->id == 0) {
+            oldest = transfer;
+            break;
+        }
+        if (transfer_terminal(transfer) && (transfer->flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX) == 0 &&
+            (oldest == NULL || transfer->order < oldest->order)) {
+            oldest = transfer;
+        }
+    }
+    if (oldest != NULL) {
+        memset(oldest, 0, sizeof(*oldest));
+        oldest->id = ++session->next_transfer_id;
+        oldest->order = oldest->id;
+        oldest->connection = session->conn.id;
+    }
+    return oldest;
+}
+
+static uint8_t *outbound_bytes(cyrinx_session_engine_t *session, uint32_t slot) {
+    return session->outbound_bytes + (size_t)slot * session->max_message_bytes;
+}
+
+static uint8_t *mailbox_bytes(cyrinx_session_engine_t *session, uint32_t slot) {
+    return session->mailbox_bytes + (size_t)slot * session->max_message_bytes;
+}
+
+static void digest4(const uint8_t *data, uint32_t length, uint8_t out[4]) {
+    uint8_t full[32];
+    cyrinx_sha256(data, length, full);
+    memcpy(out, full, 4);
+}
+
+static uint32_t segment_length(uint32_t length, uint32_t segment_bytes, uint32_t index) {
+    uint32_t offset = index * segment_bytes; /* index < segments, so offset < length */
+    uint32_t left = length - offset;
+    return left < segment_bytes ? left : segment_bytes;
+}
+
+static uint32_t outbound_open(const cyrinx_session_engine_t *session) {
+    uint32_t open = 0;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        const session_transfer_t *transfer = &session->transfers[i];
+        open += transfer->id != 0 && transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
+                !transfer_terminal(transfer);
+    }
+    return open;
+}
+
+/* ---------------- Commands ---------------- */
+
+cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input) {
+    session_connection_t *conn = &session->conn;
+    uint32_t block_bytes = (uint32_t)(input->value >> 32);
+    uint32_t blocks = (uint32_t)input->value;
+    if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        return session_reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_LIFECYCLE_STATE);
+    }
+    if (conn->id == 0 || input->handle != conn->id) {
+        return session_reject(session, CYRINX_STATUS_ERR_NOT_FOUND, CYRINX_SESSION_REASON_CONNECTION_UNKNOWN);
+    }
+    if (conn->state != CYRINX_SESSION_CONNECTION_ACTIVE) {
+        return session_reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_NOT_ACTIVE);
+    }
+    if ((input->arg1 & ~CYRINX_SESSION_SEND_RELIABLE) != 0 || (input->arg1 & CYRINX_SESSION_SEND_RELIABLE) != 0) {
+        /* receiptRequired is refused before admission until C3-22. */
+        return session_reject(session, CYRINX_STATUS_ERR_UNSUPPORTED, CYRINX_SESSION_REASON_UNSUPPORTED);
+    }
+    if (input->data == NULL || input->data_len == 0 || input->data_len > session->max_message_bytes) {
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_TOO_LARGE);
+    }
+    if (block_bytes < SESSION_MIN_BLOCK_BYTES || block_bytes > SESSION_MAX_BLOCK_BYTES || blocks == 0 ||
+        blocks > CYRINX_SESSION_MAX_BLOCKS) {
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_PROFILE_INVALID);
+    }
+    uint32_t slot = 0;
+    while (slot < session->outbound_capacity && session->outbound_used[slot]) {
+        slot++;
+    }
+    if (slot == session->outbound_capacity || outbound_open(session) >= session->outbound_capacity) {
+        return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_QUEUE_FULL);
+    }
+    session_transfer_t *transfer = new_record(session);
+    if (transfer == NULL) {
+        return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_QUEUE_FULL);
+    }
+    uint32_t length = (uint32_t)input->data_len;
+    uint8_t *bytes = outbound_bytes(session, slot);
+    memset(bytes, 0, session->max_message_bytes);
+    memcpy(bytes, input->data, length);
+    session->outbound_used[slot] = true;
+    conn->next_message_id = (uint16_t)(conn->next_message_id + 1u);
+    if (conn->next_message_id == 0) {
+        conn->next_message_id = 1;
+    }
+    transfer->direction = CYRINX_SESSION_DIRECTION_OUTBOUND;
+    transfer->message_id = conn->next_message_id;
+    transfer->flags = input->arg1;
+    transfer->length = length;
+    transfer->segment_bytes = block_bytes - SESSION_WIRE_BLOCK_HEADER;
+    transfer->segments = (length + transfer->segment_bytes - 1) / transfer->segment_bytes;
+    transfer->profile_id = input->arg0;
+    transfer->block_bytes = block_bytes;
+    transfer->blocks_per_frame = blocks;
+    transfer->slot = slot;
+    digest4(bytes, length, transfer->digest);
+    set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_ACCEPTED, CYRINX_SESSION_OUTCOME_NONE,
+                 CYRINX_SESSION_REASON_NONE);
+    session_commit(session);
+    session->result->handle = transfer->id;
+    return CYRINX_STATUS_OK;
+}
+
+/* Release an outbound message's bytes: zeroed, slot free. */
+static void release_outbound(cyrinx_session_engine_t *session, session_transfer_t *transfer) {
+    if (transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND && session->outbound_used[transfer->slot]) {
+        memset(outbound_bytes(session, transfer->slot), 0, session->max_message_bytes);
+        session->outbound_used[transfer->slot] = false;
+    }
+}
+
+cyrinx_abi_status_t session_handle_cancel(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input) {
+    session_transfer_t *transfer = find_transfer(session, input->handle);
+    if (transfer == NULL) {
+        return session_reject(session, CYRINX_STATUS_ERR_NOT_FOUND, CYRINX_SESSION_REASON_TRANSFER_UNKNOWN);
+    }
+    if (transfer->direction != CYRINX_SESSION_DIRECTION_OUTBOUND) {
+        return session_reject(session, CYRINX_STATUS_ERR_UNSUPPORTED, CYRINX_SESSION_REASON_UNSUPPORTED);
+    }
+    if (transfer_terminal(transfer)) {
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE; /* idempotent */
+        return CYRINX_STATUS_OK;
+    }
+    uint32_t reason = transfer->state == CYRINX_SESSION_TRANSFER_ACCEPTED    ? CYRINX_SESSION_REASON_CANCEL_BEFORE_RENDER
+                      : transfer->state == CYRINX_SESSION_TRANSFER_RENDERING ? CYRINX_SESSION_REASON_CANCEL_DURING_RENDER
+                                                                             : CYRINX_SESSION_REASON_CANCEL_AFTER_RENDER;
+    set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL, CYRINX_SESSION_OUTCOME_CANCELLED, reason);
+    session_commit(session);
+    if (!session->would_exhaust) {
+        release_outbound(session, transfer);
+    }
+    return CYRINX_STATUS_OK;
+}
+
+cyrinx_abi_status_t session_handle_claim(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input) {
+    session_transfer_t *transfer = find_transfer(session, input->handle);
+    if (transfer == NULL || (transfer->flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX) == 0) {
+        /* unknown, outbound, never received, or already claimed */
+        return session_reject(session, CYRINX_STATUS_ERR_NOT_FOUND, CYRINX_SESSION_REASON_TRANSFER_UNKNOWN);
+    }
+    if (input->output == NULL || input->value < transfer->length) {
+        session->result->value = transfer->length;
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_BUFFER_TOO_SMALL);
+    }
+    uint32_t slot = transfer->slot;
+    transfer->flags &= ~CYRINX_SESSION_TRANSFER_IN_MAILBOX;
+    publish(session, transfer); /* the mailbox entry is gone; the outcome stands */
+    session_commit(session);
+    if (session->would_exhaust) {
+        return CYRINX_STATUS_OK; /* the reserve sequence runs instead; the entry stays */
+    }
+    memcpy(input->output, mailbox_bytes(session, slot), transfer->length);
+    memset(mailbox_bytes(session, slot), 0, session->max_message_bytes);
+    session->mailbox_used[slot] = false;
+    session->result->value = transfer->length;
+    session->result->handle = transfer->id;
+    return CYRINX_STATUS_OK;
+}
+
+/* ---------------- Sending ---------------- */
+
+/* The oldest nonterminal outbound message with something left to send. */
+static session_transfer_t *head_outbound(cyrinx_session_engine_t *session) {
+    session_transfer_t *head = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        session_transfer_t *transfer = &session->transfers[i];
+        if (transfer->id != 0 && transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
+            !transfer_terminal(transfer) && transfer->next_segment < transfer->segments &&
+            (head == NULL || transfer->order < head->order)) {
+            head = transfer;
+        }
+    }
+    return head;
+}
+
+bool session_transfer_pending(cyrinx_session_engine_t *session) {
+    return head_outbound(session) != NULL;
+}
+
+void session_transfer_turn_started(cyrinx_session_engine_t *session) {
+    session->turn_frames = 0;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        session->transfers[i].announced = false;
+    }
+}
+
+/* Deterministic filler for the unused end of a block (all-zero filler
+ * defeated a receiver in the 2026-11-22 research). */
+static void fill(uint8_t *out, uint32_t length, uint32_t seed) {
+    uint32_t x = seed * 2654435761u + 0x9E3779B9u;
+    for (uint32_t i = 0; i < length; i++) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        out[i] = (uint8_t)x;
+    }
+}
+
+static void transmit_announce(cyrinx_session_engine_t *session, session_transfer_t *transfer) {
+    session_announce_t announce;
+    memset(&announce, 0, sizeof(announce));
+    announce.flags = (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0 ? SESSION_ANNOUNCE_RELIABLE : 0;
+    announce.tag = session->conn.tag;
+    announce.message_id = transfer->message_id;
+    announce.length = transfer->length;
+    announce.segment_bytes = (uint8_t)transfer->segment_bytes;
+    memcpy(announce.digest, transfer->digest, 4);
+    session->tx_token = session_issue_token(session);
+    session->tx_kind = SESSION_TX_CONNECTION;
+    session->conn.tx_message = SESSION_WIRE_ANNOUNCE;
+    session->tx_transfer = transfer->id;
+    transfer->announced = true;
+    session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
+    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    effect->length = SESSION_WIRE_ANNOUNCE_SIZE;
+    effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
+    session_announce_encode(&announce, effect->control);
+}
+
+/* One bulk frame: the next unsent segments, one per block. */
+static void transmit_frame(cyrinx_session_engine_t *session, session_transfer_t *transfer) {
+    const uint8_t *message = outbound_bytes(session, transfer->slot);
+    uint32_t blocks = 0;
+    while (blocks < transfer->blocks_per_frame && transfer->next_segment < transfer->segments) {
+        uint32_t index = transfer->next_segment++;
+        uint8_t *block = session->tx_frame + (size_t)blocks * transfer->block_bytes;
+        uint32_t length = segment_length(transfer->length, transfer->segment_bytes, index);
+        session_block_t header = {session->conn.tag, transfer->message_id, (uint16_t)index, (uint8_t)length};
+        session_block_encode(&header, block);
+        memcpy(block + SESSION_WIRE_BLOCK_HEADER, message + (size_t)index * transfer->segment_bytes, length);
+        fill(block + SESSION_WIRE_BLOCK_HEADER + length, transfer->segment_bytes - length,
+             ((uint32_t)transfer->message_id << 16) ^ index);
+        blocks++;
+    }
+    session->tx_frame_length = blocks * transfer->block_bytes;
+    session->tx_token = session_issue_token(session);
+    session->tx_kind = SESSION_TX_CONNECTION;
+    session->conn.tx_message = SESSION_WIRE_DATA;
+    session->tx_transfer = transfer->id;
+    session->turn_frames++;
+    session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token, 0);
+    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    effect->length = session->tx_frame_length;
+    effect->profile_id = transfer->profile_id;
+    effect->block_bytes = transfer->block_bytes;
+    effect->block_count = blocks;
+}
+
+bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget) {
+    session_transfer_t *transfer = head_outbound(session);
+    if (transfer == NULL || session->turn_frames >= session->frames_per_turn) {
+        return false;
+    }
+    if (!transfer->announced) {
+        if (budget < session->control_airtime_ticks) {
+            return false;
+        }
+        transmit_announce(session, transfer);
+        return true;
+    }
+    if (budget < session->bulk_airtime_ticks) {
+        return false;
+    }
+    transmit_frame(session, transfer);
+    return true;
+}
+
+void session_transfer_tx_done(cyrinx_session_engine_t *session, uint8_t message, int32_t status) {
+    session_transfer_t *transfer = find_transfer(session, session->tx_transfer);
+    session->tx_transfer = 0;
+    session->tx_frame_length = 0;
+    if (transfer == NULL || transfer_terminal(transfer)) {
+        return; /* cancelled or ended while on the air */
+    }
+    if (status != CYRINX_STATUS_OK) {
+        /* The sink did not take it: no precise positive evidence. */
+        set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL, CYRINX_SESSION_OUTCOME_FAILED,
+                     CYRINX_SESSION_REASON_RENDER_FAILED);
+    } else {
+        if (transfer->state == CYRINX_SESSION_TRANSFER_ACCEPTED) {
+            set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_RENDERING, CYRINX_SESSION_OUTCOME_NONE,
+                         CYRINX_SESSION_REASON_NONE);
+        }
+        if (message == SESSION_WIRE_DATA) {
+            transfer->done = transfer->next_segment;
+            if (transfer->next_segment == transfer->segments) {
+                /* Every planned sample was handed to the sink: rendered, and
+                 * for best effort complete (contract section 6.2). */
+                set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_RENDERED, CYRINX_SESSION_OUTCOME_NONE,
+                             CYRINX_SESSION_REASON_NONE);
+                set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL,
+                             CYRINX_SESSION_OUTCOME_BEST_EFFORT_COMPLETE, CYRINX_SESSION_REASON_NONE);
+            } else if (transfer->state == CYRINX_SESSION_TRANSFER_RENDERING) {
+                publish(session, transfer); /* progress */
+            }
+        }
+    }
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+    session_commit(session);
+    if (transfer_terminal(transfer) && !session->would_exhaust) {
+        release_outbound(session, transfer);
+    }
+}
+
+cyrinx_abi_status_t session_transfer_read(const cyrinx_session_engine_t *session, uint64_t epoch, uint64_t token,
+                                          uint8_t *out, uint64_t capacity, uint64_t *out_length) {
+    if (token == 0 || token != session->tx_token || epoch != session->epoch ||
+        session->conn.tx_message != SESSION_WIRE_DATA || session->tx_frame_length == 0) {
+        return CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    if (out == NULL || out_length == NULL || capacity < session->tx_frame_length) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    memcpy(out, session->tx_frame, session->tx_frame_length);
+    *out_length = session->tx_frame_length;
+    return CYRINX_STATUS_OK;
+}
+
+/* ---------------- Receiving ---------------- */
+
+static bool rx_bit(const cyrinx_session_engine_t *session, uint32_t index) {
+    return (session->rx_held[index / 64] >> (index % 64)) & 1u;
+}
+
+/* Forget the message being reassembled: buffer and bitmap zeroed. */
+static void rx_clear(cyrinx_session_engine_t *session) {
+    memset(session->rx_bytes, 0, session->max_message_bytes);
+    memset(session->rx_held, 0, sizeof(session->rx_held));
+    session->rx_transfer = 0;
+    session->rx_expect_valid = false;
+}
+
+/* End the inbound transfer in progress: partial with evidence, else failed. */
+static void rx_end(cyrinx_session_engine_t *session, uint32_t reason) {
+    session_transfer_t *transfer = find_transfer(session, session->rx_transfer);
+    if (transfer != NULL && !transfer_terminal(transfer)) {
+        set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL,
+                     transfer->done > 0 ? CYRINX_SESSION_OUTCOME_PARTIAL : CYRINX_SESSION_OUTCOME_FAILED, reason);
+    }
+}
+
+static bool newer_message(uint16_t candidate, uint16_t current) {
+    return (int16_t)(uint16_t)(candidate - current) > 0;
+}
+
+void session_transfer_announce(cyrinx_session_engine_t *session, const session_announce_t *announce) {
+    if (session->rx_expect_valid && announce->message_id == session->rx_expect.message_id) {
+        /* Announced again (a later turn): it must say the same thing. */
+        if (memcmp(announce, &session->rx_expect, sizeof(*announce)) != 0) {
+            session->messages_rejected++;
+        }
+        return;
+    }
+    if (session->rx_seen && !newer_message(announce->message_id, session->rx_last_message)) {
+        session->blocks_duplicate++; /* an older message's announcement */
+        return;
+    }
+    uint32_t segments = (announce->length + announce->segment_bytes - 1u) / announce->segment_bytes;
+    if (announce->length > session->max_message_bytes ||
+        announce->segment_bytes < SESSION_MIN_BLOCK_BYTES - SESSION_WIRE_BLOCK_HEADER ||
+        announce->segment_bytes > SESSION_MAX_BLOCK_BYTES - SESSION_WIRE_BLOCK_HEADER ||
+        segments > SESSION_MAX_SEGMENTS) {
+        session->messages_rejected++;
+        return;
+    }
+    rx_end(session, CYRINX_SESSION_REASON_SUPERSEDED);
+    rx_clear(session);
+    session->rx_seen = true;
+    session->rx_last_message = announce->message_id;
+    session->rx_expect = *announce;
+    session->rx_expect_valid = true;
+    session->rx_segments = segments;
+}
+
+/* One block that passed its CRC: admitted only at its exact place. */
+static void receive_block(cyrinx_session_engine_t *session, const uint8_t *block, uint32_t block_bytes,
+                          bool *progressed) {
+    session_block_t header;
+    if (!session_block_decode(block, &header) || header.tag != session->conn.tag) {
+        session->messages_rejected++;
+        return;
+    }
+    if (!session->rx_expect_valid || header.message_id != session->rx_expect.message_id) {
+        if (session->rx_seen && !newer_message(header.message_id, session->rx_last_message)) {
+            session->blocks_duplicate++; /* a finished or superseded message */
+        } else {
+            session->messages_rejected++; /* not announced: nothing to check it against */
+        }
+        return;
+    }
+    const session_announce_t *expect = &session->rx_expect;
+    uint32_t index = header.index;
+    if (block_bytes - SESSION_WIRE_BLOCK_HEADER != expect->segment_bytes || index >= session->rx_segments ||
+        header.length != segment_length(expect->length, expect->segment_bytes, index)) {
+        session->messages_rejected++;
+        return;
+    }
+    uint8_t *place = session->rx_bytes + (size_t)index * expect->segment_bytes;
+    if (rx_bit(session, index)) {
+        if (memcmp(place, block + SESSION_WIRE_BLOCK_HEADER, header.length) != 0) {
+            session->messages_rejected++; /* a conflicting copy: the first one stands */
+        } else {
+            session->blocks_duplicate++;
+        }
+        return;
+    }
+    session_transfer_t *transfer = find_transfer(session, session->rx_transfer);
+    if (transfer == NULL) {
+        transfer = new_record(session);
+        if (transfer == NULL) {
+            session->messages_rejected++; /* unreachable: configuration keeps a record free */
+            return;
+        }
+        transfer->direction = CYRINX_SESSION_DIRECTION_INBOUND;
+        transfer->message_id = expect->message_id;
+        transfer->flags = (expect->flags & SESSION_ANNOUNCE_RELIABLE) != 0 ? CYRINX_SESSION_SEND_RELIABLE : 0;
+        transfer->length = expect->length;
+        transfer->segment_bytes = expect->segment_bytes;
+        transfer->segments = session->rx_segments;
+        transfer->block_bytes = block_bytes;
+        session->rx_transfer = transfer->id;
+        transfer->state = CYRINX_SESSION_TRANSFER_RECEIVING;
+    }
+    memcpy(place, block + SESSION_WIRE_BLOCK_HEADER, header.length);
+    session->rx_held[index / 64] |= 1ull << (index % 64);
+    transfer->done++;
+    *progressed = true;
+}
+
+/* Every segment held: verify the digest and admit to the mailbox. */
+static void rx_complete(cyrinx_session_engine_t *session, session_transfer_t *transfer) {
+    uint8_t digest[4];
+    digest4(session->rx_bytes, transfer->length, digest);
+    if (memcmp(digest, session->rx_expect.digest, 4) != 0) {
+        set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL, CYRINX_SESSION_OUTCOME_FAILED,
+                     CYRINX_SESSION_REASON_INTEGRITY);
+        return;
+    }
+    uint32_t slot = 0;
+    while (slot < session->mailbox_capacity && session->mailbox_used[slot]) {
+        slot++;
+    }
+    if (slot == session->mailbox_capacity) {
+        /* Contract section 6.3: not received without a mailbox slot. */
+        set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL, CYRINX_SESSION_OUTCOME_FAILED,
+                     CYRINX_SESSION_REASON_MAILBOX_FULL);
+        return;
+    }
+    uint8_t *entry = mailbox_bytes(session, slot);
+    memset(entry, 0, session->max_message_bytes);
+    memcpy(entry, session->rx_bytes, transfer->length);
+    session->mailbox_used[slot] = true;
+    transfer->slot = slot;
+    transfer->flags |= CYRINX_SESSION_TRANSFER_IN_MAILBOX;
+    set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL, CYRINX_SESSION_OUTCOME_RECEIVED,
+                 CYRINX_SESSION_REASON_NONE);
+}
+
+cyrinx_abi_status_t session_handle_bulk_received(cyrinx_session_engine_t *session,
+                                                 const cyrinx_session_input_t *input) {
+    uint32_t block_bytes = input->arg1;
+    uint64_t blocks = input->aux_len;
+    /* Bound every host-supplied length before any byte is read. */
+    if (blocks == 0 || blocks > CYRINX_SESSION_MAX_BLOCKS || input->aux == NULL || input->data == NULL ||
+        block_bytes < SESSION_MIN_BLOCK_BYTES || block_bytes > SESSION_MAX_BLOCK_BYTES ||
+        input->data_len != blocks * block_bytes) {
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
+    }
+    if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        session->stale_results++;
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_DISCARDED_STALE;
+        return CYRINX_STATUS_OK;
+    }
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    session_connection_note_busy(session, input->arg0);
+    if (!session_connection_data_allowed(session)) {
+        session->messages_rejected++; /* no association for it */
+        return CYRINX_STATUS_OK;
+    }
+    const uint8_t *data = (const uint8_t *)input->data;
+    const uint8_t *valid = (const uint8_t *)input->aux;
+    bool progressed = false;
+    bool tagged = false;
+    for (uint64_t i = 0; i < blocks; i++) {
+        if (valid[i] == 0) {
+            continue;
+        }
+        session_block_t header;
+        if (session_block_decode(data + i * block_bytes, &header) && header.tag == session->conn.tag) {
+            tagged = true;
+        }
+        receive_block(session, data + i * block_bytes, block_bytes, &progressed);
+    }
+    if (tagged) {
+        session_connection_heard_data(session); /* may activate a responder */
+    }
+    session_transfer_t *transfer = find_transfer(session, session->rx_transfer);
+    if (progressed && transfer != NULL) {
+        session->rx_last_block_at = session->now;
+        if (transfer->done == transfer->segments) {
+            rx_complete(session, transfer);
+            rx_clear(session);
+        } else {
+            publish(session, transfer); /* receiving, with progress */
+        }
+    }
+    if (session->pending.change_count > 0) {
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+        session_commit(session);
+    }
+    return CYRINX_STATUS_OK;
+}
+
+/* ---------------- Time, run end and observation ---------------- */
+
+void session_transfer_timer(cyrinx_session_engine_t *session) {
+    if (session->rx_transfer != 0 &&
+        session->now >= session_add_ticks(session->rx_last_block_at, session->reassembly_timeout_ticks)) {
+        rx_end(session, CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT);
+        rx_clear(session);
+    }
+}
+
+uint64_t session_transfer_deadline(const cyrinx_session_engine_t *session) {
+    return session->rx_transfer != 0
+               ? session_add_ticks(session->rx_last_block_at, session->reassembly_timeout_ticks)
+               : 0;
+}
+
+/* The connection ended (its change is already in the commit): every
+ * nonterminal transfer ends after it, partial when evidence exists. */
+void session_transfer_connection_ended(cyrinx_session_engine_t *session, uint32_t reason) {
+    rx_end(session, reason);
+    rx_clear(session);
+    session->rx_seen = false;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        session_transfer_t *transfer = &session->transfers[i];
+        if (transfer->id != 0 && transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
+            !transfer_terminal(transfer)) {
+            /* Best effort: only rendering is evidence, and rendering is not a
+             * delivery; a partly rendered message is partial. */
+            set_transfer(session, transfer, CYRINX_SESSION_TRANSFER_TERMINAL,
+                         transfer->done > 0 ? CYRINX_SESSION_OUTCOME_PARTIAL : CYRINX_SESSION_OUTCOME_FAILED, reason);
+            if (!session->probing) {
+                release_outbound(session, transfer);
+            }
+        }
+    }
+}
+
+/* A new epoch: every record, queue and mailbox entry is dropped and zeroed. */
+void session_transfer_reset(cyrinx_session_engine_t *session) {
+    memset(session->transfers, 0, sizeof(session->transfers));
+    session->next_transfer_id = 0;
+    memset(session->outbound_bytes, 0, (size_t)session->outbound_capacity * session->max_message_bytes);
+    memset(session->mailbox_bytes, 0, (size_t)session->mailbox_capacity * session->max_message_bytes);
+    memset(session->outbound_used, 0, sizeof(session->outbound_used));
+    memset(session->mailbox_used, 0, sizeof(session->mailbox_used));
+    rx_clear(session);
+    session->rx_seen = false;
+    session->tx_transfer = 0;
+    session->tx_frame_length = 0;
+    session->turn_frames = 0;
+}
+
+void session_transfer_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out) {
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        const session_transfer_t *transfer = &session->transfers[i];
+        if (transfer->id == 0) {
+            continue;
+        }
+        cyrinx_session_transfer_view_t *view = &out->transfers[out->transfer_count++];
+        view->id = transfer->id;
+        view->connection = transfer->connection;
+        view->direction = transfer->direction;
+        view->state = transfer->state;
+        view->outcome = transfer->outcome;
+        view->reason = transfer->reason;
+        view->message_id = transfer->message_id;
+        view->flags = transfer->flags;
+        view->bytes = transfer->length;
+        view->segments_total = transfer->segments;
+        view->segments_done = transfer->done;
+        view->rounds = transfer->rounds;
+        view->profile_id = transfer->profile_id;
+        out->mailbox_count += (transfer->flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX) != 0;
+    }
+    out->messages_rejected = session->messages_rejected;
+    out->blocks_duplicate = session->blocks_duplicate;
+}

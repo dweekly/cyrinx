@@ -1,0 +1,63 @@
+
+/* Message announcement, 16 bytes, beacon class:
+ *   0  version | type 7
+ *   1  flags: bit 0 reliable (receipt required); others zero
+ *   2  association tag, u16 (never 0)
+ *   4  message id, u16 (never 0)
+ *   6  message length in bytes, u24 (1 to 16777215; the engine accepts at most max_message_bytes)
+ *   9  segment payload bytes, u8 (every segment but the last is this long; never 0)
+ *  10  digest: the first 4 bytes of the SHA-256 of the message
+ *  14  CRC-16 of bytes 0..13 */
+void session_announce_encode(const session_announce_t *announce, uint8_t *out) {
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_ANNOUNCE);
+    out[1] = announce->flags;
+    put16(out + 2, announce->tag);
+    put16(out + 4, announce->message_id);
+    out[6] = (uint8_t)(announce->length >> 16);
+    put16(out + 7, (uint16_t)announce->length);
+    out[9] = announce->segment_bytes;
+    memcpy(out + 10, announce->digest, 4);
+    put16(out + 14, session_crc16(out, 14));
+}
+
+bool session_announce_decode(const uint8_t *data, size_t length, session_announce_t *out) {
+    if (length != SESSION_WIRE_ANNOUNCE_SIZE || session_wire_type(data, length) != SESSION_WIRE_ANNOUNCE) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->flags = data[1];
+    out->tag = get16(data + 2);
+    out->message_id = get16(data + 4);
+    out->length = ((uint32_t)data[6] << 16) | get16(data + 7);
+    out->segment_bytes = data[9];
+    memcpy(out->digest, data + 10, 4);
+    return (out->flags & ~SESSION_ANNOUNCE_RELIABLE) == 0 && out->tag != 0 && out->message_id != 0 &&
+           out->length != 0 && out->segment_bytes != 0;
+}
+
+/* Data block header, 8 bytes, at the start of every block of a bulk frame
+ * (the bulk layer's per-block CRC covers it, so it has no CRC of its own):
+ *   0  version | type 8
+ *   1  association tag, u16
+ *   3  message id, u16
+ *   5  segment index, u16
+ *   7  segment payload bytes in this block, u8 (1 to block_bytes - 8)
+ * The payload follows; the rest of the block is filler. */
+void session_block_encode(const session_block_t *block, uint8_t *out) {
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_DATA);
+    put16(out + 1, block->tag);
+    put16(out + 3, block->message_id);
+    put16(out + 5, block->index);
+    out[7] = block->length;
+}
+
+bool session_block_decode(const uint8_t *data, session_block_t *out) {
+    if (data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_DATA)) {
+        return false;
+    }
+    out->tag = get16(data + 1);
+    out->message_id = get16(data + 3);
+    out->index = get16(data + 5);
+    out->length = data[7];
+    return out->tag != 0 && out->message_id != 0 && out->length != 0;
+}
