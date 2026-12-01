@@ -158,17 +158,15 @@ def frame_samples(cfg, message_len):
 
 
 def genie_decode(cfg, rx, frame_start):
-    """Demodulate at the known frame start, no acquisition (diagnostic)."""
-    h0 = frame_start + len(cfg.pre)
-    hdr = demodulate_bytes(rx[h0:h0 + cfg.header_samples], cfg.table)
-    length = parse_header(hdr)
-    if length is None:
-        return None
-    b0 = h0 + cfg.header_samples
-    body = demodulate_bytes(rx[b0:b0 + cfg.body_samples(length)], cfg.table)
-    if body is None or len(body) != length:
-        return None
-    return check_body(body)
+    """Decode with the lock placed at the known frame start (diagnostic).
+
+    Only the preamble search is bypassed: the header shift search and the body
+    decode are the receiver's own.
+    """
+    r = DCSSReceiver(cfg)
+    r.buf = np.asarray(rx, dtype=np.float64)
+    status, msg, _ = r._decode_after_lock(frame_start)
+    return msg if status == "delivered" else None
 
 
 class DCSSReceiver:
@@ -179,7 +177,7 @@ class DCSSReceiver:
         self.buf = np.zeros(0)
         self.base = 0                 # absolute index of buf[0]
         self.resume = 0               # coarse scan resumes here (buffer index, on the 8-grid)
-        self.locks = 0
+        self.lock_positions = set()   # distinct absolute lock positions
         self.header_ok = 0
         self.deliveries = []          # (message, frame_start_abs, delivered_at_abs)
 
@@ -233,7 +231,7 @@ class DCSSReceiver:
                     for k, p in enumerate(range(best_start + 1, pe + 1)):
                         if r_p[k] > final_corr:
                             final_corr, final = r_p[k], p
-                self.locks += 1
+                self.lock_positions.add(self.base + final)
                 return final
         self.resume = max(0, min(int(coarse[-1]) + COARSE_STEP, safe))
         return None
@@ -245,56 +243,70 @@ class DCSSReceiver:
             self.base += dropped
             self.resume = 0
 
+    @property
+    def locks(self):
+        return len(self.lock_positions)
+
+    def _decode_after_lock(self, sync):
+        """Legacy header/body handling after a lock at buffer index `sync`.
+
+        Returns (status, message, end): status is "wait" (more samples needed),
+        "header_failed" (drop to sync + L/2), "body_failed" or "delivered"
+        (drop to end, the end of the body window).
+        """
+        cfg = self.cfg
+        L = len(cfg.pre)
+        base_start = sync + L
+        if len(self.buf) < base_start + HEADER_SHIFT_MAX + cfg.header_samples:
+            return "wait", None, None
+        length = None
+        h_end = None
+        shifts = [0]
+        for d in range(1, HEADER_SHIFT_MAX + 1):
+            shifts += [-d, d]
+        for s in shifts:
+            hs = base_start + s
+            he = hs + cfg.header_samples
+            if hs < 0 or he > len(self.buf):
+                continue
+            length = parse_header(demodulate_bytes(self.buf[hs:he], cfg.table))
+            if length is not None:
+                h_end = he
+                break
+        if length is None:
+            return "header_failed", None, sync + L // 2
+        b_end = h_end + cfg.body_samples(length)
+        if len(self.buf) < b_end:
+            return "wait", None, None
+        body = demodulate_bytes(self.buf[h_end:b_end], cfg.table)
+        msg = check_body(body) if body is not None and len(body) == length else None
+        return ("delivered" if msg is not None else "body_failed"), msg, b_end
+
     # -- public ----------------------------------------------------------
     def ingest(self, chunk):
         self.buf = np.concatenate([self.buf, np.asarray(chunk, dtype=np.float64)])
-        cfg = self.cfg
-        L = len(cfg.pre)
         out = []
         while True:
             sync = self._find_lock()
             if sync is None:
                 self._trim()
                 break
-            base_start = sync + L
-            if len(self.buf) < base_start + HEADER_SHIFT_MAX + cfg.header_samples:
+            status, msg, end = self._decode_after_lock(sync)
+            if status == "wait":
                 if sync > 0:
                     self._drop(sync)
                 else:
                     self.resume = 0
                 break
-            length = None
-            h_end = None
-            shifts = [0]
-            for d in range(1, HEADER_SHIFT_MAX + 1):
-                shifts += [-d, d]
-            for s in shifts:
-                hs = base_start + s
-                he = hs + cfg.header_samples
-                if hs < 0 or he > len(self.buf):
-                    continue
-                length = parse_header(demodulate_bytes(self.buf[hs:he], cfg.table))
-                if length is not None:
-                    h_end = he
-                    break
-            if length is None:
-                self._drop(sync + L // 2)
+            if status == "header_failed":
+                self._drop(end)
                 continue
             self.header_ok += 1
-            b_end = h_end + cfg.body_samples(length)
-            if len(self.buf) < b_end:
-                if sync > 0:
-                    self._drop(sync)
-                else:
-                    self.resume = 0
-                break
-            body = demodulate_bytes(self.buf[h_end:b_end], cfg.table)
-            msg = check_body(body) if body is not None and len(body) == length else None
-            if msg is not None:
+            if status == "delivered":
                 rec = (msg, self.base + sync, self.base + len(self.buf))
                 self.deliveries.append(rec)
                 out.append(rec)
-            self._drop(b_end)
+            self._drop(end)
         return out
 
 

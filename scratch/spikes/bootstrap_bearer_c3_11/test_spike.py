@@ -151,3 +151,38 @@ def test_resumed_coarse_scan_matches_the_legacy_full_rescan():
             finally:
                 dcss.DCSSReceiver._find_lock = orig
             assert a == b, (name, seed)
+
+
+def test_mfsk_delivers_on_the_frames_final_sample():
+    tx = spike.tx_frame("mfsk", bytes(range(16)))
+    rcv = ms.MFSKReceiver()
+    rcv.ingest(np.concatenate([np.zeros(4000), tx]))
+    assert [d[0] for d in rcv.deliveries] == [bytes(range(16))]
+
+
+def test_dcss_lock_count_does_not_depend_on_chunking():
+    for name in ("dcss-legacy-band", "dcss-in-band"):
+        rx = aligned_stream(name, bytes(range(16)), 5)
+        whole = spike.run_receiver(name, rx, [len(rx)])
+        small = spike.run_receiver(name, rx, [256] * (len(rx) // 256 + 1))
+        assert whole.locks == small.locks == 1, name
+
+
+def test_dcss_genie_keeps_the_header_shift_search():
+    c = spike.cfg("dcss-in-band")
+    w = spike.tx_frame("dcss-in-band", bytes(range(16)))
+    L = len(c.pre)
+    shifted = np.concatenate([np.zeros(1000), w[:L], np.zeros(1), w[L:], np.zeros(4000)])
+    assert dcss.genie_decode(c, shifted, 1000) == bytes(range(16))
+
+
+def test_incomplete_evidence_selects_the_incumbent_with_a_stop_reason():
+    cells = [{"id": "only", "kind": "awgn", "snr_db": 10, "required": True, "classes": ["beacon"]}]
+    rows = [{"cell": "only", "class": "beacon", "trial": i, "config": n, "ok": n != "mfsk", "wrong": 0,
+             "n_deliveries": 1, "latency_ms": 10.0, "genie_ok": True}
+            for i in range(100) for n in spike.CONFIGS]
+    table = spike.aggregate(rows, cells)
+    d = spike.decide(table, rows, [], [], cells)
+    assert d["selected"] == "mfsk" and d["decision_step"] == "4" and d["stop_reason"] == "incomplete"
+    assert d["missing_evidence_count"] > 0
+    json.dumps(list(table.values()), allow_nan=False)

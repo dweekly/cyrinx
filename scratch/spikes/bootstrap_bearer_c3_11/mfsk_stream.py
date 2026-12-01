@@ -143,7 +143,7 @@ class MFSKReceiver:
             waiting = False
             while k < len(self.classes):
                 plen = self.classes[k]
-                need = start + frame_samples(plen) + 1
+                need = start + frame_samples(plen)
                 if self._end_abs() < need:
                     waiting = True
                     break
