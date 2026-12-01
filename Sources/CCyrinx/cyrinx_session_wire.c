@@ -190,3 +190,67 @@ bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, s
         return (out->arg & ~SESSION_RETURN_PENDING) == 0 && out->sequence != 0;
     }
 }
+
+/* Message announcement, 16 bytes, beacon class (C3-19):
+ *   0  version | type 7
+ *   1  association id, u24 (never 0)
+ *   4  message id, u16 (never 0)
+ *   6  bit 23: reliable (a receipt is required); bits 0-22: message length in
+ *      bytes (never 0)
+ *   9  segment bytes, u8 (never 0): every segment but the last is this long
+ *  10  the first four bytes of the SHA-256 of the whole message
+ *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13 */
+void session_announce_encode(const session_announce_t *announce, uint16_t service, uint8_t *out) {
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_ANNOUNCE);
+    put24(out + 1, announce->association);
+    put16(out + 4, announce->message_id);
+    put24(out + 6, (announce->length & SESSION_ANNOUNCE_LENGTH_MASK) |
+                       (announce->reliable ? SESSION_ANNOUNCE_RELIABLE : 0u));
+    out[9] = announce->segment_bytes;
+    memcpy(out + 10, announce->digest, 4);
+    put16(out + 14, service_crc16(service, out, 14));
+}
+
+bool session_announce_decode(const uint8_t *data, size_t length, uint16_t service, session_announce_t *out) {
+    uint8_t type = 0;
+    if (!connection_header(data, length, service, &type) || type != SESSION_WIRE_ANNOUNCE) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->association = get24(data + 1);
+    out->message_id = get16(data + 4);
+    uint32_t field = get24(data + 6);
+    out->reliable = (field & SESSION_ANNOUNCE_RELIABLE) != 0;
+    out->length = field & SESSION_ANNOUNCE_LENGTH_MASK;
+    out->segment_bytes = data[9];
+    memcpy(out->digest, data + 10, 4);
+    return out->association != 0 && out->message_id != 0 && out->length != 0 && out->segment_bytes != 0;
+}
+
+/* Data block header, 8 bytes, at the start of every block of a bulk frame;
+ * the bulk layer's per-block CRC covers it, so it carries no CRC of its own:
+ *   0  version | type 9 (data) or 10 (fill: the rest of the block is filler)
+ *   1  association id, u24 (never 0)
+ *   4  message id, u16 (never 0)
+ *   6  segment index, u16
+ * The segment follows; its length is implied by the announcement (every
+ * segment but the last fills the block). The rest of the block is filler. */
+void session_block_encode(const session_block_t *block, uint8_t *out) {
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_DATA);
+    put24(out + 1, block->association);
+    put16(out + 4, block->message_id);
+    put16(out + 6, block->index);
+}
+
+uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
+    if (data[0] == ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_FILL)) {
+        return SESSION_WIRE_FILL;
+    }
+    if (data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_DATA)) {
+        return 0;
+    }
+    out->association = get24(data + 1);
+    out->message_id = get16(data + 4);
+    out->index = get16(data + 6);
+    return out->association != 0 && out->message_id != 0 ? SESSION_WIRE_DATA : 0;
+}

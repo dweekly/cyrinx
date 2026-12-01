@@ -16,6 +16,9 @@
 #define SESSION_WIRE_GRANT 4u
 #define SESSION_WIRE_CLOSE 5u
 #define SESSION_WIRE_RETURN 6u
+#define SESSION_WIRE_ANNOUNCE 7u /* message announcement (C3-19) */
+#define SESSION_WIRE_DATA 9u     /* header of one data block in a bulk frame (C3-19) */
+#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame (C3-19) */
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
@@ -30,6 +33,16 @@
 #define SESSION_WIRE_LEASE_UNIT 256u
 /* RETURN flags. */
 #define SESSION_RETURN_PENDING 0x01u /* the responder has something to send */
+
+/* Messages (C3-19). A data block is an 8-byte header and one segment of the
+ * message; every segment but the last is block_bytes - 8 bytes long. */
+#define SESSION_WIRE_ANNOUNCE_SIZE 16u
+#define SESSION_WIRE_BLOCK_HEADER 8u
+#define SESSION_MIN_BLOCK_BYTES (SESSION_WIRE_BLOCK_HEADER + 1u)
+#define SESSION_MAX_BLOCK_BYTES (SESSION_WIRE_BLOCK_HEADER + 255u) /* the segment length is one byte */
+#define SESSION_MAX_SEGMENTS 1024u                                 /* segments in one message */
+#define SESSION_ANNOUNCE_LENGTH_MASK 0x7FFFFFu
+#define SESSION_ANNOUNCE_RELIABLE 0x800000u /* top bit of the length field */
 
 typedef struct session_beacon {
     uint8_t version_min;
@@ -61,6 +74,23 @@ typedef struct session_turn {
     uint8_t sequence;     /* GRANT: its sequence (nonzero); RETURN: the grant returned; CLOSE: 0 */
 } session_turn_t;
 
+/* Message announcement: identity, length and digest of one message. */
+typedef struct session_announce {
+    uint32_t association;  /* 24 bits, never 0 */
+    uint16_t message_id;   /* never 0 */
+    bool reliable;         /* a receipt is required (C3-22) */
+    uint32_t length;       /* message bytes, 1 to SESSION_ANNOUNCE_LENGTH_MASK */
+    uint8_t segment_bytes; /* every segment but the last, never 0 */
+    uint8_t digest[4];     /* the first four bytes of the message's SHA-256 */
+} session_announce_t;
+
+/* The header of one data block. */
+typedef struct session_block {
+    uint32_t association; /* 24 bits, never 0 */
+    uint16_t message_id;  /* never 0 */
+    uint16_t index;       /* segment index */
+} session_block_t;
+
 uint16_t session_crc16(const uint8_t *data, size_t length);
 /* The message type of a version-1 message with a valid CRC, else 0. */
 uint8_t session_wire_type(const uint8_t *data, size_t length);
@@ -73,5 +103,14 @@ void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_
 bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, session_assoc_t *out);
 void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *out);
 bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, session_turn_t *out);
+
+void session_announce_encode(const session_announce_t *announce, uint16_t service, uint8_t *out);
+bool session_announce_decode(const uint8_t *data, size_t length, uint16_t service, session_announce_t *out);
+/* Write SESSION_WIRE_BLOCK_HEADER bytes. */
+void session_block_encode(const session_block_t *block, uint8_t *out);
+/* The wire type of a block of at least SESSION_WIRE_BLOCK_HEADER bytes:
+ * SESSION_WIRE_DATA (with *out filled), SESSION_WIRE_FILL, or 0 for anything
+ * else, including a data header with a zero association or message id. */
+uint8_t session_block_decode(const uint8_t *data, session_block_t *out);
 
 #endif /* CYRINX_SESSION_WIRE_H */
