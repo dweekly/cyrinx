@@ -49,7 +49,7 @@ struct LiveChatReceiveFuzzTests {
                 !seenIds.contains(envelope.messageId)
             {
                 seenIds.insert(envelope.messageId)
-                if envelope.sequence > lastSequence {
+                if envelope.sequence > lastSequence && envelope.sequence - lastSequence <= 1024 {
                     lastSequence = envelope.sequence
                     expected.append(envelope.body)
                 }

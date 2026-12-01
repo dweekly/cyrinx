@@ -245,10 +245,10 @@ class LiveChatTransportClientTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
         val first = Script.envelope(1, "one", id = 1)
-        port.mailbox += listOf(1L to first, 2L to first, 3L to Script.envelope(4, "four", id = 4), 4L to Script.envelope(2, "late", id = 2))
+        port.mailbox += listOf(1L to first, 2L to first, 3L to Script.envelope(4, "four", id = 4), 4L to Script.envelope(2, "late", id = 2), 5L to Script.envelope(5000, "jump", id = 5))
         client.pumpOnce()
         assertTrue(port.mailbox.isEmpty())
-        assertEquals(mapOf("duplicate" to 1, "staleSequence" to 1), client.diagnostics().droppedEnvelopes)
+        assertEquals(mapOf("duplicate" to 1, "staleSequence" to 1, "sequenceJump" to 1), client.diagnostics().droppedEnvelopes)
         client.stop()
         assertEquals(
             listOf("received:1:one", "gap:2-3", "received:4:four"),
@@ -304,7 +304,7 @@ class LiveChatTransportClientTest {
                 }
             val decoded = try { ChatEnvelopeCodec.decode(bytes) } catch (e: Exception) { null }
             if (decoded != null && decoded.senderId.toHexString() == Script.PEER_HEX && seen.add(decoded.messageId.toHexString())) {
-                if (java.lang.Long.compareUnsigned(decoded.sequence, last) > 0) {
+                if (java.lang.Long.compareUnsigned(decoded.sequence, last) > 0 && java.lang.Long.compareUnsigned(decoded.sequence - last, 1024) <= 0) {
                     last = decoded.sequence
                     expected += decoded.body
                 }

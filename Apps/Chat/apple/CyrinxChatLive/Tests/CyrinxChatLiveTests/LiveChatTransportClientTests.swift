@@ -232,10 +232,11 @@ struct LiveChatTransportClientTests {
         let first = Script.envelope(sequence: 1, body: "one", id: 1)
         port.mailbox += [(1, first), (2, first), (3, Script.envelope(sequence: 4, body: "four", id: 4))]
         port.mailbox.append((4, Script.envelope(sequence: 2, body: "late", id: 2)))
+        port.mailbox.append((5, Script.envelope(sequence: 5000, body: "jump", id: 5)))
         client.pumpOnce()
         #expect(port.mailbox.isEmpty)
         let diagnostics = client.diagnostics()
-        #expect(diagnostics.droppedEnvelopes == ["duplicate": 1, "staleSequence": 1])
+        #expect(diagnostics.droppedEnvelopes == ["duplicate": 1, "staleSequence": 1, "sequenceJump": 1])
         await client.stop()
         let received = await allEvents(client).compactMap { kind -> String? in
             switch kind {

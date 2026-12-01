@@ -139,6 +139,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
 
     /// How many received message ids are remembered for duplicate suppression.
     static let seenMessageIdLimit = 4096
+    /// The largest forward jump in a sender's sequence that is accepted (and shown as a gap).
+    static let maxSequenceJump: UInt64 = 1024
 
     public init(
         port: LinkPort,
@@ -495,6 +497,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         remember(envelope.messageId)
         let last = lastDeliveredSequence[envelope.senderId] ?? 0
         guard envelope.sequence > last else { return drop("staleSequence") }
+        // A forged envelope with a huge sequence would make every later real one stale.
+        guard envelope.sequence - last <= Self.maxSequenceJump else { return drop("sequenceJump") }
         if envelope.sequence > last + 1 {
             // No retransmission exists below this layer: a skipped sequence will not arrive later.
             emit(.messageGap(fromSequence: last + 1, toSequence: envelope.sequence - 1))

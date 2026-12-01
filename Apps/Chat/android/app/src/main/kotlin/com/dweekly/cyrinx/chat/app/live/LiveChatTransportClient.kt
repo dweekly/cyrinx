@@ -405,6 +405,8 @@ class LiveChatTransportClient(
         val last = lastDelivered[sender] ?: 0L
         // Sequences are unsigned 64-bit on the wire.
         if (java.lang.Long.compareUnsigned(envelope.sequence, last) <= 0) return drop("staleSequence")
+        // A forged envelope with a huge sequence would make every later real one stale.
+        if (java.lang.Long.compareUnsigned(envelope.sequence - last, MAX_SEQUENCE_JUMP) > 0) return drop("sequenceJump")
         if (java.lang.Long.compareUnsigned(envelope.sequence, last + 1) > 0) {
             // Nothing below this layer retransmits: a skipped sequence will not arrive later.
             emit { ChatEvent.MessageGap(it, last + 1, envelope.sequence - 1) }
@@ -478,6 +480,9 @@ class LiveChatTransportClient(
 
     companion object {
         const val SEEN_ID_LIMIT = 4096
+
+        /** The largest forward jump in a sender's sequence that is accepted (and shown as a gap). */
+        const val MAX_SEQUENCE_JUMP = 1024L
 
         fun wireBytes(wire: Long): ByteArray =
             byteArrayOf((wire shr 24).toByte(), (wire shr 16).toByte(), (wire shr 8).toByte(), wire.toByte())
