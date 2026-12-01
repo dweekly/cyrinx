@@ -301,8 +301,15 @@ static bool channel_from(JNIEnv *env, jobject buffer, jfloatArray array, channel
     if (buffer) {
         // CyrinxBatch.kt has already refused heap buffers, foreign byte order and a size that is
         // not whole floats; an address that is not float-aligned is refused here.
+        static const float no_samples = 0;
         void *address = (*env)->GetDirectBufferAddress(env, buffer);
         jlong bytes = (*env)->GetDirectBufferCapacity(env, buffer);
+        if (bytes == 0) {
+            // An empty buffer may have no address (an empty file mapping has none). It is an empty
+            // channel, which the C core refuses with its own status, not a malformed buffer.
+            out->samples = &no_samples;
+            return true;
+        }
         if (!address || bytes < 0 || bytes % (jlong)sizeof(float) || (uintptr_t)address % _Alignof(float)) {
             throw_named(env, "java/lang/IllegalArgumentException", "not a float-aligned direct buffer");
             return false;

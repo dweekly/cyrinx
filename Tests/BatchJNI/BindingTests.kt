@@ -25,6 +25,9 @@ object BindingTests {
 
     private val tests = linkedMapOf<String, () -> Unit>()
 
+    /** A writable directory on every runtime the tests run on: the library's own. */
+    private lateinit var scratch: java.io.File
+
     init {
         tests["registry lists ten profiles and finds each by ID"] = {
             val all = BatchProfile.registered()
@@ -91,6 +94,22 @@ object BindingTests {
             BatchSession(BatchProfile.byId(3)).use { session ->
                 val frame = session.encode(ByteArray(0))
                 check(fails<CyrinxStatusException>("empty") { session.decode(FloatArray(0)) }.status == -1)
+                // An empty direct buffer, and an empty file mapping, which has no address at all,
+                // are empty channels: the C core's status, not a malformed buffer.
+                val none = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+                check(fails<CyrinxStatusException>("empty buffer") { session.decode(none) }.status == -1)
+                val file = java.io.File.createTempFile("cyrinx-empty", ".f32", scratch)
+                try {
+                    val mapped = java.io.RandomAccessFile(file, "r").use {
+                        it.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, 0)
+                    }.order(ByteOrder.nativeOrder())
+                    check(fails<CyrinxStatusException>("empty mapping") { session.decode(mapped) }.status == -1)
+                    check(fails<CyrinxStatusException>("empty second channel") {
+                        session.decode(direct(frame), mapped)
+                    }.status == -1)
+                } finally {
+                    file.delete()
+                }
                 check(fails<CyrinxStatusException>("short") { session.decode(frame.copyOf(frame.size - 1)) }.status == -1)
                 check(fails<CyrinxStatusException>("short pair") {
                     session.decode(frame, frame.copyOf(frame.size / 2))
@@ -177,6 +196,7 @@ object BindingTests {
 
     @JvmStatic fun main(args: Array<String>) {
         System.load(args[0])
+        scratch = java.io.File(args[0]).absoluteFile.parentFile
         for ((name, test) in tests) {
             test()
             println("passed: $name")

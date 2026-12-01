@@ -66,6 +66,7 @@ def replay(serial, dex, library, cases, windows, expected, report, judge, probe_
         lanes = (("Replay", "Kotlin/JNI"), ("cyrinx.batch.BindingReplay", BINDING_FAMILY))
         for case in cases:
             name = case["name"]
+            report["checking"] = f"KISS/Android {serial}/{name}/upload"
             output([*adb, "push", windows[name], paths[2]])
             for entry, family in lanes:
                 binding = f"Android {family} {serial}"
