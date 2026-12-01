@@ -269,13 +269,13 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxDrain(JNIEnv
     return status;
 }
 
-/* Worker. out (27 longs) in the order of cyrinx_stream_rx_snapshot_t's integer fields:
+/* Worker. out (28 longs) in the order of cyrinx_stream_rx_snapshot_t's integer fields:
  * acquisition state, reacquiring, channels, generation, queued events, max queued events,
  * realtime violations, realtime violation site, producer position, consumer position, search
  * position, reacquire from, overflow events, overflow dropped samples, declared gaps, declared
  * gap samples, frames delivered, frames abandoned, ingress capacity, ingress high water, history
  * capacity, history high water, event queue high water, context bytes, detection blocks,
- * process blocked; then the detection threshold in parts per billion. */
+ * process blocked; then the detection threshold in parts per billion; then suppressed candidates. */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxSnapshot(JNIEnv *env, jclass cls,
                                                                             jlong ptr, jlongArray out) {
     (void)cls;
@@ -287,7 +287,7 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxSnapshot(JNI
     int status = cyrinx_stream_rx_snapshot(handle->rx, &s);
     if (status != CYRINX_STATUS_OK)
         return status;
-    jlong values[27] = {s.acquisition_state,
+    jlong values[28] = {s.acquisition_state,
                         s.reacquiring,
                         s.channel_count,
                         s.generation,
@@ -313,8 +313,9 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxSnapshot(JNI
                         (jlong)s.context_bytes,
                         (jlong)s.detection_blocks,
                         (jlong)s.process_blocked,
-                        (jlong)(s.detection_threshold * 1e9 + 0.5)};
-    set_longs(env, out, values, 27);
+                        (jlong)(s.detection_threshold * 1e9 + 0.5),
+                        (jlong)s.suppressed_candidates};
+    set_longs(env, out, values, 28);
     return CYRINX_STATUS_OK;
 }
 

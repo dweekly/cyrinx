@@ -278,6 +278,8 @@ data class RxSnapshot(
     val detectionBlocks: Long,
     val processBlocked: Long,
     val detectionThreshold: Double,
+    /** Chirps inside a just-delivered frame whose trial decode had no valid block (echoes). */
+    val suppressedCandidates: Long,
 ) {
     companion object {
         fun fromNative(v: LongArray): RxSnapshot {
@@ -292,7 +294,7 @@ data class RxSnapshot(
                 framesAbandoned = v[17], ingressCapacityFrames = v[18], ingressHighWaterFrames = v[19],
                 historyCapacityFrames = v[20], historyHighWaterFrames = v[21], eventQueueHighWater = v[22],
                 contextBytes = v[23], detectionBlocks = v[24], processBlocked = v[25],
-                detectionThreshold = v[26] / 1e9,
+                detectionThreshold = v[26] / 1e9, suppressedCandidates = v[27],
             )
         }
     }
