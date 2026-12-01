@@ -109,4 +109,38 @@ import Testing
         }
         #expect(status == CYRINX_STATUS_ERR_UNSUPPORTED)
     }
+
+    /// A record that says no payload was hashed must carry no length and no digest, as the
+    /// recorder writes it: otherwise it keeps a digest the producer never chose to record.
+    @Test func absentPayloadsCarryNoDigest() throws {
+        let recorder = try Diag.Recorder()
+        let payload: [UInt8] = Array("predictable".utf8)
+        let status = cyrinx_diag_record_control(
+            recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, CYRINX_DIAG_DIRECTION_TRANSMIT, 1, 1, 1, 0, 0,
+            payload,
+            payload.count)
+        #expect(status == CYRINX_STATUS_OK)
+        var source = try Diag.source(recorder)
+        #expect((try? Diag.bundle([source]).get()) != nil)
+        // Control payload: payload_hashed at 20, payload_bytes at 24 (the digest stays).
+        let payloadAt = 32
+        Diag.put32(&source.records, payloadAt + 20, 0)
+        Diag.put64(&source.records, payloadAt + 24, 0)
+        #expect((try? Diag.bundle([source]).get()) == nil)
+        var decoded = Diag.prefixed(
+            cyrinx_diag_control_record_t(), size: CYRINX_DIAG_CONTROL_RECORD_V1_SIZE,
+            version: CYRINX_DIAG_CONTROL_RECORD_ABI_VERSION)
+        #expect(Diag.decode(source.records, try Diag.records(source.records)[0], into: &decoded) == -10)
+    }
+
+    /// Drop counts whose sum does not fit in 64 bits are refused before anything is written.
+    @Test func anOverflowingDropTotalIsRefused() throws {
+        var first = try Diag.source(try Diag.Recorder(Diag.config(source: 1)))
+        var second = try Diag.source(try Diag.Recorder(Diag.config(source: 2)))
+        first.counters.records_dropped = UInt64.max
+        second.counters.records_dropped = 1
+        var written = 0
+        let status = Diag.withSources([first, second]) { Diag.write("r", $0, nil, nil, 0, &written) }
+        #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT && written == 0)
+    }
 }

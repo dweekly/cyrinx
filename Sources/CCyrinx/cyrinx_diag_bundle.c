@@ -518,6 +518,9 @@ static cyrinx_abi_status_t write_bundle(const char *source_revision,
             return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
         }
         manifest.record_count += manifest.sources[i].records_in_bundle;
+        if (manifest.sources[i].records_dropped > UINT64_MAX - manifest.records_dropped) {
+            return CYRINX_STATUS_ERR_INVALID_ARGUMENT; /* a total the reader could not check */
+        }
         manifest.records_dropped += manifest.sources[i].records_dropped;
         total += CYRINX_DIAG_BUNDLE_SECTION_HEADER_BYTES + RECORDS_BODY_PREFIX + sources[i].records_bytes;
     }

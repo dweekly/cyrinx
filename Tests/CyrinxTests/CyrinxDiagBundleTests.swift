@@ -103,7 +103,7 @@ import Testing
         secrets += (0..<3).map { DiagFixture.effectMessage($0) }
         for (index, secret) in secrets.enumerated() {
             #expect(!Diag.containsAnyWindow(bundle, of: secret), "secret \(index)")
-            #expect(Diag.containsAnyWindow(bundle, of: Diag.sha256(secret)), "digest \(index)")
+            #expect(Diag.containsAnyWindow(bundle, of: Diag.sha256(secret), window: 32), "digest \(index)")
         }
 
         let raw = fixture.batchPayload.withUnsafeBufferPointer { payload in
