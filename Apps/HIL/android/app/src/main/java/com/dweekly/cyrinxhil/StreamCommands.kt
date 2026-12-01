@@ -2,6 +2,7 @@ package com.dweekly.cyrinxhil
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import com.dweekly.cyrinx.audio.AudioRecordCapture
 import com.dweekly.cyrinx.audio.AudioTrackRender
 import com.dweekly.cyrinx.audio.CaptureRequest
@@ -59,6 +60,13 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
     private var liveRx: LiveReceive? = null
 
     fun handle(cmd: String, intent: Intent): Boolean {
+        if (cmd !in COMMANDS) return false
+        // The activity is exported, so any app can send these intents. They record the
+        // microphone and play sound, so they are a bench tool of debuggable builds only.
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+            log("$cmd refused: stream automation is available only in debuggable builds")
+            return true
+        }
         when (cmd) {
             "stream_rx" -> streamRx(intent)
             "stream_tx" -> executor.execute { guarded("stream_tx", requestId(intent)) { streamTx(intent) } }
@@ -182,7 +190,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
             throw t
         }
         val stream = ReceiveStream(engine, capture, ReceiveOptions(readFrames = intent.getIntExtra("read_frames", 480)))
-        val sink = EventSink(File(context.filesDir, outName), requestId, "stream_rx", log)
+        val sink = EventSink(AppFiles.resolve(context.filesDir, outName), requestId, "stream_rx", log)
         val started = System.nanoTime()
         stream.start()
         val consumer = Thread({ sink.consume(stream) }, "cyrinx-rx-consumer").also { it.start() }
@@ -202,7 +210,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         live.stream.close()
         liveRx = null
         val summary = summaryJson(report, live.sink, live.stream).put("elapsed_s", elapsed)
-        File(context.filesDir, "${live.outName}.summary.json").writeText(summary.toString(1))
+        AppFiles.resolve(context.filesDir, "${live.outName}.summary.json").writeText(summary.toString(1))
         log(
             "stream_rx done: request=${live.requestId} state=${report["state"]} frames=${live.sink.frames} " +
                 "gaps=${live.sink.gaps} frames_read=${report["frames_read"]} short_reads=${report["short_reads"]} " +
@@ -239,7 +247,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
             capture,
             ReceiveOptions(readFrames = readFrames, backpressureFrames = backpressure, captureThreadPriority = null),
         )
-        val sink = EventSink(File(context.filesDir, outName), requestId, "stream_file", log)
+        val sink = EventSink(AppFiles.resolve(context.filesDir, outName), requestId, "stream_file", log)
         log(
             "stream_file begin: request=$requestId profile=${profile.id} identity=${profile.identityHex} " +
                 "channels=$channels frames=${capture.totalFrames} chunk=$readFrames pace=$pace " +
@@ -269,7 +277,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
             .put("finished", finished)
             .put("cpu_abi", android.os.Build.SUPPORTED_ABIS.firstOrNull())
             .put("model", android.os.Build.MODEL)
-        File(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
+        AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
         log(
             "stream_file done: request=$requestId state=${report["state"]} finished=$finished frames=${sink.frames} " +
                 "gaps=${sink.gaps} audio_s=${"%.3f".format(Locale.US, audioSeconds)} " +
@@ -281,7 +289,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
     }
 
     private fun resolveInput(path: String): File {
-        val file = if (path.startsWith("/")) File(path) else File(context.filesDir, path)
+        val file = AppFiles.resolve(context.filesDir, path)
         require(file.isFile && file.canRead()) { "cannot read $file" }
         return file
     }
@@ -305,7 +313,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         )
         val render = when (sinkName) {
             "speaker" -> AudioTrackRender.open(RenderRequest(profile.sampleRate))
-            "file" -> FilePcmRender(File(context.filesDir, "$outName.f32"), profile.sampleRate, pace = intent.getFloatExtra("pace", 4f).toDouble())
+            "file" -> FilePcmRender(AppFiles.resolve(context.filesDir, "$outName.f32"), profile.sampleRate, pace = intent.getFloatExtra("pace", 4f).toDouble())
             else -> throw IllegalArgumentException("sink must be speaker or file")
         }
         val volumeIndex = intent.getIntExtra("media_volume", -1)
@@ -313,7 +321,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         val volumeControl = MediaVolumeControl(context)
         val engine = NativeTxEngine(limits)
         val stream = TransmitStream(engine, render, TransmitOptions(writeFrames = intent.getIntExtra("write_frames", 480)))
-        val eventsFile = File(context.filesDir, "$outName.tx.jsonl")
+        val eventsFile = AppFiles.resolve(context.filesDir, "$outName.tx.jsonl")
         var completed = 0
         var cancelled = 0
         val wallStart = System.nanoTime()
@@ -394,7 +402,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
             .put("cancelled", cancelled)
             .put("wall_s", wall)
             .put("report", toJson(report))
-        File(context.filesDir, "$outName.tx.summary.json").writeText(summary.toString(1))
+        AppFiles.resolve(context.filesDir, "$outName.tx.summary.json").writeText(summary.toString(1))
         log(
             "stream_tx done: request=$requestId state=${report["state"]} completed=$completed cancelled=$cancelled " +
                 "of=${payloads.size} frames_rendered=${report["frames_rendered"]} frames_written=${report["frames_written"]} " +
@@ -449,6 +457,8 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         )
 
     companion object {
+        val COMMANDS = setOf("stream_rx", "stream_tx", "stream_file", "stream_selftest", "stream_profiles")
+
         /** A registered ID that exists today; the desk profiles (11 to 15) will replace it. */
         const val DEFAULT_PROFILE = 8
 

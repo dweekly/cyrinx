@@ -362,6 +362,10 @@ def main():
                 for phone in phones:
                     phone.adb("install", "-r", APK)
                     print(f"installed {APK.name} on {phone.model}", flush=True)
+                    # The first intent after an install was observed to be lost while the new
+                    # process started; start the activity plainly and let it settle.
+                    phone.adb("shell", "am", "start", "-n", stream.ACTIVITY)
+                    time.sleep(5)
             for phone in phones:
                 apk = phone.shell("pm", "path", stream.PACKAGE).strip()
                 report["phones"][phone.serial]["package_path"] = apk

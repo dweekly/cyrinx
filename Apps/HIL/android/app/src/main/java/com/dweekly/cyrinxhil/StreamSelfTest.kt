@@ -37,7 +37,7 @@ class StreamSelfTest(private val context: Context, private val log: (String) -> 
         requestId = intent.getStringExtra("request_id") ?: "selftest"
         val profile = CyrinxProfiles.get(intent.getIntExtra("profile", StreamCommands.DEFAULT_PROFILE))
         val path = intent.getStringExtra("path") ?: throw IllegalArgumentException("path is required")
-        val file = if (path.startsWith("/")) File(path) else File(context.filesDir, path)
+        val file = AppFiles.resolve(context.filesDir, path)
         val expected = intent.getIntExtra("expect_frames", -1)
         log("stream_selftest begin: request=$requestId profile=${profile.id} path=$file expect_frames=$expected")
 
@@ -125,7 +125,7 @@ class StreamSelfTest(private val context: Context, private val log: (String) -> 
             "state=${stream.state}"
         }
         case("transmit_queue_full_is_reported") {
-            val out = File(context.filesDir, "$requestId.queue.f32")
+            val out = AppFiles.resolve(context.filesDir, "$requestId.queue.f32")
             val stream = TransmitStream(
                 NativeTxEngine(TxLimits(maxQueueMessages = 2, preparedSlots = 1, maxQueueBytes = 2L * profile.payloadBytes)),
                 FilePcmRender(out, profile.sampleRate, pace = 0.05),
@@ -149,7 +149,7 @@ class StreamSelfTest(private val context: Context, private val log: (String) -> 
             }
         }
         case("transmit_to_file_then_receive") {
-            val out = File(context.filesDir, "$requestId.roundtrip.f32")
+            val out = AppFiles.resolve(context.filesDir, "$requestId.roundtrip.f32")
             val payloads = List(2) { StreamPayloads.generate(7, it, profile.payloadBytes) }
             val tx = TransmitStream(
                 NativeTxEngine(TxLimits(maxQueueBytes = 8L * profile.payloadBytes)),
