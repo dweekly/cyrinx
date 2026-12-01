@@ -184,6 +184,12 @@ private struct LifecycleWalk {
         if commit.epoch != model.epoch {
             // Deltas never cross an epoch boundary (contract section 7.4).
             if model.epoch != 0 { epochRebases += 1 }
+            // The facade does not apply this delta, but it is still checked: a
+            // new epoch opens at generation 1 with stopped -> starting.
+            let opens = commit.changes.first { $0.kind == CYRINX_SESSION_CHANGE_LIFECYCLE.rawValue }
+            if commit.generation != 1 || opens?.state != CYRINX_SESSION_LIFECYCLE_STARTING.rawValue {
+                model.violations.append("epoch \(commit.epoch) opened without starting at generation 1")
+            }
             return recover()
         }
         model.apply(commit)
