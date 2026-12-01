@@ -10,7 +10,8 @@
 // message's SHA-256, writes the same as JSON lines to DIR/events.jsonl, every received message
 // to DIR/received-<transfer>.bin and a DIR/summary.json. Exit status: 0 when at least one
 // message was delivered (received here, or confirmed by the peer's receipt), 1 when none was,
-// 2 when the audio route was refused. Without --dry-run this plays and records sound: run it only
+// 2 when an argument, the message or the audio route was refused, 3 when an output file could
+// not be written (DIR must be new or empty). Without --dry-run this plays and records sound: run it only
 // at an acoustic bench you own. --dry-run joins two links in this process through a simulated
 // channel (a delay, an echo, noise) and plays nothing.
 import CCyrinx
@@ -59,7 +60,7 @@ struct Options {
                     throw Usage("--capture automatic|mono|stereo")
                 }
                 capture = layout
-            case "--seconds": seconds = Double(try value()) ?? seconds
+            case "--seconds": seconds = try duration(try value(), "--seconds")
             case "--out": out = try value()
             case "--bearer":
                 switch try value() {
@@ -67,11 +68,11 @@ struct Options {
                 case "mfsk": bearer = CYRINX_LINK_BEARER_MFSK
                 default: throw Usage("--bearer frame|mfsk")
                 }
-            case "--tx-profile": txProfile = UInt32(try value()) ?? txProfile
-            case "--rx-profile": rxProfile = UInt32(try value()) ?? rxProfile
-            case "--seed": seed = UInt64(try value())
+            case "--tx-profile": txProfile = try number(try value(), "--tx-profile")
+            case "--rx-profile": rxProfile = try number(try value(), "--rx-profile")
+            case "--seed": seed = try number(try value(), "--seed")
             case "--best-effort": bestEffort = true
-            case "--linger": linger = Double(try value()) ?? linger
+            case "--linger": linger = try duration(try value(), "--linger", allowZero: true)
             case "--dry-run": dryRun = true
             case "--help", "-h": throw Usage("")
             default: throw Usage("unknown argument \(arguments[index])")
@@ -79,17 +80,40 @@ struct Options {
             index += 1
         }
         if text != nil && file != nil { throw Usage("give at most one of --send-text and --send-file") }
-        guard seconds > 0 else { throw Usage("--seconds must be positive") }
+        if let text, text.utf8.count > maxMessageBytes {
+            throw Usage("--send-text is over the \(maxMessageBytes)-byte message limit")
+        }
     }
 
+    /// The message to send, checked against the limit before anything starts.
     func message() -> [UInt8]? {
         if let text { return Array(text.utf8) }
         if let file {
-            guard let data = FileManager.default.contents(atPath: file) else { fail("cannot read \(file)") }
+            guard let handle = FileHandle(forReadingAtPath: file) else { fail("cannot read \(file)", code: 2) }
+            defer { try? handle.close() }
+            let data = (try? handle.read(upToCount: maxMessageBytes + 1)) ?? Data()
+            if data.count > maxMessageBytes { fail("\(file) is over the \(maxMessageBytes)-byte message limit", code: 2) }
             return [UInt8](data)
         }
         return nil
     }
+}
+
+/// The largest message the tool configures its links for.
+let maxMessageBytes = 32768
+
+/// A whole number, or a usage error naming the option.
+func number<T: FixedWidthInteger>(_ text: String, _ option: String) throws -> T {
+    guard let value = T(text) else { throw Usage("\(option) needs a whole number, got \(text)") }
+    return value
+}
+
+/// A finite number of seconds, at most a day, positive unless zero is allowed.
+func duration(_ text: String, _ option: String, allowZero: Bool = false) throws -> Double {
+    guard let value = Double(text), value.isFinite, value <= 86_400, allowZero ? value >= 0 : value > 0 else {
+        throw Usage("\(option) needs a finite number of seconds\(allowZero ? "" : " above zero"), at most 86400")
+    }
+    return value
 }
 
 func say(_ line: String) {
@@ -151,8 +175,10 @@ final class Endpoint {
         self.flags = flags
         if let directory {
             let path = directory.appendingPathComponent("events.jsonl")
-            FileManager.default.createFile(atPath: path.path, contents: nil)
-            log = try? FileHandle(forWritingTo: path)
+            guard FileManager.default.createFile(atPath: path.path, contents: nil),
+                let handle = try? FileHandle(forWritingTo: path)
+            else { fail("cannot write \(path.path)", code: 3) }
+            log = handle
         }
     }
 
@@ -225,7 +251,7 @@ final class Endpoint {
             }
             if e.state == CYRINX_LINK_TRANSFER_TERMINAL && e.direction == CYRINX_LINK_DIRECTION_INBOUND {
                 inbound.append((e.outcome, known ? digest : "", e.bytes))
-                if e.outcome == CYRINX_LINK_OUTCOME_RECEIVED { claim(e.transfer, add: add) }
+                if e.outcome == CYRINX_LINK_OUTCOME_RECEIVED { claim(e.transfer, bytes: e.bytes, add: add) }
             }
         case CYRINX_LINK_EVENT_COMMAND_REJECTED:
             add("command", e.command)
@@ -237,24 +263,33 @@ final class Endpoint {
         // Peer-supplied text reaches the terminal only escaped; the JSON log keeps it raw (the
         // serializer escapes it there).
         say("[\(label)] " + fields.map { "\($0.0)=\(LiveLinkText.terminalSafe($0.1))" }.joined(separator: " "))
-        if let log, let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) {
-            log.write(data + Data("\n".utf8))
+        if let log {
+            guard let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else {
+                fail("cannot serialize an event", code: 3)
+            }
+            do { try log.write(contentsOf: data + Data("\n".utf8)) } catch {
+                fail("cannot write the event log: \(error)", code: 3)
+            }
         }
     }
 
-    private func claim(_ transfer: UInt64, add: (String, Any) -> Void) {
+    private func claim(_ transfer: UInt64, bytes expected: UInt64, add: (String, Any) -> Void) {
+        // One claim, sized from the event: a claim removes the entry, an empty one included.
         var length = 0
-        _ = cyrinx_link_claim(link, transfer, nil, 0, &length)
-        var bytes = [UInt8](repeating: 0, count: max(length, 1))
+        var bytes = [UInt8](repeating: 0, count: max(Int(clamping: expected), 1))
         let status = bytes.withUnsafeMutableBufferPointer {
             cyrinx_link_claim(link, transfer, $0.baseAddress, $0.count, &length)
         }
-        guard status == CYRINX_STATUS_OK else { return }
+        guard status == CYRINX_STATUS_OK else {
+            add("claim_status", status)
+            return
+        }
         bytes = Array(bytes.prefix(length))
         add("claimed_sha256", sha256(bytes))
         if let text = String(bytes: bytes, encoding: .utf8), text.count <= 200 { add("text", text) }
         if let directory {
-            try? Data(bytes).write(to: directory.appendingPathComponent("received-\(transfer).bin"))
+            let path = directory.appendingPathComponent("received-\(transfer).bin")
+            do { try Data(bytes).write(to: path) } catch { fail("cannot write \(path.path): \(error)", code: 3) }
         }
     }
 
@@ -301,10 +336,12 @@ final class Endpoint {
 }
 
 func writeSummary(_ value: Any, to directory: URL?) {
-    guard let directory,
-        let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
-    else { return }
-    try? data.write(to: directory.appendingPathComponent("summary.json"))
+    guard let directory else { return }
+    let path = directory.appendingPathComponent("summary.json")
+    do {
+        let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: path)
+    } catch { fail("cannot write \(path.path): \(error)", code: 3) }
 }
 
 func makeConfig(_ options: Options, seed: UInt64, tx: UInt32, rx: UInt32, channels: Int) -> cyrinx_link_config_t {
@@ -315,17 +352,27 @@ func makeConfig(_ options: Options, seed: UInt64, tx: UInt32, rx: UInt32, channe
     config.rx_profile_id = rx
     config.channel_count = UInt32(channels)
     config.random_seed = seed
-    config.max_message_bytes = 32768
+    config.max_message_bytes = UInt32(maxMessageBytes)
     return config
 }
 
+/// The run's output directory: created if missing, refused if it already holds anything, so a file
+/// from an earlier run cannot pass for evidence of this one.
 func outputDirectory(_ options: Options) -> URL? {
     guard let out = options.out else { return nil }
     let url = URL(fileURLWithPath: out)
     do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) } catch {
-        fail("cannot create \(out): \(error)")
+        fail("cannot create \(out): \(error)", code: 3)
     }
+    let existing = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? ["?"]
+    if !existing.isEmpty { fail("\(out) is not empty; give each run a new directory", code: 3) }
     return url
+}
+
+func makeDirectory(_ url: URL) {
+    do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) } catch {
+        fail("cannot create \(url.path): \(error)", code: 3)
+    }
 }
 
 func randomSeed() -> UInt64 {
@@ -340,13 +387,14 @@ func randomSeed() -> UInt64 {
 func dryRun(_ options: Options) -> Int32 {
     let directory = outputDirectory(options)
     let seed = options.seed ?? 1
+    // Two distinct nonzero seeds, with wrapping arithmetic for any 64-bit seed.
+    let seedA = seed &* 2 &+ 1  // odd, so never zero
+    let seedB = seedA &+ 1 == 0 ? 2 : seedA &+ 1
     let aDir = directory?.appendingPathComponent("mac")
     let bDir = directory?.appendingPathComponent("peer")
-    for dir in [aDir, bDir].compactMap({ $0 }) {
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    }
-    var aConfig = makeConfig(options, seed: seed * 2 + 1, tx: options.txProfile, rx: options.rxProfile, channels: 1)
-    var bConfig = makeConfig(options, seed: seed * 2 + 2, tx: options.rxProfile, rx: options.txProfile, channels: 1)
+    for dir in [aDir, bDir].compactMap({ $0 }) { makeDirectory(dir) }
+    var aConfig = makeConfig(options, seed: seedA, tx: options.txProfile, rx: options.rxProfile, channels: 1)
+    var bConfig = makeConfig(options, seed: seedB, tx: options.rxProfile, rx: options.txProfile, channels: 1)
     let flags = options.bestEffort ? CYRINX_LINK_SEND_BEST_EFFORT : 0
     let a = Endpoint(
         label: "mac", config: &aConfig, directory: aDir,
@@ -364,14 +412,20 @@ func dryRun(_ options: Options) -> Int32 {
         noise = noise &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
         return Float(Int64(bitPattern: noise) >> 40) / Float(1 << 23) * 0.002
     }
+    // Only the last `history` samples are kept: the longest delay is 1680.
+    let history = 4096
+    var base = 0  // render position of renderedA[0] and renderedB[0]
     func hear(_ far: [Float], _ own: [Float], _ n: Int) -> Float {
         var v = next()
-        if n >= 480 && n - 480 < far.count { v += 0.5 * far[n - 480] }
-        if n >= 1680 && n - 1680 < far.count { v += 0.15 * far[n - 1680] }
-        if n >= 96 && n - 96 < own.count { v += 0.4 * own[n - 96] }
+        func tap(_ source: [Float], _ delay: Int, _ gain: Float) -> Float {
+            let i = n - delay - base
+            return n >= delay && i >= 0 && i < source.count ? gain * source[i] : 0
+        }
+        v += tap(far, 480, 0.5) + tap(far, 1680, 0.15) + tap(own, 96, 0.4)
         return v
     }
     let limit = Int(options.seconds * 48000)
+    let lingerSamples = Int(options.linger * 48000)
     var doneAt: Int?
     var position = 0
     while position < limit {
@@ -386,14 +440,20 @@ func dryRun(_ options: Options) -> Int32 {
         _ = capA.withUnsafeBufferPointer { cyrinx_link_push_capture(a.link, $0.baseAddress, chunk) }
         _ = capB.withUnsafeBufferPointer { cyrinx_link_push_capture(b.link, $0.baseAddress, chunk) }
         position += chunk
+        if renderedA.count > history + chunk {
+            let drop = renderedA.count - history
+            renderedA.removeFirst(drop)
+            renderedB.removeFirst(drop)
+            base += drop
+        }
         a.service()
         b.service()
         if doneAt == nil && a.finished(expectInbound: true) && b.finished(expectInbound: true) { doneAt = position }
-        if let doneAt, position >= doneAt + Int(options.linger * 48000) { break }
+        if let doneAt, position - doneAt >= lingerSamples { break }
     }
     writeSummary(["seed": seed, "simulated_seconds": Double(position) / 48000,
-                  "ends": [a.summary(seed: seed * 2 + 1), b.summary(seed: seed * 2 + 2)]], to: directory)
-    let ok = a.delivered && b.delivered
+                  "ends": [a.summary(seed: seedA), b.summary(seed: seedB)]], to: directory)
+    let ok = a.delivered || b.delivered  // as documented: at least one message delivered
     say("dry run: simulated \(String(format: "%.1f", Double(position) / 48000)) s; mac delivered=\(a.delivered) peer delivered=\(b.delivered)")
     return ok ? 0 : 1
 }
