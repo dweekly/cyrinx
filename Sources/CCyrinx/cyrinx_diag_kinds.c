@@ -357,8 +357,8 @@ cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *reco
                                                     uint64_t time, const cyrinx_session_input_t *input,
                                                     const cyrinx_session_step_result_t *result) {
     if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time) ||
-        !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V2_SIZE, CYRINX_SESSION_ABI_VERSION) ||
-        !cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V2_SIZE, CYRINX_SESSION_ABI_VERSION) ||
+        !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V3_SIZE, CYRINX_SESSION_ABI_VERSION) ||
+        !cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V3_SIZE, CYRINX_SESSION_ABI_VERSION) ||
         result->effect_count > CYRINX_SESSION_MAX_EFFECTS || input->data_len > CYRINX_SESSION_CONTROL_MAX ||
         (input->data == NULL && input->data_len != 0u)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
