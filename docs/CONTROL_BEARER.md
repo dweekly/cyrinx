@@ -162,9 +162,12 @@ and a GAP event reports the gap; the next segment starts a new grid.
 
 **Threshold.** The default, 0.12, sits below the lowest true-chirp correlation
 the C3-11 spike measured in its rooms (0.15; the spike's own 0.20 missed real
-frames there). It is provisional: it rests on one desk's rooms, and a held-out
-comparison should set it. A false detection costs worker time and delays the
-search, never a false message: the CRC, length and padding checks still apply.
+frames there). In this receiver's tests it produced no detection at all in
+five minutes each of white and pink noise and in 71 s of every bulk OFDM
+profile's frames. It is provisional: it rests on one desk's rooms and
+synthetic noise, and a held-out comparison should set it. A false detection
+costs worker time and delays the search, never a false message: the CRC, length
+and padding checks still apply.
 
 ## Error-correcting code
 
@@ -203,7 +206,7 @@ Transmitter (`Tests/CyrinxTests/CyrinxControlEncodeTests.swift`):
 - the geometry table, frame lengths and argument checks (unknown class or
   geometry, payload longer than its slot, short buffer, size query).
 
-Receiver (`CyrinxControlRxTests.swift`):
+Receiver (`CyrinxControlRxTests.swift`, `CyrinxControlRxGapTests.swift`):
 
 - every class at every geometry, full and short payloads, after silence in
   light noise: delivered once, with its class, payload and exact start and
@@ -227,8 +230,15 @@ Receiver (`CyrinxControlRxTests.swift`):
 - a stereo frame whose channel 0 lost its chirp is timed by channel 1; an
   inverted copy of a weak frame under a 1 kHz hum gives byte-identical events;
   a crossing whose candidate is abandoned still counts as a detection;
-- the index ceiling: a gap declared to just below 2^62 is reported, a frame
-  there is delivered, pushes past it are refused (run under AddressSanitizer).
+- configuration, NULL and index-ceiling checks (a gap declared to just below
+  2^62 is reported, a frame there is delivered, pushes past it are refused,
+  run under AddressSanitizer), class masks, and reset;
+- overflow keeps the prefix and reports the dropped range exactly; a frame cut
+  by it is abandoned and the next frame is delivered at its true index;
+  exhausted gap records merge input into one waiting gap without losing any of
+  the range; declared and zero-length gaps; a full event queue makes `process`
+  return BUSY and lose nothing; NaN and infinite samples are zeroed and
+  counted.
 
 Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
 
@@ -245,16 +255,85 @@ Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
   out-of-range erasures, more than four erasures; no output is written on
   refusal.
 
+## Simulated channels
+
+`CyrinxControlChannelTests` and `CyrinxControlCoexistenceTests` print these
+counts (`control-channel:` and `control-false:` lines in `swift test`
+output); seeds are fixed, so the default FFT backend reproduces them. Each
+trial is one 16-byte beacon at a random offset in silence, streamed in
+4,800-sample pushes through the receiver. "Delivered" means exactly one
+message, the right class and payload, starting within the stated tolerance;
+"detected" counts trials where a preamble was found at all. All channels are
+synthetic.
+
+**White noise** (Gaussian, full band; SNR against the symbols' RMS), 12
+trials per cell:
+
+| SNR | `S120_K45` | `S240_K165` | `S360_K285` |
+|---|---:|---:|---:|
+| 0 dB | 12 | 12 | 12 |
+| -6 dB | 12 | 12 | 12 |
+| -10 dB | 12 | 12 | 12 |
+| -14 dB | 11 | 9 | 10 |
+
+Every geometry integrates the same 75 ms window per symbol (symbol minus
+skip), so white noise affects them alike; the -14 dB differences are trial
+noise, not a geometry effect. Every failure at -14 dB was detected and failed
+to decode.
+
+**Clock offset** (windowed-sinc resampling by 1 + ppm/10^6, 20 dB SNR), 4
+trials per cell: 0, ±8, ±30 and ±60 ppm all delivered 4 of 4 at every
+geometry, starts within 2 samples of the resampled position. At 60 ppm a
+9.17 s frame drifts 26 samples and the tones move under 1 Hz against a
+102 Hz spacing, so this was expected.
+
+**Exponential echo** (a unit direct path plus a Gaussian tail decaying 10 dB in
+T10, scaled to a direct-to-reverberant ratio, cut at -26 dB; 20 dB SNR; a
+start within 2,400 samples of the direct path counts), 8 trials per cell:
+
+| T10 | DRR | `S120_K45` | `S240_K165` | `S360_K285` |
+|---|---|---:|---:|---:|
+| 45 ms | -6 dB | 8 | 7 | 7 |
+| 80 ms | -6 dB | 8 | 8 | 8 |
+| 123 ms | -6 dB | 8 | 8 | 8 |
+| 123 ms | -12 dB | 8 | 8 | 8 |
+| 250 ms | -12 dB | 0 | 8 | 8 |
+
+Every trial was detected. At 250 ms the previous symbol's tail still fills the
+120 ms geometry's 75 ms window, and nothing decodes; the longer skips leave it
+behind. That is the direction the spike's post hoc exploration pointed, but
+this synthetic model is kinder than the spike's measured rooms, where the
+120 ms geometry decoded no phone-to-Mac beacon (-10 dB spreads 99 to 123 ms)
+even with the true frame start supplied: the measured responses are not
+exponential Gaussian tails, and they carry room tone. Longer symbols are not uniformly better
+here either (45 ms row): a static tail makes the channel frequency-selective,
+and the same tone can fade at every geometry.
+
+**False detections** at the default threshold (0.12):
+
+| Input | Geometry | Detections | Messages delivered |
+|---|---|---:|---:|
+| White noise, 5 min | `S120_K45`, `S360_K285` | 0, 0 | 0, 0 |
+| Pink noise, 5 min | `S120_K45`, `S360_K285` | 0, 0 | 0, 0 |
+| Every bulk OFDM profile's frames back to back, 71 s | all three | 0, 0, 0 | 0, 0, 0 |
+
+**Back to back with bulk frames.** ACK, a bulk frame (profile 8), beacon,
+bulk frame, with no silence between them, at every geometry: both control
+messages are delivered; the ACK's `frame_end_sample` and the beacon's
+`frame_start_sample` bracket exactly the bulk frame's samples (compared
+sample for sample), which the batch decoder decodes.
+
 ## What is and is not established
 
 - Established, digitally: the C transmitter reproduces the Python reference's
   frames; the C code reproduces the Python code's encodings and decodes; the
   streaming receiver's decisions do not depend on chunking or threading, and
-  its producer path does not allocate.
+  its producer path does not allocate; the delivery and false-detection counts
+  above, on synthetic channels only.
 - Not established: anything about this C implementation over the air. The
   only acoustic evidence for this waveform is the Python floor's earlier
   decodes and the spike's simulated and measured-room results, which used the
-  Python code. Which geometry and threshold should be the defaults is open.
+  Python code. Which geometry and threshold should be the defaults is open (issue #152 asks for the polarity check in that comparison).
 - Not built: integration with the queued transmitter (`cyrinx_stream_tx.h`,
   which today renders bulk frames only) and with the session engine; Swift
   and JNI bindings; the C3-12 merge gate's cross-binding interoperation.
