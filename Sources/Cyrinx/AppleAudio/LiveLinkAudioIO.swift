@@ -51,6 +51,12 @@
         /// Starts capture and render. The link's sample clock then advances with the devices.
         public func start() throws(StreamAudioError) {
             guard !running else { return }
+            // The defaults may have changed since planning: open only the devices the route names.
+            guard let input = try device.defaultInput(), let output = try device.defaultOutput(),
+                Self.same(input, route.input), Self.same(output, route.output)
+            else {
+                throw .layoutUnavailable("the default input or output changed since the route was planned")
+            }
             cyrinx_audio_bridge_arm(bridge)
             do {
                 try device.start(bridge: bridge, route: route, input: true, output: true)
@@ -67,6 +73,13 @@
             device.stop()
             cyrinx_audio_bridge_disarm(bridge)
             running = false
+        }
+
+        private static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool
+        {
+            guard let planned else { return false }
+            return device.uid == planned.uid && device.sampleRate == planned.sampleRate
+                && device.channelCount == planned.channelCount
         }
 
         /// What the real-time bridge counted so far.

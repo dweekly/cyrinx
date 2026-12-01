@@ -38,6 +38,36 @@ private func run(seed: UInt64, seconds: Double) throws -> RunResult {
 /// 20 s of every run (start, beacons, discovery, election and usually the CONNECT); three seeds
 /// run through a whole exchange. Running all 100 through an exchange took about 20 CPU minutes in
 /// a debug build and far longer under the sanitizers (docs/LIVE_LINK.md).
+@Suite("Live link: a message whose events were lost")
+struct CyrinxLinkMailboxTests {
+    @Test("A received message whose events were all dropped is found with mailbox_peek and claimed")
+    func peekFindsUnannouncedMessage() throws {
+        let pair = try makeLinkPair(seed: 11, configureB: { $0.event_capacity = 1 })
+        pair.b.pollsEvents = false  // B never reads its events: the queue overflows
+        pair.a.start()
+        pair.b.start()
+        let message = Array("found without its events".utf8)
+        var sent = false
+        let confirmed = pair.run(seconds: 150) {
+            if !sent && pair.a.isConnected {
+                pair.a.send(message)
+                sent = true
+            }
+            return pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last?.outcome
+                == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED
+        }
+        #expect(confirmed)
+        let snapshot = pair.b.snapshot()
+        #expect(snapshot.events_dropped > 0 && snapshot.mailbox_count == 1)
+        var transfer: UInt64 = 0
+        var length = 0
+        #expect(cyrinx_link_mailbox_peek(pair.b.link, &transfer, &length) == CYRINX_STATUS_OK)
+        #expect(length == message.count)
+        #expect(pair.b.claim(transfer) == message)
+        #expect(cyrinx_link_mailbox_peek(pair.b.link, &transfer, &length) == CYRINX_STATUS_ERR_NOT_FOUND)
+    }
+}
+
 @Suite("Live link: determinism")
 struct CyrinxLinkDeterminismTests {
     @Test("Each of 100 seeds gives byte-identical events and audio over its first 20 s", arguments: 0..<100)

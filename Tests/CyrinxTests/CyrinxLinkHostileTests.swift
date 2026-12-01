@@ -110,6 +110,10 @@ struct CyrinxLinkHostileTests {
             forgedFragment(
                 sender: peer, target: local, transfer: 0x7004, index: 0, count: 200,
                 messageLength: 1_000_000, messageCRC: crc, offset: 0, data: [0]),
+            // A perfect repeat of the message already delivered: decided, so ignored.
+            forgedFragment(
+                sender: peer, target: local, transfer: UInt16(truncatingIfNeeded: inbound.value), index: 0,
+                count: 1, messageLength: length, messageCRC: crc, offset: 0, data: first),
         ]
         // swiftlint:enable trailing_comma
         // The real peer goes quiet (stops), so nothing it sends collides with the forgeries; B
@@ -150,12 +154,16 @@ struct CyrinxLinkHostileTests {
                     && $0.transfer != inbound.transfer
             })
         #expect(pair.b.snapshot().mailbox_count == 0)
-        // Three are refused by the geometry check; the fourth's fragment count fails the header.
+        // Three are refused by the geometry check, the repeat as decided; the fourth's fragment
+        // count fails the header.
         #expect(
-            s.frames_ignored >= ignoredBefore + 3,
+            s.frames_ignored >= ignoredBefore + 4,
             "frames ignored \(ignoredBefore) -> \(s.frames_ignored)"
         )
         #expect(s.frames_unparsed >= before.frames_unparsed + 1)
+        #expect(
+            s.frames_received - s.self_frames_gated >= before.frames_received - before.self_frames_gated + 5,
+            "all five forgeries were decoded by B")
         #expect(pair.b.isConnected)
     }
     // swiftlint:enable function_body_length

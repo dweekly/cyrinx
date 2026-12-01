@@ -166,14 +166,18 @@ struct CyrinxLinkContractTests {
         var event = cyrinx_link_event_t()
         event.struct_size = CYRINX_LINK_EVENT_V1_SIZE
         event.abi_version = CYRINX_LINK_ABI_VERSION
-        var kinds: [UInt32] = []
-        while cyrinx_link_poll_event(end.link, &event) == CYRINX_STATUS_OK { kinds.append(event.kind) }
-        #expect(kinds == [CYRINX_LINK_EVENT_COMMAND_REJECTED, CYRINX_LINK_EVENT_COMMAND_REJECTED])
+        var polled: [cyrinx_link_event_t] = []
+        while cyrinx_link_poll_event(end.link, &event) == CYRINX_STATUS_OK { polled.append(event) }
+        // The loss report takes the first slot that polling frees.
+        // swiftlint:disable trailing_comma
+        #expect(
+            polled.map(\.kind) == [
+                CYRINX_LINK_EVENT_COMMAND_REJECTED, CYRINX_LINK_EVENT_COMMAND_REJECTED,
+                CYRINX_LINK_EVENT_EVENTS_LOST,
+            ])
+        // swiftlint:enable trailing_comma
+        #expect(polled.last?.value == 3)
         #expect(end.snapshot().events_dropped == 3)
-        _ = cyrinx_link_send(end.link, &byte, 1, 0, nil)
-        end.service()
-        let lost = try #require(end.events.first)
-        #expect(lost.kind == CYRINX_LINK_EVENT_EVENTS_LOST && lost.value == 3)
     }
 
     @Test("Through an injected allocator: everything at create, nothing while running, all released")
@@ -265,5 +269,71 @@ struct CyrinxLinkContractTests {
             end.capture(chunk)
             end.service()
         }
+    }
+}
+
+@Suite("Live link: events, lifecycle commands and the mailbox")
+struct CyrinxLinkEventContractTests {
+    @Test("With a one-event queue, the loss is reported and later events still arrive")
+    func oneSlotQueue() throws {
+        let end = try LinkEndpoint(name: "A") {
+            liveLinkConfig(&$0, seed: 5, txProfile: 12, rxProfile: 14)
+            $0.event_capacity = 1
+        }
+        let start = end.start()
+        _ = cyrinx_link_service(end.link)  // STARTING queued, RUNNING dropped
+        var event = cyrinx_link_event_t()
+        event.struct_size = CYRINX_LINK_EVENT_V1_SIZE
+        event.abi_version = CYRINX_LINK_ABI_VERSION
+        #expect(cyrinx_link_poll_event(end.link, &event) == CYRINX_STATUS_OK)
+        #expect(event.kind == CYRINX_LINK_EVENT_LIFECYCLE && event.command == start)
+        #expect(cyrinx_link_poll_event(end.link, &event) == CYRINX_STATUS_OK)
+        #expect(event.kind == CYRINX_LINK_EVENT_EVENTS_LOST && event.value == 1)
+        for _ in 0..<3 {
+            let cancel = end.cancel(999)
+            _ = cyrinx_link_service(end.link)
+            #expect(cyrinx_link_poll_event(end.link, &event) == CYRINX_STATUS_OK)
+            #expect(event.kind == CYRINX_LINK_EVENT_COMMAND_REJECTED && event.command == cancel)
+        }
+    }
+
+    @Test("Lifecycle events carry the command that caused them, and a no-change START is answered")
+    func lifecycleCommands() throws {
+        let end = try LinkEndpoint(name: "A") { liveLinkConfig(&$0, seed: 5, txProfile: 12, rxProfile: 14) }
+        let start = end.start()
+        end.service()
+        let states = end.events.filter { $0.kind == CYRINX_LINK_EVENT_LIFECYCLE && $0.command == start }.map(
+            \.state)
+        #expect(
+            states == [CYRINX_SESSION_LIFECYCLE_STARTING.rawValue, CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue])
+        let again = end.start()
+        end.service()
+        let answer = try #require(end.events.last)
+        #expect(answer.kind == CYRINX_LINK_EVENT_LIFECYCLE && answer.command == again)
+        #expect(answer.state == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue)
+    }
+
+    @Test("A beacon jitter below a quarter of the interval is refused, not raised")
+    func jitterRefused() {
+        #expect(
+            createStatus {
+                $0.beacon_interval_ticks = 10000
+                $0.beacon_jitter_ticks = 1
+            } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(
+            createStatus {
+                $0.beacon_interval_ticks = 10000
+                $0.beacon_jitter_ticks = 2500
+            } == CYRINX_STATUS_OK)
+    }
+
+    @Test("mailbox_peek refuses NULL and reports an empty mailbox")
+    func mailboxPeekEmpty() throws {
+        let end = try LinkEndpoint(name: "A") { liveLinkConfig(&$0, seed: 5, txProfile: 12, rxProfile: 14) }
+        var transfer: UInt64 = 0
+        var length = 0
+        #expect(cyrinx_link_mailbox_peek(nil, &transfer, &length) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(cyrinx_link_mailbox_peek(end.link, nil, &length) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(cyrinx_link_mailbox_peek(end.link, &transfer, &length) == CYRINX_STATUS_ERR_NOT_FOUND)
     }
 }

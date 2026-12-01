@@ -18,6 +18,10 @@
 #ifndef CYRINX_LINK_TRANSFER_H
 #define CYRINX_LINK_TRANSFER_H
 
+/* Empty unless cyrinx_link.c includes it: tools that parse every header in the
+ * target on its own (the API inventory) must see nothing here. */
+#ifdef CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK
+
 typedef struct link_msg {
     uint32_t type;
     uint32_t sender;
@@ -247,19 +251,39 @@ static void conn_open(cyrinx_link_t *link, uint32_t peer_wire, uint32_t peer_non
     link->conn.peer_wire = peer_wire;
     link->conn.peer_nonce = peer_nonce;
     link->conn.peer_handle = handle;
+    link->decided_count = 0;
     emit_connection(link, CYRINX_LINK_REASON_NONE);
     if (role == CYRINX_LINK_ROLE_INITIATOR) {
-        link->conn.token = (uint32_t)(splitmix(&link->rng) & 0xFFFFu) | 1u;
+        /* The same token for a repeated election against the same peer, so a
+         * responder that went active on an ACCEPT we never heard answers it. */
+        if (link->last_token_peer != peer_wire || link->last_token == 0) {
+            link->last_token = (uint32_t)(splitmix(&link->rng) & 0xFFFFu) | 1u;
+            link->last_token_peer = peer_wire;
+        }
+        link->conn.token = link->last_token;
         send_connect(link);
     } else {
         link->conn.deadline = add_ticks(link->now, link->cfg.establish_timeout_ticks);
     }
 }
 
+static bool outbound_rendering(const cyrinx_link_t *link) {
+    for (uint32_t i = 0; i < link->cfg.outbound_capacity; i++) {
+        if (link->outbound[i].state == OUT_RENDERING) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void outbound_terminal(cyrinx_link_t *link, outbound_t *o, uint32_t outcome, uint32_t reason,
                               uint32_t mask) {
     emit_outbound(link, o, CYRINX_LINK_TRANSFER_TERMINAL, outcome, reason, mask);
     o->state = OUT_FREE;
+    if (link->conn.close_pending && !outbound_rendering(link)) {
+        link->conn.close_pending = 0;
+        emit_connection(link, link->conn.close_reason); /* after its last transfer's outcome */
+    }
 }
 
 /* Ends the reassembly and wipes its buffer, so no byte of one message can
@@ -303,8 +327,13 @@ static void conn_end(cyrinx_link_t *link, uint32_t state, uint32_t reason) {
     }
     inbound_clear(link);
     if (conn_live(link)) {
-        link->conn.state = state;
-        emit_connection(link, reason);
+        link->conn.state = state; /* admission closes now */
+        if (outbound_rendering(link)) {
+            link->conn.close_pending = 1;
+            link->conn.close_reason = reason;
+        } else {
+            emit_connection(link, reason);
+        }
     }
     link->conn.connect_inflight = 0;
     link->conn.accept_pending = 0;
@@ -359,6 +388,7 @@ static void apply_send(cyrinx_link_t *link, command_t *cmd) {
     slot->transfer = ++link->next_transfer_id;
     slot->command = cmd->id;
     slot->order = ++link->next_order;
+    slot->admitted_at = link->now;
     slot->length = cmd->length;
     slot->crc = cyrinx_bulk_crc32(slot->data, cmd->length);
     cyrinx_sha256(slot->data, cmd->length, slot->sha);
@@ -373,7 +403,8 @@ static void apply_send(cyrinx_link_t *link, command_t *cmd) {
 static void apply_cancel(cyrinx_link_t *link, command_t *cmd) {
     outbound_t *o = outbound_by_transfer(link, cmd->arg);
     if (o == NULL) {
-        bool known = cmd->arg != 0 && cmd->arg <= link->next_transfer_id;
+        bool known = cmd->arg != 0 && cmd->arg <= link->next_transfer_id &&
+                     !(link->reasm.active && cmd->arg == link->reasm.transfer);
         emit_reject(link, cmd->id, known ? CYRINX_STATUS_ERR_STATE : CYRINX_STATUS_ERR_NOT_FOUND,
                     known ? CYRINX_LINK_REASON_ALREADY_TERMINAL : CYRINX_LINK_REASON_UNKNOWN_TRANSFER);
         return;
@@ -381,6 +412,7 @@ static void apply_cancel(cyrinx_link_t *link, command_t *cmd) {
     if (o->state == OUT_ACCEPTED) {
         outbound_terminal(link, o, CYRINX_LINK_OUTCOME_CANCELLED, CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER, 0);
     } else if (o->state == OUT_AWAITING) {
+        link->quiet_until = 0; /* its receipt no longer holds the channel */
         outbound_terminal(link, o, CYRINX_LINK_OUTCOME_CANCELLED, CYRINX_LINK_REASON_CANCEL_AFTER_RENDER, 0);
     } else {
         o->cancel_requested = 1;
@@ -431,7 +463,14 @@ static void handle_receipt(cyrinx_link_t *link, const link_msg_t *m) {
             continue;
         }
         uint32_t full = o->fragments == 32u ? 0xFFFFFFFFu : ((1u << o->fragments) - 1u);
-        uint32_t mask = m->mask & full;
+        uint32_t mask = m->mask;
+        bool valid = (mask & ~full) == 0 && m->status >= RECEIPT_COMPLETE && m->status <= RECEIPT_INTEGRITY &&
+                     (m->status != RECEIPT_COMPLETE || mask == full) &&
+                     (m->status != RECEIPT_PARTIAL || mask != full);
+        if (!valid) {
+            link->stats.frames_ignored++; /* malformed: the send keeps waiting */
+            return;
+        }
         link->quiet_until = 0;
         if (m->status == RECEIPT_COMPLETE && mask == full) {
             outbound_terminal(link, o, CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED, CYRINX_LINK_REASON_NONE, mask);
@@ -491,8 +530,11 @@ static void inbound_verdict(cyrinx_link_t *link, uint32_t reason) {
     if ((r->flags & FLAG_RECEIPT) && reason != CYRINX_LINK_REASON_SUPERSEDED) {
         send_receipt(link, r->wire_no, status, r->count, r->mask_valid);
     }
-    link->last_inbound_wire_no = r->wire_no;
-    link->last_inbound_peer = r->peer;
+    if (link->decided_count == 16u) {
+        memmove(link->decided, link->decided + 1, 15u * sizeof(link->decided[0]));
+        link->decided_count = 15u;
+    }
+    link->decided[link->decided_count++] = r->wire_no;
     inbound_clear(link);
 }
 
@@ -523,9 +565,11 @@ static void handle_fragment(cyrinx_link_t *link, const fragment_t *f, const uint
         link->stats.frames_ignored++;
         return;
     }
-    if (!r->active && f->transfer == link->last_inbound_wire_no && f->sender == link->last_inbound_peer) {
-        link->stats.frames_ignored++; /* a repeat of a message already decided */
-        return;
+    for (uint32_t i = 0; i < link->decided_count; i++) {
+        if (link->decided[i] == f->transfer && !(r->active && r->wire_no == f->transfer)) {
+            link->stats.frames_ignored++; /* a repeat of a message already decided */
+            return;
+        }
     }
     bool same = r->active && r->wire_no == f->transfer && r->peer == f->sender;
     if (same && (r->count != f->count || r->message_length != f->message_length ||
@@ -583,7 +627,9 @@ static void handle_fragment(cyrinx_link_t *link, const fragment_t *f, const uint
     } else {
         link->stats.fragments_damaged++;
     }
-    r->deadline = add_ticks(link->now, link->cfg.reassembly_timeout_ticks);
+    /* Wait for the frames still to come, as well as the usual timeout. */
+    uint64_t remaining = (uint64_t)(f->count - 1u - f->index) * samples_to_ticks(link->rx_frame_samples);
+    r->deadline = add_ticks(add_ticks(link->now, link->cfg.reassembly_timeout_ticks), remaining);
     uint32_t full = r->count == 32u ? 0xFFFFFFFFu : ((1u << r->count) - 1u);
     if (r->mask_valid == full || f->index + 1u == f->count) {
         inbound_verdict(link, CYRINX_LINK_REASON_NONE);
@@ -825,8 +871,8 @@ static void handle_link_bytes(cyrinx_link_t *link, const uint8_t *body, size_t l
 /* After a failed election, a peer's next beacon starts another (the engine
  * reports a known peer again only every half expiry). */
 static void beacon_heard(cyrinx_link_t *link, const session_beacon_t *beacon) {
-    if (!conn_live(link) && link->candidate_wire == 0 && beacon->service == link->cfg.service_id &&
-        beacon->sender != 0) {
+    if (link->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING && !conn_live(link) &&
+        link->candidate_wire == 0 && beacon->service == link->cfg.service_id && beacon->sender != 0) {
         link->candidate_wire = beacon->sender;
         link->candidate_nonce = beacon->nonce;
         link->candidate_handle = 0;
@@ -863,7 +909,11 @@ static bool pump_message(cyrinx_link_t *link) {
         !outbound_in_flight(link) && best != UINT32_MAX) {
         uint64_t holdoff = link->conn.role == CYRINX_LINK_ROLE_RESPONDER ? link->cfg.responder_holdoff_ticks
                                                                          : link->cfg.turn_guard_ticks;
-        if (link->now >= add_ticks(link->last_activity, holdoff)) {
+        uint64_t since = link->last_activity;
+        if (link->conn.role == CYRINX_LINK_ROLE_RESPONDER && link->outbound[best].admitted_at > since) {
+            since = link->outbound[best].admitted_at; /* the initiator may be starting too */
+        }
+        if (link->now >= add_ticks(since, holdoff)) {
             start_burst(link, best);
         }
         return true;
@@ -880,4 +930,5 @@ static bool holds_beacons(const cyrinx_link_t *link) {
                                                            link->cfg.responder_holdoff_ticks / 2u));
 }
 
+#endif /* CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK */
 #endif /* CYRINX_LINK_TRANSFER_H */

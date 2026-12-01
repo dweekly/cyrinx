@@ -103,6 +103,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         var connectedMs: Long? = null
         var role = "none"
         var stopped = false
+        val claimed = mutableListOf<String>() // SHA-256 of every payload claimed from the mailbox
 
         fun pump() {
             link.service()
@@ -152,6 +153,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
                                 delivered = true
                                 link.claim(e.transfer)?.let { bytes ->
                                     json.put("claimed_sha256", sha256Hex(bytes))
+                                    claimed += sha256Hex(bytes)
                                     // Raw text only in the JSON file (escaped by the serializer);
                                     // the log line below shows it escaped.
                                     json.put("text", String(bytes, Charsets.UTF_8))
@@ -190,7 +192,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
             discoveredMs?.let { s.put("discovered_ms", it) }
             connectedMs?.let { s.put("connected_ms", it) }
             message?.let { s.put("sent_sha256", sha256Hex(it)).put("sent_bytes", it.size) }
-            for ((k, v) in link.snapshot()) s.put(k, v)
+            for ((k, v) in link.snapshot()) s.put("snapshot_$k", v)
             return s
         }
 
@@ -224,57 +226,75 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
             log("link failed: request=$requestId capture_unavailable=${e.reason} ${e.message}")
             return
         }
-        val render = try {
-            AudioTrackRender.open(RenderRequest(48_000))
-        } catch (t: Throwable) {
+        // Each resource is released by the scope that acquired it, also when setup fails part way
+        // or the command thread is interrupted (activity destroyed): the audio threads stop before
+        // the link they call into is destroyed.
+        try {
+            val render = AudioTrackRender.open(RenderRequest(48_000))
+            try {
+                LiveLink(config).use { link ->
+                    runLiveLink(intent, requestId, outName, config, seconds, lingerMs, capture, render, link)
+                }
+            } finally {
+                render.release()
+            }
+        } finally {
             capture.release()
-            throw t
         }
+    }
+
+    private fun runLiveLink(
+        intent: Intent,
+        requestId: String,
+        outName: String,
+        config: LinkConfig,
+        seconds: Int,
+        lingerMs: Long,
+        capture: AudioRecordCapture,
+        render: AudioTrackRender,
+        link: LiveLink,
+    ) {
         val outBase = AppFiles.resolve(context.filesDir, outName)
-        val link = LiveLink(config)
-        val writer = AppFiles.resolve(context.filesDir, "$outName.events.jsonl").bufferedWriter()
-        val recorder = Recorder("phone", requestId, link, writer, outBase, log)
-        recorder.message = intent.getStringExtra("send_text")?.toByteArray(Charsets.UTF_8)
         val audio = LiveLinkAudio(link, capture, render)
         log(
-            "link begin: request=$requestId tx=${config.txProfile} rx=${config.rxProfile} channels=$channels " +
-                "bearer=${if (config.bearerMfsk) "mfsk" else "frame"} seed=$seed seconds=$seconds out=$outName " +
+            "link begin: request=$requestId tx=${config.txProfile} rx=${config.rxProfile} channels=${config.channels} " +
+                "bearer=${if (config.bearerMfsk) "mfsk" else "frame"} seed=${config.seed} seconds=$seconds out=$outName " +
                 "capture=${capture.describe()} render=${render.describe()}",
         )
         val started = System.nanoTime()
-        try {
-            audio.start()
-            link.start()
-            var doneAt = 0L
-            val deadline = started + seconds * 1_000_000_000L
-            while (System.nanoTime() < deadline) {
-                recorder.pump()
-                if (doneAt == 0L && recorder.finished()) doneAt = System.nanoTime()
-                if (doneAt != 0L && System.nanoTime() - doneAt >= lingerMs * 1_000_000L) break
-                Thread.sleep(10)
+        AppFiles.resolve(context.filesDir, "$outName.events.jsonl").bufferedWriter().use { writer ->
+            val recorder = Recorder("phone", requestId, link, writer, outBase, log)
+            recorder.message = intent.getStringExtra("send_text")?.toByteArray(Charsets.UTF_8)
+            try {
+                audio.start()
+                link.start()
+                var doneAt = 0L
+                val deadline = started + seconds * 1_000_000_000L
+                while (System.nanoTime() < deadline) {
+                    recorder.pump()
+                    if (doneAt == 0L && recorder.finished()) doneAt = System.nanoTime()
+                    if (doneAt != 0L && System.nanoTime() - doneAt >= lingerMs * 1_000_000L) break
+                    Thread.sleep(10)
+                }
+                link.stop() // with audio still running, so the transmitter drains and stop completes
+                val stopDeadline = System.nanoTime() + 10_000_000_000L
+                while (!recorder.stopped && System.nanoTime() < stopDeadline) {
+                    recorder.pump()
+                    Thread.sleep(10)
+                }
+            } finally {
+                audio.stop() // before the link is closed by the caller's scope
             }
-            link.stop() // with audio still running, so the transmitter drains and stop completes
-            val stopDeadline = System.nanoTime() + 10_000_000_000L
-            while (!recorder.stopped && System.nanoTime() < stopDeadline) {
-                recorder.pump()
-                Thread.sleep(10)
-            }
-        } finally {
-            audio.stop()
-            capture.release()
-            render.release()
-            writer.close()
+            val summary = recorder.summary().put("request", requestId).put("seed", config.seed)
+                .put("elapsed_s", (System.nanoTime() - started) / 1e9)
+                .put("frames_captured", audio.framesCaptured).put("frames_rendered", audio.framesRendered)
+                .put("capture_errors", audio.captureErrors)
+            AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
+            log(
+                "link done: request=$requestId delivered=${recorder.delivered} role=${recorder.role} " +
+                    "outbound=${recorder.outbound ?: "none"} inbound=${recorder.inbound.length()} out=$outName",
+            )
         }
-        val summary = recorder.summary().put("request", requestId).put("seed", seed)
-            .put("elapsed_s", (System.nanoTime() - started) / 1e9)
-            .put("frames_captured", audio.framesCaptured).put("frames_rendered", audio.framesRendered)
-            .put("capture_errors", audio.captureErrors)
-        link.close()
-        AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
-        log(
-            "link done: request=$requestId delivered=${recorder.delivered} role=${recorder.role} " +
-                "outbound=${recorder.outbound ?: "none"} inbound=${recorder.inbound.length()} out=$outName",
-        )
     }
 
     // ---------------- link_selftest (no audio) ----------------
@@ -352,8 +372,8 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         phone.close()
         peer.close()
         AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
-        val pass = a.delivered && b.delivered &&
-            a.inbound.length() == 1 && b.inbound.length() == 1
+        val pass = a.outbound == "receipt-confirmed" && b.outbound == "receipt-confirmed" &&
+            sha256Hex(b.message!!) in a.claimed && sha256Hex(a.message!!) in b.claimed
         log(
             "link_selftest done: request=$requestId pass=$pass phone_delivered=${a.delivered} " +
                 "peer_delivered=${b.delivered} simulated_s=${String.format(Locale.ROOT, "%.1f", simulated)} " +
