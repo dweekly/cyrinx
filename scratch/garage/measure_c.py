@@ -272,7 +272,7 @@ def _decay_lib():
     if not getattr(lib, "_decay_ready", False):
         dp = ctypes.POINTER(ctypes.c_double)
         lib.cyrinx_measure_delay_spread.argtypes = [dp, ctypes.c_size_t, ctypes.c_double, ctypes.c_uint32,
-                                                    ctypes.c_double, ctypes.POINTER(DecayResult)]
+                                                    ctypes.c_double, ctypes.c_void_p, ctypes.POINTER(DecayResult)]
         lib.cyrinx_measure_delay_spread.restype = ctypes.c_int32
         lib.cyrinx_measure_guard_energy.argtypes = [dp, ctypes.c_size_t, ctypes.c_double,
                                                     ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32,
@@ -285,13 +285,20 @@ def _decay_lib():
     return lib
 
 
+def _one_tail(tail):
+    arr = np.ascontiguousarray(tail, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"one response expected, got shape {arr.shape}; select tail[:, mic]")
+    return arr
+
+
 def delay_spread(tail, noise_power, support, horizon_ms):
     lib = _decay_lib()
-    arr = np.ascontiguousarray(tail, dtype=np.float64)
+    arr = _one_tail(tail)
     out = DecayResult()
     out.struct_size, out.abi_version = ctypes.sizeof(DecayResult), 1
     status = lib.cyrinx_measure_delay_spread(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),
-                                             noise_power, support, horizon_ms, ctypes.byref(out))
+                                             noise_power, support, horizon_ms, None, ctypes.byref(out))
     if status != 0:
         raise ValueError(f"cyrinx_measure_delay_spread returned {status}")
     return out
@@ -299,7 +306,7 @@ def delay_spread(tail, noise_power, support, horizon_ms):
 
 def guard_energy(tail, noise_power, guards=DEFAULT_GUARDS):
     lib = _decay_lib()
-    arr = np.ascontiguousarray(tail, dtype=np.float64)
+    arr = _one_tail(tail)
     g = (ctypes.c_uint32 * len(guards))(*guards)
     out = (GuardEnergy * len(guards))()
     status = lib.cyrinx_measure_guard_energy(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),

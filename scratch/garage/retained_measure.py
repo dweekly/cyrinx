@@ -271,6 +271,10 @@ def decay_rows():
         if not np.any(cap):
             continue
         out, tail, support = _c_response(sounder, cap, ton)
+        if out.validity != M.VALID or out.noise_validity != M.VALID:
+            # No response or no noise floor: nothing to read, and zero noise is not a measurement.
+            rows.append({"link": name, "refused": (out.validity, out.noise_validity)})
+            continue
         c = M.delay_spread(tail, out.noise_power, support, out.horizon_ms)
         ref = ds.measure(acquire.deconvolve(cap, inv, F.SR, horizon_ms=HORIZON_MS),
                          ds.NoiseReference.from_pcm(ton, inv, F.SR))
@@ -322,6 +326,7 @@ def band_rows():
         for ref in B.analyse(cap, ton, inv, F.SR):
             lo, hi = ref["band_hz"]
             out, tail, support = _c_response(sounder, cap, ton, band=(lo, hi))
+            assert out.validity == M.VALID and out.noise_validity == M.VALID, (name, lo, hi)
             c = M.delay_spread(tail, out.noise_power, support, out.horizon_ms)
             energies = M.guard_energy(tail, out.noise_power, BAND_SPREAD_GUARDS)
             row = {"link": name, "band_hz": f"{lo}-{hi}", "snr_db_c": round(out.peak_to_noise_db, 2),
@@ -352,6 +357,7 @@ def band_rows():
 def test_retained_delay_spread_matches_the_python_readout():
     rows = decay_rows()
     assert len(rows) >= 15
+    assert not [r for r in rows if "refused" in r]  # every non-silent retained link has a response and a floor
     for row in rows:
         assert row["status_c"] == row["status_py"], row
         assert row["truncated_c"] == row["truncated_py"], row

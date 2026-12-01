@@ -20,18 +20,22 @@ static const double thresholds_db[CYRINX_MEASURE_DECAY_THRESHOLDS] = {-10.0, -15
  * length n, exactly as delay_spread._crossings_from_remaining (and so
  * freqresp.delay_spread): normalize to the curve's start, take the first
  * sample below threshold + offset, or the window length when none is. */
-static void crossings(const double *remaining, uint64_t n, double offset_db, double out_ms[3]) {
+static void crossings(const double *remaining, uint64_t n, double offset_db, double out_ms[3],
+                      uint64_t out_index[3]) {
     const double sr = CYRINX_MEASURE_SAMPLE_RATE;
     const double start = remaining[0] + 1e-300;
     for (int t = 0; t < 3; ++t) {
         const double limit = thresholds_db[t] + offset_db;
-        out_ms[t] = (double)n / sr * 1000.0;
+        uint64_t at = n;
         for (uint64_t i = 0; i < n; ++i) {
             if (10.0 * log10(remaining[i] / start + 1e-300) < limit) {
-                out_ms[t] = (double)i / sr * 1000.0;
+                at = i;
                 break;
             }
         }
+        out_ms[t] = (double)at / sr * 1000.0;
+        if (out_index != NULL)
+            out_index[t] = at;
     }
 }
 
@@ -46,7 +50,7 @@ static void backward_energy(const double *x, uint64_t n, double *remaining) {
 
 static void crossings_of(const double *x, uint64_t n, double *work, double out_ms[3]) {
     backward_energy(x, n, work);
-    crossings(work, n, 0.0, out_ms);
+    crossings(work, n, 0.0, out_ms, NULL);
 }
 
 /* delay_spread._fit_decay. Returns false when the response offers no decay
@@ -205,15 +209,16 @@ static cyrinx_abi_status_t delay_spread_mem(const cyrinx_measure_mem *mem, const
     if (!done) {
         r.truncated = truncated ? 1u : 0u;
         double primary[3], lower[3], upper[3], denoised[3], shorter[3], longer[3];
+        uint64_t primary_index[3];
         backward_energy(tail, used, work);
-        crossings(work, used, 0.0, primary);
-        crossings(work, used, -CYRINX_MEASURE_DECAY_THRESHOLD_SENSITIVITY_DB, lower);
-        crossings(work, used, CYRINX_MEASURE_DECAY_THRESHOLD_SENSITIVITY_DB, upper);
+        crossings(work, used, 0.0, primary, primary_index);
+        crossings(work, used, -CYRINX_MEASURE_DECAY_THRESHOLD_SENSITIVITY_DB, lower, NULL);
+        crossings(work, used, CYRINX_MEASURE_DECAY_THRESHOLD_SENSITIVITY_DB, upper, NULL);
         for (uint64_t i = 0; i < used; ++i) {
             double c = work[i] - noise_power * (double)(used - i);
             corrected[i] = c > 1e-300 ? c : 1e-300;
         }
-        crossings(corrected, used, 0.0, denoised);
+        crossings(corrected, used, 0.0, denoised, NULL);
         if (truncated) {
             uint64_t span = (uint64_t)(0.1 * (double)used);
             if (span < 1)
@@ -228,7 +233,6 @@ static cyrinx_abi_status_t delay_spread_mem(const cyrinx_measure_mem *mem, const
             memcpy(shorter, primary, sizeof(primary));
             memcpy(longer, primary, sizeof(primary));
         }
-        const double observed_ms = 1000.0 * (double)used / sr;
         bool any = false;
         uint32_t first_state = 0;
         bool uniform = true;
@@ -236,7 +240,10 @@ static cyrinx_abi_status_t delay_spread_mem(const cyrinx_measure_mem *mem, const
             cyrinx_measure_decay_reading_t *rd = &r.readings[t];
             rd->threshold_db = thresholds_db[t];
             const double v = primary[t];
-            const bool at_edge = v >= observed_ms - 1000.0 / sr;
+            /* On the window's last sample or not reached at all (delay_spread.py:
+             * value >= observed_ms - one sample), compared by index so rounding
+             * cannot move the boundary with the window length. */
+            const bool at_edge = primary_index[t] + 1 >= used;
             if (at_edge) {
                 rd->validity = (!truncated && support == CYRINX_MEASURE_SUPPORT_OK)
                                    ? CYRINX_MEASURE_UNRESOLVED_AT_HORIZON
@@ -271,9 +278,11 @@ static cyrinx_abi_status_t delay_spread_mem(const cyrinx_measure_mem *mem, const
 
 cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_samples, double noise_power,
                                                 uint32_t support, double horizon_ms,
+                                                const cyrinx_measure_allocator_t *allocator,
                                                 cyrinx_measure_decay_result_t *out_result) {
     cyrinx_measure_mem mem;
-    cyrinx_measure_mem_init(&mem, NULL);
+    if (!cyrinx_measure_mem_init(&mem, allocator))
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     return delay_spread_mem(&mem, tail, tail_samples, noise_power, support, horizon_ms, out_result);
 }
 

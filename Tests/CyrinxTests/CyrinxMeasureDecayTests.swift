@@ -21,7 +21,7 @@ import Testing
     ) -> (status: cyrinx_abi_status_t, result: cyrinx_measure_decay_result_t) {
         var result = emptyDecay()
         let status = tail.withUnsafeBufferPointer {
-            cyrinx_measure_delay_spread($0.baseAddress, $0.count, noise, support, horizonMs, &result)
+            cyrinx_measure_delay_spread($0.baseAddress, $0.count, noise, support, horizonMs, nil, &result)
         }
         return (status, result)
     }
@@ -180,28 +180,32 @@ import Testing
             let n = buffer.count
             let ok = CYRINX_MEASURE_SUPPORT_OK
             #expect(
-                cyrinx_measure_delay_spread(nil, n, 0, ok, 500, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT
+                cyrinx_measure_delay_spread(nil, n, 0, ok, 500, nil, &result)
+                    == CYRINX_STATUS_ERR_INVALID_ARGUMENT
             )
             #expect(
-                cyrinx_measure_delay_spread(base, n, -1, ok, 500, &result)
+                cyrinx_measure_delay_spread(base, n, -1, ok, 500, nil, &result)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
             #expect(
-                cyrinx_measure_delay_spread(base, n, .nan, ok, 500, &result)
+                cyrinx_measure_delay_spread(base, n, .nan, ok, 500, nil, &result)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
             #expect(
-                cyrinx_measure_delay_spread(base, n, 0, 7, 500, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT
+                cyrinx_measure_delay_spread(base, n, 0, 7, 500, nil, &result)
+                    == CYRINX_STATUS_ERR_INVALID_ARGUMENT
             )
             #expect(
-                cyrinx_measure_delay_spread(base, n, 0, ok, .infinity, &result)
+                cyrinx_measure_delay_spread(base, n, 0, ok, .infinity, nil, &result)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
             #expect(
-                cyrinx_measure_delay_spread(base, n, 0, ok, 500, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+                cyrinx_measure_delay_spread(base, n, 0, ok, 500, nil, nil)
+                    == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         }
         #expect(Measure.sameBytes(before, result))
         var wrong = Self.emptyDecay()
         wrong.abi_version = 9
         let status = tail.withUnsafeBufferPointer {
-            cyrinx_measure_delay_spread($0.baseAddress, $0.count, 0, CYRINX_MEASURE_SUPPORT_OK, 500, &wrong)
+            cyrinx_measure_delay_spread(
+                $0.baseAddress, $0.count, 0, CYRINX_MEASURE_SUPPORT_OK, 500, nil, &wrong)
         }
         #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }

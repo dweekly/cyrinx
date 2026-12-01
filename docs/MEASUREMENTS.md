@@ -85,8 +85,12 @@ ascending order, skips any without a valid late share, and recommends the first
 whose late share is at or below the caller's threshold. A recording that did not
 cover its horizon gives `INSUFFICIENT_EVIDENCE`, as does a set with no valid
 candidate; valid candidates that all exceed the threshold give
-`NONE_MEETS_THRESHOLD`. For a receiver using several microphones, apply it to
-each and take the longest recommended guard.
+`NONE_MEETS_THRESHOLD`. Each call judges one microphone; for a receiver
+using several, the guard must pass on every one, so take the smallest candidate
+that is valid and under the threshold on all of them, or report none. Taking the
+longest of the per-microphone recommendations is not the same: on one retained
+recording a Pixel microphone recommended 8192 samples at 1% while the other had
+1.19% of its energy late at 8192.
 
 ## Refusals
 
@@ -165,6 +169,7 @@ check that each failure returns an error, writes nothing and leaks nothing.
   more than 768 samples (16 ms) after the main tap on every Mac-to-Pixel and
   Pixel-to-Mac link, against 0.9% on the Mac's own speaker-to-microphone path.
   With a 1% threshold the version-1 policy recommends 8192 samples on 7 of the
-  10 Mac-to-Pixel links and none of the candidates on the other 3 and on all 5
-  Pixel-to-Mac links, and 768 samples on the Mac's own path. These are replayed
+  10 Mac-to-Pixel links and none of the candidates on the other 3 and on all 4
+  measurable Pixel-to-Mac links (the fifth recording was silent and refused),
+  and 768 samples on the Mac's own path. These are replayed
   figures from earlier sessions, not new measurements.

@@ -139,3 +139,10 @@ def test_signal_to_echo_matches_band_spread(lib, name):
         else:
             assert e.validity == M.VALID
             assert e.late_fraction == pytest.approx(min(1.0, max(0.0, late_c / total_c)), rel=1e-9, abs=1e-15)
+
+
+def test_a_multichannel_tail_is_refused(lib):
+    with pytest.raises(ValueError):
+        M.delay_spread(np.zeros((4800, 2)), 0.0, M.SUPPORT_OK, 100.0)
+    with pytest.raises(ValueError):
+        M.guard_energy(np.zeros((4800, 2)), 0.0)

@@ -2587,7 +2587,7 @@
    "language": "c",
    "kind": "c.func",
    "path": "cyrinx_measure_delay_spread",
-   "declaration": "cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_samples, double noise_power, uint32_t support, double horizon_ms, cyrinx_measure_decay_result_t *out_result);",
+   "declaration": "cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_samples, double noise_power, uint32_t support, double horizon_ms, const cyrinx_measure_allocator_t *allocator, cyrinx_measure_decay_result_t *out_result);",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
    "origin": "source",
    "availability": [],
@@ -2595,7 +2595,7 @@
    "attributes": [
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
-   "fingerprint": "0e03093d30d14581aa10bb4f9b1f30086b84412492d6902f3f0b280c73a638dd",
+   "fingerprint": "b34c7e9f9ce5d708a65b4999526f33871ead837a0fbb508d6b708f714e948bcc",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

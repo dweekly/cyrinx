@@ -357,10 +357,13 @@ typedef struct cyrinx_measure_decay_result {
  * `horizon_ms` describe the window as cyrinx_measure_impulse_response
  * reported it: a crossing that would fall past the window is
  * UNRESOLVED_AT_HORIZON when the recording covered the horizon and
- * WINDOW_LIMITED when it did not or the tail was truncated. */
+ * WINDOW_LIMITED when it did not or the tail was truncated; a crossing on the
+ * window's last sample counts as past it. `allocator` as for the other entry
+ * points. */
 CYRINX_API cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_samples,
                                                            double noise_power, uint32_t support,
                                                            double horizon_ms,
+                                                           const cyrinx_measure_allocator_t *allocator,
                                                            cyrinx_measure_decay_result_t *out_result);
 
 /* The guards the sounding reports by default, in samples at 48 kHz: 5, 16,
@@ -409,8 +412,13 @@ CYRINX_API cyrinx_abi_status_t cyrinx_measure_guard_energy(const double *tail, s
  * window was not observed; so does a set with no valid candidate. Valid
  * candidates that all exceed the threshold give NONE_MEETS_THRESHOLD, with the
  * smallest late fraction seen. The threshold is the caller's: nothing here
- * chooses it. For a receiver that uses several microphones, apply the policy
- * to each and take the longest recommended guard. */
+ * chooses it. Each call judges one microphone. For a receiver that uses
+ * several, the guard must pass on every one: take the smallest candidate whose
+ * late fraction is VALID and at or below the threshold on all of them, and if
+ * there is none there is no joint recommendation. Taking the longest of the
+ * per-microphone recommendations is not the same: on a retained 2026-11-10
+ * recording one Pixel microphone recommended 8192 samples at 1% while the
+ * other had 1.19% late at 8192. */
 #define CYRINX_MEASURE_GUARD_POLICY_V1 1u
 
 #define CYRINX_MEASURE_GUARD_RECOMMENDED 0u
