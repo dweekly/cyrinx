@@ -52,7 +52,7 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
             starved.transfer(1, accepted.handle)?.state == terminal
         }
         let view = try #require(starved.transfer(1, accepted.handle))
-        #expect(view.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue && view.rounds == 3)
+        #expect(view.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue && view.rounds == 0)
     }
 
     @Test func nothingIsAdmittedOnAConnectionThatIsNotActive() throws {

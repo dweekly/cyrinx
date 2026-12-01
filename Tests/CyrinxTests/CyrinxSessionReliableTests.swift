@@ -322,6 +322,34 @@ enum Reliable {
         #expect(link.claimed[0] == [[42]])
     }
 
+    /// A responder whose 11,008-tick lease holds an announcement, a frame
+    /// and a return only when it owes no acknowledgement. `busy`: the
+    /// initiator keeps reliable messages coming, so one is owed every turn.
+    private func starvedReply(busy: Bool) throws -> cyrinx_session_transfer_view_t? {
+        let link = try MessageLink(seed: 11) { _, config in
+            config.turn_lease_ticks = 11008
+            config.max_rounds = 3
+        }
+        #expect(link.establish())
+        if busy {
+            for index in 0..<4 {
+                link.send(0, messageBytes(8 * 11 * 248, seed: UInt64(index)), reliable: true)
+            }
+        }
+        let reply = link.send(1, [42], reliable: true)
+        link.run(until: link.air.now + 600_000) { link.transfer(1, reply.handle)?.state == terminal }
+        return link.transfer(1, reply.handle)
+    }
+
+    @Test func owedAcknowledgementsEveryTurnStillEndTheMessageWithinTheRoundLimit() throws {
+        let starved = try #require(try starvedReply(busy: true))
+        #expect(
+            starved.state == terminal && starved.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
+        #expect(starved.rounds <= 3)  // ended by max_rounds + 1 starved turns, rounds unspent
+        // Control: the same responder and lease with a quiet peer delivers.
+        #expect(try starvedReply(busy: false)?.outcome == confirmed)
+    }
+
     @Test func aRefusalBeforeEverySegmentWasSentEndsTheMessage() throws {
         let link = try MessageLink(seed: 8)
         #expect(link.establish())

@@ -271,12 +271,18 @@ static bool plan_empty(const session_messages_t *msg);
  * and the next one is planned instead. */
 static uint32_t ack_fragments(const session_messages_t *msg);
 
+/* What the turn leaves for this endpoint's messages: acknowledgements owed
+ * go first. Planning and the starvation bound use this one budget. */
+static uint64_t plan_budget(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    uint64_t budget = turn_budget(session);
+    uint64_t owed = msg->ack_due ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
+    return budget > owed ? budget - owed : 0u;
+}
+
 static void ensure_plan(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
-    uint64_t budget = turn_budget(session);
-    /* Acknowledgements owed go first in the turn: plan with what they leave. */
-    uint64_t owed = msg->ack_due ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
-    budget = budget > owed ? budget - owed : 0u;
+    uint64_t budget = plan_budget(session);
     /* An announcement and at least one frame must fit; a shorter turn (an
      * idle poll's lease) is returned with the pending flag instead. */
     if (budget < session->control_airtime_ticks + session->bulk_airtime_ticks) {
@@ -354,16 +360,19 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     msg->turn_frames = 0;
     msg->turn_traffic = false;
     msg->ack_sent = 0;
-    /* A responder whose turn cannot carry an announcement and a frame
+    /* A responder whose turn (after acknowledgements it owes) cannot carry
+     * an announcement and a frame
      * returns it with the pending flag. When the turn that follows (the
      * initiator's full grant) is still too short, the head message spends
      * a round, so a peer whose leases never fit ends it within max_rounds. */
     transfer_t *head = head_outbound(session);
     bool starved = head != NULL && session->conn.role == CYRINX_SESSION_ROLE_RESPONDER &&
-                   turn_budget(session) < session->control_airtime_ticks + session->bulk_airtime_ticks;
+                   plan_budget(session) < session->control_airtime_ticks + session->bulk_airtime_ticks;
     if (starved && msg->asked_full) {
-        head->rounds++;
-        if (head->rounds >= session->max_rounds) {
+        /* Counted apart from rounds, so one turn crowded by acknowledgements
+         * owed does not spend a data round; bounded all the same. */
+        head->starved++;
+        if (head->starved > session->max_rounds) {
             finish(session, head, evidence_outcome(head), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
         }
     }

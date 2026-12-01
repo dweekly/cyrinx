@@ -45,6 +45,7 @@ typedef struct session_transfer {
     uint32_t segments;
     uint32_t done; /* outbound: segments rendered; inbound: segments held */
     uint32_t rounds;
+    uint32_t starved; /* responder turns too short to send in after asking for a full one */
     uint32_t profile_id;
     uint32_t block_bytes;
     uint32_t blocks_per_frame;
