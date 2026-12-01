@@ -1,0 +1,387 @@
+#if os(macOS)
+    import CCyrinx
+    internal import CCyrinxAudioBridge
+
+    /// A device the link drives. The real one is `CoreAudioDevice`; tests supply doubles. A device
+    /// calls the bridge's C capture and render functions from its own threads and posts notices
+    /// with `cyrinx_audio_bridge_post_notice`.
+    protocol StreamAudioDevice: AnyObject {
+        func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription?
+        func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription?
+        /// Starts IO for the planned route. `bridge` is the pump's C bridge.
+        func start(bridge: OpaquePointer, route: StreamAudioRoute, input: Bool, output: Bool)
+            throws(StreamAudioError)
+        /// Stops IO. When it returns no capture or render call is in progress or will start.
+        func stop()
+        /// True while the system holds audio interrupted.
+        var isInterrupted: Bool { get }
+    }
+
+    /// The Apple audio adapter for macOS: the default input and output devices joined to the C
+    /// streaming receiver and transmitter. Experimental.
+    ///
+    /// The audio callbacks only copy PCM through the C bridge. Decoding, encoding and event
+    /// delivery run on this actor every `serviceInterval`, never on an audio thread. Events,
+    /// frames included, arrive on `events`, which buffers at most `eventBufferLimit` and then
+    /// drops the newest, counting drops in `report().eventsDropped`.
+    public actor StreamAudioLink {
+        public struct Configuration: Sendable {
+            /// Profile to receive, or nil for a send-only link.
+            public var receiveProfileID: UInt32?
+            /// Whether the link can transmit.
+            public var transmit: Bool
+            public var speakers: SpeakerRouting
+            public var capture: CaptureLayout
+            /// Rate the C contexts run at; every registered profile uses 48 kHz.
+            public var sampleRate: Double
+            /// Let Core Audio resample the output when the output device is not at
+            /// `sampleRate`. The route reports it. Input resampling is not implemented.
+            public var allowOutputResampling: Bool
+            /// Receiver settings; `channelCount` is replaced by the planned capture layout.
+            public var receiver: StreamReceiver.Configuration
+            public var transmitter: StreamTransmitter.Configuration
+            public var eventBufferLimit: Int
+            public var serviceInterval: Duration
+            /// Frames per bridge copy piece; any callback length is accepted.
+            public var scratchFrames: Int
+
+            public init(
+                receiveProfileID: UInt32? = nil, transmit: Bool = false, speakers: SpeakerRouting = .default,
+                capture: CaptureLayout = .automatic, sampleRate: Double = 48_000,
+                allowOutputResampling: Bool = false, receiver: StreamReceiver.Configuration = .init(),
+                transmitter: StreamTransmitter.Configuration = .init(), eventBufferLimit: Int = 256,
+                serviceInterval: Duration = .milliseconds(10), scratchFrames: Int = 4_096
+            ) {
+                self.receiveProfileID = receiveProfileID
+                self.transmit = transmit
+                self.speakers = speakers
+                self.capture = capture
+                self.sampleRate = sampleRate
+                self.allowOutputResampling = allowOutputResampling
+                self.receiver = receiver
+                self.transmitter = transmitter
+                self.eventBufferLimit = eventBufferLimit
+                self.serviceInterval = serviceInterval
+                self.scratchFrames = scratchFrames
+            }
+
+            /// The route preferences this configuration implies.
+            public var preferences: StreamAudioRoute.Preferences {
+                .init(
+                    sampleRate: sampleRate, capture: capture, speakers: speakers,
+                    allowOutputResampling: allowOutputResampling)
+            }
+        }
+
+        /// Everything the link recorded.
+        public struct Report: Sendable {
+            public let state: StreamAudioState
+            /// Lifecycle transitions, oldest first, at most 64.
+            public let lifecycle: [StreamAudioState]
+            public let route: StreamAudioRoute?
+            public let counters: StreamAudioCounters?
+            public let receiver: StreamReceiver.Snapshot?
+            public let transmitter: StreamTransmitter.Snapshot?
+            public let routeChanges: Int
+            public let rateChanges: Int
+            public let overloads: Int
+            public let interruptions: Int
+            public let deviceLosses: Int
+            public let eventsDropped: Int
+            public let consumerGone: Bool
+        }
+
+        public nonisolated let events: AsyncStream<StreamAudioEvent>
+        public let configuration: Configuration
+        private let continuation: AsyncStream<StreamAudioEvent>.Continuation
+        private let device: any StreamAudioDevice
+        private let receiveProfileOverride: BatchPHY.Profile?
+        private var pump: StreamAudioPump?
+        private var route: StreamAudioRoute?
+        private var state: StreamAudioState = .idle
+        private var lifecycle: [StreamAudioState] = [.idle]
+        private var serviceTask: Task<Void, Never>?
+        private var deviceRunning = false
+        private var routeChanges = 0
+        private var rateChanges = 0
+        private var overloads = 0
+        private var interruptions = 0
+        private var deviceLosses = 0
+        private var eventsDropped = 0
+        private var consumerGone = false
+
+        /// A link on the system's default input and output devices.
+        public init(configuration: Configuration) {
+            self.init(configuration: configuration, device: CoreAudioDevice())
+        }
+
+        /// `receiveProfile` replaces the registry lookup of `receiveProfileID` (test fixtures).
+        init(
+            configuration: Configuration, device: any StreamAudioDevice,
+            receiveProfile: BatchPHY.Profile? = nil
+        ) {
+            self.configuration = configuration
+            self.device = device
+            receiveProfileOverride = receiveProfile
+            (events, continuation) = AsyncStream.makeStream(
+                of: StreamAudioEvent.self,
+                bufferingPolicy: .bufferingOldest(max(1, configuration.eventBufferLimit)))
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.markConsumerGone() }
+            }
+        }
+
+        /// The route `start()` would use, from the current default devices, without starting
+        /// any audio IO.
+        public static func plannedRoute(_ configuration: Configuration) throws(StreamAudioError)
+            -> StreamAudioRoute
+        {
+            try plan(configuration, device: CoreAudioDevice())
+        }
+
+        static func plan(_ configuration: Configuration, device: any StreamAudioDevice)
+            throws(StreamAudioError)
+            -> StreamAudioRoute
+        {
+            var input: AudioDeviceDescription?
+            var output: AudioDeviceDescription?
+            if configuration.receiveProfileID != nil {
+                guard let found = try device.defaultInput() else { throw .noDevice("input") }
+                input = found
+            }
+            if configuration.transmit {
+                guard let found = try device.defaultOutput() else { throw .noDevice("output") }
+                output = found
+            }
+            return try StreamAudioRoute.plan(
+                input: input, output: output, preferences: configuration.preferences)
+        }
+
+        /// Plans the route, builds the C contexts on first start, starts device IO and the
+        /// service loop. Returns the realized route.
+        @discardableResult
+        public func start() throws(StreamAudioError) -> StreamAudioRoute {
+            guard state != .closed else { throw .notRunning }
+            if state == .running || state == .interrupted { return route! }
+            let planned = try Self.plan(configuration, device: device)
+            let pump = try preparePump(for: planned)
+            try startDevice(pump: pump, route: planned)
+            route = planned
+            transition(.running)
+            if serviceTask == nil {
+                let interval = configuration.serviceInterval
+                serviceTask = Task { [weak self] in
+                    while !Task.isCancelled {
+                        guard let self else { return }
+                        await self.tick()
+                        try? await Task.sleep(for: interval)
+                    }
+                }
+            }
+            return planned
+        }
+
+        /// Stops device IO and the service loop after a final service pass. The contexts and
+        /// their sample positions are kept, so `start()` resumes with a declared break.
+        public func stop() {
+            guard state == .running || state == .interrupted || isFailed else { return }
+            stopDevice()
+            serviceTask?.cancel()
+            serviceTask = nil
+            tick()
+            if !isFailed { transition(.stopped) }
+        }
+
+        /// Stops and ends the event stream.
+        public func close() {
+            stop()
+            transition(.closed)
+            continuation.finish()
+        }
+
+        /// Queues one message on the transmitter.
+        public func send(_ payload: [UInt8], profileID: UInt32) throws(StreamAudioError) -> UInt64 {
+            guard let pump else { throw .notRunning }
+            let profile: BatchPHY.Profile
+            do { profile = try BatchPHY.Profile(id: profileID) } catch {
+                throw .stream(
+                    StreamStatusError(code: CYRINX_STATUS_ERR_NOT_FOUND, call: "cyrinx_profile_v2_get_by_id"))
+            }
+            let message = try pump.send(payload, profile: profile)
+            tick()
+            return message
+        }
+
+        public func cancel(_ message: UInt64) throws(StreamAudioError) {
+            guard let pump else { throw .notRunning }
+            try pump.cancel(message)
+        }
+
+        /// Changes the speakers that carry the signal; takes effect at the next render call.
+        public func setSpeakers(_ speakers: SpeakerRouting) throws(StreamAudioError) {
+            guard let current = route else { throw .notRunning }
+            var preferences = configuration.preferences
+            preferences.speakers = speakers
+            let replanned = try StreamAudioRoute.plan(
+                input: current.input, output: current.output, preferences: preferences)
+            pump?.outputChannelMask = replanned.outputChannelMask
+            route = replanned
+        }
+
+        public func report() -> Report {
+            Report(
+                state: state, lifecycle: lifecycle, route: route, counters: pump?.counters(),
+                receiver: (try? pump?.receiverSnapshot()) ?? nil,
+                transmitter: (try? pump?.transmitterSnapshot()) ?? nil, routeChanges: routeChanges,
+                rateChanges: rateChanges, overloads: overloads, interruptions: interruptions,
+                deviceLosses: deviceLosses, eventsDropped: eventsDropped, consumerGone: consumerGone)
+        }
+
+        /// Runs one service pass now (the loop also runs every `serviceInterval`).
+        public func service() { tick() }
+    }
+
+    // MARK: - Internals
+
+    extension StreamAudioLink {
+
+        private var isFailed: Bool {
+            if case .failed = state { return true }
+            return false
+        }
+
+        private func preparePump(for planned: StreamAudioRoute) throws(StreamAudioError) -> StreamAudioPump {
+            if let pump {
+                // A restart may not change what the receiver was built for.
+                if pump.hasReceiver, pump.inputChannelMap.count != planned.captureChannels.count {
+                    throw .layoutUnavailable(
+                        "receiver was built for \(pump.inputChannelMap.count) channels; "
+                            + "the input now offers \(planned.captureChannels.count)")
+                }
+                return pump
+            }
+            var receiver: StreamReceiver?
+            if let id = configuration.receiveProfileID {
+                var settings = configuration.receiver
+                settings.channelCount = UInt32(planned.captureChannels.count)
+                do {
+                    let profile = try receiveProfileOverride ?? BatchPHY.Profile(id: id)
+                    receiver = try StreamReceiver(profile: profile, configuration: settings)
+                } catch let error as StreamStatusError {
+                    throw .stream(error)
+                } catch {
+                    throw .stream(
+                        StreamStatusError(
+                            code: CYRINX_STATUS_ERR_NOT_FOUND, call: "cyrinx_profile_v2_get_by_id"))
+                }
+            }
+            var transmitter: StreamTransmitter?
+            if configuration.transmit {
+                do { transmitter = try StreamTransmitter(configuration: configuration.transmitter) } catch {
+                    throw .stream(error)
+                }
+            }
+            let created = try StreamAudioPump(
+                receiver: receiver, transmitter: transmitter, scratchFrames: configuration.scratchFrames)
+            pump = created
+            return created
+        }
+
+        private func startDevice(pump: StreamAudioPump, route planned: StreamAudioRoute)
+            throws(StreamAudioError)
+        {
+            pump.disarm()
+            if pump.hasReceiver { try pump.setInputChannels(planned.captureChannels) }
+            pump.outputChannelMask = planned.outputChannelMask
+            pump.requestBreak()
+            pump.arm()
+            do {
+                try device.start(
+                    bridge: pump.bridge, route: planned, input: pump.hasReceiver, output: pump.hasTransmitter)
+            } catch {
+                pump.disarm()
+                transition(.failed("device start: \(error)"))
+                throw error
+            }
+            deviceRunning = true
+        }
+
+        private func stopDevice() {
+            if deviceRunning {
+                device.stop()
+                deviceRunning = false
+            }
+            pump?.disarm()
+        }
+
+        private func markConsumerGone() { consumerGone = true }
+
+        private func transition(_ next: StreamAudioState) {
+            guard next != state else { return }
+            state = next
+            lifecycle.append(next)
+            if lifecycle.count > 64 { lifecycle.removeFirst(lifecycle.count - 64) }
+            emit(.state(next))
+        }
+
+        private func emit(_ event: StreamAudioEvent) {
+            if case .dropped = continuation.yield(event) { eventsDropped += 1 }
+        }
+
+        private func tick() {
+            guard let pump else { return }
+            handleNotices(pump.takeNotices(), pump: pump)
+            do {
+                for event in try pump.service() { emit(event) }
+            } catch {
+                stopDevice()
+                transition(.failed("service: \(error)"))
+            }
+        }
+
+        private func handleNotices(_ bits: UInt32, pump: StreamAudioPump) {
+            guard bits != 0 else { return }
+            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD != 0 {
+                overloads += 1
+                emit(.overload)
+            }
+            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0 { handleInterruption(pump: pump) }
+            let routeBits =
+                CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE | CYRINX_AUDIO_BRIDGE_NOTICE_RATE
+                | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
+            if bits & routeBits != 0 {
+                if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
+                if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
+                if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
+                if state == .running { restart(pump: pump) }
+            }
+        }
+
+        private func handleInterruption(pump: StreamAudioPump) {
+            if device.isInterrupted {
+                guard state == .running else { return }
+                interruptions += 1
+                stopDevice()
+                transition(.interrupted)
+            } else if state == .interrupted {
+                restart(pump: pump)
+            }
+        }
+
+        /// Re-plans on the current default devices and restarts IO with a declared break. A
+        /// route the contexts cannot use stops the link with `failed`; nothing adapts silently.
+        private func restart(pump: StreamAudioPump) {
+            stopDevice()
+            do {
+                let planned = try Self.plan(configuration, device: device)
+                _ = try preparePump(for: planned)
+                try startDevice(pump: pump, route: planned)
+                route = planned
+                emit(.routeChanged(planned))
+                transition(.running)
+            } catch {
+                transition(.failed("route: \(error)"))
+            }
+        }
+    }
+#endif
