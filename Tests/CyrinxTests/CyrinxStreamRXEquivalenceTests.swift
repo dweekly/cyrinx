@@ -1,0 +1,328 @@
+import CCyrinx
+import Foundation
+import Testing
+
+/// C3-09: the streaming receiver delivers, for every frame of an unmodified capture, the payload,
+/// ordered block validity, selected receiver and reason that a batch decode of the same frame
+/// returns, at the frame's exact absolute sample range, whatever the chunking.
+@Suite struct CyrinxStreamRXEquivalenceTests {
+    static let layouts = [1, 2]
+    static let profileIDs: [UInt32] = Array(1...10)
+
+    /// Every event is a frame, in order, at its encoded offset, with the batch decision.
+    static func expectEquivalent(
+        _ events: [SRX.Event], _ capture: SRX.Capture, _ references: [SRX.Decision], _ label: String
+    ) {
+        let frames = events.compactMap(\.frame)
+        #expect(frames.count == events.count, "\(label): unexpected gap events")
+        #expect(frames.count == capture.frameStarts.count, "\(label): frame count")
+        for (index, frame) in frames.enumerated() where index < capture.frameStarts.count {
+            let start = UInt64(capture.frameStarts[index])
+            #expect(frame.frameStart == start, "\(label): frame \(index) start")
+            #expect(frame.frameEnd == start + UInt64(capture.frameSamples), "\(label): frame \(index) end")
+            #expect(frame.windowStart <= start, "\(label): frame \(index) window start")
+            #expect(frame.windowEnd >= frame.frameEnd, "\(label): frame \(index) window end")
+            #expect(frame.decision == references[index], "\(label): frame \(index) decision")
+        }
+        #expect(
+            events.enumerated().allSatisfy { index, event in
+                (event.frame?.sequence ?? event.gap?.sequence) == UInt64(index)
+            }, "\(label): sequence")
+    }
+
+    struct Case {
+        var profile: cyrinx_profile_v2_t
+        var capture: SRX.Capture
+        var references: [SRX.Decision]
+    }
+
+    static func makeCase(
+        id: UInt32, channels: Int, silences: [Int], seed: UInt64, noise: Float = 0.002
+    ) throws -> Case {
+        let profile = try #require(SRX.profile(id))
+        let capture = try #require(
+            SRX.capture(profile, channels: channels, silences: silences, seed: seed, noise: noise))
+        let references = try #require(SRX.references(profile, capture))
+        return Case(profile: profile, capture: capture, references: references)
+    }
+
+    @Test(arguments: profileIDs)
+    func wholeCaptureInOnePushMatchesBatch(id: UInt32) throws {
+        for channels in Self.layouts {
+            let fixture = try Self.makeCase(
+                id: id, channels: channels, silences: [3_000, 2_000], seed: UInt64(id) * 7 + UInt64(channels))
+            let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+            let events = SRX.feed(rx, fixture.capture, chunks: [fixture.capture.sampleFrames])
+            Self.expectEquivalent(events, fixture.capture, fixture.references, "profile \(id) x\(channels)")
+            #expect(fixture.references[0].blocksOk > 0, "profile \(id): reference decodes")
+        }
+    }
+
+    @Test(arguments: [(UInt32(6), 1), (UInt32(8), 2)])
+    func oneSamplePushesMatchBatch(id: UInt32, channels: Int) throws {
+        let fixture = try Self.makeCase(id: id, channels: channels, silences: [777, 300], seed: 41)
+        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+        let chunks = [Int](repeating: 1, count: fixture.capture.sampleFrames)
+        let events = SRX.feed(rx, fixture.capture, chunks: chunks)
+        Self.expectEquivalent(events, fixture.capture, fixture.references, "one-sample \(id) x\(channels)")
+    }
+
+    /// Split points on both sides of every structural boundary of the frame: chirp start and end,
+    /// end of the guard, end of the first cyclic prefix, first symbol end, last sample, and the
+    /// end of the decoder's tail margin.
+    static func boundaries(_ profile: cyrinx_profile_v2_t, start: Int, frameSamples: Int) -> [Int] {
+        let chirp = Int(CYRINX_BULK_CHIRP_LEN)
+        let guardEnd = chirp + Int(CYRINX_BULK_GUARD)
+        let prefix = Int(profile.cyclic_prefix)
+        let symbol = Int(profile.fft_size) + prefix
+        let offsets =
+            [0, chirp, guardEnd, guardEnd + prefix, guardEnd + symbol]
+            + [guardEnd + 2 * symbol + prefix, frameSamples]
+            + [frameSamples + Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES)]
+        return offsets.flatMap { offset in [start + offset - 1, start + offset, start + offset + 1] }
+    }
+
+    @Test(arguments: [(UInt32(1), 1), (UInt32(8), 2)])
+    func boundarySplitsMatchBatch(id: UInt32, channels: Int) throws {
+        let fixture = try Self.makeCase(id: id, channels: channels, silences: [5_000, 1_000], seed: 99)
+        let total = fixture.capture.sampleFrames
+        let splits = Self.boundaries(
+            fixture.profile, start: fixture.capture.frameStarts[0], frameSamples: fixture.capture.frameSamples
+        )
+        for split in splits where split > 0 && split < total {
+            let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+            let events = SRX.feed(rx, fixture.capture, chunks: [split, total - split])
+            Self.expectEquivalent(events, fixture.capture, fixture.references, "split \(split)")
+        }
+    }
+
+    /// 32 seeded schedules, round-robin over the 20 profile/layout pairs so every pair runs once
+    /// before any repeats. Each capture holds two frames with a short silence between them.
+    @Test(arguments: 0..<32)
+    func randomChunkSequencesMatchBatch(seed: Int) throws {
+        let pairs = Self.profileIDs.flatMap { id in Self.layouts.map { (id, $0) } }
+        let (id, channels) = pairs[seed % pairs.count]
+        var rng = SRX.Rng(state: UInt64(seed) &* 0x1234_5678 &+ 17)
+        let silences = [rng.below(9_000), rng.below(3_000), 300 + rng.below(4_000)]
+        let fixture = try Self.makeCase(id: id, channels: channels, silences: silences, seed: UInt64(seed))
+        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+        let chunks = SRX.randomChunks(total: fixture.capture.sampleFrames, seed: UInt64(seed) + 1_000)
+        let events = SRX.feed(rx, fixture.capture, chunks: chunks, seed: UInt64(seed) + 2_000)
+        Self.expectEquivalent(
+            events, fixture.capture, fixture.references, "seed \(seed) profile \(id) x\(channels)")
+    }
+
+    @Test(arguments: layouts)
+    func zeroGapConsecutiveFramesMatchBatch(channels: Int) throws {
+        let fixture = try Self.makeCase(id: 8, channels: channels, silences: [1_500, 0, 0, 0, 600], seed: 5)
+        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+        let chunks = SRX.randomChunks(total: fixture.capture.sampleFrames, seed: 77)
+        let events = SRX.feed(rx, fixture.capture, chunks: chunks, seed: 78)
+        Self.expectEquivalent(events, fixture.capture, fixture.references, "zero-gap x\(channels)")
+    }
+
+    @Test func insertedSilenceShiftsFramesExactly() throws {
+        let fixture = try Self.makeCase(id: 3, channels: 1, silences: [0, 48_000, 1, 12_345, 400], seed: 6)
+        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+        let chunks = SRX.randomChunks(total: fixture.capture.sampleFrames, seed: 79)
+        let events = SRX.feed(rx, fixture.capture, chunks: chunks)
+        Self.expectEquivalent(events, fixture.capture, fixture.references, "inserted silence")
+    }
+
+    /// The retained conformance replay for registered profile 8, plain and with the periodic
+    /// dropout the conformance corpus applies (zeroed runs; not a declared discontinuity).
+    @Test(arguments: [false, true])
+    func registeredReplayFixtureMatchesBatch(dropout: Bool) throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/conformance/registered-8-sparse.f32")
+        let data = try Data(contentsOf: url)
+        var samples = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        if dropout {
+            for index in samples.indices where index % 512 < 8 {
+                samples[index] = 0
+            }
+        }
+        let profile = try #require(SRX.profile(8))
+        let reference = try #require(SRX.batch(profile, primary: samples, secondary: nil))
+        let tail = [Float](repeating: 0, count: Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES))
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples + tail, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let events = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 3))
+        let frames = events.compactMap(\.frame)
+        #expect(frames.count == 1 && events.count == 1)
+        #expect(frames.first?.decision == reference)
+        #expect(reference.blocksOk > 0)
+    }
+
+    /// A lone or cut-off chirp shortly before a complete frame: its failed decode must not hide
+    /// the frame that follows it. Lengths are the whole chirp and a chirp interrupted at 2,000.
+    @Test(arguments: [Int(CYRINX_BULK_CHIRP_LEN), 2_000])
+    func loneChirpBeforeFrameDoesNotHideIt(length: Int) throws {
+        let fixture = try Self.makeCase(
+            id: 8, channels: 1, silences: [1_000 + length + 1_000, 1_000], seed: 14)
+        var samples = fixture.capture.interleaved
+        let start = fixture.capture.frameStarts[0]
+        for index in 0..<length {
+            samples[1_000 + index] += 0.8 * samples[start + index]
+        }
+        var capture = fixture.capture
+        capture.interleaved = samples
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 15))
+            .compactMap(\.frame)
+        let delivered = frames.filter { $0.frameStart == UInt64(start) }
+        #expect(delivered.map(\.decision) == [fixture.references[0]])
+        #expect(frames.allSatisfy { $0.frameStart == UInt64(start) || $0.decision.blocksOk == 0 })
+    }
+}
+
+/// Truncated transmissions, non-finite samples and producer index limits.
+extension CyrinxStreamRXEquivalenceTests {
+    /// A frame cut 512 samples short and followed at once by a complete frame: both are found,
+    /// because the scan does not skip the first frame's nominal span.
+    @Test func truncatedFrameFollowedAtOnceByAnother() throws {
+        let fixture = try Self.makeCase(id: 8, channels: 1, silences: [2_000, 0, 1_000], seed: 17)
+        let starts = fixture.capture.frameStarts
+        var capture = fixture.capture
+        capture.interleaved.removeSubrange((starts[1] - 512)..<starts[1])
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 18))
+            .compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(starts[0]), UInt64(starts[1] - 512)])
+        #expect(frames.last?.decision == fixture.references[1])
+    }
+
+    /// A NaN inside the chirp: the frame is located at its true start (non-finite samples read as
+    /// zero for detection, as in the FFT stage), so a continuity break right after the frame's
+    /// last sample does not cut it, and the decision is the batch one.
+    @Test func nonfiniteChirpSampleKeepsTheFrameStart() throws {
+        let fixture = try Self.makeCase(id: 8, channels: 1, silences: [3_000, 2_000], seed: 19)
+        let start = fixture.capture.frameStarts[0]
+        var capture = fixture.capture
+        capture.interleaved[start + 2] = .nan
+        let reference = try #require(SRX.references(fixture.profile, capture))
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let end = start + capture.frameSamples
+        capture.interleaved.withUnsafeBufferPointer { buffer in
+            _ = rx.push(buffer, from: 0, to: end)
+            #expect(cyrinx_stream_rx_declare_gap(rx.handle, 0) == CYRINX_STATUS_OK)
+            _ = rx.push(buffer, from: end, to: capture.sampleFrames)
+        }
+        rx.process()
+        let frames = rx.drainAll().compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(start)])
+        #expect(frames.map(\.decision) == reference)
+    }
+
+    /// Producer calls that would carry the absolute index past UINT64_MAX are refused, and a gap
+    /// left waiting for a free record is handed over by a zero-length push.
+    @Test func producerIndexCannotWrapAndLastGapCanBeFlushed() throws {
+        let profile = try #require(SRX.profile(1))
+        var config = SRX.config(channels: 1)
+        config.max_queued_events = 64
+        let rx = try #require(SRX.Receiver(profile, channels: 1, config: config))
+        #expect(cyrinx_stream_rx_declare_gap(rx.handle, 1) == CYRINX_STATUS_OK)
+        #expect(cyrinx_stream_rx_declare_gap(rx.handle, .max) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        for _ in 0..<Int(CYRINX_STREAM_RX_GAP_RECORDS) {
+            _ = cyrinx_stream_rx_declare_gap(rx.handle, 1)
+        }
+        rx.process()
+        var gaps = rx.drainAll().compactMap(\.gap)
+        #expect(gaps.count == Int(CYRINX_STREAM_RX_GAP_RECORDS))
+        #expect(rx.snapshot().producer_position == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
+        #expect(cyrinx_stream_rx_push(rx.handle, nil, 0) == CYRINX_STATUS_OK)
+        rx.process()
+        gaps += rx.drainAll().compactMap(\.gap)
+        #expect(gaps.last?.end == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
+        #expect(rx.snapshot().consumer_position == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
+    }
+}
+
+/// Retained two-microphone replay and detection on either channel.
+extension CyrinxStreamRXEquivalenceTests {
+    static func fixtureFloats(_ path: String) throws -> [Float] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(path)
+        return try Data(contentsOf: url).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    }
+
+    /// The 16-QAM rate-3/4 test geometry of the batch replay runner (Tests/BatchReplay/Profiles.h,
+    /// key 3) as a validated v2 profile.
+    static func goldenQAM16Profile() -> cyrinx_profile_v2_t? {
+        guard var profile = SRX.profile(1) else { return nil }
+        profile.id = 0xF003
+        profile.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        profile.modulation = CYRINX_MODULATION_16QAM.rawValue
+        profile.code_rate = CYRINX_CODE_RATE_3_4.rawValue
+        profile.low_frequency_hz = 1_101.5625
+        profile.high_frequency_hz = 22_992.1875
+        profile.symbol_count = 4
+        profile.block_count = 4
+        guard C3V2.restamp(&profile) == CYRINX_STATUS_OK,
+            cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK
+        else { return nil }
+        return profile
+    }
+
+    /// The retained two-microphone golden capture, in which the primary channel alone recovers
+    /// nothing and the receiver selects maximal-ratio combining. The primary channel's chirp
+    /// correlation is far below the detection threshold, so detection must use both channels.
+    @Test(arguments: [false, true])
+    func goldenTwoMicrophoneReplayMatchesBatch(reversed: Bool) throws {
+        let profile = try #require(Self.goldenQAM16Profile())
+        let first = try Self.fixtureFloats("Fixtures/golden/qam16_r34_mrc/rx_wave.bin")
+        let second = try Self.fixtureFloats("Fixtures/golden/qam16_r34_mrc/rx_wave2.bin")
+        let (primary, secondary) = reversed ? (second, first) : (first, second)
+        let count = min(primary.count, secondary.count)
+        let reference = try #require(
+            SRX.batch(profile, primary: Array(primary[..<count]), secondary: Array(secondary[..<count])))
+        #expect(reference.receiver == UInt32(CYRINX_BULK_DIVERSITY_MRC) && reference.blocksOk == 4)
+        var interleaved = [Float](repeating: 0, count: (count + 512) * 2)
+        for index in 0..<count {
+            interleaved[2 * index] = primary[index]
+            interleaved[2 * index + 1] = secondary[index]
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: interleaved, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let events = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 9))
+        #expect(events.compactMap(\.frame).map(\.decision) == [reference])
+    }
+
+    /// A frame the primary microphone hears too faintly to cross a detection threshold of 0.5,
+    /// while the second one hears it clearly: detection on either channel finds it, and the decode
+    /// (which synchronizes on the primary, as batch does) matches batch. A mono receiver fed the
+    /// primary channel alone finds nothing, so the second channel is what found the frame.
+    @Test func frameFaintOnPrimaryIsFoundOnSecondary() throws {
+        let profile = try #require(SRX.profile(8))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 77)))
+        let lead = 3_000
+        let total = lead + frame.count + 1_000
+        var rng = SRX.Rng(state: 404)
+        var interleaved = [Float](repeating: 0, count: total * 2)
+        for index in 0..<total {
+            let sample = index >= lead && index < lead + frame.count ? frame[index - lead] : 0
+            interleaved[2 * index] = 0.045 * sample + 0.05 * rng.unit()
+            interleaved[2 * index + 1] = sample + 0.002 * rng.unit()
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: interleaved, frameStarts: [lead], frameSamples: frame.count,
+            payloads: [])
+        let references = try #require(SRX.references(profile, capture))
+        #expect(references[0].blocksOk > 0 && references[0].receiver == UInt32(CYRINX_BULK_DIVERSITY_MRC))
+        var config = SRX.config(channels: 2, ingress: total)
+        config.detection_threshold = 0.5
+        let rx = try #require(SRX.Receiver(profile, channels: 2, config: config))
+        let events = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: total, seed: 16))
+        Self.expectEquivalent(events, capture, references, "faint primary")
+
+        let mono = SRX.Capture(
+            channels: 1, interleaved: capture.channel(0, 0..<total), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        config.channel_count = 1
+        let monoRx = try #require(SRX.Receiver(profile, channels: 1, config: config))
+        #expect(SRX.feed(monoRx, mono, chunks: [total]).isEmpty, "primary alone stays below the threshold")
+    }
+}
