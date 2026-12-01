@@ -14,6 +14,8 @@ public enum BatchPHY {
     ///
     /// Profiles 1 to 5 are unscrambled. Profiles 6 to 10 are the same five with a payload
     /// scrambler, which lets a frame of mostly zero bytes decode; see docs/BATCH_PHY.md.
+    /// Profiles 11 to 15 are scrambled desk profiles with long guards, decoded by the
+    /// clock-corrected receiver; see docs/DESK_PROFILES.md.
     public struct Profile: Sendable {
         fileprivate let raw: cyrinx_profile_v2_t
         public let frameSampleCount: Int
@@ -21,10 +23,10 @@ public enum BatchPHY {
         /// Bytes in one payload block. Block `i` occupies `i * blockByteCount` onward in a payload.
         public static let blockByteCount = Int(CYRINX_BULK_CRC_BLOCK)
 
-        /// Looks up a registered profile, scrambled or not, by its ID.
+        /// Looks up any registered profile by its ID.
         public init(id: UInt32) throws {
             var profile = Self.empty()
-            try BatchPHY.check(cyrinx_profile_v2_get_by_id(id, &profile))
+            try BatchPHY.check(cyrinx_profile_v2_get_by_id_all(id, &profile))
             try self.init(validating: profile)
         }
 
@@ -36,15 +38,23 @@ public enum BatchPHY {
 
         /// Every registered profile: the unscrambled ones in the order of `registered()`, then
         /// the scrambled ones.
+        /// This list does not grow when profiles with another receiver are added.
         public static func registeredIncludingScrambled() throws -> [Self] {
             try profiles(count: cyrinx_profile_v2_get_count())
         }
 
-        // The C registry lists the unscrambled profiles first, in their original order.
+        /// Every registered profile: those of `registeredIncludingScrambled()` in its order, then
+        /// the desk profiles, which use the clock-corrected receiver.
+        public static func allRegistered() throws -> [Self] {
+            try profiles(count: cyrinx_profile_v2_get_count_all())
+        }
+
+        // The C registry lists the unscrambled profiles first, in their original order, then the
+        // scrambled ones, then those with another receiver; each view is a prefix of the whole.
         private static func profiles(count: Int) throws -> [Self] {
             try (0..<count).map { index in
                 var profile = Self.empty()
-                try BatchPHY.check(cyrinx_profile_v2_get_by_index(index, &profile))
+                try BatchPHY.check(cyrinx_profile_v2_get_by_index_all(index, &profile))
                 return try Self(validating: profile)
             }
         }
@@ -107,6 +117,13 @@ public enum BatchPHY {
         /// The C scrambler mode, `CYRINX_PAYLOAD_SCRAMBLER_*`. It is part of the identity.
         public var payloadScrambler: UInt32 { raw.payload_scrambler }
         public var isScrambled: Bool { raw.payload_scrambler != CYRINX_PAYLOAD_SCRAMBLER_NONE.rawValue }
+        /// The C receiver, `CYRINX_RECEIVER_*`, that `BatchPHY.decode` uses for this profile. It
+        /// does not change the transmitted waveform. It is part of the identity when not released.
+        public var receiver: UInt32 { raw.receiver }
+        /// Whether decoding estimates and removes the two devices' clock offset first.
+        public var isClockCorrected: Bool {
+            raw.receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1.rawValue
+        }
     }
 
     /// A logical microphone channel in owned planar or interleaved PCM.
