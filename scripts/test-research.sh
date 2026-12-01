@@ -12,9 +12,24 @@
 # build, and a skipped test fails the run: most skips here mean a library was
 # not found, which is the failure this script exists to catch.
 #
+# --retained also runs the retained-replay tier (scratch/garage/retained_measure.py),
+# which compares the C measurements with the Python references on recordings kept
+# outside the repository and fails if that archive is absent. It is separate so
+# the checkout-only suites never depend on bench recordings.
+#
 # macOS only: the research libraries are built as dylibs. Needs numpy, scipy
 # and pytest in the project virtual environment.
 set -euo pipefail
+RETAINED=0
+for arg in "$@"; do
+    case "$arg" in
+    --retained) RETAINED=1 ;;
+    *)
+        echo "usage: $0 [--retained]" >&2
+        exit 2
+        ;;
+    esac
+done
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
@@ -74,4 +89,7 @@ CYRINX_BULK_CODEC_PATH="$CODEC_LIBRARY" run_suite scratch/hw20k
 # The garage tests load the research decoder as the codec, so its pilot-fit switch is reachable.
 CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LIBRARY" \
     CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" run_suite scratch/garage
+if [ "$RETAINED" -eq 1 ]; then
+    (cd scratch/garage && CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" "$PYTHON" -m pytest -q -rs retained_measure.py)
+fi
 echo "Research suites passed with no test skipped."

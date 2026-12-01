@@ -81,6 +81,7 @@ extern "C" {
 #define CYRINX_MEASURE_UNRESOLVED_AT_HORIZON 7u /* not reached by the declared horizon */
 #define CYRINX_MEASURE_UNSUPPORTED_FIT 8u       /* no diffuse decay to regress */
 #define CYRINX_MEASURE_NOT_APPLICABLE 9u        /* the input needed for it was not supplied */
+#define CYRINX_MEASURE_INVALID_NO_VARIATION 10u /* constant over the samples compared */
 
 /* ---------------- Shared types ---------------- */
 
@@ -121,7 +122,7 @@ typedef struct cyrinx_measure_passive_input {
     uint32_t abi_version;
     uint32_t channel_count;     /* 1 or 2 */
     uint32_t welch_nfft;        /* Welch segment, a power of two within the limits */
-    uint32_t band_count;        /* 1..CYRINX_MEASURE_MAX_BANDS */
+    uint32_t band_count;        /* 1..CYRINX_MEASURE_MAX_BANDS; each must hold a Welch bin centre */
     uint32_t max_duplicate_lag; /* 0..CYRINX_MEASURE_MAX_DUPLICATE_LAG */
     double clip_threshold;      /* finite, > 0: |sample| >= this counts as clipped */
     cyrinx_measure_band_t bands[CYRINX_MEASURE_MAX_BANDS];
@@ -149,15 +150,19 @@ typedef struct cyrinx_measure_passive_channel {
 
 typedef struct cyrinx_measure_channel_pair {
     uint32_t duplication; /* CYRINX_MEASURE_CHANNELS_* */
-    uint32_t validity;    /* VALID, NOT_APPLICABLE (one channel), or the failing channel's state */
+    /* VALID; NOT_APPLICABLE for one channel; INVALID_NONFINITE or INVALID_SILENT
+     * when either channel's compared samples are (non-finite first);
+     * INVALID_NO_VARIATION when either is constant over them. Clipping does
+     * not stop the comparison. */
+    uint32_t validity;
     int32_t best_lag; /* lag of best |correlation|: channel 1 sample i+lag pairs with channel 0 sample i */
     uint32_t reserved0;
-    uint64_t differing_samples;  /* raw samples that differ at lag 0 */
-    double zero_lag_correlation; /* Pearson correlation at lag 0 (DC removed) */
-    double best_correlation;     /* signed correlation at best_lag */
+    uint64_t differing_samples;  /* raw samples that differ at lag 0 (zero when NONFINITE) */
+    double zero_lag_correlation; /* Pearson correlation at lag 0 */
+    double best_correlation;     /* signed correlation at best_lag, each lag centred on its own overlap */
     double residual_fraction;    /* 1 - best_correlation^2 */
     double max_abs_difference;   /* max |ch0 - ch1| at lag 0 */
-    double covariance[3];        /* c00, c01, c11 at lag 0, DC removed */
+    double covariance[3];        /* c00, c01, c11 at lag 0, centred on the compared samples' means */
 } cyrinx_measure_channel_pair_t;
 
 #define CYRINX_MEASURE_PASSIVE_RESULT_ABI_VERSION 1u
@@ -174,7 +179,9 @@ typedef struct cyrinx_measure_passive_result {
 
 /* Room-tone level, noise spectrum per band, clipping and non-finite evidence
  * for each channel, and for two channels whether they carry one microphone.
- * Channels may differ in length; the pair is compared over the shorter. */
+ * Channels may differ in length; the pair is compared over the common first
+ * samples (as many as the shorter holds), with means taken over those. A band
+ * holding no Welch bin centre at welch_nfft is misuse, not a zero. */
 CYRINX_API cyrinx_abi_status_t cyrinx_measure_passive(const cyrinx_measure_passive_input_t *input,
                                                       const cyrinx_measure_allocator_t *allocator,
                                                       cyrinx_measure_passive_result_t *out_result);

@@ -237,7 +237,7 @@ static void passive_channel(double *x, uint64_t n, const cyrinx_measure_passive_
     r->validity = CYRINX_MEASURE_VALID;
 }
 
-/* Raw evidence of the two channels at lag 0, before DC removal. */
+/* Raw evidence of the two channels at lag 0. */
 static void pair_raw(const double *a, const double *b, uint64_t n, cyrinx_measure_channel_pair_t *p) {
     for (uint64_t i = 0; i < n; ++i) {
         double d = fabs(a[i] - b[i]);
@@ -248,45 +248,61 @@ static void pair_raw(const double *a, const double *b, uint64_t n, cyrinx_measur
     }
 }
 
-/* Correlation of a[i] with b[i + lag] over their overlap; a and b DC-removed. */
-static double lag_correlation(const double *a, const double *b, uint64_t n, int64_t lag) {
-    uint64_t a0 = lag >= 0 ? 0 : (uint64_t)(-lag);
-    uint64_t b0 = lag >= 0 ? (uint64_t)lag : 0;
-    uint64_t len = n - (lag >= 0 ? (uint64_t)lag : (uint64_t)(-lag));
+/* Pearson correlation of a[i] with b[i + lag] over their overlap, each centred
+ * on its own mean over that overlap. False when either side has no variation
+ * there. Covariances (population) go to cov[3] when it is non-NULL. */
+static bool lag_correlation(const double *a, const double *b, uint64_t n, int64_t lag, double *out,
+                            double cov[3]) {
+    const uint64_t shift = lag >= 0 ? (uint64_t)lag : (uint64_t)(-lag);
+    const uint64_t a0 = lag >= 0 ? 0 : shift, b0 = lag >= 0 ? shift : 0, len = n - shift;
+    double ma = 0.0, mb = 0.0;
+    for (uint64_t i = 0; i < len; ++i) {
+        ma += a[a0 + i];
+        mb += b[b0 + i];
+    }
+    ma /= (double)len;
+    mb /= (double)len;
     double ab = 0.0, aa = 0.0, bb = 0.0;
     for (uint64_t i = 0; i < len; ++i) {
-        double x = a[a0 + i], y = b[b0 + i];
+        const double x = a[a0 + i] - ma, y = b[b0 + i] - mb;
         ab += x * y;
         aa += x * x;
         bb += y * y;
     }
-    if (aa <= 0.0 || bb <= 0.0)
-        return 0.0;
-    return ab / sqrt(aa * bb);
+    if (cov != NULL) {
+        cov[0] = aa / (double)len;
+        cov[1] = ab / (double)len;
+        cov[2] = bb / (double)len;
+    }
+    if (!(aa > 0.0) || !(bb > 0.0))
+        return false;
+    double c = ab / sqrt(aa * bb);
+    *out = c > 1.0 ? 1.0 : (c < -1.0 ? -1.0 : c); /* rounding can step past +/-1 */
+    return true;
 }
 
+/* Compare two channels over their common first n samples (raw, finite). */
 static void pair_measure(const double *a, const double *b, uint64_t n, uint32_t max_lag,
                          cyrinx_measure_channel_pair_t *p) {
-    double c00 = 0.0, c01 = 0.0, c11 = 0.0;
-    for (uint64_t i = 0; i < n; ++i) {
-        c00 += a[i] * a[i];
-        c01 += a[i] * b[i];
-        c11 += b[i] * b[i];
+    double zero = 0.0;
+    if (!lag_correlation(a, b, n, 0, &zero, p->covariance)) {
+        /* A channel that does not vary gives no evidence either way. */
+        memset(p->covariance, 0, sizeof(p->covariance));
+        p->validity = CYRINX_MEASURE_INVALID_NO_VARIATION;
+        p->duplication = CYRINX_MEASURE_CHANNELS_UNDETERMINED;
+        return;
     }
-    p->covariance[0] = c00 / (double)n;
-    p->covariance[1] = c01 / (double)n;
-    p->covariance[2] = c11 / (double)n;
-    p->zero_lag_correlation = lag_correlation(a, b, n, 0);
+    p->zero_lag_correlation = zero;
     /* Never search past half the overlap: a lag must leave most samples paired. */
     int64_t limit = (int64_t)max_lag;
     if ((uint64_t)limit > n / 2)
         limit = (int64_t)(n / 2);
-    double best = p->zero_lag_correlation;
+    double best = zero;
     int64_t best_lag = 0;
     for (int64_t lag = -limit; lag <= limit; ++lag) {
-        if (lag == 0)
+        double c = 0.0;
+        if (lag == 0 || !lag_correlation(a, b, n, lag, &c, NULL))
             continue;
-        double c = lag_correlation(a, b, n, lag);
         if (fabs(c) > fabs(best)) {
             best = c;
             best_lag = lag;
@@ -295,7 +311,7 @@ static void pair_measure(const double *a, const double *b, uint64_t n, uint32_t 
     p->best_lag = (int32_t)best_lag;
     p->best_correlation = best;
     p->residual_fraction = 1.0 - best * best;
-    double zero_residual = 1.0 - p->zero_lag_correlation * p->zero_lag_correlation;
+    double zero_residual = 1.0 - zero * zero;
     if (zero_residual <= CYRINX_MEASURE_DUPLICATE_MAX_RESIDUAL)
         p->duplication = CYRINX_MEASURE_CHANNELS_DUPLICATE;
     else if (p->residual_fraction <= CYRINX_MEASURE_DUPLICATE_MAX_RESIDUAL)
@@ -303,6 +319,29 @@ static void pair_measure(const double *a, const double *b, uint64_t n, uint32_t 
     else
         p->duplication = CYRINX_MEASURE_CHANNELS_DISTINCT;
     p->validity = CYRINX_MEASURE_VALID;
+}
+
+/* The pair's state from the samples themselves: NONFINITE before SILENT,
+ * whichever channel holds them; VALID otherwise. */
+static uint32_t pair_samples_state(const double *a, const double *b, uint64_t n) {
+    bool nonzero_a = false, nonzero_b = false;
+    for (uint64_t i = 0; i < n; ++i) {
+        if (!isfinite(a[i]) || !isfinite(b[i]))
+            return CYRINX_MEASURE_INVALID_NONFINITE;
+        nonzero_a = nonzero_a || a[i] != 0.0;
+        nonzero_b = nonzero_b || b[i] != 0.0;
+    }
+    return nonzero_a && nonzero_b ? CYRINX_MEASURE_VALID : CYRINX_MEASURE_INVALID_SILENT;
+}
+
+/* Whether a band holds at least one Welch bin centre at this segment length. */
+static bool band_has_bin(const cyrinx_measure_band_t *band, uint32_t nfft) {
+    for (uint32_t k = 0; k <= nfft / 2; ++k) {
+        double f = (double)k * CYRINX_MEASURE_SAMPLE_RATE / (double)nfft;
+        if (f >= band->lo_hz && f <= band->hi_hz)
+            return true;
+    }
+    return false;
 }
 
 static bool passive_input_ok(const cyrinx_measure_passive_input_t *in, uint64_t logical[2]) {
@@ -321,7 +360,7 @@ static bool passive_input_ok(const cyrinx_measure_passive_input_t *in, uint64_t 
         !cyrinx_measure_threshold_ok(in->clip_threshold))
         return false;
     for (uint32_t b = 0; b < in->band_count; ++b)
-        if (!band_ok(&in->bands[b]))
+        if (!band_ok(&in->bands[b]) || !band_has_bin(&in->bands[b], nfft))
             return false;
     for (uint32_t c = 0; c < in->channel_count; ++c)
         if (!cyrinx_measure_channel_ok(&in->channels[c], &logical[c]))
@@ -383,50 +422,23 @@ cyrinx_abi_status_t cyrinx_measure_passive(const cyrinx_measure_passive_input_t 
 
     for (uint32_t c = 0; c < channels; ++c)
         cyrinx_measure_channel_read(&input->channels[c], logical[c], x[c]);
-    if (channels == 2) {
-        uint64_t n = logical[0] < logical[1] ? logical[0] : logical[1];
-        pair_raw(x[0], x[1], n, &r.pair);
-    }
-    for (uint32_t c = 0; c < channels; ++c)
-        passive_channel(x[c], logical[c], input, &fft, seg, spec, acc, window, window_power, &r.channels[c]);
-
     if (channels == 1) {
         r.pair.validity = CYRINX_MEASURE_NOT_APPLICABLE;
         r.pair.duplication = CYRINX_MEASURE_CHANNELS_UNDETERMINED;
     } else {
-        /* Clipping does not stop the comparison: a clipped duplicate is still a duplicate. */
-        uint32_t v = CYRINX_MEASURE_VALID;
-        for (uint32_t c = 0; c < 2 && v == CYRINX_MEASURE_VALID; ++c) {
-            uint32_t cv = r.channels[c].validity;
-            if (cv != CYRINX_MEASURE_VALID && cv != CYRINX_MEASURE_INVALID_CLIPPED)
-                v = cv;
-        }
-        if (v != CYRINX_MEASURE_VALID) {
-            uint64_t differing = r.pair.differing_samples;
-            double max_diff = r.pair.max_abs_difference;
-            memset(&r.pair, 0, sizeof(r.pair));
-            r.pair.validity = v;
-            r.pair.duplication = CYRINX_MEASURE_CHANNELS_UNDETERMINED;
-            if (v != CYRINX_MEASURE_INVALID_NONFINITE) {
-                r.pair.differing_samples = differing;
-                r.pair.max_abs_difference = max_diff;
-            }
-        } else {
-            /* A clipped channel kept its raw samples; remove DC here as passive_channel did. */
-            for (uint32_t c = 0; c < 2; ++c) {
-                if (r.channels[c].validity != CYRINX_MEASURE_INVALID_CLIPPED)
-                    continue;
-                double s = 0.0;
-                for (uint64_t i = 0; i < logical[c]; ++i)
-                    s += x[c][i];
-                s /= (double)logical[c];
-                for (uint64_t i = 0; i < logical[c]; ++i)
-                    x[c][i] -= s;
-            }
-            uint64_t n = logical[0] < logical[1] ? logical[0] : logical[1];
+        /* Over the common first n samples, before the per-channel pass removes
+         * each channel's own mean. Clipping does not stop the comparison: a
+         * clipped duplicate is still a duplicate. */
+        const uint64_t n = logical[0] < logical[1] ? logical[0] : logical[1];
+        r.pair.validity = pair_samples_state(x[0], x[1], n);
+        r.pair.duplication = CYRINX_MEASURE_CHANNELS_UNDETERMINED;
+        if (r.pair.validity != CYRINX_MEASURE_INVALID_NONFINITE)
+            pair_raw(x[0], x[1], n, &r.pair);
+        if (r.pair.validity == CYRINX_MEASURE_VALID)
             pair_measure(x[0], x[1], n, input->max_duplicate_lag, &r.pair);
-        }
     }
+    for (uint32_t c = 0; c < channels; ++c)
+        passive_channel(x[c], logical[c], input, &fft, seg, spec, acc, window, window_power, &r.channels[c]);
 
     for (uint32_t c = 0; c < 2; ++c)
         cyrinx_measure_free(&mem, x[c]);
