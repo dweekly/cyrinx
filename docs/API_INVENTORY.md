@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1100 classified identities comprise the complete surface emitted by the
+The 1147 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 390 | 126 | 660 |
-| **Total** | **98** | **225** | **536** | **241** | **1100** |
+| C | 45 | 99 | 437 | 126 | 707 |
+| **Total** | **98** | **225** | **583** | **241** | **1147** |
 
 The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -56,7 +56,7 @@ The C total includes all declarations from every header in
 | `cyrinx_profiles.h` | 0 | 0 | 87 | 0 | 87 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
-| `cyrinx_measure.h` | 0 | 0 | 90 | 0 | 90 |
+| `cyrinx_measure.h` | 0 | 0 | 137 | 0 | 137 |
 
 ## Reviewed Swift decisions
 

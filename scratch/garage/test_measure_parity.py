@@ -2,12 +2,15 @@
 
 Each test builds a recording, runs the Python reference (or numpy directly) and the C core on
 the same float32 samples, and requires agreement within a stated tolerance. The tolerances are
-for floating-point evaluation order, not for any approximation in the port.
+for floating-point evaluation order (direct convolution in numpy against FFT convolution in C,
+for example), not for any approximation in the port.
 """
 
 import numpy as np
 import pytest
 
+import acquire
+import delay_spread as ds
 import freqresp as F
 
 M = pytest.importorskip("measure_c")
@@ -21,8 +24,66 @@ def lib():
         pytest.skip(f"C measurement library not built: {exc}")
 
 
+@pytest.fixture(scope="module")
+def sounder(lib):
+    return M.Sounder(0.5)
+
+
 def _f32(x):
     return np.asarray(x, dtype=np.float32).astype(np.float64)
+
+
+def test_the_sweep_is_bit_identical_to_make_ess(lib):
+    for amp in (0.5, 0.25, 1.0):
+        x, _ = F.make_ess(amp=amp)
+        assert np.array_equal(M.ess_v1(amp), x)
+
+
+def _capture(taps, lead, tail, noise, seed):
+    x, _ = F.make_ess(amp=0.5)
+    h = np.zeros(max(d for d, _ in taps) + 1)
+    for d, g in taps:
+        h[d] += g
+    body = np.convolve(x.astype(np.float64), h)
+    cap = np.concatenate([np.zeros(lead), body, np.zeros(tail)])
+    return cap + np.random.default_rng(seed).normal(size=len(cap)) * noise
+
+
+@pytest.mark.parametrize("lead,tail,horizon_ms", [(10_000, 48_000, 500.0), (3_000, 4_000, 500.0),
+                                                  (20_000, 30_000, 120.0)])
+def test_impulse_response_matches_acquire_deconvolve(sounder, lead, tail, horizon_ms):
+    cap = _f32(_capture([(0, 1.0), (311, 0.5), (4000, 0.1)], lead, tail, 1e-4, seed=lead))
+    _, inv = F.make_ess(amp=0.5)
+    ref = acquire.deconvolve(cap, inv, F.SR, horizon_ms=horizon_ms)
+    out, ir = sounder.impulse_response(cap, horizon_samples=int(horizon_ms * 48), pre_tap_samples=240)
+    assert out.validity == M.VALID
+    assert out.peak_offset == ref.peak_idx
+    assert len(ir) == len(ref.ir)
+    assert out.horizon_ms == pytest.approx(ref.horizon_ms, abs=1e-9)
+    assert (out.support == M.SUPPORT_OK) == (ref.support == acquire.SUPPORT_OK)
+    # FFT against direct convolution: agreement to 1e-12 of the main tap.
+    assert np.max(np.abs(ir - ref.ir)) < 1e-12 * np.max(np.abs(ref.ir))
+
+
+def test_noise_reference_matches_python(sounder):
+    rng = np.random.default_rng(5)
+    tone = _f32(rng.normal(size=8 * F.SR) * 3e-4 + 0.001)
+    cap = _f32(_capture([(0, 1.0)], 1000, 30_000, 1e-4, seed=6))
+    _, inv = F.make_ess(amp=0.5)
+    ref = ds.NoiseReference.from_pcm(tone, inv, F.SR)
+    out, _ = sounder.impulse_response(cap, tone)
+    assert out.noise_validity == M.VALID
+    assert out.noise_samples_used == ref.samples_used
+    assert out.noise_power == pytest.approx(ref.power, rel=1e-9)
+
+
+def test_short_room_tone_is_refused_where_python_raises(sounder):
+    _, inv = F.make_ess(amp=0.5)
+    tone = _f32(np.random.default_rng(7).normal(size=len(inv)) * 1e-3)
+    with pytest.raises(ds.NoiseReferenceError):
+        ds.NoiseReference.from_pcm(tone, inv, F.SR)
+    out, _ = sounder.impulse_response(_f32(_capture([(0, 1.0)], 0, 30_000, 0.0, 0)), tone)
+    assert out.noise_validity == M.INVALID_TOO_SHORT
 
 
 def _welch_band_powers(x, bands, nfft=8192):

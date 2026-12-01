@@ -26,6 +26,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "hw20k"))
 
+import acquire  # noqa: E402
+import delay_spread as ds  # noqa: E402
 import freqresp as F  # noqa: E402
 import measure_c as M  # noqa: E402
 import retain  # noqa: E402
@@ -35,6 +37,7 @@ ARCHIVE = os.path.expanduser(os.environ.get("CYRINX_GARAGE_ARCHIVE") or os.envir
 BANDS = [(300, 23000), (300, 1000), (1000, 2000), (2000, 4000), (4000, 8000), (8000, 12000),
          (12000, 16000), (16000, 20000), (20000, 23000)]
 CLIP = 0.99
+HORIZON_MS = 500.0
 
 
 def _files(pattern):
@@ -80,6 +83,35 @@ def sweep_links():
 
 def _rel(a, b):
     return abs(a - b) / max(abs(b), 1e-300)
+
+
+def ir_rows():
+    """One row per link: the C impulse response and noise floor against acquire/delay_spread."""
+    _, inv = F.make_ess(amp=F.AMP)
+    sounder = M.Sounder(F.AMP)
+    rows = []
+    for name, capture, tone in sweep_links():
+        cap = np.asarray(capture, np.float32).astype(np.float64)
+        ton = np.asarray(tone, np.float32).astype(np.float64)
+        out, ir = sounder.impulse_response(cap, ton, horizon_samples=int(HORIZON_MS * 48), pre_tap_samples=240)
+        row = {"link": name, "c_validity": out.validity, "c_noise_validity": out.noise_validity}
+        if not np.any(cap):
+            row["python"] = "silent capture"
+            rows.append(row)
+            continue
+        ref = acquire.deconvolve(cap, inv, F.SR, horizon_ms=HORIZON_MS)
+        noise = ds.NoiseReference.from_pcm(ton, inv, F.SR)
+        row.update(
+            peak_offset_c=int(out.peak_offset), peak_offset_py=int(ref.peak_idx),
+            ir_length_c=int(out.ir_length), ir_length_py=len(ref.ir),
+            support_c="ok" if out.support == M.SUPPORT_OK else "ended-early", support_py=ref.support,
+            ir_max_abs_diff_rel=float(np.max(np.abs(ir - ref.ir)) / np.max(np.abs(ref.ir)))
+            if len(ir) == len(ref.ir) else None,
+            noise_power_c=out.noise_power, noise_power_py=noise.power,
+            noise_power_rel=_rel(out.noise_power, noise.power),
+            peak_to_noise_db_c=out.peak_to_noise_db)
+        rows.append(row)
+    return rows
 
 
 def passive_rows():
@@ -136,6 +168,23 @@ def pair_rows():
     return rows
 
 
+def test_retained_impulse_responses_match_the_python_reference():
+    rows = ir_rows()
+    assert len(rows) >= 15
+    for row in rows:
+        if "python" in row:
+            # The 2026-11-10 after-level-drop phone->Mac capture is all zeros: C refuses it.
+            assert row["c_validity"] == M.INVALID_SILENT and row["c_noise_validity"] == M.INVALID_SILENT
+            continue
+        assert row["c_validity"] == M.VALID, row
+        assert row["peak_offset_c"] == row["peak_offset_py"], row
+        assert row["ir_length_c"] == row["ir_length_py"], row
+        assert row["support_c"] == row["support_py"], row
+        assert row["ir_max_abs_diff_rel"] < 1e-9, row
+        assert row["c_noise_validity"] == M.VALID and row["noise_power_rel"] < 1e-9, row
+    assert sum("python" in row for row in rows) == 1
+
+
 def test_retained_room_tones_match_the_python_spectrum():
     rows = passive_rows()
     assert len(rows) >= 15
@@ -180,5 +229,6 @@ def _show(title, rows):
 
 
 if __name__ == "__main__":
+    _show("Impulse response and noise floor, C against acquire.deconvolve / NoiseReference", ir_rows())
     _show("Room tone, C against freqresp._welch", passive_rows())
     _show("Channel comparison", pair_rows())
