@@ -33,6 +33,8 @@ public final class LiveChatBenchDriver {
     private var discoveredAt: Double?
     private var connectingAt: Double?
     private var connectedAt: Double?
+    /// The peer of the last connection seen; stopping the link ends the connection.
+    private var connectionPeer: String?
 
     public init(model: ChatModel, client: LiveChatTransportClient, options: Options, label: String) {
         self.model = model
@@ -57,9 +59,10 @@ public final class LiveChatBenchDriver {
         }
         observe()
         await model.teardown()
-        let pass = succeeded
-        writeResult(pass: pass)
-        return pass
+        // A run whose requested result could not be written must not report success: the file
+        // at that path, if any, is an earlier run's.
+        let written = writeResult(pass: succeeded)
+        return succeeded && written
     }
 
     private var outgoingMessages: [ChatMessage] { model.messages.filter { $0.direction == .outgoing } }
@@ -80,6 +83,7 @@ public final class LiveChatBenchDriver {
 
     private func observe() {
         let now = Date().timeIntervalSince(started)
+        if let peer = client.diagnostics().connectionPeerIdHex { connectionPeer = peer }
         if discoveredAt == nil && !model.peers.isEmpty { discoveredAt = now }
         switch model.connection {
         case .connecting: if connectingAt == nil { connectingAt = now }
@@ -104,8 +108,9 @@ public final class LiveChatBenchDriver {
         }
     }
 
-    private func writeResult(pass: Bool) {
-        guard let path = options.resultPath else { return }
+    /// True when written, or when no result was requested.
+    private func writeResult(pass: Bool) -> Bool {
+        guard let path = options.resultPath else { return true }
         let diagnostics = client.diagnostics()
         func row(_ message: ChatMessage) -> [String: Any] {
             let idHex = message.id.map { String(format: "%02x", $0) }.joined()
@@ -135,7 +140,7 @@ public final class LiveChatBenchDriver {
             "discovered_s": discoveredAt ?? NSNull(), "connecting_s": connectingAt ?? NSNull(),
             "connected_s": connectedAt ?? NSNull(),
             "local_wire_id": diagnostics.localWireIdHex ?? NSNull(),
-            "connection_peer": diagnostics.connectionPeerIdHex ?? NSNull(),
+            "connection_peer": connectionPeer ?? NSNull(),
             "messages": model.messages.map(row),
             "message_gaps": model.messageGaps,
             "dropped_envelopes": diagnostics.droppedEnvelopes,
@@ -148,8 +153,10 @@ public final class LiveChatBenchDriver {
                 withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             // A result from an earlier run must not pass for this one: never overwrite.
             try data.write(to: URL(fileURLWithPath: path), options: [.withoutOverwriting])
+            return true
         } catch {
             FileHandle.standardError.write(Data("chat bench: cannot write the result: \(error)\n".utf8))
+            return false
         }
     }
 }

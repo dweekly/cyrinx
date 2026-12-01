@@ -106,6 +106,10 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private var peers: [UInt32: ChatPeer] = [:]
     private var presentPeers: Set<UInt32> = []
     private var nextSequence: UInt64 = 1
+    /// The link connection the current sequence scope belongs to (ENVELOPE.md: sequences are
+    /// scoped to one connection).
+    private var scopeConnection: UInt64?
+    private var stopAccepted = false
     private var outgoing: [Outgoing] = []
     private var seenMessageIds: [Data] = []
     private var seenMessageIdSet: Set<Data> = []
@@ -121,6 +125,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         var bytes: Int
         var status: ChatMessageDisplayStatus = .queued
         var cancelRequested = false
+        /// The link accepted the cancel command; until then it is retried after every service.
+        var cancelQueued = false
         var linkOutcome: String?
 
         var isTerminal: Bool {
@@ -259,7 +265,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             else { return }
             outgoing[index].cancelRequested = true
             if outgoing[index].transfer != 0 {
-                port.cancel(transfer: outgoing[index].transfer)
+                outgoing[index].cancelQueued = port.cancel(transfer: outgoing[index].transfer)
             }
             // The outcome arrives as the transfer's terminal event: `failed(cancelled)`, or
             // `delivered` when the receipt was already on its way (a cancel cannot recall a
@@ -317,6 +323,14 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         while let event = port.pollEvent() {
             handle(event)
         }
+        // Cancels the link's full command queue refused earlier.
+        for index in outgoing.indices
+        where outgoing[index].cancelRequested && !outgoing[index].cancelQueued
+            && outgoing[index].transfer != 0
+            && !outgoing[index].isTerminal
+        {
+            outgoing[index].cancelQueued = port.cancel(transfer: outgoing[index].transfer)
+        }
         // Complete messages, also those whose events were lost to a full event queue.
         while let entry = port.mailboxPeek() {
             guard let bytes = port.claim(transfer: entry.transfer) else { break }
@@ -353,7 +367,12 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                 finish(index, .failed(reason: LinkConstants.reasonName(e.reason)), linkOutcome: "rejected")
             }
         case LinkConstants.eventEventsLost:
-            diagnosticsState.linkEventsLost += 1
+            diagnosticsState.linkEventsLost += max(e.value, 1)
+            // A lost event may have been a send's rejection or outcome, which will never come
+            // again: without that evidence no open message can be shown as anything but failed.
+            for index in outgoing.indices where !outgoing[index].isTerminal {
+                finish(index, .failed(reason: "linkEventsLost"), linkOutcome: "unknown")
+            }
         default:
             break
         }
@@ -375,6 +394,12 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             observePeer(e.peerWireId, tick: e.tick)
             if connection != .connecting { setConnection(.connecting) }
         case LinkConstants.connectionActive:
+            if scopeConnection != e.connection {
+                // A new connection is a new sequence scope at both ends.
+                scopeConnection = e.connection
+                nextSequence = 1
+                lastDeliveredSequence = [:]
+            }
             connectionPeer = e.peerWireId
             observePeer(e.peerWireId, tick: e.tick)
             setConnection(.connected)
@@ -394,7 +419,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         if e.transfer != 0 && outgoing[index].transfer == 0 {
             outgoing[index].transfer = e.transfer
             if outgoing[index].cancelRequested && !outgoing[index].isTerminal {
-                port.cancel(transfer: e.transfer)
+                outgoing[index].cancelQueued = port.cancel(transfer: e.transfer)
             }
         }
         switch e.state {
@@ -509,7 +534,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             setConnection(.disconnected(reason: connectionReason))
         }
         terminal = true
-        if started { _ = port.stop() }
+        if started { stopAccepted = port.stop() }
     }
 
     /// Keeps servicing the link (emitting nothing) until it reports stopped or the timeout runs
@@ -521,6 +546,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             let done: Bool = lock.withLock {
                 guard !portShutDown else { return true }
                 guard started else { return true }
+                // A full command queue refused the stop: ask again once servicing frees a slot.
+                if !stopAccepted { stopAccepted = port.stop() }
                 serviceLocked()
                 return port.lifecycle() == LinkConstants.lifecycleStopped
             }

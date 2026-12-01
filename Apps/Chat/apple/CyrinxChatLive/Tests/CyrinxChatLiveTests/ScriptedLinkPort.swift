@@ -23,6 +23,10 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
     }
 
     func stop() -> Bool {
+        if refuseCommands > 0 {
+            refuseCommands -= 1
+            return false
+        }
         stopCount += 1
         lifecycleValue = LinkConstants.lifecycleStopped
         return true
@@ -35,7 +39,17 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
         return .accepted(command: nextCommand)
     }
 
-    func cancel(transfer: UInt64) { cancels.append(transfer) }
+    /// How many stop and cancel commands to refuse as a full queue would, before accepting.
+    var refuseCommands = 0
+
+    func cancel(transfer: UInt64) -> Bool {
+        if refuseCommands > 0 {
+            refuseCommands -= 1
+            return false
+        }
+        cancels.append(transfer)
+        return true
+    }
     func service() {}
 
     func pollEvent() -> LinkPortEvent? { events.isEmpty ? nil : events.removeFirst() }
@@ -73,8 +87,11 @@ enum Script {
         return e
     }
 
-    static func connection(_ state: UInt32, peer wire: UInt32 = peer, reason: UInt32 = 0) -> LinkPortEvent {
+    static func connection(
+        _ state: UInt32, peer wire: UInt32 = peer, reason: UInt32 = 0, id: UInt64 = 1
+    ) -> LinkPortEvent {
         var e = LinkPortEvent(kind: LinkConstants.eventConnection)
+        e.connection = id
         e.state = state
         e.peerWireId = wire
         e.localWireId = local

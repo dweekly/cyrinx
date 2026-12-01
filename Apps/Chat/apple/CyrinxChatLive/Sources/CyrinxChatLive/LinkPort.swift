@@ -15,8 +15,8 @@ public protocol LinkPort: AnyObject {
     func stop() -> Bool
     /// `cyrinx_link_send` with no flags (a receipt is requested).
     func send(_ payload: [UInt8]) -> LinkSendResult
-    /// `cyrinx_link_cancel`.
-    func cancel(transfer: UInt64)
+    /// `cyrinx_link_cancel`; false when the command could not be queued (try again later).
+    func cancel(transfer: UInt64) -> Bool
     /// `cyrinx_link_service`.
     func service()
     /// `cyrinx_link_poll_event`, nil when there is none.
@@ -61,6 +61,10 @@ public struct LinkPortEvent: Equatable, Sendable {
     public var command: UInt64 = 0
     public var transfer: UInt64 = 0
     public var bytes: UInt64 = 0
+    /// The link-wide connection id (CONNECTION events), never reused.
+    public var connection: UInt64 = 0
+    /// Kind-specific; for EVENTS_LOST the number of events dropped.
+    public var value: UInt64 = 0
     /// The message's SHA-256 when the link has all of it, else nil.
     public var sha256: [UInt8]?
 
