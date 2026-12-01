@@ -7,6 +7,11 @@
 # Run it again after a change to the pins in scripts/ci/toolchain.sh; everything else it does is
 # left as it is once done.
 #
+# Before the first run: this repository is public, and a runner registered to it serves any
+# workflow that asks for its labels, including a workflow added or edited by a pull request from a
+# fork. The only gate is GitHub's approval of workflow runs for outside contributors' pull
+# requests. Decide that this is acceptable first; see "Continuous integration" in CONTRIBUTING.md.
+#
 # Two system users, both with no login shell and no extra groups (no sudo, no docker), homes under
 # /mnt/data as for trogdor's medcorder-ci runner:
 #
@@ -17,8 +22,9 @@
 # Root runs nothing that either user can write. The runner archive is checked against its pinned
 # SHA-256 before it is unpacked; the runner's own config.sh runs as cyrinx-ci; the systemd unit is
 # written here, root-owned, and starts the runner as cyrinx-ci (the runner's svc.sh is not used).
-# The toolchain installer is copied from this checkout to a root-owned file and run as
-# cyrinx-tools.
+# The toolchain installer is copied from this checkout to a root-owned file in a root-owned
+# directory (/opt/cyrinx-ci) and run as cyrinx-tools. Root writes nothing inside either service
+# user's home: the runner directory is created by cyrinx-ci.
 #
 # A new runner needs a registration token, which the script reads without echoing. Get one where
 # gh is signed in as a repository admin (it is valid for one hour):
@@ -33,7 +39,8 @@ readonly CI_HOME="/mnt/data/cyrinx-ci"
 readonly RUNNER_DIR="$CI_HOME/runner"
 readonly TOOLS_USER="cyrinx-tools"
 readonly TOOLS_HOME="/mnt/data/cyrinx-tools"
-readonly INSTALLER="$TOOLS_HOME/installer/toolchain.sh"
+readonly INSTALLER_DIR="/opt/cyrinx-ci"
+readonly INSTALLER="$INSTALLER_DIR/toolchain.sh"
 readonly RUNNER_NAME="trogdor-cyrinx"
 readonly RUNNER_LABELS="trogdor,cyrinx"
 readonly REPO_URL="https://github.com/dweekly/cyrinx"
@@ -62,7 +69,8 @@ done
 /usr/bin/chmod 750 "$CI_HOME"
 
 # 1. Pinned toolchains, installed by cyrinx-tools from a root-owned copy of the installer.
-/usr/bin/install -d -o root -g root -m 755 "$TOOLS_HOME/installer"
+# The installer's directory is root's, not a service user's, so neither can swap it on a rerun.
+/usr/bin/install -d -o root -g root -m 755 "$INSTALLER_DIR"
 /usr/bin/install -o root -g root -m 755 "$SOURCE_DIR/toolchain.sh" "$INSTALLER"
 /usr/sbin/runuser -u "$TOOLS_USER" -- /usr/bin/env HOME="$TOOLS_HOME" \
     CYRINX_TOOLCHAIN_DIR="$TOOLS_HOME/cache" /bin/bash "$INSTALLER" install swift static jdk kotlin android
@@ -72,7 +80,8 @@ done
 if [ -f "$RUNNER_DIR/.runner" ]; then
     echo "a runner is already configured in $RUNNER_DIR; leaving it as it is"
 else
-    /usr/bin/install -d -o "$CI_USER" -g "$CI_USER" -m 750 "$RUNNER_DIR"
+    # Created by cyrinx-ci itself: root writes nothing inside the service user's home.
+    /usr/sbin/runuser -u "$CI_USER" -- /usr/bin/mkdir -p -m 750 "$RUNNER_DIR"
     archive="$(/usr/bin/mktemp)"
     trap '/usr/bin/rm -f "$archive"' EXIT
     /usr/bin/curl --fail --location --silent --show-error --output "$archive" "$RUNNER_URL"

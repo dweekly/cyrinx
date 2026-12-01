@@ -2,8 +2,10 @@
 
 A skipped test has not passed, and a suite that found no tests proves nothing, yet both exit 0.
 
-    check-test-results.py junit DIR...     JUnit XML under each DIR (Gradle's build/test-results)
-    check-test-results.py swift-log FILE   the saved output of `swift test`
+    check-test-results.py junit DIR...         JUnit XML under each DIR (Gradle's build/test-results);
+                                               every DIR must hold at least one test
+    check-test-results.py swift-log FILE       the saved output of `swift test`
+    check-test-results.py unittest-log FILE    the saved output of `python -m unittest`
     check-test-results.py --self-test      run the negative controls below
 
 Exit status 1 names every skipped or failed test found, or says that no test ran.
@@ -19,21 +21,44 @@ from pathlib import Path
 SWIFT_SKIP = re.compile(r"(\bTest\b.* skipped\b|\bSuite\b.* skipped\b|with [1-9][0-9]* tests? skipped)")
 SWIFT_TESTING_RAN = re.compile(r"Test run with ([0-9]+) tests?\b.* passed")
 XCTEST_RAN = re.compile(r"Executed ([0-9]+) tests?, with 0 failures")
+UNITTEST_RAN = re.compile(r"^Ran ([0-9]+) tests? in ")
+UNITTEST_RESULT = re.compile(r"^(OK|FAILED)\b(.*)$")
 
 
 def check_junit(directories):
+    """Each directory is one requested test task and must have run at least one test."""
     problems, total = [], 0
-    reports = [path for directory in directories for path in sorted(Path(directory).rglob("TEST-*.xml"))]
-    for path in reports:
-        root = ElementTree.parse(path).getroot()
-        for case in root.iter("testcase"):
-            total += 1
-            name = f"{case.get('classname')}.{case.get('name')}"
-            for outcome in ("skipped", "failure", "error"):
-                if case.find(outcome) is not None:
-                    problems.append(f"{path}: {name} {outcome}")
+    for directory in directories:
+        ran = 0
+        for path in sorted(Path(directory).rglob("TEST-*.xml")):
+            root = ElementTree.parse(path).getroot()
+            for case in root.iter("testcase"):
+                ran += 1
+                name = f"{case.get('classname')}.{case.get('name')}"
+                for outcome in ("skipped", "failure", "error"):
+                    if case.find(outcome) is not None:
+                        problems.append(f"{path}: {name} {outcome}")
+        if ran == 0:
+            problems.append(f"no test results under {directory}")
+        total += ran
+    return problems, total
+
+
+def check_unittest_log(path):
+    problems, total, result = [], 0, None
+    for line in Path(path).read_text(errors="replace").splitlines():
+        found = UNITTEST_RAN.search(line)
+        if found:
+            total = int(found.group(1))
+        found = UNITTEST_RESULT.search(line)
+        if found:
+            result = line.strip()
+            if found.group(1) == "FAILED" or "skipped" in found.group(2) or "expected failures" in found.group(2):
+                problems.append(f"{path}: {result}")
+    if result is None:
+        problems.append(f"{path}: no unittest result line")
     if total == 0:
-        problems.append(f"no test results under {', '.join(map(str, directories))}")
+        problems.append(f"{path}: no unittest test ran")
     return problems, total
 
 
@@ -60,9 +85,14 @@ def self_test():
     swift_skip = swift_ok + "􀙟 Test disabledOne() skipped.\n"
     xctest_skip = "Executed 4 tests, with 1 test skipped and 0 failures (0 unexpected)\n"
     empty = "Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds\n"
+    unittest_ok = "Ran 53 tests in 0.011s\n\nOK\n"
+    unittest_skip = "Ran 53 tests in 0.011s\n\nOK (skipped=1)\n"
+    unittest_none = "Ran 0 tests in 0.000s\n\nOK\n"
     cases = [("junit", junit_ok, True), ("junit", junit_skip, False), ("junit", junit_fail, False),
-             ("junit", None, False), ("swift", swift_ok, True), ("swift", swift_skip, False),
-             ("swift", xctest_skip, False), ("swift", empty, False)]
+             ("junit", None, False), ("junit-pair", junit_ok, False), ("swift", swift_ok, True),
+             ("swift", swift_skip, False), ("swift", xctest_skip, False), ("swift", empty, False),
+             ("unittest", unittest_ok, True), ("unittest", unittest_skip, False),
+             ("unittest", unittest_none, False)]
     with tempfile.TemporaryDirectory() as tmp:
         for index, (kind, text, should_pass) in enumerate(cases):
             directory = Path(tmp) / str(index)
@@ -71,6 +101,13 @@ def self_test():
                 if text is not None:
                     (directory / "TEST-x.xml").write_text(text)
                 problems, _ = check_junit([directory])
+            elif kind == "junit-pair":
+                # One task with results and one that produced none must not pool into a pass.
+                (directory / "TEST-x.xml").write_text(text)
+                problems, _ = check_junit([directory, directory / "absent"])
+            elif kind == "unittest":
+                (directory / "log").write_text(text)
+                problems, _ = check_unittest_log(directory / "log")
             else:
                 (directory / "log").write_text(text)
                 problems, _ = check_swift_log(directory / "log")
@@ -88,6 +125,8 @@ def main(argv):
         problems, total = check_junit(argv[2:])
     elif len(argv) == 3 and argv[1] == "swift-log":
         problems, total = check_swift_log(argv[2])
+    elif len(argv) == 3 and argv[1] == "unittest-log":
+        problems, total = check_unittest_log(argv[2])
     else:
         print(__doc__, file=sys.stderr)
         return 2
