@@ -385,9 +385,28 @@ class ChatViewModel(
     /** The app left the foreground (not a rotation): a live session ends, releasing the microphone
      * and speaker. The simulated transport is unaffected. */
     fun onBackgrounded() {
-        val client = synchronized(this) { liveEnded = true; liveClient } ?: return
-        teardownScope.launch { client.disconnect() }
+        // A short stop (screen flicker, a dialog) is tolerated; a stop that lasts ends the session.
+        synchronized(this) {
+            backgroundJob?.cancel()
+            backgroundJob =
+                teardownScope.launch {
+                    kotlinx.coroutines.delay(BACKGROUND_GRACE_MS)
+                    val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient } ?: return@launch
+                    liveLog("chat live ended: in the background for ${BACKGROUND_GRACE_MS / 1000} s")
+                    client.disconnect()
+                }
+        }
     }
+
+    /** Back in the foreground before the grace ran out: the session continues. */
+    fun onForegrounded() {
+        synchronized(this) {
+            backgroundJob?.cancel()
+            backgroundJob = null
+        }
+    }
+
+    private var backgroundJob: kotlinx.coroutines.Job? = null
 
     override fun onCleared() {
         // The live link must stop with its audio still running, then release it; that outlives
@@ -399,6 +418,7 @@ class ChatViewModel(
     private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
+        const val BACKGROUND_GRACE_MS: Long = 10_000
         const val MICROPHONE_DENIED_REASON: String = "microphoneDenied"
         const val AUDIO_UNAVAILABLE_REASON: String = "audioUnavailable"
 

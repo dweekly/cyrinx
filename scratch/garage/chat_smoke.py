@@ -217,6 +217,13 @@ def run_ends(args, facts, folder, mac_tool, mac_text, phone_text, phone_result_n
                   "--es", "chat.live.sendText", phone_text, "--es", "chat.live.result", phone_result_name,
                   "--es", "chat.live.seconds", str(args.seconds)]
         checked(["shell", shlex.join(remote)], "chat app start")
+        # The app shows over the lock screen in live mode; check the display is awake, since a
+        # stopped activity ends its live session after 10 s.
+        time.sleep(1.5)
+        power = harness.adb(["shell", "dumpsys", "power"]).stdout
+        facts["phone_awake_after_start"] = "mWakefulness=Awake" in power
+        if not facts["phone_awake_after_start"]:
+            print("WARNING: the phone's display is not awake after the launch", file=sys.stderr)
         volume = (harness.temporary_mac_output_state(args.mac_volume) if args.mac_volume is not None
                   else contextlib.nullcontext())
         mac_log = unique(folder, "mac.stdout.txt")

@@ -90,6 +90,18 @@ class MainActivity : ComponentActivity() {
         }
         if (live) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // A trusted live launch shows over the lock screen and wakes the display, as the HIL
+            // app does: behind the keyguard the activity stops at once and its session would end
+            // (the first bench run with diagnostics showed exactly that).
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+                )
+            }
             val granted =
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
@@ -99,6 +111,11 @@ class MainActivity : ComponentActivity() {
                 microphone.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (live) viewModel.onForegrounded()
     }
 
     override fun onStop() {
