@@ -1,0 +1,718 @@
+/* Cyrinx 3.0 serialized session engine (C3-17). See cyrinx/cyrinx_session.h
+ * and docs/SESSION_ENGINE.md. */
+#include "cyrinx/cyrinx_session.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* Freeze the v1 layouts on every ABI (scripts/check-abi-layout.py compiles
+ * these for the 32-bit Android targets too). */
+_Static_assert(sizeof(cyrinx_session_config_t) == CYRINX_SESSION_CONFIG_V1_SIZE, "session config v1 size");
+_Static_assert(offsetof(cyrinx_session_config_t, allocator) == 48, "session config v1 layout");
+_Static_assert(offsetof(cyrinx_session_config_t, reserved1) == 56, "session config v1 layout");
+_Static_assert(sizeof(cyrinx_session_input_t) == CYRINX_SESSION_INPUT_V1_SIZE, "session input v1 size");
+_Static_assert(offsetof(cyrinx_session_input_t, now) == 16, "session input v1 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, arg0) == 56, "session input v1 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, output) == 64, "session input v1 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, reserved0) == 72, "session input v1 layout");
+_Static_assert(sizeof(cyrinx_session_effect_t) == 32, "session effect v1 size");
+_Static_assert(sizeof(cyrinx_session_step_result_t) == CYRINX_SESSION_STEP_RESULT_V1_SIZE,
+               "session step result v1 size");
+_Static_assert(offsetof(cyrinx_session_step_result_t, effects) == 64, "session step result v1 layout");
+_Static_assert(sizeof(cyrinx_session_change_t) == 32, "session change v1 size");
+_Static_assert(sizeof(cyrinx_session_event_t) == CYRINX_SESSION_EVENT_V1_SIZE, "session event v1 size");
+_Static_assert(offsetof(cyrinx_session_event_t, changes) == 32, "session event v1 layout");
+_Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V1_SIZE,
+               "session snapshot v1 size");
+
+#define DEFAULT_STARTUP_TIMEOUT_TICKS 5000u
+#define DEFAULT_CURSOR_LEASE_TICKS 60000u
+#define DEFAULT_EVENT_QUEUE_CAPACITY 32u
+/* The final three generations of an epoch are the shutdown reserve. */
+#define GENERATION_RESERVE 3u
+
+struct cyrinx_session {
+    cyrinx_session_allocator_t allocator;
+    uint64_t startup_timeout_ticks;
+    uint64_t cursor_lease_ticks;
+    uint64_t generation_limit;
+    uint32_t event_queue_capacity;
+
+    uint64_t random_state;
+    uint64_t last_now;
+
+    /* Lifecycle and ordering. */
+    uint64_t epoch_counter; /* last epoch issued; epochs are never reused */
+    uint64_t epoch;
+    uint64_t generation;
+    uint32_t lifecycle;
+    uint32_t lifecycle_reason;
+    bool active_run;
+
+    /* Effect tokens. A token is valid only while it is stored here. */
+    uint64_t next_token;
+    uint64_t open_token;     /* ordinary: valid in starting */
+    uint64_t teardown_token; /* teardown: valid in stopping */
+    uint64_t timer_token;    /* the armed timer, 0 when disarmed */
+    uint64_t timer_deadline;
+    uint64_t startup_deadline; /* 0 when not starting */
+
+    /* Diagnostics. */
+    uint64_t stale_results;
+    uint64_t events_dropped;
+    uint64_t observation_lost;
+
+    /* The single observation cursor and its retained commits. */
+    uint64_t next_cursor_id;
+    uint64_t cursor_id; /* 0 when none */
+    uint64_t cursor_lease_deadline;
+    uint64_t cursor_ack_epoch;
+    uint64_t cursor_ack_generation;
+    uint64_t cursor_queued_epoch; /* newest commit retained for the cursor */
+    uint64_t cursor_queued_generation;
+    bool cursor_overflow;
+    cyrinx_session_event_t *queue;
+    uint32_t queue_head;
+    uint32_t queue_count;
+
+    /* Per-step scratch. */
+    cyrinx_session_event_t pending;
+    cyrinx_session_step_result_t *result;
+    uint64_t now;
+};
+
+/* ---------------- Small helpers ---------------- */
+
+static void *default_allocate(void *context, size_t size) {
+    (void)context;
+    return malloc(size);
+}
+
+static void default_release(void *context, void *pointer) {
+    (void)context;
+    free(pointer);
+}
+
+static uint64_t issue_token(cyrinx_session_t *session) {
+    return ++session->next_token;
+}
+
+static bool after(uint64_t epoch_a, uint64_t generation_a, uint64_t epoch_b, uint64_t generation_b) {
+    return epoch_a > epoch_b || (epoch_a == epoch_b && generation_a > generation_b);
+}
+
+static void emit(cyrinx_session_t *session, uint32_t kind, uint32_t flags, uint64_t token,
+                 uint64_t deadline) {
+    cyrinx_session_step_result_t *result = session->result;
+    /* The per-step ceiling is a design bound; the handlers below never exceed
+     * it. Dropping silently would hide a defect, so fail loudly in debug. */
+    if (result->effect_count >= CYRINX_SESSION_MAX_EFFECTS) {
+        abort();
+    }
+    cyrinx_session_effect_t *effect = &result->effects[result->effect_count++];
+    effect->kind = kind;
+    effect->flags = flags;
+    effect->epoch = session->epoch;
+    effect->token = token;
+    effect->deadline = deadline;
+}
+
+static void add_change(cyrinx_session_t *session, uint32_t kind, uint32_t state, uint32_t reason,
+                       uint32_t detail, uint64_t handle, uint64_t value) {
+    cyrinx_session_event_t *pending = &session->pending;
+    if (pending->change_count >= CYRINX_SESSION_MAX_CHANGES) {
+        abort(); /* bounded by design: see CYRINX_SESSION_MAX_CHANGES */
+    }
+    cyrinx_session_change_t *change = &pending->changes[pending->change_count++];
+    change->kind = kind;
+    change->state = state;
+    change->reason = reason;
+    change->detail = detail;
+    change->handle = handle;
+    change->value = value;
+}
+
+static void retain_for_cursor(cyrinx_session_t *session) {
+    if (session->cursor_id == 0) {
+        return;
+    }
+    if (session->cursor_overflow || session->queue_count == session->event_queue_capacity) {
+        /* Sticky overflow: nothing more is retained until a successful rebase,
+         * so the cursor can never apply a commit across a gap. */
+        session->cursor_overflow = true;
+        session->events_dropped++;
+        return;
+    }
+    uint32_t slot = (session->queue_head + session->queue_count) % session->event_queue_capacity;
+    session->queue[slot] = session->pending;
+    session->queue_count++;
+    session->cursor_queued_epoch = session->pending.epoch;
+    session->cursor_queued_generation = session->pending.generation;
+}
+
+/* Publish the pending changes as one commit with the next generation. */
+static void commit(cyrinx_session_t *session) {
+    cyrinx_session_event_t *pending = &session->pending;
+    if (pending->change_count == 0) {
+        return;
+    }
+    session->generation++;
+    pending->struct_size = CYRINX_SESSION_EVENT_V1_SIZE;
+    pending->abi_version = CYRINX_SESSION_ABI_VERSION;
+    pending->epoch = session->epoch;
+    pending->generation = session->generation;
+    pending->reserved0 = 0;
+    retain_for_cursor(session);
+
+    cyrinx_session_step_result_t *result = session->result;
+    if (result->commit_count == 0) {
+        result->first_generation = session->generation;
+    }
+    result->last_generation = session->generation;
+    result->commit_count++;
+    pending->change_count = 0;
+}
+
+static void set_lifecycle(cyrinx_session_t *session, uint32_t lifecycle, uint32_t reason) {
+    session->lifecycle = lifecycle;
+    session->lifecycle_reason = reason;
+    add_change(session, CYRINX_SESSION_CHANGE_LIFECYCLE, lifecycle, reason, 0, session->epoch, 0);
+}
+
+static uint64_t generation_ceiling(const cyrinx_session_t *session) {
+    return session->generation_limit == 0 ? UINT64_MAX : session->generation_limit;
+}
+
+static void write_snapshot(const cyrinx_session_t *session, cyrinx_session_snapshot_t *out) {
+    uint32_t struct_size = out->struct_size;
+    memset(out, 0, CYRINX_SESSION_SNAPSHOT_V1_SIZE);
+    out->struct_size = struct_size;
+    out->abi_version = CYRINX_SESSION_ABI_VERSION;
+    out->epoch = session->epoch;
+    out->generation = session->generation;
+    out->lifecycle = session->lifecycle;
+    out->lifecycle_reason = session->lifecycle_reason;
+    out->has_active_run = session->active_run ? 1u : 0u;
+    out->event_queue_capacity = session->event_queue_capacity;
+    out->stale_results = session->stale_results;
+    out->events_dropped = session->events_dropped;
+    out->observation_lost = session->observation_lost;
+    out->cursor_id = session->cursor_id;
+    out->cursor_ack_epoch = session->cursor_id ? session->cursor_ack_epoch : 0;
+    out->cursor_ack_generation = session->cursor_id ? session->cursor_ack_generation : 0;
+    out->cursor_overflow = session->cursor_overflow ? 1u : 0u;
+}
+
+/* ---------------- Timer ---------------- */
+
+/* Arm the single session timer at the earliest internal deadline, or disarm
+ * it when nothing is due. Called once at the end of every applied step. */
+static void reschedule_timer(cyrinx_session_t *session) {
+    uint64_t deadline = 0;
+    if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STARTING && session->startup_deadline != 0) {
+        deadline = session->startup_deadline;
+    }
+    if (deadline == 0) {
+        if (session->timer_token != 0) {
+            session->timer_token = 0;
+            session->timer_deadline = 0;
+            emit(session, CYRINX_SESSION_EFFECT_DISARM_TIMER, 0, 0, 0);
+        }
+        return;
+    }
+    if (session->timer_token != 0 && session->timer_deadline == deadline) {
+        return;
+    }
+    session->timer_token = issue_token(session);
+    session->timer_deadline = deadline;
+    emit(session, CYRINX_SESSION_EFFECT_ARM_TIMER, 0, session->timer_token, deadline);
+}
+
+/* ---------------- Lifecycle ---------------- */
+
+/* Enter stopping: invalidate every ordinary token, keep the epoch, and request
+ * the bearer close under a teardown token. */
+static void enter_stopping(cyrinx_session_t *session, uint32_t reason) {
+    session->open_token = 0;
+    session->startup_deadline = 0;
+    session->teardown_token = issue_token(session);
+    set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_STOPPING, reason);
+    emit(session, CYRINX_SESSION_EFFECT_CLOSE_BEARER, 0, session->teardown_token, 0);
+}
+
+static void enter_failed(cyrinx_session_t *session, uint32_t reason) {
+    session->open_token = 0;
+    session->startup_deadline = 0;
+    set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_FAILED, reason);
+}
+
+static void enter_stopped(cyrinx_session_t *session, uint32_t reason) {
+    session->teardown_token = 0;
+    session->active_run = false;
+    set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_STOPPED, reason);
+}
+
+/* The shutdown reserve (contract section 7.1): instead of another ordinary
+ * commit at the reserve, commit failed, stopping and stopped in the final
+ * three generations. From failed or stopping only the remaining legal steps
+ * are taken. The bearer close is requested with a token that the stopped
+ * commit has already invalidated. */
+static void exhaust_generation(cyrinx_session_t *session) {
+    uint32_t reason = CYRINX_SESSION_REASON_GENERATION_EXHAUSTED;
+    if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STARTING ||
+        session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        enter_failed(session, reason);
+        commit(session);
+    }
+    if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_FAILED) {
+        session->teardown_token = 0;
+        set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_STOPPING, reason);
+        commit(session);
+    }
+    uint64_t teardown = session->teardown_token != 0 ? session->teardown_token : issue_token(session);
+    enter_stopped(session, reason);
+    commit(session);
+    emit(session, CYRINX_SESSION_EFFECT_CLOSE_BEARER, CYRINX_SESSION_EFFECT_FLAG_ALREADY_STOPPED, teardown,
+         0);
+}
+
+static cyrinx_abi_status_t reject(cyrinx_session_t *session, cyrinx_abi_status_t status, uint32_t reason) {
+    session->result->status = status;
+    session->result->reason = reason;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_REJECTED;
+    return status;
+}
+
+static cyrinx_abi_status_t handle_start(cyrinx_session_t *session) {
+    cyrinx_session_step_result_t *result = session->result;
+    switch (session->lifecycle) {
+    case CYRINX_SESSION_LIFECYCLE_STARTING:
+        result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
+        return CYRINX_STATUS_OK;
+    case CYRINX_SESSION_LIFECYCLE_RUNNING:
+        result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+        return CYRINX_STATUS_OK;
+    case CYRINX_SESSION_LIFECYCLE_STOPPING:
+        return reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_LIFECYCLE_STATE);
+    case CYRINX_SESSION_LIFECYCLE_FAILED:
+        return reject(session, CYRINX_STATUS_ERR_STATE, session->lifecycle_reason);
+    default:
+        break;
+    }
+    if (session->epoch_counter == UINT64_MAX) {
+        return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_GENERATION_EXHAUSTED);
+    }
+    session->epoch = ++session->epoch_counter;
+    session->generation = 0;
+    session->active_run = true;
+    session->open_token = issue_token(session);
+    session->startup_deadline = session->now + session->startup_timeout_ticks;
+    if (session->startup_deadline <= session->now) {
+        session->startup_deadline = UINT64_MAX; /* saturate rather than wrap */
+    }
+    set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_STARTING, CYRINX_SESSION_REASON_NONE);
+    emit(session, CYRINX_SESSION_EFFECT_OPEN_BEARER, 0, session->open_token, 0);
+    commit(session);
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_stop(cyrinx_session_t *session) {
+    cyrinx_session_step_result_t *result = session->result;
+    switch (session->lifecycle) {
+    case CYRINX_SESSION_LIFECYCLE_STOPPED:
+        result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+        return CYRINX_STATUS_OK;
+    case CYRINX_SESSION_LIFECYCLE_STOPPING:
+        result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
+        return CYRINX_STATUS_OK;
+    case CYRINX_SESSION_LIFECYCLE_STARTING:
+        enter_stopping(session, CYRINX_SESSION_REASON_STARTUP_INTERRUPTED);
+        break;
+    case CYRINX_SESSION_LIFECYCLE_FAILED:
+        enter_stopping(session, session->lifecycle_reason);
+        break;
+    default:
+        enter_stopping(session, CYRINX_SESSION_REASON_STOP_REQUESTED);
+        break;
+    }
+    commit(session);
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t discard_stale(cyrinx_session_t *session) {
+    session->stale_results++;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_DISCARDED_STALE;
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_effect_result(cyrinx_session_t *session,
+                                                const cyrinx_session_input_t *input) {
+    bool current_epoch = input->epoch == session->epoch && session->active_run;
+    if (current_epoch && input->token != 0 && input->token == session->open_token) {
+        if (input->status == CYRINX_STATUS_OK) {
+            session->open_token = 0;
+            session->startup_deadline = 0;
+            set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_RUNNING, CYRINX_SESSION_REASON_NONE);
+        } else {
+            enter_failed(session, CYRINX_SESSION_REASON_STARTUP_FAILED);
+        }
+        commit(session);
+        return CYRINX_STATUS_OK;
+    }
+    if (current_epoch && input->token != 0 && input->token == session->teardown_token) {
+        uint32_t reason = input->status == CYRINX_STATUS_OK ? session->lifecycle_reason
+                                                            : CYRINX_SESSION_REASON_TEARDOWN_FAILED;
+        enter_stopped(session, reason);
+        commit(session);
+        return CYRINX_STATUS_OK;
+    }
+    return discard_stale(session);
+}
+
+static cyrinx_abi_status_t handle_timer(cyrinx_session_t *session, const cyrinx_session_input_t *input) {
+    if (session->timer_token == 0 || input->token != session->timer_token) {
+        return discard_stale(session);
+    }
+    if (session->now < session->timer_deadline) {
+        /* Early firing: nothing is due. Re-arm at the same deadline. */
+        session->timer_token = 0;
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+        return CYRINX_STATUS_OK;
+    }
+    session->timer_token = 0;
+    session->timer_deadline = 0;
+    if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STARTING && session->startup_deadline != 0 &&
+        session->now >= session->startup_deadline) {
+        enter_failed(session, CYRINX_SESSION_REASON_STARTUP_TIMEOUT);
+        commit(session);
+        return CYRINX_STATUS_OK;
+    }
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_route_lost(cyrinx_session_t *session, const cyrinx_session_input_t *input) {
+    bool fatal = input->arg0 != 0;
+    if (fatal && (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STARTING ||
+                  session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING)) {
+        enter_failed(session, CYRINX_SESSION_REASON_TRANSPORT_FATAL);
+        commit(session);
+        return CYRINX_STATUS_OK;
+    }
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_reset(cyrinx_session_t *session) {
+    if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_STOPPED) {
+        return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_LIFECYCLE_STATE);
+    }
+    if (session->cursor_id != 0) {
+        return reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_CURSOR_BUSY);
+    }
+    session->stale_results = 0;
+    session->events_dropped = 0;
+    session->observation_lost = 0;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+/* ---------------- Observation ---------------- */
+
+static bool snapshot_output_ok(const void *output) {
+    return output != NULL &&
+           cyrinx_abi_accepts(output, CYRINX_SESSION_SNAPSHOT_V1_SIZE, CYRINX_SESSION_ABI_VERSION);
+}
+
+static void position_cursor_at_current(cyrinx_session_t *session) {
+    session->queue_head = 0;
+    session->queue_count = 0;
+    session->cursor_overflow = false;
+    session->cursor_ack_epoch = session->epoch;
+    session->cursor_ack_generation = session->generation;
+    session->cursor_queued_epoch = session->epoch;
+    session->cursor_queued_generation = session->generation;
+    uint64_t lease = session->now + session->cursor_lease_ticks;
+    session->cursor_lease_deadline = lease < session->now ? UINT64_MAX : lease;
+}
+
+static cyrinx_abi_status_t handle_subscribe(cyrinx_session_t *session, const cyrinx_session_input_t *input) {
+    if (!snapshot_output_ok(input->output)) {
+        return reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
+    }
+    if (session->cursor_id != 0) {
+        if (session->now < session->cursor_lease_deadline) {
+            return reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_CURSOR_BUSY);
+        }
+        /* The previous cursor's lease expired: record the loss explicitly. */
+        session->observation_lost++;
+        session->cursor_id = 0;
+    }
+    session->cursor_id = ++session->next_cursor_id;
+    position_cursor_at_current(session);
+    write_snapshot(session, (cyrinx_session_snapshot_t *)input->output);
+    session->result->handle = session->cursor_id;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_acknowledge(cyrinx_session_t *session,
+                                              const cyrinx_session_input_t *input) {
+    if (session->cursor_id == 0 || input->handle != session->cursor_id) {
+        return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_CURSOR_INVALID);
+    }
+    uint64_t epoch = input->epoch;
+    uint64_t generation = input->value;
+    if (after(epoch, generation, session->cursor_queued_epoch, session->cursor_queued_generation)) {
+        return reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_ACK_AHEAD);
+    }
+    if (after(epoch, generation, session->cursor_ack_epoch, session->cursor_ack_generation)) {
+        while (session->queue_count > 0) {
+            const cyrinx_session_event_t *head = &session->queue[session->queue_head];
+            if (after(head->epoch, head->generation, epoch, generation)) {
+                break;
+            }
+            session->queue_head = (session->queue_head + 1) % session->event_queue_capacity;
+            session->queue_count--;
+        }
+        session->cursor_ack_epoch = epoch;
+        session->cursor_ack_generation = generation;
+    }
+    uint64_t lease = session->now + session->cursor_lease_ticks;
+    session->cursor_lease_deadline = lease < session->now ? UINT64_MAX : lease;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_rebase(cyrinx_session_t *session, const cyrinx_session_input_t *input) {
+    if (session->cursor_id == 0 || input->handle != session->cursor_id) {
+        return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_CURSOR_INVALID);
+    }
+    if (!snapshot_output_ok(input->output)) {
+        return reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
+    }
+    position_cursor_at_current(session);
+    write_snapshot(session, (cyrinx_session_snapshot_t *)input->output);
+    session->result->handle = session->cursor_id;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+static cyrinx_abi_status_t handle_release(cyrinx_session_t *session, const cyrinx_session_input_t *input) {
+    if (session->cursor_id == 0 || input->handle != session->cursor_id) {
+        return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_CURSOR_INVALID);
+    }
+    session->cursor_id = 0;
+    session->queue_head = 0;
+    session->queue_count = 0;
+    session->cursor_overflow = false;
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    return CYRINX_STATUS_OK;
+}
+
+static bool is_observation_input(uint32_t kind) {
+    return kind == CYRINX_SESSION_INPUT_SUBSCRIBE || kind == CYRINX_SESSION_INPUT_ACKNOWLEDGE ||
+           kind == CYRINX_SESSION_INPUT_REBASE || kind == CYRINX_SESSION_INPUT_RELEASE_CURSOR;
+}
+
+/* ---------------- Public entry points ---------------- */
+
+void cyrinx_session_config_init(cyrinx_session_config_t *config) {
+    if (config == NULL) {
+        return;
+    }
+    memset(config, 0, sizeof(*config));
+    config->struct_size = CYRINX_SESSION_CONFIG_V1_SIZE;
+    config->abi_version = CYRINX_SESSION_ABI_VERSION;
+    config->random_seed = 0;
+    config->startup_timeout_ticks = DEFAULT_STARTUP_TIMEOUT_TICKS;
+    config->cursor_lease_ticks = DEFAULT_CURSOR_LEASE_TICKS;
+    config->generation_limit = 0;
+    config->event_queue_capacity = DEFAULT_EVENT_QUEUE_CAPACITY;
+}
+
+static bool config_valid(const cyrinx_session_config_t *config) {
+    if (!cyrinx_abi_accepts(config, CYRINX_SESSION_CONFIG_V1_SIZE, CYRINX_SESSION_ABI_VERSION)) {
+        return false;
+    }
+    if (config->event_queue_capacity == 0 || config->event_queue_capacity > CYRINX_SESSION_MAX_EVENT_QUEUE) {
+        return false;
+    }
+    if (config->startup_timeout_ticks == 0 || config->cursor_lease_ticks == 0) {
+        return false;
+    }
+    if (config->generation_limit != 0 && config->generation_limit < 4) {
+        return false;
+    }
+    if (config->reserved0 != 0 || config->reserved1 != 0) {
+        return false;
+    }
+    const cyrinx_session_allocator_t *allocator = config->allocator;
+    if (allocator != NULL && (allocator->allocate == NULL || allocator->release == NULL)) {
+        return false;
+    }
+    return true;
+}
+
+cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
+                                          cyrinx_session_t **out_session) {
+    if (out_session == NULL || !config_valid(config)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    cyrinx_session_allocator_t allocator = {default_allocate, default_release, NULL};
+    if (config->allocator != NULL) {
+        allocator = *config->allocator;
+    }
+    cyrinx_session_t *session = (cyrinx_session_t *)allocator.allocate(allocator.context, sizeof(*session));
+    if (session == NULL) {
+        return CYRINX_STATUS_ERR_INTERNAL;
+    }
+    memset(session, 0, sizeof(*session));
+    size_t queue_bytes = (size_t)config->event_queue_capacity * sizeof(cyrinx_session_event_t);
+    session->queue = (cyrinx_session_event_t *)allocator.allocate(allocator.context, queue_bytes);
+    if (session->queue == NULL) {
+        allocator.release(allocator.context, session);
+        return CYRINX_STATUS_ERR_INTERNAL;
+    }
+    memset(session->queue, 0, queue_bytes);
+    session->allocator = allocator;
+    session->startup_timeout_ticks = config->startup_timeout_ticks;
+    session->cursor_lease_ticks = config->cursor_lease_ticks;
+    session->generation_limit = config->generation_limit;
+    session->event_queue_capacity = config->event_queue_capacity;
+    session->random_state = config->random_seed;
+    session->lifecycle = CYRINX_SESSION_LIFECYCLE_STOPPED;
+    *out_session = session;
+    return CYRINX_STATUS_OK;
+}
+
+void cyrinx_session_destroy(cyrinx_session_t *session) {
+    if (session == NULL) {
+        return;
+    }
+    cyrinx_session_allocator_t allocator = session->allocator;
+    allocator.release(allocator.context, session->queue);
+    allocator.release(allocator.context, session);
+}
+
+static void begin_result(cyrinx_session_step_result_t *result) {
+    uint32_t struct_size = result->struct_size;
+    memset(result, 0, CYRINX_SESSION_STEP_RESULT_V1_SIZE);
+    result->struct_size = struct_size;
+    result->abi_version = CYRINX_SESSION_ABI_VERSION;
+    result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+}
+
+cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_t *session, const cyrinx_session_input_t *input,
+                                        cyrinx_session_step_result_t *result) {
+    if (!cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V1_SIZE, CYRINX_SESSION_ABI_VERSION)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    begin_result(result);
+    if (session == NULL ||
+        !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V1_SIZE, CYRINX_SESSION_ABI_VERSION) ||
+        input->reserved0 != 0) {
+        result->status = CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+        result->disposition = CYRINX_SESSION_DISPOSITION_REJECTED;
+        return result->status;
+    }
+    session->result = result;
+    session->pending.change_count = 0;
+    if (input->now < session->last_now) {
+        return reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_TIME_REVERSED);
+    }
+    session->now = input->now;
+
+    /* Shutdown reserve: once an epoch's generation reaches the reserve, the
+     * next admitted non-observation input is superseded by the exhaustion
+     * cascade (docs/SESSION_ENGINE.md, interpretation 2). */
+    bool exhausted = session->lifecycle != CYRINX_SESSION_LIFECYCLE_STOPPED &&
+                     !is_observation_input(input->kind) &&
+                     session->generation >= generation_ceiling(session) - GENERATION_RESERVE;
+    cyrinx_abi_status_t status;
+    if (exhausted && input->kind >= CYRINX_SESSION_INPUT_START &&
+        input->kind <= CYRINX_SESSION_INPUT_RELEASE_CURSOR) {
+        exhaust_generation(session);
+        result->disposition = CYRINX_SESSION_DISPOSITION_EXHAUSTED;
+        status = CYRINX_STATUS_OK;
+    } else {
+        switch (input->kind) {
+        case CYRINX_SESSION_INPUT_START:
+            status = handle_start(session);
+            break;
+        case CYRINX_SESSION_INPUT_STOP:
+            status = handle_stop(session);
+            break;
+        case CYRINX_SESSION_INPUT_RESET:
+            status = handle_reset(session);
+            break;
+        case CYRINX_SESSION_INPUT_EFFECT_RESULT:
+            status = handle_effect_result(session, input);
+            break;
+        case CYRINX_SESSION_INPUT_TIMER_FIRED:
+            status = handle_timer(session, input);
+            break;
+        case CYRINX_SESSION_INPUT_ROUTE_LOST:
+            status = handle_route_lost(session, input);
+            break;
+        case CYRINX_SESSION_INPUT_SUBSCRIBE:
+            status = handle_subscribe(session, input);
+            break;
+        case CYRINX_SESSION_INPUT_ACKNOWLEDGE:
+            status = handle_acknowledge(session, input);
+            break;
+        case CYRINX_SESSION_INPUT_REBASE:
+            status = handle_rebase(session, input);
+            break;
+        case CYRINX_SESSION_INPUT_RELEASE_CURSOR:
+            status = handle_release(session, input);
+            break;
+        default:
+            status = reject(session, CYRINX_STATUS_ERR_UNSUPPORTED, CYRINX_SESSION_REASON_NONE);
+            break;
+        }
+    }
+    if (status != CYRINX_STATUS_OK) {
+        result->effect_count = 0;
+        session->result = NULL;
+        return status;
+    }
+    session->last_now = input->now;
+    if (!exhausted) {
+        reschedule_timer(session);
+    } else if (session->timer_token != 0) {
+        session->timer_token = 0;
+        session->timer_deadline = 0;
+        emit(session, CYRINX_SESSION_EFFECT_DISARM_TIMER, 0, 0, 0);
+    }
+    result->status = CYRINX_STATUS_OK;
+    session->result = NULL;
+    return CYRINX_STATUS_OK;
+}
+
+cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_t *session,
+                                            cyrinx_session_snapshot_t *out_snapshot) {
+    if (session == NULL || !snapshot_output_ok(out_snapshot)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    write_snapshot(session, out_snapshot);
+    return CYRINX_STATUS_OK;
+}
+
+cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_t *session, uint64_t cursor,
+                                              cyrinx_session_event_t *out_event) {
+    if (session == NULL ||
+        !cyrinx_abi_accepts(out_event, CYRINX_SESSION_EVENT_V1_SIZE, CYRINX_SESSION_ABI_VERSION)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    if (session->cursor_id == 0 || cursor != session->cursor_id) {
+        return CYRINX_STATUS_ERR_STATE;
+    }
+    if (session->queue_count == 0) {
+        return session->cursor_overflow ? CYRINX_STATUS_ERR_STATE : CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    uint32_t struct_size = out_event->struct_size;
+    memcpy(out_event, &session->queue[session->queue_head], CYRINX_SESSION_EVENT_V1_SIZE);
+    out_event->struct_size = struct_size;
+    return CYRINX_STATUS_OK;
+}
