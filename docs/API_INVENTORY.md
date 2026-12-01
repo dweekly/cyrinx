@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 915 classified identities comprise the complete surface emitted by the
+The 1007 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 205 | 126 | 475 |
-| **Total** | **98** | **225** | **351** | **241** | **915** |
+| C | 45 | 99 | 297 | 126 | 567 |
+| **Total** | **98** | **225** | **443** | **241** | **1007** |
 
 The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -55,6 +55,7 @@ The C total includes all declarations from every header in
 | `cyrinx_base.h` | 0 | 0 | 20 | 0 | 20 |
 | `cyrinx_profiles.h` | 0 | 0 | 47 | 0 | 47 |
 | `cyrinx_batch.h` | 0 | 0 | 43 | 0 | 43 |
+| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
 
 ## Reviewed Swift decisions
 
@@ -166,6 +167,10 @@ legacy signature/key/security inputs to explicit `SecurityStatus`.
 - `cyrinx_link_in_memory`; and
 - sounder bit loading.
 
+The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
+transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
+experimental until C3-10 promotes.
+
 ### Replace
 
 - stream IDs/flags, QoS, frame type, gear, event, channel report, metrics,
@@ -258,7 +263,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 915 entries. File, line, and declaration spelling
+paths are unique across all 1007 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while

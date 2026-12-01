@@ -99,10 +99,19 @@ let package = Package(
                 .headerSearchPath(".")
             ]
         ),
+        // Test-support C target: counts allocator calls made by one thread inside a marked
+        // window, to prove the streaming transmitter's render path does not allocate. Not a
+        // product.
+        .target(
+            name: "CRealtimeProbe",
+            path: "Tests/CRealtimeProbe",
+            publicHeadersPath: "include"
+        ),
         .testTarget(
             name: "CyrinxTests",
             dependencies: [
-                "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics"
+                "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics",
+                "CRealtimeProbe"
             ],
             path: "Tests/CyrinxTests"
         )
