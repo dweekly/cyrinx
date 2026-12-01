@@ -12,7 +12,7 @@ import Testing
             #expect(cyrinx_diag_kind_schema_version(kind) == 1)
         }
         let reserved = [CYRINX_DIAG_KIND_RESERVED_RX_EVENT, CYRINX_DIAG_KIND_RESERVED_RX_SNAPSHOT]
-        for kind in reserved + [0, 2, 9, 999] {
+        for kind in reserved + [0, 14, 999] {
             #expect(cyrinx_diag_kind_name(kind) == nil)
             #expect(cyrinx_diag_kind_schema_version(kind) == 0)
         }

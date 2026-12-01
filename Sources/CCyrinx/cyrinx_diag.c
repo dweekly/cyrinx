@@ -90,6 +90,11 @@ const diag_kind *cyrinx_diag_internal_kind(uint32_t kind) {
             return &kKinds[i];
         }
     }
+    for (size_t i = 0; i < cyrinx_diag_internal_subsystem_kind_count; ++i) {
+        if (cyrinx_diag_internal_subsystem_kinds[i].kind == kind) {
+            return &cyrinx_diag_internal_subsystem_kinds[i];
+        }
+    }
     return NULL;
 }
 
@@ -227,6 +232,18 @@ static void encode_fields(encoder *e, const diag_field *fields, uint32_t count, 
             }
             break;
         }
+        case DIAG_F_GROUP: {
+            uint32_t entries;
+            memcpy(&entries, src + field->length_offset, 4);
+            if (entries > field->capacity) {
+                e->ok = false;
+                break;
+            }
+            for (uint32_t i = 0; i < entries && e->ok; ++i) {
+                encode_fields(e, field->fields, field->field_count, value + (size_t)i * field->stride);
+            }
+            break;
+        }
         default:
             e->ok = false;
             break;
@@ -300,6 +317,18 @@ static void decode_fields(decoder *d, const diag_field *fields, uint32_t count, 
                 value[length] = 0;
             }
             memcpy(dst + field->length_offset, &length, 4);
+            break;
+        }
+        case DIAG_F_GROUP: {
+            uint32_t entries;
+            memcpy(&entries, dst + field->length_offset, 4);
+            if (entries > field->capacity) {
+                d->ok = false;
+                break;
+            }
+            for (uint32_t i = 0; i < entries && d->ok; ++i) {
+                decode_fields(d, field->fields, field->field_count, value + (size_t)i * field->stride);
+            }
             break;
         }
         default:
@@ -643,6 +672,10 @@ cyrinx_abi_status_t cyrinx_diag_internal_emit(cyrinx_diag_recorder_t *r, uint32_
         atomic_store_explicit(&r->high_water, occupied, memory_order_release);
     }
     return CYRINX_STATUS_OK;
+}
+
+diag_any_record *cyrinx_diag_internal_staging(cyrinx_diag_recorder_t *recorder) {
+    return &recorder->staging;
 }
 
 bool cyrinx_diag_internal_time_ok(uint32_t time_domain, uint64_t time) {
