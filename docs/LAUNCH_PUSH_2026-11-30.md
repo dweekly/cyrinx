@@ -22,9 +22,13 @@ Two facts set the order.
    ([NEGATIVE_FINDINGS entry 28](NEGATIVE_FINDINGS.md)). The other registered
    profiles were not sent that day. The same evening, at the same placements,
    research settings with a much longer guard between symbols did decode: on
-   the Moto G with the shipped decoder, and on the Pixel 7a only with the
-   research decoder's clock correction, coherent pilot fit and both
-   microphones combined (ladder archives `ladder-moto-20cm-20261130-down-*`
+   the Moto G with the shipped decoder, which on the Pixel 7a recovered no
+   block of any of the six settings. The research decoder, with clock
+   correction and the coherent pilot fit, recovered every block of five of the
+   six on the Pixel 7a when it combined the two microphones (82 of 96 on the
+   64-QAM setting); on one microphone it recovered some frames whole and
+   others in part or not at all, for example 35 of 42 blocks of the QPSK
+   setting with an 85 ms guard (ladder archives `ladder-moto-20cm-20261130-down-*`
    and `ladder-pixel-63cm-20261130-down-*`). That research decoder already
    exists in C, in `scratch/garage/clock_offset.c`, built beside the codec; it
    is not in the shipping batch path, and no long-guard geometry is a
