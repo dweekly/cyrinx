@@ -467,6 +467,30 @@ class Sampler:
                 "native_heap": self.heap}
 
 
+def alloc_probe_lines(phone):
+    """The debug build's allocation-counter lines (cyrinx-audio alloc_probe.c) in the log buffer."""
+    return [line for line in phone.adb("logcat", "-d", "-s", "CyrinxAllocProbe:I").splitlines()
+            if "alloc_probe: " in line]
+
+
+def alloc_probe_since(phone, before):
+    """Per-thread counts logged after `before` lines: allocator calls made from libcyrinx_audio.so
+    on each thread while the stream ran, cleared at each context destroy."""
+    new = alloc_probe_lines(phone)[len(before):]
+    rows = []
+    for line in new:
+        fields = dict(re.findall(r"(\w+)=(\S+)", line.split("alloc_probe: ", 1)[1]))
+        if "thread" in fields:
+            rows.append({"context": fields["context"], "tid": int(fields["tid"]), "thread": fields["thread"],
+                         "allocations": int(fields["allocations"]), "frees": int(fields["frees"]),
+                         "bytes": int(fields["bytes"])})
+    return {"available": any("end unslotted" in line for line in new), "threads": rows}
+
+
+def thread_allocations(probe, prefix):
+    return sum(r["allocations"] for r in probe["threads"] if r["thread"].startswith(prefix))
+
+
 def delivery_check(events, payloads):
     """Duplicate, missing, reordered and unknown deliveries, by payload hash."""
     expected = {stream.sha256(p): i for i, p in enumerate(payloads)}
@@ -482,11 +506,13 @@ def run_file_measured(phone, case, request_name, timeout=1800, chunk=480):
     """stream_file on an input already in the app's files, with the sampler running."""
     request = f"{request_name}-{secrets.token_hex(3)}"
     before = {"thermal": thermal(phone), "load": foreground_load(phone)}
+    probe_before = alloc_probe_lines(phone)
     with Sampler(phone) as sampler:
         phone.command("stream_file", request, path=case["remote"], profile=case["profile"],
                       channels=case["channels"], chunk_frames=chunk, pace=0.0, out_name=request, timeout_s=timeout)
         done = phone.wait(f"stream_file done: request={request} ", timeout)
     after = thermal(phone)
+    probe = alloc_probe_since(phone, probe_before)
     try:
         events = [json.loads(line) for line in phone.pull(f"{request}.events.jsonl").decode().splitlines() if line]
         payloads = phone.pull(f"{request}.payloads.bin")
@@ -496,7 +522,8 @@ def run_file_measured(phone, case, request_name, timeout=1800, chunk=480):
     for event in events:
         if event["kind"] == "frame":
             event["payload"] = payloads[event["payload_offset"]:event["payload_offset"] + event["payload_bytes"]]
-    return request, done, events, summary, {"before": before, "thermal_after": after, "process": sampler.summary()}
+    return request, done, events, summary, {"before": before, "thermal_after": after, "process": sampler.summary(),
+                                            "alloc_probe": probe}
 
 
 def push_case(phone, case, workdir):
@@ -521,20 +548,28 @@ def part_gatebench(codec, phones, args, workdir, report):
                         request, done, events, summary, trace = run_file_measured(phone, case, f"gb-{case['name']}")
                         check = delivery_check(events, case["payloads"])
                         failures = compare_case(codec, case, events)[0] if run == 0 else []
+                        probe = trace["alloc_probe"]
+                        capture_allocations = thread_allocations(probe, "cyrinx-rx-captu")
+                        worker_allocations = thread_allocations(probe, "cyrinx-rx-worke")
                         passed = (not failures and check["duplicates"] == check["missing"] == check["reordered"]
-                                  == check["unknown"] == check["gaps"] == 0)
+                                  == check["unknown"] == check["gaps"] == 0 and probe["available"]
+                                  and capture_allocations == 0)
                         ok &= passed
                         row = {"serial": phone.serial, "model": phone.model, "profile": profile_id,
                                "channels": channels, "run": run, "request": request, "audio_s": summary["audio_s"],
                                "worker_cpu_s": summary["worker_cpu_s"], "rtf_worker_cpu": summary["rtf_worker_cpu"],
                                "wall_s": summary["wall_s"], "rtf_wall": summary["rtf_wall"],
                                "process_cpu_ns": summary["report"].get("process_cpu_ns"),
-                               "delivery": check, "parity_failures": failures, "passed": passed, **trace}
+                               "delivery": check, "parity_failures": failures, "passed": passed,
+                               "capture_allocations": capture_allocations,
+                               "worker_allocations_per_frame": worker_allocations / max(1, check["delivered"]),
+                               **trace}
                         rows.append(row)
                         busy = [b["name"] for b in trace["before"]["load"]["busy_over_10_percent"]]
                         print(f"gate   {phone.model:16} p{profile_id} {channels}ch run {run} "
                               f"rtf_cpu={row['rtf_worker_cpu']:.1f}x rtf_wall={row['rtf_wall']:.1f}x "
                               f"hwm={trace['process']['vm_hwm_bytes'] / 2**20:.0f}MiB "
+                              f"alloc capture={capture_allocations} worker/frame={row['worker_allocations_per_frame']:.0f} "
                               f"thermal={trace['before']['thermal']['status']}->{trace['thermal_after']['status']} "
                               f"busy={busy} {'ok' if passed else 'FAIL ' + str(check) + str(failures[:3])}",
                               flush=True)
@@ -593,29 +628,34 @@ def part_render(codec, phones, args, workdir, report):
     for phone in phones:
         request = f"rn-{secrets.token_hex(4)}"
         before = {"thermal": thermal(phone), "load": foreground_load(phone)}
+        probe_before = alloc_probe_lines(phone)
         with Sampler(phone, interval=2.0) as sampler:
             phone.command("stream_tx", request, profile=args.render_profile, frames=args.render_messages,
                           payload_bytes=capacity, seed=700, sink="null", out_name=request,
                           pace=float(args.render_pace), timeout_s=3600)
             done = phone.wait(f"stream_tx done: request={request} ", 3600)
         after = thermal(phone)
+        probe = alloc_probe_since(phone, probe_before)
         try:
             summary = json.loads(phone.pull(f"{request}.tx.summary.json"))
         finally:
             phone.remove(f"{request}.tx.jsonl", f"{request}.tx.summary.json")
         timing = summary["render_timing"]
         snapshot = summary["report"].get("snapshot") or {}
+        writer_allocations = thread_allocations(probe, "cyrinx-tx-write")
         passed = (summary["completed"] == args.render_messages and summary["cancelled"] == 0
-                  and timing["signal"]["max_over_deadline"] < 1.0)
+                  and timing["signal"]["max_over_deadline"] < 1.0 and probe["available"] and writer_allocations == 0)
         ok &= passed
         rows.append({"serial": phone.serial, "model": phone.model, "profile": args.render_profile,
                      "messages": args.render_messages, "request": request, "done": done, "summary": summary,
-                     "before": before, "thermal_after": after, "process": sampler.summary(), "passed": passed})
+                     "before": before, "thermal_after": after, "process": sampler.summary(), "alloc_probe": probe,
+                     "writer_allocations": writer_allocations, "passed": passed})
         sig = timing["signal"]
         print(f"render {phone.model:16} completed={summary['completed']} write_frames={timing['write_frames']} "
               f"deadline={timing['deadline_ns'] / 1e6:.2f}ms signal calls={sig['calls']} "
               f"median={sig['median_ns'] / 1e3:.1f}us p95={sig['p95_ns'] / 1e3:.1f}us max={sig['max_ns'] / 1e3:.1f}us "
-              f"underrun_samples={snapshot.get('underrun_samples')} {'PASS' if passed else 'FAIL'}", flush=True)
+              f"underrun_samples={snapshot.get('underrun_samples')} writer_allocations={writer_allocations} "
+              f"{'PASS' if passed else 'FAIL'}", flush=True)
     report["render"] = rows
     return ok
 
