@@ -1,0 +1,568 @@
+import CryptoKit
+import CyrinxChatKit
+import Foundation
+
+/// Errors of the live adapter that the contract's transport-misuse cases
+/// (`ChatSimulatedTransportError`) do not cover.
+public enum LiveChatTransportError: Error, Equatable, Sendable, LocalizedError {
+    /// The link's command queue is full; nothing was sent.
+    case linkBusy
+    /// The link refused the command outright (status from `cyrinx_link.h`).
+    case linkRefused(status: Int32)
+    /// The encoded envelope is larger than the link's `max_message_bytes`.
+    case envelopeTooLarge(bytes: Int, limit: Int)
+    /// The link is connected (or connecting) to a different peer; it holds one connection at a
+    /// time and elects its peer itself.
+    case linkBusyWithAnotherPeer
+
+    public var errorDescription: String? {
+        switch self {
+        case .linkBusy: return "The link is busy. Try again in a moment."
+        case .linkRefused: return "The link refused the message."
+        case .envelopeTooLarge: return "Message too large for the link."
+        case .linkBusyWithAnotherPeer: return "Already connected to another peer."
+        }
+    }
+}
+
+/// What the adapter knows about each message, for the diagnostics sheet and the bench result.
+/// Holds hashes and states, never message text.
+public struct LiveChatDiagnostics: Equatable, Sendable {
+    public struct Outbound: Equatable, Sendable {
+        public var messageIdHex: String
+        public var sequence: UInt64
+        public var envelopeSHA256: String
+        public var envelopeBytes: Int
+        public var status: String
+        public var failureReason: String?
+        public var linkTransfer: UInt64
+        public var linkOutcome: String?
+    }
+
+    public struct Inbound: Equatable, Sendable {
+        public var messageIdHex: String
+        public var sequence: UInt64
+        public var senderIdHex: String
+        public var envelopeSHA256: String
+        public var envelopeBytes: Int
+        public var linkTransfer: UInt64
+    }
+
+    public var outbound: [Outbound] = []
+    public var inbound: [Inbound] = []
+    public var localWireIdHex: String?
+    public var connectionPeerIdHex: String?
+    /// Received link messages that were not delivered to the chat, by cause.
+    public var droppedEnvelopes: [String: Int] = [:]
+    /// Inbound link transfers that ended without a message (partial, failed, cancelled).
+    public var inboundTransfersLost = 0
+    /// Link events lost to its full event queue (`events-lost`).
+    public var linkEventsLost: UInt64 = 0
+    public var linkLifecycle: UInt32 = 0
+}
+
+/// `ChatTransportClient` over the C live link (`cyrinx_link.h`, through a `LinkPort`).
+///
+/// Mapping (Apps/Chat/LIVE.md has the full table):
+/// - peers: link `peer-found` / `peer-lost` become `peerFound` / `peerLost`; a peer's id is its
+///   4-byte link wire id, big-endian, which is also the `senderId` of the envelopes it sends.
+/// - connection: the link elects roles and connects on its own once it hears a peer.
+///   `establishing` becomes `connecting`, `active` becomes `connected`, `closed` and `failed`
+///   become `disconnected(reason)`. `connect(toPeer:)` only accepts a discovered peer and shows
+///   `connecting` while the link works; it cannot steer the link to a different peer.
+/// - outgoing messages: `send` encodes an envelope and queues it on the link (`queued`); the
+///   first rendered sample is `transmitting`; only the peer's receipt confirming every fragment,
+///   with the link's SHA-256 equal to the envelope's, is `delivered`. Every other ending is
+///   `failed(reason)`: no receipt in time is `noAcknowledgment`, some fragments lost `partial`.
+/// - incoming messages: each complete message claimed from the link's mailbox is decoded as an
+///   envelope. Anything that is not a valid envelope from the connected peer, a repeated message
+///   id or an older sequence is dropped and counted, never shown.
+/// - no `degraded` and no `linkBudgetChanged`: the link reports no link quality.
+///
+/// Threads: every link call and every state change happens under one lock. `pumpOnce()` services
+/// the link; with `pumpInterval` set, `start()` runs it on a background task. Peer-supplied text
+/// reaches only `ChatMessage.body`; this type never logs or prints it.
+public final class LiveChatTransportClient: ChatTransportClient, @unchecked Sendable {
+    public let events: AsyncStream<ChatEvent>
+
+    private let lock = NSLock()
+    private let port: LinkPort
+    private let continuation: AsyncStream<ChatEvent>.Continuation
+    private let pumpInterval: Duration?
+    private let stopTimeout: Duration
+    private let nowWallClockMs: @Sendable () -> Int64
+    private let randomBytes: @Sendable (Int) -> [UInt8]
+
+    // All below: guarded by `lock`.
+    private var nextEventSeq: UInt64 = 0
+    private var started = false
+    private var terminal = false
+    private var finished = false
+    private var portShutDown = false
+    private var pumpTask: Task<Void, Never>?
+    private var connection: ChatConnectionState = .disconnected(reason: nil)
+    private var localWireId: UInt32?
+    private var connectionPeer: UInt32?
+    private var peers: [UInt32: ChatPeer] = [:]
+    private var presentPeers: Set<UInt32> = []
+    private var nextSequence: UInt64 = 1
+    private var outgoing: [Outgoing] = []
+    private var seenMessageIds: [Data] = []
+    private var seenMessageIdSet: Set<Data> = []
+    private var lastDeliveredSequence: [Data: UInt64] = [:]
+    private var diagnosticsState = LiveChatDiagnostics()
+
+    private struct Outgoing {
+        var idHex: String
+        var command: UInt64
+        var transfer: UInt64 = 0
+        var sha256: [UInt8]
+        var sequence: UInt64
+        var bytes: Int
+        var status: ChatMessageDisplayStatus = .queued
+        var cancelRequested = false
+        var linkOutcome: String?
+
+        var isTerminal: Bool {
+            switch status {
+            case .delivered, .failed: return true
+            case .queued, .transmitting: return false
+            }
+        }
+    }
+
+    /// How many received message ids are remembered for duplicate suppression.
+    static let seenMessageIdLimit = 4096
+
+    public init(
+        port: LinkPort,
+        pumpInterval: Duration? = .milliseconds(10),
+        stopTimeout: Duration = .seconds(10),
+        nowWallClockMs: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) },
+        randomBytes: @escaping @Sendable (Int) -> [UInt8] = { count in
+            var generator = SystemRandomNumberGenerator()
+            return (0..<count).map { _ in UInt8.random(in: 0...255, using: &generator) }
+        }
+    ) {
+        self.port = port
+        self.pumpInterval = pumpInterval
+        self.stopTimeout = stopTimeout
+        self.nowWallClockMs = nowWallClockMs
+        self.randomBytes = randomBytes
+        var captured: AsyncStream<ChatEvent>.Continuation?
+        events = AsyncStream(bufferingPolicy: .bufferingNewest(512)) { captured = $0 }
+        continuation = captured!
+    }
+
+    // MARK: - ChatTransportClient
+
+    public func start() async throws {
+        let launchPump: Bool = try lock.withLock {
+            if terminal { throw ChatSimulatedTransportError.terminal }
+            if started { return false }
+            guard port.start() else { throw LiveChatTransportError.linkBusy }
+            started = true
+            return pumpInterval != nil
+        }
+        if launchPump, let interval = pumpInterval {
+            let task = Task.detached { [weak self] in
+                while !Task.isCancelled {
+                    guard let self, self.pumpOnce() else { return }
+                    try? await Task.sleep(for: interval)
+                }
+            }
+            lock.withLock { pumpTask = task }
+        }
+    }
+
+    public func stop() async {
+        let alreadyTerminal: Bool = lock.withLock {
+            if finished { return true }
+            if !terminal { terminate(statusReason: "stopped", connectionReason: "stopped") }
+            return false
+        }
+        if alreadyTerminal { return }
+        await drainAndShutDown()
+        lock.withLock {
+            finished = true
+            pumpTask?.cancel()
+            pumpTask = nil
+            continuation.finish()
+        }
+    }
+
+    public func connect(toPeer idHex: String) async throws {
+        try lock.withLock {
+            if terminal { throw ChatSimulatedTransportError.terminal }
+            guard let wire = Self.wireId(fromHex: idHex), peers[wire] != nil else {
+                throw ChatSimulatedTransportError.unknownPeer
+            }
+            if let current = connectionPeer {
+                if current != wire { throw LiveChatTransportError.linkBusyWithAnotherPeer }
+                return  // the link is already connecting or connected to it
+            }
+            // The link elects and connects by itself when it next hears the peer's beacon.
+            if case .disconnected = connection {
+                setConnection(.connecting)
+            }
+        }
+    }
+
+    public func disconnect() async {
+        let needsDrain: Bool = lock.withLock {
+            if terminal { return false }
+            terminate(statusReason: "disconnected", connectionReason: "userInitiated")
+            return true
+        }
+        if needsDrain { await drainAndShutDown() }
+    }
+
+    public func send(body: String) async throws -> String {
+        try lock.withLock {
+            if terminal { throw ChatSimulatedTransportError.terminal }
+            switch connection {
+            case .connected, .degraded: break
+            case .disconnected, .connecting: throw ChatSimulatedTransportError.notConnected
+            }
+            guard let localWireId else { throw ChatSimulatedTransportError.notConnected }
+            let messageId = Data(randomBytes(ChatEnvelope.messageIdLength))
+            let envelope = ChatEnvelope(
+                messageId: messageId, senderId: Self.wireBytes(localWireId), sequence: nextSequence,
+                body: body)
+            let encoded = [UInt8](try ChatEnvelopeCodec.encode(envelope))
+            guard encoded.count <= port.maxMessageBytes else {
+                throw LiveChatTransportError.envelopeTooLarge(
+                    bytes: encoded.count, limit: port.maxMessageBytes)
+            }
+            switch port.send(encoded) {
+            case .accepted(let command):
+                let idHex = Self.hex(messageId)
+                outgoing.append(
+                    Outgoing(
+                        idHex: idHex, command: command, sha256: Self.sha256(encoded), sequence: nextSequence,
+                        bytes: encoded.count))
+                nextSequence += 1
+                emit(.messageStatusChanged(messageIdHex: idHex, status: .queued))
+                return idHex
+            case .busy:
+                throw LiveChatTransportError.linkBusy
+            case .refused(let status):
+                throw LiveChatTransportError.linkRefused(status: status)
+            }
+        }
+    }
+
+    public func cancelSend(messageIdHex: String) async {
+        lock.withLock {
+            guard !terminal, let index = outgoing.firstIndex(where: { $0.idHex == messageIdHex }),
+                !outgoing[index].isTerminal
+            else { return }
+            outgoing[index].cancelRequested = true
+            if outgoing[index].transfer != 0 {
+                port.cancel(transfer: outgoing[index].transfer)
+            }
+            // The outcome arrives as the transfer's terminal event: `failed(cancelled)`, or
+            // `delivered` when the receipt was already on its way (a cancel cannot recall a
+            // message the peer has).
+        }
+    }
+
+    // MARK: - Pump
+
+    /// Services the link once and turns its events and mailbox into chat events. Returns false once
+    /// the link has been shut down.
+    @discardableResult
+    public func pumpOnce() -> Bool {
+        lock.withLock {
+            guard !portShutDown else { return false }
+            serviceLocked()
+            return true
+        }
+    }
+
+    /// The adapter's view of every message and its counters; never message text.
+    public func diagnostics() -> LiveChatDiagnostics {
+        lock.withLock {
+            var snapshot = diagnosticsState
+            snapshot.localWireIdHex = localWireId.map { String(format: "%08x", $0) }
+            snapshot.connectionPeerIdHex = connectionPeer.map { String(format: "%08x", $0) }
+            snapshot.outbound = outgoing.map { message in
+                var status = "queued"
+                var reason: String?
+                switch message.status {
+                case .queued: status = "queued"
+                case .transmitting: status = "transmitting"
+                case .delivered: status = "delivered"
+                case .failed(let why):
+                    status = "failed"
+                    reason = why
+                }
+                return .init(
+                    messageIdHex: message.idHex, sequence: message.sequence,
+                    envelopeSHA256: Self.hex(message.sha256), envelopeBytes: message.bytes, status: status,
+                    failureReason: reason, linkTransfer: message.transfer, linkOutcome: message.linkOutcome)
+            }
+            if !portShutDown { snapshot.linkLifecycle = port.lifecycle() }
+            return snapshot
+        }
+    }
+
+    /// The connection state this client last emitted.
+    public var connectionState: ChatConnectionState { lock.withLock { connection } }
+
+    // MARK: - Internals (all called with `lock` held)
+
+    private func serviceLocked() {
+        port.service()
+        while let event = port.pollEvent() {
+            handle(event)
+        }
+        // Complete messages, also those whose events were lost to a full event queue.
+        while let entry = port.mailboxPeek() {
+            guard let bytes = port.claim(transfer: entry.transfer) else { break }
+            deliver(bytes, transfer: entry.transfer)
+        }
+    }
+
+    private func handle(_ e: LinkPortEvent) {
+        switch e.kind {
+        case LinkConstants.eventLifecycle:
+            diagnosticsState.linkLifecycle = e.state
+            if e.state == LinkConstants.lifecycleFailed {
+                emit(.clientFailed(reason: LinkConstants.sessionReasonName(e.reason)))
+            }
+        case LinkConstants.eventPeerFound:
+            if e.localWireId != 0 { localWireId = e.localWireId }
+            observePeer(e.peerWireId, tick: e.tick)
+        case LinkConstants.eventPeerLost:
+            guard presentPeers.remove(e.peerWireId) != nil else { return }
+            emit(
+                .peerLost(
+                    peerIdHex: Self.hex(e.peerWireId), reason: LinkConstants.sessionReasonName(e.reason)))
+        case LinkConstants.eventConnection:
+            handleConnection(e)
+        case LinkConstants.eventTransfer:
+            if e.direction == LinkConstants.directionOutbound {
+                handleOutbound(e)
+            } else if e.state == LinkConstants.transferTerminal && e.outcome != LinkConstants.outcomeReceived
+            {
+                diagnosticsState.inboundTransfersLost += 1
+            }
+        case LinkConstants.eventCommandRejected:
+            if let index = outgoing.firstIndex(where: { $0.command == e.command && $0.command != 0 }) {
+                finish(index, .failed(reason: LinkConstants.reasonName(e.reason)), linkOutcome: "rejected")
+            }
+        case LinkConstants.eventEventsLost:
+            diagnosticsState.linkEventsLost += 1
+        default:
+            break
+        }
+    }
+
+    private func observePeer(_ wire: UInt32, tick: UInt64) {
+        guard wire != 0, !presentPeers.contains(wire) else { return }
+        let peer = ChatPeer(id: Self.wireBytes(wire), discoveredAtMs: Int64(clamping: tick))
+        peers[wire] = peer
+        presentPeers.insert(wire)
+        emit(.peerFound(peer))
+    }
+
+    private func handleConnection(_ e: LinkPortEvent) {
+        if e.localWireId != 0 { localWireId = e.localWireId }
+        switch e.state {
+        case LinkConstants.connectionEstablishing:
+            connectionPeer = e.peerWireId
+            observePeer(e.peerWireId, tick: e.tick)
+            if connection != .connecting { setConnection(.connecting) }
+        case LinkConstants.connectionActive:
+            connectionPeer = e.peerWireId
+            observePeer(e.peerWireId, tick: e.tick)
+            setConnection(.connected)
+        case LinkConstants.connectionClosed, LinkConstants.connectionFailed:
+            connectionPeer = nil
+            let reason = LinkConstants.reasonName(e.reason)
+            setConnection(.disconnected(reason: e.reason == 0 ? "transportFault" : reason))
+        default:
+            break
+        }
+    }
+
+    private func handleOutbound(_ e: LinkPortEvent) {
+        guard let index = outgoing.firstIndex(where: { $0.command == e.command && $0.command != 0 }) else {
+            return
+        }
+        if e.transfer != 0 && outgoing[index].transfer == 0 {
+            outgoing[index].transfer = e.transfer
+            if outgoing[index].cancelRequested && !outgoing[index].isTerminal {
+                port.cancel(transfer: e.transfer)
+            }
+        }
+        switch e.state {
+        case LinkConstants.transferRendering:
+            if outgoing[index].status == .queued {
+                outgoing[index].status = .transmitting
+                emit(.messageStatusChanged(messageIdHex: outgoing[index].idHex, status: .transmitting))
+            }
+        case LinkConstants.transferTerminal:
+            let outcome = Self.outcomeName(e.outcome)
+            if e.outcome == LinkConstants.outcomeReceiptConfirmed {
+                // Delivered only with the link's evidence that the peer holds exactly these bytes.
+                if let sha = e.sha256, sha == outgoing[index].sha256 {
+                    finish(index, .delivered, linkOutcome: outcome)
+                } else {
+                    finish(index, .failed(reason: "integrity"), linkOutcome: outcome)
+                }
+            } else {
+                finish(index, .failed(reason: Self.outboundFailureReason(e)), linkOutcome: outcome)
+            }
+        default:
+            break
+        }
+    }
+
+    static func outboundFailureReason(_ e: LinkPortEvent) -> String {
+        switch e.outcome {
+        case LinkConstants.outcomePartial: return "partial"
+        case LinkConstants.outcomeCancelled: return "cancelled"
+        case LinkConstants.outcomeBestEffortComplete: return "noAcknowledgment"
+        default:
+            return e.reason == 1 ? "noAcknowledgment" : LinkConstants.reasonName(e.reason)
+        }
+    }
+
+    static func outcomeName(_ outcome: UInt32) -> String {
+        switch outcome {
+        case 1: return "best-effort-complete"
+        case 2: return "receipt-confirmed"
+        case 3: return "received"
+        case 4: return "partial"
+        case 5: return "failed"
+        case 6: return "cancelled"
+        default: return "outcome\(outcome)"
+        }
+    }
+
+    private func finish(_ index: Int, _ status: ChatMessageDisplayStatus, linkOutcome: String) {
+        guard !outgoing[index].isTerminal else { return }
+        outgoing[index].status = status
+        outgoing[index].linkOutcome = linkOutcome
+        emit(.messageStatusChanged(messageIdHex: outgoing[index].idHex, status: status))
+    }
+
+    /// A complete message from the mailbox: hostile until the envelope decoder and the checks
+    /// below accept it.
+    private func deliver(_ bytes: [UInt8], transfer: UInt64) {
+        func drop(_ cause: String) { diagnosticsState.droppedEnvelopes[cause, default: 0] += 1 }
+        if terminal { return drop("afterDisconnect") }
+        guard bytes.count <= ChatEnvelope.maxEncodedLength else { return drop("oversize") }
+        let envelope: ChatEnvelope
+        do {
+            envelope = try ChatEnvelopeCodec.decode(Data(bytes))
+        } catch let error as ChatEnvelopeError {
+            return drop("envelope.\(error)")
+        } catch {
+            return drop("envelope")
+        }
+        guard let peer = connectionPeer, envelope.senderId == Self.wireBytes(peer) else {
+            return drop("senderMismatch")
+        }
+        guard !seenMessageIdSet.contains(envelope.messageId) else { return drop("duplicate") }
+        remember(envelope.messageId)
+        let last = lastDeliveredSequence[envelope.senderId] ?? 0
+        guard envelope.sequence > last else { return drop("staleSequence") }
+        if envelope.sequence > last + 1 {
+            // No retransmission exists below this layer: a skipped sequence will not arrive later.
+            emit(.messageGap(fromSequence: last + 1, toSequence: envelope.sequence - 1))
+        }
+        lastDeliveredSequence[envelope.senderId] = envelope.sequence
+        let message = ChatMessage(
+            id: envelope.messageId, sequence: envelope.sequence, direction: .incoming, body: envelope.body,
+            senderPeerIdHex: Self.hex(envelope.senderId), sentAtWallClockMs: nowWallClockMs(),
+            status: .delivered)
+        diagnosticsState.inbound.append(
+            .init(
+                messageIdHex: Self.hex(envelope.messageId), sequence: envelope.sequence,
+                senderIdHex: Self.hex(envelope.senderId), envelopeSHA256: Self.hex(Self.sha256(bytes)),
+                envelopeBytes: bytes.count, linkTransfer: transfer))
+        emit(.messageReceived(message))
+    }
+
+    private func remember(_ id: Data) {
+        seenMessageIds.append(id)
+        seenMessageIdSet.insert(id)
+        if seenMessageIds.count > Self.seenMessageIdLimit {
+            seenMessageIdSet.remove(seenMessageIds.removeFirst())
+        }
+    }
+
+    /// The contract's terminal sweep (CONTRACT.md 2, "Lifecycle cancellation"), then the link stop.
+    /// Emits the sweep and the terminal connection state; nothing is emitted after it.
+    private func terminate(statusReason: String, connectionReason: String) {
+        for index in outgoing.indices where !outgoing[index].isTerminal {
+            finish(
+                index, .failed(reason: statusReason), linkOutcome: outgoing[index].linkOutcome ?? "abandoned")
+        }
+        let alreadyDisconnected: Bool
+        if case .disconnected = connection { alreadyDisconnected = true } else { alreadyDisconnected = false }
+        // stop() emits its state only when not already disconnected; disconnect() always does.
+        if !(alreadyDisconnected && connectionReason == "stopped") {
+            setConnection(.disconnected(reason: connectionReason))
+        }
+        terminal = true
+        if started { _ = port.stop() }
+    }
+
+    /// Keeps servicing the link (emitting nothing) until it reports stopped or the timeout runs
+    /// out, then shuts the port down. The audio keeps running meanwhile, so the transmitter drains.
+    private func drainAndShutDown() async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + stopTimeout
+        while clock.now < deadline {
+            let done: Bool = lock.withLock {
+                guard !portShutDown else { return true }
+                guard started else { return true }
+                serviceLocked()
+                return port.lifecycle() == LinkConstants.lifecycleStopped
+            }
+            if done { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        lock.withLock {
+            guard !portShutDown else { return }
+            portShutDown = true
+            port.shutdown()
+        }
+    }
+
+    private func setConnection(_ state: ChatConnectionState) {
+        connection = state
+        emit(.connectionChanged(state))
+    }
+
+    private func emit(_ kind: ChatEvent.Kind) {
+        // After the terminal sweep nothing is shown: the contract allows no event after
+        // `disconnect()`/`stop()` has emitted its terminal state.
+        if terminal || finished { return }
+        continuation.yield(ChatEvent(eventSeq: nextEventSeq, kind: kind))
+        nextEventSeq += 1
+    }
+
+    // MARK: - Encoding helpers
+
+    static func wireBytes(_ wire: UInt32) -> Data {
+        Data([UInt8(wire >> 24), UInt8((wire >> 16) & 0xFF), UInt8((wire >> 8) & 0xFF), UInt8(wire & 0xFF)])
+    }
+
+    static func wireId(fromHex hex: String) -> UInt32? {
+        guard hex.count == 8, let value = UInt32(hex, radix: 16) else { return nil }
+        return value
+    }
+
+    static func hex(_ wire: UInt32) -> String { String(format: "%08x", wire) }
+
+    static func hex(_ bytes: some Sequence<UInt8>) -> String {
+        bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func sha256(_ bytes: [UInt8]) -> [UInt8] { Array(SHA256.hash(data: Data(bytes))) }
+}
