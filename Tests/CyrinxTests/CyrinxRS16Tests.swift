@@ -2,25 +2,27 @@ import CCyrinx
 import Foundation
 import Testing
 
+struct RS16EncodeVector: Decodable {
+    let message: [UInt8]
+    let codeword: [UInt8]
+}
+
+struct RS16DecodeVector: Decodable {
+    let received: [UInt8]
+    let erasures: [UInt8]
+    let errors: Int
+    let sent: [UInt8]
+    let expected: [UInt8]?
+}
+
 /// The control bearer's RS(15,11) code over GF(16) (C3-12): agreement with the Python reference on
 /// committed vectors, every one- and two-error pattern on sampled codewords, every erasure set up
 /// to the budget, overload behavior and argument checks.
 @Suite struct CyrinxRS16Tests {
     struct Vectors: Decodable {
-        struct Encode: Decodable {
-            let message: [UInt8]
-            let codeword: [UInt8]
-        }
-        struct Decode: Decodable {
-            let received: [UInt8]
-            let erasures: [UInt8]
-            let errors: Int
-            let sent: [UInt8]
-            let expected: [UInt8]?
-        }
         let format: String
-        let encodes: [Encode]
-        let decodes: [Decode]
+        let encodes: [RS16EncodeVector]
+        let decodes: [RS16DecodeVector]
     }
 
     static func vectors() throws -> Vectors {
@@ -65,9 +67,8 @@ import Testing
     /// Sampled messages: all zero, all fifteen, and seeded random ones.
     static func sampledCodewords(length: Int, count: Int, seed: UInt64) -> [[UInt8]] {
         var random = Random(state: seed)
-        var messages: [[UInt8]] = [
-            [UInt8](repeating: 0, count: length - 4), [UInt8](repeating: 15, count: length - 4),
-        ]
+        var messages = [[UInt8](repeating: 0, count: length - 4)]
+        messages.append([UInt8](repeating: 15, count: length - 4))
         while messages.count < count {
             messages.append((0..<(length - 4)).map { _ in random.nibble() })
         }
