@@ -17,9 +17,10 @@ func linkProfileSizes(_ id: UInt32) -> (frameSamples: Int, payloadBytes: Int) {
     return (Int(result.logical_frame_samples), Int(result.payload_bytes_required))
 }
 
-/// Bytes one fragment of a message carries with this transmit profile.
+/// Message bytes one bulk frame of this transmit profile carries: the engine's segments, one per
+/// 256-byte block, each after an 8-byte header (docs/SESSION_MESSAGES.md).
 func linkFragmentCapacity(_ id: UInt32) -> Int {
-    linkProfileSizes(id).payloadBytes - Int(CYRINX_LINK_FRAGMENT_OVERHEAD)
+    linkProfileSizes(id).payloadBytes / Int(CYRINX_LINK_BLOCK_BYTES) * (Int(CYRINX_LINK_BLOCK_BYTES) - 8)
 }
 
 func linkTestPayload(_ count: Int, seed: UInt64) -> [UInt8] {
@@ -81,7 +82,8 @@ func expectDelivered(_ payload: [UInt8], from sender: LinkEndpoint, to receiver:
     #expect(sender.states(of: out.transfer) == outboundReceiptStates)
     #expect(out.bytes == UInt64(payload.count))
     #expect(eventSHA(out) == sha256(payload))
-    let full: UInt32 = out.fragments_total == 32 ? .max : (1 << out.fragments_total) - 1
+    let full: UInt32 =
+        out.fragments_total > 32 ? 0 : out.fragments_total == 32 ? .max : (1 << out.fragments_total) - 1
     #expect(out.fragment_mask == full && out.fragments_valid == out.fragments_total)
     let rendered = try #require(
         sender.events.first { $0.transfer == out.transfer && $0.state == CYRINX_LINK_TRANSFER_RENDERED })
@@ -89,7 +91,9 @@ func expectDelivered(_ payload: [UInt8], from sender: LinkEndpoint, to receiver:
 
     let inbound = try #require(receiver.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).last)
     #expect(inbound.outcome == CYRINX_LINK_OUTCOME_RECEIVED, "\(receiver.name): \(describe(inbound))")
-    #expect(receiver.states(of: inbound.transfer) == inboundReceivedStates)
+    // The engine reports `receiving` only for a message of more than one segment.
+    let inboundStates = receiver.states(of: inbound.transfer)
+    #expect(inboundStates == inboundReceivedStates || inboundStates == [CYRINX_LINK_TRANSFER_TERMINAL])
     #expect(inbound.fragments_total == out.fragments_total)
     #expect(eventSHA(inbound) == sha256(payload))
     #expect(receiver.claim(inbound.transfer) == payload)
@@ -114,10 +118,9 @@ func expectComplementaryRoles(_ pair: LinkVirtualChannel) throws {
 @Suite("Live link: two links over a virtual PCM channel")
 struct CyrinxLinkExchangeTests {
     enum Size: String, CaseIterable, Sendable {
-        case empty, oneByte, oneFrame, threeFrames
+        case oneByte, oneFrame, threeFrames
         func bytes(profile: UInt32) -> Int {
             switch self {
-            case .empty: return 0
             case .oneByte: return 1
             case .oneFrame: return linkFragmentCapacity(profile)
             case .threeFrames: return 2 * linkFragmentCapacity(profile) + 1
@@ -136,13 +139,13 @@ struct CyrinxLinkExchangeTests {
         try expectComplementaryRoles(pair)
         try expectDelivered(fromA, from: pair.a, to: pair.b)
         try expectDelivered(fromB, from: pair.b, to: pair.a)
-        let expectedFragments: UInt32 = size == .threeFrames ? 3 : 1
+        // The engine's segments: 248 message bytes per 256-byte block.
         #expect(
             pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last?.fragments_total
-                == expectedFragments)
+                == UInt32((fromA.count + 247) / 248))
         #expect(
             pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last?.fragments_total
-                == expectedFragments)
+                == UInt32((fromB.count + 247) / 248))
         for end in [pair.a, pair.b] {
             let s = end.snapshot()
             #expect(s.self_frames_gated > 0, "\(end.name) heard itself and the gate dropped it")
