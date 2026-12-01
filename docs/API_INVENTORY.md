@@ -29,8 +29,8 @@ defined extraction policy.
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 149 | 115 | 443 |
-| C | 45 | 99 | 572 | 126 | 842 |
-| **Total** | **98** | **225** | **721** | **241** | **1285** |
+| C | 45 | 99 | 718 | 126 | 988 |
+| **Total** | **98** | **225** | **867** | **241** | **1431** |
 
 The Swift total includes 436 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
