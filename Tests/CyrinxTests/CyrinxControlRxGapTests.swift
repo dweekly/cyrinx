@@ -99,11 +99,19 @@ import Testing
             events += receiver.processAndDrain()
         }
         let gaps = Self.gaps(events)
-        #expect(gaps.map(\.gap_start_sample) == [1_000, 1_000])
-        #expect(gaps.map(\.gap_end_sample) == [1_000, 5_321])
-        #expect(gaps.allSatisfy { $0.gap_causes == CYRINX_CONTROL_RX_GAP_DECLARED })
-        #expect(Self.messages(events).first?.frame_start_sample == 5_321 + 2_000)
-        #expect(events.map(\.sequence) == Array(0..<UInt64(events.count)))
+        let starts = gaps.map { $0.gap_start_sample }
+        let ends = gaps.map { $0.gap_end_sample }
+        #expect(starts == [1_000, 1_000])
+        #expect(ends == [1_000, 5_321])
+        let causes = gaps.map { $0.gap_causes }
+        #expect(causes == [CYRINX_CONTROL_RX_GAP_DECLARED, CYRINX_CONTROL_RX_GAP_DECLARED])
+        // Unwrapped first: under AddressSanitizer, `#expect(optionalUInt64 == 5_321 + 2_000)` reported
+        // a 9-byte stack read in the test's own frame while the C calls were clean in a standalone
+        // ASan build of the same sequence (cause not established).
+        let start = try #require(Self.messages(events).first).frame_start_sample
+        #expect(start == 7_321)
+        let sequences = events.map { $0.sequence }
+        #expect(sequences == Array(0..<UInt64(events.count)))
         let snapshot = receiver.snapshot()
         #expect(snapshot.declared_gaps == 2 && snapshot.declared_gap_samples == 4_321)
     }
