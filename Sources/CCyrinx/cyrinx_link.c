@@ -748,6 +748,7 @@ static void engine_control_received(cyrinx_link_t *link, const uint8_t *data, si
                                     uint64_t airtime_ticks);
 
 /* The stand-in for role election, association and transfers (see the file). */
+#define CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK 1
 #include "cyrinx_link_transfer.h"
 
 static void link_on_stopping(cyrinx_link_t *link, uint32_t reason) {

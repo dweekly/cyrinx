@@ -19,6 +19,10 @@
 #ifndef CYRINX_LINK_TRANSFER_H
 #define CYRINX_LINK_TRANSFER_H
 
+/* Empty unless cyrinx_link.c includes it: tools that parse every header in the
+ * target on its own (the API inventory) must see nothing here. */
+#ifdef CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK
+
 static bool conn_live(const cyrinx_link_t *link) {
     return link->conn.state == CYRINX_LINK_CONNECTION_ESTABLISHING ||
            link->conn.state == CYRINX_LINK_CONNECTION_ACTIVE;
@@ -105,4 +109,5 @@ static void transfer_timers(cyrinx_link_t *link) {
     (void)link;
 }
 
+#endif /* CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK */
 #endif /* CYRINX_LINK_TRANSFER_H */
