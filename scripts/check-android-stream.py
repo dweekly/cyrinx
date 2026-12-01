@@ -15,6 +15,15 @@ transmitter render to a file (`stream_tx sink=file`), then compares on the host:
             full transmit queue, transmit-to-file then receive)
   txfile    frames the phone's transmitter rendered equal host batch encodes of the same
             payloads, and decode to them
+  gatebench the C3-09 gate measurement: --gate-runs runs per profile and channel count, each
+            with per-thread CPU time, elapsed time, resident and native-heap memory sampled
+            during the run, thermal status before and after, other foreground load, and a
+            delivery check (every transmitted payload once, in order); the first run of each
+            configuration also gets the full parity comparison
+  soak      --soak-frames back-to-back frames of --soak-profile in one continuous file, with
+            zero duplicate, missing or reordered deliveries and memory sampled throughout
+  render    the C3-10 gate measurement: --render-messages generated messages through the
+            transmit writer loop into a null sink that times every writer pass (no audio)
 
 This is replay evidence, not over-the-air evidence. The run takes the bench audio lock so it
 never overlaps an acoustic campaign on the same phones.
@@ -22,10 +31,14 @@ never overlaps an acoustic campaign on the same phones.
 Usage:
   check-android-stream.py --serial SERIAL [--serial SERIAL] [--install] [--parts parity,bench,selftest,txfile]
                           [--profile 8] [--bench-profile 8 --bench-profile 3] [--report PATH]
+                          [--gate-runs 10] [--soak-profile 12 --soak-frames 1000]
+                          [--render-profile 12 --render-messages 1000]
 """
 import argparse
 import json
 import os
+import re
+import threading
 from pathlib import Path
 import secrets
 import subprocess
@@ -335,6 +348,282 @@ def part_txfile(codec, phones, args, workdir, report):
     return all(row["passed"] for row in rows)
 
 
+# ---------------- gate evidence: identity, load, thermal, memory and per-thread CPU ----------------
+
+def phone_identity(phone):
+    keys = ("ro.product.model", "ro.product.manufacturer", "ro.build.fingerprint", "ro.build.version.release",
+            "ro.build.version.sdk", "ro.soc.manufacturer", "ro.soc.model", "ro.product.cpu.abi")
+    identity = {key: phone.shell("getprop", key).strip() for key in keys}
+    identity["serial"] = phone.serial
+    identity["apk_last_update"] = next((line.strip() for line in phone.shell("dumpsys", "package", stream.PACKAGE)
+                                        .splitlines() if "lastUpdateTime" in line), "")
+    return identity
+
+
+def thermal(phone):
+    text = phone.shell("dumpsys", "thermalservice")
+    status = re.search(r"Thermal Status: (\d+)", text)
+    cached = text.split("Cached temperatures:", 1)[-1].split("HAL Ready", 1)[0]
+    temps = {name: float(value) for value, name in re.findall(r"mValue=([-\d.]+), mType=-?\d+, mName=([^,]+),", cached)}
+    return {"status": int(status.group(1)) if status else None, "temperatures_c": temps}
+
+
+def foreground_load(phone):
+    """Processes using CPU just before a timed run (other agents' apps may share the phone)."""
+    lines = phone.shell("top", "-b", "-n", "1", "-m", "8", "-o", "PID,%CPU,NAME").splitlines()
+    rows = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 3 and parts[0].isdigit():
+            try:
+                cpu = float(parts[1])
+            except ValueError:
+                continue
+            rows.append({"pid": int(parts[0]), "cpu_percent": cpu, "name": parts[2]})
+    busy = [row for row in rows if row["cpu_percent"] >= 10.0 and row["name"] != "top"]
+    return {"top": rows, "busy_over_10_percent": busy}
+
+
+def app_pid(phone):
+    return phone.shell("pidof", stream.PACKAGE).strip().split(" ")[0]
+
+
+TICKS_PER_SECOND = 100  # Android kernels report /proc times in USER_HZ = 100
+
+
+def sample_process(phone, pid):
+    """One sample of the app process: VmRSS/VmHWM and every thread's name and CPU ticks."""
+    script = f"cat /proc/{pid}/status; for t in /proc/{pid}/task/*; do echo T $(cat $t/stat); done"
+    text = phone.adb("shell", "run-as", stream.PACKAGE, "sh", "-c", f"'{script}'", check=False)
+    sample = {"t": time.time(), "threads": {}}
+    for line in text.splitlines():
+        if line.startswith("VmRSS:") or line.startswith("VmHWM:"):
+            sample[line.split(":")[0]] = int(line.split()[1]) * 1024
+        elif line.startswith("T ") and "(" in line:
+            stat = line[2:]
+            name = stat[stat.index("(") + 1:stat.rindex(")")]
+            fields = stat[stat.rindex(")") + 2:].split()
+            # fields[0] is the state (stat field 3); utime and stime are stat fields 14 and 15.
+            tid = stat.split()[0]
+            sample["threads"][tid] = {"name": name, "cpu_s": (int(fields[11]) + int(fields[12])) / TICKS_PER_SECOND}
+    return sample
+
+
+def native_heap(phone):
+    """Native heap from dumpsys meminfo: the Native Heap row, kB in the output, bytes here."""
+    text = phone.shell("dumpsys", "meminfo", stream.PACKAGE)
+    match = re.search(r"Native Heap\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)", text)
+    if not match:
+        return None
+    values = [int(v) * 1024 for v in match.groups()]
+    # Columns: Pss Total, Private Dirty, Private Clean, SwapPss Dirty, Rss Total, Heap Size, Heap Alloc, Heap Free
+    return {"pss": values[0], "rss": values[4], "heap_size": values[5], "heap_alloc": values[6], "heap_free": values[7],
+            "t": time.time()}
+
+
+class Sampler:
+    """Samples the app process from a host thread while a command runs on the phone. The sampling
+    itself runs `sh`/`cat`/`dumpsys` on the phone, a small load that the timings include."""
+
+    def __init__(self, phone, interval=1.0, meminfo_every=5):
+        self.phone, self.interval, self.meminfo_every = phone, interval, meminfo_every
+        self.samples, self.heap = [], []
+        self.stop_flag = threading.Event()
+        self.pid = app_pid(phone)
+
+    def __enter__(self):
+        self.samples.append(sample_process(self.phone, self.pid))
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+        return self
+
+    def run(self):
+        count = 0
+        while not self.stop_flag.wait(self.interval):
+            self.samples.append(sample_process(self.phone, self.pid))
+            if count % self.meminfo_every == 0:
+                heap = native_heap(self.phone)
+                if heap:
+                    self.heap.append(heap)
+            count += 1
+
+    def __exit__(self, *exc):
+        self.stop_flag.set()
+        self.thread.join()
+        self.samples.append(sample_process(self.phone, self.pid))
+        heap = native_heap(self.phone)
+        if heap:
+            self.heap.append(heap)
+
+    def summary(self):
+        """CPU seconds each thread used between the first and last sample (threads that started
+        after the first sample count from zero), at the kernel's 10 ms tick resolution."""
+        first = self.samples[0]["threads"]
+        threads = {}
+        for sample in self.samples:
+            for tid, info in sample["threads"].items():
+                start = first[tid]["cpu_s"] if tid in first else 0.0
+                threads[f"{info['name']}:{tid}"] = round(info["cpu_s"] - start, 2)
+        busy = {key: value for key, value in threads.items() if value >= 0.05}
+        rss = [s["VmRSS"] for s in self.samples if "VmRSS" in s]
+        return {"pid": self.pid, "samples": len(self.samples), "thread_cpu_s": dict(sorted(busy.items())),
+                "vm_rss_bytes": rss, "vm_hwm_bytes": max((s.get("VmHWM", 0) for s in self.samples), default=0),
+                "native_heap": self.heap}
+
+
+def delivery_check(events, payloads):
+    """Duplicate, missing, reordered and unknown deliveries, by payload hash."""
+    expected = {stream.sha256(p): i for i, p in enumerate(payloads)}
+    order = [expected.get(e["payload_sha256"], -1) for e in events if e["kind"] == "frame"]
+    known = [i for i in order if i >= 0]
+    return {"delivered": len(order), "unknown": order.count(-1), "duplicates": len(known) - len(set(known)),
+            "missing": len(payloads) - len(set(known)),
+            "reordered": sum(1 for a, b in zip(known, known[1:]) if b <= a),
+            "gaps": sum(e["kind"] == "gap" for e in events)}
+
+
+def run_file_measured(phone, case, request_name, timeout=1800, chunk=480):
+    """stream_file on an input already in the app's files, with the sampler running."""
+    request = f"{request_name}-{secrets.token_hex(3)}"
+    before = {"thermal": thermal(phone), "load": foreground_load(phone)}
+    with Sampler(phone) as sampler:
+        phone.command("stream_file", request, path=case["remote"], profile=case["profile"],
+                      channels=case["channels"], chunk_frames=chunk, pace=0.0, out_name=request, timeout_s=timeout)
+        done = phone.wait(f"stream_file done: request={request} ", timeout)
+    after = thermal(phone)
+    try:
+        events = [json.loads(line) for line in phone.pull(f"{request}.events.jsonl").decode().splitlines() if line]
+        payloads = phone.pull(f"{request}.payloads.bin")
+        summary = json.loads(phone.pull(f"{request}.summary.json"))
+    finally:
+        phone.remove(f"{request}.events.jsonl", f"{request}.payloads.bin", f"{request}.summary.json")
+    for event in events:
+        if event["kind"] == "frame":
+            event["payload"] = payloads[event["payload_offset"]:event["payload_offset"] + event["payload_bytes"]]
+    return request, done, events, summary, {"before": before, "thermal_after": after, "process": sampler.summary()}
+
+
+def push_case(phone, case, workdir):
+    name = f"gate-{case['name']}-{secrets.token_hex(3)}.f32"
+    local = Path(workdir) / name
+    case["pcm"].astype("<f4").tofile(local)
+    phone.push_input(local, name)
+    local.unlink()
+    case["remote"] = name
+
+
+def part_gatebench(codec, phones, args, workdir, report):
+    rows, ok = [], True
+    for profile_id in args.bench_profile:
+        for channels in (1, 2):
+            case = generated_case(codec, f"p{profile_id}-{channels}ch", profile_id, args.bench_frames, channels,
+                                  500 + profile_id)
+            for phone in phones:
+                push_case(phone, case, workdir)
+                try:
+                    for run in range(args.gate_runs):
+                        request, done, events, summary, trace = run_file_measured(phone, case, f"gb-{case['name']}")
+                        check = delivery_check(events, case["payloads"])
+                        failures = compare_case(codec, case, events)[0] if run == 0 else []
+                        passed = (not failures and check["duplicates"] == check["missing"] == check["reordered"]
+                                  == check["unknown"] == check["gaps"] == 0)
+                        ok &= passed
+                        row = {"serial": phone.serial, "model": phone.model, "profile": profile_id,
+                               "channels": channels, "run": run, "request": request, "audio_s": summary["audio_s"],
+                               "worker_cpu_s": summary["worker_cpu_s"], "rtf_worker_cpu": summary["rtf_worker_cpu"],
+                               "wall_s": summary["wall_s"], "rtf_wall": summary["rtf_wall"],
+                               "process_cpu_ns": summary["report"].get("process_cpu_ns"),
+                               "delivery": check, "parity_failures": failures, "passed": passed, **trace}
+                        rows.append(row)
+                        busy = [b["name"] for b in trace["before"]["load"]["busy_over_10_percent"]]
+                        print(f"gate   {phone.model:16} p{profile_id} {channels}ch run {run} "
+                              f"rtf_cpu={row['rtf_worker_cpu']:.1f}x rtf_wall={row['rtf_wall']:.1f}x "
+                              f"hwm={trace['process']['vm_hwm_bytes'] / 2**20:.0f}MiB "
+                              f"thermal={trace['before']['thermal']['status']}->{trace['thermal_after']['status']} "
+                              f"busy={busy} {'ok' if passed else 'FAIL ' + str(check) + str(failures[:3])}",
+                              flush=True)
+                finally:
+                    phone.remove(case["remote"])
+    report["gatebench"] = rows
+    return ok
+
+
+def part_soak(codec, phones, args, workdir, report):
+    profile = codec.profile(args.soak_profile)
+    _, capacity = codec.sizes(profile)
+    payloads = [stream.payload(900, i, capacity) for i in range(args.soak_frames)]
+    wave, starts = stream.schedule(codec, profile, payloads, gap=4800)
+    case = {"name": f"soak-p{args.soak_profile}", "profile": args.soak_profile, "channels": 1,
+            "pcm": wave.astype(np.float32), "payloads": payloads, "starts": starts}
+    print(f"soak input: {args.soak_frames} frames, {len(wave) / profile.sample_rate:.0f} s of audio, "
+          f"{len(wave) * 4 / 2**20:.0f} MiB", flush=True)
+    rows, ok = [], True
+    for phone in phones:
+        push_case(phone, case, workdir)
+        try:
+            request, done, events, summary, trace = run_file_measured(phone, case, "soak", timeout=3600)
+        finally:
+            phone.remove(case["remote"])
+        check = delivery_check(events, payloads)
+        frames = [e for e in events if e["kind"] == "frame"]
+        incomplete = sum(1 for e in frames if e["blocks_ok"] != e["blocks_total"])
+        misplaced = sum(1 for e, s in zip(frames, starts) if e["frame_start"] != s)
+        rss = trace["process"]["vm_rss_bytes"]
+        third = max(1, len(rss) // 3)
+        middle = rss[third:2 * third] or rss
+        growth = sum(rss[-third:]) / third - sum(middle) / len(middle)
+        passed = (check["duplicates"] == check["missing"] == check["reordered"] == check["unknown"]
+                  == check["gaps"] == 0 and incomplete == 0 and misplaced == 0)
+        ok &= passed
+        rows.append({"serial": phone.serial, "model": phone.model, "profile": args.soak_profile,
+                     "frames_sent": len(payloads), "request": request, "audio_s": summary["audio_s"],
+                     "worker_cpu_s": summary["worker_cpu_s"], "rtf_worker_cpu": summary["rtf_worker_cpu"],
+                     "wall_s": summary["wall_s"], "delivery": check, "incomplete_frames": incomplete,
+                     "frame_start_mismatches": misplaced, "rss_last_third_minus_middle_third_bytes": growth,
+                     "snapshot": summary["report"].get("snapshot"), "passed": passed, **trace})
+        print(f"soak   {phone.model:16} delivered={check['delivered']} dup={check['duplicates']} "
+              f"missing={check['missing']} reordered={check['reordered']} gaps={check['gaps']} "
+              f"incomplete={incomplete} rtf_cpu={summary['rtf_worker_cpu']:.1f}x "
+              f"rss {min(rss) / 2**20:.0f}..{max(rss) / 2**20:.0f} MiB "
+              f"growth(last-middle third)={growth / 2**20:.1f} MiB {'PASS' if passed else 'FAIL'}", flush=True)
+    report["soak"] = rows
+    return ok
+
+
+def part_render(codec, phones, args, workdir, report):
+    profile = codec.profile(args.render_profile)
+    _, capacity = codec.sizes(profile)
+    rows, ok = [], True
+    for phone in phones:
+        request = f"rn-{secrets.token_hex(4)}"
+        before = {"thermal": thermal(phone), "load": foreground_load(phone)}
+        with Sampler(phone, interval=2.0) as sampler:
+            phone.command("stream_tx", request, profile=args.render_profile, frames=args.render_messages,
+                          payload_bytes=capacity, seed=700, sink="null", out_name=request,
+                          pace=float(args.render_pace), timeout_s=3600)
+            done = phone.wait(f"stream_tx done: request={request} ", 3600)
+        after = thermal(phone)
+        try:
+            summary = json.loads(phone.pull(f"{request}.tx.summary.json"))
+        finally:
+            phone.remove(f"{request}.tx.jsonl", f"{request}.tx.summary.json")
+        timing = summary["render_timing"]
+        snapshot = summary["report"].get("snapshot") or {}
+        passed = (summary["completed"] == args.render_messages and summary["cancelled"] == 0
+                  and timing["signal"]["max_over_deadline"] < 1.0)
+        ok &= passed
+        rows.append({"serial": phone.serial, "model": phone.model, "profile": args.render_profile,
+                     "messages": args.render_messages, "request": request, "done": done, "summary": summary,
+                     "before": before, "thermal_after": after, "process": sampler.summary(), "passed": passed})
+        sig = timing["signal"]
+        print(f"render {phone.model:16} completed={summary['completed']} write_frames={timing['write_frames']} "
+              f"deadline={timing['deadline_ns'] / 1e6:.2f}ms signal calls={sig['calls']} "
+              f"median={sig['median_ns'] / 1e3:.1f}us p95={sig['p95_ns'] / 1e3:.1f}us max={sig['max_ns'] / 1e3:.1f}us "
+              f"underrun_samples={snapshot.get('underrun_samples')} {'PASS' if passed else 'FAIL'}", flush=True)
+    report["render"] = rows
+    return ok
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--serial", action="append", default=[], required=True)
@@ -344,12 +633,18 @@ def main():
     parser.add_argument("--bench-profile", type=int, action="append", default=None)
     parser.add_argument("--bench-frames", type=int, default=10)
     parser.add_argument("--report", type=Path, default=None)
+    parser.add_argument("--gate-runs", type=int, default=10)
+    parser.add_argument("--soak-profile", type=int, default=12)
+    parser.add_argument("--soak-frames", type=int, default=1000)
+    parser.add_argument("--render-profile", type=int, default=12)
+    parser.add_argument("--render-messages", type=int, default=1000)
+    parser.add_argument("--render-pace", type=float, default=20.0)
     args = parser.parse_args()
     if len(set(args.serial)) != len(args.serial):
         raise SystemExit("name each phone's --serial once")
     args.bench_profile = args.bench_profile or [args.profile]
     parts = [p.strip() for p in args.parts.split(",") if p.strip()]
-    unknown = set(parts) - {"parity", "bench", "selftest", "txfile"}
+    unknown = set(parts) - {"parity", "bench", "selftest", "txfile", "gatebench", "soak", "render"}
     if unknown:
         raise SystemExit(f"unknown parts: {sorted(unknown)}")
     revision = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -361,7 +656,8 @@ def main():
         lock = acquire_lock()
         try:
             phones = [Phone(serial) for serial in args.serial]
-            report["phones"] = {p.serial: {"model": p.model, "fingerprint": p.fingerprint, "abi": p.abi} for p in phones}
+            report["phones"] = {p.serial: {"model": p.model, "fingerprint": p.fingerprint, "abi": p.abi,
+                                           "identity": phone_identity(p)} for p in phones}
             if args.install:
                 for phone in phones:
                     phone.adb("install", "-r", APK)
@@ -373,7 +669,8 @@ def main():
             for phone in phones:
                 apk = phone.shell("pm", "path", stream.PACKAGE).strip()
                 report["phones"][phone.serial]["package_path"] = apk
-            table = {"parity": part_parity, "bench": part_bench, "selftest": part_selftest, "txfile": part_txfile}
+            table = {"parity": part_parity, "bench": part_bench, "selftest": part_selftest, "txfile": part_txfile,
+                     "gatebench": part_gatebench, "soak": part_soak, "render": part_render}
             for part in parts:
                 results[part] = table[part](codec, phones, args, workdir, report)
         finally:
