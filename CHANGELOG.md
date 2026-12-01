@@ -41,6 +41,10 @@ that session that is still in open pull requests is not listed here.
   discovery by 16-byte beacons. Tested in simulation only.
 - **Passive measurements in C** (PR #145), experimental: level, band noise,
   clipping, and whether two channels are one microphone.
+- **Diagnostic records in C** (PRs #155, #164), experimental: a versioned
+  record format, a bounded recorder, and record kinds for the parts of the
+  stack on `main`. A record keeps a payload's length and SHA-256, never its
+  bytes. Nothing feeds the recorder yet.
 
 ## Unreleased — over-the-air screen of the scrambled profiles: no answer
 
