@@ -78,7 +78,9 @@ defer { cyrinx_stream_tx_destroy(tx) }
 
 var state: UInt32 = 54_321
 var payload = [UInt8](repeating: 0, count: payloadBytes)
-var output = [Float](repeating: 0, count: options.buffer)
+// Raw storage, so the timed window holds the C call alone and no Swift array bookkeeping.
+let output = UnsafeMutablePointer<Float>.allocate(capacity: options.buffer)
+output.initialize(repeating: 0, count: options.buffer)
 var event = cyrinx_stream_tx_event_t()
 event.struct_size = CYRINX_STREAM_TX_EVENT_V1_SIZE
 event.abi_version = CYRINX_STREAM_TX_EVENT_ABI_VERSION
@@ -106,7 +108,7 @@ while completed < options.messages {
     }
     _ = cyrinx_rt_probe_begin()
     let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-    _ = cyrinx_stream_tx_render(tx, &output, output.count)
+    _ = cyrinx_stream_tx_render(tx, output, options.buffer)
     let elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start
     var allocations: UInt64 = 0
     var deallocations: UInt64 = 0
@@ -171,3 +173,5 @@ if let path = options.json {
     let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
     try data.write(to: URL(fileURLWithPath: path))
 }
+// The render path must not touch the allocator; the measurements are kept either way.
+if renderAllocatorCalls != 0 { fail("render path made \(renderAllocatorCalls) allocator calls") }

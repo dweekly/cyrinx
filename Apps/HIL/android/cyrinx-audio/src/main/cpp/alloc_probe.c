@@ -101,8 +101,10 @@ int __wrap_posix_memalign(void **out, size_t alignment, size_t size) {
     return __real_posix_memalign(out, alignment, size);
 }
 
-/* Log every thread's counts since the last report, then clear them. */
+/* Log every thread's counts since the last report, then clear them. The closing line gives the
+ * number of thread lines before it, so a reader can tell a complete report from a truncated one. */
 static void report(const char *context) {
+    int rows = 0;
     for (int i = 0; i < SLOTS; ++i) {
         int32_t tid = atomic_load_explicit(&slots[i].tid, memory_order_acquire);
         if (tid == 0)
@@ -116,12 +118,13 @@ static void report(const char *context) {
                             "alloc_probe: context=%s tid=%d thread=%s allocations=%llu frees=%llu bytes=%llu",
                             context, tid, slots[i].name, (unsigned long long)allocations,
                             (unsigned long long)frees, (unsigned long long)bytes);
+        ++rows;
         /* Free the slot for a later thread. A thread counting at this moment may lose one
          * count; the gate runs destroy a context only after its threads have stopped. */
         atomic_store_explicit(&slots[i].tid, 0, memory_order_release);
     }
-    __android_log_print(ANDROID_LOG_INFO, "CyrinxAllocProbe", "alloc_probe: context=%s end unslotted=%llu",
-                        context, (unsigned long long)atomic_exchange(&unslotted, 0));
+    __android_log_print(ANDROID_LOG_INFO, "CyrinxAllocProbe", "alloc_probe: context=%s end rows=%d unslotted=%llu",
+                        context, rows, (unsigned long long)atomic_exchange(&unslotted, 0));
 }
 
 void __wrap_cyrinx_stream_rx_destroy(cyrinx_stream_rx_t *rx) {

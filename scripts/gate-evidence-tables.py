@@ -106,47 +106,60 @@ def android(out):
                         == r["delivery"]["reordered"] == r["delivery"]["unknown"] == r["delivery"]["gaps"] == 0
                         for r in group)
         read = [r for r in group if r["alloc_probe"]["available"]]
+        capture = str(sum(r["capture_allocations"] for r in read)) if read else "not read"
+        worker = f"{statistics.median(r['worker_allocations_per_frame'] for r in read):.0f}" if read else "not read"
         print(f"| {model} | {profile} | {channels} | {delivered}/{len(group)} | {len(read)}/{len(group)} | "
               f"{statistics.median(rtf):.1f}x | {slow95:.1f}x | {min(rtf):.1f}x | "
               f"{statistics.median(r['rtf_wall'] for r in group):.1f}x | {statistics.median(cpu):.2f} | "
-              f"{statistics.median(process_cpu):.2f} | {sum(r['capture_allocations'] for r in read)} | "
-              f"{statistics.median(r['worker_allocations_per_frame'] for r in read) if read else float('nan'):.0f} | "
+              f"{statistics.median(process_cpu):.2f} | {capture} | {worker} | "
               f"{max(r['process']['vm_hwm_bytes'] for r in group) / MIB:.0f} | {heap / MIB:.1f} | "
               f"{', '.join(thermal)} | {', '.join(busy) or 'none'} |")
+    if d.get("soak"):
+        print("\n| Phone | Delivered | Duplicate / missing / reordered / gap | Frames with a lost block | Elapsed s | "
+              "Worker RTF | VmRSS MiB, min to max | VmRSS, last third minus middle third | "
+              "Native heap allocated MiB, sampled | Capture-thread allocator calls | Worker allocations per frame | "
+              "CPU s: worker / capture / app main thread |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in d.get("soak", []):
         rss = r["process"]["vm_rss_bytes"]
         heap = [h["heap_alloc"] / MIB for h in r["process"]["native_heap"]]
-        print(f"\nSoak, {r['model']}, profile {r['profile']} mono: {r['delivery']['delivered']} delivered of "
-              f"{r['frames_sent']}, duplicates {r['delivery']['duplicates']}, missing {r['delivery']['missing']}, "
-              f"reordered {r['delivery']['reordered']}, gaps {r['delivery']['gaps']}, frames with a lost block "
-              f"{r['incomplete_frames']}, frame starts off schedule {r['frame_start_mismatches']}; "
-              f"{r['audio_s']:.0f} s of audio in {r['wall_s']:.0f} s, worker {r['rtf_worker_cpu']:.1f}x; "
-              f"VmRSS {min(rss) / MIB:.0f} to {max(rss) / MIB:.0f} MiB over {len(rss)} samples, last third minus "
-              f"middle third {r['rss_last_third_minus_middle_third_bytes'] / MIB:+.1f} MiB; native heap allocated "
-              f"{min(heap):.1f} to {max(heap):.1f} MiB over {len(heap)} samples; thermal "
-              f"{r['before']['thermal']['status']} -> {r['thermal_after']['status']}; capture-thread allocations "
-              f"{sum(t['allocations'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-captu'))}"
-              f"{'' if r['alloc_probe']['available'] else ' (counts not read)'}; worker allocations per frame "
-              f"{sum(t['allocations'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-worke')) / r['frames_sent']:.0f} "
-              f"({sum(t['bytes'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-worke')) / r['frames_sent'] / MIB:.1f} MiB); "
-              f"thread CPU s {r['process']['thread_cpu_s']}. {'PASS' if r['passed'] else 'FAIL'}")
+        probe = r["alloc_probe"]
+        threads = probe["threads"]
+        if probe["available"]:
+            capture = str(sum(t["allocations"] + t["frees"] for t in threads if t["thread"].startswith("cyrinx-rx-captu")))
+            worker_calls = sum(t["allocations"] for t in threads if t["thread"].startswith("cyrinx-rx-worke"))
+            worker_bytes = sum(t["bytes"] for t in threads if t["thread"].startswith("cyrinx-rx-worke"))
+            worker = f"{worker_calls / r['frames_sent']:.0f} ({worker_bytes / r['frames_sent'] / MIB:.1f} MiB)"
+        else:
+            capture = worker = "not read"
+        cpu = r["process"]["thread_cpu_s"]
+        def thread(prefix):
+            return sum(v for k, v in cpu.items() if k.startswith(prefix))
+        main = sum(v for k, v in cpu.items() if k.split(":")[1] == str(r["process"]["pid"]))
+        dl = r["delivery"]
+        print(f"| {r['model']} | {dl['delivered']} of {r['frames_sent']} | {dl['duplicates']} / {dl['missing']} / "
+              f"{dl['reordered']} / {dl['gaps']} | {r['incomplete_frames']} | {r['wall_s']:.0f} | "
+              f"{r['rtf_worker_cpu']:.1f}x | {min(rss) / MIB:.0f} to {max(rss) / MIB:.0f} | "
+              f"{r['rss_last_third_minus_middle_third_bytes'] / MIB:+.1f} MiB | {min(heap):.1f} to {max(heap):.1f} | "
+              f"{capture} | {worker} | {thread('cyrinx-rx-worke'):.1f} / {thread('cyrinx-rx-captu'):.1f} / {main:.1f} |")
     if d.get("render"):
         print("\n### Android transmitter writer loop, null sink\n")
         print("| Phone | Profile | Messages completed | Write frames | Deadline ms | Calls with signal | Median us | p95 us | "
-              "p99.9 us | Max us | Max / deadline | Writer allocations | Underrun samples | Writer CPU s | "
-              "Thermal before -> after |")
-        print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+              "p99.9 us | Max us, signal | Max us, all calls | Max / deadline, all calls | Writer allocator calls | "
+              "Underrun samples | Writer CPU s | Thermal before -> after |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for r in d["render"]:
             t = r["summary"]["render_timing"]
             s = t["signal"]
             report = r["summary"]["report"]
             snap = report.get("snapshot") or {}
+            writer = str(r["writer_allocations"]) if r["alloc_probe"]["available"] else "not read"
             print(f"| {r['model']} | {r['profile']} | {r['summary']['completed']} | {t['write_frames']} | "
                   f"{t['deadline_ns'] / 1e6:.2f} | {s['calls']} | {s['median_ns'] / 1e3:.1f} | {s['p95_ns'] / 1e3:.1f} | "
-                  f"{s['p999_ns'] / 1e3:.1f} | {s['max_ns'] / 1e3:.1f} | {s['max_over_deadline']:.4f} | "
-                  f"{r['writer_allocations']} | {snap.get('underrunSamples')} | {report['render_cpu_ns'] / 1e9:.2f} | "
-                  f"{r['before']['thermal']['status']} -> {r['thermal_after']['status']} |")
-
+                  f"{s['p999_ns'] / 1e3:.1f} | {s['max_ns'] / 1e3:.1f} | {t['all']['max_ns'] / 1e3:.1f} | "
+                  f"{t['all']['max_over_deadline']:.4f} | {writer} | {snap.get('underrunSamples')} | "
+                  f"{report['render_cpu_ns'] / 1e9:.2f} | {r['before']['thermal']['status']} -> "
+                  f"{r['thermal_after']['status']} |")
 
 def main():
     out = Path(sys.argv[1]).expanduser()

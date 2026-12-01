@@ -404,9 +404,13 @@ def validate_case(case, profile_count, registered=()):
                                 or not all(type(v) is int for v in dropout.values())
                                 or not 0 < dropout["width"] <= dropout["period"]):
         raise ValueError(f"{name}: dropout needs whole-number period and width, with width within the period")
-    if "channels" in case and (case["channels"] != 2 or not case["archive"].endswith(".pcm")):
+    if "channels" in case and (type(case["channels"]) is not int or case["channels"] != 2
+                               or not case["archive"].endswith(".pcm")):
         # One channel is the default; two apply only to a raw two-channel recording.
-        raise ValueError(f"{name}: channels is 2, for a .pcm recording only")
+        raise ValueError(f"{name}: channels is the integer 2, for a .pcm recording only")
+    if "member" in case and case["archive"].endswith(".pcm"):
+        # A raw recording has no arrays to choose from; a member there would be silently ignored.
+        raise ValueError(f"{name}: member applies to an .npz archive, not a .pcm recording")
     research = case.get("research")
     if research is not None and (profile != RESEARCH_PROFILE or not isinstance(research, dict)
                                  or research.keys() != {"mask", "valid_payload_sha256"}):

@@ -386,8 +386,20 @@ def foreground_load(phone):
     return {"top": rows, "busy_over_10_percent": busy}
 
 
-def app_pid(phone):
-    return phone.shell("pidof", stream.PACKAGE).strip().split(" ")[0]
+def app_pid(phone, timeout=20):
+    """The HIL app's process id, starting the activity first if the app is not running."""
+    deadline = time.time() + timeout
+    started = False
+    while True:
+        pid = phone.adb("shell", "pidof", stream.PACKAGE, check=False).strip().split(" ")[0]
+        if pid:
+            return pid
+        if time.time() > deadline:
+            raise RuntimeError(f"{phone.serial}: {stream.PACKAGE} did not start")
+        if not started:
+            phone.adb("shell", "am", "start", "-n", stream.ACTIVITY)
+            started = True
+        time.sleep(1.0)
 
 
 TICKS_PER_SECOND = 100  # Android kernels report /proc times in USER_HZ = 100
@@ -488,30 +500,49 @@ def alloc_probe_lines(phone):
     return phone.shell("date", "+%s").strip()
 
 
-def alloc_probe_since(phone, since):
+def alloc_probe_since(phone, since, context):
     """Per-thread counts the debug build's allocation counter (cyrinx-audio alloc_probe.c) logged
-    after `since`: allocator calls made from libcyrinx_audio.so on each thread while the stream ran,
-    cleared at each context destroy."""
+    after `since` for one destroy `context` (rx_destroy or tx_destroy): allocator calls made from
+    libcyrinx_audio.so on each thread while the stream ran, cleared at each context destroy.
+
+    Counts are available only when exactly one complete report of that context was read: its
+    closing line, whose row count equals the thread lines read before it, and no call that found
+    no free counter slot. Anything else (a rotated log, an older build without the row count, a
+    second report) leaves them unavailable rather than read as zero."""
     new = [line for line in phone.adb("logcat", "-d", "-T", f"{since}.000", "-s", "CyrinxAllocProbe:I").splitlines()
            if "alloc_probe: " in line]
-    rows = []
+    rows, ends = [], []
     for line in new:
         fields = dict(re.findall(r"(\w+)=(\S+)", line.split("alloc_probe: ", 1)[1]))
+        if fields.get("context") != context:
+            continue
         if "thread" in fields:
             rows.append({"context": fields["context"], "tid": int(fields["tid"]), "thread": fields["thread"],
                          "allocations": int(fields["allocations"]), "frees": int(fields["frees"]),
                          "bytes": int(fields["bytes"])})
-    return {"available": any("end unslotted" in line for line in new), "threads": rows}
+        elif "rows" in fields:
+            ends.append((int(fields["rows"]), int(fields["unslotted"])))
+    available = len(ends) == 1 and ends[0] == (len(rows), 0)
+    return {"available": available, "threads": rows, "ends": ends}
 
 
 def thread_allocations(probe, prefix):
     return sum(r["allocations"] for r in probe["threads"] if r["thread"].startswith(prefix))
 
 
+def thread_allocator_calls(probe, prefix):
+    """Allocations plus frees: the real-time paths may do neither."""
+    return sum(r["allocations"] + r["frees"] for r in probe["threads"] if r["thread"].startswith(prefix))
+
+
 def delivery_check(events, payloads):
-    """Duplicate, missing, reordered and unknown deliveries, by payload hash."""
+    """Duplicate, missing, reordered and unknown deliveries, by the hash of the payload bytes pulled
+    from the phone; a frame whose bytes do not match the hash the phone logged counts as unknown."""
     expected = {stream.sha256(p): i for i, p in enumerate(payloads)}
-    order = [expected.get(e["payload_sha256"], -1) for e in events if e["kind"] == "frame"]
+    order = []
+    for event in (e for e in events if e["kind"] == "frame"):
+        digest = stream.sha256(event["payload"])
+        order.append(expected.get(digest, -1) if digest == event["payload_sha256"] else -1)
     known = [i for i in order if i >= 0]
     return {"delivered": len(order), "unknown": order.count(-1), "duplicates": len(known) - len(set(known)),
             "missing": len(payloads) - len(set(known)),
@@ -529,7 +560,7 @@ def run_file_measured(phone, case, request_name, timeout=1800, chunk=480):
                       channels=case["channels"], chunk_frames=chunk, pace=0.0, out_name=request, timeout_s=timeout)
         done = phone.wait(f"stream_file done: request={request} ", timeout)
     after = thermal(phone)
-    probe = alloc_probe_since(phone, probe_before)
+    probe = alloc_probe_since(phone, probe_before, "rx_destroy")
     try:
         events = [json.loads(line) for line in phone.pull(f"{request}.events.jsonl").decode().splitlines() if line]
         payloads = phone.pull(f"{request}.payloads.bin")
@@ -566,11 +597,11 @@ def part_gatebench(codec, phones, args, workdir, report):
                         check = delivery_check(events, case["payloads"])
                         failures = compare_case(codec, case, events)[0] if run == 0 else []
                         probe = trace["alloc_probe"]
-                        capture_allocations = thread_allocations(probe, "cyrinx-rx-captu")
+                        capture_allocations = thread_allocator_calls(probe, "cyrinx-rx-captu")
                         worker_allocations = thread_allocations(probe, "cyrinx-rx-worke")
                         passed = (not failures and check["duplicates"] == check["missing"] == check["reordered"]
                                   == check["unknown"] == check["gaps"] == 0 and probe["available"]
-                                  and capture_allocations == 0)
+                                  and capture_allocations == 0 and summary["rtf_worker_cpu"] >= args.min_rtf)
                         ok &= passed
                         row = {"serial": phone.serial, "model": phone.model, "profile": profile_id,
                                "channels": channels, "run": run, "request": request, "audio_s": summary["audio_s"],
@@ -620,8 +651,10 @@ def part_soak(codec, phones, args, workdir, report):
         third = max(1, len(rss) // 3)
         middle = rss[third:2 * third] or rss
         growth = sum(rss[-third:]) / third - sum(middle) / len(middle)
+        probe = trace["alloc_probe"]
         passed = (check["duplicates"] == check["missing"] == check["reordered"] == check["unknown"]
-                  == check["gaps"] == 0 and incomplete == 0 and misplaced == 0)
+                  == check["gaps"] == 0 and incomplete == 0 and misplaced == 0 and probe["available"]
+                  and thread_allocator_calls(probe, "cyrinx-rx-captu") == 0)
         ok &= passed
         rows.append({"serial": phone.serial, "model": phone.model, "profile": args.soak_profile,
                      "frames_sent": len(payloads), "request": request, "audio_s": summary["audio_s"],
@@ -652,16 +685,19 @@ def part_render(codec, phones, args, workdir, report):
                           pace=float(args.render_pace), timeout_s=3600)
             done = phone.wait(f"stream_tx done: request={request} ", 3600)
         after = thermal(phone)
-        probe = alloc_probe_since(phone, probe_before)
+        probe = alloc_probe_since(phone, probe_before, "tx_destroy")
         try:
             summary = json.loads(phone.pull(f"{request}.tx.summary.json"))
         finally:
             phone.remove(f"{request}.tx.jsonl", f"{request}.tx.summary.json")
         timing = summary["render_timing"]
         snapshot = summary["report"].get("snapshot") or {}
-        writer_allocations = thread_allocations(probe, "cyrinx-tx-write")
+        writer_allocations = thread_allocator_calls(probe, "cyrinx-tx-write")
+        # The deadline applies to every buffer, silent ones included; signal-only figures are
+        # diagnostics. Every pass must have been recorded.
         passed = (summary["completed"] == args.render_messages and summary["cancelled"] == 0
-                  and timing["signal"]["max_over_deadline"] < 1.0 and probe["available"] and writer_allocations == 0)
+                  and timing["intervals_dropped"] == 0 and timing["signal"]["calls"] > 0
+                  and timing["all"]["max_over_deadline"] < 1.0 and probe["available"] and writer_allocations == 0)
         ok &= passed
         rows.append({"serial": phone.serial, "model": phone.model, "profile": args.render_profile,
                      "messages": args.render_messages, "request": request, "done": done, "summary": summary,
@@ -671,6 +707,7 @@ def part_render(codec, phones, args, workdir, report):
         print(f"render {phone.model:16} completed={summary['completed']} write_frames={timing['write_frames']} "
               f"deadline={timing['deadline_ns'] / 1e6:.2f}ms signal calls={sig['calls']} "
               f"median={sig['median_ns'] / 1e3:.1f}us p95={sig['p95_ns'] / 1e3:.1f}us max={sig['max_ns'] / 1e3:.1f}us "
+              f"all-calls max={timing['all']['max_ns'] / 1e3:.1f}us "
               f"underrun_samples={snapshot.get('underrunSamples')} writer_allocations={writer_allocations} "
               f"{'PASS' if passed else 'FAIL'}", flush=True)
     report["render"] = rows
@@ -692,7 +729,16 @@ def main():
     parser.add_argument("--render-profile", type=int, default=12)
     parser.add_argument("--render-messages", type=int, default=1000)
     parser.add_argument("--render-pace", type=float, default=20.0)
+    parser.add_argument("--min-rtf", type=float, default=4.0,
+                        help="gatebench: worker real-time factor every run must reach (the plan's 4x)")
     args = parser.parse_args()
+    for name in ("gate_runs", "bench_frames", "soak_frames"):
+        if getattr(args, name) < 1:
+            raise SystemExit(f"--{name.replace('_', '-')} must be at least 1")
+    if not 1 <= args.render_messages <= 1000:
+        raise SystemExit("--render-messages must be 1..1000 (the app's stream_tx limit)")
+    if args.render_pace <= 0:
+        raise SystemExit("--render-pace must be positive")
     if len(set(args.serial)) != len(args.serial):
         raise SystemExit("name each phone's --serial once")
     args.bench_profile = args.bench_profile or [args.profile]
@@ -709,8 +755,8 @@ def main():
         lock = acquire_lock()
         try:
             phones = [Phone(serial) for serial in args.serial]
-            report["phones"] = {p.serial: {"model": p.model, "fingerprint": p.fingerprint, "abi": p.abi,
-                                           "identity": phone_identity(p)} for p in phones}
+            report["phones"] = {p.serial: {"model": p.model, "fingerprint": p.fingerprint, "abi": p.abi}
+                                for p in phones}
             if args.install:
                 for phone in phones:
                     phone.adb("install", "-r", APK)
@@ -721,6 +767,8 @@ def main():
                     time.sleep(5)
             for phone in phones:
                 apk = phone.shell("pm", "path", stream.PACKAGE).strip()
+                # After any install, so it names the APK that runs.
+                report["phones"][phone.serial]["identity"] = phone_identity(phone)
                 report["phones"][phone.serial]["package_path"] = apk
             table = {"parity": part_parity, "bench": part_bench, "selftest": part_selftest, "txfile": part_txfile,
                      "gatebench": part_gatebench, "soak": part_soak, "render": part_render}
