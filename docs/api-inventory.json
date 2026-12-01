@@ -10992,6 +10992,30 @@
    "replacement": "plan:C3-05"
   },
   {
+   "id": "c:CCyrinx:c.property:cyrinx_profile_v2.reserved0",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_profile_v2.reserved0",
+   "declaration": "uint32_t reserved0;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 20,
+   "fingerprint": "19b5785c4130c784f09da4b038aede5832b65e7cbe89b94ea071e1bdde029762",
+   "present": false,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Renamed to cyrinx_profile_v2.receiver at the same offset and size (docs/DESK_PROFILES.md). Binary layout and old binaries are unaffected: the field was required to be zero, which is CYRINX_RECEIVER_RELEASED_V1.",
+   "compatibility": "Source that names reserved0 no longer compiles; migrate by naming receiver (or CYRINX_RECEIVER_RELEASED_V1 for the former zero).",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05",
+   "removalTarget": "plan:C3-05"
+  },
+  {
    "id": "c:CCyrinx:c.property:cyrinx_profile_v2.sample_rate",
    "language": "c",
    "kind": "c.property",

@@ -203,6 +203,18 @@ import Testing
         }
     }
 
+    /// The streaming transmitter accepts every registered profile, desk profiles included, and
+    /// prepares their frames.
+    @Test func streamingTransmitterAcceptsTheDeskProfiles() throws {
+        let context = try StreamTX.Context(StreamTX.config(bytes: 1 << 20))
+        for id in Self.deskIDs {
+            let profile = try #require(Self.deskProfile(id))
+            let message = StreamTX.Message(profile: profile, payload: C3V2.varied(128, seed: id))
+            #expect(context.enqueue(message).status == CYRINX_STATUS_OK, "profile \(id)")
+        }
+        #expect(try context.prepareAvailable() > 0)
+    }
+
     // MARK: - Swift binding
 
     @Test func batchPHYListsKeepTheirLengthsAndTheFullListAddsTheDeskProfiles() throws {

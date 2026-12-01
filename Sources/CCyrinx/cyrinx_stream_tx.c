@@ -331,7 +331,7 @@ cyrinx_abi_status_t cyrinx_stream_tx_create(const cyrinx_stream_tx_config_t *con
     /* Size storage for the largest registered v2 profile. */
     uint64_t max_frame = 0;
     uint64_t max_payload = 0;
-    size_t count = cyrinx_profile_v2_get_count();
+    size_t count = cyrinx_profile_v2_get_count_all();
     for (size_t i = 0; i < count; ++i) {
         cyrinx_profile_v2_t profile;
         memset(&profile, 0, sizeof(profile));
@@ -339,7 +339,7 @@ cyrinx_abi_status_t cyrinx_stream_tx_create(const cyrinx_stream_tx_config_t *con
         profile.abi_version = CYRINX_PROFILE_V2_ABI_VERSION;
         uint64_t frame = 0;
         uint64_t payload = 0;
-        if (cyrinx_profile_v2_get_by_index(i, &profile) != CYRINX_STATUS_OK ||
+        if (cyrinx_profile_v2_get_by_index_all(i, &profile) != CYRINX_STATUS_OK ||
             !profile_sizes(&profile, &frame, &payload)) {
             return CYRINX_STATUS_ERR_INTERNAL;
         }
@@ -422,7 +422,7 @@ cyrinx_abi_status_t cyrinx_stream_tx_enqueue(cyrinx_stream_tx_t *tx, const cyrin
     memset(&registered, 0, sizeof(registered));
     registered.struct_size = CYRINX_PROFILE_V2_SIZE;
     registered.abi_version = CYRINX_PROFILE_V2_ABI_VERSION;
-    if (cyrinx_profile_v2_get_by_id(profile->id, &registered) != CYRINX_STATUS_OK ||
+    if (cyrinx_profile_v2_get_by_id_all(profile->id, &registered) != CYRINX_STATUS_OK ||
         registered.payload_scrambler != profile->payload_scrambler ||
         memcmp(registered.identity_sha256, profile->identity_sha256, 32) != 0) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
