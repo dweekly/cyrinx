@@ -97,7 +97,8 @@ typedef enum {
     CYRINX_SESSION_REASON_RETRIES_EXHAUSTED = 41,  /* reliable: max_rounds without a receipt */
     CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,     /* reliable: the peer's mailbox was full */
     CYRINX_SESSION_REASON_PROFILE_INVALID = 43,    /* block size or frame capacity out of range */
-    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44    /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BLOCK_CONFLICT = 45      /* inbound: a held block arrived again with other bytes */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -354,7 +355,9 @@ typedef enum {
     CYRINX_SESSION_CHANGE_CONNECTION = 6,
     /* A transfer's state (C3-19): handle = transfer id; state =
      * cyrinx_session_transfer_state_t; reason; detail = direction | outcome
-     * << 8; value = segments done | segments total << 32. */
+     * << 8 | 1 << 16 while the message is in the mailbox (a CLAIM publishes
+     * the record again with that bit clear); value = segments done |
+     * segments total << 32. */
     CYRINX_SESSION_CHANGE_TRANSFER = 7
 } cyrinx_session_change_kind_t;
 
@@ -580,6 +583,15 @@ CYRINX_API cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engi
  * (overflow reached) or is no longer valid. */
 CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session,
                                                          uint64_t cursor, cyrinx_session_event_t *out_event);
+
+/* Copy the bytes of the bulk frame in flight, the TX_BULK effect with this
+ * epoch and token, into out[0..capacity); *out_length receives the effect's
+ * `length`. Read-only. Returns CYRINX_STATUS_ERR_NOT_FOUND when that effect is
+ * no longer in flight (its TX_DONE was applied, or the run ended) and
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT when capacity is too small (C3-19). */
+CYRINX_API cyrinx_abi_status_t cyrinx_session_read_tx(const cyrinx_session_engine_t *session, uint64_t epoch,
+                                                      uint64_t token, void *out, uint64_t capacity,
+                                                      uint64_t *out_length);
 
 #ifdef __cplusplus
 }

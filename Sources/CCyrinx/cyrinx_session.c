@@ -270,6 +270,7 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
     out->turns_reclaimed = session->turns_reclaimed;
     out->turn_rejected = session->turn_rejected;
     session_connection_view(session, out);
+    session_transfer_view(session, out);
 }
 
 session_peer_t *session_find_peer(cyrinx_session_engine_t *session, uint32_t wire_id) {
@@ -480,6 +481,19 @@ static bool is_own_identity(const cyrinx_session_engine_t *session, uint32_t wir
     return false;
 }
 
+/* A frame the bearer decoded shows the channel was in use, ours or not.
+ * Overdue timeouts apply before the frame is looked at. */
+static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    uint64_t busy = airtime > session->lbt_guard_ticks ? airtime : session->lbt_guard_ticks;
+    uint64_t until = session_add_ticks(
+        session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
+    session->busy_until = until > session->busy_until ? until : session->busy_until;
+    expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
+    session_connection_timer(session); /* so is an overdue connection */
+    session_transfer_timer(session);   /* and an overdue reassembly */
+}
+
 static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *session,
                                                    const cyrinx_session_input_t *input) {
     if ((input->data == NULL && input->data_len != 0) || input->data_len > CYRINX_SESSION_CONTROL_MAX) {
@@ -488,19 +502,14 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
-    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
-    /* Any frame the bearer decoded shows the channel was in use, ours or not. */
-    uint64_t busy = input->arg0 > session->lbt_guard_ticks ? input->arg0 : session->lbt_guard_ticks;
-    uint64_t until = session_add_ticks(
-        session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
-    session->busy_until = until > session->busy_until ? until : session->busy_until;
-    expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
-    session_connection_timer(session); /* so is an overdue connection */
+    channel_heard(session, input->arg0);
     session_beacon_t beacon;
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */
     } else if (!session_beacon_decode((const uint8_t *)input->data, (size_t)input->data_len, &beacon)) {
-        if (!session_connection_receive(session, (const uint8_t *)input->data, (size_t)input->data_len)) {
+        if (!session_connection_receive(session, (const uint8_t *)input->data, (size_t)input->data_len) &&
+            !session_transfer_receive_control(session, (const uint8_t *)input->data,
+                                              (size_t)input->data_len)) {
             session->control_rejected++;
         }
     } else if (beacon.service != (uint16_t)session->service_id) {
@@ -520,12 +529,46 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     return CYRINX_STATUS_OK;
 }
 
+/* BULK_RECEIVED (C3-19): every host-supplied length is bounded before any
+ * byte is read. */
+static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session,
+                                                const cyrinx_session_input_t *input) {
+    uint64_t blocks = input->aux_len;
+    uint64_t block_bytes = input->arg1;
+    if (blocks == 0 || blocks > CYRINX_SESSION_MAX_BLOCKS || input->aux == NULL || input->data == NULL ||
+        block_bytes < SESSION_MIN_BLOCK_BYTES || block_bytes > SESSION_MAX_BLOCK_BYTES ||
+        input->data_len != blocks * block_bytes) {
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
+    }
+    if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        return discard_stale(session); /* heard by another run's bearer */
+    }
+    channel_heard(session, input->arg0);
+    session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
+                                  (uint32_t)blocks, (uint32_t)block_bytes);
+    if (session->pending.change_count > 0) {
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+        session_commit(session);
+    }
+    return CYRINX_STATUS_OK;
+}
+
 static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
                                           const cyrinx_session_input_t *input) {
     if (input->token == 0 || input->token != session->tx_token || input->epoch != session->epoch) {
         return discard_stale(session);
     }
     session->tx_token = 0;
+    if (session->tx_kind == SESSION_TX_TRANSFER) {
+        session->tx_kind = SESSION_TX_NONE;
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+        session_transfer_tx_done(session, input->status);
+        if (session->pending.change_count > 0) {
+            session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+            session_commit(session);
+        }
+        return CYRINX_STATUS_OK;
+    }
     if (session->tx_kind == SESSION_TX_CONNECTION) {
         session->tx_kind = SESSION_TX_NONE;
         session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
@@ -611,6 +654,11 @@ static void reschedule_timer(cyrinx_session_engine_t *session) {
     uint64_t connection = session_connection_deadline(session);
     if (connection != 0 && (deadline == 0 || connection < deadline)) {
         deadline = connection;
+    }
+    uint64_t transfer =
+        session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING ? session_transfer_deadline(session) : 0;
+    if (transfer != 0 && (deadline == 0 || transfer < deadline)) {
+        deadline = transfer;
     }
     if (session->cursor_id != 0 && cursor_lagging(session) &&
         (deadline == 0 || session->cursor_lease_deadline < deadline)) {
@@ -782,6 +830,7 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     /* Peer and connection handles keep counting across epochs, so a handle
      * from an earlier run never names something in this one. */
     memset(&session->conn, 0, sizeof(session->conn));
+    session_transfer_reset(session); /* unclaimed messages of the last run go now */
     session->local_wire_id = 0;
     session->local_nonce = 0;
     session->generation = 0;
@@ -898,6 +947,7 @@ static cyrinx_abi_status_t handle_timer(cyrinx_session_engine_t *session,
     if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
         expire_peers(session);
         session_connection_timer(session);
+        session_transfer_timer(session);
     }
     if (session->pending.change_count == 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
@@ -945,6 +995,10 @@ static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
     session->associations_ignored = 0;
     session->turns_reclaimed = 0;
     session->turn_rejected = 0;
+    session->msg.messages_rejected = 0;
+    session->msg.blocks_duplicate = 0;
+    session->msg.acks_conflicting = 0;
+    session->msg.acks_rejected = 0;
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     return CYRINX_STATUS_OK;
 }
@@ -1135,6 +1189,8 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
            config->max_message_bytes >= 1 && config->max_message_bytes <= CYRINX_SESSION_MAX_MESSAGE &&
            config->outbound_capacity >= 1 && config->outbound_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
            config->mailbox_capacity >= 1 && config->mailbox_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
+           /* one inbound message and one terminal record always fit beside them */
+           config->outbound_capacity + config->mailbox_capacity <= CYRINX_SESSION_MAX_TRANSFERS - 2u &&
            config->frames_per_turn >= 1 && config->frames_per_turn <= 16 && config->max_rounds >= 1 &&
            config->max_rounds <= 64 && config->reserved2 == 0 && config->reserved3 == 0;
 }
@@ -1169,6 +1225,20 @@ static bool config_valid(const cyrinx_session_config_t *config) {
     return true;
 }
 
+static void release_storage(const cyrinx_session_allocator_t *allocator, cyrinx_session_engine_t *session) {
+    if (session->shadow_arena != NULL) {
+        allocator->release(allocator->context, session->shadow_arena);
+    }
+    if (session->arena != NULL) {
+        allocator->release(allocator->context, session->arena);
+    }
+    if (session->shadow != NULL) {
+        allocator->release(allocator->context, session->shadow);
+    }
+    allocator->release(allocator->context, session->queue);
+    allocator->release(allocator->context, session);
+}
+
 cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
                                           cyrinx_session_engine_t **out_session) {
     if (out_session == NULL || !config_valid(config)) {
@@ -1192,11 +1262,17 @@ cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
     }
     memset(session->queue, 0, queue_bytes);
     session->shadow = (cyrinx_session_engine_t *)allocator.allocate(allocator.context, sizeof(*session));
-    if (session->shadow == NULL) {
-        allocator.release(allocator.context, session->queue);
-        allocator.release(allocator.context, session);
+    size_t arena_bytes =
+        session_arena_bytes(config->max_message_bytes, config->outbound_capacity, config->mailbox_capacity);
+    session->arena = (uint8_t *)allocator.allocate(allocator.context, arena_bytes);
+    session->shadow_arena = (uint8_t *)allocator.allocate(allocator.context, arena_bytes);
+    if (session->shadow == NULL || session->arena == NULL || session->shadow_arena == NULL) {
+        release_storage(&allocator, session);
         return CYRINX_STATUS_ERR_INTERNAL;
     }
+    memset(session->arena, 0, arena_bytes);
+    memset(session->shadow_arena, 0, arena_bytes);
+    session->arena_bytes = arena_bytes;
     session->allocator = allocator;
     session->startup_timeout_ticks = config->startup_timeout_ticks;
     session->cursor_lease_ticks = config->cursor_lease_ticks;
@@ -1233,9 +1309,8 @@ void cyrinx_session_destroy(cyrinx_session_engine_t *session) {
         return;
     }
     cyrinx_session_allocator_t allocator = session->allocator;
-    allocator.release(allocator.context, session->shadow);
-    allocator.release(allocator.context, session->queue);
-    allocator.release(allocator.context, session);
+    memset(session->arena, 0, session->arena_bytes); /* no message bytes outlive the context */
+    release_storage(&allocator, session);
 }
 
 static void begin_result(cyrinx_session_step_result_t *result) {
@@ -1265,6 +1340,10 @@ static const input_handler_t handlers[] = {
     handle_tx_done,
     session_handle_connect,
     session_handle_disconnect,
+    session_handle_send,
+    session_handle_cancel,
+    session_handle_claim,
+    handle_bulk_received,
 };
 
 static cyrinx_abi_status_t dispatch(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input) {
@@ -1310,6 +1389,7 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
                       session->generation >= generation_ceiling(session) - GENERATION_RESERVE;
     if (at_reserve) {
         memcpy(session->shadow, session, sizeof(*session));
+        memcpy(session->shadow_arena, session->arena, session->arena_bytes);
         session->probing = true;
         session->would_exhaust = false;
     }
@@ -1318,6 +1398,7 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
     if (at_reserve && session->would_exhaust) {
         cyrinx_session_engine_t *shadow = session->shadow;
         memcpy(session, shadow, sizeof(*session));
+        memcpy(session->arena, session->shadow_arena, session->arena_bytes);
         session->shadow = shadow;
         session->probing = false;
         session->result = result;

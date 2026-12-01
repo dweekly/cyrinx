@@ -46,6 +46,9 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
     }
     session_add_change(session, CYRINX_SESSION_CHANGE_CONNECTION, state, reason, conn->role, conn->id,
                        conn->peer_handle);
+    if (terminal(state)) {
+        session_transfer_connection_ended(session); /* its transfers end after it, in the same commit */
+    }
 }
 
 /* A new connection replaces the previous, terminal one. */
@@ -147,7 +150,7 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 
 /* ---------------- Received messages ---------------- */
 
-static void heard(cyrinx_session_engine_t *session) {
+void session_connection_heard(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     conn->last_heard = session->now;
     /* The peer does not beacon while connected: keep its observation alive. */
@@ -177,7 +180,7 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
     conn->requesting = false;
     conn->association = request->association;
     conn->role = CYRINX_SESSION_ROLE_RESPONDER;
-    heard(session);
+    session_connection_heard(session);
     if (request_insecure(request, peer)) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
@@ -263,7 +266,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
     }
     session->inbound_window_end = session_add_ticks(session->now, session->establish_retry_ticks);
     conn = open_connection(session, peer, CYRINX_SESSION_ROLE_RESPONDER, request->association);
-    heard(session);
+    session_connection_heard(session);
     set_state(session, CYRINX_SESSION_CONNECTION_ESTABLISHING, CYRINX_SESSION_REASON_NONE);
     if (request_insecure(request, peer)) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
@@ -286,7 +289,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
         session->associations_ignored++;
         return;
     }
-    heard(session);
+    session_connection_heard(session);
     if (accept->security != 0) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
@@ -303,6 +306,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     conn->hold_until = hold > session->now ? hold : session->now;
     conn->next_poll_at = conn->hold_until; /* the first grant confirms the association */
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
+    session_transfer_turn_started(session);
 }
 
 /* Serial-number comparison of 8-bit grant sequences. */
@@ -320,7 +324,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         return;
     }
     if (turn->type == SESSION_WIRE_CLOSE) {
-        heard(session);
+        session_connection_heard(session);
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, CYRINX_SESSION_REASON_REMOTE_CLOSE);
         return;
     }
@@ -329,7 +333,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             session->turn_rejected++; /* a return is never ours to receive; a grant is used once */
             return;
         }
-        heard(session);
+        session_connection_heard(session);
         conn->turn_sequence = turn->sequence;
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
         /* Never longer than our own configured lease, whatever the grant says. */
@@ -340,6 +344,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             conn->accept_pending = false; /* the initiator heard our acceptance */
             set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
         }
+        session_transfer_turn_started(session);
         return;
     }
     /* Initiator: only a return of the grant in force counts. */
@@ -347,7 +352,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         session->turn_rejected++;
         return;
     }
-    heard(session);
+    session_connection_heard(session);
     if (conn->turn != CYRINX_SESSION_TURN_REMOTE) {
         session->turn_rejected++; /* already reclaimed */
         return;
@@ -358,6 +363,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     /* A peer with more to send gets the turn back as soon as ours is done. */
     conn->next_poll_at =
         conn->peer_pending ? session->now : session_add_ticks(session->now, session->idle_poll_ticks);
+    session_transfer_turn_started(session);
 }
 
 bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
@@ -469,7 +475,14 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
         return;
     }
-    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && session->now >= conn->next_poll_at) {
+    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && session_transfer_transmit(session, UINT64_MAX)) {
+        /* Messages go first in our turn; then the peer gets a full turn at
+         * once, to answer or to send its own. */
+        conn->data_turn = true;
+        return;
+    }
+    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
+        (conn->data_turn || session->now >= conn->next_poll_at)) {
         conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
         if (conn->turn_sequence == 0) {
             conn->turn_sequence = 1;
@@ -479,7 +492,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         /* An idle poll lends only enough for a return, so a lost grant costs
          * little; a peer that said it has something to send gets the full
          * lease. */
-        conn->granted_lease = conn->peer_pending ? session->turn_lease_ticks : idle_lease(session);
+        conn->granted_lease =
+            conn->peer_pending || conn->data_turn ? session->turn_lease_ticks : idle_lease(session);
+        conn->data_turn = false;
         transmit_turn(session, SESSION_WIRE_GRANT, (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT),
                       conn->turn_sequence);
     }
@@ -487,8 +502,7 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
 
 /* Whether this endpoint has something to send in its next turn (C3-19). */
 static bool local_pending(const cyrinx_session_engine_t *session) {
-    (void)session;
-    return false;
+    return session_transfer_pending(session);
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
@@ -505,6 +519,11 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         conn->close_pending = false;
         conn->turn = CYRINX_SESSION_TURN_REMOTE;
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
+        return;
+    }
+    /* Messages fit in what is left of the lease after the return. */
+    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
+        session_transfer_transmit(session, left - session->control_airtime_ticks)) {
         return;
     }
     conn->turn = CYRINX_SESSION_TURN_REMOTE;
@@ -603,6 +622,7 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         conn->next_poll_at = now;
         session->turns_reclaimed++;
         conn->peer_pending = true; /* unanswered: the next grant lends the full lease */
+        session_transfer_turn_started(session);
     }
 }
 
