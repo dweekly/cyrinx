@@ -192,6 +192,7 @@ typedef struct outbound {
     uint64_t sample_first;
     uint64_t sample_end;
     uint64_t deadline;
+    uint64_t admitted_at; /* tick the send was accepted */
     uint8_t sha[32];
     uint8_t *data;
 } outbound_t;
@@ -240,6 +241,8 @@ typedef struct connection {
     uint64_t id;
     uint64_t peer_handle;
     uint64_t deadline;
+    uint32_t close_pending; /* closed, its event waits for rendering transfers to end */
+    uint32_t close_reason;
 } connection_t;
 
 enum { CTL_IDLE = 0, CTL_ARMED = 1, CTL_DONE = 2 };
@@ -307,8 +310,10 @@ struct cyrinx_link {
     outbound_t *outbound;
     mailbox_t *mailbox;
     reassembly_t reasm;
-    uint32_t last_inbound_wire_no; /* suppresses a repeat of a finished transfer */
-    uint32_t last_inbound_peer;
+    uint32_t decided[16]; /* transfer numbers decided on this connection, newest last */
+    uint32_t decided_count;
+    uint32_t last_token; /* the association token offered to last_token_peer */
+    uint32_t last_token_peer;
 
     pending_tx_t pending[CYRINX_LINK_MAX_PENDING_TX];
     uint32_t pend_head, pend_count;
