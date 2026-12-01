@@ -200,10 +200,11 @@ as passed.
 
 ### Decisions waiting on David
 
-For items 1 to 3, 5 and 6, and for #125 in item 4, the review tool escalated
-and will not review the branch again until a decision is recorded with
-`codex-review --decided`. #133 has no lock of its own: it waits on #125.
-Item 7 is a question with no branch.
+On six branches the review tool escalated and will not review again until a
+decision is recorded with `codex-review --decided`: PRs #134, #135, #129,
+#125, #131 and #147. Three others have no lock of their own and wait on the
+PR they are stacked on: #136 on #135, #133 on #125, and #130 on #131. Item 7
+is a question with no branch.
 
 1. **PR #134, transmitter tests.** The second review round found seven defects
    in the tests, none in the transmitter, and recommended keeping the tests.
