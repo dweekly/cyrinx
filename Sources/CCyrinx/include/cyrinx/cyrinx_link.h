@@ -135,7 +135,8 @@ typedef struct cyrinx_link_config {
     uint64_t connect_timeout_ticks;    /* initiator: from a CONNECT's last sample to the ACCEPT */
     uint64_t establish_timeout_ticks;  /* responder: from election to a CONNECT */
     uint64_t receipt_timeout_ticks;    /* sender: from a message's last sample to its receipt */
-    uint64_t reassembly_timeout_ticks; /* receiver: from the last fragment heard to a verdict */
+    uint64_t reassembly_timeout_ticks; /* receiver: allowance after the last fragment heard, on top of the
+                                        * airtime of the fragments still to come, before a verdict */
     uint64_t turn_guard_ticks;         /* quiet time after channel activity before any transmission */
     uint64_t responder_holdoff_ticks;  /* responder: quiet time before it starts a message */
     uint32_t self_gate_margin_samples; /* receive gate around own transmissions, each side */
@@ -312,7 +313,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_declare_gap(cyrinx_link_t *link, uint
 CYRINX_API cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t sample_count);
 
 /* Worker. Enqueue a command; on success *out_command (when non-NULL) receives
- * its id, which every event answering it carries. CYRINX_STATUS_ERR_BUSY when
+ * its id. A rejection and a lifecycle change carry the id of the command that
+ * caused them; a send's transfer events carry the send's id. A successful
+ * cancel is seen on the transfer it ends (the terminal event names the
+ * transfer and the send's id, not the cancel's). CYRINX_STATUS_ERR_BUSY when
  * the command queue is full; INVALID_ARGUMENT for NULL link or payload with a
  * nonzero length, a payload over max_message_bytes, or unknown flags. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_start(cyrinx_link_t *link, uint64_t *out_command);

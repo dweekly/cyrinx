@@ -70,9 +70,10 @@ same call pattern gets byte-identical events.
 
 Commands only enqueue; `cyrinx_link_service` applies them in order with every
 other input, so a send is admitted, or refused with a reason, at one point in
-the event order. Stopping needs the audio to keep running until the `stopped`
-event, because the transmitter's flush takes effect in its next render call;
-both tools do this.
+the event order. Stopping needs the audio to keep running until the link is
+`stopped`, because the transmitter's flush takes effect in its next render
+call. Wait for the lifecycle in `cyrinx_link_snapshot`, not only the event,
+which a full event queue can drop. Both tools wait for the `stopped` event for at most 10 s.
 
 Half-duplex. The link does not decode its own transmissions as a peer's. It
 remembers the sample ranges of its last 16 transmissions and drops any received
@@ -160,7 +161,7 @@ outcomes:
 | Every fragment lost, or the only fragment | terminal `failed` (`remote-incomplete`, or `timeout` if no receipt arrives) | no transfer (none is created before a valid fragment) |
 | Cancelled before any frame was rendered | `cancelled` (before render) | nothing |
 | Cancelled during or after rendering | `cancelled` (during render, with the rendered sample range, or after render) | whatever it decoded: `partial`, nothing, or, when the frames had all arrived, `received`. A cancel does not reach the peer and cannot withdraw a delivered message, so after a cancel the message may still have been delivered |
-| Stop | every open transfer `cancelled`, connection `closed`, then `stopped` | as the sender |
+| Stop | at the endpoint that was stopped: every open transfer `cancelled`, connection `closed`, then `stopped` | nothing is sent on stop: the peer's connection stays active, and its open transfers end by their own timeouts. Stop each end separately |
 
 Partial bytes are never handed to the application as a message.
 
@@ -297,7 +298,7 @@ swift run -c release cyrinx-air-link --send-text "hello from the Mac" --speakers
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link_selftest --es request_id selftest-1
 # Android, acoustic bench only: plays and records.
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id link-1 \
-    --ei seconds 150 --es send_text "hello from the phone" --ei channels 2
+    --ei seconds 150 --es send_text "'hello from the phone'" --ei channels 2
 
 # The bench exchange: takes the audio lock, starts both ends, prints a pass/fail table.
 .venv/bin/python scratch/garage/link_smoke.py --serial 38291JEHN00306 --speakers both
