@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "cyrinx/cyrinx_diag.h"
+#include "cyrinx/cyrinx_diag_kinds.h"
 
 typedef enum {
     DIAG_F_U32 = 1,
@@ -52,19 +53,51 @@ typedef struct diag_kind {
 
 #define DIAG_FIELD(name, type, s, m) {name, type, 0, (uint32_t)offsetof(s, m), 0, 0, 0, NULL, 0}
 #define DIAG_U32(s, m) DIAG_FIELD(#m, DIAG_F_U32, s, m)
+#define DIAG_I32(s, m) DIAG_FIELD(#m, DIAG_F_I32, s, m)
 #define DIAG_U64(s, m) DIAG_FIELD(#m, DIAG_F_U64, s, m)
+#define DIAG_F64(s, m) DIAG_FIELD(#m, DIAG_F_F64, s, m)
+#define DIAG_NAMED_U32(name, s, m) DIAG_FIELD(name, DIAG_F_U32, s, m)
+#define DIAG_NAMED_U64(name, s, m) DIAG_FIELD(name, DIAG_F_U64, s, m)
 #define DIAG_BYTES(s, m, n) {#m, DIAG_F_BYTES, 0, (uint32_t)offsetof(s, m), 0, n, 0, NULL, 0}
 #define DIAG_TEXT(s, m, len, cap, cls)                                                                       \
     {#m, DIAG_F_TEXT, cls, (uint32_t)offsetof(s, m), (uint32_t)offsetof(s, len), cap, 0, NULL, 0}
+#define DIAG_BLOB(s, m, len, cap)                                                                            \
+    {#m, DIAG_F_BLOB, 0, (uint32_t)offsetof(s, m), (uint32_t)offsetof(s, len), cap, 0, NULL, 0}
+#define DIAG_GROUP(s, m, count, cap, entry, sub)                                                             \
+    {#m,                                                                                                     \
+     DIAG_F_GROUP,                                                                                           \
+     0,                                                                                                      \
+     (uint32_t)offsetof(s, m),                                                                               \
+     (uint32_t)offsetof(s, count),                                                                           \
+     cap,                                                                                                    \
+     (uint32_t)sizeof(entry),                                                                                \
+     sub,                                                                                                    \
+     (uint32_t)(sizeof(sub) / sizeof(sub[0]))}
 #define DIAG_COUNT(table) ((uint32_t)(sizeof(table) / sizeof(table[0])))
 
 /* Every decoded structure, so a record can be decoded into scratch first and
  * a failed decode writes nothing to the caller. */
 typedef union {
     cyrinx_diag_versions_t versions;
+    cyrinx_diag_profile_record_t profile;
+    cyrinx_diag_batch_record_t batch;
+    cyrinx_stream_tx_event_t tx_event;
+    cyrinx_stream_tx_snapshot_t tx_snapshot;
+    cyrinx_diag_session_step_record_t step;
+    cyrinx_diag_session_commit_record_t commit;
+    cyrinx_diag_control_record_t control;
+    cyrinx_diag_route_record_t route;
     cyrinx_diag_gap_record_t gap;
     cyrinx_diag_note_record_t note;
 } diag_any_record;
+
+/* The kinds of cyrinx_diag_kinds.h (cyrinx_diag_kinds.c). */
+extern const diag_kind cyrinx_diag_internal_subsystem_kinds[];
+extern const size_t cyrinx_diag_internal_subsystem_kind_count;
+
+/* The recorder's producer-private staging structure, where a producer call
+ * builds the record it is about to encode. */
+diag_any_record *cyrinx_diag_internal_staging(cyrinx_diag_recorder_t *recorder);
 
 /* Encode `source` as a record of `kind_number` and store it in the ring
  * (producer only). Returns OK, CYRINX_DIAG_STATUS_DROPPED, or

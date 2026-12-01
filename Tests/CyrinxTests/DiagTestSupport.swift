@@ -140,6 +140,46 @@ enum Diag {
         return chain
     }
 
+    /// SplitMix64.
+    struct Random {
+        var state: UInt64
+        init(_ seed: UInt64) { state = seed }
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+        mutating func below(_ bound: Int) -> Int { Int(next() % UInt64(max(bound, 1))) }
+        mutating func bytes(_ count: Int) -> [UInt8] {
+            var out = [UInt8](repeating: 0, count: count)
+            var index = 0
+            while index < count {
+                out[index] = UInt8(truncatingIfNeeded: next())
+                index += 1
+            }
+            return out
+        }
+    }
+
+    /// Whether any `window`-byte run of `needle` appears in `haystack`.
+    static func containsAnyWindow(_ haystack: [UInt8], of needle: [UInt8], window: Int = 8) -> Bool {
+        guard needle.count >= window, haystack.count >= window else { return false }
+        var windows = Set<[UInt8]>()
+        var start = 0
+        while start + window <= needle.count {
+            windows.insert(Array(needle[start..<(start + window)]))
+            start += 1
+        }
+        var at = 0
+        while at + window <= haystack.count {
+            if windows.contains(Array(haystack[at..<(at + window)])) { return true }
+            at += 1
+        }
+        return false
+    }
+
     /// Run `body` inside an allocator probe window on this thread; returns allocations plus
     /// deallocations counted, or nil when the probe could not open a window.
     static func allocatorCalls(_ body: () -> Void) -> UInt64? {
