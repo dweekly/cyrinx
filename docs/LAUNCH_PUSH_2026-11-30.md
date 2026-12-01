@@ -14,17 +14,27 @@ lands.
 
 Two facts set the order.
 
-1. **The released signal settings only work with the phone touching the
-   laptop.** On 2026-11-30 the Moto G lay 20 cm from the Mac and the Pixel 7a
-   63 cm away (two-way acoustic ranging), and neither decoded one block of the
-   registered profiles ([NEGATIVE_FINDINGS entry 28](NEGATIVE_FINDINGS.md)).
-   The November research showed what does work across desk air: a much longer
-   guard between symbols and a correction for the two devices' clocks, both
-   only in the Python research receiver. An SDK whose C core cannot carry data
-   across a desk is not launchable, whatever else is built on it.
-2. **Everything after step C3-08 is unbuilt**, and most of it is software that
-   needs no bench: the streaming receiver and transmitter, the control bearer,
-   the simulator, the session engine, the bindings.
+1. **No registered profile has decoded across desk air.** On 2026-11-30
+   two-way acoustic ranging put the Moto G about 20 cm from the Mac and the
+   Pixel 7a about 63 cm on one microphone. At those placements registered
+   profile 2 and its scrambled twin, profile 7, recovered no valid block on
+   either phone, and the cause was not isolated
+   ([NEGATIVE_FINDINGS entry 28](NEGATIVE_FINDINGS.md)). The other registered
+   profiles were not sent that day. The same evening, at the same placements,
+   research settings with a much longer guard between symbols did decode: on
+   the Moto G with the shipped decoder, and on the Pixel 7a only with the
+   research decoder's clock correction, coherent pilot fit and both
+   microphones combined (ladder archives `ladder-moto-20cm-20261130-down-*`
+   and `ladder-pixel-63cm-20261130-down-*`). That research decoder already
+   exists in C, in `scratch/garage/clock_offset.c`, built beside the codec; it
+   is not in the shipping batch path, and no long-guard geometry is a
+   registered profile. An SDK whose shipping core cannot carry data across a
+   desk is not launchable, whatever else is built on it.
+2. **Steps C3-09 to C3-27 have no independently gated implementation**, and
+   most of them are software that needs no bench: the streaming receiver and
+   transmitter, the control bearer, the simulator, the session engine, the
+   bindings. The chat contract and the two offline chat apps (C3-28 to C3-30)
+   are merged; what they lack is the live transport.
 
 A different plan would serve as well if it got a message from one device to
 another, on-device, across desk air, through the C core and its bindings, with
@@ -41,14 +51,14 @@ Each has a short name used everywhere in this session.
 
 | Name | Plan step | What it delivers |
 |---|---|---|
-| **Air Link** | Roadmap Rank 1 and 2; continued-improvements item 2 | The research receiver's coherent pilot timing fit and blind clock-offset correction in the C core, and registered long-guard profiles, decoded by the batch receiver from both phones where they lie. |
+| **Air Link** | Roadmap Rank 1 and 2; continued-improvements item 2 | The research C decoder's coherent pilot timing fit and blind clock-offset correction moved from `scratch/garage/clock_offset.c` into the shipping batch path, and registered long-guard profiles, decoded by the batch receiver from both phones where they lie. |
 | **Stream In** | C3-09 | A bounded streaming receiver in C whose results equal the batch decoder's under any chunking. |
 | **Stream Out** | C3-10 | A queued streaming transmitter in C whose rendered audio equals the batch waveform under any render size. |
-| **Conformance Close** | C3-08, C3-07 | The remaining fault classes, planar layout, a replay per registered profile, provenance records and a committed report; the test JNI binding's own surface. |
+| **Conformance Close** | C3-08, C3-07 | The remaining fault classes, planar layout, a replay per registered profile, Swift ThreadSanitizer coverage of the binding, provenance records, a versioned report schema and a committed report; the test JNI binding's own surface and error tests. |
 | **Machine Gates** | C3-02 | CI on the trogdor runner running the deterministic gates on every PR. |
 | **Control Bearer** | C3-11, C3-12 | One bootstrap bearer chosen by a bounded comparison and implemented in the C streaming contexts. |
 | **Fault Simulator** | C3-13 | Injected clocks and virtual PCM links with seeded faults. |
-| **Session Engine** | C3-17 to C3-19 | The serialized C session reducer, discovery and role election, manual-profile messages. |
+| **Session Engine** | C3-17 to C3-19 | The serialized C session reducer, discovery and role election, manual-profile messages. C3-19's physical demonstration stays open: it depends on C3-16, which needs an Apple mobile target. |
 | **Device Audio** | C3-14, C3-15 | Apple and Android PCM adapters feeding the C streaming contexts. |
 
 First wave, in parallel: Air Link, Stream In, Stream Out, Conformance Close,
@@ -63,7 +73,8 @@ gate has run.
 
 - **Every merge:** `./scripts/check.sh` and `./scripts/test-research.sh` pass;
   `./scripts/test-sanitizers.sh` passes for changes under `Sources/CCyrinx`;
-  `scripts/check-batch-replay.py --android <Pixel> --android <Moto>` passes;
+  `.venv/bin/python scripts/check-batch-replay.py --android SERIAL_A --android SERIAL_B`
+  passes with the two phones' serials;
   the five released waveforms are unchanged (`ReleasedWaveformTests`).
 - **Air Link:** an over-the-air screen modelled on
   `scratch/garage/scrambler_air_screen.py`, using a newly registered
@@ -71,19 +82,28 @@ gate has run.
   control decoded in full and both records recovered on both phones at their
   measured ranges; the captures are committed or content-addressed as replay
   fixtures and decode identically through C, Swift and Kotlin/JNI.
-- **Stream In:** the C3-09 batch-equivalence matrix of
-  [C3_08_10_GATE_SPEC.md](C3_08_10_GATE_SPEC.md) at the pull-request tier, the
-  1,000-frame replay with bounded memory, and measured throughput on the Mac,
-  the Pixel 7a and the Moto G.
-- **Stream Out:** the C3-10 waveform-equivalence matrix at the pull-request
-  tier, the queue and cancellation tests, and measured render cost on the same
-  three devices.
+- **Stream In:** the C3-09 merge gate of [CYRINX_3_PLAN.md](CYRINX_3_PLAN.md)
+  in full, with the batch-equivalence matrix of
+  [C3_08_10_GATE_SPEC.md](C3_08_10_GATE_SPEC.md) at the pull-request tier. That
+  includes the 1,000-frame replay with bounded memory and streaming
+  demodulation at no less than 4x real time on both the Mac and the Pixel 7a,
+  with CPU and allocation traces kept. The Moto G is measured as well, as
+  additional evidence. Code may merge behind an experimental label before the
+  on-device number exists; the step is not recorded as passed, and Control
+  Bearer and Fault Simulator do not start, until it does.
+- **Stream Out:** the C3-10 merge gate in full, with the waveform-equivalence
+  matrix at the pull-request tier, the queue and cancellation tests, and
+  rendering inside the same 4x budget on the Mac and the Pixel 7a.
+- **Conformance Close:** `./scripts/test-sanitizers.sh` passes, including the
+  Swift binding under ThreadSanitizer, whatever files the change touches.
 - **Machine Gates:** a pull request with a deliberately failing test is red on
   the trogdor runner and the same pull request without it is green.
-- **End of session:** a message sent from the Mac is received on a phone, and
-  one from a phone on the Mac, encoded and decoded on-device through the C
-  streaming contexts, across the measured desk distance. If the session ends
-  short of this, the progress section says exactly where it stopped.
+- **End of session, a smoke test and not a plan gate:** a message sent from
+  the Mac is received on a phone, and one from a phone on the Mac, encoded and
+  decoded on-device through the C streaming contexts, across the measured desk
+  distance. It closes no numbered step: C3-16 and C3-19 need an Apple mobile
+  target as well. If the session ends short of this, the progress section says
+  exactly where it stopped.
 
 ## Departures from the existing plan, and who decided them
 
@@ -92,8 +112,10 @@ by David. Each is cheap to reverse.
 
 - **Stream In and Stream Out start before every C3-08 promotion item is
   closed.** The gate specification says they do not. The C3-08 items still
-  open are test coverage of fault classes, not a change of the batch contract
-  the streaming work builds on, and David's standing guidance is to prefer
+  open (fault classes, planar layout, per-profile replays, Swift
+  ThreadSanitizer coverage, provenance, the report schema) add checks around
+  the batch contract and do not change the contract the streaming work builds
+  on, and David's standing guidance is to prefer
   landing changes over queueing them behind approvals where recovery is a
   revert. The C3-08 items are still closed in this session.
 - **Air Link is pulled ahead of the plan's order.** The plan treats off-contact
