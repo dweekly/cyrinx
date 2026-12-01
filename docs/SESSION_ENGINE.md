@@ -2,10 +2,10 @@
 
 ## In plain English
 
-A Cyrinx session has to keep track of many things at once: whether the
-transport is starting or stopping, which nearby devices it has heard, whether
-it is talking to one of them, and what happened to every message. The engine
-in `Sources/CCyrinx/cyrinx_session.c` is the one place that state lives. It
+A Cyrinx session has to keep track of many things at once. Today the engine
+in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown
+and what an observer has seen; discovery, connections and message tracking
+are planned separately and will live in the same place. It
 works like a ledger: the app or platform layer hands it one event at a time
 (a command, a timer firing, a result from the audio side) and it answers with
 the new state and a short list of things to do next, such as "open the audio
@@ -50,7 +50,7 @@ wake at the earliest one; each new arming replaces the previous token.
 | Input | Valid in | Effect on state |
 |---|---|---|
 | `START` | any | `stopped`: new epoch, `starting`, requests `OPEN_BEARER`. `starting`: joins. `running`: no change. `stopping`: `ERR_BUSY`. `failed`: `ERR_STATE` with the retained failure reason. |
-| `STOP` | any | `stopped`: no change. `stopping`: joins. Otherwise `stopping` and `CLOSE_BEARER` under a teardown token. |
+| `STOP` | any | `stopped`: no change. `stopping`: joins. Otherwise `stopping` and `CLOSE_BEARER` under a teardown token. In `starting`, `arg0 = 1` marks the start's own cancellation (`STARTUP_CANCELLED`) as distinct from an independent stop (`STARTUP_INTERRUPTED`). |
 | `RESET` | `stopped`, no cursor | Clears diagnostic counters. Epochs are never reused. |
 | `EFFECT_RESULT` | any | Open result in `starting`: `running` or `failed(startupFailed)`. Close result in `stopping`: `stopped`, retaining a teardown failure. Anything else is stale. |
 | `TIMER_FIRED` | any | Startup timeout in `starting`: `failed(startupTimeout)`. An early firing re-arms. |
@@ -94,7 +94,9 @@ single cursor:
    later stop discard an unseen record, until the cursor acknowledges or its
    lease expires (then it is invalidated and the loss counted). This follows
    section 7.4: terminal records stay until acknowledged, with a bounded
-   lease. The host status behind every failure (`lifecycle_status`, and the
+   lease. `active_run_record` shows how the live run started, so an observer
+   that missed `running` still knows startup had succeeded. The host status
+   behind every failure (`lifecycle_status`, and the
    `value` of the lifecycle change) is kept, so a timeout stays distinct from
    an internal error.
 
@@ -102,8 +104,7 @@ single cursor:
 
 | Resource | Limit | When full |
 |---|---|---|
-| Effects per step | 16 (`CYRINX_SESSION_MAX_EFFECTS`) | Cannot happen by construction; the engine aborts rather than drop one |
-| Changes per commit | 64 (`CYRINX_SESSION_MAX_CHANGES`) | As above |
+| Effects per step, changes per commit | 16, 64 (`CYRINX_SESSION_MAX_EFFECTS`, `_CHANGES`) | Cannot happen by construction; the engine aborts rather than drop one |
 | Retained commits per cursor | `event_queue_capacity`, 1 to 64, default 32 | Sticky overflow, counted in `events_dropped`, cleared only by rebase |
 | Completed-run records | 4 (`CYRINX_SESSION_MAX_RUN_RECORDS`) | `START` refused with `HISTORY_FULL` until acknowledged or lease expiry |
 | Live cursors | 1 | `SUBSCRIBE` refused with `ERR_BUSY` until release or lease expiry |
@@ -147,10 +148,7 @@ results must not be delivered afterward.
 4. **Resource exhausted.** The contract names `resourceExhausted` for a second
    subscription; the C status space has no such code, so it is `ERR_BUSY`
    with reason `CURSOR_BUSY`.
-5. **Snapshot reads.** The contract requires subscribe and snapshot capture in
-   one reducer turn. Both happen inside one `step`; the separate
-   `cyrinx_session_snapshot` call is read-only and, because a context is not
-   concurrently callable, also reads one consistent turn.
+5. **Snapshot reads.** Subscribe and its snapshot happen in one `step`; the separate read-only snapshot call also reads one turn.
 
 ## Tests
 

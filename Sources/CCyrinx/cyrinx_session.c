@@ -24,6 +24,7 @@ _Static_assert(sizeof(cyrinx_session_event_t) == CYRINX_SESSION_EVENT_V1_SIZE, "
 _Static_assert(offsetof(cyrinx_session_event_t, changes) == 32, "session event v1 layout");
 _Static_assert(sizeof(cyrinx_session_run_record_t) == 32, "session run record v1 size");
 _Static_assert(offsetof(cyrinx_session_snapshot_t, run_records) == 120, "session snapshot v1 layout");
+_Static_assert(offsetof(cyrinx_session_snapshot_t, active_run_record) == 248, "session snapshot v1 layout");
 _Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V1_SIZE,
                "session snapshot v1 size");
 
@@ -251,6 +252,9 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
     out->lifecycle_status = session->lifecycle_status;
     out->run_record_count = session->run_count;
     memcpy(out->run_records, session->runs, sizeof(session->runs[0]) * session->run_count);
+    if (session->active_run) {
+        out->active_run_record = session->current_run; /* how the live run started, so far */
+    }
 }
 
 /* ---------------- Timer ---------------- */
@@ -392,7 +396,8 @@ static cyrinx_abi_status_t reject(cyrinx_session_engine_t *session, cyrinx_abi_s
     return status;
 }
 
-static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session) {
+static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
+                                        const cyrinx_session_input_t *input) {
     cyrinx_session_step_result_t *result = session->result;
     switch (session->lifecycle) {
     case CYRINX_SESSION_LIFECYCLE_STARTING:
@@ -430,7 +435,8 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session) {
     return CYRINX_STATUS_OK;
 }
 
-static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session) {
+static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session,
+                                       const cyrinx_session_input_t *input) {
     cyrinx_session_step_result_t *result = session->result;
     switch (session->lifecycle) {
     case CYRINX_SESSION_LIFECYCLE_STOPPED:
@@ -440,7 +446,9 @@ static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session) {
         result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
         return CYRINX_STATUS_OK;
     case CYRINX_SESSION_LIFECYCLE_STARTING:
-        enter_stopping(session, CYRINX_SESSION_REASON_STARTUP_INTERRUPTED);
+        /* arg0 = 1: the start's owner cancelled it, not an independent stop. */
+        enter_stopping(session, input->arg0 == 1 ? CYRINX_SESSION_REASON_STARTUP_CANCELLED
+                                                 : CYRINX_SESSION_REASON_STARTUP_INTERRUPTED);
         break;
     case CYRINX_SESSION_LIFECYCLE_FAILED:
         enter_stopping(session, session->lifecycle_reason);
@@ -524,7 +532,8 @@ static cyrinx_abi_status_t handle_route_lost(cyrinx_session_engine_t *session,
     return CYRINX_STATUS_OK;
 }
 
-static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session) {
+static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
+                                        const cyrinx_session_input_t *input) {
     if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_STOPPED) {
         return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_LIFECYCLE_STATE);
     }
@@ -749,31 +758,20 @@ static void begin_result(cyrinx_session_step_result_t *result) {
     result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
 }
 
+typedef cyrinx_abi_status_t (*input_handler_t)(cyrinx_session_engine_t *, const cyrinx_session_input_t *);
+
+/* Indexed by cyrinx_session_input_kind_t. */
+static const input_handler_t handlers[] = {
+    NULL,           handle_start,      handle_stop,      handle_reset,       handle_effect_result,
+    handle_timer,   handle_route_lost, handle_subscribe, handle_acknowledge, handle_rebase,
+    handle_release,
+};
+
 static cyrinx_abi_status_t dispatch(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input) {
-    switch (input->kind) {
-    case CYRINX_SESSION_INPUT_START:
-        return handle_start(session);
-    case CYRINX_SESSION_INPUT_STOP:
-        return handle_stop(session);
-    case CYRINX_SESSION_INPUT_RESET:
-        return handle_reset(session);
-    case CYRINX_SESSION_INPUT_EFFECT_RESULT:
-        return handle_effect_result(session, input);
-    case CYRINX_SESSION_INPUT_TIMER_FIRED:
-        return handle_timer(session, input);
-    case CYRINX_SESSION_INPUT_ROUTE_LOST:
-        return handle_route_lost(session, input);
-    case CYRINX_SESSION_INPUT_SUBSCRIBE:
-        return handle_subscribe(session, input);
-    case CYRINX_SESSION_INPUT_ACKNOWLEDGE:
-        return handle_acknowledge(session, input);
-    case CYRINX_SESSION_INPUT_REBASE:
-        return handle_rebase(session, input);
-    case CYRINX_SESSION_INPUT_RELEASE_CURSOR:
-        return handle_release(session, input);
-    default:
+    if (input->kind >= sizeof(handlers) / sizeof(handlers[0]) || handlers[input->kind] == NULL) {
         return reject(session, CYRINX_STATUS_ERR_UNSUPPORTED, CYRINX_SESSION_REASON_NONE);
     }
+    return handlers[input->kind](session, input);
 }
 
 cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input,

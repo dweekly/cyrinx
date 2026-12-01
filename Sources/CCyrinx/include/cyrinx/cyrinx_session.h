@@ -54,7 +54,8 @@ typedef enum {
     CYRINX_SESSION_REASON_CURSOR_BUSY = 10,         /* one live cursor already exists */
     CYRINX_SESSION_REASON_CURSOR_INVALID = 11,      /* unknown, released or invalidated cursor */
     CYRINX_SESSION_REASON_ACK_UNKNOWN = 12,         /* acknowledged a commit the cursor does not hold */
-    CYRINX_SESSION_REASON_HISTORY_FULL = 13         /* START would need to discard an unseen run record */
+    CYRINX_SESSION_REASON_HISTORY_FULL = 13,        /* START would need to discard an unseen run record */
+    CYRINX_SESSION_REASON_STARTUP_CANCELLED = 14    /* the start's owner cancelled it before running */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -99,7 +100,7 @@ CYRINX_API void cyrinx_session_config_init(cyrinx_session_config_t *config);
 /* ---------------- Inputs ---------------- */
 typedef enum {
     CYRINX_SESSION_INPUT_START = 1,          /* command */
-    CYRINX_SESSION_INPUT_STOP = 2,           /* command */
+    CYRINX_SESSION_INPUT_STOP = 2,           /* command; arg0 = 1 when the start's owner cancels */
     CYRINX_SESSION_INPUT_RESET = 3,          /* command; stopped only, no cursor */
     CYRINX_SESSION_INPUT_EFFECT_RESULT = 4,  /* epoch + token + status of an executed effect */
     CYRINX_SESSION_INPUT_TIMER_FIRED = 5,    /* token of the armed session timer */
@@ -220,7 +221,7 @@ typedef struct cyrinx_session_run_record {
     int32_t end_status;          /* status the host reported for the bearer close */
 } cyrinx_session_run_record_t;
 
-#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 248u
+#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 280u
 
 /* An atomic view of the state after the last commit. */
 typedef struct cyrinx_session_snapshot {
@@ -251,6 +252,7 @@ typedef struct cyrinx_session_snapshot {
      * cursor has not acknowledged, and always the most recent one. A cursor
      * that rebases after losing commits learns how every run ended. */
     cyrinx_session_run_record_t run_records[CYRINX_SESSION_MAX_RUN_RECORDS];
+    cyrinx_session_run_record_t active_run_record; /* the run in progress (has_active_run) */
 } cyrinx_session_snapshot_t;
 
 /* ---------------- Entry points ---------------- */

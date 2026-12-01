@@ -204,6 +204,20 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_TEARDOWN_FAILED.rawValue)
     }
 
+    @Test func ownerCancellationIsDistinctAndTheLiveRunShowsItsStart() throws {
+        let engine = try SessionEngine()
+        engine.step(CYRINX_SESSION_INPUT_START)
+        engine.step(CYRINX_SESSION_INPUT_STOP) { $0.arg0 = 1 }
+        #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_STARTUP_CANCELLED.rawValue)
+        let other = try SessionEngine()
+        other.startRunning()
+        other.routeLost(fatal: true)
+        let live = other.snapshot().active_run_record
+        #expect(
+            live.epoch == 1 && live.start_reason == CYRINX_SESSION_REASON_NONE.rawValue, "start had succeeded"
+        )
+    }
+
     @Test func routeLossForAnEarlierRunIsStale() throws {
         let engine = try SessionEngine()
         engine.startRunning()

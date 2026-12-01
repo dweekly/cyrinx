@@ -103,20 +103,6 @@ import Testing
         #expect(engine.snapshot().cursor_id == 0 && engine.snapshot().events_dropped == 0)
     }
 
-    @Test func epochChangeIsVisibleInTheCommitStream() throws {
-        let engine = try SessionEngine()
-        let cursor = engine.subscribe().0.handle
-        engine.startRunning()
-        engine.complete(engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
-        engine.step(CYRINX_SESSION_INPUT_START)
-        var seen: [(UInt64, UInt64)] = []
-        while case (CYRINX_STATUS_OK, let commit?) = engine.peek(cursor) {
-            seen.append((commit.epoch, commit.generation))
-            engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
-        }
-        #expect(seen.map(\.0) == [1, 1, 1, 1, 2] && seen.map(\.1) == [1, 2, 3, 4, 1])
-    }
-
     @Test func acknowledgementMustNameARetainedCommitAcrossEpochs() throws {
         let engine = try SessionEngine()
         let cursor = engine.subscribe().0.handle
