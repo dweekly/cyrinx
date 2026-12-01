@@ -41,6 +41,7 @@
 #define CYRINX_MEASURE_H
 
 #include "cyrinx_base.h"
+#include "cyrinx_profiles.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -461,6 +462,198 @@ typedef struct cyrinx_measure_guard_policy_result {
 
 CYRINX_API cyrinx_abi_status_t cyrinx_measure_guard_policy(const cyrinx_measure_guard_policy_input_t *input,
                                                            cyrinx_measure_guard_policy_result_t *out_result);
+
+/* ---------------- Two-way range ---------------- */
+
+/* Two-way acoustic ranging with no shared clock (Peng et al., "BeepBeep",
+ * SenSys 2007), as scratch/garage/rangefind.py does it. Device A plays rising
+ * chirps, device B falling ones, and both record. In its own recording each
+ * device hears its own chirp almost at once and the other's one flight time
+ * later; the difference between the two gaps cancels both devices' unknown
+ * start times:
+ *
+ *   distance = c/2 * (gap_on_a - gap_on_b) / fs + (self_a + self_b) / 2
+ *
+ * where gap_on_a = a_hears_b - a_hears_a (A's chirp, then B's, on A's clock),
+ * gap_on_b = b_hears_b - b_hears_a (the same two chirps on B's clock), and
+ * self_a, self_b are each device's speaker-to-own-microphone distance. Those
+ * two are assumptions the caller states, not measurements, and they bound the
+ * accuracy; so do the speed of sound (from the stated air temperature) and the
+ * two clocks' offset, which scales each gap by its device's rate. */
+
+/* The version-1 ranging chirp: 40 ms, 3 kHz to 16 kHz (rising) or 16 kHz to
+ * 3 kHz (falling), linear in frequency, unit amplitude, 4 ms raised-cosine
+ * ramps. */
+#define CYRINX_MEASURE_CHIRP_V1_SAMPLES 1920u
+#define CYRINX_MEASURE_CHIRP_V1_LOW_HZ 3000.0
+#define CYRINX_MEASURE_CHIRP_V1_HIGH_HZ 16000.0
+#define CYRINX_MEASURE_CHIRP_RISING 1u
+#define CYRINX_MEASURE_CHIRP_FALLING 0u
+
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_chirp_v1_render(uint32_t shape, float *out, size_t out_cap);
+
+/* Detection constants of rangefind.py arrivals(): a peak counts when the
+ * matched-filter envelope reaches 8 times its median; the arrival is the first
+ * local maximum, within 30 ms before the strongest peak, that reaches half of
+ * it (the direct sound can be weaker than a reflection that follows it); a
+ * found chirp blanks 0.4 of the period either side; a loud chirp of the other
+ * shape blanks 55 ms either side of it. */
+#define CYRINX_MEASURE_CHIRP_FLOOR_RATIO 8.0
+#define CYRINX_MEASURE_CHIRP_FIRST_ARRIVAL_FRACTION 0.5
+#define CYRINX_MEASURE_CHIRP_LOOKBACK_SAMPLES 1440u
+#define CYRINX_MEASURE_CHIRP_BLANK_SAMPLES 2640u
+#define CYRINX_MEASURE_MAX_CHIRPS 64u
+
+#define CYRINX_MEASURE_ARRIVALS_INPUT_ABI_VERSION 1u
+#define CYRINX_MEASURE_ARRIVALS_INPUT_V1_SIZE 64u
+
+typedef struct cyrinx_measure_arrivals_input {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t shape;          /* CYRINX_MEASURE_CHIRP_RISING or _FALLING */
+    uint32_t max_count;      /* 1..CYRINX_MEASURE_MAX_CHIRPS */
+    uint32_t period_samples; /* the shape's repeat period; blanks 0.4 of it */
+    uint32_t mask_count;     /* 0..CYRINX_MEASURE_MAX_CHIRPS */
+    /* Arrivals of the other, louder shape to blank before searching (a
+     * device's own chirps, when looking for the other device's). */
+    const double *mask_arrivals;
+    CYRINX_ALIGN8 cyrinx_measure_channel_t recording;
+} cyrinx_measure_arrivals_input_t;
+
+#define CYRINX_MEASURE_ARRIVALS_RESULT_ABI_VERSION 1u
+#define CYRINX_MEASURE_ARRIVALS_RESULT_V1_SIZE 48u
+
+typedef struct cyrinx_measure_arrivals_result {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t validity; /* VALID, INVALID_NONFINITE, _TOO_SHORT, _SILENT */
+    uint32_t count;    /* arrivals written, ascending */
+    uint64_t recording_samples;
+    double envelope_median; /* the detection floor is CYRINX_MEASURE_CHIRP_FLOOR_RATIO times this */
+    double strongest_peak;  /* the largest envelope value before any blanking */
+    uint64_t reserved0;
+} cyrinx_measure_arrivals_result_t;
+
+/* First-arrival sample positions (fractional, by parabolic interpolation) of
+ * up to max_count chirps of one shape in a recording, as rangefind.py
+ * arrivals(). `out_arrivals` holds max_count values; on success `count` of
+ * them are written, ascending. */
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_chirp_arrivals(const cyrinx_measure_arrivals_input_t *input,
+                                                             const cyrinx_measure_allocator_t *allocator,
+                                                             double *out_arrivals, size_t out_cap,
+                                                             cyrinx_measure_arrivals_result_t *out_result);
+
+/* The stated assumptions of one range figure. */
+typedef struct cyrinx_measure_range_assumptions {
+    double temperature_c;        /* air temperature; c = 331.3 sqrt(1 + T / 273.15) m/s */
+    double self_distance_a_m;    /* device A's speaker to its own microphone */
+    double self_distance_b_m;    /* device B's speaker to its own microphone */
+    double max_clock_offset_ppm; /* bound on the two clocks' offset, for the error bound */
+} cyrinx_measure_range_assumptions_t;
+
+#define CYRINX_MEASURE_RANGE_RESULT_ABI_VERSION 1u
+#define CYRINX_MEASURE_RANGE_RESULT_V1_SIZE 64u
+
+typedef struct cyrinx_measure_range_result {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t validity; /* VALID, or NOT_APPLICABLE when no chirp pair was usable */
+    uint32_t pairs;    /* chirp pairs the figure is the median of (1 for the pure arithmetic) */
+    double distance_m;
+    double spread_m; /* max - min over the pairs */
+    double speed_of_sound_m_s;
+    /* Error the stated clock bound alone could cause: c/2 * ppm * 1e-6 * the
+     * larger gap. Excludes the self-distance assumptions and the temperature. */
+    double clock_error_bound_m;
+    double self_distance_term_m; /* (self_a + self_b) / 2, as assumed */
+    double reserved0;
+} cyrinx_measure_range_result_t;
+
+/* The BeepBeep arithmetic for one pair of chirps (A's, then B's), from the
+ * four arrival positions in samples on each device's own clock. Pure. */
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_two_way_range(
+    double a_hears_a, double a_hears_b, double b_hears_a, double b_hears_b,
+    const cyrinx_measure_range_assumptions_t *assumptions, cyrinx_measure_range_result_t *out_result);
+
+/* Pairing, as rangefind.py estimate(): device B's chirps, heard in full by both
+ * devices in the same order, give the offset between the two recordings' time
+ * axes; that offset says which of A's chirps heard by B is which of A's chirps
+ * as A heard them; each pairing of one A chirp with the B chirp after it, clear
+ * of it by more than min_separation_samples and by less than a_period_samples
+ * in both recordings, gives one distance; distances outside
+ * [CYRINX_MEASURE_RANGE_MIN_M, max_range_m] are dropped; the figure is their
+ * median. When B chirps are missing, an offset wrong by a whole period can
+ * match as many, so every candidate offset is tried and the matching that
+ * yields the most distances is used (the first such, in rangefind.py's order). */
+#define CYRINX_MEASURE_RANGE_MIN_M (-0.5)
+
+#define CYRINX_MEASURE_BEEPBEEP_INPUT_ABI_VERSION 1u
+#define CYRINX_MEASURE_BEEPBEEP_INPUT_V1_SIZE 112u
+
+typedef struct cyrinx_measure_beepbeep_input {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t a_own_count;            /* A's own chirps in A's recording, 2..CYRINX_MEASURE_MAX_CHIRPS */
+    uint32_t a_other_count;          /* B's chirps in A's recording, 1..CYRINX_MEASURE_MAX_CHIRPS */
+    uint32_t b_own_count;            /* B's own chirps in B's recording, 2..CYRINX_MEASURE_MAX_CHIRPS */
+    uint32_t b_other_count;          /* A's chirps in B's recording, 1..CYRINX_MEASURE_MAX_CHIRPS */
+    uint32_t a_period_samples;       /* A's chirp period; bounds a usable gap */
+    uint32_t min_separation_samples; /* a gap at or below this is in the other chirp's echo */
+    uint32_t consistency_samples;    /* tolerance when matching chirps across recordings */
+    uint32_t reserved0;
+    double max_range_m;
+    cyrinx_measure_range_assumptions_t assumptions;
+    /* Ascending arrival positions in samples (cyrinx_measure_chirp_arrivals). */
+    CYRINX_ALIGN8 const double *a_own;
+    CYRINX_ALIGN8 const double *a_other;
+    CYRINX_ALIGN8 const double *b_own;
+    CYRINX_ALIGN8 const double *b_other;
+} cyrinx_measure_beepbeep_input_t;
+
+/* The range from the four arrival lists. `pairs` is the number of distances
+ * the median is taken over; NOT_APPLICABLE when there is none. */
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_beepbeep(const cyrinx_measure_beepbeep_input_t *input,
+                                                       const cyrinx_measure_allocator_t *allocator,
+                                                       cyrinx_measure_range_result_t *out_result);
+
+/* ---------------- Clock offset ---------------- */
+
+/* The sample-clock offset between the device that sent a frame and the device
+ * that recorded it, from the frame's two repeated training symbols. This calls
+ * the estimator the clock-corrected batch receiver uses
+ * (cyrinx_internal_clock_correct in cyrinx_bulk.c): CYRINX_MEASURE_CLOCK_PASSES
+ * passes, each on the recording as corrected so far, searching +/-max_abs_ppm.
+ * Unlike the other entry points it also allocates through the codec's own
+ * malloc, inside that estimator; the injected allocator holds the recording's
+ * copies.
+ *
+ * ppm follows the resampler's convention: resampling the recording by ppm
+ * removes the offset; 0 when the estimate is below 0.05 ppm. coherence is the
+ * fraction of the training energy the first pass's best slide explains (0 to
+ * 1). The profile says which frame to look for; it must validate. */
+#define CYRINX_MEASURE_CLOCK_PASSES 2
+#define CYRINX_MEASURE_MAX_CLOCK_PPM 1000.0
+
+#define CYRINX_MEASURE_CLOCK_RESULT_ABI_VERSION 1u
+#define CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE 40u
+
+typedef struct cyrinx_measure_clock_result {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    /* VALID; INVALID_NONFINITE, _TOO_SHORT (shorter than one frame), _SILENT,
+     * _NO_VARIATION; NOT_APPLICABLE when no frame of the profile fits. */
+    uint32_t validity;
+    uint32_t passes;
+    uint64_t recording_samples;
+    double ppm;
+    double coherence;
+} cyrinx_measure_clock_result_t;
+
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_clock_offset(const cyrinx_profile_v2_t *profile,
+                                                           const cyrinx_measure_channel_t *recording,
+                                                           double max_abs_ppm,
+                                                           const cyrinx_measure_allocator_t *allocator,
+                                                           cyrinx_measure_clock_result_t *out_result);
 
 #ifdef __cplusplus
 }

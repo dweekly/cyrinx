@@ -3,6 +3,7 @@
 #define CYRINX_MEASURE_INTERNAL_H
 
 #include "cyrinx/cyrinx_measure.h"
+#include "cyrinx/cyrinx_bulk.h"
 #include "kiss_fftr.h"
 
 /* The caller's allocator, or malloc/free when they passed none. */
@@ -65,6 +66,17 @@ bool cyrinx_measure_convolve_band(const cyrinx_measure_mem *mem, const double *a
 /* Count non-finite and clipped samples; return VALID, INVALID_NONFINITE,
  * INVALID_SILENT or INVALID_CLIPPED, removing the mean when VALID or CLIPPED. */
 uint32_t cyrinx_measure_scan(double *x, uint64_t n, double clip, uint64_t *nonfinite, uint64_t *clipped);
+
+/* ---- cyrinx_measure_clock.c ---- */
+
+/* cyrinx_measure_clock_offset for a frame geometry given as a bulk-PHY config
+ * rather than a registered profile. Research replay of unregistered
+ * geometries uses it (scratch/garage/retained_measure.py); not public. */
+cyrinx_abi_status_t cyrinx_measure_internal_clock_offset_config(const cyrinx_bulk_config *cfg,
+                                                                const cyrinx_measure_channel_t *recording,
+                                                                double max_abs_ppm,
+                                                                const cyrinx_measure_allocator_t *allocator,
+                                                                cyrinx_measure_clock_result_t *out_result);
 
 /* 10 log10(x), with -400 for x <= 0. */
 double cyrinx_measure_db(double power);

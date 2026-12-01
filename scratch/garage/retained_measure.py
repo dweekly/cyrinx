@@ -379,6 +379,80 @@ def test_retained_bands_match_band_spread():
         assert row["ser_max_db_diff"] < 0.1, row
 
 
+def range_rows():
+    """Two-way range per run and phone microphone, C against rangefind.estimate."""
+    import rangefind as Rf
+    from test_measure_range_parity import c_range
+
+    rows = []
+    for path in _files("rangefind-*.npz"):
+        z = np.load(path)
+        with open(path[:-4] + ".json") as fh:
+            temp_c = float(json.load(fh)["temp_c"])
+        runs = sorted(int(k.split("#")[1]) for k in z.files if k.startswith("mac#"))
+        for run in runs:
+            mac = np.asarray(z[f"mac#{run}"], np.float64)
+            phone = np.asarray(z[f"phone#{run}"], np.float64)
+            for mic in range(phone.shape[1]):
+                want, detail = Rf.estimate(mac, phone[:, mic], temp_c)
+                got, _ = c_range(mac, phone[:, mic], temp_c)
+                rows.append({"recording": f"{os.path.basename(path)[:-4]} run {run} mic {mic}",
+                             "distance_m_c": None if got is None or got.validity != M.VALID else got.distance_m,
+                             "distance_m_py": want, "pairs_c": 0 if got is None else got.pairs,
+                             "pairs_py": detail["pairs"],
+                             "spread_m_c": None if got is None else round(got.spread_m, 4),
+                             "spread_m_py": detail.get("spread_m")})
+    return rows
+
+
+def clock_rows():
+    """Clock offset of each 2026-11-30 ladder capture, C against the research decoder's estimate."""
+    import clib
+    import clock_offset
+
+    rows = []
+    for path in _files("ladder-*20261130*-down-*.npz"):
+        z = np.load(path)
+        with open(path[:-4] + ".jsonl") as fh:
+            cells = [json.loads(line) for line in fh if line.strip()]
+        for row in cells:
+            if row["name"] not in z.files:
+                continue
+            cfg = clib.make_cfg(bits_per_bin=row["bits_per_bin"], rate=row["rate"], n_sym=row["n_sym"],
+                                f_lo=row["f_lo"], f_hi=row["f_hi"], nfft=row["nfft"], cp=row["cp"], amp=row["amp"],
+                                pilot_every=row["pilot_every"])
+            rx = np.asarray(z[row["name"]], np.float32)
+            got = M.clock_offset_config(cfg, rx)
+            research = clock_offset.decode(cfg, rx)
+            rows.append({"recording": f"{os.path.basename(path)[:-4]} {row['name']}", "validity": got.validity,
+                         "ppm_c": round(got.ppm, 4), "coherence_c": round(got.coherence, 3),
+                         "ppm_research": None if research is None else round(research["ppm"], 4),
+                         "ppm_ladder_frames": (row.get("blind") or {}).get("ppm")})
+    return rows
+
+
+def test_retained_ranges_match_rangefind():
+    rows = range_rows()
+    assert len(rows) >= 24
+    for row in rows:
+        if row["distance_m_py"] is None:
+            assert row["distance_m_c"] is None, row
+            continue
+        assert row["pairs_c"] == row["pairs_py"], row
+        assert row["distance_m_c"] == pytest.approx(row["distance_m_py"], abs=1e-9), row
+
+
+def test_retained_clock_offsets_match_the_research_decoder():
+    rows = clock_rows()
+    assert len(rows) >= 6
+    for row in rows:
+        if row["ppm_research"] is None:
+            assert row["validity"] == M.NOT_APPLICABLE, row
+            continue
+        assert row["validity"] == M.VALID, row
+        assert row["ppm_c"] == pytest.approx(row["ppm_research"], abs=1e-3), row
+
+
 def _show(title, rows):
     print(f"\n## {title}\n")
     if not rows:
@@ -396,6 +470,8 @@ def _show(title, rows):
 
 
 if __name__ == "__main__":
+    _show("Two-way range, C against rangefind.estimate", range_rows())
+    _show("Clock offset, C against the research decoder", clock_rows())
     _show("Delay spread, guard energy and policy, C against delay_spread / band_spread", decay_rows())
     _show("Bands, C against band_spread.analyse", band_rows())
     _show("Impulse response and noise floor, C against acquire.deconvolve / NoiseReference", ir_rows())
