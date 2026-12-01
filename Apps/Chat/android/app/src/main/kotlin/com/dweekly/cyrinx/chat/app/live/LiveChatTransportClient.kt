@@ -1,0 +1,490 @@
+package com.dweekly.cyrinx.chat.app.live
+
+import com.dweekly.cyrinx.audio.LinkEvent
+import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatEnvelope
+import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
+import com.dweekly.cyrinx.chat.ChatEnvelopeError
+import com.dweekly.cyrinx.chat.ChatEnvelopeKind
+import com.dweekly.cyrinx.chat.ChatEvent
+import com.dweekly.cyrinx.chat.ChatEventBus
+import com.dweekly.cyrinx.chat.ChatMessage
+import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import com.dweekly.cyrinx.chat.ChatPeer
+import com.dweekly.cyrinx.chat.ChatTransportClient
+import com.dweekly.cyrinx.chat.ChatTransportError
+import com.dweekly.cyrinx.chat.toHexString
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/**
+ * [ChatTransportClient] over the C live link (cyrinx_link.h through a [LinkPort]); the twin of the
+ * Swift `LiveChatTransportClient`, with the same mapping (Apps/Chat/LIVE.md):
+ * - link peer-found / peer-lost are peerFound / peerLost; a peer's id is its 4-byte wire id,
+ *   big-endian, which is also the senderId of the envelopes it sends;
+ * - the link elects and connects by itself: establishing is connecting, active is connected,
+ *   closed and failed are disconnected(reason); [connect] accepts only a discovered peer and shows
+ *   connecting while the link works;
+ * - send: queued when the link accepts the command, transmitting at the first rendered sample,
+ *   delivered only on the peer's receipt with the link's SHA-256 equal to the envelope's; any
+ *   other ending is failed(reason) (no receipt in time is noAcknowledgment, lost fragments
+ *   partial);
+ * - each complete message claimed from the mailbox is decoded as an envelope; anything that is not
+ *   a valid envelope from the connected peer, a repeated id or an older sequence is dropped and
+ *   counted;
+ * - no degraded and no linkBudgetChanged: the link reports no link quality.
+ *
+ * Every link call and state change happens under one lock. [pumpOnce] services the link; with
+ * [pumpIntervalMs] set, [start] runs it in [scope]. Peer text reaches only ChatMessage.body; this
+ * class never logs it.
+ */
+class LiveChatTransportClient(
+    private val port: LinkPort,
+    private val scope: CoroutineScope,
+    private val pumpIntervalMs: Long? = 10,
+    private val stopTimeoutMs: Long = 10_000,
+    private val nowWallClockMs: () -> Long = { System.currentTimeMillis() },
+    private val randomBytes: (Int) -> ByteArray = { n -> ByteArray(n).also { SecureRandom().nextBytes(it) } },
+) : ChatTransportClient {
+    private val bus = ChatEventBus()
+    override val events: Flow<ChatEvent> = bus.events
+
+    private val lock = Any()
+    private var started = false
+    private var terminal = false
+    private var finished = false
+    private var portShutDown = false
+    private var pumpJob: Job? = null
+    private var connection: ChatConnectionState = ChatConnectionState.Disconnected(null)
+    private var localWireId: Long? = null
+    private var connectionPeer: Long? = null
+    private val peers = HashMap<Long, ChatPeer>()
+    private val presentPeers = HashSet<Long>()
+    private var nextSequence = 1L
+    private val outgoing = ArrayList<Outgoing>()
+    private val seenIds = ArrayDeque<String>()
+    private val seenIdSet = HashSet<String>()
+    private val lastDelivered = HashMap<String, Long>()
+    private val dropped = LinkedHashMap<String, Int>()
+    private val inbound = ArrayList<InboundRecord>()
+    private var inboundTransfersLost = 0
+    private var linkEventsLost = 0L
+
+    private class Outgoing(
+        val idHex: String,
+        val command: Long,
+        val sha256: ByteArray,
+        val sequence: Long,
+        val bytes: Int,
+    ) {
+        var transfer = 0L
+        var status: ChatMessageDisplayStatus = ChatMessageDisplayStatus.Queued
+        var cancelRequested = false
+        var linkOutcome: String? = null
+        val terminal: Boolean
+            get() = status is ChatMessageDisplayStatus.Delivered || status is ChatMessageDisplayStatus.Failed
+    }
+
+    data class OutboundRecord(
+        val messageIdHex: String,
+        val sequence: Long,
+        val envelopeSha256: String,
+        val envelopeBytes: Int,
+        val status: String,
+        val failureReason: String?,
+        val linkTransfer: Long,
+        val linkOutcome: String?,
+    )
+
+    data class InboundRecord(
+        val messageIdHex: String,
+        val sequence: Long,
+        val senderIdHex: String,
+        val envelopeSha256: String,
+        val envelopeBytes: Int,
+        val linkTransfer: Long,
+    )
+
+    /** Hashes and states only, never message text. */
+    data class Diagnostics(
+        val outbound: List<OutboundRecord>,
+        val inbound: List<InboundRecord>,
+        val localWireIdHex: String?,
+        val connectionPeerIdHex: String?,
+        val droppedEnvelopes: Map<String, Int>,
+        val inboundTransfersLost: Int,
+        val linkEventsLost: Long,
+    )
+
+    // ---------------- ChatTransportClient ----------------
+
+    override suspend fun start() {
+        val launch =
+            synchronized(lock) {
+                if (terminal) throw ChatTransportError("Session ended.")
+                if (started) return
+                if (!port.start()) throw ChatTransportError("The link is busy. Try again in a moment.")
+                started = true
+                pumpIntervalMs != null
+            }
+        if (launch) {
+            val interval = pumpIntervalMs!!
+            val job =
+                scope.launch {
+                    while (isActive && pumpOnce()) delay(interval)
+                }
+            synchronized(lock) { pumpJob = job }
+        }
+    }
+
+    override suspend fun stop() {
+        synchronized(lock) {
+            if (finished) return
+            if (!terminal) terminate(ChatReasons.STOPPED, ChatReasons.STOPPED)
+        }
+        withContext(NonCancellable) { drainAndShutDown() }
+        synchronized(lock) {
+            finished = true
+            pumpJob?.cancel()
+            pumpJob = null
+        }
+        bus.close()
+    }
+
+    override suspend fun connect(peerIdHex: String) {
+        synchronized(lock) {
+            if (terminal) throw ChatTransportError("Session ended.")
+            val wire = wireId(peerIdHex)
+            if (wire == null || !peers.containsKey(wire)) throw ChatTransportError("Unknown peer.")
+            val current = connectionPeer
+            if (current != null) {
+                if (current != wire) throw ChatTransportError("Already connected to another peer.")
+                return
+            }
+            // The link elects and connects by itself when it next hears the peer.
+            if (connection is ChatConnectionState.Disconnected) setConnection(ChatConnectionState.Connecting)
+        }
+    }
+
+    override suspend fun disconnect() {
+        val drain =
+            synchronized(lock) {
+                if (terminal) return
+                terminate(ChatReasons.DISCONNECTED, ChatReasons.USER_INITIATED)
+                true
+            }
+        if (drain) withContext(NonCancellable) { drainAndShutDown() }
+    }
+
+    override suspend fun send(body: String): String =
+        synchronized(lock) {
+            if (terminal) throw ChatTransportError("Session ended.")
+            val local = localWireId
+            if (connection != ChatConnectionState.Connected || local == null) {
+                throw ChatTransportError("Not connected.")
+            }
+            val messageId = randomBytes(ChatEnvelopeCodec.ID_LEN)
+            val envelope = ChatEnvelope(ChatEnvelopeCodec.VERSION, ChatEnvelopeKind.TEXT, messageId, null, wireBytes(local), nextSequence, body)
+            val encoded =
+                try {
+                    ChatEnvelopeCodec.encode(envelope)
+                } catch (e: ChatEnvelopeError) {
+                    throw ChatTransportError("Message too long.")
+                }
+            if (encoded.size > port.maxMessageBytes) throw ChatTransportError("Message too large for the link.")
+            when (val result = port.send(encoded)) {
+                is LinkSendResult.Accepted -> {
+                    val idHex = messageId.toHexString()
+                    outgoing += Outgoing(idHex, result.command, sha256(encoded), nextSequence, encoded.size)
+                    nextSequence += 1
+                    bus.emit { ChatEvent.MessageStatusChanged(it, idHex, ChatMessageDisplayStatus.Queued) }
+                    idHex
+                }
+                LinkSendResult.Busy -> throw ChatTransportError("The link is busy. Try again in a moment.")
+                is LinkSendResult.Refused -> throw ChatTransportError("The link refused the message.")
+            }
+        }
+
+    override suspend fun cancelSend(messageIdHex: String) {
+        synchronized(lock) {
+            if (terminal) return
+            val message = outgoing.firstOrNull { it.idHex == messageIdHex } ?: return
+            if (message.terminal) return
+            message.cancelRequested = true
+            if (message.transfer != 0L) port.cancel(message.transfer)
+            // The outcome is the transfer's terminal event: failed(cancelled), or delivered when the
+            // receipt was already coming (a cancel cannot recall what the peer has).
+        }
+    }
+
+    // ---------------- Pump and diagnostics ----------------
+
+    /** Services the link once; false once the link has been shut down. */
+    fun pumpOnce(): Boolean =
+        synchronized(lock) {
+            if (portShutDown) return false
+            serviceLocked()
+            true
+        }
+
+    val connectionState: ChatConnectionState
+        get() = synchronized(lock) { connection }
+
+    fun diagnostics(): Diagnostics =
+        synchronized(lock) {
+            Diagnostics(
+                outbound =
+                    outgoing.map {
+                        val (status, reason) = statusName(it.status)
+                        OutboundRecord(it.idHex, it.sequence, it.sha256.toHexString(), it.bytes, status, reason, it.transfer, it.linkOutcome)
+                    },
+                inbound = inbound.toList(),
+                localWireIdHex = localWireId?.let(::hex32),
+                connectionPeerIdHex = connectionPeer?.let(::hex32),
+                droppedEnvelopes = LinkedHashMap(dropped),
+                inboundTransfersLost = inboundTransfersLost,
+                linkEventsLost = linkEventsLost,
+            )
+        }
+
+    // ---------------- Internals (lock held) ----------------
+
+    private fun serviceLocked() {
+        port.service()
+        while (true) handle(port.pollEvent() ?: break)
+        // Complete messages, also those whose events were lost to a full event queue.
+        while (true) {
+            val (transfer, _) = port.mailboxPeek() ?: break
+            val bytes = port.claim(transfer) ?: break
+            deliver(bytes, transfer)
+        }
+    }
+
+    private fun handle(e: LinkEvent) {
+        when (e.kind) {
+            LinkCodes.EVENT_LIFECYCLE ->
+                if (e.state == LinkCodes.LIFECYCLE_FAILED) {
+                    emit { ChatEvent.ClientFailed(it, LinkCodes.sessionReasonName(e.reason)) }
+                }
+            LinkCodes.EVENT_PEER_FOUND -> {
+                if (e.localWireId != 0L) localWireId = e.localWireId
+                observePeer(e.peerWireId, e.tick)
+            }
+            LinkCodes.EVENT_PEER_LOST ->
+                if (presentPeers.remove(e.peerWireId)) {
+                    emit { ChatEvent.PeerLost(it, hex32(e.peerWireId), LinkCodes.sessionReasonName(e.reason)) }
+                }
+            LinkCodes.EVENT_CONNECTION -> handleConnection(e)
+            LinkCodes.EVENT_TRANSFER ->
+                if (e.direction == LinkCodes.DIRECTION_OUTBOUND) {
+                    handleOutbound(e)
+                } else if (e.state == LinkCodes.TRANSFER_TERMINAL && e.outcome != LinkCodes.OUTCOME_RECEIVED) {
+                    inboundTransfersLost += 1
+                }
+            LinkCodes.EVENT_COMMAND_REJECTED ->
+                outgoing.firstOrNull { it.command != 0L && it.command == e.command }?.let {
+                    finish(it, ChatMessageDisplayStatus.Failed(LinkCodes.reasonName(e.reason)), "rejected")
+                }
+            LinkCodes.EVENT_EVENTS_LOST -> linkEventsLost += 1
+        }
+    }
+
+    private fun observePeer(wire: Long, tick: Long) {
+        if (wire == 0L || wire in presentPeers) return
+        val peer = ChatPeer(wireBytes(wire), tick)
+        peers[wire] = peer
+        presentPeers += wire
+        emit { ChatEvent.PeerFound(it, peer) }
+    }
+
+    private fun handleConnection(e: LinkEvent) {
+        if (e.localWireId != 0L) localWireId = e.localWireId
+        when (e.state) {
+            LinkCodes.CONNECTION_ESTABLISHING -> {
+                connectionPeer = e.peerWireId
+                observePeer(e.peerWireId, e.tick)
+                if (connection != ChatConnectionState.Connecting) setConnection(ChatConnectionState.Connecting)
+            }
+            LinkCodes.CONNECTION_ACTIVE -> {
+                connectionPeer = e.peerWireId
+                observePeer(e.peerWireId, e.tick)
+                setConnection(ChatConnectionState.Connected)
+            }
+            LinkCodes.CONNECTION_CLOSED, LinkCodes.CONNECTION_FAILED -> {
+                connectionPeer = null
+                val reason = if (e.reason == 0) ChatReasons.TRANSPORT_FAULT else LinkCodes.reasonName(e.reason)
+                setConnection(ChatConnectionState.Disconnected(reason))
+            }
+        }
+    }
+
+    private fun handleOutbound(e: LinkEvent) {
+        val message = outgoing.firstOrNull { it.command != 0L && it.command == e.command } ?: return
+        if (e.transfer != 0L && message.transfer == 0L) {
+            message.transfer = e.transfer
+            if (message.cancelRequested && !message.terminal) port.cancel(e.transfer)
+        }
+        when (e.state) {
+            LinkCodes.TRANSFER_RENDERING ->
+                if (message.status == ChatMessageDisplayStatus.Queued) {
+                    message.status = ChatMessageDisplayStatus.Transmitting
+                    emit { ChatEvent.MessageStatusChanged(it, message.idHex, ChatMessageDisplayStatus.Transmitting) }
+                }
+            LinkCodes.TRANSFER_TERMINAL -> {
+                val outcome = LinkCodes.outcomeName(e.outcome)
+                if (e.outcome == LinkCodes.OUTCOME_RECEIPT_CONFIRMED) {
+                    // Delivered only with the link's evidence that the peer holds exactly these bytes.
+                    val ok = e.sha256 != null && e.sha256 == message.sha256.toHexString()
+                    finish(message, if (ok) ChatMessageDisplayStatus.Delivered else ChatMessageDisplayStatus.Failed("integrity"), outcome)
+                } else {
+                    finish(message, ChatMessageDisplayStatus.Failed(outboundFailureReason(e)), outcome)
+                }
+            }
+        }
+    }
+
+    private fun finish(message: Outgoing, status: ChatMessageDisplayStatus, linkOutcome: String) {
+        if (message.terminal) return
+        message.status = status
+        message.linkOutcome = linkOutcome
+        emit { ChatEvent.MessageStatusChanged(it, message.idHex, status) }
+    }
+
+    /** A complete message from the mailbox: hostile until the decoder and the checks accept it. */
+    private fun deliver(bytes: ByteArray, transfer: Long) {
+        fun drop(cause: String) {
+            dropped[cause] = (dropped[cause] ?: 0) + 1
+        }
+        if (terminal) return drop("afterDisconnect")
+        if (bytes.size > ChatEnvelopeCodec.MAX_ENVELOPE_LEN) return drop("oversize")
+        val envelope =
+            try {
+                ChatEnvelopeCodec.decode(bytes)
+            } catch (e: ChatEnvelopeError) {
+                return drop("envelope.${e.errorName}")
+            }
+        val peer = connectionPeer
+        if (peer == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
+        val idHex = envelope.messageId.toHexString()
+        if (idHex in seenIdSet) return drop("duplicate")
+        remember(idHex)
+        val sender = envelope.senderId.toHexString()
+        val last = lastDelivered[sender] ?: 0L
+        // Sequences are unsigned 64-bit on the wire.
+        if (java.lang.Long.compareUnsigned(envelope.sequence, last) <= 0) return drop("staleSequence")
+        if (java.lang.Long.compareUnsigned(envelope.sequence, last + 1) > 0) {
+            // Nothing below this layer retransmits: a skipped sequence will not arrive later.
+            emit { ChatEvent.MessageGap(it, last + 1, envelope.sequence - 1) }
+        }
+        lastDelivered[sender] = envelope.sequence
+        inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, transfer)
+        val message =
+            ChatMessage(
+                envelope.messageId, envelope.sequence, ChatMessage.Direction.INCOMING, envelope.body, sender,
+                nowWallClockMs(), ChatMessageDisplayStatus.Delivered,
+            )
+        emit { ChatEvent.MessageReceived(it, message) }
+    }
+
+    private fun remember(idHex: String) {
+        seenIds.addLast(idHex)
+        seenIdSet += idHex
+        if (seenIds.size > SEEN_ID_LIMIT) seenIdSet -= seenIds.removeFirst()
+    }
+
+    /** CONTRACT.md 2's terminal sweep, then the link stop; nothing is emitted afterwards. */
+    private fun terminate(statusReason: String, connectionReason: String) {
+        for (message in outgoing) {
+            if (!message.terminal) finish(message, ChatMessageDisplayStatus.Failed(statusReason), message.linkOutcome ?: "abandoned")
+        }
+        val alreadyDisconnected = connection is ChatConnectionState.Disconnected
+        // stop() emits its state only when not already disconnected; disconnect() always does.
+        if (!(alreadyDisconnected && connectionReason == ChatReasons.STOPPED)) {
+            setConnection(ChatConnectionState.Disconnected(connectionReason))
+        }
+        terminal = true
+        if (started) port.stop()
+    }
+
+    /** Services the link (emitting nothing) until it reports stopped or the timeout runs out, with
+     * the audio still running so the transmitter drains, then shuts the port down. */
+    private suspend fun drainAndShutDown() {
+        val deadline = System.nanoTime() + stopTimeoutMs * 1_000_000
+        while (System.nanoTime() < deadline) {
+            val done =
+                synchronized(lock) {
+                    if (portShutDown || !started) {
+                        true
+                    } else {
+                        serviceLocked()
+                        port.lifecycle() == LinkCodes.LIFECYCLE_STOPPED
+                    }
+                }
+            if (done) break
+            delay(10)
+        }
+        synchronized(lock) {
+            if (!portShutDown) {
+                portShutDown = true
+                port.shutdown()
+            }
+        }
+    }
+
+    private fun setConnection(state: ChatConnectionState) {
+        connection = state
+        emit { ChatEvent.ConnectionChanged(it, state) }
+    }
+
+    private fun emit(build: (Long) -> ChatEvent) {
+        if (terminal || finished) return
+        bus.emit(build)
+    }
+
+    companion object {
+        const val SEEN_ID_LIMIT = 4096
+
+        fun wireBytes(wire: Long): ByteArray =
+            byteArrayOf((wire shr 24).toByte(), (wire shr 16).toByte(), (wire shr 8).toByte(), wire.toByte())
+
+        fun wireId(hex: String): Long? = if (hex.length == 8) hex.toLongOrNull(16) else null
+
+        fun hex32(wire: Long): String = String.format(java.util.Locale.ROOT, "%08x", wire and 0xFFFFFFFFL)
+
+        fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+        fun outboundFailureReason(e: LinkEvent): String =
+            when (e.outcome) {
+                LinkCodes.OUTCOME_PARTIAL -> "partial"
+                LinkCodes.OUTCOME_CANCELLED -> ChatReasons.CANCELLED
+                LinkCodes.OUTCOME_BEST_EFFORT_COMPLETE -> ChatReasons.NO_ACKNOWLEDGMENT
+                else -> if (e.reason == 1) ChatReasons.NO_ACKNOWLEDGMENT else LinkCodes.reasonName(e.reason)
+            }
+
+        fun statusName(status: ChatMessageDisplayStatus): Pair<String, String?> =
+            when (status) {
+                ChatMessageDisplayStatus.Queued -> "queued" to null
+                ChatMessageDisplayStatus.Transmitting -> "transmitting" to null
+                ChatMessageDisplayStatus.Delivered -> "delivered" to null
+                is ChatMessageDisplayStatus.Failed -> "failed" to status.reason
+            }
+    }
+}
+
+/** The contract's reason literals this adapter uses (CONTRACT.md 1.2 and 2). */
+object ChatReasons {
+    const val STOPPED = "stopped"
+    const val DISCONNECTED = "disconnected"
+    const val USER_INITIATED = "userInitiated"
+    const val NO_ACKNOWLEDGMENT = "noAcknowledgment"
+    const val TRANSPORT_FAULT = "transportFault"
+    const val CANCELLED = "cancelled"
+}

@@ -79,6 +79,10 @@ dependencies {
     // see ../../CONTRACT.md and ../../README.md.
     implementation(project(":chatkit"))
 
+    // The live link (JNI + AudioRecord/AudioTrack); used only in debuggable builds, see
+    // live/LiveChatTransport.kt and Apps/Chat/LIVE.md.
+    implementation(project(":cyrinx-audio"))
+
     // Version pins checked current against
     // https://dl.google.com/dl/android/maven2/.../maven-metadata.xml for each
     // artifact (per AGENTS.md's "use latest available versions, verify, don't
