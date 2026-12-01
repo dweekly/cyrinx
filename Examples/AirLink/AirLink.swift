@@ -234,7 +234,9 @@ final class Endpoint {
         default:
             add("value", e.value)
         }
-        say("[\(label)] " + fields.map { "\($0.0)=\($0.1)" }.joined(separator: " "))
+        // Peer-supplied text reaches the terminal only escaped; the JSON log keeps it raw (the
+        // serializer escapes it there).
+        say("[\(label)] " + fields.map { "\($0.0)=\(LiveLinkText.terminalSafe($0.1))" }.joined(separator: " "))
         if let log, let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) {
             log.write(data + Data("\n".utf8))
         }
