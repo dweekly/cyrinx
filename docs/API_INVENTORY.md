@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1031 classified identities comprise the complete surface emitted by the
+The 1123 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 321 | 126 | 591 |
-| **Total** | **98** | **225** | **467** | **241** | **1031** |
+| C | 45 | 99 | 413 | 126 | 683 |
+| **Total** | **98** | **225** | **559** | **241** | **1123** |
 
 The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -56,6 +56,7 @@ The C total includes all declarations from every header in
 | `cyrinx_profiles.h` | 0 | 0 | 47 | 0 | 47 |
 | `cyrinx_batch.h` | 0 | 0 | 43 | 0 | 43 |
 | `cyrinx_stream_rx.h` | 0 | 0 | 116 | 0 | 116 |
+| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
 
 ## Reviewed Swift decisions
 
@@ -164,10 +165,15 @@ legacy signature/key/security inputs to explicit `SecurityStatus`.
 - deterministic RNG, PRBS, CRC/FEC, puncturing, QAM, and reliability helpers;
 - both FFT plan tags, typedefs, and function families;
 - every current PHY helper/stub declaration;
-- `cyrinx_link_in_memory`;
-- sounder bit loading; and
-- the C3-09 streaming receiver in `cyrinx_stream_rx.h`, added after this
-  contract was frozen and experimental until its merge gate passes.
+- `cyrinx_link_in_memory`; and
+- sounder bit loading.
+
+The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
+transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
+experimental until C3-10 promotes.
+
+The 116 entries of `cyrinx_stream_rx.h`, the C3-09 bounded streaming
+receiver, are new surface classified experimental until C3-09 promotes.
 
 ### Replace
 
@@ -261,7 +267,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1031 entries. File, line, and declaration spelling
+paths are unique across all 1123 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while
