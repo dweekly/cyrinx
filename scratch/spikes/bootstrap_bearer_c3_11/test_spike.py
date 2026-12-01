@@ -185,4 +185,18 @@ def test_incomplete_evidence_selects_the_incumbent_with_a_stop_reason():
     d = spike.decide(table, rows, [], [], cells)
     assert d["selected"] == "mfsk" and d["decision_step"] == "4" and d["stop_reason"] == "incomplete"
     assert d["missing_evidence_count"] > 0
+    for name in spike.CONFIGS:
+        assert d["per_config"][name]["E2"] == "untested"
+        assert d["per_config"][name]["meets_bar"] is False
     json.dumps(list(table.values()), allow_nan=False)
+
+
+def test_collect_stops_at_an_expired_deadline():
+    from multiprocessing import get_context
+    pool = get_context("spawn").Pool(2)
+    try:
+        out, late = spike._collect(pool, spike.hash_str, ["a", "b"], spike.time.time() - 1.0, "test")
+    finally:
+        pool.terminate()
+        pool.join()
+    assert late is True and len(out) <= 2

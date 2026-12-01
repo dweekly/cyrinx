@@ -177,7 +177,8 @@ class DCSSReceiver:
         self.buf = np.zeros(0)
         self.base = 0                 # absolute index of buf[0]
         self.resume = 0               # coarse scan resumes here (buffer index, on the 8-grid)
-        self.lock_positions = set()   # distinct absolute lock positions
+        self.locks = 0                # acquisition attempts: a lock, then its header/body outcome
+        self._attempt_open = False    # a lock is waiting for samples; refinements are the same attempt
         self.header_ok = 0
         self.deliveries = []          # (message, frame_start_abs, delivered_at_abs)
 
@@ -231,7 +232,6 @@ class DCSSReceiver:
                     for k, p in enumerate(range(best_start + 1, pe + 1)):
                         if r_p[k] > final_corr:
                             final_corr, final = r_p[k], p
-                self.lock_positions.add(self.base + final)
                 return final
         self.resume = max(0, min(int(coarse[-1]) + COARSE_STEP, safe))
         return None
@@ -242,10 +242,6 @@ class DCSSReceiver:
             self.buf = self.buf[dropped:]
             self.base += dropped
             self.resume = 0
-
-    @property
-    def locks(self):
-        return len(self.lock_positions)
 
     def _decode_after_lock(self, sync):
         """Legacy header/body handling after a lock at buffer index `sync`.
@@ -289,9 +285,13 @@ class DCSSReceiver:
         while True:
             sync = self._find_lock()
             if sync is None:
+                self._attempt_open = False
                 self._trim()
                 break
+            if not self._attempt_open:
+                self.locks += 1
             status, msg, end = self._decode_after_lock(sync)
+            self._attempt_open = status == "wait"
             if status == "wait":
                 if sync > 0:
                     self._drop(sync)
