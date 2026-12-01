@@ -43,7 +43,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 969,
+   "experimental": 970,
    "replace": 126,
    "retain": 45
   },
@@ -4343,6 +4343,30 @@
    "disposition": "experimental",
    "decision": "Move the in-memory link helper to deterministic simulation support.",
    "compatibility": "The 2.x declaration remains available through C3-35; any removal requires the reviewed migration step.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_link_mailbox_peek",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_link_mailbox_peek",
+   "declaration": "cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t *out_transfer, size_t *out_length);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "c788dc8a4fd1cf00795cdba7b414a59e7037d68d8d03892ed25ebc214f592940",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
    ],

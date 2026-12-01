@@ -86,6 +86,7 @@ final class LinkEndpoint {
         var length = 0
         var status = cyrinx_link_claim(link, transfer, nil, 0, &length)
         if status == CYRINX_STATUS_ERR_NOT_FOUND { return nil }
+        if status == CYRINX_STATUS_OK { return [] }  // an empty message: claimed by that call
         var bytes = [UInt8](repeating: 0, count: max(length, 1))
         status = bytes.withUnsafeMutableBufferPointer {
             cyrinx_link_claim(link, transfer, $0.baseAddress, $0.count, &length)
