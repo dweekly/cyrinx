@@ -123,7 +123,7 @@ def test_the_first_schedule_still_builds_the_transmission_the_retained_runs_reco
 
 
 def test_only_a_scrambled_profile_is_a_candidate_and_a_schedule_names_known_things(codec):
-    for candidate in (0, 1, 5, 11):
+    for candidate in (0, 1, 5, 16):
         with pytest.raises(ValueError):
             screen.transmission(codec, candidate)
     with pytest.raises(ValueError):
@@ -138,3 +138,30 @@ def test_a_capture_shorter_than_the_transmission_is_refused(codec, tmp_path):
     np.zeros((len(wave) - 1, 2), "<i2").tofile(path)
     with pytest.raises(ValueError):
         screen.score(codec, profiles, data, wave, facts, path)
+
+
+def offset_recording(tmp_path, wave, gain, ppm):
+    """As recording, with the phone's clock running ppm slow against the Mac's."""
+    import desk_replay_capture
+
+    scaled = wave * (gain / float(np.abs(wave).max()))
+    pcm = desk_replay_capture.resample(np.concatenate([np.zeros(20000), scaled, np.zeros(60000)]), ppm)
+    path = tmp_path / "phone.pcm"
+    np.repeat((pcm * 32767).astype("<i2")[:, None], 2, axis=1).tofile(path)
+    return path
+
+
+@pytest.mark.parametrize("candidate", [11, 15])
+def test_a_desk_profile_is_screened_alone_with_its_own_receiver(codec, tmp_path, candidate):
+    """A desk profile has no parent: four frames, all on the candidate, decoded through the
+    clock-corrected receiver its profile names, here with a 40 ppm clock offset."""
+    profiles, data, wave, facts = screen.transmission(codec, candidate)
+    assert facts["parent_profile"] is None and list(profiles) == [candidate]
+    assert profiles[candidate].receiver == 1 and profiles[candidate].payload_scrambler == 1
+    assert [row[1:] for row in facts["schedule"]] == [
+        [candidate, "dense-0"], [candidate, "record-A"], [candidate, "record-B"], [candidate, "dense-1"]]
+    rows = screen.score(codec, profiles, data, wave, facts, offset_recording(tmp_path, wave, 0.5, 40.0))
+    assert [row["blocks_verified"] for row in rows] == [facts["blocks"]] * 4
+    assert all(row["wrong_valid_blocks"] == 0 and row["status"] == 0 for row in rows)
+    summary = screen.summarize({"one": rows, "two": rows}, candidate)
+    assert summary == dict(passed=True, outcome="passed", records_recovered=True, controls_decoded=True, phones=2)
