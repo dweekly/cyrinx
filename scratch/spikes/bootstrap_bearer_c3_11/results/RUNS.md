@@ -2,8 +2,11 @@
 
 ## In plain English
 
-The comparison ran twice and produced identical results; the second run's
-files are the ones kept. Before either run, while testing the harness on clean
+The comparison ran three times. The first two produced identical results. Code
+review then found mistakes in the test bench itself (not in either waveform),
+which were fixed before a third run; that third run is the one kept, the second
+is kept beside it, and no message that was delivered or lost changed between
+them. Before any run, while testing the harness on clean
 signals, the legacy chirp receiver was seen to miss many messages even with no
 noise; that was traced to the legacy code, not the harness, and the receiver
 was deliberately left as frozen.
@@ -52,15 +55,54 @@ identity channel and white noise, none of which is a preregistered cell.
     legacy grid realignment after buffer drops and trims, not the port's
     resumed scan. A test now checks resumed against full rescan.
 
-## Run 2 (retained)
+## Run 2 (superseded, kept under `superseded/20261201T075522Z/`)
 
-- Code at the commit that compresses `trials.jsonl` and the failure lists with
+- Code at `888f563`, which compresses `trials.jsonl` and the failure lists with
   gzip and adds the rescan-equivalence test; no change to any decision path.
 - Rows (excluding per-trial wall time), deliveries, chunk-invariance records,
   false-acquisition counts and `decision.json` are identical to run 1.
 - 7,600 trials; 204 s on 14 workers.
-
-## After run 2
-
-- `explore_post_hoc.py` was written and run after the result was known. Its
+- `explore_post_hoc.py` was written and run after this result was known. Its
   output is labelled post hoc and non-deciding.
+
+## Harness defects found in code review (PR #131), fixed before run 3
+
+Round 1 (`0dd3de9`):
+
+- Frame positions in the received stream used the requested clock ratio, not
+  the ratio `scipy.signal.resample` realizes after rounding the length, so the
+  genie start could be one sample off.
+- The D-CSS genie-timing diagnostic decoded the header only at offset 0; the
+  receiver searches ±32 samples. It now shares the receiver's header and body
+  path and bypasses only the preamble search. This undercounted D-CSS genie
+  successes in run 2.
+- False-acquisition corpora restarted the receiver every 360 s; one receiver
+  now runs through each whole corpus.
+- The MFSK wrapper waited for one sample beyond the frame before decoding.
+- D-CSS lock counts depended on chunking (a waiting lock was recounted).
+- Missing evidence could have passed the bar; the six-hour stop condition was
+  not enforced; a rerun overwrote the previous run; reports needed the raw
+  captures; unreachable cells wrote `Infinity` into JSON; the median took the
+  upper middle value; worst-cell ties depended on arrival order.
+
+Round 2 (`412f717`): completeness is checked against the scheduled trial and
+chunk-check identities and the retained inventory (371 bulk arrays, 6,423.8 s);
+unobserved constraints are reported as untested; the deadline stops at expiry
+and keeps finished work; lock counts follow acquisition attempts; the post hoc
+output moves aside with its run. The reviewer's second round ended in an
+escalation (merge as non-deciding research, or require a verified run first);
+see PR #131.
+
+## Run 3 (retained)
+
+- Code at `412f717`. 7,600 trials, 69 chunk-invariance checks, 12 continuous
+  false-acquisition corpus runs; no missing evidence, no stop reason; about
+  4 min on 14 workers. A second identical run to a scratch directory gave the
+  same rows.
+- Against run 2: no trial's delivery outcome, delivery count or wrong-payload
+  count changed. D-CSS genie-timing successes rose (in-band 228 trials,
+  legacy band 43), all in synthetic and AWGN cells; every measured cell stays
+  at zero. MFSK beacon median G99 is reported as 10.8 bit/s (run 2's report
+  printed the upper middle value, 13.0).
+- Decision unchanged: MFSK floor, step 4.
+- `explore_post_hoc.py` rerun; output identical to run 2's.

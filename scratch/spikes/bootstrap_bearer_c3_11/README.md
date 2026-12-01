@@ -28,11 +28,14 @@ conservative incumbent.
 ## Documents
 
 - [Results tables](results/REPORT.md): generated per-cell delivery, genie-timing counts, airtime to 99% delivery, net control goodput and false-acquisition tables for the deciding run. (updated 2026-11-30; update when: the campaign is rerun)
+- [Run 2 results tables (superseded)](results/superseded/20261201T075522Z/REPORT.md): the same generated tables for run 2, before the harness defects listed in the run log were fixed. (updated 2026-11-30; update when: never; kept as the record of run 2)
 - [Run log](results/RUNS.md): every campaign run, what changed between runs, and observations made during harness development before the deciding run. (updated 2026-11-30; update when: the campaign is rerun or a harness defect is found)
 
 ## Results directory
 
-- `manifest.json`: code and input SHA-256s, environment, wall time.
+- `manifest.json`: code and input SHA-256s, environment, wall time, stop reason.
+- `cell_list.json`: the exact cells the run scheduled, so `spike.py report` needs no raw captures.
+- `superseded/<utc>/`: earlier runs, moved aside when a new run is published.
 - `trials.jsonl.gz`: one row per trial and configuration (22,800 rows), with seed, clock offset, delivery, genie-timing result and latency.
 - `cells.json`, `decision.json`: per-cell aggregates and the decision with each constraint.
 - `chunk_invariance.json`, `false_acquisition.json`: the E4 and E2 inputs.

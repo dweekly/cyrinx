@@ -53,9 +53,15 @@ help, and that needs its own preregistered test.
 The contract was committed before the harness ran on any channel in the set
 (commit `84e9b7f`, 2026-12-01T07:38:53Z; the `frozen_at_utc` field inside the
 JSON was hand-written and is wrong, the commit time is authoritative). The
-harness was committed separately (`eef42d1`). The campaign ran twice with
-identical rows, deliveries, false-acquisition counts and decision; the second
-run's outputs are retained. Run log:
+harness was committed separately (`eef42d1`). Runs 1 and 2 gave identical
+rows and the same decision. Code review then found harness defects (the
+genie-timing diagnostic for D-CSS skipped the receiver's header shift search,
+frame positions used the requested rather than the realized resampling ratio,
+false-acquisition corpora restarted the receiver every 6 minutes, and others,
+listed in the run log); they were fixed and the campaign rerun as run 3, which
+is the retained result. Run 3 changed no delivery outcome; it raised the D-CSS
+genie-timing counts in synthetic and AWGN cells and left them at zero in every
+measured cell. Run 2 is kept under `results/superseded/`. Run log:
 [results/RUNS.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/RUNS.md).
 
 **Candidates as built.**
@@ -109,11 +115,11 @@ acquisition from demodulation).
 | measured Mac→phone, five rooms, 0 dB | 0 [0] in all five | 0 [0] in all five | 0 [6], 69 [69], 43 [52], 0 [54], 78 [81] |
 | measured Mac→phone, five rooms, −10 dB | 0 [0] in all five | 0 [0] in all five | 0 [11], 73 [68], 32 [53], 0 [57], 76 [79] |
 | measured phone→Mac, four rooms, 0 and −10 dB | 0 [0] in all eight | 0 [0] in all eight | 0 [0] in all eight |
-| synthetic desk Mac→phone, 20 / 10 dB | 0 [0] / 0 [0] | 19 [37] / 5 [36] | 95 [95] / 90 [90] |
-| synthetic desk phone→Mac, 20 / 10 dB | 0 [0] / 0 [0] | 27 [6] / 19 [7] | 62 [62] / 56 [56] |
-| synthetic near Mac→phone, 20 / 10 dB | 7 [10] / 11 [15] | 52 [79] / 40 [78] | 100 [100] / 100 [100] |
+| synthetic desk Mac→phone, 20 / 10 dB | 0 [0] / 0 [0] | 19 [38] / 5 [37] | 95 [95] / 90 [90] |
+| synthetic desk phone→Mac, 20 / 10 dB | 0 [0] / 0 [0] | 27 [42] / 19 [46] | 62 [62] / 56 [56] |
+| synthetic near Mac→phone, 20 / 10 dB | 7 [16] / 11 [22] | 52 [80] / 40 [80] | 100 [100] / 100 [100] |
 | tone at 7.3 kHz / 20.1 kHz, SIR 0 dB | 0 [0] / 0 [0] | 0 [2] / 0 [36] | 73 [73] / 96 [96] |
-| clock −60 / +60 ppm (near profile) | 0 [0] / 0 [0] | 43 [61] / 54 [65] | 100 [100] / 100 [100] |
+| clock −60 / +60 ppm (near profile) | 0 [0] / 0 [0] | 43 [70] / 54 [78] | 100 [100] / 100 [100] |
 | back-to-back with bulk OFDM, Mac→phone / phone→Mac | 0 [0] / 0 [0] | 0 [0] / 0 [0] | 67 [62] / 0 [0] |
 
 Pooled over the 30 required beacon cells: D-CSS legacy band 18/3000, D-CSS
@@ -121,7 +127,7 @@ Pooled over the 30 required beacon cells: D-CSS legacy band 18/3000, D-CSS
 of 30. For 8-byte ACKs the counts are 0, 2 and 10 of 26; for 64-byte capability
 fragments 0, 0 and 0 of 26 (MFSK's 3.17 s frame needs at least two attempts,
 so 6.5 s). Median net control goodput at 99% over required cells, MFSK:
-13.0 bit/s for beacons. All cells, ACK and capability tables and per-cell B99:
+10.8 bit/s for beacons. All cells, ACK and capability tables and per-cell B99:
 [results/REPORT.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/REPORT.md).
 
 ### False acquisition
@@ -153,7 +159,7 @@ OFDM recordings (371 arrays from the ladder sessions). The OFDM preamble chirp
   demodulator takes the largest absolute correlation over 256 one-sample
   shifts; at a 21 kHz centre a one-sample shift moves the carrier phase by
   about 158°, so neighbouring shifts correlate at about 0.9 in magnitude. With
-  genie timing it decoded 15 of 100 beacons in AWGN at 10 dB.
+  genie timing it decoded 29 of 100 beacons in AWGN at 10 dB.
 - **The MFSK symbol is too short for the phone-to-Mac echo.** With no noise at
   all, the measured run1 phone-to-Mac response alone gives a tone-decision
   error rate of 20%, above the 13% (2 of 15) the RS code corrects without
@@ -212,7 +218,7 @@ unchanged.
 ```sh
 ln -s /path/to/main/checkout/.venv .venv     # in a worktree
 cd scratch/spikes/bootstrap_bearer_c3_11
-../../../.venv/bin/python -m pytest -q        # 14 tests, synthetic channels only
+../../../.venv/bin/python -m pytest -q        # 19 tests, synthetic channels only
 ../../../.venv/bin/python spike.py run         # needs ~/dev/cyrinx-artifacts/garage; ~4 min on 14 workers
 ../../../.venv/bin/python spike.py report      # re-derives decision.json and REPORT.md
 ../../../.venv/bin/python explore_post_hoc.py  # post hoc table above
