@@ -119,6 +119,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.uitests.macos
+        # Current Xcode refuses to sign a bundle with no Info.plist.
+        GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: V83C69HYSQ
     dependencies:
@@ -145,6 +147,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.uitests.ios
+        GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: CyrinxChat-iOS
       - package: CyrinxChatKit
