@@ -79,3 +79,14 @@ def test_an_estimate_never_leaves_its_search_bound(codec, receiver, ppm):
     cfg, _, x = _capture(codec, 5, ppm)
     estimate, _ = receiver.estimate(cfg, x, 150.0)
     assert abs(estimate) <= 150.0
+
+
+def test_coherent_fit_stays_unambiguous_with_few_pilots(codec, receiver):
+    """A pilot every 256 bins leaves four pilots: slopes 2 pi / 256 apart then agree on every pilot.
+    A clean frame must still decode (found by review: 0 of 8 before the search was bounded)."""
+    cfg = codec.make_cfg(pilot_every=256, n_sym=10, rate="1/2")
+    payload = np.random.default_rng(42).integers(0, 256, codec.geometry(cfg).payload_bytes, np.uint8).tobytes()
+    x = np.concatenate([np.zeros(3000), np.asarray(codec.encode(cfg, payload), float), np.zeros(6000)])
+    for mode in (receiver.RELEASED, receiver.CLOCK_CORRECTED):
+        decoded = receiver.decode(cfg, x, receiver=mode)
+        assert codec.ordered_verified_blocks(decoded, payload) == codec.geometry(cfg).n_blocks, mode

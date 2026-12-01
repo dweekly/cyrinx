@@ -204,10 +204,17 @@ static void cyrinx_fit_pilot_phase_coherent(double *ewr, double *ewi, const doub
     double step = lobe / (double)CYRINX_COHERENT_FIT_STEPS_PER_LOBE;
     double best = 0.0, best_score = -1.0;
     int reach = CYRINX_COHERENT_FIT_SEARCH_LOBES * CYRINX_COHERENT_FIT_STEPS_PER_LOBE;
+    /* Slopes that differ by 2 pi / pilot_every give every pilot the same phase
+     * but rotate the bins between them differently, so the pilots cannot tell
+     * them apart. With few pilots the lobes above are that wide; the search
+     * stays inside the one interval around the released estimate. */
+    double unambiguous = CYRINX_PI / (double)pilot_every;
     for (int pass = 0; pass <= CYRINX_COHERENT_FIT_REFINEMENTS; ++pass) {
         double centre = best;
         for (int i = -reach; i <= reach; ++i) {
             double slope = centre + step * (double)i;
+            if (fabs(slope) >= unambiguous)
+                continue;
             double score = cyrinx_coherent_fit_score(ewr, ewi, weights, n, pilot_every, slope, NULL, NULL);
             if (score > best_score) {
                 best_score = score;
