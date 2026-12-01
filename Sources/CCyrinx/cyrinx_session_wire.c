@@ -81,21 +81,30 @@ uint8_t session_wire_type(const uint8_t *data, size_t length) {
     return (uint8_t)(data[0] & 0x0Fu);
 }
 
-/* Association request or acceptance, 16 bytes:
+static void put24(uint8_t *out, uint32_t value) {
+    out[0] = (uint8_t)(value >> 16);
+    put16(out + 1, (uint16_t)value);
+}
+
+static uint32_t get24(const uint8_t *in) {
+    return ((uint32_t)in[0] << 16) | get16(in + 1);
+}
+
+/* Association request or acceptance, 16 bytes, beacon class:
  *   0  version | type (2 request, 3 accept)
  *   1  required security mechanism (0 = none)
- *   2  service id, u16
- *   4  sender's wire id, u32
- *   8  target's wire id, u32
- *  12  association tag, u16 (never 0)
+ *   2  low byte of the service id
+ *   3  sender's wire id, u32
+ *   7  target's wire id, u32 (never the sender's)
+ *  11  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
  *  14  CRC-16 of bytes 0..13 */
 void session_assoc_encode(const session_assoc_t *assoc, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (assoc->type & 0x0Fu));
     out[1] = assoc->security;
-    put16(out + 2, assoc->service);
-    put32(out + 4, assoc->sender);
-    put32(out + 8, assoc->target);
-    put16(out + 12, assoc->tag);
+    out[2] = assoc->service_low;
+    put32(out + 3, assoc->sender);
+    put32(out + 7, assoc->target);
+    put24(out + 11, assoc->association);
     put16(out + 14, session_crc16(out, 14));
 }
 
@@ -110,27 +119,33 @@ bool session_assoc_decode(const uint8_t *data, size_t length, session_assoc_t *o
     memset(out, 0, sizeof(*out));
     out->type = type;
     out->security = data[1];
-    out->service = get16(data + 2);
-    out->sender = get32(data + 4);
-    out->target = get32(data + 8);
-    out->tag = get16(data + 12);
-    return out->sender != 0 && out->target != 0 && out->sender != out->target && out->tag != 0;
+    out->service_low = data[2];
+    out->sender = get32(data + 3);
+    out->target = get32(data + 7);
+    out->association = get24(data + 11);
+    return out->sender != 0 && out->target != 0 && out->sender != out->target && out->association != 0;
 }
 
-/* Turn grant, turn return or close, 8 bytes:
+/* Turn grant, turn return or close, 16 bytes, beacon class:
  *   0  version | type (4 grant, 6 return, 5 close)
  *   1  GRANT: lease in units of 256 ticks (nonzero); RETURN: flags (bit 0:
- *      the responder has something to send; others zero); CLOSE: 0
- *   2  association tag, u16 (never 0)
- *   4  GRANT: its sequence, u16 (never 0); RETURN: the sequence of the grant
+ *      the sender has more to send; others zero); CLOSE: 0
+ *   2  sender's wire id, u32
+ *   6  target's wire id, u32 (never the sender's)
+ *  10  association id, u24 (never 0)
+ *  13  GRANT: its sequence, u8 (never 0); RETURN: the sequence of the grant
  *      returned; CLOSE: 0
- *   6  CRC-16 of bytes 0..5 */
+ *  14  CRC-16 of bytes 0..13
+ * A version that negotiates a security mechanism will append its MAC before
+ * the CRC (and so use the 64-byte class); version 1 accepts only 16 bytes. */
 void session_turn_encode(const session_turn_t *turn, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (turn->type & 0x0Fu));
     out[1] = turn->arg;
-    put16(out + 2, turn->tag);
-    put16(out + 4, turn->sequence);
-    put16(out + 6, session_crc16(out, 6));
+    put32(out + 2, turn->sender);
+    put32(out + 6, turn->target);
+    put24(out + 10, turn->association);
+    out[13] = turn->sequence;
+    put16(out + 14, session_crc16(out, 14));
 }
 
 bool session_turn_decode(const uint8_t *data, size_t length, session_turn_t *out) {
@@ -144,9 +159,11 @@ bool session_turn_decode(const uint8_t *data, size_t length, session_turn_t *out
     memset(out, 0, sizeof(*out));
     out->type = type;
     out->arg = data[1];
-    out->tag = get16(data + 2);
-    out->sequence = get16(data + 4);
-    if (out->tag == 0) {
+    out->sender = get32(data + 2);
+    out->target = get32(data + 6);
+    out->association = get24(data + 10);
+    out->sequence = data[13];
+    if (out->sender == 0 || out->target == 0 || out->sender == out->target || out->association == 0) {
         return false;
     }
     switch (type) {

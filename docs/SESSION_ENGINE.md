@@ -157,7 +157,7 @@ one discovered peer. Its states are the contract's (section 5): this version
 enters `establishing`, `active`, `closing`, `closed` and `failed`, never
 `degraded` or `recovering`. Every state change is a `CONNECTION` change
 (handle: connection id; detail: role; value: peer handle); the snapshot's
-`connection` view adds the wire id, association tag, turn and the
+`connection` view adds the wire id, association id (in `tag`), turn and the
 connection's `SecurityStatus`, which is always the unsecured baseline (all
 zero). Connection ids are unique within an epoch.
 
@@ -167,7 +167,7 @@ zero). Connection ids are unique within an epoch.
   is accepted, failing with `ASSOCIATION_TIMEOUT` after
   `establish_attempts`. The endpoint that accepts a request becomes the
   *responder*; the requester whose request was accepted becomes the
-  *initiator*. The acceptance repeats the request's tag, so the roles are
+  *initiator*. The acceptance repeats the request's association id, so the roles are
   complementary by construction. When both endpoints request at once, only
   the one with the smaller wire id answers (and publishes its role change);
   the larger keeps waiting for the answer to its own request. Without
@@ -181,8 +181,9 @@ zero). Connection ids are unique within an epoch.
   turn with a lease and stays silent until the turn comes back; the
   responder transmits only while it holds an unexpired lease, starts nothing
   that would not end inside it, and ends its turn with a return. A grant is
-  accepted once (its 16-bit sequence must be newer than the last one
-  accepted), so a duplicated or delayed grant cannot extend a lease. Only
+  accepted once (its 8-bit serial sequence must be newer than the last one
+  accepted), so a duplicated or delayed grant cannot extend a lease, and a
+  grant never lends more than the responder's own `turn_lease_ticks`. Only
   the initiator may reclaim the turn, at the grant's `TX_DONE` plus the lease
   plus `turn_latency_ticks`: the responder's lease started when it decoded
   the grant, no earlier than that `TX_DONE`, so as long as delivery takes at
@@ -204,59 +205,80 @@ zero). Connection ids are unique within an epoch.
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at
   its `TX_DONE`; if no turn comes within one lease plus latency plus a
   control airtime, it commits `closed` without telling the peer. A received
-  `CLOSE` with the association's tag commits `closed` (`REMOTE_CLOSE`).
+  `CLOSE` from the peer, to us, with the association id commits `closed`
+  (`REMOTE_CLOSE`).
   `STOP` commits the connection `closed` (`TRANSPORT_STOPPED`) in the
   stopping commit, before the lifecycle change; a transport-fatal failure
   commits it `failed` (`TRANSPORT_FATAL`) in the failing commit, before the
   lifecycle change.
 - **Security and version.** A peer whose beacon advertises a security
   mechanism cannot be connected (`CONNECT` refused); a request or acceptance
-  carrying one, or a change of the peer's advertised security while the
-  connection is live, fails it with `UNSUPPORTED_SECURITY`. Nothing raises
+  carrying one (on every path that adopts a request), or a change of the
+  peer's advertised security while the connection is live, fails it with
+  `UNSUPPORTED_SECURITY`. Nothing raises
   the connection's `SecurityStatus`.
 - **Identity.** The wire id is not renewed while a connection is live
   (collision reports are counted in `identity_suppressed`).
 
 ### What an unauthenticated peer can still do with connections
 
+Every connection message names its sender, its target and a 24-bit
+association id drawn from the engine's seeded generator. A turn message is
+acted on only if all three match the connection (sender = the peer, target =
+this endpoint, the association's id), so a nearby sender that merely guesses
+or reuses an id from another pair does nothing. This is not authentication:
+Cyrinx 3.0 has none, and anyone who hears one exchange learns both wire ids
+and the association id, and can then copy them. That residual exposure is
+what the table describes; it is out of scope for 3.0 and closes only when a
+security mechanism is negotiated and its MAC (see the wire format) is
+checked.
+
 | Abuse | Limit | What still gets through |
 |---|---|---|
 | Creating connections with invented requests | New inbound associations at most one per `establish_retry_ticks`; senders not yet heard are admitted only at the beacon admission rate; one connection at a time | A sender that knows our wire id can occupy our one connection slot until it times out |
-| Ending a connection | None beyond the tag: `CLOSE` with the association tag ends it | Anyone who heard the tag on the air |
-| Breaking turn-taking | A grant is accepted once and must be newer; a return must match the grant in force | A forged grant with a newer sequence gives a responder a lease while the real initiator may also transmit; a forged return gives the initiator the turn early |
+| Ending a connection | `CLOSE` must come from the peer's wire id, to ours, with the association id | A sender that heard an exchange and copies all three |
+| Breaking turn-taking | Turn messages addressed as above; a grant is accepted once and must be newer (8-bit serial sequence); a grant never lends more than this endpoint's own `turn_lease_ticks`; a return must match the grant in force | A copying sender can give a responder a (bounded) lease while the real initiator may also transmit, or give the initiator the turn early |
+| Requiring or offering security | Every path that adopts a request (new inbound connection, repeated request, a responder following a newer attempt, the crossed-request answer) fails the connection with `UNSUPPORTED_SECURITY` when the request or the peer's beacon carries a mechanism | Nothing: 3.0 never runs a connection that claims one |
 | Replacing an active association | A request never replaces an active connection; it waits for the link timeout | A silent peer holds the connection for `link_timeout_ticks` |
 
 ### Connection message wire formats, version 1
 
-Same conventions as the beacon (big-endian, CRC-16 last). Each message is
-the smallest control class that holds it.
+Same conventions as the beacon (big-endian, CRC-16 last). All are 16 bytes,
+sent in the beacon class (1.13 s at the shortest geometry).
 
-Association request (type 2) and acceptance (type 3), 16 bytes, beacon class:
+Association request (type 2) and acceptance (type 3):
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 1 (high nibble), type (low nibble) |
 | 1 | 1 | Required security mechanism (0 = none) |
-| 2 | 2 | Service id |
-| 4 | 4 | Sender's wire id |
-| 8 | 4 | Target's wire id (never the sender's) |
-| 12 | 2 | Association tag: chosen at random by the requester, never 0; repeated by the acceptance |
+| 2 | 1 | Low byte of the service id (the beacon already carried all of it) |
+| 3 | 4 | Sender's wire id |
+| 7 | 4 | Target's wire id (never the sender's) |
+| 11 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
 | 14 | 2 | CRC-16 of bytes 0 to 13 |
 
-Turn grant (type 4), close (type 5) and turn return (type 6), 8 bytes,
-ACK class:
+Turn grant (type 4), close (type 5) and turn return (type 6):
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 1, type |
 | 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, other bits zero. Close: 0 |
-| 2 | 2 | Association tag (never 0) |
-| 4 | 2 | Grant: sequence (never 0). Return: the sequence of the grant returned. Close: 0 |
-| 6 | 2 | CRC-16 of bytes 0 to 5 |
+| 2 | 4 | Sender's wire id |
+| 6 | 4 | Target's wire id (never the sender's) |
+| 10 | 3 | Association id (never 0) |
+| 13 | 1 | Grant: sequence (never 0). Return: the sequence of the grant returned. Close: 0 |
+| 14 | 2 | CRC-16 of bytes 0 to 13 |
 
-A well-formed message that does not apply (another target, tag or state) is
-counted in `associations_ignored` or `turn_rejected`; a malformed one in
-`control_rejected`.
+Room for a MAC: a later wire version that negotiates a security mechanism
+(the request's byte 1) appends the mechanism's MAC after byte 13 and before
+the CRC, which moves these messages to the 64-byte class. Version 1 accepts
+only the 16-byte form, so such a message is rejected here rather than read
+without its MAC.
+
+A well-formed message that does not apply (another sender, target,
+association or state) is counted in `associations_ignored` or
+`turn_rejected`; a malformed one in `control_rejected`.
 
 ## Versions
 
@@ -458,15 +480,15 @@ hand-built beacon (independent encoder and CRC in Swift) checks the layout,
 the receive rules and each abuse limit above.
 
 Connection tests (`CyrinxSessionConnectionTests.swift`) use the same air,
-now with each control class's own airtime (8-byte class 0.89 s, 16-byte
-1.13 s). Two endpoints start together or up to 5000 ticks apart, discover
+now with each control class's own airtime (every connection message is in
+the 16-byte class, 1.13 s). Two endpoints start together or up to 5000 ticks apart, discover
 each other and both send `CONNECT`; with 10% loss, 5% duplication, 5%
 corruption and up to 50 ticks of delay, all 1000 seeds converged on one
-initiator and one responder, a median 9000 ticks from both asking to both
-active, 90% within 20500 and all within 44250 (asserted: 30000 and 70000).
+initiator and one responder, a median 9250 ticks from both asking to both
+active, 90% within 20750 and all within 44500 (asserted: 30000 and 70000).
 Over 300 seeds each: one endpoint asking and the other accepting, median
-9000 and slowest 40750; 30% loss, 10% duplication and 10% corruption,
-median 18500, slowest 62250, none failed (asserted: at least 98% converge,
+9250 and slowest 41000; 30% loss, 10% duplication and 10% corruption,
+median 17500, slowest 63000, none failed (asserted: at least 98% converge,
 the rest fail with `ASSOCIATION_TIMEOUT`); delays up to 1500 ticks, one of
 300 seeds ended with `ASSOCIATION_TIMEOUT` on both sides (two crossed
 requesters kept colliding) and the rest converged. In every one of these
@@ -476,7 +498,15 @@ checked over every frame. With `turn_latency_ticks` 1 and delays up to 3000
 ticks, the same check finds overlaps (the negative control). Hand-built
 messages check each wire layout, the hold-off, the reclaim deadline, that
 the responder never reclaims, the crossed-request rule, timeouts, the stop
-and failure cascades, and each hostile case in the table above. A facade
+and failure cascades, and each hostile case in the table above: turn
+messages from another sender, to another target or with another
+association id are counted and ignored; a 255-unit grant lends only the
+configured lease; association ids are 24 bits and differ across seeds; and
+each of the four request-adopting paths, with the security field set in the
+request or advertised by the peer, fails with `UNSUPPORTED_SECURITY` and
+sends no acceptance. Removing the security check from the adopting path,
+or the sender and target checks from turn messages, makes those tests fail
+(checked by hand on 2026-12-01). A facade
 rebuilt from `CONNECTION` changes matches the snapshot, and a seed gives
 byte-identical traces.
 

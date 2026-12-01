@@ -36,15 +36,15 @@ typedef struct session_connection {
     uint32_t turn;
     uint64_t peer_handle;
     uint32_t peer_wire_id;
-    uint16_t tag;
-    uint16_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
-    bool requesting;        /* this endpoint sends association requests */
-    bool accept_pending;    /* responder: an acceptance is owed */
-    bool close_pending;     /* closing: CLOSE not yet sent */
-    bool peer_pending;      /* initiator: the responder's last return said it has more to send */
-    uint8_t tx_message;     /* wire type of this connection's transmission in flight */
-    uint32_t attempts;      /* association requests sent */
-    uint32_t deferrals;     /* consecutive listen-before-talk deferrals of a request */
+    uint32_t association;  /* 24-bit association id */
+    uint8_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
+    bool requesting;       /* this endpoint sends association requests */
+    bool accept_pending;   /* responder: an acceptance is owed */
+    bool close_pending;    /* closing: CLOSE not yet sent */
+    bool peer_pending;     /* initiator: the responder's last return said it has more to send */
+    uint8_t tx_message;    /* wire type of this connection's transmission in flight */
+    uint32_t attempts;     /* association requests sent */
+    uint32_t deferrals;    /* consecutive listen-before-talk deferrals of a request */
     uint64_t next_request_at;
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
     uint64_t deadline;          /* responder establishing, or closing: give up at this tick */

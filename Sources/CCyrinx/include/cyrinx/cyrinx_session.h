@@ -461,7 +461,7 @@ typedef struct cyrinx_session_connection_view {
     uint32_t role;        /* CYRINX_SESSION_ROLE_* */
     uint32_t turn;        /* CYRINX_SESSION_TURN_*: scheduling, not published as a change */
     uint32_t peer_wire_id;
-    uint32_t tag; /* association tag */
+    uint32_t tag; /* 24-bit association id */
     /* SecurityStatus: Cyrinx 3.0 has only the unsecured baseline, all zero. */
     uint32_t security_authentication;
     uint32_t security_confidentiality;

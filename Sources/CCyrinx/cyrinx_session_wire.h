@@ -18,7 +18,9 @@
 #define SESSION_WIRE_RETURN 6u
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_ASSOC_SIZE 16u
-#define SESSION_WIRE_TURN_SIZE 8u
+#define SESSION_WIRE_TURN_SIZE 16u
+/* Association ids are 24 bits, drawn from the engine's seeded generator. */
+#define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
 #define SESSION_BEACON_FLAG_ACCEPTING 0x01u
 #define SESSION_BEACON_FLAG_SEEKING 0x02u
@@ -43,20 +45,22 @@ typedef struct session_beacon {
 
 /* Association request or acceptance. */
 typedef struct session_assoc {
-    uint8_t type;     /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
-    uint8_t security; /* required security mechanism; 0 = none */
-    uint16_t service;
+    uint8_t type;        /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
+    uint8_t security;    /* required security mechanism; 0 = none */
+    uint8_t service_low; /* low byte of the service id (the beacon carried all of it) */
     uint32_t sender;
     uint32_t target;
-    uint16_t tag; /* chosen by the requester; never 0 */
+    uint32_t association; /* 24 bits, chosen by the requester; never 0 */
 } session_assoc_t;
 
-/* Turn grant, turn return or close. */
+/* Turn grant, turn return or close: addressed like an association message. */
 typedef struct session_turn {
-    uint8_t type;      /* SESSION_WIRE_GRANT, _RETURN or _CLOSE */
-    uint8_t arg;       /* GRANT: lease in SESSION_WIRE_LEASE_UNIT ticks (nonzero); RETURN: flags; CLOSE: 0 */
-    uint16_t tag;      /* the association */
-    uint16_t sequence; /* GRANT: its sequence (nonzero); RETURN: the grant returned; CLOSE: 0 */
+    uint8_t type; /* SESSION_WIRE_GRANT, _RETURN or _CLOSE */
+    uint8_t arg;  /* GRANT: lease in SESSION_WIRE_LEASE_UNIT ticks (nonzero); RETURN: flags; CLOSE: 0 */
+    uint32_t sender;
+    uint32_t target;
+    uint32_t association; /* 24 bits */
+    uint8_t sequence;     /* GRANT: its sequence (nonzero); RETURN: the grant returned; CLOSE: 0 */
 } session_turn_t;
 
 uint16_t session_crc16(const uint8_t *data, size_t length);

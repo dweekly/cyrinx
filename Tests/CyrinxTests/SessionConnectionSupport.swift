@@ -78,24 +78,44 @@ enum Election {
     }
 }
 
-/// A hand-built version-1 association message (independent of the engine's encoder).
-func makeAssociation(request: Bool, sender: UInt32, target: UInt32, tag: UInt16, security: UInt8 = 0)
-    -> [UInt8]
-{
-    var bytes: [UInt8] = [request ? 0x12 : 0x13, security, 0, 0]
-    for value in [sender, target] {
-        bytes += [UInt8(value >> 24), UInt8((value >> 16) & 0xFF)]
-        bytes += [UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
-    }
-    bytes += [UInt8(tag >> 8), UInt8(tag & 0xFF)]
+private func bigEndian(_ value: UInt32, bytes count: Int) -> [UInt8] {
+    (0..<count).reversed().map { UInt8((value >> (8 * UInt32($0))) & 0xFF) }
+}
+
+private func withCRC(_ bytes: [UInt8]) -> [UInt8] {
     let crc = sessionCRC16(bytes)
     return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
 }
 
-/// A hand-built turn grant (lease > 0), return (lease 0) or close.
-func makeTurn(tag: UInt16, sequence: UInt16, lease: UInt8, close: Bool = false) -> [UInt8] {
-    var bytes: [UInt8] = [close ? 0x15 : 0x14, lease, UInt8(tag >> 8), UInt8(tag & 0xFF)]
-    bytes += [UInt8(sequence >> 8), UInt8(sequence & 0xFF)]
-    let crc = sessionCRC16(bytes)
-    return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
+/// A hand-built version-1 association message (independent of the engine's
+/// encoder): type, security, service low byte, sender, target, 24-bit id.
+func makeAssociation(request: Bool, sender: UInt32, target: UInt32, tag: UInt32, security: UInt8 = 0)
+    -> [UInt8]
+{
+    var bytes: [UInt8] = [request ? 0x12 : 0x13, security, 0]
+    bytes += bigEndian(sender, bytes: 4) + bigEndian(target, bytes: 4) + bigEndian(tag, bytes: 3)
+    return withCRC(bytes)
+}
+
+/// A hand-built turn grant (lease > 0; `.returned()` makes it a return) or
+/// close, addressed from `from` to `to`.
+func makeTurn(
+    tag: UInt32, sequence: UInt8, lease: UInt8, close: Bool = false, from: UInt32, to: UInt32
+) -> [UInt8] {
+    var bytes: [UInt8] = [close ? 0x15 : 0x14, lease]
+    bytes += bigEndian(from, bytes: 4) + bigEndian(to, bytes: 4) + bigEndian(tag, bytes: 3) + [sequence]
+    return withCRC(bytes)
+}
+
+extension Array where Element == UInt8 {
+    /// A hand-built grant turned into the return of the same grant (type 6, flags 0).
+    func returned() -> [UInt8] {
+        var bytes = Array(prefix(14))
+        bytes[0] = 0x16
+        bytes[1] = 0
+        return withCRC(bytes)
+    }
+
+    /// The same message with its CRC recomputed after an edit.
+    func recrc() -> [UInt8] { withCRC(Array(prefix(count - 2))) }
 }
