@@ -242,9 +242,15 @@ struct AirSend {
         var iterator = link.events.makeAsyncIterator()
         func fill() async {
             while next < frames.count {
-                guard let message = try? await link.send(frames[next], profileID: profile.id) else { return }
-                index[message] = next
-                next += 1
+                do {
+                    let message = try await link.send(frames[next], profileID: profile.id)
+                    index[message] = next
+                    next += 1
+                } catch StreamAudioError.stream(let status) where status.code == -6 {
+                    return  // queue full (CYRINX_STREAM_TX_STATUS_QUEUE_FULL): wait for an outcome
+                } catch {
+                    fail("send failed: \(error)")
+                }
             }
         }
         await fill()
