@@ -60,6 +60,14 @@ func runConnected(
     }
 }
 
+extension LinkEndpoint {
+    func disconnectCommand() -> UInt64 {
+        var command: UInt64 = 0
+        _ = cyrinx_link_disconnect(link, &command)
+        return command
+    }
+}
+
 @Suite("Live link over the session engine: loss and reliable delivery")
 struct CyrinxLinkEngineTests {
     @Test("With one block damaged in every frame, reliable delivery is hash-correct both ways")
@@ -181,6 +189,34 @@ struct CyrinxLinkEngineTests {
         let received = pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND)
         #expect(received.count == 1, "one mailbox entry, one received outcome")
         #expect(pair.b.claim(try #require(received.first).transfer) == fromA)
+    }
+
+    @Test("A disconnect closes this end and tells the peer, which reports a remote close")
+    func disconnectClosesBothEnds() throws {
+        let pair = try makeLinkPair(seed: 24)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 120) { pair.a.isConnected && pair.b.isConnected })
+        var command: UInt64 = 0
+        #expect(cyrinx_link_disconnect(pair.a.link, &command) == CYRINX_STATUS_OK)
+        let closed = pair.run(seconds: 120) {
+            pair.a.connection(CYRINX_LINK_CONNECTION_CLOSED) != nil
+                && pair.b.connection(CYRINX_LINK_CONNECTION_CLOSED) != nil
+        }
+        #expect(
+            closed, "A: \(pair.a.events.suffix(3).map(describe)) B: \(pair.b.events.suffix(3).map(describe))")
+        #expect(
+            pair.a.connection(CYRINX_LINK_CONNECTION_CLOSED)?.value
+                == UInt64(CYRINX_SESSION_REASON_LOCAL_CLOSE.rawValue))
+        #expect(pair.b.connection(CYRINX_LINK_CONNECTION_CLOSED)?.reason == CYRINX_LINK_REASON_REMOTE_CLOSE)
+        // With nothing live, a second disconnect is refused.
+        let again = pair.a.disconnectCommand()
+        pair.run(seconds: 0.1)
+        #expect(
+            pair.a.events.contains {
+                $0.kind == CYRINX_LINK_EVENT_COMMAND_REJECTED && $0.command == again
+                    && $0.reason == CYRINX_LINK_REASON_NOT_CONNECTED
+            })
     }
 
     @Test("Two seeds give byte-identical runs, each repeatable", arguments: [31, 32] as [UInt64])

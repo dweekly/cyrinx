@@ -122,7 +122,7 @@ static uint32_t get32(const uint8_t *p) {
  * 2. Context
  * ====================================================================== */
 
-enum { CMD_START = 1, CMD_STOP = 2, CMD_SEND = 3, CMD_CANCEL = 4 };
+enum { CMD_START = 1, CMD_STOP = 2, CMD_SEND = 3, CMD_CANCEL = 4, CMD_DISCONNECT = 5 };
 
 typedef struct command {
     uint32_t kind;
@@ -297,7 +297,7 @@ struct cyrinx_link {
     connection_t conn;
     uint64_t candidate_handle; /* a peer to CONNECT to, 0 when none */
     uint32_t connect_due;      /* a peer was found or refreshed with no live connection */
-    uint32_t reserved_c;
+    uint32_t auto_connect;     /* CONNECT to reported peers: set by start, cleared by disconnect */
     cyrinx_link_rx_filter_t rx_filter;
     void *rx_filter_context;
 
@@ -1536,11 +1536,33 @@ static void apply_cancel(cyrinx_link_t *link, command_t *cmd) {
     }
 }
 
+/* Close the connection through the engine: it cancels this end's open
+ * transfers and tells the peer in its next turn. The link then stops asking
+ * for connections until the next start; the engine still answers a peer's
+ * request. */
+static void apply_disconnect(cyrinx_link_t *link, command_t *cmd) {
+    link->auto_connect = 0;
+    link->connect_due = 0;
+    if (!conn_live(link)) {
+        emit_reject(link, cmd->id, CYRINX_STATUS_ERR_STATE, CYRINX_LINK_REASON_NOT_CONNECTED);
+        return;
+    }
+    cyrinx_session_input_t in;
+    input_init(&in, CYRINX_SESSION_INPUT_DISCONNECT, link->now);
+    in.handle = link->conn.engine_id;
+    step_out_t out;
+    memset(&out, 0, sizeof(out));
+    cyrinx_abi_status_t st = engine_step(link, &in, &out);
+    if (st != CYRINX_STATUS_OK) {
+        emit_reject(link, cmd->id, st, map_reason(out.reason))->value = out.reason;
+    }
+}
+
 /* Ask the engine to associate with the peer it reported, when there is no
  * live connection. Both endpoints may ask; the engine elects the roles. */
 static void maybe_connect(cyrinx_link_t *link) {
-    if (!link->connect_due || link->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING || conn_live(link) ||
-        link->candidate_handle == 0) {
+    if (!link->connect_due || !link->auto_connect || link->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING ||
+        conn_live(link) || link->candidate_handle == 0) {
         return;
     }
     link->connect_due = 0;
@@ -1631,6 +1653,9 @@ static void apply_commands(cyrinx_link_t *link) {
                 e->value = link->epoch;
                 e->command = cmd->id;
             }
+            if (cmd->kind == CMD_START && st == CYRINX_STATUS_OK) {
+                link->auto_connect = 1;
+            }
             if (cmd->kind == CMD_STOP && link->closing && link->stop_command == 0) {
                 link->stop_command = cmd->id; /* answered again by the deferred `stopped` */
             }
@@ -1640,6 +1665,9 @@ static void apply_commands(cyrinx_link_t *link) {
             break;
         case CMD_CANCEL:
             apply_cancel(link, cmd);
+            break;
+        case CMD_DISCONNECT:
+            apply_disconnect(link, cmd);
             break;
         default:
             break;
@@ -1754,6 +1782,13 @@ cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t transfer, u
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     return push_command(link, CMD_CANCEL, 0, transfer, NULL, 0, out_command);
+}
+
+cyrinx_abi_status_t cyrinx_link_disconnect(cyrinx_link_t *link, uint64_t *out_command) {
+    if (link == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    return push_command(link, CMD_DISCONNECT, 0, 0, NULL, 0, out_command);
 }
 
 cyrinx_abi_status_t cyrinx_link_poll_event(cyrinx_link_t *link, cyrinx_link_event_t *out_event) {

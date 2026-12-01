@@ -70,6 +70,7 @@ How each engine interaction is carried out:
 | `PEER_FOUND` or `PEER_UPDATED` with no live connection | after the step, `CONNECT` with that peer handle. Both ends may ask; the engine elects (the endpoint whose request is answered is the initiator; on a crossing, the smaller wire id answers). A refused `CONNECT` is retried on the next report |
 | `cyrinx_link_send` | `SEND` with `arg0` = the transmit profile, `arg1` = `CYRINX_SESSION_SEND_RELIABLE` unless `CYRINX_LINK_SEND_BEST_EFFORT`, `value` = `256 << 32 \| blocks` (42 for profile 12, 11 for profile 14) |
 | `cyrinx_link_cancel` | `CANCEL` on the engine's transfer id |
+| `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks |
 | `TX_CONTROL` | queued in emission order; on the frame bearer sent as one frame with the control envelope below, on the MFSK bearer in the class the engine names (beacon or capability) |
 | `TX_BULK` | queued in emission order; when its turn comes the bytes are read with `cyrinx_session_read_tx` into a zeroed buffer, checked to be the transmit profile and its whole payload, and enqueued on the transmitter with that profile |
 | `TX_DONE` | reported when the transmitter says the frame's last sample was handed to the sink (completed), or with a failure when it was cancelled or could not be queued |
@@ -188,7 +189,8 @@ segment is done and 0 otherwise.
 | No receipt within 16 rounds | terminal `partial` (some segments acknowledged) or `failed`, reason `retries-exhausted` | `partial` or `failed` after its reassembly timeout |
 | Best effort (`CYRINX_LINK_SEND_BEST_EFFORT`) | terminal `best-effort-complete` once every frame was played | `received` when every segment arrived, otherwise `partial` (reason `timeout`) after `reassembly_timeout_ticks`; nothing in the mailbox |
 | Cancelled | `cancelled` with the stage (before, during or after render) | as the engine's rules say (docs/SESSION_MESSAGES.md); not tested through the link |
-| Stop | every open transfer `cancelled`, connection `closed`, then `stopped` | not tested through the link: the peer's connection ends on the engine's close message if it was played before the flush, otherwise by its link timeout |
+| Disconnect | every open transfer `cancelled`, connection `closed` (`value` = the engine's `LOCAL_CLOSE`) | connection `closed`, reason `remote-close` |
+| Stop | every open transfer `cancelled`, connection `closed`, then `stopped` | not tested through the link: the peer's connection ends on the engine's close message if it was played before the flush, otherwise by its link timeout. Disconnect first for an orderly close |
 
 Link reasons map engine reasons: association, link and reassembly timeouts are
 `timeout`; local close, stop and run end are `stopped`; new reasons
@@ -255,6 +257,8 @@ All in Swift Testing, under `Tests/CyrinxTests`, and run by
     event until its first transmission ends is silenced): the sender still ends
     `receipt-confirmed`, the receiver has exactly one `received`, and the claim
     matches;
+  - a disconnect: this end `closed`, the peer `closed` with `remote-close`,
+    and a second disconnect refused;
   - two seeds with damage, each run twice: identical events and audio.
 - `CyrinxLinkExchangeTests`: delivery with receipts both ways for 1 byte, one
   full frame and three frames' worth; a 40 ppm clock offset with stronger echo

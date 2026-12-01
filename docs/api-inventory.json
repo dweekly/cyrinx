@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1214,
+   "experimental": 1215,
    "replace": 126,
    "retain": 45
   },
@@ -5607,6 +5607,30 @@
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
    "fingerprint": "ea8f201a03279bce977e05129b4912cdfdc3204a68552780baf4ec85b6ec2a33",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_link_disconnect",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_link_disconnect",
+   "declaration": "cyrinx_abi_status_t cyrinx_link_disconnect(cyrinx_link_t *link, uint64_t *out_command);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "ced244db1b2e59c5e20a3e4d233b0c23b6b6e5b48349183c140cb871436713b3",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

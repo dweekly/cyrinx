@@ -338,6 +338,12 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8
                                                 uint32_t flags, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t transfer,
                                                   uint64_t *out_command);
+/* Close the current connection through the engine's DISCONNECT: this end's
+ * open transfers end cancelled, the connection goes closing and then closed
+ * once the engine has told the peer (or after one turn lease). The link then
+ * stops asking for new connections until the next start; the engine still
+ * answers a peer that asks. Rejected (NOT_CONNECTED) with no live connection. */
+CYRINX_API cyrinx_abi_status_t cyrinx_link_disconnect(cyrinx_link_t *link, uint64_t *out_command);
 
 /* Worker. Do everything that is due: apply queued commands, execute the
  * engine's effects, process the receivers and turn what they decoded into
