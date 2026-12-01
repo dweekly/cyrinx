@@ -1,0 +1,463 @@
+// Run one live link (cyrinx_link.h) on the Mac's default input and output devices: discover a
+// peer, settle roles, and exchange a message, all decoded and encoded on the Mac.
+//
+//   swift run -c release cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both]
+//       [--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk]
+//       [--tx-profile ID] [--rx-profile ID] [--seed N] [--best-effort] [--linger S]
+//   swift run cyrinx-air-link --dry-run [--send-text TEXT] [--seconds S] [--out DIR] [--bearer ...]
+//
+// Prints one line per link event (lifecycle, peers, connection, each transfer state) with the
+// message's SHA-256, writes the same as JSON lines to DIR/events.jsonl, every received message
+// to DIR/received-<transfer>.bin and a DIR/summary.json. Exit status: 0 when at least one
+// message was delivered (received here, or confirmed by the peer's receipt), 1 when none was,
+// 2 when the audio route was refused. Without --dry-run this plays and records sound: run it only
+// at an acoustic bench you own. --dry-run joins two links in this process through a simulated
+// channel (a delay, an echo, noise) and plays nothing.
+import CCyrinx
+import CryptoKit
+import Cyrinx
+import Foundation
+
+struct Usage: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+struct Options {
+    var text: String?
+    var file: String?
+    var speakers = SpeakerRouting.default
+    var capture = CaptureLayout.automatic
+    var seconds = 120.0
+    var out: String?
+    var bearer = CYRINX_LINK_BEARER_FRAME
+    var txProfile: UInt32 = 12
+    var rxProfile: UInt32 = 14
+    var seed: UInt64?
+    var bestEffort = false
+    var linger = 6.0
+    var dryRun = false
+
+    init(_ arguments: [String]) throws {
+        var index = 1
+        func value() throws -> String {
+            index += 1
+            guard index < arguments.count else { throw Usage("missing value for \(arguments[index - 1])") }
+            return arguments[index]
+        }
+        while index < arguments.count {
+            switch arguments[index] {
+            case "--send-text": text = try value()
+            case "--send-file": file = try value()
+            case "--speakers":
+                guard let routing = SpeakerRouting(rawValue: try value()) else {
+                    throw Usage("--speakers left|right|both")
+                }
+                speakers = routing
+            case "--capture":
+                guard let layout = CaptureLayout(rawValue: try value()) else {
+                    throw Usage("--capture automatic|mono|stereo")
+                }
+                capture = layout
+            case "--seconds": seconds = Double(try value()) ?? seconds
+            case "--out": out = try value()
+            case "--bearer":
+                switch try value() {
+                case "frame": bearer = CYRINX_LINK_BEARER_FRAME
+                case "mfsk": bearer = CYRINX_LINK_BEARER_MFSK
+                default: throw Usage("--bearer frame|mfsk")
+                }
+            case "--tx-profile": txProfile = UInt32(try value()) ?? txProfile
+            case "--rx-profile": rxProfile = UInt32(try value()) ?? rxProfile
+            case "--seed": seed = UInt64(try value())
+            case "--best-effort": bestEffort = true
+            case "--linger": linger = Double(try value()) ?? linger
+            case "--dry-run": dryRun = true
+            case "--help", "-h": throw Usage("")
+            default: throw Usage("unknown argument \(arguments[index])")
+            }
+            index += 1
+        }
+        if text != nil && file != nil { throw Usage("give at most one of --send-text and --send-file") }
+        guard seconds > 0 else { throw Usage("--seconds must be positive") }
+    }
+
+    func message() -> [UInt8]? {
+        if let text { return Array(text.utf8) }
+        if let file {
+            guard let data = FileManager.default.contents(atPath: file) else { fail("cannot read \(file)") }
+            return [UInt8](data)
+        }
+        return nil
+    }
+}
+
+func say(_ line: String) {
+    print(line)
+    fflush(stdout)
+}
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data(("cyrinx-air-link: " + message + "\n").utf8))
+    exit(code)
+}
+
+func hex(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+
+func sha256(_ bytes: [UInt8]) -> String { hex(SHA256.hash(data: Data(bytes))) }
+
+let kindNames: [UInt32: String] = [
+    CYRINX_LINK_EVENT_LIFECYCLE: "lifecycle", CYRINX_LINK_EVENT_PEER_FOUND: "peer-found",
+    CYRINX_LINK_EVENT_PEER_LOST: "peer-lost", CYRINX_LINK_EVENT_CONNECTION: "connection",
+    CYRINX_LINK_EVENT_TRANSFER: "transfer", CYRINX_LINK_EVENT_COMMAND_REJECTED: "rejected",
+    CYRINX_LINK_EVENT_EVENTS_LOST: "events-lost"
+]
+let lifecycleNames = ["stopped", "starting", "running", "stopping", "failed"]
+let connectionNames = ["none", "establishing", "active", "closed", "failed"]
+let roleNames = ["none", "initiator", "responder"]
+let transferNames = ["none", "accepted", "rendering", "rendered", "awaiting-receipt", "receiving", "terminal"]
+let outcomeNames = ["none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled"]
+
+func name(_ table: [String], _ value: UInt32) -> String {
+    Int(value) < table.count ? table[Int(value)] : String(value)
+}
+
+/// One link, its events and the files it writes.
+final class Endpoint {
+    let link: OpaquePointer
+    let label: String
+    let directory: URL?
+    private var log: FileHandle?
+    var message: [UInt8]?
+    let flags: UInt32
+    var sentCommand: UInt64 = 0
+    var outboundOutcome: UInt32?
+    var outboundSHA: String?
+    var inbound: [(outcome: UInt32, sha: String, bytes: UInt64)] = []
+    var connectedAt: UInt64?
+    var discoveredAt: UInt64?
+    var role: UInt32 = 0
+    var stopped = false
+    var lastTick: UInt64 = 0
+
+    init(label: String, config: inout cyrinx_link_config_t, directory: URL?, message: [UInt8]?, flags: UInt32) {
+        var out: OpaquePointer?
+        let status = cyrinx_link_create(&config, &out)
+        guard status == CYRINX_STATUS_OK, let out else { fail("cyrinx_link_create: status \(status)") }
+        link = out
+        self.label = label
+        self.directory = directory
+        self.message = message
+        self.flags = flags
+        if let directory {
+            let path = directory.appendingPathComponent("events.jsonl")
+            FileManager.default.createFile(atPath: path.path, contents: nil)
+            log = try? FileHandle(forWritingTo: path)
+        }
+    }
+
+    deinit { cyrinx_link_destroy(link) }
+
+    var delivered: Bool {
+        outboundOutcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED
+            || inbound.contains { $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED }
+    }
+
+    /// Service the link, handle and print every event. Sends the message once connected.
+    func service() {
+        _ = cyrinx_link_service(link)
+        var event = cyrinx_link_event_t()
+        while true {
+            event.struct_size = CYRINX_LINK_EVENT_V1_SIZE
+            event.abi_version = CYRINX_LINK_ABI_VERSION
+            guard cyrinx_link_poll_event(link, &event) == CYRINX_STATUS_OK else { break }
+            handle(event)
+        }
+    }
+
+    private func handle(_ e: cyrinx_link_event_t) {
+        lastTick = e.tick
+        var fields: [(String, String)] = [("t_ms", String(e.tick)), ("kind", kindNames[e.kind] ?? String(e.kind))]
+        var record: [String: Any] = ["end": label, "t_ms": e.tick, "kind": kindNames[e.kind] ?? String(e.kind)]
+        func add(_ key: String, _ value: Any) {
+            fields.append((key, "\(value)"))
+            record[key] = value
+        }
+        switch e.kind {
+        case CYRINX_LINK_EVENT_LIFECYCLE:
+            add("state", name(lifecycleNames, e.state))
+            add("reason", e.reason)
+            if e.state == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue { stopped = true }
+        case CYRINX_LINK_EVENT_PEER_FOUND, CYRINX_LINK_EVENT_PEER_LOST:
+            add("peer", String(format: "%08x", e.peer_wire_id))
+            add("local", String(format: "%08x", e.local_wire_id))
+            if e.kind == CYRINX_LINK_EVENT_PEER_FOUND && discoveredAt == nil { discoveredAt = e.tick }
+        case CYRINX_LINK_EVENT_CONNECTION:
+            add("state", name(connectionNames, e.state))
+            add("role", name(roleNames, e.role))
+            add("peer", String(format: "%08x", e.peer_wire_id))
+            add("local", String(format: "%08x", e.local_wire_id))
+            add("reason", e.reason)
+            role = e.role
+            if e.state == CYRINX_LINK_CONNECTION_ACTIVE {
+                if connectedAt == nil { connectedAt = e.tick }
+                sendOnce()
+            }
+        case CYRINX_LINK_EVENT_TRANSFER:
+            let direction = e.direction == CYRINX_LINK_DIRECTION_OUTBOUND ? "out" : "in"
+            add("dir", direction)
+            add("transfer", e.transfer)
+            add("state", name(transferNames, e.state))
+            if e.state == CYRINX_LINK_TRANSFER_TERMINAL {
+                add("outcome", name(outcomeNames, e.outcome))
+                add("reason", e.reason)
+            }
+            add("bytes", e.bytes)
+            add("fragments", "\(e.fragments_valid)/\(e.fragments_total)")
+            add("mask", String(format: "0x%x", e.fragment_mask))
+            if e.sample_end > 0 { add("samples", "\(e.sample_first)..\(e.sample_end)") }
+            let digest = withUnsafeBytes(of: e.sha256) { hex($0) }
+            let known = digest != String(repeating: "0", count: 64)
+            if known { add("sha256", digest) }
+            if e.state == CYRINX_LINK_TRANSFER_TERMINAL && e.direction == CYRINX_LINK_DIRECTION_OUTBOUND {
+                outboundOutcome = e.outcome
+                outboundSHA = known ? digest : nil
+            }
+            if e.state == CYRINX_LINK_TRANSFER_TERMINAL && e.direction == CYRINX_LINK_DIRECTION_INBOUND {
+                inbound.append((e.outcome, known ? digest : "", e.bytes))
+                if e.outcome == CYRINX_LINK_OUTCOME_RECEIVED { claim(e.transfer, add: add) }
+            }
+        case CYRINX_LINK_EVENT_COMMAND_REJECTED:
+            add("command", e.command)
+            add("status", e.status)
+            add("reason", e.reason)
+        default:
+            add("value", e.value)
+        }
+        // Peer-supplied text reaches the terminal only escaped; the JSON log keeps it raw (the
+        // serializer escapes it there).
+        say("[\(label)] " + fields.map { "\($0.0)=\(LiveLinkText.terminalSafe($0.1))" }.joined(separator: " "))
+        if let log, let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) {
+            log.write(data + Data("\n".utf8))
+        }
+    }
+
+    private func claim(_ transfer: UInt64, add: (String, Any) -> Void) {
+        var length = 0
+        _ = cyrinx_link_claim(link, transfer, nil, 0, &length)
+        var bytes = [UInt8](repeating: 0, count: max(length, 1))
+        let status = bytes.withUnsafeMutableBufferPointer {
+            cyrinx_link_claim(link, transfer, $0.baseAddress, $0.count, &length)
+        }
+        guard status == CYRINX_STATUS_OK else { return }
+        bytes = Array(bytes.prefix(length))
+        add("claimed_sha256", sha256(bytes))
+        if let text = String(bytes: bytes, encoding: .utf8), text.count <= 200 { add("text", text) }
+        if let directory {
+            try? Data(bytes).write(to: directory.appendingPathComponent("received-\(transfer).bin"))
+        }
+    }
+
+    private func sendOnce() {
+        guard let message, sentCommand == 0 else { return }
+        let status = message.withUnsafeBufferPointer {
+            cyrinx_link_send(link, $0.baseAddress, $0.count, flags, &sentCommand)
+        }
+        if status != CYRINX_STATUS_OK { fail("cyrinx_link_send: status \(status)") }
+        say("[\(label)] send bytes=\(message.count) sha256=\(sha256(message))")
+    }
+
+    /// Done sending and receiving what this run expects.
+    func finished(expectInbound: Bool) -> Bool {
+        let sendDone = message == nil || outboundOutcome != nil
+        let receiveDone = !expectInbound || !inbound.isEmpty
+        return sendDone && receiveDone
+    }
+
+    func summary(seed: UInt64) -> [String: Any] {
+        var s: [String: Any] = [
+            "end": label, "seed": seed, "delivered": delivered, "role": name(roleNames, role),
+            "inbound": inbound.map { ["outcome": name(outcomeNames, $0.outcome), "sha256": $0.sha, "bytes": $0.bytes] }
+        ]
+        if let discoveredAt { s["discovered_ms"] = discoveredAt }
+        if let connectedAt { s["connected_ms"] = connectedAt }
+        if let message { s["sent_sha256"] = sha256(message); s["sent_bytes"] = message.count }
+        if let outboundOutcome { s["outbound_outcome"] = name(outcomeNames, outboundOutcome) }
+        var snapshot = cyrinx_link_snapshot_t()
+        snapshot.struct_size = CYRINX_LINK_SNAPSHOT_V1_SIZE
+        snapshot.abi_version = CYRINX_LINK_ABI_VERSION
+        if cyrinx_link_snapshot(link, &snapshot) == CYRINX_STATUS_OK {
+            s["frames_received"] = snapshot.frames_received
+            s["self_frames_gated"] = snapshot.self_frames_gated
+            s["self_frames_by_id"] = snapshot.self_frames_by_id
+            s["frames_unparsed"] = snapshot.frames_unparsed
+            s["fragments_damaged"] = snapshot.fragments_damaged
+            s["transmissions"] = snapshot.transmissions
+            s["receiver_overflows"] = snapshot.receiver_overflows
+            s["render_underruns"] = snapshot.render_underruns
+        }
+        return s
+    }
+}
+
+func writeSummary(_ value: Any, to directory: URL?) {
+    guard let directory,
+        let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
+    else { return }
+    try? data.write(to: directory.appendingPathComponent("summary.json"))
+}
+
+func makeConfig(_ options: Options, seed: UInt64, tx: UInt32, rx: UInt32, channels: Int) -> cyrinx_link_config_t {
+    var config = cyrinx_link_config_t()
+    cyrinx_link_config_init(&config)
+    config.bearer = options.bearer
+    config.tx_profile_id = tx
+    config.rx_profile_id = rx
+    config.channel_count = UInt32(channels)
+    config.random_seed = seed
+    config.max_message_bytes = 32768
+    return config
+}
+
+func outputDirectory(_ options: Options) -> URL? {
+    guard let out = options.out else { return nil }
+    let url = URL(fileURLWithPath: out)
+    do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) } catch {
+        fail("cannot create \(out): \(error)")
+    }
+    return url
+}
+
+func randomSeed() -> UInt64 {
+    var generator = SystemRandomNumberGenerator()
+    return generator.next() | 1
+}
+
+// MARK: - Dry run: two links in this process
+
+/// A simple simulated channel: each end hears the other's rendering 10 ms late at half
+/// amplitude, a 25 ms echo, its own rendering, and a little noise.
+func dryRun(_ options: Options) -> Int32 {
+    let directory = outputDirectory(options)
+    let seed = options.seed ?? 1
+    let aDir = directory?.appendingPathComponent("mac")
+    let bDir = directory?.appendingPathComponent("peer")
+    for dir in [aDir, bDir].compactMap({ $0 }) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    var aConfig = makeConfig(options, seed: seed * 2 + 1, tx: options.txProfile, rx: options.rxProfile, channels: 1)
+    var bConfig = makeConfig(options, seed: seed * 2 + 2, tx: options.rxProfile, rx: options.txProfile, channels: 1)
+    let flags = options.bestEffort ? CYRINX_LINK_SEND_BEST_EFFORT : 0
+    let a = Endpoint(
+        label: "mac", config: &aConfig, directory: aDir,
+        message: options.message() ?? Array("hello from the Mac (dry run)".utf8), flags: flags)
+    let b = Endpoint(
+        label: "peer", config: &bConfig, directory: bDir, message: Array("hello back (dry run)".utf8), flags: flags)
+    say("dry run: two links in one process, simulated channel; tx \(options.txProfile) rx \(options.rxProfile)")
+    _ = cyrinx_link_start(a.link, nil)
+    _ = cyrinx_link_start(b.link, nil)
+    let chunk = 960
+    var renderedA: [Float] = []
+    var renderedB: [Float] = []
+    var noise = seed
+    func next() -> Float {
+        noise = noise &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Float(Int64(bitPattern: noise) >> 40) / Float(1 << 23) * 0.002
+    }
+    func hear(_ far: [Float], _ own: [Float], _ n: Int) -> Float {
+        var v = next()
+        if n >= 480 && n - 480 < far.count { v += 0.5 * far[n - 480] }
+        if n >= 1680 && n - 1680 < far.count { v += 0.15 * far[n - 1680] }
+        if n >= 96 && n - 96 < own.count { v += 0.4 * own[n - 96] }
+        return v
+    }
+    let limit = Int(options.seconds * 48000)
+    var doneAt: Int?
+    var position = 0
+    while position < limit {
+        var outA = [Float](repeating: 0, count: chunk)
+        var outB = [Float](repeating: 0, count: chunk)
+        _ = outA.withUnsafeMutableBufferPointer { cyrinx_link_render(a.link, $0.baseAddress, chunk) }
+        _ = outB.withUnsafeMutableBufferPointer { cyrinx_link_render(b.link, $0.baseAddress, chunk) }
+        renderedA += outA
+        renderedB += outB
+        let capA = (0..<chunk).map { hear(renderedB, renderedA, position + $0) }
+        let capB = (0..<chunk).map { hear(renderedA, renderedB, position + $0) }
+        _ = capA.withUnsafeBufferPointer { cyrinx_link_push_capture(a.link, $0.baseAddress, chunk) }
+        _ = capB.withUnsafeBufferPointer { cyrinx_link_push_capture(b.link, $0.baseAddress, chunk) }
+        position += chunk
+        a.service()
+        b.service()
+        if doneAt == nil && a.finished(expectInbound: true) && b.finished(expectInbound: true) { doneAt = position }
+        if let doneAt, position >= doneAt + Int(options.linger * 48000) { break }
+    }
+    writeSummary(["seed": seed, "simulated_seconds": Double(position) / 48000,
+                  "ends": [a.summary(seed: seed * 2 + 1), b.summary(seed: seed * 2 + 2)]], to: directory)
+    let ok = a.delivered && b.delivered
+    say("dry run: simulated \(String(format: "%.1f", Double(position) / 48000)) s; mac delivered=\(a.delivered) peer delivered=\(b.delivered)")
+    return ok ? 0 : 1
+}
+
+// MARK: - Live
+
+func live(_ options: Options) -> Int32 {
+    let route: StreamAudioRoute
+    do { route = try LiveLinkAudioIO.plan(speakers: options.speakers, capture: options.capture) } catch {
+        fail("audio route refused: \(error)", code: 2)
+    }
+    say("route: \(route.summary)")
+    let seed = options.seed ?? randomSeed()
+    let directory = outputDirectory(options)
+    var config = makeConfig(
+        options, seed: seed, tx: options.txProfile, rx: options.rxProfile, channels: route.captureChannels.count)
+    let endpoint = Endpoint(
+        label: "mac", config: &config, directory: directory, message: options.message(),
+        flags: options.bestEffort ? CYRINX_LINK_SEND_BEST_EFFORT : 0)
+    say("link: bearer \(options.bearer == CYRINX_LINK_BEARER_MFSK ? "mfsk" : "frame") tx \(options.txProfile) "
+        + "rx \(options.rxProfile) channels \(route.captureChannels.count) seed \(seed)")
+    let audio: LiveLinkAudioIO
+    do {
+        audio = try LiveLinkAudioIO(link: endpoint.link, route: route)
+        try audio.start()
+    } catch { fail("audio start failed: \(error)", code: 2) }
+    _ = cyrinx_link_start(endpoint.link, nil)
+    let started = Date()
+    var doneAt: Date?
+    while Date().timeIntervalSince(started) < options.seconds {
+        endpoint.service()
+        if doneAt == nil && endpoint.finished(expectInbound: true) { doneAt = Date() }
+        if let doneAt, Date().timeIntervalSince(doneAt) >= options.linger { break }
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    // Stop the link while audio still runs, so the transmitter drains and stop completes.
+    _ = cyrinx_link_stop(endpoint.link, nil)
+    let stopping = Date()
+    while !endpoint.stopped && Date().timeIntervalSince(stopping) < 10 {
+        endpoint.service()
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    audio.stop()
+    let counters = audio.counters()
+    var summary = endpoint.summary(seed: seed)
+    summary["route"] = route.summary
+    summary["capture_frames"] = counters.captureFrames
+    summary["render_frames"] = counters.renderFrames
+    summary["capture_overflow_calls"] = counters.captureOverflowCalls
+    summary["capture_timestamp_gaps"] = counters.captureTimestampGaps
+    summary["seconds"] = Date().timeIntervalSince(started)
+    writeSummary(summary, to: directory)
+    say("summary: delivered=\(endpoint.delivered) outbound=\(endpoint.outboundOutcome.map { name(outcomeNames, $0) } ?? "none") "
+        + "inbound=\(endpoint.inbound.map { name(outcomeNames, $0.outcome) })")
+    return endpoint.delivered ? 0 : 1
+}
+
+let options: Options
+do { options = try Options(CommandLine.arguments) } catch let usage as Usage {
+    if !usage.message.isEmpty { FileHandle.standardError.write(Data((usage.message + "\n").utf8)) }
+    print("usage: cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both] "
+        + "[--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk] "
+        + "[--tx-profile ID] [--rx-profile ID] [--seed N] [--best-effort] [--linger S] [--dry-run]")
+    exit(usage.message.isEmpty ? 0 : 2)
+} catch { fail("\(error)", code: 2) }
+
+exit(options.dryRun ? dryRun(options) : live(options))

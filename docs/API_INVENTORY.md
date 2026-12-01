@@ -23,23 +23,23 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1975 classified identities comprise the complete surface emitted by the
+The 1985 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
-| Swift | 53 | 126 | 442 | 115 | 736 |
+| Swift | 53 | 126 | 452 | 115 | 746 |
 | C | 45 | 99 | 969 | 126 | 1239 |
-| **Total** | **98** | **225** | **1411** | **241** | **1975** |
+| **Total** | **98** | **225** | **1421** | **241** | **1985** |
 
-The Swift total includes 727 source-declared entries and nine source-less
+The Swift total includes 737 source-declared entries and nine source-less
 protocol-witness initializers emitted even with
 `--skip-synthesized-members`. Those nine are classified with their owning
 types. Public conformance relationships are recorded on their owner entries.
-Sixty entries are marked macOS-only: the raw macOS link/diagnostic surface,
-four system-volume methods, and the 41 entries of the C3-14 device-backed
-`StreamAudioLink`. The remaining 676 form the current portable Swift
-extraction surface.
+Sixty-seven entries are marked macOS-only: the raw macOS link/diagnostic surface,
+four system-volume methods, the 41 entries of the C3-14 device-backed
+`StreamAudioLink`, and the 7 entries of `LiveLinkAudioIO`. The remaining 679 form
+the current portable Swift extraction surface.
 
 The C total includes all declarations from every header in
 `Sources/CCyrinx/include/cyrinx`, whether or not the declaration currently uses
@@ -274,7 +274,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1975 entries. File, line, and declaration spelling
+paths are unique across all 1985 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while

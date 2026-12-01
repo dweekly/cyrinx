@@ -49,7 +49,7 @@
   },
   "swift": {
    "deprecate": 126,
-   "experimental": 442,
+   "experimental": 452,
    "replace": 115,
    "retain": 53
   }
@@ -28516,6 +28516,28 @@
    "replacement": "api:CyrinxTransport"
   },
   {
+   "id": "swift:Cyrinx:swift.class:LiveLinkAudioIO",
+   "language": "swift",
+   "kind": "swift.class",
+   "path": "LiveLinkAudioIO",
+   "declaration": "final class LiveLinkAudioIO",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "ca14fdb8feb0ccfb85c14d36b66f12943facda901aaea28e3dc856da66c3fde5",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "swift:Cyrinx:swift.class:RawAcousticMacLink",
    "language": "swift",
    "kind": "swift.class",
@@ -31271,6 +31293,28 @@
    "replacement": "plan:C3-04"
   },
   {
+   "id": "swift:Cyrinx:swift.enum:LiveLinkText",
+   "language": "swift",
+   "kind": "swift.enum",
+   "path": "LiveLinkText",
+   "declaration": "enum LiveLinkText",
+   "source": "Sources/Cyrinx/LiveLinkText.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "aa64bc18c940cd6ac60e4918b811893a065f7d4eea82c6df500740b79b57f7a3",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Escapes peer-supplied text before it is shown on a terminal (docs/LIVE_LINK.md). Experimental.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "swift:Cyrinx:swift.enum:MCSTier",
    "language": "swift",
    "kind": "swift.enum",
@@ -32177,6 +32221,28 @@
    "replacement": "plan:C3-04"
   },
   {
+   "id": "swift:Cyrinx:swift.init:LiveLinkAudioIO.init(link:route:scratchFrames:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "LiveLinkAudioIO.init(link:route:scratchFrames:)",
+   "declaration": "init(link: OpaquePointer, route: StreamAudioRoute, scratchFrames: Int = 4096) throws(StreamAudioError)",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "ba5696aa2fdb60b443c6cec0816636640ea893679f9dcbef9133800f9bd2eb15",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "swift:Cyrinx:swift.init:PHYComplex.init(re:im:)",
    "language": "swift",
    "kind": "swift.init",
@@ -32944,6 +33010,72 @@
     "all"
    ],
    "replacement": "api:CyrinxTransport"
+  },
+  {
+   "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.counters()",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "LiveLinkAudioIO.counters()",
+   "declaration": "func counters() -> StreamAudioCounters",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c3187ed31e7ecdbb7b179b7680f9de9102fcd557299dfb3d2edd86969f1defea",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.start()",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "LiveLinkAudioIO.start()",
+   "declaration": "func start() throws(StreamAudioError)",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b6e10b35b0ea1adcee4925baf8bb1d6a148bc880021b9e9b9611e9a98f134768",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.stop()",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "LiveLinkAudioIO.stop()",
+   "declaration": "func stop()",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "e86cb81c260ce6587712fad59eefa7e77bfd985f54f8d56155c771d2334a98fa",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
   },
   {
    "id": "swift:Cyrinx:swift.method:PHYStubSequentialState.reset(mode:)",
@@ -37085,6 +37217,28 @@
     "all"
    ],
    "replacement": "plan:C3-26"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:LiveLinkAudioIO.route",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "LiveLinkAudioIO.route",
+   "declaration": "let route: StreamAudioRoute",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "da475c6ea17930176be7a7c94d62327f70d552ba14ae02c636bc68a0201318d5",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
   },
   {
    "id": "swift:Cyrinx:swift.property:MCSRecommendation.adviseReposition",
@@ -44200,6 +44354,72 @@
     "all"
    ],
    "replacement": "module:CyrinxSimulation"
+  },
+  {
+   "id": "swift:Cyrinx:swift.type.method:LiveLinkAudioIO.plan(speakers:capture:)",
+   "language": "swift",
+   "kind": "swift.type.method",
+   "path": "LiveLinkAudioIO.plan(speakers:capture:)",
+   "declaration": "static func plan(speakers: SpeakerRouting, capture: CaptureLayout) throws(StreamAudioError) -> StreamAudioRoute",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "7e3b4a23ff7dddc02f3c72824076e4ce40c7f45a172da85979b22cc08b521c78",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "swift:Cyrinx:swift.type.method:LiveLinkText.terminalSafe(_:)",
+   "language": "swift",
+   "kind": "swift.type.method",
+   "path": "LiveLinkText.terminalSafe(_:)",
+   "declaration": "static func terminalSafe(_ text: String) -> String",
+   "source": "Sources/Cyrinx/LiveLinkText.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2f686ea9b6e4c6f3e79d6b07ff1e1e4414331449baa30dde02c66dde16ea8af9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Escapes peer-supplied text before it is shown on a terminal (docs/LIVE_LINK.md). Experimental.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "swift:Cyrinx:swift.type.method:LiveLinkText.terminalSafe(bytes:)",
+   "language": "swift",
+   "kind": "swift.type.method",
+   "path": "LiveLinkText.terminalSafe(bytes:)",
+   "declaration": "static func terminalSafe(bytes: [UInt8]) -> String",
+   "source": "Sources/Cyrinx/LiveLinkText.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "f3a1dd8649b822b66df51601f1f32167aa40da5e2ad61930f26f5dab690fbcb6",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Escapes peer-supplied text before it is shown on a terminal (docs/LIVE_LINK.md). Experimental.",
+   "compatibility": "No compatibility promise; may move with the C3-24 facade.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
   },
   {
    "id": "swift:Cyrinx:swift.type.method:PHYStub.defaultConfig(for:)",
