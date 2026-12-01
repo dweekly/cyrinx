@@ -106,6 +106,24 @@ import Testing
         #expect(lost == [CYRINX_SESSION_REASON_PEER_EXPIRED.rawValue])
     }
 
+    @Test func aBeaconCutOffByStopIsNotHeard() throws {
+        let air = try VirtualAir(count: 2, seed: 1, faults: AirFaults())
+        air.start(0, at: 0)
+        air.start(1, at: 0)
+        var tick: UInt64 = 0
+        while !air.frames.contains(where: { $0.sender == 1 && $0.end > tick }) && tick < 60_000 {
+            tick += 1
+            air.run(until: tick)
+        }
+        try #require(air.nodes[0].peers().isEmpty, "node 0 must not have heard node 1 yet")
+        air.schedule(
+            at: tick + 1, node: 1, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_STOP)))
+        air.run(until: tick + 5000)
+        #expect(air.nodes[0].peers().isEmpty)
+        #expect(
+            air.nodes[0].snapshot().stale_results == 0, "the virtual host replaced and disarmed its timers")
+    }
+
     @Test func aGivenSeedGivesByteIdenticalTraces() throws {
         func trace(_ seed: UInt64) throws -> [[UInt8]] {
             let air = try VirtualAir(count: 3, seed: seed, faults: Self.lossy)
@@ -317,6 +335,25 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
         #expect(stale.stale && stale.effects.isEmpty, "a stale callback starts no transmission")
         let otherRun = engine.receive(makeBeacon(sender: 0x77, nonce: 1), epoch: 99)
         #expect(otherRun.stale && engine.peers().isEmpty)
+    }
+
+    @Test func aRenewedIdentityStartsItsOwnCollisionWindow() throws {
+        let engine = try engine { $0.peer_expiry_ticks = 45_000 }
+        let first = engine.snapshot()
+        let clash = makeBeacon(
+            sender: first.local_wire_id, nonce: UInt16(truncatingIfNeeded: first.local_nonce &+ 1))
+        engine.now = 100
+        engine.receive(clash)
+        engine.now = 8100
+        engine.receive(clash)
+        let second = engine.snapshot()
+        let next = makeBeacon(
+            sender: second.local_wire_id, nonce: UInt16(truncatingIfNeeded: second.local_nonce &+ 1))
+        engine.now = 40_100
+        engine.receive(next)
+        engine.now = 49_100
+        engine.receive(next)
+        #expect(engine.snapshot().local_wire_id != second.local_wire_id)
     }
 
     @Test func collisionEvidenceSpansAFullTransmitCycle() throws {

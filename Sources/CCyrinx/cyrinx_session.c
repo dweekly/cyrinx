@@ -516,6 +516,7 @@ static void handle_collision(cyrinx_session_engine_t *session) {
         return;
     }
     session->collision_count = 0;
+    session->collision_window_end = 0; /* the new identity starts its own window */
     session->identity_renewed_at = session->now != 0 ? session->now : 1;
     generate_identity(session);
 }
@@ -1125,7 +1126,7 @@ static bool config_valid(const cyrinx_session_config_t *config) {
     if (config->random_seed == 0 || config->beacon_interval_ticks == 0 || config->peer_expiry_ticks == 0 ||
         config->beacon_interval_ticks > CYRINX_SESSION_MAX_DURATION_TICKS ||
         config->beacon_jitter_ticks > CYRINX_SESSION_MAX_DURATION_TICKS || config->beacon_jitter_ticks == 0 ||
-        config->beacon_jitter_ticks < config->beacon_interval_ticks / 4 ||
+        config->beacon_jitter_ticks < (config->beacon_interval_ticks + 3u) / 4u ||
         config->peer_expiry_ticks > CYRINX_SESSION_MAX_DURATION_TICKS ||
         config->lbt_guard_ticks > CYRINX_SESSION_MAX_DURATION_TICKS || config->service_id > 0xFFFFu ||
         config->reserved1 != 0) {

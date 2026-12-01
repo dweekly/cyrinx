@@ -30,7 +30,9 @@ final class VirtualAir {
     struct Frame {
         let sender: Int
         let start: UInt64
-        let end: UInt64
+        var end: UInt64
+        /// The sender's bearer closed before the frame was finished.
+        var cut = false
         let bytes: [UInt8]
         /// Nodes running when the frame began, with their epoch: only they
         /// can hear it, and only if still in that run when it ends.
@@ -113,17 +115,36 @@ final class VirtualAir {
     private func execute(_ node: Int, _ outcome: SessionStep) {
         for effect in outcome.effects {
             switch effect.kind {
-            case CYRINX_SESSION_EFFECT_OPEN_BEARER.rawValue, CYRINX_SESSION_EFFECT_CLOSE_BEARER.rawValue:
+            case CYRINX_SESSION_EFFECT_OPEN_BEARER.rawValue:
+                schedule(at: now, node: node, event: .input(result(effect)))
+            case CYRINX_SESSION_EFFECT_CLOSE_BEARER.rawValue:
+                // Closing the bearer stops a frame mid-air: it ends now and is not heard.
+                for index in frames.indices where frames[index].sender == node && frames[index].end > now {
+                    frames[index].end = now
+                    frames[index].cut = true
+                }
                 schedule(at: now, node: node, event: .input(result(effect)))
             case CYRINX_SESSION_EFFECT_ARM_TIMER.rawValue:
+                cancelTimer(node)  // one session timer per node: a new arming replaces it
                 var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TIMER_FIRED)
                 input.token = effect.token
                 schedule(at: effect.deadline, node: node, event: .input(input))
+            case CYRINX_SESSION_EFFECT_DISARM_TIMER.rawValue:
+                cancelTimer(node)
             case CYRINX_SESSION_EFFECT_TX_CONTROL.rawValue:
                 transmit(node, effect)
             default:
                 break
             }
+        }
+    }
+
+    private func cancelTimer(_ node: Int) {
+        queue.removeAll { item in
+            if item.node == node, case .input(let input) = item.event {
+                return input.kind == CYRINX_SESSION_INPUT_TIMER_FIRED.rawValue
+            }
+            return false
         }
     }
 
@@ -154,6 +175,7 @@ final class VirtualAir {
 
     private func endFrame(_ index: Int) {
         let frame = frames[index]
+        if frame.cut { return }
         let collided = frames.indices.contains { other in
             other != index && frames[other].start < frame.end && frame.start < frames[other].end
         }
