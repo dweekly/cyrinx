@@ -67,6 +67,15 @@ final class ChatAppSession {
     /// True when `-chat.simulated false` selected the live acoustic link
     /// (macOS only; Apps/Chat/LIVE.md). The simulated pair is then not created.
     let isLive: Bool
+
+    /// Whether this launch asked for the live link (macOS only).
+    static var liveRequested: Bool {
+        #if os(macOS)
+            return !ChatLaunchArgParsing.parse().simulated
+        #else
+            return false
+        #endif
+    }
     #if os(macOS)
         private nonisolated(unsafe) var liveClient: LiveChatTransportClient?
         private let liveBench: ChatLiveLaunchArgs.Bench?
