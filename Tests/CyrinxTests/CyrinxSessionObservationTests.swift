@@ -165,6 +165,25 @@ import Testing
         #expect(runs[1].start_reason == CYRINX_SESSION_REASON_NONE.rawValue && runs[1].start_status == 0)
     }
 
+    @Test func restartRearmsTheTimerKeepsTheFailureStatusAndPrunesSeenRuns() throws {
+        let engine = try SessionEngine { $0.cursor_lease_ticks = 100 }
+        _ = engine.subscribe()
+        engine.complete(
+            engine.step(CYRINX_SESSION_INPUT_START).effects[0], status: CYRINX_STATUS_ERR_INTERNAL)
+        engine.complete(engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        #expect(engine.snapshot().lifecycle_status == CYRINX_STATUS_ERR_INTERNAL)
+        #expect(
+            engine.step(CYRINX_SESSION_INPUT_START).effects(CYRINX_SESSION_EFFECT_ARM_TIMER).first?.epoch == 2
+        )
+        let unobserved = try SessionEngine()
+        for _ in 0..<2 {
+            unobserved.startRunning()
+            unobserved.complete(
+                unobserved.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        }
+        #expect(runRecords(unobserved.snapshot()).map(\.epoch) == [2])
+    }
+
     @Test func startWaitsWhileUnseenRunRecordsAreFull() throws {
         let engine = try SessionEngine { $0.cursor_lease_ticks = 100 }
         _ = engine.subscribe()

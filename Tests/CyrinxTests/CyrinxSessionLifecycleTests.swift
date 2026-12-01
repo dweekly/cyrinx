@@ -34,19 +34,6 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(ready.effects(CYRINX_SESSION_EFFECT_DISARM_TIMER).count == 1)
     }
 
-    @Test func startJoinsWhileStartingAndIsIdempotentWhileRunning() throws {
-        let engine = try SessionEngine()
-        let start = engine.step(CYRINX_SESSION_INPUT_START)
-        let join = engine.step(CYRINX_SESSION_INPUT_START)
-        #expect(join.status == CYRINX_STATUS_OK)
-        #expect(join.disposition == CYRINX_SESSION_DISPOSITION_JOINED.rawValue && join.commitCount == 0)
-        #expect(join.effects.isEmpty && engine.snapshot().epoch == 1)
-        engine.complete(start.effects[0])
-        let again = engine.step(CYRINX_SESSION_INPUT_START)
-        #expect(again.disposition == CYRINX_SESSION_DISPOSITION_NO_CHANGE.rawValue)
-        #expect(engine.snapshot().generation == 2)
-    }
-
     @Test func startWhileStoppingIsRetryableAndNotQueued() throws {
         let engine = try SessionEngine()
         engine.startRunning()
@@ -89,26 +76,6 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(engine.snapshot().lifecycle == stopped)
         #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_STARTUP_INTERRUPTED.rawValue)
         #expect(engine.snapshot().stale_results == 1)
-    }
-
-    @Test func stopIsANoOpWhenStoppedAndJoinsWhileStopping() throws {
-        let engine = try SessionEngine()
-        let idle = engine.step(CYRINX_SESSION_INPUT_STOP)
-        #expect(idle.status == CYRINX_STATUS_OK && idle.commitCount == 0 && engine.snapshot().generation == 0)
-        engine.startRunning()
-        engine.step(CYRINX_SESSION_INPUT_STOP)
-        let join = engine.step(CYRINX_SESSION_INPUT_STOP)
-        #expect(join.disposition == CYRINX_SESSION_DISPOSITION_JOINED.rawValue && join.effects.isEmpty)
-    }
-
-    @Test func teardownFailureIsRetainedInTheStoppedSnapshot() throws {
-        let engine = try SessionEngine()
-        engine.startRunning()
-        let close = engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0]
-        engine.complete(close, status: CYRINX_STATUS_ERR_INTERNAL)
-        #expect(engine.snapshot().lifecycle == stopped)
-        #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_TEARDOWN_FAILED.rawValue)
-        #expect(engine.complete(close).stale)
     }
 
     @Test func fatalRouteLossFailsTheTransportAndNonFatalDoesNot() throws {

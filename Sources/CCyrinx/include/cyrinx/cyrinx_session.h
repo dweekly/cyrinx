@@ -85,7 +85,7 @@ typedef struct cyrinx_session_config {
     uint64_t cursor_lease_ticks;
     /* Highest generation the engine may use. 0 means UINT64_MAX. A smaller
      * value exists so tests can reach the shutdown reserve; production callers
-     * leave it 0. Must be 0 or at least 8. */
+     * leave it 0. Must be 0 or at least 4. */
     uint64_t generation_limit;
     /* Commits retained for the cursor before sticky overflow: 1 to
      * CYRINX_SESSION_MAX_EVENT_QUEUE. */

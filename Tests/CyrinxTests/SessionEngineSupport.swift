@@ -104,6 +104,7 @@ final class SessionEngine {
     func fireTimer() -> SessionStep {
         now = max(now, timerDeadline)
         let token = timerToken
+        (timerToken, timerDeadline) = (0, 0)  // one-shot: consumed by this firing
         return step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = token }
     }
 

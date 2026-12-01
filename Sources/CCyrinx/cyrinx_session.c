@@ -342,7 +342,10 @@ static bool run_record_available(cyrinx_session_engine_t *session) {
     return true;
 }
 
-static void enter_stopped(cyrinx_session_engine_t *session, uint32_t reason, int32_t status) {
+/* `status` stays with `reason` in the lifecycle; `close_status` is what the
+ * host reported for the bearer close and goes into the run record. */
+static void enter_stopped(cyrinx_session_engine_t *session, uint32_t reason, int32_t status,
+                          int32_t close_status) {
     session->teardown_token = 0;
     session->active_run = false;
     set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_STOPPED, reason, status);
@@ -357,7 +360,8 @@ static void enter_stopped(cyrinx_session_engine_t *session, uint32_t reason, int
     *run = session->current_run;
     run->stopped_generation = session->generation + 1; /* the commit being built */
     run->end_reason = reason;
-    run->end_status = status;
+    run->end_status = close_status;
+    prune_runs(session); /* without a lagging cursor only this record remains */
 }
 
 /* The shutdown reserve (contract section 7.1), used in place of an ordinary
@@ -410,6 +414,7 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session) {
         return reject(session, CYRINX_STATUS_ERR_STATE, CYRINX_SESSION_REASON_GENERATION_EXHAUSTED);
     }
     session->epoch = ++session->epoch_counter;
+    session->timer_token = 0; /* never carry an arming into a new epoch */
     session->generation = 0;
     session->active_run = true;
     session->open_token = issue_token(session);
@@ -470,7 +475,8 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
     if (current_epoch && input->token != 0 && input->token == session->teardown_token) {
         uint32_t reason = input->status == CYRINX_STATUS_OK ? session->lifecycle_reason
                                                             : CYRINX_SESSION_REASON_TEARDOWN_FAILED;
-        enter_stopped(session, reason, input->status);
+        int32_t status = input->status == CYRINX_STATUS_OK ? session->lifecycle_status : input->status;
+        enter_stopped(session, reason, status, input->status);
         commit(session);
         return CYRINX_STATUS_OK;
     }
@@ -832,6 +838,7 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
     session->last_now = input->now;
     if (cursor_expired(session, session->now)) {
         invalidate_cursor(session); /* a lagging cursor's lease ran out */
+        prune_runs(session);
     }
     reschedule_timer(session);
     result->status = CYRINX_STATUS_OK;
