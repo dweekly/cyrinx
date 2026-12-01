@@ -223,15 +223,11 @@ zero). Connection ids are unique within an epoch.
 ### What an unauthenticated peer can still do with connections
 
 Every connection message names its sender, its target and a 24-bit
-association id drawn from the engine's seeded generator. A turn message is
-acted on only if all three match the connection (sender = the peer, target =
-this endpoint, the association's id), so a nearby sender that merely guesses
-or reuses an id from another pair does nothing. This is not authentication:
-Cyrinx 3.0 has none, and anyone who hears one exchange learns both wire ids
-and the association id, and can then copy them. That residual exposure is
-what the table describes; it is out of scope for 3.0 and closes only when a
-security mechanism is negotiated and its MAC (see the wire format) is
-checked.
+association id from the seeded generator; a turn message counts only if all
+three match, so guessing or reusing another pair's id does nothing. This is
+not authentication: anyone who hears one exchange can copy all three. That
+residual exposure, out of scope for 3.0, is what the table describes; it
+closes only once a negotiated mechanism's MAC (see the wire format) is checked.
 
 | Abuse | Limit | What still gets through |
 |---|---|---|
@@ -270,11 +266,9 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 | 13 | 1 | Grant: sequence (never 0). Return: the sequence of the grant returned. Close: 0 |
 | 14 | 2 | CRC-16 of bytes 0 to 13 |
 
-Room for a MAC: a later wire version that negotiates a security mechanism
-(the request's byte 1) appends the mechanism's MAC after byte 13 and before
-the CRC, which moves these messages to the 64-byte class. Version 1 accepts
-only the 16-byte form, so such a message is rejected here rather than read
-without its MAC.
+Room for a MAC: a version that negotiates a mechanism (request byte 1)
+appends its MAC before the CRC, moving to the 64-byte class; version 1
+accepts only 16 bytes, so such a message is rejected, never read without it.
 
 A well-formed message that does not apply (another sender, target,
 association or state) is counted in `associations_ignored` or
@@ -428,20 +422,12 @@ no globals and starts no threads.
     commit, so the crossed-request case, where a requester becomes the
     responder, publishes a `CONNECTION` change with the state still
     `establishing` and the new role.
-11. **Peer observations and connections.** Section 4 says expiry does not
-    close a connection. Beacons pause during a connection, so the
-    connection's own valid messages refresh its peer's liveness silently.
-    A request from a sender never heard becomes a peer observation; the
-    contract ties a connection to a peer observation, and this keeps that
-    true without letting a requester that stopped beaconing go unanswered.
-12. **Failure cascade reason.** Section 3 names `transportFatal` for the
-    connection when the transport fails. A failure at the generation reserve
-    is not transport-fatal, so the connection carries the lifecycle's reason
-    (`GENERATION_EXHAUSTED`) instead.
-13. **An active connection is not replaced.** A new request from the
-    connected peer while `active` is ignored rather than taken as a restart,
-    so an unauthenticated sender cannot reset an active association that way;
-    the old connection must reach its link timeout first.
+11. **Peers, reasons, restarts.** Beacons pause during a connection, so its
+    own messages refresh its peer's liveness (section 4: expiry never closes
+    it), and a request from an unheard sender becomes that peer's
+    observation. A failure at the generation reserve gives the connection
+    the lifecycle's reason, not `transportFatal` (section 3). A request never
+    replaces an `active` connection, which must time out first.
 
 ## Tests
 
@@ -479,35 +465,26 @@ with every delivered frame corrupted, no peer is ever found or updated. A
 hand-built beacon (independent encoder and CRC in Swift) checks the layout,
 the receive rules and each abuse limit above.
 
-Connection tests (`CyrinxSessionConnectionTests.swift`) use the same air,
-now with each control class's own airtime (every connection message is in
-the 16-byte class, 1.13 s). Two endpoints start together or up to 5000 ticks apart, discover
-each other and both send `CONNECT`; with 10% loss, 5% duplication, 5%
-corruption and up to 50 ticks of delay, all 1000 seeds converged on one
-initiator and one responder, a median 9250 ticks from both asking to both
-active, 90% within 20750 and all within 44500 (asserted: 30000 and 70000).
-Over 300 seeds each: one endpoint asking and the other accepting, median
-9250 and slowest 41000; 30% loss, 10% duplication and 10% corruption,
-median 17500, slowest 63000, none failed (asserted: at least 98% converge,
-the rest fail with `ASSOCIATION_TIMEOUT`); delays up to 1500 ticks, one of
-300 seeds ended with `ASSOCIATION_TIMEOUT` on both sides (two crossed
-requesters kept colliding) and the rest converged. In every one of these
-runs, each continued 120000 ticks past convergence, no two frames from the
-pair overlapped between the election and the end of either connection,
-checked over every frame. With `turn_latency_ticks` 1 and delays up to 3000
-ticks, the same check finds overlaps (the negative control). Hand-built
-messages check each wire layout, the hold-off, the reclaim deadline, that
-the responder never reclaims, the crossed-request rule, timeouts, the stop
-and failure cascades, and each hostile case in the table above: turn
-messages from another sender, to another target or with another
-association id are counted and ignored; a 255-unit grant lends only the
-configured lease; association ids are 24 bits and differ across seeds; and
-each of the four request-adopting paths, with the security field set in the
-request or advertised by the peer, fails with `UNSUPPORTED_SECURITY` and
-sends no acceptance. Removing the security check from the adopting path,
-or the sender and target checks from turn messages, makes those tests fail
-(checked by hand on 2026-12-01). A facade
-rebuilt from `CONNECTION` changes matches the snapshot, and a seed gives
+Connection tests (`CyrinxSessionConnectionTests.swift`) use the same air;
+every connection message is in the 16-byte class (1.13 s). With 10% loss, 5%
+duplication, 5% corruption and up to 50 ticks of delay, both endpoints
+asking, all 1000 seeds converged on one initiator and one responder: median
+9250 ticks from both asking to both active, 90% within 20750, all within
+44500 (asserted: 30000 and 70000). Over 300 seeds each: one side asking,
+median 9250, slowest 41000; 30% loss with 10% duplication and corruption,
+median 17500, slowest 63000, none failed (asserted: 98% converge, the rest
+`ASSOCIATION_TIMEOUT`); delays up to 1500 ticks, one seed ended in
+`ASSOCIATION_TIMEOUT` on both sides (crossed requests kept colliding). Each
+run continues 120000 ticks past convergence and no two frames of the pair
+overlap from the election until either connection ends; with
+`turn_latency_ticks` 1 and delays up to 3000 the same check finds overlaps
+(negative control). Hand-built messages (an independent Swift encoder) check
+each wire layout, the hold-off and reclaim deadline, that the responder never
+reclaims, the crossed-request rule, timeouts, the cascades and each hostile
+case above, including misaddressed turn messages, the lease bound, 24-bit
+association ids, and all four request-adopting paths refusing security
+(removing either check makes its test fail, checked by hand on 2026-12-01).
+A facade rebuilt from `CONNECTION` changes matches the snapshot; a seed gives
 byte-identical traces.
 
 Tests tagged `manySeeds` read `CYRINX_TEST_SEED_LIMIT`;
