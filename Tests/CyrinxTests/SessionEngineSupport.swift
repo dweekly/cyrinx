@@ -21,17 +21,20 @@ struct SessionStep {
     var stale: Bool { disposition == CYRINX_SESSION_DISPOSITION_DISCARDED_STALE.rawValue }
 }
 
+/// Owns one engine context and drives it with a virtual tick counter. Records
 /// every step's raw output bytes so two runs can be compared byte for byte.
 final class SessionEngine {
     let context: OpaquePointer
     var now: UInt64 = 0
+    private(set) var trace: [UInt8] = []
     /// The newest armed timer, as the host would hold it.
     private(set) var timerToken: UInt64 = 0
     private(set) var timerDeadline: UInt64 = 0
 
     init(configure: (inout cyrinx_session_config_t) -> Void = { _ in }) throws {
         var config = cyrinx_session_config_t()
-        cyrinx_session_config_init(&config)
+        cyrinx_session_config_init_v2(&config)
+        config.random_seed = 0x5EED_0001
         configure(&config)
         var context: OpaquePointer?
         let status = cyrinx_session_create(&config, &context)
@@ -68,6 +71,7 @@ final class SessionEngine {
         result.struct_size = UInt32(MemoryLayout<cyrinx_session_step_result_t>.size)
         result.abi_version = CYRINX_SESSION_ABI_VERSION
         let status = cyrinx_session_step(context, &input, &result)
+        withUnsafeBytes(of: &result) { trace.append(contentsOf: $0) }
         let effects = withUnsafeBytes(of: result.effects) { raw in
             Array(raw.bindMemory(to: cyrinx_session_effect_t.self).prefix(Int(result.effect_count)))
         }
@@ -137,6 +141,9 @@ final class SessionEngine {
                 $0.output = UnsafeMutableRawPointer(pointer)
             }
         }
+        if outcome.status == CYRINX_STATUS_OK {
+            withUnsafeBytes(of: &snapshot) { trace.append(contentsOf: $0) }
+        }
         return (outcome, snapshot)
     }
 
@@ -192,13 +199,31 @@ enum SessionEngineError: Error {
 struct SessionCommit {
     var epoch: UInt64
     var generation: UInt64
+    var tick: UInt64
     var changes: [cyrinx_session_change_t]
 
     init(_ event: cyrinx_session_event_t) {
         epoch = event.epoch
         generation = event.generation
+        tick = event.tick
         changes = withUnsafeBytes(of: event.changes) { raw in
             Array(raw.bindMemory(to: cyrinx_session_change_t.self).prefix(Int(event.change_count)))
         }
     }
+}
+
+/// Deterministic generator for test schedules (SplitMix64), independent of
+/// the engine's own generator.
+struct TestRandom {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+
+    mutating func below(_ bound: UInt64) -> UInt64 { bound == 0 ? 0 : next() % bound }
 }
