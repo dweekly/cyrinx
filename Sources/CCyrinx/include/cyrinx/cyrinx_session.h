@@ -99,9 +99,9 @@ CYRINX_API void cyrinx_session_config_init(cyrinx_session_config_t *config);
 
 /* ---------------- Inputs ---------------- */
 typedef enum {
-    CYRINX_SESSION_INPUT_START = 1,          /* command */
-    CYRINX_SESSION_INPUT_STOP = 2,           /* command; arg0 = 1 when the start's owner cancels */
-    CYRINX_SESSION_INPUT_RESET = 3,          /* command; stopped only, no cursor */
+    CYRINX_SESSION_INPUT_START = 1, /* command */
+    CYRINX_SESSION_INPUT_STOP = 2,  /* command; arg0 = 1 + the OPEN_BEARER epoch: the start's owner cancels */
+    CYRINX_SESSION_INPUT_RESET = 3, /* command; stopped only, no cursor */
     CYRINX_SESSION_INPUT_EFFECT_RESULT = 4,  /* epoch + token + status of an executed effect */
     CYRINX_SESSION_INPUT_TIMER_FIRED = 5,    /* token of the armed session timer */
     CYRINX_SESSION_INPUT_ROUTE_LOST = 6,     /* epoch of the affected bearer; arg0: 1 when transport-fatal */
