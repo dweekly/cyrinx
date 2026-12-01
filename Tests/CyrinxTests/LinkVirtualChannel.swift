@@ -39,9 +39,12 @@ final class LinkEndpoint {
     }
 
     var channelCount = 1
+    /// When false, events stay in the link's queue (to exercise its overflow).
+    var pollsEvents = true
 
     func service() {
         _ = cyrinx_link_service(link)
+        guard pollsEvents else { return }
         var event = cyrinx_link_event_t()
         while true {
             event.struct_size = CYRINX_LINK_EVENT_V1_SIZE
