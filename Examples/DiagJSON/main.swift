@@ -9,35 +9,39 @@ import Foundation
 // validate prints the reason and exits 1. The JSON never contains payload or message bytes,
 // and for an opt-in raw section only its length and SHA-256.
 
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(code)
+}
+
 let arguments = CommandLine.arguments
-guard arguments.count == 2 else {
-    FileHandle.standardError.write(Data("usage: cyrinx-diag-json <bundle>\n".utf8))
-    exit(2)
+guard arguments.count == 2 else { fail("usage: cyrinx-diag-json <bundle>", code: 2) }
+let path = arguments[1]
+// A file over the format's limit cannot be a bundle: refuse it before reading any of it.
+guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber else {
+    fail("cannot read \(path)")
 }
-guard let data = FileManager.default.contents(atPath: arguments[1]) else {
-    FileHandle.standardError.write(Data("cannot read \(arguments[1])\n".utf8))
-    exit(1)
+guard size.uint64Value <= UInt64(CYRINX_DIAG_BUNDLE_MAX_BYTES) else {
+    fail("not a readable bundle: larger than \(CYRINX_DIAG_BUNDLE_MAX_BYTES) bytes")
 }
-let bundle = [UInt8](data)
+guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else {
+    fail("cannot read \(path)")
+}
 var needed = 0
-let query = bundle.withUnsafeBufferPointer { cyrinx_diag_bundle_to_json($0.baseAddress, $0.count, nil, 0, &needed) }
+let query = data.withUnsafeBytes { raw in
+    cyrinx_diag_bundle_to_json(raw.bindMemory(to: UInt8.self).baseAddress, raw.count, nil, 0, &needed)
+}
 guard query == CYRINX_STATUS_ERR_BUFFER_TOO_SMALL else {
-    let reason: String
     switch query {
-    case CYRINX_STATUS_ERR_UNSUPPORTED: reason = "written by a later format version, or over a size limit"
-    case CYRINX_STATUS_ERR_DECODE: reason = "truncated, corrupted or inconsistent"
-    default: reason = "status \(query)"
+    case CYRINX_STATUS_ERR_UNSUPPORTED: fail("not a readable bundle: a later format version, or over a size limit")
+    case CYRINX_STATUS_ERR_DECODE: fail("not a readable bundle: truncated, corrupted or inconsistent")
+    default: fail("not a readable bundle: status \(query)")
     }
-    FileHandle.standardError.write(Data("not a readable bundle: \(reason)\n".utf8))
-    exit(1)
 }
 var json = [UInt8](repeating: 0, count: needed)
 var written = 0
-let status = bundle.withUnsafeBufferPointer {
-    cyrinx_diag_bundle_to_json($0.baseAddress, $0.count, &json, json.count, &written)
+let status = data.withUnsafeBytes { raw in
+    cyrinx_diag_bundle_to_json(raw.bindMemory(to: UInt8.self).baseAddress, raw.count, &json, json.count, &written)
 }
-guard status == CYRINX_STATUS_OK else {
-    FileHandle.standardError.write(Data("export failed: status \(status)\n".utf8))
-    exit(1)
-}
+guard status == CYRINX_STATUS_OK else { fail("export failed: status \(status)") }
 FileHandle.standardOutput.write(Data(json[0..<written]))

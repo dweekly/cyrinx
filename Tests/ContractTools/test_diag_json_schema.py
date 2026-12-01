@@ -30,6 +30,17 @@ def is_type(value, name):
     return isinstance(value, TYPES[name])
 
 
+def same(a, b):
+    """JSON equality: true is not 1, and 1 is not 1.0's boolean."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    return a == b
+
+
+def refuse_constant(name):
+    raise ValueError(f"bare {name} is not JSON")
+
+
 def errors(value, schema, root, path="$"):
     """Every violation of `schema` by `value`, as messages."""
     if "$ref" in schema:
@@ -42,9 +53,9 @@ def errors(value, schema, root, path="$"):
         names = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
         if not any(is_type(value, n) for n in names):
             return [f"{path}: {value!r} is not {names}"]
-    if "const" in schema and value != schema["const"]:
+    if "const" in schema and not same(value, schema["const"]):
         found.append(f"{path}: {value!r} is not {schema['const']!r}")
-    if "enum" in schema and value not in schema["enum"]:
+    if "enum" in schema and not any(same(value, item) for item in schema["enum"]):
         found.append(f"{path}: {value!r} is not one of {schema['enum']}")
     if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
         found.append(f"{path}: {value!r} does not match {schema['pattern']}")
@@ -92,7 +103,7 @@ def keywords(node):
 class DiagnosticJSONSchemaTests(unittest.TestCase):
     def setUp(self):
         self.schema = json.loads(SCHEMA.read_text())
-        self.export = json.loads(EXPORT.read_text())
+        self.export = json.loads(EXPORT.read_text(), parse_constant=refuse_constant)
 
     def test_schema_uses_only_keywords_this_validator_implements(self):
         self.assertEqual(keywords(self.schema) - KEYWORDS, set())
@@ -101,6 +112,12 @@ class DiagnosticJSONSchemaTests(unittest.TestCase):
         self.assertEqual(errors(self.export, self.schema, self.schema), [])
         kinds = {r["kind_name"] for s in self.export["sources"] for r in s["records"]}
         self.assertGreaterEqual(len(kinds), 10, "the fixture should hold most record kinds")
+
+    def test_bare_nonfinite_tokens_are_refused(self):
+        text = EXPORT.read_text().replace('"Infinity"', "Infinity", 1)
+        self.assertNotEqual(text, EXPORT.read_text(), "the fixture has no Infinity to unquote")
+        with self.assertRaises(ValueError):
+            json.loads(text, parse_constant=refuse_constant)
 
     def test_broken_documents_are_refused(self):
         def broken(change):
@@ -113,6 +130,7 @@ class DiagnosticJSONSchemaTests(unittest.TestCase):
             "missing manifest": lambda d: d.pop("manifest"),
             "wrong format": lambda d: d.update(format="other"),
             "later major": lambda d: d.update(format_major=2),
+            "boolean major": lambda d: d.update(format_major=True),
             "short digest": lambda d: d.update(bundle_sha256="ab"),
             "extra top-level key": lambda d: d.update(payload="00"),
             "negative sequence": lambda d: d["sources"][0]["records"][0].update(sequence=-1),

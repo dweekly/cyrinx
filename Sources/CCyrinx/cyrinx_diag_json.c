@@ -10,6 +10,7 @@
  */
 #include "cyrinx/cyrinx_diag_bundle.h"
 
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -95,18 +96,37 @@ static void put_double(json_writer *w, double value) {
         put_text(w, value > 0 ? "\"Infinity\"" : "\"-Infinity\"");
         return;
     }
-    char text[40];
+    char text[64];
     int n = snprintf(text, sizeof(text), "%.17g", value);
     if (n <= 0 || (size_t)n >= sizeof(text)) {
         put_text(w, "null");
         return;
     }
-    for (int i = 0; i < n; ++i) {
-        if (text[i] == ',') {
-            text[i] = '.'; /* a locale with a decimal comma */
+    /* snprintf writes the decimal point of the calling thread's locale, which
+     * can be several bytes (U+066B in Arabic locales). Replace it with '.', and
+     * accept only the characters a JSON number may hold, so the output is the
+     * same in every locale. */
+    const struct lconv *conventions = localeconv();
+    const char *point =
+        conventions != NULL && conventions->decimal_point != NULL ? conventions->decimal_point : ".";
+    size_t point_length = strlen(point);
+    char number[64];
+    size_t out = 0;
+    for (size_t i = 0; i < (size_t)n;) {
+        if (point_length != 0u && (size_t)n - i >= point_length &&
+            memcmp(text + i, point, point_length) == 0) {
+            number[out++] = '.';
+            i += point_length;
+            continue;
         }
+        char c = text[i++];
+        if (!((c >= '0' && c <= '9') || c == '-' || c == '+' || c == 'e' || c == '.')) {
+            put_text(w, "null");
+            return;
+        }
+        number[out++] = c;
     }
-    put(w, text, (size_t)n);
+    put(w, number, out);
 }
 
 static void put_key(json_writer *w, const char *key, bool *first) {
@@ -235,10 +255,17 @@ static void put_record(json_writer *w, const uint8_t *records, size_t length,
         memcpy(&decoded, &kind->struct_size, 4);
         memcpy((uint8_t *)&decoded + 4, &kind->struct_abi, 4);
     }
-    if (kind != NULL && cyrinx_diag_decode(records, length, view, view->kind, &decoded) == CYRINX_STATUS_OK) {
+    bool shown =
+        kind != NULL && cyrinx_diag_decode(records, length, view, view->kind, &decoded) == CYRINX_STATUS_OK;
+    if (shown && view->kind == CYRINX_DIAG_KIND_SESSION_COMMIT &&
+        !cyrinx_diag_internal_commit_redacted(&decoded.commit)) {
+        shown = false; /* carries an identity the recorder removes: show only the digest */
+    }
+    if (shown) {
         put_fields(w, kind->fields, kind->field_count, (const uint8_t *)&decoded);
     } else {
-        /* An unknown kind, or a record that does not decode: its payload is not
+        /* An unknown kind, a record that does not decode, or a session commit
+         * still carrying an identity: its payload is not
          * shown, only its digest. */
         put_text(w, "null");
         put_key(w, "payload_sha256", &first);

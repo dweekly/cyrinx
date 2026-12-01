@@ -264,17 +264,20 @@ CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_raw(const uint8_t *data, size_
  * describes it. The bundle is validated first exactly as by
  * cyrinx_diag_bundle_open, and its errors are returned unchanged. The output
  * is deterministic: fixed key order, integers in decimal, doubles with 17
- * significant digits and a '.' whatever the C locale, the strings "NaN",
+ * significant digits and a '.' whatever the calling thread's locale, the strings "NaN",
  * "Infinity" and "-Infinity" for values JSON cannot hold, byte arrays as
  * lowercase hex. Record fields carry the names docs/DIAGNOSTICS.md lists. A
  * record of a kind this library does not know, or one that does not decode,
- * has "fields": null and its payload's SHA-256, never its bytes; a raw section
+ * has "fields": null and its payload's SHA-256, never its bytes, as does a
+ * session commit still carrying an identity the recorder removes; a raw section
  * appears as its metadata, length and SHA-256, never its bytes.
  *
  * Size query: out NULL with out_capacity 0, or a capacity below the export's
  * length, returns CYRINX_STATUS_ERR_BUFFER_TOO_SMALL and writes only the length
  * to *out_bytes. INVALID_ARGUMENT for NULL data or out_bytes, or NULL out with
- * a nonzero capacity. Allocates nothing; not real-time safe. */
+ * a nonzero capacity. The export is written only into the caller's buffer;
+ * the C library's number formatting may allocate internally (on macOS it does
+ * on first use). Not real-time safe. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_to_json(const uint8_t *data, size_t length, uint8_t *out,
                                                           size_t out_capacity, size_t *out_bytes);
 

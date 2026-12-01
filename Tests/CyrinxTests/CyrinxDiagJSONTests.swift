@@ -146,6 +146,14 @@ import Testing
         let rawText = (String(bytes: rawJSON, encoding: .utf8) ?? "")
         #expect(rawText.contains("\"contains_raw\":true"))
         #expect(rawText.contains("\"bytes\":300"))
+        let parsed = try JSONSerialization.jsonObject(with: Data(rawJSON)) as? [String: Any]
+        let sections = try #require(parsed?["raw_sections"] as? [[String: Any]])
+        try #require(sections.count == 1)
+        let keys = Set(sections[0].keys)
+        #expect(keys == ["content", "source_id", "start", "channels", "sample_rate", "bytes", "sha256"])
+        let digest = Diag.sha256(fixture.batchPayload).map { String(format: "%02x", $0) }.joined()
+        #expect(sections[0]["sha256"] as? String == digest)
+        #expect(sections[0]["content"] as? Int == Int(CYRINX_DIAG_RAW_PAYLOAD))
     }
 
     /// Seeded corruptions of a bundle with its hashes recomputed: every bundle that opens exports
@@ -161,6 +169,7 @@ import Testing
             CyrinxDiagFuzzTests.mutate(&bytes, &random)
             Diag.resign(&bytes)
             let (status, json) = Self.json(bytes)
+            #expect(status == Diag.open(bytes).0, "round \(round): export and open disagree")
             if status == CYRINX_STATUS_OK {
                 exported += 1
                 #expect((try? JSONSerialization.jsonObject(with: Data(json))) != nil, "round \(round)")
@@ -171,5 +180,53 @@ import Testing
             round += 1
         }
         #expect(exported > 50 && refused > 50)
+    }
+
+    /// The export is byte-identical whatever the calling thread's numeric locale, including one
+    /// whose decimal point is several bytes (U+066B in ar_EG).
+    @Test func exportIsTheSameInEveryLocale() throws {
+        let bundle = try Self.fixtureBundle()
+        let (_, reference) = Self.json(bundle)
+        for name in ["de_DE.UTF-8", "ar_EG.UTF-8", "fr_FR.UTF-8"] {
+            let locale = try #require(
+                newlocale(LC_NUMERIC_MASK, name, nil), "locale \(name) is not installed")
+            let previous = uselocale(locale)
+            var probe = [CChar](repeating: 0, count: 16)
+            _ = withVaList([0.5]) { vsnprintf(&probe, probe.count, "%.1f", $0) }
+            let localized = String(cString: probe)
+            let (status, json) = Self.json(bundle)
+            uselocale(previous)
+            freelocale(locale)
+            #expect(
+                localized != "0.5", "\(name) did not change the decimal point, so this case proves nothing")
+            #expect(status == CYRINX_STATUS_OK && json == reference, "\(name)")
+        }
+    }
+
+    /// A session commit that still carries an identity (made by relabelling a lifecycle change
+    /// and re-signing) is exported like an undecodable record: no fields, only the digest.
+    @Test func unredactedCommitsAreExportedWithoutTheirFields() throws {
+        let recorder = try Diag.Recorder()
+        #expect(DiagFixture.recordSession(recorder.pointer, CYRINX_DIAG_TIME_SAMPLE_CLOCK) == [0, 0])
+        var bundle = try Diag.bundle([try Diag.source(recorder)]).get()
+        var offset = 0
+        var length = 0
+        try #require(
+            bundle.withUnsafeBufferPointer {
+                cyrinx_diag_bundle_records($0.baseAddress, $0.count, 0, &offset, &length)
+            } == CYRINX_STATUS_OK)
+        let commit = try Diag.records(Array(bundle[offset..<(offset + length)]))[1]
+        // The second change has value 10; make it a local-identity change.
+        bundle[offset + Int(commit.view.payload_offset) + 64] = UInt8(
+            CYRINX_SESSION_CHANGE_LOCAL_IDENTITY.rawValue)
+        Diag.resign(&bundle)
+        let (status, json) = Self.json(bundle)
+        try #require(status == CYRINX_STATUS_OK)
+        let parsed = try JSONSerialization.jsonObject(with: Data(json)) as? [String: Any]
+        let sources = try #require(parsed?["sources"] as? [[String: Any]])
+        let records = try #require(sources.first?["records"] as? [[String: Any]])
+        #expect(records[0]["fields"] is [String: Any], "the step is still shown")
+        #expect(records[1]["fields"] is NSNull)
+        #expect(records[1]["payload_sha256"] is String)
     }
 }
