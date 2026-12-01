@@ -107,8 +107,11 @@ typedef struct cyrinx_link_allocator {
 #define CYRINX_LINK_CONFIG_ABI_VERSION 1u
 #define CYRINX_LINK_CONFIG_V1_SIZE 176u
 
-/* Durations are in ticks. A field left 0 takes the default
- * cyrinx_link_config_init writes; docs/LIVE_LINK.md lists them. */
+/* Durations are in ticks. cyrinx_link_config_init writes the defaults
+ * (docs/LIVE_LINK.md lists them); start from it and change what you need.
+ * Zero is not a "use the default" value: create refuses a zero duration,
+ * capacity or attempt count. beacon_jitter_ticks is passed to the engine
+ * unchanged, which requires at least a quarter of beacon_interval_ticks. */
 typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -322,7 +325,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t 
 /* Worker. Do everything that is due: apply queued commands, execute the
  * engine's effects, process the receivers and turn what they decoded into
  * inputs, run the timers, and hand transmissions to the transmitter. The work
- * of one call is bounded by the configured capacities. */
+ * of one call is bounded by the configured capacities. Returns OK, or the
+ * first failure a context reported during the call (for example
+ * CYRINX_STATUS_ERR_INTERNAL when the transmitter could not prepare a frame);
+ * the rest of the call still ran, and the call may be repeated. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_service(cyrinx_link_t *link);
 
 /* Worker. Read the oldest event (struct_size and abi_version preset by the
@@ -335,6 +341,12 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_poll_event(cyrinx_link_t *link, cyrin
  * receives the size) when capacity is short. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_claim(cyrinx_link_t *link, uint64_t transfer, uint8_t *out,
                                                  size_t capacity, size_t *out_length);
+
+/* Worker. The oldest message in the mailbox: its transfer id and length.
+ * NOT_FOUND when the mailbox is empty. This finds a message whose events were
+ * lost to a full event queue, so it can still be claimed. Read-only. */
+CYRINX_API cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t *out_transfer,
+                                                        size_t *out_length);
 
 /* Worker. Write the counters (struct_size and abi_version preset). */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_snapshot(const cyrinx_link_t *link,
