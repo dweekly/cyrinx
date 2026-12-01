@@ -125,6 +125,23 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         return snapshot.lifecycle
     }
 
+    public func counters() -> [String: UInt64] {
+        var s = cyrinx_link_snapshot_t()
+        s.struct_size = CYRINX_LINK_SNAPSHOT_V1_SIZE
+        s.abi_version = CYRINX_LINK_ABI_VERSION
+        guard cyrinx_link_snapshot(link, &s) == CYRINX_STATUS_OK else { return [:] }
+        return [
+            "lifecycle": UInt64(s.lifecycle), "connection_state": UInt64(s.connection_state),
+            "captured_samples": s.captured_samples, "rendered_samples": s.rendered_samples,
+            "frames_received": s.frames_received, "transmissions": s.transmissions,
+            "frames_unparsed": s.frames_unparsed, "fragments_damaged": s.fragments_damaged,
+            "frames_ignored": s.frames_ignored, "self_frames_gated": s.self_frames_gated,
+            "self_frames_by_id": s.self_frames_by_id, "carrier_deferrals": s.carrier_deferrals,
+            "receiver_overflows": s.receiver_overflows, "render_underruns": s.render_underruns,
+            "events_dropped": s.events_dropped, "engine_control_rejected": s.engine_control_rejected,
+        ]
+    }
+
     public func shutdown() {
         guard !destroyed else { return }
         destroyed = true

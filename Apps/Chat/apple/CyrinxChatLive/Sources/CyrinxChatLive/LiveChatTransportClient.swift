@@ -48,6 +48,8 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
         public var linkTransfer: UInt64
     }
 
+    public init() {}
+
     public var outbound: [Outbound] = []
     public var inbound: [Inbound] = []
     public var localWireIdHex: String?
@@ -59,6 +61,16 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
     /// Link events lost to its full event queue (`events-lost`).
     public var linkEventsLost: UInt64 = 0
     public var linkLifecycle: UInt32 = 0
+    /// The session reason of the last lifecycle event (why it stopped or failed).
+    public var linkLifecycleReason: String?
+    /// Commands the link refused that were not sends (start, stop, cancel), with the reason.
+    public var linkRejections: [String] = []
+    /// The link's snapshot counters (`LinkPort.counters`), while the link exists.
+    public var linkCounters: [String: UInt64] = [:]
+    /// False until `start()` asked the link to start.
+    public var startRequested = false
+    /// Peers the link has reported and not lost.
+    public var peersHeard = 0
 }
 
 /// `ChatTransportClient` over the C live link (`cyrinx_link.h`, through a `LinkPort`).
@@ -170,6 +182,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             if started { return false }
             guard port.start() else { throw LiveChatTransportError.linkBusy }
             started = true
+            diagnosticsState.startRequested = true
             return pumpInterval != nil
         }
         if launchPump, let interval = pumpInterval {
@@ -294,6 +307,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             var snapshot = diagnosticsState
             snapshot.localWireIdHex = localWireId.map { String(format: "%08x", $0) }
             snapshot.connectionPeerIdHex = connectionPeer.map { String(format: "%08x", $0) }
+            snapshot.peersHeard = presentPeers.count
             snapshot.outbound = outgoing.map { message in
                 var status = "queued"
                 var reason: String?
@@ -310,7 +324,10 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                     envelopeSHA256: Self.hex(message.sha256), envelopeBytes: message.bytes, status: status,
                     failureReason: reason, linkTransfer: message.transfer, linkOutcome: message.linkOutcome)
             }
-            if !portShutDown { snapshot.linkLifecycle = port.lifecycle() }
+            if !portShutDown {
+                snapshot.linkLifecycle = port.lifecycle()
+                snapshot.linkCounters = port.counters()
+            }
             return snapshot
         }
     }
@@ -344,6 +361,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         switch e.kind {
         case LinkConstants.eventLifecycle:
             diagnosticsState.linkLifecycle = e.state
+            diagnosticsState.linkLifecycleReason = LinkConstants.sessionReasonName(e.reason)
             if e.state == LinkConstants.lifecycleFailed {
                 emit(.clientFailed(reason: LinkConstants.sessionReasonName(e.reason)))
             }
@@ -367,6 +385,9 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         case LinkConstants.eventCommandRejected:
             if let index = outgoing.firstIndex(where: { $0.command == e.command && $0.command != 0 }) {
                 finish(index, .failed(reason: LinkConstants.reasonName(e.reason)), linkOutcome: "rejected")
+            } else {
+                diagnosticsState.linkRejections.append(
+                    "command \(e.command): \(LinkConstants.reasonName(e.reason)) status \(e.status)")
             }
         case LinkConstants.eventEventsLost:
             diagnosticsState.linkEventsLost += max(e.value, 1)

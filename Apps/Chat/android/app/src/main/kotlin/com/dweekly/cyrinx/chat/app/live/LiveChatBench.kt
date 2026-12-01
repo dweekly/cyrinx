@@ -42,7 +42,19 @@ class LiveChatBench(
         var connectedAt: Double? = null
         var peer: String? = null
         var doneAt: Long? = null
+        var failure: String? = null
+        var lastReport = -10.0
         while (elapsed() < seconds) {
+            val health = client.diagnostics()
+            if (elapsed() - lastReport >= 5) {
+                lastReport = elapsed()
+                log("chat live health: result=${resultName ?: "none"} t=${elapsed().toInt()}s ${healthLine(health)}")
+            }
+            failure = startFailure(health, elapsed(), STARTUP_SECONDS)
+            if (failure != null) {
+                log("chat live failed: result=${resultName ?: "none"} link did not start: $failure")
+                break
+            }
             val s = state.value
             client.diagnostics().connectionPeerIdHex?.let { peer = it }
             if (discoveredAt == null && s.peers.isNotEmpty()) discoveredAt = elapsed()
@@ -55,11 +67,12 @@ class LiveChatBench(
             if (doneAt != null && System.nanoTime() - doneAt >= lingerMs * 1_000_000) break
             delay(100)
         }
+        val lastHealth = client.diagnostics()
         end()
         // After the session ended: the transport's terminal records, not a frozen UI row.
         val diagnostics = client.diagnostics()
         val finalState = state.value
-        val succeeded = succeeded(finalState, diagnostics, sentId)
+        val succeeded = succeeded(finalState, diagnostics, sentId) && failure == null
         val messages = JSONArray()
         for (m in finalState.messages) messages.put(row(m, diagnostics))
         val result =
@@ -77,6 +90,12 @@ class LiveChatBench(
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
                 .put("link_events_lost", diagnostics.linkEventsLost)
+                .put("failure", failure ?: JSONObject.NULL)
+                .put("link_start_requested", lastHealth.startRequested)
+                .put("link_lifecycle", lastHealth.linkLifecycle)
+                .put("link_lifecycle_reason", lastHealth.linkLifecycleReason ?: JSONObject.NULL)
+                .put("link_rejections", JSONArray(lastHealth.linkRejections))
+                .put("link_counters", JSONObject(lastHealth.linkCounters as Map<*, *>))
         // A run whose requested result could not be written does not pass: the file of that
         // name, if any, is an earlier run's.
         val written = if (resultRejected) false else resultName?.let { write(it, result.toString(1)) } ?: true
@@ -130,6 +149,36 @@ class LiveChatBench(
     }
 
     companion object {
+        const val STARTUP_SECONDS = 15.0
+
+        fun healthLine(d: LiveChatTransportClient.Diagnostics): String {
+            val c = d.linkCounters
+            return "lifecycle=${d.linkLifecycle} captured=${c["captured_samples"] ?: 0} rendered=${c["rendered_samples"] ?: 0} " +
+                "tx=${c["transmissions"] ?: 0} rx_frames=${c["frames_received"] ?: 0} unparsed=${c["frames_unparsed"] ?: 0} " +
+                "deferrals=${c["carrier_deferrals"] ?: 0} overflows=${c["receiver_overflows"] ?: 0} " +
+                "peers=${d.peersHeard} peer=${d.connectionPeerIdHex ?: "-"}"
+        }
+
+        /** A reason the link is not usable once the startup grace has passed; null while healthy.
+         * The twin of LiveChatBenchDriver.startFailure. Lifecycle 2 is running. */
+        fun startFailure(d: LiveChatTransportClient.Diagnostics, elapsed: Double, grace: Double): String? {
+            if (!d.startRequested) return if (elapsed >= grace) "start never requested" else null
+            if (d.linkLifecycle == LinkCodes.LIFECYCLE_FAILED || d.linkRejections.isNotEmpty()) {
+                return "link failed: lifecycle ${d.linkLifecycle} reason ${d.linkLifecycleReason ?: "-"} rejections ${d.linkRejections}"
+            }
+            if (elapsed < grace) return null
+            val c = d.linkCounters
+            if (d.linkLifecycle != 2) return "link not running after ${grace.toInt()} s: lifecycle ${d.linkLifecycle} reason ${d.linkLifecycleReason ?: "-"}"
+            if ((c["captured_samples"] ?: 0L) == 0L) return "no capture audio reached the link"
+            if ((c["rendered_samples"] ?: 0L) == 0L) return "the link rendered no audio"
+            if ((c["transmissions"] ?: 0L) == 0L && elapsed >= grace + 30) return "the link transmitted nothing"
+            if (d.peersHeard == 0 && d.connectionPeerIdHex == null && elapsed >= grace + 60) {
+                return "no peer heard in ${elapsed.toInt()} s: tx ${c["transmissions"] ?: 0}, frames received " +
+                    "${c["frames_received"] ?: 0}, unparsed ${c["frames_unparsed"] ?: 0}"
+            }
+            return null
+        }
+
         const val SEND_TEXT = "chat.live.sendText"
         const val RESULT = "chat.live.result"
         const val SECONDS = "chat.live.seconds"

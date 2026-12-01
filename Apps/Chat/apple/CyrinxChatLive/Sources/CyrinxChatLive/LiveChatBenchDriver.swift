@@ -14,6 +14,8 @@ public final class LiveChatBenchDriver {
         public var resultPath: String?
         public var seconds: Double
         public var lingerSeconds: Double
+        /// How long the link may take to be running with audio flowing before the run fails.
+        public var startupSeconds: Double = 15
 
         public init(sendText: String?, resultPath: String?, seconds: Double = 150, lingerSeconds: Double = 15)
         {
@@ -30,6 +32,9 @@ public final class LiveChatBenchDriver {
     private let label: String
     private let started = Date()
     private var sent = false
+    /// Why the run ended early (the link never ran, or no audio moved), for the result.
+    private var failure: String?
+    private var lastHealth: LiveChatDiagnostics?
     private var discoveredAt: Double?
     private var connectingAt: Double?
     private var connectedAt: Double?
@@ -47,8 +52,23 @@ public final class LiveChatBenchDriver {
     /// result. Returns true when this end's message was delivered and one message arrived.
     public func run() async -> Bool {
         var doneAt: Date?
+        var lastReport = Date.distantPast
         while Date().timeIntervalSince(started) < options.seconds {
             observe()
+            let health = client.diagnostics()
+            if Date().timeIntervalSince(lastReport) >= 5 {
+                lastReport = Date()
+                say("link " + Self.healthLine(health))
+            }
+            if failure == nil,
+                let why = Self.startFailure(
+                    health, elapsed: Date().timeIntervalSince(started),
+                    grace: options.startupSeconds)
+            {
+                failure = why
+                say("link did not start: \(why)")
+                break
+            }
             if !sent, case .connected = model.connection, let text = options.sendText {
                 sent = true
                 await model.send(text)
@@ -63,11 +83,52 @@ public final class LiveChatBenchDriver {
             return false
         }
         observe()
+        lastHealth = client.diagnostics()
         await model.teardown()
         // A run whose requested result could not be written must not report success: the file
         // at that path, if any, is an earlier run's.
-        let written = writeResult(pass: succeeded)
-        return succeeded && written
+        let pass = succeeded && failure == nil
+        let written = writeResult(pass: pass)
+        return pass && written
+    }
+
+    private func say(_ line: String) {
+        print("chat bench [\(label)] t=\(Int(Date().timeIntervalSince(started)))s " + line)
+        fflush(stdout)
+    }
+
+    public static func healthLine(_ d: LiveChatDiagnostics) -> String {
+        let c = d.linkCounters
+        return "lifecycle=\(d.linkLifecycle) captured=\(c["captured_samples"] ?? 0) "
+            + "rendered=\(c["rendered_samples"] ?? 0) tx=\(c["transmissions"] ?? 0) "
+            + "rx_frames=\(c["frames_received"] ?? 0) unparsed=\(c["frames_unparsed"] ?? 0) "
+            + "deferrals=\(c["carrier_deferrals"] ?? 0) overflows=\(c["receiver_overflows"] ?? 0) "
+            + "peers=\(d.peersHeard) peer=\(d.connectionPeerIdHex ?? "-")"
+    }
+
+    /// A reason the link is not usable, once the startup grace has passed; nil while healthy.
+    /// Lifecycle 2 is running (`cyrinx_session_lifecycle_t`).
+    public static func startFailure(_ d: LiveChatDiagnostics, elapsed: Double, grace: Double) -> String? {
+        guard d.startRequested else { return elapsed >= grace ? "start never requested" : nil }
+        if d.linkLifecycle == LinkConstants.lifecycleFailed || !d.linkRejections.isEmpty {
+            return "link failed: lifecycle \(d.linkLifecycle) reason \(d.linkLifecycleReason ?? "-") "
+                + "rejections \(d.linkRejections)"
+        }
+        guard elapsed >= grace else { return nil }
+        let c = d.linkCounters
+        if d.linkLifecycle != 2 {
+            return "link not running after \(Int(grace)) s: lifecycle \(d.linkLifecycle) "
+                + "reason \(d.linkLifecycleReason ?? "-")"
+        }
+        if (c["captured_samples"] ?? 0) == 0 { return "no capture audio reached the link" }
+        if (c["rendered_samples"] ?? 0) == 0 { return "the link rendered no audio" }
+        if (c["transmissions"] ?? 0) == 0 && elapsed >= grace + 30 { return "the link transmitted nothing" }
+        // Discovery over the air took about 16 s on the bench; beacons come every 10 to 20 s.
+        if d.peersHeard == 0 && d.connectionPeerIdHex == nil && elapsed >= grace + 60 {
+            return "no peer heard in \(Int(elapsed)) s: tx \(c["transmissions"] ?? 0), frames received "
+                + "\(c["frames_received"] ?? 0), unparsed \(c["frames_unparsed"] ?? 0)"
+        }
+        return nil
     }
 
     private var outgoingMessages: [ChatMessage] { model.messages.filter { $0.direction == .outgoing } }
@@ -152,6 +213,12 @@ public final class LiveChatBenchDriver {
             "inbound_transfers_lost": diagnostics.inboundTransfersLost,
             "link_events_lost": diagnostics.linkEventsLost,
             "banner": model.banner.map { _ in "present" } ?? NSNull(),
+            "failure": failure ?? NSNull(),
+            "link_start_requested": lastHealth?.startRequested ?? false,
+            "link_lifecycle": lastHealth.map { Int($0.linkLifecycle) } ?? NSNull(),
+            "link_lifecycle_reason": lastHealth?.linkLifecycleReason ?? NSNull(),
+            "link_rejections": lastHealth?.linkRejections ?? [],
+            "link_counters": (lastHealth?.linkCounters ?? [:]).mapValues { NSNumber(value: $0) },
         ]
         do {
             let data = try JSONSerialization.data(

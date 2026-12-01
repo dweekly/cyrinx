@@ -28,9 +28,16 @@ public protocol LinkPort: AnyObject {
     func claim(transfer: UInt64) -> [UInt8]?
     /// The lifecycle field of `cyrinx_link_snapshot` (`cyrinx_session_lifecycle_t`).
     func lifecycle() -> UInt32
+    /// `cyrinx_link_snapshot`'s counters by name (captured_samples, rendered_samples,
+    /// frames_received, transmissions, ...), for diagnostics; empty when unavailable.
+    func counters() -> [String: UInt64]
     /// Stop the audio or channel and destroy the link. Called once, after the link stopped or a
     /// stop timed out. No other call follows.
     func shutdown()
+}
+
+extension LinkPort {
+    public func counters() -> [String: UInt64] { [:] }
 }
 
 public enum LinkSendResult: Equatable, Sendable {

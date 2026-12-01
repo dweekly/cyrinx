@@ -36,6 +36,9 @@ interface LinkPort {
     /** cyrinx_session_lifecycle_t from the snapshot. */
     fun lifecycle(): Int
 
+    /** cyrinx_link_snapshot's counters by name, for diagnostics; empty when unavailable. */
+    fun counters(): Map<String, Long> = emptyMap()
+
     fun shutdown()
 }
 

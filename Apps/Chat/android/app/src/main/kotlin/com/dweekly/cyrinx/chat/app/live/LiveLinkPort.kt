@@ -65,6 +65,8 @@ class LiveLinkPort(
         return link.claim(transfer)
     }
 
+    override fun counters(): Map<String, Long> = link.snapshot()
+
     override fun lifecycle(): Int = link.snapshot()["lifecycle"]?.toInt() ?: LinkCodes.LIFECYCLE_FAILED
 
     override fun shutdown() {

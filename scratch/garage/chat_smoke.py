@@ -272,6 +272,15 @@ def report(facts, folder, mac_text, phone_text):
         connected = end.get("connected_s")
         print(f"{name:6} {'-' if connected is None else f'{connected:.1f}':>11} {str(end.get('local_wire_id')):9} "
               f"{json.dumps(end.get('dropped_envelopes', {}))}")
+    # Why an end stopped early, and what its link counted (lifecycle 2 is running).
+    for name, end in (("mac", mac_end), ("phone", phone_end)):
+        counters = end.get("link_counters") or {}
+        keys = ("captured_samples", "rendered_samples", "transmissions", "frames_received", "frames_unparsed",
+                "carrier_deferrals", "receiver_overflows")
+        print(f"{name:6} failure: {end.get('failure') or end.get('error') or '-'}; start requested "
+              f"{end.get('link_start_requested')}, lifecycle {end.get('link_lifecycle')} "
+              f"({end.get('link_lifecycle_reason')}), rejections {end.get('link_rejections') or []}; "
+              + " ".join(f"{k}={counters.get(k, '-')}" for k in keys))
     print(f"{'direction':11} {'sender state':28} {'receiver':14} {'text ok':7} envelope sha256")
     passed = True
     for name, row in rows.items():

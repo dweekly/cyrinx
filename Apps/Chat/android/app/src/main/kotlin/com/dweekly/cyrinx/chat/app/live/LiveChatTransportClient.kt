@@ -82,6 +82,9 @@ class LiveChatTransportClient(
     private val inbound = ArrayList<InboundRecord>()
     private var inboundTransfersLost = 0
     private var linkEventsLost = 0L
+    private var linkLifecycle = 0
+    private var linkLifecycleReason: String? = null
+    private val linkRejections = ArrayList<String>()
 
     private class Outgoing(
         val idHex: String,
@@ -130,6 +133,12 @@ class LiveChatTransportClient(
         val droppedEnvelopes: Map<String, Int>,
         val inboundTransfersLost: Int,
         val linkEventsLost: Long,
+        val startRequested: Boolean = false,
+        val linkLifecycle: Int = 0,
+        val linkLifecycleReason: String? = null,
+        val linkRejections: List<String> = emptyList(),
+        val linkCounters: Map<String, Long> = emptyMap(),
+        val peersHeard: Int = 0,
     )
 
     // ---------------- ChatTransportClient ----------------
@@ -260,6 +269,12 @@ class LiveChatTransportClient(
                 droppedEnvelopes = LinkedHashMap(dropped),
                 inboundTransfersLost = inboundTransfersLost,
                 linkEventsLost = linkEventsLost,
+                startRequested = started,
+                linkLifecycle = linkLifecycle,
+                linkLifecycleReason = linkLifecycleReason,
+                linkRejections = linkRejections.toList(),
+                linkCounters = if (portShutDown) emptyMap() else port.counters(),
+                peersHeard = presentPeers.size,
             )
         }
 
@@ -282,10 +297,13 @@ class LiveChatTransportClient(
 
     private fun handle(e: LinkEvent) {
         when (e.kind) {
-            LinkCodes.EVENT_LIFECYCLE ->
+            LinkCodes.EVENT_LIFECYCLE -> {
+                linkLifecycle = e.state
+                linkLifecycleReason = LinkCodes.sessionReasonName(e.reason)
                 if (e.state == LinkCodes.LIFECYCLE_FAILED) {
                     emit { ChatEvent.ClientFailed(it, LinkCodes.sessionReasonName(e.reason)) }
                 }
+            }
             LinkCodes.EVENT_PEER_FOUND -> {
                 if (e.localWireId != 0L) localWireId = e.localWireId
                 observePeer(e.peerWireId, e.tick)
@@ -301,10 +319,14 @@ class LiveChatTransportClient(
                 } else if (e.state == LinkCodes.TRANSFER_TERMINAL && e.outcome != LinkCodes.OUTCOME_RECEIVED) {
                     inboundTransfersLost += 1
                 }
-            LinkCodes.EVENT_COMMAND_REJECTED ->
-                outgoing.firstOrNull { it.command != 0L && it.command == e.command }?.let {
-                    finish(it, ChatMessageDisplayStatus.Failed(LinkCodes.reasonName(e.reason)), "rejected")
+            LinkCodes.EVENT_COMMAND_REJECTED -> {
+                val message = outgoing.firstOrNull { it.command != 0L && it.command == e.command }
+                if (message != null) {
+                    finish(message, ChatMessageDisplayStatus.Failed(LinkCodes.reasonName(e.reason)), "rejected")
+                } else {
+                    linkRejections += "command ${e.command}: ${LinkCodes.reasonName(e.reason)} status ${e.status}"
                 }
+            }
             LinkCodes.EVENT_EVENTS_LOST -> {
                 linkEventsLost += maxOf(e.value, 1L)
                 // A lost event may have been a send's rejection or outcome, which will never come
