@@ -39,9 +39,12 @@ final class LinkEndpoint {
     }
 
     var channelCount = 1
+    /// When false, events stay in the link's queue (to exercise its overflow).
+    var pollsEvents = true
 
     func service() {
         _ = cyrinx_link_service(link)
+        guard pollsEvents else { return }
         var event = cyrinx_link_event_t()
         while true {
             event.struct_size = CYRINX_LINK_EVENT_V1_SIZE
@@ -86,6 +89,7 @@ final class LinkEndpoint {
         var length = 0
         var status = cyrinx_link_claim(link, transfer, nil, 0, &length)
         if status == CYRINX_STATUS_ERR_NOT_FOUND { return nil }
+        if status == CYRINX_STATUS_OK { return [] }  // an empty message: claimed by that call
         var bytes = [UInt8](repeating: 0, count: max(length, 1))
         status = bytes.withUnsafeMutableBufferPointer {
             cyrinx_link_claim(link, transfer, $0.baseAddress, $0.count, &length)

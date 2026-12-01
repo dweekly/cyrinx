@@ -114,9 +114,10 @@ func expectComplementaryRoles(_ pair: LinkVirtualChannel) throws {
 @Suite("Live link: two links over a virtual PCM channel")
 struct CyrinxLinkExchangeTests {
     enum Size: String, CaseIterable, Sendable {
-        case oneByte, oneFrame, threeFrames
+        case empty, oneByte, oneFrame, threeFrames
         func bytes(profile: UInt32) -> Int {
             switch self {
+            case .empty: return 0
             case .oneByte: return 1
             case .oneFrame: return linkFragmentCapacity(profile)
             case .threeFrames: return 2 * linkFragmentCapacity(profile) + 1
@@ -347,6 +348,72 @@ struct CyrinxLinkExchangeTests {
         let out = try #require(pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
         #expect(out.outcome == CYRINX_LINK_OUTCOME_CANCELLED)
         #expect(pair.a.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue)
+    }
+}
+
+@Suite("Live link: turn-taking and recovery")
+struct CyrinxLinkRecoveryTests {
+    @Test("Sends queued at the same moment on a connection idle for 7 s both arrive")
+    func simultaneousSendAfterIdle() throws {
+        let pair = try makeLinkPair(seed: 11)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 120) { pair.a.isConnected && pair.b.isConnected })
+        pair.run(seconds: 7)
+        let fromA = Array("after idle, from A".utf8)
+        let fromB = Array("after idle, from B".utf8)
+        pair.a.send(fromA)
+        pair.b.send(fromB)
+        let done = pair.run(seconds: 120) {
+            pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
+                && pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
+                && !pair.a.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
+                && !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
+        }
+        #expect(done)
+        try expectDelivered(fromA, from: pair.a, to: pair.b)
+        try expectDelivered(fromB, from: pair.b, to: pair.a)
+    }
+
+    @Test("An ACCEPT the initiator never hears is recovered by its next election")
+    func lostAcceptRecovered() throws {
+        let one: (inout cyrinx_link_config_t) -> Void = { $0.connect_attempts = 1 }
+        let pair = try makeLinkPair(seed: 11, configureA: one, configureB: one)
+        pair.a.start()
+        pair.b.start()
+        var silenced = false
+        let connected = pair.run(seconds: 240) {
+            if !silenced,
+                let initiator = [pair.a, pair.b].first(where: {
+                    $0.connection(CYRINX_LINK_CONNECTION_ESTABLISHING)?.role == CYRINX_LINK_ROLE_INITIATOR
+                })
+            {
+                // Silence the responder for the next 12 s: its first ACCEPT is lost.
+                let span = pair.position..<(pair.position + 12 * 48000)
+                if initiator === pair.a {
+                    pair.lostSpansFromB.append(span)
+                } else {
+                    pair.lostSpansFromA.append(span)
+                }
+                silenced = true
+            }
+            return pair.a.isConnected && pair.b.isConnected
+        }
+        #expect(silenced)
+        #expect(connected)
+        let initiator =
+            pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE)?.role == CYRINX_LINK_ROLE_INITIATOR
+            ? pair.a : pair.b
+        #expect(initiator.connection(CYRINX_LINK_CONNECTION_FAILED) != nil, "the first attempt timed out")
+        let message = Array("after recovery".utf8)
+        initiator.send(message)
+        let other = initiator === pair.a ? pair.b : pair.a
+        #expect(
+            pair.run(seconds: 60) {
+                !other.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
+                    && !initiator.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty
+            })
+        try expectDelivered(message, from: initiator, to: other)
     }
 }
 
