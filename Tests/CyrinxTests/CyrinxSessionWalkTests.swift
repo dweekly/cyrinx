@@ -210,10 +210,10 @@ private struct LifecycleWalk {
 /// C3-17: seeded random walks over every lifecycle input check the contract's
 /// invariants at every step, and that a given seed yields identical bytes.
 @Suite struct CyrinxSessionWalkTests {
-    @Test(arguments: [UInt32(1), 3, 32])
+    @Test(.tags(.manySeeds), arguments: [UInt32(1), 3, 32])
     func randomWalksOnlyTakeContractEdgesAndTheFacadeMatchesTheSnapshot(queueCapacity: UInt32) throws {
         var epochRebases = 0
-        for seed in UInt64(1)...300 {
+        for seed in testSeeds(300) {
             var walk = try LifecycleWalk(seed: seed &* 7919, queueCapacity: queueCapacity)
             walk.run(steps: 80)
             #expect(walk.model.violations.isEmpty, "seed \(seed): \(walk.model.violations.prefix(3))")

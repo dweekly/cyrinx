@@ -27,20 +27,22 @@ import Testing
         return nil
     }
 
-    @Test func twoPeersFindEachOtherAcrossAThousandSeedsIncludingSimultaneousStarts() throws {
+    @Test(.tags(.manySeeds)) func twoPeersFindEachOtherAcrossAThousandSeedsIncludingSimultaneousStarts()
+        throws
+    {
         var times: [UInt64] = []
-        for seed in UInt64(1)...1000 {
+        for seed in testSeeds(1000) {
             let when = try #require(try Self.mutualDiscovery(seed: seed, limit: 120_000), "seed \(seed)")
             times.append(when)
         }
         times.sort()
         // Measured with the defaults on 2026-12-01: median 14750, 90th
         // percentile 34750, slowest 93750 ticks. The bounds leave some margin.
-        #expect(times[899] <= 40_000 && times[999] <= 120_000)
+        #expect(times[times.count * 9 / 10] <= 40_000 && times[times.count - 1] <= 120_000)
     }
 
-    @Test func fiveAdvertisersAllFindOneAnother() throws {
-        for seed in UInt64(1)...100 {
+    @Test(.tags(.manySeeds)) func fiveAdvertisersAllFindOneAnother() throws {
+        for seed in testSeeds(100) {
             let air = try VirtualAir(count: 5, seed: seed, faults: Self.lossy)
             for node in 0..<5 { air.start(node, at: 0) }
             // Five beaconing nodes collide often, so an observation can expire
