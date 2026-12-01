@@ -358,7 +358,14 @@ typedef enum {
      * << 8 | 1 << 16 while the message is in the mailbox (a CLAIM publishes
      * the record again with that bit clear); value = segments done |
      * segments total << 32. */
-    CYRINX_SESSION_CHANGE_TRANSFER = 7
+    CYRINX_SESSION_CHANGE_TRANSFER = 7,
+    /* A transfer's immutable description (C3-19), published when the record
+     * is created and again when its message id is assigned (outbound: when
+     * it is first planned for a turn): handle = transfer id; state =
+     * direction; reason = 0; detail = message id | send flags << 16; value =
+     * message bytes | profile id << 32. Its connection is the connection
+     * current when it was created. */
+    CYRINX_SESSION_CHANGE_TRANSFER_INFO = 8
 } cyrinx_session_change_kind_t;
 
 /* Connection states (contract section 5). This version never enters

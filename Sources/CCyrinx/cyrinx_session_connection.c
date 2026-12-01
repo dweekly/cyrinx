@@ -133,6 +133,7 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
     }
     bool active = conn->state == CYRINX_SESSION_CONNECTION_ACTIVE;
     set_state(session, CYRINX_SESSION_CONNECTION_CLOSING, CYRINX_SESSION_REASON_LOCAL_CLOSE);
+    session_transfer_cancel_all(session, CYRINX_SESSION_REASON_LOCAL_CLOSE); /* immediate close (C3-19) */
     if (active) {
         /* Tell the peer, in our turn; give up after one lease and latency
          * (the responder may have to wait for a grant). */
@@ -359,6 +360,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     }
     conn->turn = CYRINX_SESSION_TURN_LOCAL;
     conn->reclaim_at = UINT64_MAX;
+    conn->confirmed = true; /* the responder is active: messages may follow (C3-19) */
     conn->peer_pending = (turn->arg & SESSION_RETURN_PENDING) != 0;
     /* A peer with more to send gets the turn back as soon as ours is done. */
     conn->next_poll_at =

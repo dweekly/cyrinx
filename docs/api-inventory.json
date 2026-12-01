@@ -42,7 +42,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 810,
+   "experimental": 811,
    "replace": 126,
    "retain": 45
   },
@@ -1416,6 +1416,30 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_session_change_kind_t.CYRINX_SESSION_CHANGE_TRANSFER_INFO",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_session_change_kind_t.CYRINX_SESSION_CHANGE_TRANSFER_INFO",
+   "declaration": "CYRINX_SESSION_CHANGE_TRANSFER_INFO",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 8,
+   "ordinal": 7,
+   "fingerprint": "531b2561643f76edf5b3f198c1015e8c88469776ed1f89d70524ecd66fd5e826",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Added with manual-profile best-effort messages (C3-19, docs/SESSION_MESSAGES.md): a commit change carrying a transfer immutable description (direction, message id, flags, length, profile); experimental, no compatibility promise.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"
