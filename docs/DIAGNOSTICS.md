@@ -56,6 +56,7 @@ Notes on particular fields:
 - `versions` records the independent version axes of [ADR 0001](adr/0001-canonical-ownership-and-versioning.md) that exist in this library today. `registry_sha256` is a chained digest of every registered profile's identity in whole-registry order: start with 32 zero bytes; for each profile, hash the previous 32 bytes followed by its identity digest. One value changes whenever any registered profile does.
 - `batch` keeps the ordered block-validity mask the batch call wrote, one bit per block (block i is bit i % 8 of byte i / 8), for up to 512 blocks; the largest registered profile has 169. A longer mask sets `mask_truncated`. The payload is represented by `payload_bytes` and `payload_sha256` only; `payload_hashed` is 0 when no payload was given.
 - `session_step` records the session engine's input and result. A received control message (the input's `data`) and each transmitted control message (a `TX_CONTROL` effect's `control` bytes) appear as their length and SHA-256 only.
+- `session_commit` leaves out the identities that travel in beacons, since an ephemeral wire id and role nonce are enough to rebuild a beacon: each change keeps its kind, state, reason and handle; lifecycle changes are kept whole; a peer found or updated change keeps its advertised flags (`detail`) and update bits (`value` bits 48 and up) but not the peer's wire id or nonce; the local identity, a lost peer and any change kind added later keep `value` and `detail` zero. Decoding refuses a `change_count` above 64 and, in `session_step`, a message length above 64.
 - `gap` causes are a bit set: 1 capture overflow, 2 declared by the adapter, 4 render underrun, 8 route change, 16 interruption, 32 events not observed. A length of 0 marks a break in continuity with nothing missing.
 - `route` values describe the local audio route, supplied by the platform adapter; see [Route facts](#route-facts).
 
@@ -82,7 +83,7 @@ A call with a bad argument (a NULL pointer, an unaccepted structure prefix, a ti
 
 ## What is never recorded
 
-No record kind has a field for payload bytes, message contents or keys. `batch`, `control` and `session_step` keep a payload's or message's length and SHA-256 only. `route` and `note` carry text written by the adapter or application; they must not carry anything a peer sent, which the C core cannot check, so connecting a layer to the recorder includes reviewing what it puts there.
+No record kind has a field for payload bytes, message contents, session identities or keys. `batch`, `control` and `session_step` keep a payload's or message's length and SHA-256 only. `route` and `note` carry text written by the adapter or application; they must not carry anything a peer sent, which the C core cannot check, so connecting a layer to the recorder includes reviewing what it puts there.
 
 A SHA-256 of a payload is not secret: anyone who can guess a short or predictable payload can confirm the guess against the hash. The hash is kept unsalted on purpose, so that the transmitting and the receiving device's records can be compared. A layer handling payloads that must not be confirmable should record them with no payload (`NULL`, 0), which records neither length nor hash.
 

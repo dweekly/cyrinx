@@ -207,7 +207,20 @@ static bool finish_commit(void *decoded) {
     uint32_t expected = record->change_count < CYRINX_DIAG_MAX_SESSION_CHANGES
                             ? record->change_count
                             : CYRINX_DIAG_MAX_SESSION_CHANGES;
-    return record->changes_recorded == expected;
+    return record->change_count <= CYRINX_SESSION_MAX_CHANGES && record->changes_recorded == expected;
+}
+
+static bool finish_step(void *decoded) {
+    const cyrinx_diag_session_step_record_t *record = decoded;
+    if (record->input_data_bytes > CYRINX_SESSION_CONTROL_MAX || record->input_data_hashed > 1u) {
+        return false;
+    }
+    for (uint32_t i = 0; i < record->effect_count; ++i) {
+        if (record->effects[i].length > CYRINX_SESSION_CONTROL_MAX) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool finish_route(void *decoded) {
@@ -238,7 +251,7 @@ const diag_kind cyrinx_diag_internal_subsystem_kinds[] = {
     KIND(CYRINX_DIAG_KIND_TX_SNAPSHOT, "tx_snapshot", kTxSnapshotFields, cyrinx_stream_tx_snapshot_t,
          CYRINX_STREAM_TX_SNAPSHOT_ABI_VERSION, finish_none),
     KIND(CYRINX_DIAG_KIND_SESSION_STEP, "session_step", kStepFields, cyrinx_diag_session_step_record_t,
-         CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION, finish_none),
+         CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION, finish_step),
     KIND(CYRINX_DIAG_KIND_SESSION_COMMIT, "session_commit", kCommitFields,
          cyrinx_diag_session_commit_record_t, CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION, finish_commit),
     KIND(CYRINX_DIAG_KIND_CONTROL, "control", kControlFields, cyrinx_diag_control_record_t,
@@ -394,6 +407,26 @@ cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *reco
     return cyrinx_diag_internal_emit(recorder, CYRINX_DIAG_KIND_SESSION_STEP, time_domain, time, s);
 }
 
+/* Identities travel in beacons: an ephemeral wire id and role nonce would let
+ * a reader rebuild a transmitted or received beacon. Keep a change's kind,
+ * state, reason and handle; keep a lifecycle change whole and a peer
+ * observation's update bits and advertised flags (detail); zero every other
+ * value and detail, including those of change kinds this file does not know. */
+static void redact_change(cyrinx_session_change_t *change) {
+    switch (change->kind) {
+    case CYRINX_SESSION_CHANGE_LIFECYCLE:
+        return;
+    case CYRINX_SESSION_CHANGE_PEER_FOUND:
+    case CYRINX_SESSION_CHANGE_PEER_UPDATED:
+        change->value &= ~UINT64_C(0xFFFFFFFFFFFF); /* wire id and nonce */
+        return;
+    default:
+        change->value = 0;
+        change->detail = 0;
+        return;
+    }
+}
+
 cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
                                                       uint64_t time, const cyrinx_session_event_t *event) {
     if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time) ||
@@ -410,7 +443,10 @@ cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *re
     c->changes_recorded = event->change_count < CYRINX_DIAG_MAX_SESSION_CHANGES
                               ? event->change_count
                               : CYRINX_DIAG_MAX_SESSION_CHANGES;
-    memcpy(c->changes, event->changes, sizeof(cyrinx_session_change_t) * c->changes_recorded);
+    for (uint32_t i = 0; i < c->changes_recorded; ++i) {
+        c->changes[i] = event->changes[i];
+        redact_change(&c->changes[i]);
+    }
     return cyrinx_diag_internal_emit(recorder, CYRINX_DIAG_KIND_SESSION_COMMIT, time_domain, time, c);
 }
 

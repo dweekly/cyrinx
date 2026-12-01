@@ -90,8 +90,13 @@ CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recor
  * recorded beside them. */
 #define CYRINX_DIAG_MAX_SESSION_CHANGES 16u
 
-/* One session commit (event envelope, session ABI version 2). change_count
- * above CYRINX_SESSION_MAX_CHANGES is rejected. */
+/* One session commit (event envelope, session ABI version 2), with the
+ * identities that travel in beacons removed: each change keeps its kind,
+ * state, reason and handle; a lifecycle change is kept whole; a peer
+ * found or updated change keeps its detail and the update bits of its value
+ * (bits 48 and up) but not the peer's wire id or nonce; every other change
+ * (the local identity, a lost peer, and kinds added later) has value and
+ * detail zero. change_count above CYRINX_SESSION_MAX_CHANGES is rejected. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *recorder,
                                                                  uint32_t time_domain, uint64_t time,
                                                                  const cyrinx_session_event_t *event);

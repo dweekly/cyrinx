@@ -188,3 +188,121 @@ extension CyrinxDiagKindsTests {
         }
     }
 }
+
+extension CyrinxDiagKindsTests {
+    /// Decoding a session record checks the bounds the producer enforces: a message length over
+    /// CYRINX_SESSION_CONTROL_MAX and a change count over CYRINX_SESSION_MAX_CHANGES are refused.
+    @Test func sessionBoundsAreCheckedOnDecode() throws {
+        let recorder = try Diag.Recorder()
+        #expect(DiagFixture.recordSession(recorder.pointer, CYRINX_DIAG_TIME_SAMPLE_CLOCK) == [0, 0])
+        let bytes = try recorder.drainAll()
+        let records = try Diag.records(bytes)
+        let step = Int(records[0].view.payload_offset)
+        let commit = Int(records[1].view.payload_offset)
+        // Payload offsets: input_data_bytes at 56, the first effect's length at 184, and the
+        // commit's change_count at 24.
+        for (at, kind) in [(step + 56, 0), (step + 184, 0), (commit + 24, 1)] {
+            var changed = bytes
+            let bound = kind == 0 ? CYRINX_SESSION_CONTROL_MAX : CYRINX_SESSION_MAX_CHANGES
+            changed[at] = UInt8(bound + 1)
+            var stepRecord = Diag.prefixed(
+                cyrinx_diag_session_step_record_t(), size: CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE,
+                version: CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION)
+            var commitRecord = Diag.prefixed(
+                cyrinx_diag_session_commit_record_t(), size: CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE,
+                version: CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION)
+            let status =
+                kind == 0
+                ? Diag.decode(changed, records[0], into: &stepRecord)
+                : Diag.decode(changed, records[1], into: &commitRecord)
+            #expect(status == CYRINX_STATUS_ERR_DECODE, "offset \(at)")
+        }
+    }
+
+    /// A real session engine: start it, record every commit its cursor holds, and check that no
+    /// identity it generated (the local wire id and nonce, from its snapshot) survives in the
+    /// records, while the lifecycle changes do.
+    @Test func sessionIdentitiesAreNotRecorded() throws {
+        let engine = try SessionEngine()
+        let (_, subscribed) = engine.subscribe()
+        engine.startRunning()
+        let recorder = try Diag.Recorder()
+        var commits = 0
+        var kinds: Set<UInt32> = []
+        while true {
+            var event = cyrinx_session_event_t()
+            event.struct_size = UInt32(MemoryLayout<cyrinx_session_event_t>.size)
+            event.abi_version = CYRINX_SESSION_ABI_VERSION
+            guard cyrinx_session_peek_event(engine.context, subscribed.cursor_id, &event) == CYRINX_STATUS_OK
+            else {
+                break
+            }
+            withUnsafeBytes(of: event.changes) { raw in
+                for change in raw.bindMemory(to: cyrinx_session_change_t.self).prefix(Int(event.change_count))
+                {
+                    kinds.insert(change.kind)
+                }
+            }
+            #expect(
+                cyrinx_diag_record_session_commit(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, &event) == 0)
+            engine.acknowledge(subscribed.cursor_id, epoch: event.epoch, generation: event.generation)
+            commits += 1
+        }
+        try #require(
+            kinds.contains(CYRINX_SESSION_CHANGE_LOCAL_IDENTITY.rawValue), "no identity was generated")
+        let bytes = try recorder.drainAll()
+        var lifecycle = 0
+        for record in try Diag.records(bytes) {
+            var decoded = Diag.prefixed(
+                cyrinx_diag_session_commit_record_t(), size: CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE,
+                version: CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION)
+            try #require(Diag.decode(bytes, record, into: &decoded) == CYRINX_STATUS_OK)
+            withUnsafeBytes(of: decoded.changes) { raw in
+                for change in raw.bindMemory(to: cyrinx_session_change_t.self).prefix(
+                    Int(decoded.changes_recorded))
+                {
+                    if change.kind == CYRINX_SESSION_CHANGE_LIFECYCLE.rawValue {
+                        lifecycle += 1
+                    } else {
+                        #expect(change.value == 0 && change.detail == 0, "change kind \(change.kind)")
+                    }
+                }
+            }
+        }
+        #expect(commits >= 2 && lifecycle >= 2)
+    }
+
+    /// Each change kind keeps exactly the fields documented in cyrinx_diag_kinds.h.
+    @Test func changeRedactionFollowsTheHeader() throws {
+        var event = DiagFixture.sessionEvent()
+        event.change_count = 6
+        let all = UInt64.max
+        let kinds: [UInt32] = [1, 2, 3, 4, 5, 99]
+        withUnsafeMutableBytes(of: &event.changes) { raw in
+            let changes = raw.bindMemory(to: cyrinx_session_change_t.self)
+            for (index, kind) in kinds.enumerated() {
+                changes[index] = cyrinx_session_change_t(
+                    kind: kind, state: 7, reason: 8, detail: 0xFFFF_FFFF, handle: 9, value: all)
+            }
+        }
+        let recorder = try Diag.Recorder()
+        #expect(cyrinx_diag_record_session_commit(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, &event) == 0)
+        let bytes = try recorder.drainAll()
+        var decoded = Diag.prefixed(
+            cyrinx_diag_session_commit_record_t(), size: CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE,
+            version: CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION)
+        try #require(Diag.decode(bytes, try Diag.records(bytes)[0], into: &decoded) == CYRINX_STATUS_OK)
+        let changes = withUnsafeBytes(of: decoded.changes) {
+            Array($0.bindMemory(to: cyrinx_session_change_t.self).prefix(6))
+        }
+        let peer: (UInt32, UInt64) = (0xFFFF_FFFF, 0xFFFF_0000_0000_0000)
+        let expected: [(UInt32, UInt64)] = [(0xFFFF_FFFF, all), (0, 0), peer, peer, (0, 0), (0, 0)]
+        for (index, change) in changes.enumerated() {
+            #expect(
+                change.kind == kinds[index] && change.state == 7 && change.reason == 8 && change.handle == 9)
+            #expect(
+                change.detail == expected[index].0 && change.value == expected[index].1,
+                "kind \(kinds[index])")
+        }
+    }
+}
