@@ -21,9 +21,11 @@ Usage:
 """
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -37,11 +39,13 @@ import retain  # noqa: E402
 
 
 def am(request, cmd, **extras):
-    args = ["shell", "am", "start", "-n", harness.ACT, "--es", "cmd", cmd, "--es", "request_id", request]
+    # `adb shell` joins its arguments into one remote command line, so the whole command is quoted
+    # here: a text extra with spaces must arrive as one value.
+    remote = ["am", "start", "-n", harness.ACT, "--es", "cmd", cmd, "--es", "request_id", request]
     for key, value in extras.items():
         flag = "--ei" if isinstance(value, int) and not isinstance(value, bool) else "--es"
-        args += [flag, key, str(value)]
-    result = harness.adb(args)
+        remote += [flag, key, str(value)]
+    result = harness.adb(["shell", shlex.join(remote)])
     if result.returncode != 0:
         raise RuntimeError(f"am start {cmd} failed: {result.stderr}")
 
@@ -139,20 +143,31 @@ def main():
 
     def events(path):
         p = Path(path)
-        return [json.loads(line) for line in p.read_text().splitlines() if line] if p.exists() else []
+        # JSON lines split on newline only: str.splitlines would also split on U+0085 and
+        # U+2028, which a message's text may contain unescaped.
+        return [json.loads(line) for line in p.read_text(encoding="utf-8").split("\n") if line] if p.exists() else []
 
     mac = end_summary(load(mac_dir / "summary.json"), events(mac_dir / "events.jsonl"))
     phone = end_summary(load(folder / "phone.summary.json"), events(folder / "phone.events.jsonl"))
     facts["mac"] = mac
     facts["phone_summary"] = phone
 
-    def delivered(sender, receiver):
-        hashes = [i.get("sha256") for i in receiver["inbound"] if i.get("outcome") == "received"]
-        return {"sender_outcome": sender["outbound_outcome"], "sent_sha256": sender["sent_sha256"],
-                "receiver_has_it": sender["sent_sha256"] in hashes,
+    def claimed_hashes(paths):
+        """SHA-256 of every message the receiver actually claimed and wrote out."""
+        return [hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in paths]
+
+    mac_claimed = claimed_hashes(sorted(mac_dir.glob("received-*.bin")))
+    phone_claimed = claimed_hashes(sorted(folder.glob("phone.received-*.bin")))
+
+    def delivered(sender, requested_text, receiver, claimed):
+        expected = hashlib.sha256(requested_text.encode("utf-8")).hexdigest()
+        return {"sender_outcome": sender["outbound_outcome"], "expected_sha256": expected,
+                "sender_sent_requested_text": sender["sent_sha256"] == expected,
+                "receiver_has_it": expected in claimed,
                 "receiver_outcomes": [i.get("outcome") for i in receiver["inbound"]]}
 
-    rows = {"mac->phone": delivered(mac, phone), "phone->mac": delivered(phone, mac)}
+    rows = {"mac->phone": delivered(mac, mac_text, phone, phone_claimed),
+            "phone->mac": delivered(phone, phone_text, mac, mac_claimed)}
     facts["directions"] = rows
     (folder / "smoke.json").write_text(json.dumps(facts, indent=1, default=str) + "\n")
     shutil.copyfile(__file__, folder / Path(__file__).name)
@@ -160,13 +175,14 @@ def main():
     print(f"{'end':6} {'role':10} {'found_ms':>9} {'connected_ms':>12}")
     for name, end in (("mac", mac), ("phone", phone)):
         print(f"{name:6} {str(end['role']):10} {str(end['discovered_ms']):>9} {str(end['connected_ms']):>12}")
-    print(f"{'direction':11} {'sender outcome':18} {'receiver':24} {'sha256 match':12} sent sha256")
+    print(f"{'direction':11} {'sender outcome':18} {'receiver':24} {'claimed match':13} expected sha256")
     passed = True
     for direction, row in rows.items():
-        ok = row["receiver_has_it"] and row["sender_outcome"] == "receipt-confirmed"
+        ok = (row["receiver_has_it"] and row["sender_sent_requested_text"]
+              and row["sender_outcome"] == "receipt-confirmed")
         passed &= ok
         print(f"{direction:11} {str(row['sender_outcome']):18} {','.join(row['receiver_outcomes']) or '-':24} "
-              f"{'yes' if row['receiver_has_it'] else 'no':12} {row['sent_sha256']}")
+              f"{'yes' if row['receiver_has_it'] else 'no':13} {row['expected_sha256']}")
     print(f"mac tool exit {facts['mac_exit']}")
     print(f"retained: {folder}")
     print("result: " + ("PASS" if passed else "FAIL"))
