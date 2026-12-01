@@ -81,21 +81,24 @@ enum BestEffort {
     }
 
     @Test func lostTurnHandoversOnlyDelayDelivery() throws {
-        // Every other grant or return is lost, six in all: four in a row
-        // would outlast the link timeout (each costs a lease plus latency).
-        var seen = 0
+        // The first three grants or returns after the responder's send are
+        // lost, all before its message is delivered (three in a row stay
+        // inside the link timeout; a fourth lease plus latency would not).
+        let link = try MessageLink(seed: 7)
+        #expect(link.establish())
         var dropped = 0
-        let outcome = try BestEffort.run(seed: 7, size: 6000, from: 1) { air in
-            air.dropFrame = { _, bytes, bulk in
-                guard !bulk, [4, 6].contains(wireType(bytes)) else { return false }
-                seen += 1
-                guard seen % 2 == 1, dropped < 6 else { return false }
-                dropped += 1
-                return true
+        link.air.dropFrame = { _, bytes, bulk in
+            guard !bulk, [4, 6].contains(wireType(bytes)), link.claimed[0].isEmpty, dropped < 3 else {
+                return false
             }
+            dropped += 1
+            return true
         }
-        #expect(dropped >= 3, "dropped \(dropped)")
-        #expect(outcome.delivered && outcome.falseDeliveries.isEmpty)
+        let bytes = messageBytes(6000, seed: 7)
+        #expect(link.send(1, bytes).status == CYRINX_STATUS_OK)
+        link.run(until: link.air.now + 400_000) { link.claimed[0].count == 1 }
+        #expect(dropped == 3)
+        #expect(link.claimed[0] == [bytes])
     }
 
     @Test func aSinkFailureIsRetriedInALaterTurn() throws {

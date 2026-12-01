@@ -41,7 +41,9 @@ private let complete = CYRINX_SESSION_OUTCOME_BEST_EFFORT_COMPLETE
         for round in 0..<3 {
             for node in 0..<2 {
                 let size = [1, 2900, 11_000][round] + node
-                link.send(node, messageBytes(size, seed: UInt64(round * 2 + node + 100)), geometry: .desk12)
+                let sent = link.send(
+                    node, messageBytes(size, seed: UInt64(round * 2 + node + 100)), geometry: .desk12)
+                #expect(sent.status == CYRINX_STATUS_OK)
             }
         }
         link.run(until: link.air.now + 600_000) { link.claimed[0].count == 3 && link.claimed[1].count == 3 }
