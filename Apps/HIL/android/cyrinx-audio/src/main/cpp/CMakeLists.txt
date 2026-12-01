@@ -6,14 +6,16 @@ get_filename_component(core "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../../So
 if(NOT EXISTS "${core}/include/cyrinx/cyrinx_stream_rx.h")
     message(FATAL_ERROR "C core not found at ${core}")
 endif()
-add_library(cyrinx_audio SHARED cyrinx_audio_jni.c
+add_library(cyrinx_audio SHARED cyrinx_audio_jni.c cyrinx_link_jni.c
     ${core}/cyrinx_batch.c ${core}/cyrinx_profiles.c ${core}/cyrinx_sha256.c
     ${core}/cyrinx_bulk.c ${core}/cyrinx_fft.c ${core}/cyrinx_stream_rx.c ${core}/cyrinx_stream_tx.c
+    ${core}/cyrinx_link.c ${core}/cyrinx_session.c ${core}/cyrinx_session_wire.c
+    ${core}/cyrinx_control.c ${core}/cyrinx_control_rx.c ${core}/cyrinx_rs16.c
     ${core}/kissfft/kiss_fft.c ${core}/kissfft/kiss_fftr.c)
 target_compile_features(cyrinx_audio PRIVATE c_std_11)
 target_compile_definitions(cyrinx_audio PRIVATE kiss_fft_scalar=double)
 # Optimized in every build type, after the build type's own flags: an unoptimized decoder is
 # far slower than real time, and the bench installs debug builds.
 target_compile_options(cyrinx_audio PRIVATE -O2 -Wall -Werror=implicit-function-declaration)
-target_include_directories(cyrinx_audio PRIVATE ${core}/include ${core}/kissfft)
+target_include_directories(cyrinx_audio PRIVATE ${core}/include ${core} ${core}/kissfft)
 target_link_libraries(cyrinx_audio PRIVATE m)
