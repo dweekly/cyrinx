@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1185 classified identities comprise the complete surface emitted by the
+The 1227 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 475 | 126 | 745 |
-| **Total** | **98** | **225** | **621** | **241** | **1185** |
+| C | 45 | 99 | 517 | 126 | 787 |
+| **Total** | **98** | **225** | **663** | **241** | **1227** |
 
 The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -57,6 +57,7 @@ The C total includes all declarations from every header in
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
 | `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
+| `cyrinx_control.h` | 0 | 0 | 42 | 0 | 42 |
 
 ## Reviewed Swift decisions
 
@@ -172,9 +173,10 @@ The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
 transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
 experimental until C3-10 promotes.
 
-The 5 entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11)
-codec over GF(16), are new surface classified experimental until C3-12
-promotes.
+The entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11) codec
+over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
+([CONTROL_BEARER.md](CONTROL_BEARER.md)), are new surface classified
+experimental until C3-12 promotes.
 
 ### Replace
 
@@ -268,7 +270,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1185 entries. File, line, and declaration spelling
+paths are unique across all 1227 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while
