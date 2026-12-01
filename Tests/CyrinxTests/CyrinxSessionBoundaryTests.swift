@@ -33,6 +33,8 @@ import Testing
         var context: OpaquePointer?
         var mutations: [(inout cyrinx_session_config_t) -> Void] = []
         mutations.append { $0.random_seed = 0 }
+        mutations.append { $0.beacon_jitter_ticks = 0 }
+        mutations.append { $0.beacon_jitter_ticks = $0.beacon_interval_ticks / 4 - 1 }
         mutations.append { $0.beacon_interval_ticks = UInt64.max }
         mutations.append { $0.beacon_jitter_ticks = CYRINX_SESSION_MAX_DURATION_TICKS + 1 }
         mutations.append { $0.event_queue_capacity = 0 }

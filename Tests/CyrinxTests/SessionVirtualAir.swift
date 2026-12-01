@@ -24,7 +24,7 @@ final class VirtualAir {
     enum Event {
         case input(cyrinx_session_input_t)
         case frameEnd(Int)
-        case deliver([UInt8])
+        case deliver([UInt8], epoch: UInt64)
     }
 
     struct Frame {
@@ -32,6 +32,9 @@ final class VirtualAir {
         let start: UInt64
         let end: UInt64
         let bytes: [UInt8]
+        /// Nodes running when the frame began, with their epoch: only they
+        /// can hear it, and only if still in that run when it ends.
+        let listeners: [Int: UInt64]
     }
 
     let nodes: [SessionEngine]
@@ -101,8 +104,8 @@ final class VirtualAir {
             execute(node, engine.step(input))
         case .frameEnd(let index):
             endFrame(index)
-        case .deliver(let bytes):
-            execute(node, engine.receive(bytes, airtime: faults.airtime))
+        case .deliver(let bytes, let epoch):
+            execute(node, engine.receive(bytes, airtime: faults.airtime, epoch: epoch))
         }
     }
 
@@ -133,7 +136,15 @@ final class VirtualAir {
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
         let bytes = withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
-        frames.append(Frame(sender: node, start: now, end: now + faults.airtime, bytes: bytes))
+        var listeners: [Int: UInt64] = [:]
+        for (index, engine) in nodes.enumerated() where index != node {
+            let snapshot = engine.snapshot()
+            if snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue {
+                listeners[index] = snapshot.epoch
+            }
+        }
+        frames.append(
+            Frame(sender: node, start: now, end: now + faults.airtime, bytes: bytes, listeners: listeners))
         schedule(at: now + faults.airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
@@ -146,7 +157,12 @@ final class VirtualAir {
         let collided = frames.indices.contains { other in
             other != index && frames[other].start < frame.end && frame.start < frames[other].end
         }
-        for receiver in nodes.indices where receiver != frame.sender {
+        for (receiver, epoch) in frame.listeners.sorted(by: { $0.key < $1.key }) {
+            let current = nodes[receiver].snapshot()
+            guard current.epoch == epoch && current.lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue
+            else {
+                continue  // it was not in the same run for the whole frame
+            }
             let deafened = frames.contains {
                 $0.sender == receiver && $0.start < frame.end && frame.start < $0.end
             }
@@ -158,8 +174,8 @@ final class VirtualAir {
                     let bit = Int(random.below(UInt64(bytes.count * 8)))
                     bytes[bit / 8] ^= UInt8(1 << (bit % 8))
                 }
-                schedule(
-                    at: frame.end + random.below(faults.maxDelay + 1), node: receiver, event: .deliver(bytes))
+                let at = frame.end + random.below(faults.maxDelay + 1)
+                schedule(at: at, node: receiver, event: .deliver(bytes, epoch: epoch))
             }
         }
     }

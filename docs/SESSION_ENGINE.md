@@ -78,9 +78,11 @@ asks for at most one transmission at a time.
 - **Beacons.** The first beacon is due at a random point in the first
   `beacon_interval_ticks`; after each `TX_DONE` the next is due
   `beacon_interval_ticks` plus a random 0 to `beacon_jitter_ticks` later, so
-  two peers started together drift apart.
+  two peers started together drift apart. The jitter must be at least a
+  quarter of the interval: with none, two endpoints whose first beacons
+  collide would collide forever, since neither ever decodes the other.
 - **Listen before talk.** Every `CONTROL_RECEIVED` for the current run, a
-  beacon or not, marks the channel busy for `lbt_guard_ticks`, or for the
+  beacon or not, including an empty (zero-byte) frame, marks the channel busy for `lbt_guard_ticks`, or for the
   frame's airtime when the host passes it in `arg0` and it is longer. A
   beacon that falls due while the channel is busy moves to a random slot
   after the busy period, at most three times in a row; the fourth time it is
@@ -96,11 +98,13 @@ asks for at most one transmission at a time.
   `peer_expiry_ticks` is removed (`PEER_LOST`, `PEER_EXPIRED`), checked before
   any received beacon is applied. Stopping removes every peer (`RUN_ENDED`)
   in the stopping commit. Peer handles are unique within an epoch.
-- **Echo and collision.** A beacon with this endpoint's wire id and nonce,
-  or with the identity it had before its last renewal, is its own echo and is
+- **Echo and collision.** A beacon carrying this endpoint's current
+  identity, the one before its last renewal, or the identity of either of the
+  last two beacons it asked the host to send, is its own echo and is
   ignored. The same wire id with another nonce is a collision report.
-- **Rejection.** A frame that is not a well-formed version-1 beacon with a
-  valid CRC is counted in `control_rejected` and changes nothing else. A
+- **Rejection.** A nonempty frame that is not a well-formed version-1
+  beacon with a valid CRC is counted in `control_rejected` and changes
+  nothing else. A
   frame delivered for another epoch's bearer, or while not running, is stale.
 
 ### What an unauthenticated peer can still do
@@ -113,7 +117,7 @@ they do not stop spoofing.
 | Abuse | Limit | What still gets through |
 |---|---|---|
 | Filling the peer table with invented ids | At most four new peers admitted per beacon interval (the rest counted in `peers_ignored`); when the table of eight is full a newcomer evicts the peer silent longest, preferring one heard only once (`PEER_LOST`, `PEER_EVICTED`, counted in `peers_evicted`) | A sustained flood still churns the table at four peers per interval and can evict a real peer that has been silent longer than the invented ones |
-| Forcing identity renewal with our wire id | Renewal only after two collision reports within two beacon intervals, and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
+| Forcing identity renewal with our wire id | Renewal only after two collision reports within `peer_expiry_ticks` (so a genuine twin, heard once per transmit cycle, still triggers it), and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
 | Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
@@ -152,6 +156,9 @@ structure carries version 2 and its `_V2_SIZE`. A version-1 caller's
 `cyrinx_session_config_init_v2`.
 
 ## Observation
+
+Every commit records the `tick` (the input's `now`) it was made at, so a
+replaying observer recovers when each observation happened.
 
 Every commit is one `cyrinx_session_event_t`: epoch, generation, and an
 ordered, nonempty list of typed changes. A facade observes them through the
@@ -208,8 +215,10 @@ single cursor:
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
-beacon interval 3000 ticks plus up to 2000 of jitter, peer expiry 15000 ticks,
-listen-before-talk guard 300 ticks, service id 0.
+beacon interval 6000 ticks plus up to 6000 of jitter, peer expiry 45000 ticks,
+listen-before-talk guard 300 ticks, service id 0. The beacon schedule was set
+for the control bearer's real beacon airtime (about 1.1 s); see Tests for the
+discovery times it gives in simulation.
 
 Memory is allocated only in `cyrinx_session_create`, through the injected
 allocator when one is given: the context, a same-sized copy used only at the generation reserve, and the event queue. The engine has
@@ -273,10 +282,16 @@ receiver misses it if it was transmitting or another frame overlapped, or by
 seeded loss; a delivered frame may be duplicated, delayed or have one bit
 flipped. The airtime is the control bearer's own beacon frame length at its
 shortest geometry (`cyrinx_control_frame_samples`, about 1.1 s), so the
-channel load is the real one. With the default schedule, two peers started at
-the same tick or up to 5000 ticks apart find each other within 60000 ticks
-for each of 1000 seeds with 10% loss, 5% duplication and 5% corruption; five
-simultaneous advertisers see every pair within 180000 ticks for 100 seeds;
+channel load is the real one; a receiver hears a frame only if it was in
+the same run from the frame's start to its end. With the default schedule
+and 10% loss, 5% duplication and 5% corruption, two peers started at the same
+tick or up to 5000 ticks apart found each other in a median 14750 ticks, 90%
+within 34750 and all 1000 seeds within 93750 (the test asserts 40000 and
+120000). Five simultaneous advertisers saw every pair in a median 95750 ticks,
+all 100 seeds within 234250 (asserted: 300000). With 3000 + 2000 ticks, the
+earlier defaults, five advertisers loaded the channel past capacity and took
+a median 260500 ticks. These are simulated targets for an experimental
+engine, not measured over the air;
 with every delivered frame corrupted, no peer is ever found or updated. A
 hand-built beacon (independent encoder and CRC in Swift) checks the layout,
 the receive rules and each abuse limit above.

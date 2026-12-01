@@ -98,7 +98,9 @@ typedef struct cyrinx_session_config {
     /* Discovery (docs/SESSION_ENGINE.md): a beacon every interval plus a
      * random 0..jitter ticks; a peer not heard for peer_expiry_ticks is lost;
      * no beacon starts within lbt_guard_ticks of a received control message.
-     * Each of these is at most CYRINX_SESSION_MAX_DURATION_TICKS. */
+     * Each of these is at most CYRINX_SESSION_MAX_DURATION_TICKS, and the
+     * jitter must be at least a quarter of the interval (and nonzero) so that
+     * two endpoints whose beacons collide drift apart. */
     uint64_t beacon_interval_ticks;
     uint64_t beacon_jitter_ticks;
     uint64_t peer_expiry_ticks;
@@ -137,10 +139,12 @@ typedef enum {
     CYRINX_SESSION_INPUT_ACKNOWLEDGE = 8,     /* handle: cursor; epoch + value: last applied commit */
     CYRINX_SESSION_INPUT_REBASE = 9,          /* handle: cursor; output: cyrinx_session_snapshot_t */
     CYRINX_SESSION_INPUT_RELEASE_CURSOR = 10, /* handle: cursor */
-    CYRINX_SESSION_INPUT_CONTROL_RECEIVED =
-        11,                           /* epoch of the receiving bearer; data, data_len: one
-                                       * decoded message; arg0: its airtime in ticks, 0 if unknown */
-    CYRINX_SESSION_INPUT_TX_DONE = 12 /* epoch + token of a TX_CONTROL; status */
+    /* CONTROL_RECEIVED: epoch of the receiving bearer; data, data_len: one
+     * decoded message (0 bytes: an empty frame that only marks the channel
+     * busy); arg0: its airtime in ticks, 0 if unknown. */
+    CYRINX_SESSION_INPUT_CONTROL_RECEIVED = 11,
+    /* TX_DONE: epoch + token of a TX_CONTROL; status. */
+    CYRINX_SESSION_INPUT_TX_DONE = 12
 } cyrinx_session_input_kind_t;
 
 #define CYRINX_SESSION_INPUT_V2_SIZE 96u
@@ -161,7 +165,7 @@ typedef struct cyrinx_session_input {
     uint32_t arg1;                  /* kind-specific */
     void *output;                   /* SUBSCRIBE, REBASE: where the snapshot is written */
     CYRINX_ALIGN8 const void *data; /* CONTROL_RECEIVED: the message bytes */
-    CYRINX_ALIGN8 uint64_t data_len; /* CONTROL_RECEIVED: 1 to CYRINX_SESSION_CONTROL_MAX */
+    CYRINX_ALIGN8 uint64_t data_len; /* CONTROL_RECEIVED: 0 to CYRINX_SESSION_CONTROL_MAX */
     uint64_t reserved0;              /* must be zero */
 } cyrinx_session_input_t;
 
@@ -257,7 +261,7 @@ typedef struct cyrinx_session_change {
     uint64_t value;  /* kind-specific */
 } cyrinx_session_change_t;
 
-#define CYRINX_SESSION_EVENT_V2_SIZE 2080u /* 32 + 32 * CYRINX_SESSION_MAX_CHANGES */
+#define CYRINX_SESSION_EVENT_V2_SIZE 2088u /* 32 + 32 * CYRINX_SESSION_MAX_CHANGES */
 
 /* One commit: every change made by one reducer commit, in order. */
 typedef struct cyrinx_session_event {
@@ -265,6 +269,7 @@ typedef struct cyrinx_session_event {
     uint32_t abi_version;
     uint64_t epoch;
     uint64_t generation;
+    uint64_t tick;         /* the input's `now` when this commit was made */
     uint32_t change_count; /* 1 to CYRINX_SESSION_MAX_CHANGES */
     uint32_t reserved0;    /* zero */
     cyrinx_session_change_t changes[CYRINX_SESSION_MAX_CHANGES];

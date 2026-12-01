@@ -199,11 +199,13 @@ enum SessionEngineError: Error {
 struct SessionCommit {
     var epoch: UInt64
     var generation: UInt64
+    var tick: UInt64
     var changes: [cyrinx_session_change_t]
 
     init(_ event: cyrinx_session_event_t) {
         epoch = event.epoch
         generation = event.generation
+        tick = event.tick
         changes = withUnsafeBytes(of: event.changes) { raw in
             Array(raw.bindMemory(to: cyrinx_session_change_t.self).prefix(Int(event.change_count)))
         }
