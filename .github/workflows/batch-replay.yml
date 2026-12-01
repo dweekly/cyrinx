@@ -10,7 +10,9 @@ on:
       - 'Tests/BatchReplay/**'
       - 'Tests/Fixtures/conformance/**'
       - 'Tests/Fixtures/golden/**'
+      - 'Tests/Fixtures/profiles/**'
       - 'scripts/check-batch-replay.py'
+      - 'scripts/generate-conformance-replays.py'
       - 'scripts/check-x86-32.py'
       - 'scripts/android_batch_replay.py'
       - '.github/workflows/batch-replay.yml'
@@ -20,7 +22,7 @@ on:
 jobs:
   digital:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,13 +31,17 @@ jobs:
           java-version: '21'
       - name: Locate Kotlin compiler
         run: command -v kotlinc || brew install kotlin
-      - name: Compare C, Swift and Kotlin/JNI with both FFT backends
+      - name: Regenerate the generated replay of every registered profile
         run: |
           python3 -m venv .venv
-          .venv/bin/python scripts/check-batch-replay.py --digital-only
+          .venv/bin/python scripts/generate-conformance-replays.py verify
+      # On macOS a --digital-only run also holds its results to the committed corpus,
+      # Tests/Fixtures/conformance/digital-corpus.json, which this clean checkout must reproduce.
+      - name: Compare C, Swift and Kotlin/JNI with both FFT backends
+        run: .venv/bin/python scripts/check-batch-replay.py --digital-only
       - name: Reject an intentionally reversed Kotlin mask
         run: .venv/bin/python Tests/BatchReplay/check-mask-order.py
-      - name: Refuse input lists the runner would not apply in full
+      - name: Refuse input lists and reports the runner would not apply in full
         run: .venv/bin/python Tests/BatchReplay/check-manifest-validation.py
       - name: Fail, and say where, when one field of one record changes
         run: .venv/bin/python Tests/BatchReplay/check-negative-controls.py
