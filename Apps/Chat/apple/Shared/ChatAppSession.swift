@@ -3,6 +3,13 @@ import CyrinxChatKit
 import Foundation
 import Observation
 
+#if os(macOS)
+    import AppKit
+    import Cyrinx
+    import CyrinxChatLive
+    import CyrinxChatLiveLink
+#endif
+
 /// Owns one simulated `ChatTransportClient` pair (`SimulatedChatTransportClient
 /// .makePair`) and the `ChatModel` wrapping client A, and continuously
 /// advances the shared `VirtualClock` in step with real elapsed wall-clock
@@ -51,11 +58,21 @@ final class ChatAppSession {
     /// session (always driven on `@MainActor`, per this class's own
     /// isolation) is that single caller.
     private nonisolated(unsafe) let clock: VirtualClock
-    private nonisolated(unsafe) let clientA: SimulatedChatTransportClient
-    private nonisolated(unsafe) let clientB: SimulatedChatTransportClient
+    private nonisolated(unsafe) let clientA: SimulatedChatTransportClient?
+    private nonisolated(unsafe) let clientB: SimulatedChatTransportClient?
     /// The client this session's `model` is NOT attached to -- see the
     /// "Narrator send" section of this type's own doc comment.
-    private nonisolated(unsafe) let narratorClient: SimulatedChatTransportClient
+    private nonisolated(unsafe) let narratorClient: SimulatedChatTransportClient?
+
+    /// True when `-chat.simulated false` selected the live acoustic link
+    /// (macOS only; Apps/Chat/LIVE.md). The simulated pair is then not created.
+    let isLive: Bool
+    #if os(macOS)
+        private nonisolated(unsafe) var liveClient: LiveChatTransportClient?
+        private let liveBench: ChatLiveLaunchArgs.Bench?
+        private var benchTask: Task<Void, Never>?
+        let speakers: SpeakerRouting
+    #endif
 
     private var tickTask: Task<Void, Never>?
     private var narratorSendTask: Task<Void, Never>?
@@ -87,6 +104,27 @@ final class ChatAppSession {
         self.options = options
         let clock = VirtualClock()
         self.clock = clock
+        #if os(macOS)
+            speakers = ChatLiveLaunchArgs.speakers()
+            liveBench = ChatLiveLaunchArgs.bench()
+            if !options.simulated {
+                isLive = true
+                clientA = nil
+                clientB = nil
+                narratorClient = nil
+                do {
+                    let port = try MacLiveLink.makePort(.init(speakers: speakers))
+                    let client = LiveChatTransportClient(port: port)
+                    liveClient = client
+                    model = ChatModel(transport: client)
+                } catch {
+                    liveClient = nil
+                    model = ChatModel(transport: UnavailableTransport(reason: "Audio unavailable."))
+                }
+                return
+            }
+        #endif
+        isLive = false
         let pair = SimulatedChatTransportClient.makePair(
             scenario: options.scenario, seed: options.seed, clock: clock
         )
@@ -108,11 +146,15 @@ final class ChatAppSession {
         model.start()
         let referenceInstant = Date()
 
+        if isLive {
+            startLive()
+            return
+        }
         tickTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, let clientA = self.clientA, let clientB = self.clientB else { return }
             do {
-                try await self.clientA.start()
-                try await self.clientB.start()
+                try await clientA.start()
+                try await clientB.start()
             } catch {
                 // `start()` only throws for an already-terminal client
                 // (CONTRACT.md §2), which a freshly constructed pair never
@@ -142,7 +184,7 @@ final class ChatAppSession {
             guard let self else { return }
             try? await Task.sleep(for: Self.narratorSendDelay)
             guard !Task.isCancelled else { return }
-            _ = try? await self.narratorClient.send(body: facts.sendBody)
+            _ = try? await self.narratorClient?.send(body: facts.sendBody)
         }
     }
 
@@ -153,6 +195,29 @@ final class ChatAppSession {
         tickTask = nil
         narratorSendTask?.cancel()
         narratorSendTask = nil
+        #if os(macOS)
+            benchTask?.cancel()
+            benchTask = nil
+        #endif
         await model.teardown()
+    }
+
+    /// Live mode: starts the link, then, with the bench launch arguments, sends one message once
+    /// connected, writes the result file and quits (`LiveChatBenchDriver`).
+    private func startLive() {
+        #if os(macOS)
+            tickTask = Task { [weak self] in
+                guard let self else { return }
+                guard let client = self.liveClient else { return }
+                do { try await client.start() } catch { return }
+                guard let bench = self.liveBench else { return }
+                let driver = LiveChatBenchDriver(
+                    model: self.model, client: client,
+                    options: .init(sendText: bench.sendText, resultPath: bench.resultPath, seconds: bench.seconds),
+                    label: "mac-app")
+                _ = await driver.run()
+                NSApplication.shared.terminate(nil)
+            }
+        #endif
     }
 }

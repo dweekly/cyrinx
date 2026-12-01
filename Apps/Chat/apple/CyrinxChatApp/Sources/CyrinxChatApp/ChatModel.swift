@@ -33,6 +33,9 @@ public final class ChatModel {
     /// `controlOnly`, both bounds `nil`, confidence `0.0`, `ageMs` `0` --
     /// the design brief's pinned initial value.
     public private(set) var budget = ChatModel.initialBudget
+    /// True once a `linkBudgetChanged` event has arrived. Until then `budget` is this model's own
+    /// placeholder, not a transport estimate (the live link reports none; see Apps/Chat/LIVE.md).
+    public private(set) var budgetObserved = false
     /// Append-only, in event order. Outgoing messages are appended at
     /// `send()` acceptance (see `send(_:)` below); incoming messages are
     /// appended on `messageReceived`.
@@ -381,6 +384,7 @@ public final class ChatModel {
             }
         case .linkBudgetChanged(let newBudget):
             budget = newBudget
+            budgetObserved = true
         case .messageReceived(let message):
             appendMessage(message)
         case .messageGap(let fromSequence, let toSequence):
@@ -525,6 +529,11 @@ public final class ChatModel {
             return "Session ended."
         case "peerLost":
             return "Peer lost."
+        // The live link's reasons (Apps/Chat/LIVE.md).
+        case "timeout":
+            return "Connection timed out."
+        case "transportFault":
+            return "Audio link failed."
         default:
             return reason
         }
@@ -553,6 +562,9 @@ public final class ChatModel {
         }
         if error is ChatEnvelopeError {
             return "Message could not be sent: it is too large or malformed."
+        }
+        if let described = (error as? LocalizedError)?.errorDescription {
+            return described
         }
         return "Something went wrong: \(String(describing: error))"
     }

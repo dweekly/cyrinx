@@ -2,6 +2,10 @@ import CyrinxChatApp
 import CyrinxChatKit
 import SwiftUI
 
+#if os(macOS)
+    import Cyrinx
+#endif
+
 /// The chat sample's single root screen. Shows `PeerBrowserView` while
 /// there is no active/attempted connection, `ConversationView` once the
 /// user has asked to connect -- both wrapped in the persistent connection
@@ -30,7 +34,7 @@ struct ChatRootView: View {
                 }
                 Group {
                     if isConversationActive {
-                        ConversationView(model: session.model, composerText: $composerText)
+                        ConversationView(model: session.model, composerText: $composerText, isLive: session.isLive)
                     } else {
                         PeerBrowserView(model: session.model)
                     }
@@ -40,6 +44,13 @@ struct ChatRootView: View {
             }
             .navigationTitle("Cyrinx Chat")
             .toolbar {
+                #if os(macOS)
+                    if session.isLive {
+                        ToolbarItem {
+                            speakerMenu
+                        }
+                    }
+                #endif
                 ToolbarItem {
                     Button {
                         showDiagnostics = true
@@ -63,6 +74,39 @@ struct ChatRootView: View {
         case .connecting, .connected, .degraded: return true
         }
     }
+
+    #if os(macOS)
+        /// Live mode: which Mac speaker plays. Changing it restarts the live session on the new
+        /// route (the link and its audio are rebuilt; the conversation starts over).
+        private var speakerMenu: some View {
+            Menu {
+                Picker(
+                    "Speakers",
+                    selection: Binding(
+                        get: { session.speakers },
+                        set: { choice in
+                            guard choice != session.speakers else { return }
+                            ChatLiveLaunchArgs.chosenSpeakers = choice
+                            UserDefaults.standard.set(choice.rawValue, forKey: ChatLiveLaunchArgs.speakersKey)
+                            let old = session
+                            Task {
+                                await old.stop()
+                                session = ChatAppSession()
+                                session.start()
+                            }
+                        })
+                ) {
+                    Label("Left", systemImage: "speaker.wave.1").tag(SpeakerRouting.left)
+                    Label("Both", systemImage: "speaker.wave.2").tag(SpeakerRouting.both)
+                    Label("Right", systemImage: "speaker.wave.3").tag(SpeakerRouting.right)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("Speakers", systemImage: "hifispeaker.2")
+            }
+            .accessibilityIdentifier("chat.speakerMenu")
+        }
+    #endif
 
     /// An invisible button carrying the Cmd-N keyboard shortcut so it
     /// fires regardless of which control currently has focus -- SwiftUI
