@@ -46,13 +46,9 @@ enum Control {
         let description: String
     }
 
-    static let geometries: [UInt32] = [
-        CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S240_K165,
-        CYRINX_CONTROL_GEOMETRY_S360_K285,
-    ]
-    static let classes: [UInt32] = [
-        CYRINX_CONTROL_CLASS_ACK, CYRINX_CONTROL_CLASS_BEACON, CYRINX_CONTROL_CLASS_CAPABILITY,
-    ]
+    /// Geometry ids are 1...count; class ids 1 (ACK), 2 (beacon), 3 (capability).
+    static let geometries = Array(CYRINX_CONTROL_GEOMETRY_S120_K45...CYRINX_CONTROL_GEOMETRY_COUNT)
+    static let classes = Array(CYRINX_CONTROL_CLASS_ACK...CYRINX_CONTROL_CLASS_CAPABILITY)
 
     static func slot(_ messageClass: UInt32) -> Int {
         switch messageClass {

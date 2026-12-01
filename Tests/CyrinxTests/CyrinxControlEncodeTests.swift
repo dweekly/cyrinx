@@ -12,13 +12,13 @@ import Testing
     }
 
     @Test func geometriesDeclareTheirParameters() throws {
-        let expected: [(UInt32, UInt32, UInt32)] = [
-            (CYRINX_CONTROL_GEOMETRY_S120_K45, 5_760, 2_160),
-            (CYRINX_CONTROL_GEOMETRY_S240_K165, 11_520, 7_920),
-            (CYRINX_CONTROL_GEOMETRY_S360_K285, 17_280, 13_680),
-        ]
-        #expect(expected.count == Int(CYRINX_CONTROL_GEOMETRY_COUNT))
-        for (id, symbol, skip) in expected {
+        let symbols: [UInt32] = [5_760, 11_520, 17_280]
+        let skips: [UInt32] = [2_160, 7_920, 13_680]
+        #expect(CYRINX_CONTROL_GEOMETRY_S240_K165 == 2 && CYRINX_CONTROL_GEOMETRY_S360_K285 == 3)
+        #expect(Control.geometries == [1, 2, 3])
+        for (index, id) in Control.geometries.enumerated() {
+            let symbol = symbols[index]
+            let skip = skips[index]
             var geometry = Control.emptyGeometry()
             #expect(cyrinx_control_geometry_get(id, &geometry) == CYRINX_STATUS_OK)
             #expect(geometry.id == id && geometry.symbol_samples == symbol && geometry.skip_samples == skip)
@@ -42,16 +42,13 @@ import Testing
 
     /// Chirp 5760 + gap 2400 + symbols; 6, 8 and 25 symbols for the three classes.
     @Test func frameLengthsFollowTheLayout() {
-        let symbols: [UInt32: Int] = [
-            CYRINX_CONTROL_CLASS_ACK: 6, CYRINX_CONTROL_CLASS_BEACON: 8, CYRINX_CONTROL_CLASS_CAPABILITY: 25,
-        ]
-        let symbolSamples: [UInt32: Int] = [
-            CYRINX_CONTROL_GEOMETRY_S120_K45: 5_760, CYRINX_CONTROL_GEOMETRY_S240_K165: 11_520,
-            CYRINX_CONTROL_GEOMETRY_S360_K285: 17_280,
-        ]
+        #expect(Control.classes == [CYRINX_CONTROL_CLASS_ACK, CYRINX_CONTROL_CLASS_BEACON, 3])
+        let symbols = [6, 8, 25]
+        let symbolSamples = [5_760, 11_520, 17_280]
         for geometry in Control.geometries {
             for messageClass in Control.classes {
-                let expected = 5_760 + 2_400 + symbols[messageClass]! * symbolSamples[geometry]!
+                let expected =
+                    5_760 + 2_400 + symbols[Int(messageClass) - 1] * symbolSamples[Int(geometry) - 1]
                 #expect(Control.frameSamples(geometry, messageClass) == expected)
             }
         }
