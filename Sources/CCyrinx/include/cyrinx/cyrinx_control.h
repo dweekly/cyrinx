@@ -118,6 +118,214 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint3
                                                      float *out_pcm, size_t out_capacity,
                                                      size_t *out_written);
 
+/* ---------------- Receiver ----------------
+ * Threads. One producer and one worker:
+ *   - producer (real-time safe): cyrinx_control_rx_push and
+ *     cyrinx_control_rx_declare_gap only copy PCM into a bounded ring and
+ *     record discontinuities. They do not allocate, lock, wait, log, run an
+ *     FFT or correlation, or call application code; their work is
+ *     proportional to the samples supplied. At most one producer call at a
+ *     time.
+ *   - worker: process, drain and snapshot. At most one worker call at a time;
+ *     a worker call may run concurrently with a producer call.
+ *   - exclusive: create, reset and destroy require that no other call on the
+ *     context is in progress.
+ *
+ * Decisions. Every decision the receiver makes (where a preamble is detected,
+ * where its frame starts, whether and as what class it decodes) is a function
+ * of the sample values, their absolute indices and the positions of
+ * discontinuities only, never of how the input was divided into push calls or
+ * when process ran. Correlation blocks sit on a fixed grid of absolute
+ * indices, and nothing is decided until every sample it depends on has
+ * arrived.
+ *
+ * Sample indices. Every sample frame (one sample per channel) has an absolute
+ * index counted from 0 at create or reset. Samples dropped by an ingress
+ * overflow and samples declared missing consume indices.
+ */
+
+/* ---------------- Receiver limits ---------------- */
+#define CYRINX_CONTROL_RX_MAX_CHANNELS 2u
+/* Ingress ring capacity in sample frames: up to 30 s at 48 kHz. */
+#define CYRINX_CONTROL_RX_MAX_INGRESS_FRAMES 1440000u
+#define CYRINX_CONTROL_RX_DEFAULT_INGRESS_FRAMES 96000u
+#define CYRINX_CONTROL_RX_MAX_QUEUED_EVENTS 64u
+#define CYRINX_CONTROL_RX_DEFAULT_QUEUED_EVENTS 16u
+/* Discontinuity records the producer can publish before the worker reads
+ * them; when all are in use, the producer drops further input into one
+ * pending gap until a record frees, so gap ranges stay exact. */
+#define CYRINX_CONTROL_RX_GAP_RECORDS 16u
+/* Ceiling on absolute sample indices (2^62, about 3 million years at 48 kHz).
+ * A push or declared gap that would carry the producer position past it is
+ * refused with CYRINX_STATUS_ERR_INVALID_ARGUMENT and changes nothing, so
+ * every index the worker forms (a position plus at most a frame, a block and
+ * the refinement window, all under 2^21) is far below UINT64_MAX and cannot
+ * wrap. */
+#define CYRINX_CONTROL_RX_MAX_POSITION 4611686018427387904ull
+/* Matched-filter block: FFT size, and the lags each block evaluates
+ * (FFT size - chirp samples + 1). */
+#define CYRINX_CONTROL_RX_CORRELATION_FFT 16384u
+/* Frame-start refinement: the start is the largest |correlation| at lags
+ * within [detection - BEFORE, detection + AFTER]. */
+#define CYRINX_CONTROL_RX_REFINE_BEFORE 480u
+#define CYRINX_CONTROL_RX_REFINE_AFTER 2400u
+/* After a detection that decodes as no class, the search resumes this many
+ * samples after the detection. */
+#define CYRINX_CONTROL_RX_RESUME_AFTER_FAIL 2400u
+/* After a delivered frame, the search resumes this many samples before the
+ * frame's end, so a frame sent back to back is not stepped over. */
+#define CYRINX_CONTROL_RX_RESUME_BEFORE_END 480u
+
+/* ---------------- Receiver configuration ---------------- */
+#define CYRINX_CONTROL_RX_CONFIG_ABI_VERSION 1u
+#define CYRINX_CONTROL_RX_CONFIG_V1_SIZE 48u
+
+typedef struct cyrinx_control_rx_config {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t geometry_id;             /* CYRINX_CONTROL_GEOMETRY_* */
+    uint32_t channel_count;           /* 1, or 2 interleaved (primary first) */
+    uint32_t class_mask;              /* classes to try; 0 selects all */
+    uint32_t max_queued_events;       /* 0 selects the default; at most the maximum */
+    uint64_t ingress_capacity_frames; /* 0 selects the default; at most the maximum */
+    double detection_threshold;       /* 0 selects the geometry's; otherwise in (0, 1] */
+    uint32_t reserved0;               /* must be zero */
+    uint32_t reserved1;               /* must be zero */
+} cyrinx_control_rx_config_t;
+
+/* ---------------- Events ---------------- */
+#define CYRINX_CONTROL_RX_EVENT_MESSAGE 1u
+#define CYRINX_CONTROL_RX_EVENT_GAP 2u
+
+#define CYRINX_CONTROL_RX_GAP_OVERFLOW 1u
+#define CYRINX_CONTROL_RX_GAP_DECLARED 2u
+
+/* Which energies decoded a message. */
+#define CYRINX_CONTROL_RX_PATH_CHANNEL0 1u
+#define CYRINX_CONTROL_RX_PATH_CHANNEL1 2u
+#define CYRINX_CONTROL_RX_PATH_COMBINED 3u
+
+#define CYRINX_CONTROL_RX_EVENT_ABI_VERSION 1u
+#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 184u
+
+typedef struct cyrinx_control_rx_event {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t kind;                /* CYRINX_CONTROL_RX_EVENT_* */
+    uint32_t message_class;       /* MESSAGE: CYRINX_CONTROL_CLASS_* */
+    uint32_t payload_len;         /* MESSAGE: bytes in payload, from the length field */
+    uint32_t decode_path;         /* MESSAGE: CYRINX_CONTROL_RX_PATH_* */
+    uint32_t gap_causes;          /* GAP: CYRINX_CONTROL_RX_GAP_* bits */
+    uint32_t generation;          /* reset count when the event was queued */
+    uint32_t rs_corrected;        /* MESSAGE: nibbles the RS decoder changed */
+    uint32_t rs_erasure_decodes;  /* MESSAGE: codewords that needed the erasure pass */
+    uint32_t rs_failed_codewords; /* MESSAGE: codewords left as received (CRC still passed) */
+    uint32_t reserved0;
+    uint64_t sequence;                /* 0, 1, 2, ... per generation, in queue order */
+    uint64_t detect_sample;           /* MESSAGE: first lag at or above the threshold */
+    uint64_t frame_start_sample;      /* MESSAGE: chirp start used (channel 0 for COMBINED) */
+    uint64_t frame_end_sample;        /* MESSAGE: frame_start_sample + frame samples */
+    uint64_t channel_start_sample[2]; /* MESSAGE: per-channel refined start (channel 1: 0 when mono) */
+    uint64_t gap_start_sample;        /* GAP: first missing index */
+    uint64_t gap_end_sample;          /* GAP: first index after the gap (may equal start) */
+    double detection_peak; /* MESSAGE: largest normalized correlation, either channel, in the refinement
+                              window */
+    uint8_t payload[CYRINX_CONTROL_MAX_PAYLOAD_BYTES]; /* MESSAGE: payload_len bytes, rest zero */
+} cyrinx_control_rx_event_t;
+
+/* ---------------- Snapshot ---------------- */
+#define CYRINX_CONTROL_RX_STATE_SEARCHING 0u /* looking for a preamble */
+#define CYRINX_CONTROL_RX_STATE_REFINING 1u  /* detected; awaiting the refinement lags */
+#define CYRINX_CONTROL_RX_STATE_DECODING 2u  /* start located; awaiting or decoding frames */
+
+#define CYRINX_CONTROL_RX_SNAPSHOT_ABI_VERSION 1u
+#define CYRINX_CONTROL_RX_SNAPSHOT_V1_SIZE 184u
+
+typedef struct cyrinx_control_rx_snapshot {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t state; /* CYRINX_CONTROL_RX_STATE_* */
+    uint32_t geometry_id;
+    uint32_t channel_count;
+    uint32_t generation;
+    uint32_t queued_events;
+    uint32_t max_queued_events;
+    uint64_t producer_position; /* next absolute index a push will assign */
+    uint64_t consumer_position; /* next absolute index the worker will read */
+    uint64_t search_position;   /* next lag the detector will examine */
+    uint64_t detections;        /* threshold crossings that became candidates */
+    uint64_t decode_attempts;   /* class decodes tried */
+    uint64_t messages_delivered;
+    uint64_t candidates_rejected;  /* candidates that decoded as no class */
+    uint64_t candidates_abandoned; /* candidates cut by a discontinuity */
+    uint64_t overflow_events;      /* pushes that dropped samples */
+    uint64_t overflow_dropped_samples;
+    uint64_t declared_gaps;
+    uint64_t declared_gap_samples;
+    uint64_t nonfinite_samples; /* NaN or infinite inputs, replaced by zero */
+    uint64_t ingress_capacity_frames;
+    uint64_t ingress_high_water_frames;
+    uint64_t history_capacity_frames;
+    uint64_t context_bytes;   /* bytes allocated at create, excluding the two FFT plans */
+    uint64_t process_blocked; /* process calls that stopped on a full event queue */
+    double detection_threshold;
+} cyrinx_control_rx_snapshot_t;
+
+typedef struct cyrinx_control_rx cyrinx_control_rx_t;
+
+/* Create a receiver. Errors: INVALID_ARGUMENT (NULL pointer, bad prefix,
+ * nonzero reserved field, value out of range), NOT_FOUND (unknown geometry),
+ * INTERNAL (allocation failure). *out_rx is written only on success. */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *config,
+                                                        cyrinx_control_rx_t **out_rx);
+
+/* Release the context. NULL is a no-op. */
+CYRINX_API void cyrinx_control_rx_destroy(cyrinx_control_rx_t *rx);
+
+/* Producer, real-time safe. Copy `frames` sample frames of interleaved float
+ * PCM (channel_count floats each). Returns OK when every frame was stored;
+ * CYRINX_STATUS_ERR_BUSY when the ring could not hold them all (the stored
+ * prefix is kept and the rest recorded as one overflow gap with its exact
+ * range) or a gap is still waiting for a record; INVALID_ARGUMENT, changing
+ * nothing, for a NULL context, NULL samples with nonzero frames, or a count
+ * that would carry the absolute index past CYRINX_CONTROL_RX_MAX_POSITION.
+ * Zero frames stores
+ * nothing but retries publishing a waiting gap. */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float *interleaved,
+                                                      size_t frames);
+
+/* Producer, real-time safe. Declare that missing_frames sample frames were
+ * lost before the next pushed sample; they consume absolute indices. Zero
+ * declares a break in continuity with nothing missing. Returns OK, ERR_BUSY
+ * when the gap is waiting for a record (it is published by a later producer
+ * call), or INVALID_ARGUMENT, changing nothing, for a NULL context or a count
+ * that would carry the absolute index past CYRINX_CONTROL_RX_MAX_POSITION. */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_declare_gap(cyrinx_control_rx_t *rx,
+                                                             uint64_t missing_frames);
+
+/* Worker. Move pushed samples into history, detect preambles, decode every
+ * candidate frame whose samples have all arrived, and queue events in stream
+ * order. A candidate whose samples span a discontinuity is abandoned. Returns
+ * OK when all available input was consumed, ERR_BUSY when it stopped because
+ * the event queue was full (drain, then call again; nothing is lost),
+ * INVALID_ARGUMENT for a NULL context. */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_process(cyrinx_control_rx_t *rx);
+
+/* Worker. Remove the oldest queued event into *out_event (struct_size and
+ * abi_version preset). NOT_FOUND when the queue is empty; INVALID_ARGUMENT for
+ * a NULL pointer or bad prefix (nothing written). */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_drain(cyrinx_control_rx_t *rx,
+                                                       cyrinx_control_rx_event_t *out_event);
+
+/* Worker. Write the receiver's state and counters. */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_snapshot(const cyrinx_control_rx_t *rx,
+                                                          cyrinx_control_rx_snapshot_t *out_snapshot);
+
+/* Exclusive. Return to the state after create: discard input, history and
+ * events, restart absolute indices at 0, zero the counters and increment the
+ * generation. Configuration and allocations are kept. */
+CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_reset(cyrinx_control_rx_t *rx);
+
 #ifdef __cplusplus
 }
 #endif
