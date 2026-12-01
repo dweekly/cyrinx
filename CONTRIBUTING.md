@@ -75,11 +75,15 @@ On Linux x86_64, `eval "$(scripts/ci/toolchain.sh shell swift static jdk kotlin 
 the same pinned tools under `~/.cache/cyrinx-ci` and puts them on `PATH`; `.venv/bin/pip install
 -r scripts/ci/requirements.txt` adds the pinned clang-format. On macOS use the tools named above.
 
-**Not run by CI; run these locally on macOS before merging a change they cover:**
+Two older workflows still use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
+macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` covers
+the chat apps, including a Swift 6.0 compatibility lane and the macOS chat app suites.
+
+**Not run by any CI; run these locally on macOS before merging a change they cover:**
 
 - `./scripts/check.sh` as a whole, in particular `swift test` for the root package. The library
-  imports CryptoKit and Accelerate, which do not exist on Linux, so the Swift and XCTest suites,
-  the Accelerate FFT backend and the Accelerate lane of the batch replay are macOS-only.
+  imports CryptoKit and Accelerate, which do not exist on Linux, so the Swift and XCTest suites
+  and the Accelerate FFT backend run only on macOS.
 - `./scripts/check-api-inventory.sh` without `--structural-only`: it compares the inventory with
   the surface extracted by the pinned Apple toolchain.
 - `./scripts/test-sanitizers.sh` (ASan and TSan over the Swift and C test suite).
@@ -87,8 +91,6 @@ the same pinned tools under `~/.cache/cyrinx-ci` and puts them on `PATH`; `.venv
 - `./scripts/test-research.sh`: the research suites build macOS dynamic libraries.
 - `.venv/bin/python scripts/check-x86-32.py --host <linux host>`: needs Docker on the Linux host,
   which the CI user is not given.
-- `swift test --package-path Apps/Chat/apple/CyrinxChatApp` and the Swift 6.0 compatibility lane
-  of `.github/workflows/chat-c3-28.yml`.
 - Anything that needs a phone, a microphone or a speaker.
 
 The runner is set up by the repository owner with
