@@ -1,0 +1,188 @@
+# Desk profiles and the clock-corrected receiver
+
+Status: built in the C core, Swift, the Kotlin probe and the
+replay; measured in digital loopback and by replaying retained recordings; not yet sent over
+the air in registered form. Written 2026-11-30.
+
+## In plain English
+
+On 2026-11-30 no registered profile decoded between a MacBook and a phone across a desk (a
+Moto G at 20 cm, a Pixel 7a at 63 cm). The room keeps echoing for longer than the short guard
+interval those profiles leave between symbols, and the echo spills into the next symbol.
+Profiles with a much longer guard did decode that evening, but only with a research receiver
+that does two extra things: it measures how far apart the two devices' audio clocks run (tens
+of parts per million) and corrects for it, and it fits the timing of each symbol using all of
+its pilot tones at once.
+
+This change moves that receiver into the library and registers five such geometries as
+profiles 11 to 15. Each profile says which receiver decodes it, so a caller does nothing
+different: look the profile up, encode, decode. The older profiles keep the receiver they had,
+and their results are unchanged bit for bit. The new profiles are experimental. They have been
+measured in a simulated channel and by replaying that evening's recordings, which were sent
+unscrambled; the registered, scrambled form has not yet been sent over the air.
+
+## The profiles
+
+All five are scrambled (`CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1`), rate 1/2, 48 kHz, 8192-point
+FFT, a pilot every 8 bins, amplitude 0.5, clip 3.3 sigma, chirp 2000 to 16000 Hz, classification
+experimental, and name `CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`. Each takes the geometry,
+amplitude, clip and chirp of one cell of `scratch/garage/ladder.py` as sent on 2026-11-30
+(`clib.make_cfg` defaults with `--amp 0.5`).
+
+| ID | Name | Modulation | Band (Hz) | Guard (samples, ms) | Symbols | Frame (samples, s) | Payload bytes | Blocks | Ladder cell |
+|---:|---|---|---|---|---:|---|---:|---:|---|
+| 11 | Desk QPSK | QPSK | 300 to 23000 | 4096, 85.3 | 13 | 190464, 3.968 | 5376 | 21 | `qpsk-full-g85` (downlink) |
+| 12 | Desk 16-QAM | 16-QAM | 300 to 23000 | 4096, 85.3 | 13 | 190464, 3.968 | 10752 | 42 | `16qam-full-g85` (downlink) |
+| 13 | Desk 16-QAM, long guard | 16-QAM | 300 to 23000 | 8192, 170.7 | 10 | 202752, 4.224 | 8192 | 32 | `16qam-full-g171` (downlink) |
+| 14 | Desk QPSK, narrow band | QPSK | 300 to 17000 | 8192, 170.7 | 10 | 202752, 4.224 | 2816 | 11 | `qpsk-full-g171` (uplink, `UP2`) |
+| 15 | Desk 16-QAM, narrow band | 16-QAM | 300 to 17000 | 8192, 170.7 | 10 | 202752, 4.224 | 5888 | 23 | `16qam-full-g171` (uplink, `UP2`) |
+
+The codec accepted every geometry as specified. Identity digests are in
+`Tests/Fixtures/profiles/cyrinx_profiles_v2.json`, computed outside the C library by
+`scratch/hw20k/desk_profile_identities.py` (`verify` recomputes and compares).
+
+## The receiver
+
+`cyrinx_receiver_t` names it:
+
+- `CYRINX_RECEIVER_RELEASED_V1 = 0`: the batch receiver as released, automatic two-input
+  selection (`auto_v1`) with the released pilot timing fit.
+- `CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1`:
+  1. The clock offset is estimated on the synchronization (primary) channel from the frame's
+     two training symbols: a clock offset slides the second symbol against the first, which is
+     a phase ramp across frequency in the ratio of their channel estimates, and the slide that
+     best explains it is found by search. The search bound is +/-150 ppm: consumer audio clocks
+     are specified to about +/-50 ppm each, so two devices can differ by about 100, and 150 is
+     the bound the research decoder used for the results this receiver was promoted on.
+  2. A second estimate is taken on the capture as corrected by the first and added to it.
+  3. Every channel is resampled by the total from its original samples (Kaiser-windowed sinc,
+     128 taps, beta 5, 1024 phases). Below 0.05 ppm nothing is resampled.
+  4. The released automatic two-input selection and demodulation run with a coherent pilot
+     timing fit in place of the released fit: starting from the released estimate, it searches
+     for the per-symbol timing slope at which all pilots add up in phase.
+
+  A capture with no frame to estimate from is demodulated as given.
+
+The code is `Sources/CCyrinx/cyrinx_bulk.c`, moved unchanged from the research decoder
+`scratch/garage/clock_offset.c`, which is now a thin wrapper over it. The receiver is an
+argument of the internal demodulation function, chosen per decode; nothing in the decode path
+is process-wide state. Receiver 0 leaves every existing result bit-identical: the golden
+vectors, the released-waveform pins and the replay fixtures pass unchanged.
+
+On this Mac (M4, `-O2`) a clock-corrected decode of one 4.2 s frame took about 0.08 s with one
+microphone and 0.11 s with two, against 0.03 s for the released receiver.
+
+## How the profile type carries it
+
+- `cyrinx_profile_v2_t.reserved0` is now `receiver`, at the same offset; the structure is still
+  136 bytes. It was required to be zero, so every profile made before this change has the
+  released receiver. Validation rejects a receiver the library does not implement.
+- Identity: a profile whose receiver is not the released one uses a third serialization, the
+  domain `cyrinx-profile-identity-v3`, the v1 identity fields, then the scrambler mode and the
+  receiver as big-endian 32-bit values (110 bytes). Otherwise the scrambler rule applies as
+  before (v2 stream if scrambled, v1 stream if not), so profiles 1 to 10 keep their streams and
+  digests. A new domain was chosen over appending to the v2 stream so that each domain has one
+  fixed length and meaning, and no profile's stream is a prefix of another's under the same
+  domain.
+- Views: `cyrinx_profile_get_count` (5) and `cyrinx_profile_v2_get_count` (10) and their
+  lookups return exactly what they did. A third view, `cyrinx_profile_v2_get_count_all`,
+  `cyrinx_profile_v2_get_by_index_all` and `cyrinx_profile_v2_get_by_id_all`, holds all
+  fifteen, with the v2 view as its first ten. A consumer compiled against the header from
+  before this change still enumerates the ten it knew and does not find 11 to 15
+  (`Tests/CV1HeaderConsumer/consumer_v2.c`).
+- `cyrinx_batch_decode_v2` decodes with the profile's receiver. Encoding does not depend on it.
+- Swift: `BatchPHY.Profile.receiver`, `isClockCorrected`, and `allRegistered()` (fifteen);
+  `Profile(id:)` finds every registered profile; `registered()` and
+  `registeredIncludingScrambled()` keep their five and ten.
+- Kotlin/JNI probe: `everyProfileID()` lists fifteen beside the earlier five and ten, and the
+  registry round trip covers all fifteen.
+
+## Evidence
+
+### Digital loopback through a synthetic desk channel
+
+`swift test --filter CyrinxDeskReceiverTests` (also on the Accelerate backend through
+`./scripts/test-accelerate.sh`). Each frame carries a seeded random payload and passes through
+a channel written in the test, independent of the library's resampler: 48 echo arrivals at 1
+to 30 ms with amplitude 0.2 exp(-delay / 10 ms) and random sign, then a clock offset (the
+capture reads the transmission at times i (1 + ppm 1e-6), windowed sinc over 64 taps), then
+white noise 25 dB below the frame's power. The clock-corrected receiver is required to verify
+every block; the released receiver decodes the same capture through the same profile restamped
+with the released receiver, and its result is printed, not asserted. Verified blocks:
+
+| ID | Receiver | 0 ppm | +8 | -8 | +30 | -30 | +60 | -60 |
+|---:|---|---|---|---|---|---|---|---|
+| 11 | clock-corrected | 21/21 | 21/21 | 21/21 | 21/21 | 21/21 | 21/21 | 21/21 |
+| 11 | released | 21/21 | 21/21 | 21/21 | 21/21 | 21/21 | 21/21 | 21/21 |
+| 12 | clock-corrected | 42/42 | 42/42 | 42/42 | 42/42 | 42/42 | 42/42 | 42/42 |
+| 12 | released | 42/42 | 42/42 | 42/42 | 42/42 | 42/42 | 16/42 | 4/42 |
+| 13 | clock-corrected | 32/32 | 32/32 | 32/32 | 32/32 | 32/32 | 32/32 | 32/32 |
+| 13 | released | 32/32 | 32/32 | 32/32 | 32/32 | 32/32 | 0/32 | 0/32 |
+| 14 | clock-corrected | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 |
+| 14 | released | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 |
+| 15 | clock-corrected | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 |
+| 15 | released | 23/23 | 23/23 | 23/23 | 21/23 | 23/23 | 22/23 | 23/23 |
+
+In this channel the released receiver lost blocks less often than expected: at 30 ppm only on
+profile 15 (2 blocks at +30), and at 60 ppm on the 16-QAM profiles. The QPSK profiles did not
+lose a block at any offset. The channel's echo ends well inside every desk profile's guard, so
+these figures measure the clock offset and noise, not the echo; on air the two receivers also
+differ in the pilot fit, which the 2026-11-10 captures showed matters most at low SNR
+([pilot-fit research](research/pilot-fit-and-blind-clock-correction-2026-11-10.md)).
+
+The batch replay (`scripts/check-batch-replay.py`) carries one capture of profile 13 made by the
+Python reference modem through its own channel of the same kind with a 45 ppm offset
+(`scratch/hw20k/desk_replay_capture.py`, `Tests/Fixtures/conformance/registered-13-clock-offset.f32`).
+C, Swift and Kotlin/JNI each look profile 13 up by ID and recover all 32 blocks with the
+transmitted bytes on both FFT backends and under the sanitizers. The released receiver
+recovers 23 of 32 from the same capture (`replayFixtureNeedsTheClockCorrectedReceiver`).
+
+### Retained recordings from 2026-11-30
+
+`scratch/garage/desk_retained_replay.py` (and its test, `test_desk_retained_replay.py`, run by
+`./scripts/test-research.sh`) replays the ladder captures retained in
+`~/dev/cyrinx-artifacts/garage/` through the promoted receiver, as the batch decoder reaches
+it, with the scrambler off because those frames were sent unscrambled. This is retained-replay
+evidence, not a fresh over-the-air run. "Research" is what the ladder's research decoder
+recorded that night; "released" is what the shipped decoder recorded live on microphone 0.
+
+| Recording | Cell (profile) | Microphones | Promoted | Research | Released |
+|---|---|---|---:|---:|---:|
+| Moto 20 cm, downlink | `qpsk-full-g85` (11) | 0 / 1 / both, sync 0 / both, sync 1 | 42 / 42 / 42 / 42 of 42 | 42 / 42 / 42 / 42 | 42 |
+| Moto 20 cm, downlink | `16qam-full-g85` (12) | same | 84 / 84 / 84 / 84 of 84 | 84 / 84 / 84 / 84 | 84 |
+| Moto 20 cm, downlink | `16qam-full-g171` (13) | same | 64 / 64 / 64 / 64 of 64 | 64 / 64 / 64 / 64 | 64 |
+| Pixel 63 cm, downlink | `qpsk-full-g85` (11) | same | 35 / 41 / 42 / 42 of 42 | 35 / 41 / 42 / 42 | 0 |
+| Pixel 63 cm, downlink | `16qam-full-g85` (12) | same | 0 / 3 / 84 / 84 of 84 | 0 / 5 / 84 / 84 | 0 |
+| Pixel 63 cm, downlink | `16qam-full-g171` (13) | same | 51 / 48 / 64 / 64 of 64 | 51 / 48 / 64 / 64 | 0 |
+| Moto 20 cm, uplink | `qpsk-full-g171` (14) | Mac microphone | 22 of 22 | 22 | 22 |
+| Moto 20 cm, uplink | `16qam-full-g171` (15) | Mac microphone | 46 of 46 | 46 | 45 |
+
+The promoted receiver matches the research decoder in every cell but one: the Pixel's
+microphone 1 alone on `16qam-full-g85`, 3 of 84 against 5 of 84. The research decoder combined
+two microphones by maximal ratio and the promoted one uses the automatic selection; with both
+microphones the results agree. The single-microphone difference is in a cell where neither
+recovers a usable frame, and it was not investigated further.
+
+## Over the air: to be run
+
+`scratch/garage/scrambler_air_screen.py` now screens a desk profile too. A desk profile has no
+unscrambled parent, so a run sends four frames on the candidate: a dense control, two 128-byte
+records, a dense control. Each phone's capture is cut at the schedule and decoded through
+`cyrinx_batch_decode_v2`, with both microphones when the phone records two. A pass needs two
+phones, every control in full, and both records in block 0:
+
+```sh
+.venv/bin/python scratch/garage/scrambler_air_screen.py record \
+  ~/dev/cyrinx-artifacts/garage/desk-air-20261201-13 --candidate 13 \
+  --serial <MOTO_SERIAL> --serial <PIXEL_SERIAL>
+```
+
+## Limits and open items
+
+- The clock offset a decode estimated is not reported: the batch result has no field for it.
+- No desk profile is qualified; all five are experimental until the over-the-air screen and the
+  ROADMAP's qualification criteria are met.
+- The on-device apps (Android and iOS hardware-in-the-loop) run their own demodulators and do
+  not decode profiles 11 to 15.
+- The synthetic channel's echo stays inside the guard; it does not show what the long guard
+  buys over profiles 1 to 10, which the 2026-11-30 recordings show.
