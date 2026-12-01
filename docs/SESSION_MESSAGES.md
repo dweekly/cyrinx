@@ -25,7 +25,7 @@ the number of blocks per frame.
 
 | Step | Input or effect | Fields |
 |---|---|---|
-| Send | `SEND` input | `handle` = connection id; `data`, `data_len` = the message (copied at acceptance); `arg0` = profile id; `arg1` = 0 (best effort); `value` = `((uint64_t)block_bytes << 32) | blocks_per_frame`. Result `handle` = transfer id. |
+| Send | `SEND` input | `handle` = connection id; `data`, `data_len` = the message (copied at acceptance); `arg0` = profile id; `arg1` = 0 (best effort); `value` = `((uint64_t)block_bytes << 32) \| blocks_per_frame`. Result `handle` = transfer id. |
 | Play an announcement | `TX_CONTROL` effect | 16 bytes, beacon class, like every other session message |
 | Play a frame | `TX_BULK` effect | `profile_id`, `block_bytes`, `block_count`, `length`; the bytes come from `cyrinx_session_read_tx(session, epoch, token, out, capacity, &length)` while the effect is in flight |
 | Report it played | `TX_DONE` input | `epoch`, `token`, `status` (a failure means the sink did not take it) |
@@ -195,7 +195,9 @@ message id and digest prefix travel in the clear, so anyone who hears them
 can:
 
 - announce a newer message and supersede the one being received (each
-  supersession ends a transfer with a stated reason, and mailbox entries are
+  supersession ends a transfer that had admitted a block with a stated
+  reason; an announced message that never admitted a block has no transfer
+  record, so it ends with no change at all; mailbox entries are
   never displaced; terminal records are reused only once the live cursor has
   acknowledged them, so with a lagging cursor the flood can fill the table and
   stall admission (inbound messages and local `SEND`) until the cursor
