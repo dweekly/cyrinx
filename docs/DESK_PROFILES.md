@@ -7,14 +7,18 @@ over-the-air screen of the registered profiles on `main` has not been run. Writt
 
 ## In plain English
 
-On 2026-11-30 no registered profile decoded between a MacBook and a phone across a desk (a
-Moto G at 20 cm, a Pixel 7a at 63 cm). The room keeps echoing for longer than the short guard
-interval those profiles leave between symbols, and the echo spills into the next symbol.
-Profiles with a much longer guard did decode that evening. With the Moto G the shipped
-receiver already recovered every block of them. With the Pixel 7a it recovered none, and only
-a research receiver recovered them, using both of the phone's microphones: that receiver
-measures how far apart the two devices' audio clocks run (tens of parts per million) and
-corrects for it, and it fits the timing of each symbol using all of its pilot tones at once.
+On 2026-11-30 the dense frames of registered profiles 2 and 7, the two sent that evening, did
+not decode between a MacBook and a phone across a desk (a Moto G at 20 cm, a Pixel 7a at
+63 cm). An independent analysis traced this to the room's echo arriving after their short guard
+interval. Settings with a much longer guard did decode. For the three Mac-to-phone settings that
+became profiles 11 to 13, the shipped receiver recovered every block on the Moto G and none on
+the Pixel 7a; a research receiver recovered every block on the Pixel with both of its
+microphones. That receiver measures how far apart the two devices' audio clocks run (tens of
+parts per million) and corrects for it, and it fits the timing of each symbol using all of its
+pilot tones at once. In the phone-to-Mac direction the shipped receiver recovered 22 of 22 and 45 of 46 blocks from
+the Moto G at the profile-14 and profile-15 settings, and 10 of 22 and 0 of 46 from the Pixel 7a,
+where the research receiver recovered 22 of 22 and 44 of 46
+([desk-distance research](research/desk-distance-2026-11-30.md)).
 
 This change moves that receiver into the library and registers five such geometries as
 profiles 11 to 15. Each profile says which receiver decodes it, so a caller does nothing
@@ -206,5 +210,6 @@ phones, every control in full, and both records in block 0:
   ROADMAP's qualification criteria are met.
 - The on-device apps (Android and iOS hardware-in-the-loop) run their own demodulators and do
   not decode profiles 11 to 15.
-- The synthetic channel's echo stays inside the guard; it does not show what the long guard
-  buys over profiles 1 to 10, which the 2026-11-30 recordings show.
+- The synthetic channel's echo stays inside the guard, so it does not measure what the long
+  guard buys. On 2026-11-30 only profiles 2 and 7 were sent over the air; what longer guards buy
+  over profiles 1 to 10 as a group has not been measured.
