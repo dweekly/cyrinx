@@ -180,11 +180,18 @@ final class MessageLink {
 
     /// The receipt invariant for one sender: every message it reports
     /// receiptConfirmed was claimed, byte for byte, by the other endpoint.
+    /// Each confirmation consumes a distinct claim: two confirmed sends of
+    /// the same bytes need two deliveries.
     func falseReceipts(from sender: Int) -> [String] {
-        sent[sender].compactMap { message in
-            guard transfer(sender, message.id)?.outcome == CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED,
-                !claimed[1 - sender].contains(message.bytes)
-            else { return nil }
+        var unmatched = claimed[1 - sender]
+        return sent[sender].compactMap { message in
+            guard transfer(sender, message.id)?.outcome == CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED else {
+                return nil
+            }
+            if let index = unmatched.firstIndex(of: message.bytes) {
+                unmatched.remove(at: index)
+                return nil
+            }
             return "transfer \(message.id) confirmed but never delivered"
         }
     }

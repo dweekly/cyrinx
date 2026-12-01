@@ -269,9 +269,14 @@ static bool plan_empty(const session_messages_t *msg);
  * when the lease is shorter). Runs inside an input handler, which commits any
  * terminal outcome it publishes. A message whose rounds are spent ends here
  * and the next one is planned instead. */
+static uint32_t ack_fragments(const session_messages_t *msg);
+
 static void ensure_plan(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
     uint64_t budget = turn_budget(session);
+    /* Acknowledgements owed go first in the turn: plan with what they leave. */
+    uint64_t owed = msg->ack_due ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
+    budget = budget > owed ? budget - owed : 0u;
     /* An announcement and at least one frame must fit; a shorter turn (an
      * idle poll's lease) is returned with the pending flag instead. */
     if (budget < session->control_airtime_ticks + session->bulk_airtime_ticks) {
@@ -289,8 +294,13 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             return;
         }
         if (transfer->rounds >= session->max_rounds) {
-            finish(session, transfer, evidence_outcome(transfer), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
-            continue;
+            /* Rounds are spent. A receipt sent just before this turn began
+             * can still be decoded within the latency bound, so the message
+             * ends that much later (in the timer) unless a receipt comes. */
+            if (transfer->exhaust_at == 0) {
+                transfer->exhaust_at = session_add_ticks(session->now, session->turn_latency_ticks);
+            }
+            return;
         }
         /* What this turn still allows: earlier messages may have used it. */
         uint64_t frames = (budget - session->control_airtime_ticks) / session->bulk_airtime_ticks;
@@ -595,12 +605,27 @@ static void held_span(const session_messages_t *msg, uint32_t *first, uint32_t *
  * last held segment (three-byte bitmaps in the 16-byte class while two
  * suffice, else 51-byte bitmaps in the 64-byte class); for a reliable
  * message that already ended here, its receipt or refusal again. */
+/* Fragments in this turn's acknowledgement (one for a receipt or refusal). */
+static uint32_t ack_fragments(const session_messages_t *msg) {
+    if (!msg->rx_valid || !msg->rx.reliable) {
+        return 1;
+    }
+    uint32_t first = 0;
+    uint32_t end = 0;
+    held_span(msg, &first, &end);
+    uint32_t span = end > first ? end - first : 0;
+    uint32_t bytes =
+        span > 2u * 8u * SESSION_ACK_SHORT_BITMAP ? SESSION_ACK_LONG_BITMAP : SESSION_ACK_SHORT_BITMAP;
+    uint32_t fragments = span == 0 ? 1u : (span + bytes * 8u - 1u) / (bytes * 8u);
+    return fragments < MAX_ACK_FRAGMENTS ? fragments : MAX_ACK_FRAGMENTS;
+}
+
 static bool transmit_ack(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
     session_ack_t ack;
     memset(&ack, 0, sizeof(ack));
     ack.association = session->conn.association;
-    uint32_t fragments = 1;
+    uint32_t fragments = ack_fragments(msg);
     if (msg->rx_valid && msg->rx.reliable) {
         uint32_t first = 0;
         uint32_t end = 0;
@@ -609,8 +634,6 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
         uint32_t bytes =
             span > 2u * 8u * SESSION_ACK_SHORT_BITMAP ? SESSION_ACK_LONG_BITMAP : SESSION_ACK_SHORT_BITMAP;
         uint32_t bits = bytes * 8u;
-        fragments = span == 0 ? 1u : (span + bits - 1u) / bits;
-        fragments = fragments < MAX_ACK_FRAGMENTS ? fragments : MAX_ACK_FRAGMENTS;
         uint32_t start = first + msg->ack_sent * bits; /* first <= 1024, so no wrap */
         ack.message_id = msg->rx.message_id;
         memcpy(ack.digest, msg->rx.digest, 2);
@@ -839,6 +862,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
     msg->rx_valid = true;
     msg->rx_segments = segments;
     msg->rx_last_at = session->now;
+    msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
 }
 
@@ -879,7 +903,9 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
     }
     bool all_sent = bit_count(msg->sent) == transfer->segments;
     if ((ack->flags & (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED)) != 0) {
-        if (!all_sent) {
+        /* A receipt needs every segment sent; a refusal (a conflict ends
+         * reassembly early) does not. */
+        if ((ack->flags & SESSION_ACK_COMPLETE) != 0 && !all_sent) {
             msg->acks_rejected++; /* a receipt for a message not yet wholly sent */
             return;
         }
@@ -1097,11 +1123,16 @@ void session_transfer_timer(cyrinx_session_engine_t *session) {
         } else if (transfer->id != 0 && transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
                    transfer->state == CYRINX_SESSION_TRANSFER_RENDERED) {
             set_state(session, transfer, CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT); /* reliable */
+        } else if (transfer->id != 0 && !terminal(transfer) && transfer->exhaust_at != 0 &&
+                   session->now >= transfer->exhaust_at) {
+            finish(session, transfer, evidence_outcome(transfer), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
+            ensure_plan(session);
         }
     }
     if (msg->rx_valid &&
         session->now >= session_add_ticks(msg->rx_last_at, session->reassembly_timeout_ticks)) {
         transfer_t *transfer = find_transfer(session, msg->rx_transfer);
+        remember_end(session, true); /* a retry of it is answered with a refusal */
         rx_end(session, transfer != NULL ? evidence_outcome(transfer) : CYRINX_SESSION_OUTCOME_FAILED,
                CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT);
     }
@@ -1109,11 +1140,22 @@ void session_transfer_timer(cyrinx_session_engine_t *session) {
 
 uint64_t session_transfer_deadline(const cyrinx_session_engine_t *session) {
     const session_messages_t *msg = &session->msg;
+    uint64_t deadline = 0;
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
-        if (msg->transfers[i].id != 0 && msg->transfers[i].direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
-            msg->transfers[i].state == CYRINX_SESSION_TRANSFER_RENDERED) {
+        const transfer_t *transfer = &msg->transfers[i];
+        if (transfer->id != 0 && transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
+            transfer->state == CYRINX_SESSION_TRANSFER_RENDERED) {
             return session->now != 0 ? session->now : 1u; /* the next reducer turn */
         }
+        if (transfer->id != 0 && !terminal(transfer) && transfer->exhaust_at != 0 &&
+            (deadline == 0 || transfer->exhaust_at < deadline)) {
+            deadline = transfer->exhaust_at;
+        }
+    }
+    if (deadline != 0) {
+        uint64_t rx =
+            msg->rx_valid ? session_add_ticks(msg->rx_last_at, session->reassembly_timeout_ticks) : 0;
+        return rx != 0 && rx < deadline ? rx : deadline;
     }
     return msg->rx_valid ? session_add_ticks(msg->rx_last_at, session->reassembly_timeout_ticks) : 0;
 }

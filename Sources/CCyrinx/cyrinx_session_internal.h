@@ -53,6 +53,7 @@ typedef struct session_transfer {
     uint8_t digest[4];
     uint64_t end_epoch;      /* the commit of its last published change: the record is */
     uint64_t end_generation; /* not reused before the live cursor acknowledged it */
+    uint64_t exhaust_at;     /* rounds spent: it ends here unless a receipt comes first (C3-22) */
 } session_transfer_t;
 
 /* Message state: outbound progress of the head of the queue, the one inbound

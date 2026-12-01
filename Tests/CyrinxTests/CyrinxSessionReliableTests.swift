@@ -291,3 +291,86 @@ enum Reliable {
         #expect(try traces(12) != traces(13))
     }
 }
+
+/// Regressions for the first review of C3-22.
+@Suite struct CyrinxSessionReliableReviewTests {
+    @Test func aReceiptDecodedJustAfterTheTurnCameBackStillCounts() throws {
+        let link = try MessageLink(seed: 6) { _, config in config.max_rounds = 1 }
+        #expect(link.establish())
+        link.air.faults.maxDelay = 2000  // within the 2,000-tick latency bound
+        let sent = link.send(0, messageBytes(200, seed: 6), reliable: true)
+        link.run(until: link.air.now + 200_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        #expect(link.falseReceipts(from: 0).isEmpty && link.claimed[1].count == 1)
+    }
+
+    @Test func owedAcknowledgementsAreBudgetedBeforeAResponderSpendsARound() throws {
+        let link = try MessageLink(seed: 7) { node, config in
+            config.turn_lease_ticks = 11008
+            if node == 1 { config.max_rounds = 1 }
+        }
+        #expect(link.establish())
+        var first = true
+        link.air.blockFaults = { _, count in
+            defer { first = false }
+            return (0..<count).map { !(first && $0 == 0) }
+        }
+        link.send(0, messageBytes(44 * 248, seed: 7), reliable: true)
+        let reply = link.send(1, [42], reliable: true)
+        link.run(until: link.air.now + 800_000) { link.settled }
+        #expect(link.transfer(1, reply.handle)?.outcome == confirmed)
+        #expect(link.claimed[0] == [[42]])
+    }
+
+    @Test func aRefusalBeforeEverySegmentWasSentEndsTheMessage() throws {
+        let link = try MessageLink(seed: 8)
+        #expect(link.establish())
+        link.air.dropFrame = { _, bytes, bulk in !bulk && wireType(bytes) == 8 }
+        let bytes = messageBytes(12 * 11 * 248, seed: 8)
+        let sent = link.send(0, bytes, reliable: true)
+        link.run(until: link.air.now + 30_000) { (link.transfer(0, sent.handle)?.state ?? 0) >= 2 }
+        let view = try #require(link.transfer(0, sent.handle))
+        let tag = link.nodes[0].snapshot().connection.tag
+        link.inject(
+            0, control: makeAck(tag: tag, id: UInt16(view.message_id), digest: digestPrefix(bytes), flags: 2))
+        #expect(link.transfer(0, sent.handle)?.reason == CYRINX_SESSION_REASON_REMOTE_REFUSED.rawValue)
+    }
+
+    @Test func aReusedIdAfterOtherMessagesIsANewMessageNotACachedReceipt() throws {
+        let link = try MessageLink(seed: 9)
+        #expect(link.establish())
+        let (tag, dir) = link.peerAddress(of: 1)
+        let payload = messageBytes(300, seed: 9)
+        for (id, reliable) in [(UInt16(1), true), (10000, false), (20000, false), (32767, false), (1, true)] {
+            let announce = makeAnnounce(
+                tag: tag, id: dir | id, length: 300, digest: digestPrefix(payload), reliable: reliable)
+            link.inject(1, control: announce)
+            link.inject(1, blocks: makeBlocks(tag: tag, id: dir | id, message: payload))
+            link.drainMailboxes()
+        }
+        #expect(link.claimed[1].count == 5)
+    }
+
+    @Test func twoConfirmedSendsOfTheSameBytesNeedTwoDeliveries() throws {
+        let link = try MessageLink(seed: 10)
+        #expect(link.establish())
+        let bytes = messageBytes(400, seed: 10)
+        let genuine = link.send(0, bytes, reliable: true)
+        link.run(until: link.air.now + 200_000) { link.transfer(0, genuine.handle)?.state == terminal }
+        #expect(link.transfer(0, genuine.handle)?.outcome == confirmed && link.claimed[1] == [bytes])
+        // The same bytes again; this time the receiver never completes it and
+        // a third party forges the receipt.
+        link.air.blockFaults = { _, count in [false] + Array(repeating: true, count: count - 1) }
+        link.air.dropFrame = { _, frame, bulk in !bulk && wireType(frame) == 8 }
+        let forged = link.send(0, bytes, reliable: true)
+        link.run(until: link.air.now + 100_000) {
+            link.transfer(0, forged.handle)?.state == CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT.rawValue
+        }
+        let view = try #require(link.transfer(0, forged.handle))
+        let tag = link.nodes[0].snapshot().connection.tag
+        link.inject(
+            0, control: makeAck(tag: tag, id: UInt16(view.message_id), digest: digestPrefix(bytes), flags: 1))
+        #expect(link.transfer(0, forged.handle)?.outcome == confirmed && link.claimed[1].count == 1)
+        #expect(link.falseReceipts(from: 0).count == 1)
+    }
+}
