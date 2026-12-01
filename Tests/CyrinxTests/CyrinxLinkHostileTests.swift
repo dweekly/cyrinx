@@ -26,8 +26,9 @@ private func put(_ value: UInt64, _ width: Int, into bytes: inout [UInt8], at of
     for i in 0..<width { bytes[offset + i] = UInt8(truncatingIfNeeded: value >> (8 * UInt64(width - 1 - i))) }
 }
 
-/// A data-fragment frame payload in the link's version-1 layout (cyrinx_link.c, section 1), with a
-/// valid header CRC and a valid data CRC for whatever geometry the caller claims.
+// A data-fragment frame payload in the link's version-1 layout (cyrinx_link.c, section 1), with a
+// valid header CRC and a valid data CRC for whatever geometry the caller claims.
+// swiftlint:disable:next function_parameter_count
 func forgedFragment(
     sender: UInt32, target: UInt32, transfer: UInt16, index: UInt8, count: UInt8, messageLength: UInt32,
     messageCRC: UInt32, offset: UInt32, data: [UInt8]
@@ -64,7 +65,8 @@ func frameAudio(profile id: UInt32, payload: [UInt8], gain: Float = 0.5) -> [Flo
     result.abi_version = CYRINX_BATCH_RESULT_ABI_VERSION
     let status = payload.withUnsafeBufferPointer { bytes in
         pcm.withUnsafeMutableBufferPointer {
-            cyrinx_batch_encode_v2(&profile, bytes.baseAddress, bytes.count, $0.baseAddress, $0.count, &result)
+            cyrinx_batch_encode_v2(
+                &profile, bytes.baseAddress, bytes.count, $0.baseAddress, $0.count, &result)
         }
     }
     precondition(status == CYRINX_STATUS_OK)
@@ -73,9 +75,10 @@ func frameAudio(profile id: UInt32, payload: [UInt8], gain: Float = 0.5) -> [Flo
 
 @Suite("Live link: input from an unauthenticated peer")
 struct CyrinxLinkHostileTests {
-    /// After a real message, a forged sender (with the real peer's wire id, which is public: it is
-    /// in every beacon) declares a second message with the first message's length and CRC but
-    /// fragments that do not carry those bytes. Nothing of the first message may come back.
+    // After a real message, a forged sender (with the real peer's wire id, which is public: it is
+    // in every beacon) declares a second message with the first message's length and CRC but
+    // fragments that do not carry those bytes. Nothing of the first message may come back.
+    // swiftlint:disable function_body_length
     @Test("A forged message cannot deliver or confirm bytes left over from an earlier one")
     func staleBytesNeverDelivered() throws {
         let pair = try makeLinkPair(seed: 81)
@@ -89,26 +92,33 @@ struct CyrinxLinkHostileTests {
         let local = connection.local_wire_id
         let length = UInt32(first.count)
         let crc = crc32(first)
+        // swiftlint:disable trailing_comma
         let forgeries: [[UInt8]] = [
             // One fragment of zero bytes claiming the whole message: completes nothing.
-            forgedFragment(sender: peer, target: local, transfer: 0x7001, index: 0, count: 1,
-                           messageLength: length, messageCRC: crc, offset: 0, data: []),
+            forgedFragment(
+                sender: peer, target: local, transfer: 0x7001, index: 0, count: 1,
+                messageLength: length, messageCRC: crc, offset: 0, data: []),
             // The right length, placed past the start so [0, n) would be stale.
-            forgedFragment(sender: peer, target: local, transfer: 0x7002, index: 0, count: 1,
-                           messageLength: length, messageCRC: crc, offset: 8, data: Array(first[8...])),
+            forgedFragment(
+                sender: peer, target: local, transfer: 0x7002, index: 0, count: 1,
+                messageLength: length, messageCRC: crc, offset: 8, data: Array(first[8...])),
             // Two fragments of one byte each, as if the whole message were two bytes long per fragment.
-            forgedFragment(sender: peer, target: local, transfer: 0x7003, index: 1, count: 2,
-                           messageLength: length, messageCRC: crc, offset: 1, data: [first[1]]),
+            forgedFragment(
+                sender: peer, target: local, transfer: 0x7003, index: 1, count: 2,
+                messageLength: length, messageCRC: crc, offset: 1, data: [first[1]]),
             // A fragment count far beyond the limit.
-            forgedFragment(sender: peer, target: local, transfer: 0x7004, index: 0, count: 200,
-                           messageLength: 1_000_000, messageCRC: crc, offset: 0, data: [0])
+            forgedFragment(
+                sender: peer, target: local, transfer: 0x7004, index: 0, count: 200,
+                messageLength: 1_000_000, messageCRC: crc, offset: 0, data: [0]),
         ]
+        // swiftlint:enable trailing_comma
         // The real peer goes quiet (stops), so nothing it sends collides with the forgeries; B
         // still holds the connection, as it has no liveness check of its own.
         pair.a.stop()
-        try #require(pair.run(seconds: 30) {
-            pair.a.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
-        })
+        try #require(
+            pair.run(seconds: 30) {
+                pair.a.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
+            })
         let before = pair.b.snapshot()
         let ignoredBefore = before.frames_ignored
         let receivedBefore = pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).count
@@ -117,7 +127,8 @@ struct CyrinxLinkHostileTests {
         var remaining = forgeries
         pair.run(seconds: 120) {
             if !pair.injectionPending, let next = remaining.first,
-               pair.b.rendered.suffix(48000).allSatisfy({ $0 == 0 }) {
+                pair.b.rendered.suffix(48000).allSatisfy({ $0 == 0 })
+            {
                 pair.injectIntoB = frameAudio(profile: 12, payload: next)  // B receives profile 12
                 remaining.removeFirst()
             }
@@ -126,19 +137,26 @@ struct CyrinxLinkHostileTests {
         pair.run(seconds: 20)
         let s = pair.b.snapshot()
         #expect(remaining.isEmpty)
-        #expect(s.frames_received - s.self_frames_gated >= before.frames_received - before.self_frames_gated + 4,
-                "all four forgeries were decoded by B")
+        #expect(
+            s.frames_received - s.self_frames_gated >= before.frames_received - before.self_frames_gated + 4,
+            "all four forgeries were decoded by B")
         let after = pair.b.transfers(direction: CYRINX_LINK_DIRECTION_INBOUND)
-        #expect(pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).count == receivedBefore,
-                "no forged fragment created a transfer: \(after.map(describe))")
-        #expect(!pair.b.events.dropFirst().contains {
-            $0.kind == CYRINX_LINK_EVENT_TRANSFER && $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED
-                && $0.transfer != inbound.transfer
-        })
+        #expect(
+            pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).count == receivedBefore,
+            "no forged fragment created a transfer: \(after.map(describe))")
+        #expect(
+            !pair.b.events.dropFirst().contains {
+                $0.kind == CYRINX_LINK_EVENT_TRANSFER && $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED
+                    && $0.transfer != inbound.transfer
+            })
         #expect(pair.b.snapshot().mailbox_count == 0)
         // Three are refused by the geometry check; the fourth's fragment count fails the header.
-        #expect(s.frames_ignored >= ignoredBefore + 3, "ignored \(ignoredBefore)->\(s.frames_ignored) unparsed \(before.frames_unparsed)->\(s.frames_unparsed) frames \(before.frames_received)->\(s.frames_received) gated \(before.self_frames_gated)->\(s.self_frames_gated) conn \(s.connection_state) life \(s.lifecycle)")
+        #expect(
+            s.frames_ignored >= ignoredBefore + 3,
+            "frames ignored \(ignoredBefore) -> \(s.frames_ignored)"
+        )
         #expect(s.frames_unparsed >= before.frames_unparsed + 1)
         #expect(pair.b.isConnected)
     }
+    // swiftlint:enable function_body_length
 }

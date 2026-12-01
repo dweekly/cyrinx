@@ -68,7 +68,9 @@ final class LinkEndpoint {
     @discardableResult
     func send(_ bytes: [UInt8], flags: UInt32 = 0) -> UInt64 {
         var command: UInt64 = 0
-        let status = bytes.withUnsafeBufferPointer { cyrinx_link_send(link, $0.baseAddress, $0.count, flags, &command) }
+        let status = bytes.withUnsafeBufferPointer {
+            cyrinx_link_send(link, $0.baseAddress, $0.count, flags, &command)
+        }
         precondition(status == CYRINX_STATUS_OK, "send enqueue failed: \(status)")
         return command
     }
@@ -206,6 +208,7 @@ final class LinkVirtualChannel {
         return source[i] * (1 - frac) + source[i + 1] * frac
     }
 
+    // swiftlint:disable:next function_parameter_count
     private func captureFor(
         _ own: UnsafeBufferPointer<Float>, far: UnsafeBufferPointer<Float>, start: Int, count: Int,
         farRate: Double, lost: [Range<Int>], noiseOffset: Int
@@ -241,14 +244,16 @@ final class LinkVirtualChannel {
         let rateAtoB = 1.0 / rateBtoA
         let captureA = a.rendered.withUnsafeBufferPointer { own in
             b.rendered.withUnsafeBufferPointer { far in
-                captureFor(own, far: far, start: start, count: count, farRate: rateBtoA, lost: lostSpansFromB,
-                           noiseOffset: 0)
+                captureFor(
+                    own, far: far, start: start, count: count, farRate: rateBtoA, lost: lostSpansFromB,
+                    noiseOffset: 0)
             }
         }
         let captureB = b.rendered.withUnsafeBufferPointer { own in
             a.rendered.withUnsafeBufferPointer { far in
-                captureFor(own, far: far, start: start, count: count, farRate: rateAtoB, lost: lostSpansFromA,
-                           noiseOffset: 40503)
+                captureFor(
+                    own, far: far, start: start, count: count, farRate: rateAtoB, lost: lostSpansFromA,
+                    noiseOffset: 40503)
             }
         }
         var mixedB = captureB
@@ -308,8 +313,12 @@ func makeLinkPair(
 }
 
 func describe(_ event: cyrinx_link_event_t) -> String {
-    let kinds = [1: "lifecycle", 2: "peer-found", 3: "peer-lost", 4: "connection", 5: "transfer", 6: "rejected",
-                 7: "events-lost"]
+    // swiftlint:disable trailing_comma
+    let kinds = [
+        1: "lifecycle", 2: "peer-found", 3: "peer-lost", 4: "connection", 5: "transfer", 6: "rejected",
+        7: "events-lost",
+    ]
+    // swiftlint:enable trailing_comma
     let kind = kinds[Int(event.kind)] ?? "\(event.kind)"
     return "t=\(event.tick) \(kind) state=\(event.state) outcome=\(event.outcome) reason=\(event.reason) "
         + "dir=\(event.direction) role=\(event.role) transfer=\(event.transfer) mask=\(event.fragment_mask) "

@@ -112,29 +112,29 @@ typedef struct cyrinx_link_allocator {
 typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;
-    uint32_t bearer;             /* CYRINX_LINK_BEARER_* */
-    uint32_t tx_profile_id;      /* registered v2 profile this endpoint transmits */
-    uint32_t rx_profile_id;      /* registered v2 profile this endpoint receives */
-    uint32_t channel_count;      /* capture channels: 1, or 2 interleaved (primary first) */
-    uint32_t control_geometry;   /* CYRINX_CONTROL_GEOMETRY_* (MFSK bearer only) */
-    uint32_t service_id;         /* 16-bit service id carried in beacons */
-    uint64_t random_seed;        /* nonzero; distinct per endpoint (engine identity) */
-    uint32_t max_message_bytes;  /* 1..CYRINX_LINK_MAX_MESSAGE_BYTES and at most what
-                                  * CYRINX_LINK_MAX_FRAGMENTS frames of the transmit profile hold */
-    uint32_t outbound_capacity;  /* 1..CYRINX_LINK_MAX_OUTBOUND */
-    uint32_t mailbox_capacity;   /* 1..CYRINX_LINK_MAX_MAILBOX */
-    uint32_t event_capacity;     /* 1..CYRINX_LINK_MAX_EVENTS */
-    uint32_t command_capacity;   /* 1..CYRINX_LINK_MAX_COMMANDS */
-    uint32_t connect_attempts;   /* CONNECTs an initiator sends before failing */
-    uint64_t beacon_interval_ticks; /* passed to the engine */
-    uint64_t beacon_jitter_ticks;   /* passed to the engine */
-    uint64_t peer_expiry_ticks;     /* passed to the engine */
-    uint64_t connect_timeout_ticks; /* initiator: from a CONNECT's last sample to the ACCEPT */
-    uint64_t establish_timeout_ticks; /* responder: from election to a CONNECT */
-    uint64_t receipt_timeout_ticks;   /* sender: from a message's last sample to its receipt */
+    uint32_t bearer;                   /* CYRINX_LINK_BEARER_* */
+    uint32_t tx_profile_id;            /* registered v2 profile this endpoint transmits */
+    uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives */
+    uint32_t channel_count;            /* capture channels: 1, or 2 interleaved (primary first) */
+    uint32_t control_geometry;         /* CYRINX_CONTROL_GEOMETRY_* (MFSK bearer only) */
+    uint32_t service_id;               /* 16-bit service id carried in beacons */
+    uint64_t random_seed;              /* nonzero; distinct per endpoint (engine identity) */
+    uint32_t max_message_bytes;        /* 1..CYRINX_LINK_MAX_MESSAGE_BYTES and at most what
+                                        * CYRINX_LINK_MAX_FRAGMENTS frames of the transmit profile hold */
+    uint32_t outbound_capacity;        /* 1..CYRINX_LINK_MAX_OUTBOUND */
+    uint32_t mailbox_capacity;         /* 1..CYRINX_LINK_MAX_MAILBOX */
+    uint32_t event_capacity;           /* 1..CYRINX_LINK_MAX_EVENTS */
+    uint32_t command_capacity;         /* 1..CYRINX_LINK_MAX_COMMANDS */
+    uint32_t connect_attempts;         /* CONNECTs an initiator sends before failing */
+    uint64_t beacon_interval_ticks;    /* passed to the engine */
+    uint64_t beacon_jitter_ticks;      /* passed to the engine */
+    uint64_t peer_expiry_ticks;        /* passed to the engine */
+    uint64_t connect_timeout_ticks;    /* initiator: from a CONNECT's last sample to the ACCEPT */
+    uint64_t establish_timeout_ticks;  /* responder: from election to a CONNECT */
+    uint64_t receipt_timeout_ticks;    /* sender: from a message's last sample to its receipt */
     uint64_t reassembly_timeout_ticks; /* receiver: from the last fragment heard to a verdict */
-    uint64_t turn_guard_ticks;        /* quiet time after channel activity before any transmission */
-    uint64_t responder_holdoff_ticks; /* responder: quiet time before it starts a message */
+    uint64_t turn_guard_ticks;         /* quiet time after channel activity before any transmission */
+    uint64_t responder_holdoff_ticks;  /* responder: quiet time before it starts a message */
     uint32_t self_gate_margin_samples; /* receive gate around own transmissions, each side */
     uint32_t lead_in_samples;          /* transmitter silence before a frame from idle */
     uint32_t gap_samples;              /* transmitter silence between back-to-back frames */
@@ -150,11 +150,12 @@ typedef struct cyrinx_link_config {
 CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 /* ---------------- Events ---------------- */
-#define CYRINX_LINK_EVENT_LIFECYCLE 1u  /* state: cyrinx_session_lifecycle_t; reason: cyrinx_session_reason_t */
-#define CYRINX_LINK_EVENT_PEER_FOUND 2u /* peer, peer_wire_id; value: nonce */
-#define CYRINX_LINK_EVENT_PEER_LOST 3u  /* peer, peer_wire_id; reason: cyrinx_session_reason_t */
-#define CYRINX_LINK_EVENT_CONNECTION 4u /* connection, state, role, reason, peer_wire_id */
-#define CYRINX_LINK_EVENT_TRANSFER 5u   /* transfer, direction, state, outcome, reason, evidence */
+#define CYRINX_LINK_EVENT_LIFECYCLE                                                                          \
+    1u /* state: cyrinx_session_lifecycle_t; reason: cyrinx_session_reason_t */
+#define CYRINX_LINK_EVENT_PEER_FOUND 2u       /* peer, peer_wire_id; value: nonce */
+#define CYRINX_LINK_EVENT_PEER_LOST 3u        /* peer, peer_wire_id; reason: cyrinx_session_reason_t */
+#define CYRINX_LINK_EVENT_CONNECTION 4u       /* connection, state, role, reason, peer_wire_id */
+#define CYRINX_LINK_EVENT_TRANSFER 5u         /* transfer, direction, state, outcome, reason, evidence */
 #define CYRINX_LINK_EVENT_COMMAND_REJECTED 6u /* command, status, reason */
 #define CYRINX_LINK_EVENT_EVENTS_LOST 7u      /* value: events dropped since the previous report */
 
@@ -181,9 +182,11 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 /* Terminal outcomes. */
 #define CYRINX_LINK_OUTCOME_NONE 0u
 #define CYRINX_LINK_OUTCOME_BEST_EFFORT_COMPLETE 1u /* outbound, best effort: every sample rendered */
-#define CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED 2u    /* outbound: the peer's receipt says it admitted all of it */
-#define CYRINX_LINK_OUTCOME_RECEIVED 3u             /* inbound: complete, CRC-valid, in the mailbox */
-#define CYRINX_LINK_OUTCOME_PARTIAL 4u              /* some fragments arrived; fragment_mask says which */
+#define CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED                                                                \
+    2u                                  /* outbound: the peer's receipt says it admitted all of it           \
+                                         */
+#define CYRINX_LINK_OUTCOME_RECEIVED 3u /* inbound: complete, CRC-valid, in the mailbox */
+#define CYRINX_LINK_OUTCOME_PARTIAL 4u  /* some fragments arrived; fragment_mask says which */
 #define CYRINX_LINK_OUTCOME_FAILED 5u
 #define CYRINX_LINK_OUTCOME_CANCELLED 6u
 
@@ -198,15 +201,15 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER 7u
 #define CYRINX_LINK_REASON_CANCEL_DURING_RENDER 8u
 #define CYRINX_LINK_REASON_CANCEL_AFTER_RENDER 9u
-#define CYRINX_LINK_REASON_SUPERSEDED 10u        /* inbound: the peer started another message */
-#define CYRINX_LINK_REASON_MAILBOX_FULL 11u      /* inbound: complete but no mailbox slot */
-#define CYRINX_LINK_REASON_INTEGRITY 12u         /* inbound: fragments complete, message CRC wrong */
-#define CYRINX_LINK_REASON_TOO_LARGE 13u         /* send: larger than max_message_bytes */
-#define CYRINX_LINK_REASON_QUEUE_FULL 14u        /* send: outbound_capacity reached */
-#define CYRINX_LINK_REASON_UNKNOWN_TRANSFER 15u  /* cancel: no such outbound transfer */
-#define CYRINX_LINK_REASON_ALREADY_TERMINAL 16u  /* cancel: the transfer had already ended */
-#define CYRINX_LINK_REASON_LIFECYCLE 17u         /* the engine refused the command; status says why */
-#define CYRINX_LINK_REASON_RENDER_FAILED 18u     /* the transmitter could not render a frame */
+#define CYRINX_LINK_REASON_SUPERSEDED 10u       /* inbound: the peer started another message */
+#define CYRINX_LINK_REASON_MAILBOX_FULL 11u     /* inbound: complete but no mailbox slot */
+#define CYRINX_LINK_REASON_INTEGRITY 12u        /* inbound: fragments complete, message CRC wrong */
+#define CYRINX_LINK_REASON_TOO_LARGE 13u        /* send: larger than max_message_bytes */
+#define CYRINX_LINK_REASON_QUEUE_FULL 14u       /* send: outbound_capacity reached */
+#define CYRINX_LINK_REASON_UNKNOWN_TRANSFER 15u /* cancel: no such outbound transfer */
+#define CYRINX_LINK_REASON_ALREADY_TERMINAL 16u /* cancel: the transfer had already ended */
+#define CYRINX_LINK_REASON_LIFECYCLE 17u        /* the engine refused the command; status says why */
+#define CYRINX_LINK_REASON_RENDER_FAILED 18u    /* the transmitter could not render a frame */
 
 /* Send flags. */
 #define CYRINX_LINK_SEND_BEST_EFFORT 1u /* complete at the last rendered sample; no receipt requested */
@@ -256,20 +259,20 @@ typedef struct cyrinx_link_snapshot {
     uint64_t tick;
     uint64_t captured_samples; /* sample frames pushed or declared missing */
     uint64_t rendered_samples;
-    uint64_t frames_received;  /* bulk frames delivered by the receiver */
-    uint64_t control_received; /* MFSK control messages delivered */
-    uint64_t self_frames_gated; /* own frames dropped by the sample-position gate */
-    uint64_t self_frames_by_id; /* own frames that passed the gate and were dropped by sender id */
-    uint64_t frames_unparsed;   /* frames with no valid header, or of a foreign format */
-    uint64_t fragments_damaged; /* data frames with a valid header and damaged data */
-    uint64_t frames_ignored;    /* well-formed frames not for this link's connection */
-    uint64_t events_dropped;    /* events lost to a full event queue */
-    uint64_t receiver_overflows; /* capture pushes the receivers could not store in full */
-    uint64_t transmissions;     /* frames or control messages handed to the transmitter */
+    uint64_t frames_received;         /* bulk frames delivered by the receiver */
+    uint64_t control_received;        /* MFSK control messages delivered */
+    uint64_t self_frames_gated;       /* own frames dropped by the sample-position gate */
+    uint64_t self_frames_by_id;       /* own frames that passed the gate and were dropped by sender id */
+    uint64_t frames_unparsed;         /* frames with no valid header, or of a foreign format */
+    uint64_t fragments_damaged;       /* data frames with a valid header and damaged data */
+    uint64_t frames_ignored;          /* well-formed frames not for this link's connection */
+    uint64_t events_dropped;          /* events lost to a full event queue */
+    uint64_t receiver_overflows;      /* capture pushes the receivers could not store in full */
+    uint64_t transmissions;           /* frames or control messages handed to the transmitter */
     uint64_t engine_control_rejected; /* from the engine snapshot */
-    uint64_t carrier_deferrals; /* transmissions held because a frame was being received */
-    uint64_t render_underruns;  /* transmitter underrun samples */
-    uint64_t transfers_started; /* outbound and inbound transfers created */
+    uint64_t carrier_deferrals;       /* transmissions held because a frame was being received */
+    uint64_t render_underruns;        /* transmitter underrun samples */
+    uint64_t transfers_started;       /* outbound and inbound transfers created */
     uint64_t reserved0;
 } cyrinx_link_snapshot_t;
 
@@ -282,7 +285,8 @@ typedef struct cyrinx_link cyrinx_link_t;
  * geometry), UNSUPPORTED (a profile not at 48 kHz, or max_message_bytes beyond
  * CYRINX_LINK_MAX_FRAGMENTS frames), INTERNAL (allocation failure).
  * *out_link is written only on success. */
-CYRINX_API cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrinx_link_t **out_link);
+CYRINX_API cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config,
+                                                  cyrinx_link_t **out_link);
 
 /* Release everything. NULL is a no-op. No other call may be in progress. */
 CYRINX_API void cyrinx_link_destroy(cyrinx_link_t *link);
@@ -312,7 +316,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_start(cyrinx_link_t *link, uint64_t *
 CYRINX_API cyrinx_abi_status_t cyrinx_link_stop(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,
                                                 uint32_t flags, uint64_t *out_command);
-CYRINX_API cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t transfer, uint64_t *out_command);
+CYRINX_API cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t transfer,
+                                                  uint64_t *out_command);
 
 /* Worker. Do everything that is due: apply queued commands, execute the
  * engine's effects, process the receivers and turn what they decoded into
@@ -332,7 +337,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_claim(cyrinx_link_t *link, uint64_t t
                                                  size_t capacity, size_t *out_length);
 
 /* Worker. Write the counters (struct_size and abi_version preset). */
-CYRINX_API cyrinx_abi_status_t cyrinx_link_snapshot(const cyrinx_link_t *link, cyrinx_link_snapshot_t *out_snapshot);
+CYRINX_API cyrinx_abi_status_t cyrinx_link_snapshot(const cyrinx_link_t *link,
+                                                    cyrinx_link_snapshot_t *out_snapshot);
 
 #ifdef __cplusplus
 }
