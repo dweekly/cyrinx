@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1235 classified identities comprise the complete surface emitted by the
+The 1486 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 149 | 115 | 443 |
-| C | 45 | 99 | 522 | 126 | 792 |
-| **Total** | **98** | **225** | **671** | **241** | **1235** |
+| C | 45 | 99 | 773 | 126 | 1043 |
+| **Total** | **98** | **225** | **922** | **241** | **1486** |
 
 The Swift total includes 436 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -58,6 +58,7 @@ The C total includes all declarations from every header in
 | `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
 | `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
 | `cyrinx_control.h` | 0 | 0 | 42 | 0 | 42 |
+| `cyrinx_diag.h` | 0 | 0 | 251 | 0 | 251 |
 
 ## Reviewed Swift decisions
 
@@ -177,6 +178,10 @@ The entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11) codec
 over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
 ([CONTROL_BEARER.md](CONTROL_BEARER.md)), are new surface classified
 experimental until C3-12 promotes.
+
+The 251 entries of `cyrinx_diag.h`, the C core part of C3-26 structured
+diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new surface classified
+experimental until C3-26 promotes.
 
 ### Replace
 
