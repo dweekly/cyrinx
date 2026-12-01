@@ -28,6 +28,7 @@ private struct FacadeModel {
     var generation: UInt64 = 0
     var lifecycle = CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
     var reason: UInt32 = 0
+    var status: Int32 = 0
     var violations: [String] = []
 
     mutating func install(_ snapshot: cyrinx_session_snapshot_t) {
@@ -35,6 +36,7 @@ private struct FacadeModel {
         generation = snapshot.generation
         lifecycle = snapshot.lifecycle
         reason = snapshot.lifecycle_reason
+        status = snapshot.lifecycle_status
     }
 
     mutating func apply(_ commit: SessionCommit) {
@@ -50,6 +52,7 @@ private struct FacadeModel {
             }
             lifecycle = change.state
             reason = change.reason
+            status = Int32(bitPattern: UInt32(truncatingIfNeeded: change.value))
         }
     }
 }
@@ -81,6 +84,14 @@ private struct LifecycleWalk {
         for _ in 0..<steps {
             let before = engine.snapshot()
             let outcome = act()
+            let after = engine.snapshot()
+            // Every one-commit step's lifecycle change is a contract edge, even
+            // when the facade later misses that commit to overflow.
+            if outcome.commitCount == 1 && before.lifecycle != after.lifecycle
+                && !allowedLifecycleEdges.contains([before.lifecycle, after.lifecycle])
+            {
+                model.violations.append("step took edge \(before.lifecycle) -> \(after.lifecycle)")
+            }
             if outcome.status != CYRINX_STATUS_OK {
                 if !outcome.effects.isEmpty || !sameBytes(before, engine.snapshot()) {
                     model.violations.append("rejected input changed state")
@@ -93,6 +104,7 @@ private struct LifecycleWalk {
         let snapshot = engine.snapshot()
         if model.epoch != snapshot.epoch || model.generation != snapshot.generation
             || model.lifecycle != snapshot.lifecycle || model.reason != snapshot.lifecycle_reason
+            || model.status != snapshot.lifecycle_status
         {
             model.violations.append("facade projection differs from the snapshot")
         }
@@ -133,34 +145,54 @@ private struct LifecycleWalk {
     }
 
     /// Rebase, or, when the cursor was invalidated, subscribe afresh.
-    private mutating func recover() {
+    /// Returns false (and records a violation) when neither works.
+    private mutating func recover() -> Bool {
         var (step, snapshot) = engine.rebase(cursor)
         if step.status != CYRINX_STATUS_OK {
             (step, snapshot) = engine.subscribe()
             cursor = step.handle
             resubscriptions += 1
         }
-        if step.status != CYRINX_STATUS_OK { model.violations.append("recovery failed") }
+        guard step.status == CYRINX_STATUS_OK else {
+            model.violations.append("recovery failed")
+            return false
+        }
         model.install(snapshot)
+        return true
     }
 
     private mutating func drain() {
         while true {
             let (status, commit) = engine.peek(cursor)
-            if status == CYRINX_STATUS_ERR_NOT_FOUND { return }
-            guard status != CYRINX_STATUS_ERR_STATE, let commit else {
-                recover()
-                continue
+            switch status {
+            case CYRINX_STATUS_ERR_NOT_FOUND:
+                return
+            case CYRINX_STATUS_ERR_STATE:
+                guard recover() else { return }
+            case CYRINX_STATUS_OK:
+                guard let commit, consume(commit) else { return }
+            default:
+                model.violations.append("unexpected peek status \(status)")
+                return
             }
-            if commit.epoch != model.epoch {
-                // Deltas never cross an epoch boundary (contract section 7.4).
-                epochRebases += 1
-                recover()
-                continue
-            }
-            model.apply(commit)
-            engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
         }
+    }
+
+    /// Apply one commit and acknowledge it, or rebase on an epoch change.
+    /// Returns false when draining must stop.
+    private mutating func consume(_ commit: SessionCommit) -> Bool {
+        if commit.epoch != model.epoch {
+            // Deltas never cross an epoch boundary (contract section 7.4).
+            if model.epoch != 0 { epochRebases += 1 }
+            return recover()
+        }
+        model.apply(commit)
+        let acknowledged = engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        guard acknowledged.status == CYRINX_STATUS_OK else {
+            model.violations.append("acknowledgement refused")
+            return false
+        }
+        return true
     }
 }
 

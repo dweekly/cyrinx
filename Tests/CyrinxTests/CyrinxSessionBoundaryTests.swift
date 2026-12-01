@@ -14,6 +14,8 @@ import Testing
     }
 
     @Test func configurationIsValidatedBeforeAnyAllocation() {
+        let counter = AllocationCounter()
+        var allocator = counter.allocator
         var config = cyrinx_session_config_t()
         cyrinx_session_config_init(&config)
         var context: OpaquePointer?
@@ -27,7 +29,11 @@ import Testing
         for mutate in mutations {
             var copy = config
             mutate(&copy)
-            #expect(cyrinx_session_create(&copy, &context) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+            withUnsafePointer(to: &allocator) { pointer in
+                copy.allocator = pointer
+                #expect(cyrinx_session_create(&copy, &context) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+            }
+            #expect(counter.calls == 0, "rejected before any allocation")
             #expect(context == nil)
         }
     }
@@ -52,7 +58,8 @@ import Testing
         var seen: [(UInt64, UInt64)] = []
         while case (CYRINX_STATUS_OK, let commit?) = engine.peek(cursor) {
             seen.append((commit.epoch, commit.generation))
-            engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+            let acknowledged = engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+            try #require(acknowledged.status == CYRINX_STATUS_OK)
         }
         #expect(seen.map(\.0) == [1, 1, 1, 1, 2] && seen.map(\.1) == [1, 2, 3, 4, 1])
     }
@@ -69,19 +76,7 @@ import Testing
 
     @Test func injectedAllocatorIsUsedOnlyByCreateAndDestroy() throws {
         let counter = AllocationCounter()
-        var allocator = cyrinx_session_allocator_t(
-            allocate: { context, size in
-                let counter = Unmanaged<AllocationCounter>.fromOpaque(context!).takeUnretainedValue()
-                counter.live += 1
-                counter.calls += 1
-                return malloc(size)
-            },
-            release: { context, pointer in
-                let counter = Unmanaged<AllocationCounter>.fromOpaque(context!).takeUnretainedValue()
-                counter.live -= 1
-                free(pointer)
-            },
-            context: Unmanaged.passUnretained(counter).toOpaque())
+        var allocator = counter.allocator
         try withUnsafePointer(to: &allocator) { pointer in
             let engine = try SessionEngine { $0.allocator = pointer }
             let callsAfterCreate = counter.calls
@@ -98,4 +93,21 @@ import Testing
 final class AllocationCounter {
     var live = 0
     var calls = 0
+
+    /// An allocator that counts through this object; it must outlive every use.
+    var allocator: cyrinx_session_allocator_t {
+        cyrinx_session_allocator_t(
+            allocate: { context, size in
+                let counter = Unmanaged<AllocationCounter>.fromOpaque(context!).takeUnretainedValue()
+                counter.live += 1
+                counter.calls += 1
+                return malloc(size)
+            },
+            release: { context, pointer in
+                let counter = Unmanaged<AllocationCounter>.fromOpaque(context!).takeUnretainedValue()
+                counter.live -= 1
+                free(pointer)
+            },
+            context: Unmanaged.passUnretained(self).toOpaque())
+    }
 }

@@ -151,10 +151,12 @@ sleeps) cover each lifecycle edge and race of section 3 and each cursor rule
 above; they also run under `./scripts/test-sanitizers.sh`.
 
 Seeded random walks (300 seeds at three queue capacities, 80 inputs each,
-every lifecycle input valid or not) check each committed lifecycle change
-against the contract's edge list, that each rejected input left the snapshot
-byte-identical, and that a facade rebuilt only from commits and rebases
-(rebasing on every epoch change) matches the final snapshot. A deliberately
+every lifecycle input valid or not) check every step's lifecycle change, and
+every commit the facade reads, against the contract's edge list; that each
+rejected input left the snapshot byte-identical; and that a facade rebuilt
+only from commits and rebases (rebasing on every epoch change, failing on any
+unexpected read or refused acknowledgement) matches the final snapshot,
+including the host status behind a failure. A deliberately
 broken edge (`failed -> stopped`) makes them fail. One seed gives
 byte-identical step traces; another seed gives a different trace.
 
