@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "Sources/CCyrinx"
 OUTPUT = ROOT / "Tests/Fixtures/conformance/generated"
 REGISTRY = ROOT / "Tests/Fixtures/profiles/cyrinx_profiles_v2.json"
+MANIFEST = ROOT / "Tests/Fixtures/conformance/november-batch.json"
 SOURCES = ["cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_fft.c",
            "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c"]
 COMMAND = "scripts/generate-conformance-replays.py emit"
@@ -65,6 +66,7 @@ def main():
     if sys.byteorder != "little":
         raise SystemExit("the captures are little-endian and this host is not")
     registry = json.loads(REGISTRY.read_text())["profiles"]
+    listed = {case["name"]: case for case in json.loads(MANIFEST.read_text())["cases"]}
     rows, failures = [], []
     with tempfile.TemporaryDirectory(prefix="cyrinx-generated-replays-") as tmp:
         work = Path(tmp)
@@ -73,24 +75,32 @@ def main():
             profile = entry["id"]
             pcm, payload = generate(program, work, profile)
             path = capture_path(profile)
-            if command == "verify":
-                if not path.exists() or path.read_bytes() != pcm:
-                    failures.append(path.relative_to(ROOT).as_posix())
-                continue
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(pcm)
-            rows.append({
+            row = {
                 "name": f"generated-registered-{profile}", "registered_profile": profile,
                 "path": path.relative_to(ROOT).as_posix(), "pcm_format": "s16le", "origin": "generated",
                 "generator": COMMAND, "pcm_sha256": hashlib.sha256(staged(pcm)).hexdigest(),
                 "mask": "1" * entry["blockCount"], "valid_payload_sha256": hashlib.sha256(payload).hexdigest(),
-                "identity": entry["identitySha256"],
-            })
+            }
+            if command == "emit":
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(pcm)
+                rows.append(dict(row, identity=entry["identitySha256"]))
+                continue
+            if not path.exists() or path.read_bytes() != pcm:
+                failures.append(f"{row['path']}: the committed capture is not what the generator makes")
+            # A capture no case replays has tested nothing: each must be in the replay list, as made.
+            case = listed.get(row["name"])
+            if case is None:
+                failures.append(f"{row['name']}: not in the replay list")
+            else:
+                failures += [f"{row['name']}: {key} in the replay list is not what the generator makes"
+                             for key, value in row.items() if case.get(key) != value]
     if command == "verify":
         if failures:
-            print("FAILED: regenerating differs from the committed capture for " + ", ".join(failures))
+            print("FAILED:\n  " + "\n  ".join(failures))
             return 1
-        print(f"the {len(registry)} committed generated replays are what the generator makes")
+        print(f"the {len(registry)} committed generated replays are what the generator makes, and the replay "
+              "list replays each of them as made")
         return 0
     print(json.dumps(rows, indent=2))
     return 0

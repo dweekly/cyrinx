@@ -138,6 +138,8 @@ def fixture_bytes(case, archive):
                 raise ValueError(f"{case['name']}: truncate must shorten the {len(samples)}-sample capture, not empty it")
             if "nonfinite_at" in case and not 0 <= case["nonfinite_at"] < kept:
                 raise ValueError(f"{case['name']}: nonfinite_at must fall inside the {kept} samples that are kept")
+            if "splice" in case and not case["splice"]["at"] < kept:
+                raise ValueError(f"{case['name']}: the splice must fall inside the {kept} samples that are kept")
             if "nonfinite_at" in case:
                 samples[case["nonfinite_at"]] = math.nan
             pcm = samples[:case.get("truncate", len(samples))].tobytes()
@@ -367,6 +369,11 @@ def validate_report(report):
     if schema["$id"] != REPORT_SCHEMA:
         raise ValueError(f"report: the checked-in schema is {schema['$id']}, the runner writes {REPORT_SCHEMA}")
     check_schema(schema, report)
+    # A run that failed early may not have collected these; one that passed must say what it ran.
+    if report["status"] == "passed":
+        for key in ("revision", "manifest_sha256", "tier", "toolchains"):
+            if key not in report:
+                raise ValueError(f"report: a passing report needs {key}")
     for row in report["results"]:
         decoded = row.get("status") == 0 and report["status"] == "passed"
         if decoded and not set(EXACT) | {"mask", "valid_payload_sha256", "metrics"} <= row.keys():
@@ -494,7 +501,7 @@ def validate_case(case, profile_count, registered=()):
     if "generator" in case and not (isinstance(case["generator"], str) and case["generator"]):
         raise ValueError(f"{name}: generator is the command that makes the input")
     provenance = case.get("provenance")
-    if provenance is not None and (not isinstance(provenance, dict) or provenance.keys() != PROVENANCE_FIELDS
+    if "provenance" in case and (not isinstance(provenance, dict) or provenance.keys() != PROVENANCE_FIELDS
                                    or not all(isinstance(v, str) and v for k, v in provenance.items()
                                               if k != "sample_rate")
                                    or not (type(provenance["sample_rate"]) is int or provenance["sample_rate"]
@@ -551,7 +558,7 @@ def validate_case(case, profile_count, registered=()):
     if "layout" in case and case["layout"] != "planar":
         raise ValueError(f"{name}: layout is planar; two channels are interleaved otherwise")
     if "tail_samples" in case and (case.get("layout") == "planar" or type(case["tail_samples"]) is not int
-                                   or case["tail_samples"] % 2 != 1):
+                                   or case["tail_samples"] < 1 or case["tail_samples"] % 2 != 1):
         raise ValueError(f"{name}: tail_samples is an odd count after an interleaved capture")
     if "pcm_format" in case and case["pcm_format"] != "s16le":
         raise ValueError(f"{name}: pcm_format is s16le; a checkout file is float32 otherwise")
@@ -669,6 +676,9 @@ def compare_corpus(path, report, manifest, cases):
     tolerances = {case["name"]: case.get("metrics", {}) for case in cases}
     observed = {(r["backend"], r["binding"], r["fixture"]): canonical(r) for r in report["results"]}
     committed = {(r["backend"], r["binding"], r["fixture"]): r for r in corpus["rows"]}
+    # Two rows for one result would let the later one hide the earlier, on either side.
+    if len(observed) != len(report["results"]) or len(committed) != len(corpus["rows"]):
+        raise ValueError(f"corpus {path.name}: a backend, binding and fixture appears in more than one row")
     if observed.keys() != committed.keys():
         missing, extra = sorted(committed.keys() - observed.keys()), sorted(observed.keys() - committed.keys())
         raise ValueError(f"corpus {path.name}: results differ in kind; not run {missing[:3]}, not committed {extra[:3]}")
@@ -882,7 +892,7 @@ def run_replay(argv, controls=()):
     """
     args = parser().parse_args(argv)
     if args.corpus is None and args.digital_only and sys.platform == "darwin" and not args.android \
-            and args.write_corpus is None and args.manifest == MANIFEST:
+            and args.write_corpus is None and args.manifest.resolve() == MANIFEST.resolve():
         args.corpus = CORPUS
     # Everything that can fail runs inside the try, so a failure replaces an earlier passing report.
     report = {"schema": REPORT_SCHEMA, "status": "failed", "command": shlex.join([sys.argv[0], *argv]),

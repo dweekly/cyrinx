@@ -1,6 +1,8 @@
 """Prove that the replay runner refuses input lists it would not apply in full."""
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -76,6 +78,8 @@ def main():
         "a layout on one channel": changed("digital-qpsk", layout="planar"),
         "a layout that is not planar": changed("two-mic-planar", layout="interleaved"),
         "an even interleaved tail": changed("odd-interleaved-tail", tail_samples=2),
+        "a negative interleaved tail": changed("odd-interleaved-tail", tail_samples=-1),
+        "a recording whose provenance is null": dict(cases["pixel-desk-frame-1"], provenance=None),
         "a tail on a planar capture": changed("two-mic-planar", tail_samples=1),
         "a splice on two channels": changed("two-mic-recovery", splice={"at": 10, "drop": 1}),
         "a splice of nothing": changed("spliced-capture", splice={"at": 20000, "drop": 0}),
@@ -102,6 +106,7 @@ def main():
         "truncation to nothing": changed("digital-qpsk", truncate=0),
         "injected sample past the end": changed("digital-qpsk", nonfinite_at=10**9),
         "injected sample that truncation removes": changed("digital-qpsk", nonfinite_at=10, truncate=10),
+        "splice that truncation removes": changed("digital-qpsk", splice={"at": 20000, "drop": 1}, truncate=10),
     }
     for label, case in unreachable.items():
         replay.validate_case(case, profiles, registered)
@@ -213,10 +218,45 @@ def main():
             raise
     else:
         raise RuntimeError("the schema validator ignored a keyword it does not implement")
+    # A passing report must say what it ran; a failed one may have stopped before it knew.
+    try:
+        replay.validate_report(dict(good, status="passed"))
+    except ValueError as error:
+        if "a passing report needs revision" not in str(error):
+            raise
+    else:
+        raise RuntimeError("a passing report with no revision, tier or toolchains was accepted")
+    replay.validate_report(dict(good, status="passed", revision="0" * 40, tier="digital", toolchains={}))
+    with tempfile.TemporaryDirectory(prefix="cyrinx-corpus-") as tmp:
+        # Two committed rows for one result: the later must not hide the earlier.
+        corpus = Path(tmp) / "corpus.json"
+        corpus.write_text(json.dumps({"schema": replay.CORPUS_SCHEMA, "manifest_sha256": "0" * 64,
+                                      "rows": [replay.canonical(row), replay.canonical(dict(row, status=0))]}))
+        try:
+            replay.compare_corpus(corpus, dict(good, results=[row]), manifest, list(cases.values()))
+        except ValueError as error:
+            if "more than one row" not in str(error):
+                raise
+        else:
+            raise RuntimeError("a corpus with two rows for one result was reported as reproduced")
+        # Every generated replay must be in the replay list as the generator makes it.
+        spec = importlib.util.spec_from_file_location("generate", root / "scripts/generate-conformance-replays.py")
+        generate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generate)
+        trimmed = dict(manifest, cases=[case for case in manifest["cases"] if case["name"] != "generated-registered-2"])
+        generate.MANIFEST = Path(tmp) / "list.json"
+        generate.MANIFEST.write_text(json.dumps(trimmed))
+        sys.argv = ["generate-conformance-replays.py", "verify"]
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            refused = generate.main()
+        if refused != 1 or "generated-registered-2: not in the replay list" not in printed.getvalue():
+            raise RuntimeError("the generator's check accepted a list that no longer replays profile 2")
     print(f"Confirmed that {len(cases)} bundled cases validate, {len(rejected)} malformed cases are refused, "
           f"{len(unreachable)} faults that cannot reach the decoder are refused, {len(damaged)} damaged lists "
-          f"are refused, a payload of the wrong length is refused in both comparisons, and "
-          f"{len(broken_reports)} damaged reports and an unimplemented schema keyword are refused.")
+          f"are refused, a payload of the wrong length is refused in both comparisons, "
+          f"{len(broken_reports)} damaged reports and an unimplemented schema keyword are refused, a passing "
+          "report must name what it ran, duplicate corpus rows are refused, and a generated replay missing "
+          "from the list is caught.")
 
 
 if __name__ == "__main__":

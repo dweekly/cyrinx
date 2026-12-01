@@ -7,6 +7,8 @@ on:
     paths: &inputs
       - 'Sources/CCyrinx/**'
       - 'Sources/Cyrinx/BatchPHY.swift'
+      - 'Tests/CyrinxTests/BatchPHYConcurrencyTests.swift'
+      - 'Package.swift'
       - 'Tests/BatchReplay/**'
       - 'Tests/Fixtures/conformance/**'
       - 'Tests/Fixtures/golden/**'
@@ -50,3 +52,19 @@ jobs:
         with:
           name: batch-replay
           path: artifacts/conformance/november-batch.json
+
+  # The replay probes are single-threaded; the Swift binding's concurrency is exercised here, with
+  # the C core it calls, under ThreadSanitizer. ./scripts/test-sanitizers.sh runs the whole suite.
+  swift-tsan:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run concurrent BatchPHY calls under ThreadSanitizer
+        run: |
+          set -o pipefail
+          TSAN_OPTIONS=halt_on_error=1 swift test --sanitize=thread --filter BatchPHYConcurrencyTests 2>&1 | tee tsan.log
+          if grep -q "ThreadSanitizer" tsan.log; then echo "ThreadSanitizer reported a defect" >&2; exit 1; fi
+          # A filter that matched nothing would pass; both tests must have run and passed.
+          grep -E "concurrentDecodesOfOneCaptureAgree.*passed" tsan.log
+          grep -E "concurrentEncodesAndLookupsAgree.*passed" tsan.log
