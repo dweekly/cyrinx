@@ -207,7 +207,12 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
     @Test func ownerCancellationIsDistinctAndTheLiveRunShowsItsStart() throws {
         let engine = try SessionEngine()
         engine.step(CYRINX_SESSION_INPUT_START)
-        engine.step(CYRINX_SESSION_INPUT_STOP) { $0.arg0 = 1 }
+        #expect(
+            engine.step(CYRINX_SESSION_INPUT_STOP) { $0.arg0 = 1 }.stale, "no epoch: not this run's owner")
+        engine.step(CYRINX_SESSION_INPUT_STOP) {
+            $0.arg0 = 1
+            $0.epoch = 1
+        }
         #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_STARTUP_CANCELLED.rawValue)
         let other = try SessionEngine()
         other.startRunning()

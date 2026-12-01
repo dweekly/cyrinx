@@ -30,8 +30,9 @@ being built separately. Plan step C3-17; every symbol is experimental.
   result structure itself is invalid, nothing at all is written.
 - **Stale results** (an obsolete token, epoch or timer) are accepted, counted
   in `stale_results`, and change nothing else.
-- **One input, at most one ordinary commit.** The only step that makes more is
-  the shutdown-reserve sequence.
+- **One input, at most one ordinary commit**, except the shutdown-reserve sequence.
+- **Executor.** Serialize every call on one context on one executor (ADR
+  0002). Only the allocator is called back, inside create and destroy.
 
 ### Effects
 
@@ -50,7 +51,7 @@ wake at the earliest one; each new arming replaces the previous token.
 | Input | Valid in | Effect on state |
 |---|---|---|
 | `START` | any | `stopped`: new epoch, `starting`, requests `OPEN_BEARER`. `starting`: joins. `running`: no change. `stopping`: `ERR_BUSY`. `failed`: `ERR_STATE` with the retained failure reason. |
-| `STOP` | any | `stopped`: no change. `stopping`: joins. Otherwise `stopping` and `CLOSE_BEARER` under a teardown token. In `starting`, `arg0 = 1` marks the start's own cancellation (`STARTUP_CANCELLED`) as distinct from an independent stop (`STARTUP_INTERRUPTED`). |
+| `STOP` | any | `stopped`: no change. `stopping`: joins. Otherwise `stopping` and `CLOSE_BEARER` under a teardown token. In `starting`, `arg0 = 1` with the run's epoch marks the start's own cancellation (`STARTUP_CANCELLED`) as distinct from an independent stop (`STARTUP_INTERRUPTED`). |
 | `RESET` | `stopped`, no cursor | Clears diagnostic counters. Epochs are never reused. |
 | `EFFECT_RESULT` | any | Open result in `starting`: `running` or `failed(startupFailed)`. Close result in `stopping`: `stopped`, retaining a teardown failure. Anything else is stale. |
 | `TIMER_FIRED` | any | Startup timeout in `starting`: `failed(startupTimeout)`. An early firing re-arms. |
@@ -115,13 +116,6 @@ Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32.
 Memory is allocated only in `cyrinx_session_create`, through the injected
 allocator when one is given: the context, a same-sized copy used only at the generation reserve, and the event queue. The engine has
 no globals and starts no threads.
-
-## Executor contract
-
-Serialize every call on one context, read-only ones included, on one executor
-(threads may change). Only the allocator is ever called back, inside create
-and destroy. Destroying a context with effects outstanding is allowed; their
-results must not be delivered afterward.
 
 ## Where the semantic contract needed an interpretation
 

@@ -100,6 +100,7 @@ struct cyrinx_session_engine {
 static bool cursor_expired(const cyrinx_session_engine_t *session, uint64_t now);
 static bool cursor_lagging(const cyrinx_session_engine_t *session);
 static void prune_runs(cyrinx_session_engine_t *session);
+static cyrinx_abi_status_t discard_stale(cyrinx_session_engine_t *session);
 
 static void *default_allocate(void *context, size_t size) {
     (void)context;
@@ -438,6 +439,9 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
 static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session,
                                        const cyrinx_session_input_t *input) {
     cyrinx_session_step_result_t *result = session->result;
+    if (input->arg0 == 1 && (input->epoch != session->epoch || !session->active_run)) {
+        return discard_stale(session); /* an owner's cancellation for an earlier run */
+    }
     switch (session->lifecycle) {
     case CYRINX_SESSION_LIFECYCLE_STOPPED:
         result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
@@ -446,7 +450,6 @@ static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session,
         result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
         return CYRINX_STATUS_OK;
     case CYRINX_SESSION_LIFECYCLE_STARTING:
-        /* arg0 = 1: the start's owner cancelled it, not an independent stop. */
         enter_stopping(session, input->arg0 == 1 ? CYRINX_SESSION_REASON_STARTUP_CANCELLED
                                                  : CYRINX_SESSION_REASON_STARTUP_INTERRUPTED);
         break;
