@@ -13,6 +13,8 @@ import Testing
     final class RenderThreadState: @unchecked Sendable {
         let lock = NSLock()
         private var stop = false
+        /// nil: render freely. Otherwise the samples render may still produce before it waits.
+        private var budget: Int?
         var chunks: [(start: Int, samples: [Float])] = []
         var allocations: UInt64 = 0
         var probeFailures = 0
@@ -29,6 +31,35 @@ import Testing
             defer { lock.unlock() }
             return stop
         }
+
+        /// Limit render to `samples` more samples (nil lifts the limit).
+        func setBudget(_ samples: Int?) {
+            lock.lock()
+            budget = samples
+            lock.unlock()
+        }
+
+        /// How many of `wanted` samples render may produce now, taken from the budget.
+        func take(_ wanted: Int) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let left = budget else { return wanted }
+            let granted = min(wanted, left)
+            budget = left - granted
+            return granted
+        }
+
+        /// Grant `samples` and wait until render has used them, or the stop is requested.
+        func grantAndWait(_ samples: Int) {
+            setBudget(samples)
+            while !stopRequested {
+                lock.lock()
+                let used = budget == 0
+                lock.unlock()
+                if used { return }
+                usleep(20)
+            }
+        }
     }
 
     final class ContextBox: @unchecked Sendable {
@@ -43,7 +74,7 @@ import Testing
         var buffer = [Float](repeating: 0, count: 1_024)
         var position = 0
         while !state.stopRequested {
-            let size = sizes()
+            let size = state.take(sizes())
             buffer.withUnsafeMutableBufferPointer { pointer in
                 if cyrinx_rt_probe_begin() != 0 { state.probeFailures += 1 }
                 _ = cyrinx_stream_tx_render(box.tx, pointer.baseAddress!, size)
@@ -56,6 +87,7 @@ import Testing
                 state.chunks.append((position, Array(buffer[0..<size])))
             }
             position += size
+            if size == 0 { usleep(10) }
             // Pace the thread a little, as an audio callback would be, so cancellations land
             // while frames are being rendered.
             usleep(20)
@@ -91,7 +123,11 @@ import Testing
         var events: [cyrinx_stream_tx_event_t] = []
         var handles: [UInt64: Int] = [:]
         var terminal = 0
+        var targetCancelled = false
     }
+
+    /// The message cancelled part-way through its frame on purpose.
+    static let target = 5
 
     static func threadMessages(_ count: Int) throws -> [StreamTX.Message] {
         try (0..<count).map { index in
@@ -107,8 +143,13 @@ import Testing
     }
 
     /// The control thread: enqueue when there is room, prepare, read events, and cancel every
-    /// sixth message as soon as its first sample is reported.
-    static func produce(_ messages: [StreamTX.Message], _ context: StreamTX.Context) throws -> ProducerRun {
+    /// sixth message as soon as its first sample is reported. For the target message, render
+    /// is held to 1,024 samples at a time from its acceptance on, so the cancellation sent on
+    /// its first-sample event lands with at most 1,024 frame samples rendered: always part-way
+    /// through its frame, which is far longer.
+    static func produce(
+        _ messages: [StreamTX.Message], _ context: StreamTX.Context, _ state: RenderThreadState
+    ) throws -> ProducerRun {
         var run = ProducerRun()
         var next = 0
         let deadline = Date().addingTimeInterval(300)
@@ -117,14 +158,20 @@ import Testing
                 result.status == CYRINX_STATUS_OK
             {
                 run.handles[result.handle] = next
+                if next == target { state.setBudget(0) }
                 next += 1
             }
             try context.prepareAvailable()
+            if next > target, !run.targetCancelled { state.grantAndWait(1_024) }
             for event in context.events() {
                 run.events.append(event)
                 let index = run.handles[event.message] ?? 0
                 if event.kind == CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE, index % 6 == 5 {
                     _ = cyrinx_stream_tx_cancel(context.tx, event.message)
+                    if index == target {
+                        run.targetCancelled = true
+                        state.setBudget(nil)
+                    }
                 }
                 run.terminal += isTerminal(event.kind) ? 1 : 0
             }
@@ -185,9 +232,12 @@ import Testing
             finished.signal()
         }
         thread.start()
-        let run = try Self.produce(messages, context)
+        // Stop and join the render thread before anything can end the test, so it never
+        // outlives the context it renders from.
+        let outcome = Result { try Self.produce(messages, context, state) }
         state.requestStop()
         finished.wait()
+        let run = try outcome.get()
         #expect(run.terminal == messages.count, "only \(run.terminal) of \(messages.count) messages finished")
         #expect(state.allocations == 0 && state.probeFailures == 0)
 
@@ -198,6 +248,12 @@ import Testing
         let outside = Self.samplesOutside(frames, state)
         #expect(outside == 0, "\(outside) nonzero samples outside every reported frame")
         let cut = run.events.filter { $0.kind == CYRINX_STREAM_TX_EVENT_CANCELLED && $0.rendered_count > 0 }
+        let targetHandle = try #require(run.handles.first { $0.value == Self.target }?.key)
+        let targetEnd = try #require(
+            run.events.first { $0.message == targetHandle && Self.isTerminal($0.kind) })
+        #expect(targetEnd.kind == CYRINX_STREAM_TX_EVENT_CANCELLED)
+        #expect(targetEnd.rendered_count > 0 && targetEnd.rendered_count < targetEnd.frame_samples)
+        #expect(targetEnd.rendered_count <= 1_024)
         print(
             "two-thread run: \(messages.count) messages, \(cut.count) cut mid-render, "
                 + "\(state.rendered) samples"

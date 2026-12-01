@@ -40,6 +40,8 @@ import Testing
         #expect(
             snapshot.messages_cancelled == 2 && snapshot.queued_messages == 0 && snapshot.queued_bytes == 0)
         #expect(snapshot.idle_samples == 5_100 && snapshot.underrun_samples == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     @Test func cancellationAfterCompletionIsRefusedAndUnknownHandlesAreNotFound() throws {
@@ -56,6 +58,8 @@ import Testing
         #expect(cyrinx_stream_tx_cancel(context.tx, handle) == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(cyrinx_stream_tx_cancel(context.tx, 0) == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(cyrinx_stream_tx_cancel(context.tx, 999) == CYRINX_STATUS_ERR_NOT_FOUND)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     /// Positions to stop at, relative to a lead-in of 480, a frame and a tail: inside the lead-in,
@@ -115,6 +119,8 @@ import Testing
         #expect(events.filter { $0.kind == CYRINX_STREAM_TX_EVENT_CANCELLED }.count == 1)
         let follower = StreamTX.byKind(events, message: handle + 1)[CYRINX_STREAM_TX_EVENT_COMPLETED]
         #expect(follower?.pre_kind == CYRINX_STREAM_TX_PRE_LEAD_IN)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     /// Flush or reset after a partial render: what was rendered stays, the rest is silence, and
@@ -158,6 +164,8 @@ import Testing
         let snapshot = context.snapshot()
         #expect(snapshot.messages_cancelled == 2 && snapshot.messages_completed == 1)
         #expect(snapshot.queued_messages == 0 && snapshot.prepared_in_use == 0 && snapshot.queued_bytes == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     /// An accepted message that is not yet prepared when render reaches it: silence, counted as

@@ -68,8 +68,8 @@ import Testing
     }
 
     /// Two messages of one profile, rendered with calls that end one sample before, at, and one
-    /// sample after every boundary: lead-in, chirp, guard, the first symbols, the last symbol,
-    /// tail, gap, and the second frame's own boundaries.
+    /// sample after every boundary: lead-in, chirp, guard, every symbol, tail, gap, and the
+    /// second frame's own boundaries.
     @Test(arguments: cases)
     func cutsAroundEveryBoundaryMatchBatch(payloadCase: PayloadCase) throws {
         let pads = StreamTX.Pads()
@@ -81,7 +81,8 @@ import Testing
         let frame = try cache.frame(message).count
         let symbol = Int(message.profile.fft_size + message.profile.cyclic_prefix)
         let preamble = Int(CYRINX_STREAM_TX_FRAME_PREAMBLE_SAMPLES)
-        let inFrame = [0, 4_096, preamble, preamble + symbol, preamble + 2 * symbol, frame - symbol, frame]
+        // Frame start, chirp end, and every symbol boundary from the end of the guard to the frame end.
+        let inFrame = [0, 4_096] + Array(stride(from: preamble, through: frame, by: symbol))
         let firstStart = pads.lead
         let secondStart = pads.lead + frame + pads.tail + pads.gap
         var boundaries = inFrame.map { firstStart + $0 } + inFrame.map { secondStart + $0 }
@@ -91,6 +92,7 @@ import Testing
         let context = try StreamTX.Context(StreamTX.config(pads: pads))
         _ = try context.enqueueOrThrow(message)
         _ = try context.enqueueOrThrow(message)
+        #expect(inFrame.last == frame, "the frame is a whole number of symbols after the preamble")
         let output = try context.render(expected.count, cuts: cuts)
         #expect(StreamTX.firstDifference(output, expected) == nil)
         #expect(context.renderAllocations == 0 && context.probeFailures == 0)

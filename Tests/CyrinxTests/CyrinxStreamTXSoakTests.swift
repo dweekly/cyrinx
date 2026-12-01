@@ -40,7 +40,13 @@ import Testing
         var buffer = [Float](repeating: 0, count: 4_096)
         var completed: UInt64 = 0
         var withinBounds = true
-        while completed < 1_000 {
+        // The whole uninterrupted stream plus one buffer: a missing completion event ends the
+        // loop here and fails below rather than spinning on trailing silence.
+        var streamLength = 0
+        for (message, pre) in zip(messages, StreamTX.preSilence(messages, pads: Self.pads)) {
+            streamLength += pre + (try cache.frame(message).count) + Self.pads.tail
+        }
+        while completed < 1_000, checker.position <= streamLength + buffer.count {
             while let next = pending.first,
                 control.measure({ context.enqueue(next).status }) == CYRINX_STATUS_OK
             {
