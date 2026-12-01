@@ -222,12 +222,14 @@ def make_stream(cell, name, msg, seed):
     else:
         h, tap = np.array([1.0]), 0
     y = signal.fftconvolve(x, h)[:len(x)]
-    eps = ppm * 1e-6
+    ratio = 1.0
     if ppm:
-        y = signal.resample(y, int(round(len(y) * (1 + eps))))
+        n_out = int(round(len(x) * (1 + ppm * 1e-6)))
+        y = signal.resample(y, n_out)
+        ratio = n_out / len(x)          # the ratio signal.resample actually realizes
     n_frame = len(tx) if name != "mfsk" else ms.frame_samples(len(msg))
-    t_start = (s0 + tap) * (1 + eps)
-    t_end = (s0 + n_frame + tap) * (1 + eps)
+    t_start = (s0 + tap) * ratio
+    t_end = (s0 + n_frame + tap) * ratio
     a, b = int(t_start), int(t_end)
     if cell["kind"] == "measured":
         y = y * 10 ** (-cell["att_db"] / 20)
@@ -320,33 +322,35 @@ def _load_tone(entry):
     return a if a.ndim == 1 else a[:, j]
 
 
-def fa_segment(corpus, seg):
-    """One FA_SEG_S-second segment of a corpus (deterministic)."""
+def fa_segments(corpus):
+    """Yield the corpus as consecutive FA_SEG_S-second arrays (deterministic)."""
     n = FA_SEG_S * SR
-    rng = np.random.default_rng([MASTER_SEED, hash_str(corpus), seg])
-    if corpus == "synthesized-white":
-        return rng.standard_normal(n) * 0.01
-    if corpus == "synthesized-pink":
-        w = np.fft.rfft(rng.standard_normal(n))
-        f = np.fft.rfftfreq(n, 1 / SR)
-        w[1:] /= np.sqrt(f[1:])
-        w[0] = 0
-        x = np.fft.irfft(w, n)
-        return x * (0.01 / np.std(x))
     tones, ladders = fa_corpus_info()
-    if corpus == "retained-room-tone":
-        uniq = np.concatenate([_load_tone(t) for t in tones])
-        parts, total = [], 0
-        while total < n:
-            off = int(rng.integers(len(uniq)))
-            parts.append(np.roll(uniq, -off))
-            total += len(uniq)
-        return np.concatenate(parts)[:n]
     if corpus == "retained-bulk-ofdm":
-        allx = np.concatenate([np.asarray(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k], float)
-                               for f, k in ladders])
-        return allx[seg * n:(seg + 1) * n]
-    raise ValueError(corpus)
+        for f, k in ladders:            # one retained array at a time
+            yield np.asarray(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k], float)
+        return
+    uniq = np.concatenate([_load_tone(t) for t in tones]) if corpus == "retained-room-tone" else None
+    for seg in range(FA_HOURS_SYNTH * 3600 // FA_SEG_S):
+        rng = np.random.default_rng([MASTER_SEED, hash_str(corpus), seg])
+        if corpus == "synthesized-white":
+            yield rng.standard_normal(n) * 0.01
+        elif corpus == "synthesized-pink":
+            w = np.fft.rfft(rng.standard_normal(n))
+            f = np.fft.rfftfreq(n, 1 / SR)
+            w[1:] /= np.sqrt(f[1:])
+            w[0] = 0
+            x = np.fft.irfft(w, n)
+            yield x * (0.01 / np.std(x))
+        elif corpus == "retained-room-tone":
+            parts, total = [], 0
+            while total < n:
+                off = int(rng.integers(len(uniq)))
+                parts.append(np.roll(uniq, -off))
+                total += len(uniq)
+            yield np.concatenate(parts)[:n]
+        else:
+            raise ValueError(corpus)
 
 
 def hash_str(s):
@@ -354,25 +358,35 @@ def hash_str(s):
 
 
 def fa_task(task):
-    corpus, seg, name = task
-    x = fa_segment(corpus, seg)
-    if len(x) == 0:
-        return None
+    """One receiver fed the whole corpus continuously, in random chunks."""
+    corpus, name = task
     t0 = time.perf_counter()
-    rcv = run_receiver(name, x, chunk_sizes(len(x), hash_str(f"{corpus}/{seg}/{name}")))
+    rcv = receiver(name)
+    total = 0
+    for seg, x in enumerate(fa_segments(corpus)):
+        pos = 0
+        for c in chunk_sizes(len(x), hash_str(f"{corpus}/{seg}/{name}")):
+            rcv.ingest(x[pos:pos + c])
+            pos += c
+        total += len(x)
     extra = {"header_ok": rcv.header_ok} if hasattr(rcv, "header_ok") else {}
-    return {"corpus": corpus, "segment": seg, "config": name, "seconds": len(x) / SR,
+    return {"corpus": corpus, "config": name, "seconds": total / SR,
             "deliveries": len(rcv.deliveries), "acq_events": acq_events(rcv),
             "sec": round(time.perf_counter() - t0, 2), **extra}
+
+
+FA_CORPORA = ("synthesized-white", "synthesized-pink", "retained-room-tone", "retained-bulk-ofdm")
+# Expected audio per corpus. The bulk figure is the retained ladder inventory (371 single-channel
+# arrays in 37 files, hashed in manifest.json); a run that sees less is incomplete.
+FA_EXPECTED_S = {"synthesized-white": 3600.0, "synthesized-pink": 3600.0, "retained-room-tone": 3600.0,
+                 "retained-bulk-ofdm": 308344288 / 48000}
+FA_HOURS_SYNTH = 1
 
 
 def fa_tasks():
     tones, ladders = fa_corpus_info()
     ladder_s = sum(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k].shape[0] for f, k in ladders) / SR
-    n_lad = int(math.ceil(ladder_s / FA_SEG_S))
-    segs = {"synthesized-white": 10, "synthesized-pink": 10, "retained-room-tone": 10,
-            "retained-bulk-ofdm": n_lad}
-    tasks = [(c, s, name) for c, k in segs.items() for s in range(k) for name in CONFIGS]
+    tasks = [(c, name) for c in FA_CORPORA for name in CONFIGS]
     unique_tone_s = sum(len(_load_tone(t)) for t in tones) / SR
     return tasks, {"retained_room_tone_unique_s": unique_tone_s, "retained_room_tone_arrays": len(tones),
                    "retained_bulk_ofdm_s": ladder_s, "retained_bulk_ofdm_arrays": len(ladders)}
@@ -395,14 +409,15 @@ def ci_task(task):
 
 
 def ci_tasks(cells):
+    """The preregistered chunk-invariance schedule (cells absent from `cells` are skipped)."""
     by = {c["id"]: c for c in cells}
     out = []
-    for cid in ("synth-desk-m2p-snr20", "synth-near-m2p-snr20"):
+    for cid in [c for c in ("synth-desk-m2p-snr20", "synth-near-m2p-snr20") if c in by]:
         for name in CONFIGS:
             for i in range(10):
                 out.append((by[cid], i, name, "small"))
     # three one-sample-at-a-time trials per configuration (preregistered)
-    for name in CONFIGS:
+    for name in CONFIGS if "synth-near-m2p-snr20" in by else ():
         for i in range(3):
             out.append((by["synth-near-m2p-snr20"], i, name, "single"))
     return out
@@ -443,7 +458,7 @@ def aggregate(rows, cells):
         b99 = nn * t
         table[(name, cell, cls)] = {
             "config": name, "cell": cell, "class": cls, "required": req[cell], "k": k, "n": n,
-            "p_lo": round(p_lo, 4), "n99": nn, "frame_s": round(t - GAP_S, 4),
+            "p_lo": round(p_lo, 4), "n99": (nn if math.isfinite(nn) else None), "frame_s": round(t - GAP_S, 4),
             "b99_s": (round(b99, 3) if math.isfinite(b99) else None),
             "g99_bps": (round(CLASSES[cls] * 8 / b99, 2) if math.isfinite(b99) else 0.0),
             "genie_k": sum(r["genie_ok"] for r in rs),
@@ -457,12 +472,48 @@ def worst_b99(table, name, cls="beacon"):
     vals = [v for (n_, _c, c_), v in table.items() if n_ == name and c_ == cls and v["required"]]
     if not vals:
         return math.inf, None
+    vals = sorted(vals, key=lambda v: v["cell"])          # deterministic tie-break by cell id
     worst = max(vals, key=lambda v: math.inf if v["b99_s"] is None else v["b99_s"])
     return (math.inf if worst["b99_s"] is None else worst["b99_s"]), worst["cell"]
 
 
-def decide(table, rows, fa, ci, cells):
+def completeness(rows, fa, ci, cells):
+    """What the frozen campaign requires but the evidence lacks (empty list = complete)."""
+    missing = []
+    have = {(r["cell"], r["class"], r["trial"], r["config"]) for r in rows}
+    for c in cells:
+        for cls in c.get("classes", list(CLASSES)):
+            for i in range(TRIALS[cls]):
+                for name in CONFIGS:
+                    if (c["id"], cls, i, name) not in have:
+                        missing.append(f"trial {c['id']}/{cls}/{i}/{name}")
+    want_ci = {(c["id"], i, name, mode) for c, i, name, mode in ci_tasks(cells)}
+    have_ci = [(c["cell"], c["trial"], c["config"], c["mode"]) for c in ci]
+    if set(have_ci) != want_ci or len(have_ci) != len(want_ci):
+        missing.append(f"chunk-invariance records do not match the {len(want_ci)} scheduled checks")
+    for corpus in FA_CORPORA:
+        for name in CONFIGS:
+            secs = sum(f["seconds"] for f in fa if f["corpus"] == corpus and f["config"] == name)
+            if abs(secs - FA_EXPECTED_S[corpus]) > 1.0 / SR:
+                missing.append(f"false-acquisition corpus {corpus}/{name}: {secs:.3f} s of "
+                               f"{FA_EXPECTED_S[corpus]:.3f} s")
+    return missing
+
+
+def coverage(rows, fa, ci, cells, name):
+    """Which constraints have their required observations for one configuration."""
+    want_rows = sum(TRIALS[cls] for c in cells for cls in c.get("classes", list(CLASSES)))
+    rows_ok = sum(1 for r in rows if r["config"] == name) == want_rows
+    want_ci = {(c["id"], i, n, mode) for c, i, n, mode in ci_tasks(cells) if n == name}
+    ci_ok = {(c["cell"], c["trial"], c["config"], c["mode"]) for c in ci if c["config"] == name} == want_ci
+    fa_ok = all(abs(sum(f["seconds"] for f in fa if f["corpus"] == corpus and f["config"] == name)
+                    - FA_EXPECTED_S[corpus]) <= 1.0 / SR for corpus in FA_CORPORA)
+    return {"E1": rows_ok, "E2": fa_ok, "E3": rows_ok, "E4": ci_ok, "E5": rows_ok}
+
+
+def decide(table, rows, fa, ci, cells, stop_reason=None):
     req = {c["id"] for c in cells if c["required"]}
+    missing = completeness(rows, fa, ci, cells)
     summary = {}
     for name in CONFIGS:
         wb, wcell = worst_b99(table, name)
@@ -480,14 +531,21 @@ def decide(table, rows, fa, ci, cells):
             "E4_chunk_invariant": ci_ok, "E4": ci_ok,
             "E5_wrong_payload_deliveries": wrong, "E5": wrong == 0,
         }
-        e["meets_bar"] = all(e[k] for k in ("E1", "E2", "E3", "E4", "E5"))
+        cov = coverage(rows, fa, ci, cells, name)
+        for k in ("E1", "E2", "E3", "E4", "E5"):
+            if not cov[k]:
+                e[k] = "untested"
+        e["meets_bar"] = not missing and all(e[k] is True for k in ("E1", "E2", "E3", "E4", "E5"))
         summary[name] = e
     wl = summary["dcss-legacy-band"]["E1_worst_b99_s"]
     wi = summary["dcss-in-band"]["E1_worst_b99_s"]
     inf = math.inf
     rep = "dcss-in-band" if (wi if wi is not None else inf) < (wl if wl is not None else inf) else "dcss-legacy-band"
     ch, inc = summary[rep], summary["mfsk"]
-    if ch["meets_bar"] and inc["meets_bar"]:
+    if missing or stop_reason:
+        choice, step = "mfsk", "4"
+        stop_reason = stop_reason or "incomplete"
+    elif ch["meets_bar"] and inc["meets_bar"]:
         choice = rep if ch["E1_worst_b99_s"] <= 0.8 * inc["E1_worst_b99_s"] else "mfsk"
         step = "2"
     elif ch["meets_bar"]:
@@ -497,7 +555,8 @@ def decide(table, rows, fa, ci, cells):
     else:
         choice, step = "mfsk", "4"
     return {"challenger_representative": rep, "per_config": summary, "decision_step": step,
-            "selected": choice,
+            "selected": choice, "stop_reason": stop_reason, "missing_evidence": missing[:50],
+            "missing_evidence_count": len(missing),
             "selected_bearer": "RS(15,11) MFSK floor" if choice == "mfsk" else f"legacy D-CSS ({choice})"}
 
 
@@ -526,37 +585,78 @@ def smoke():
     return 1 if bad else 0
 
 
-def run(workers):
-    os.makedirs(RESULTS, exist_ok=True)
+DEADLINE_S = 6 * 3600
+PUBLISHED = ("manifest.json", "cell_list.json", "trials.jsonl.gz", "chunk_invariance.json",
+             "false_acquisition.json", "cells.json", "decision.json", "REPORT.md", "failures")
+
+
+def _collect(pool, fn, tasks, deadline, label, on_item=None, chunksize=1):
+    """Run tasks on the pool with a wall-clock deadline; results in task order; (results, timed_out)."""
+    from multiprocessing import TimeoutError as PoolTimeout
+    out = []
+    pending = [pool.apply_async(fn, (t,)) for t in tasks]
+    for k, res in enumerate(pending, 1):
+        try:
+            if time.time() >= deadline:
+                raise PoolTimeout()
+            item = res.get(timeout=deadline - time.time())
+        except PoolTimeout:
+            # keep everything that did finish, whatever its position
+            for later in pending[k - 1:]:
+                if later.ready() and later.successful():
+                    item = later.get()
+                    out.append(item)
+                    if on_item:
+                        on_item(item)
+            print(f"{label}: deadline reached with {len(out)}/{len(tasks)} finished", flush=True)
+            return out, True
+        out.append(item)
+        if on_item:
+            on_item(item)
+        if k % 200 == 0 or k == len(tasks):
+            print(f"{label} {k}/{len(tasks)}  {time.time() - (deadline - DEADLINE_S):.0f}s", flush=True)
+    return out, False
+
+
+def _dump(path, obj):
+    with open(path, "w") as fh:
+        json.dump(obj, fh, indent=1, allow_nan=False)
+
+
+def run(workers, deadline_s=DEADLINE_S):
+    """Run the campaign into a staging directory; publish it only when it has finished."""
+    import shutil
     t0 = time.time()
+    deadline = t0 + deadline_s
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    stage = os.path.join(RESULTS, f"staging-{stamp}")
+    os.makedirs(stage)
     build_channel_cache()
     cells = cell_list()
+    _dump(os.path.join(stage, "cell_list.json"), cells)
     tasks = [(c, cls, i) for c in cells for cls in c.get("classes", list(CLASSES))
              for i in range(TRIALS[cls])]
-    ctx = get_context("spawn")
-    rows = []
-    with ctx.Pool(workers) as pool, gzip.open(os.path.join(RESULTS, "trials.jsonl.gz"), "wt") as fh:
-        for k, rs in enumerate(pool.imap_unordered(run_trial, tasks, chunksize=4), 1):
-            for r in rs:
-                fh.write(json.dumps(r) + "\n")
-            rows += rs
-            if k % 200 == 0 or k == len(tasks):
-                el = time.time() - t0
-                print(f"trials {k}/{len(tasks)}  {el:.0f}s  eta {el / k * (len(tasks) - k):.0f}s", flush=True)
-        ci = list(pool.imap_unordered(ci_task, ci_tasks(cells)))
-        print(f"chunk invariance: {sum(c['equal'] for c in ci)}/{len(ci)} equal", flush=True)
-        fat, fa_meta = fa_tasks()
-        fa = []
-        for k, f in enumerate(pool.imap_unordered(fa_task, fat), 1):
-            if f:
-                fa.append(f)
-            if k % 20 == 0 or k == len(fat):
-                print(f"false-acquisition segments {k}/{len(fat)}  {time.time() - t0:.0f}s", flush=True)
-    with open(os.path.join(RESULTS, "chunk_invariance.json"), "w") as fh:
-        json.dump(ci, fh, indent=1)
-    with open(os.path.join(RESULTS, "false_acquisition.json"), "w") as fh:
-        json.dump({"meta": fa_meta, "segments": sorted(fa, key=lambda f: (f["corpus"], f["segment"], f["config"]))},
-                  fh, indent=1)
+    fat, fa_meta = fa_tasks()
+    ci, fa, stop = [], [], None
+    pool = get_context("spawn").Pool(workers)
+    try:
+        with gzip.open(os.path.join(stage, "trials.jsonl.gz"), "wt") as fh:
+            def write_rows(rs):
+                for r in rs:
+                    fh.write(json.dumps(r) + "\n")
+            _, late = _collect(pool, run_trial, tasks, deadline, "trials", write_rows, chunksize=4)
+        if not late:
+            ci, late = _collect(pool, ci_task, ci_tasks(cells), deadline, "chunk invariance")
+        if not late:
+            fa, late = _collect(pool, fa_task, fat, deadline, "false acquisition")
+        if late:
+            stop = "incomplete"
+    finally:
+        pool.terminate()
+        pool.join()
+    _dump(os.path.join(stage, "chunk_invariance.json"), ci)
+    _dump(os.path.join(stage, "false_acquisition.json"),
+          {"meta": fa_meta, "segments": sorted(fa, key=lambda f: (f["corpus"], f["config"]))})
     inputs = {s + ".npz": sha256_file(os.path.join(ARTIFACTS, s + ".npz")) for s in CROSSCAL}
     _, ladders = fa_corpus_info()
     for f in sorted({f for f, _ in ladders}):
@@ -574,37 +674,57 @@ def run(workers):
                 "workers": workers, "python": sys.version.split()[0], "numpy": np.__version__,
                 "scipy": __import__("scipy").__version__, "platform": platform.platform(),
                 "evidence_label": "simulated and retained replay; not over-the-air evidence",
-                "master_seed": MASTER_SEED, "trials": len(tasks), "code_sha256": code,
+                "master_seed": MASTER_SEED, "trials": len(tasks), "stop_reason": stop, "code_sha256": code,
                 "input_sha256": inputs, "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("ir", "tone")}
                                                      for k, v in channels().items()}}
-    with open(os.path.join(RESULTS, "manifest.json"), "w") as fh:
-        json.dump(manifest, fh, indent=1)
-    report()
+    if time.time() > deadline:
+        stop = manifest["stop_reason"] = "incomplete"
+    _dump(os.path.join(stage, "manifest.json"), manifest)
+    report(stage)
+    # publish: move the previously published run aside, then the staged run into place
+    old_manifest = os.path.join(RESULTS, "manifest.json")
+    if os.path.exists(old_manifest):
+        with open(old_manifest) as fh:
+            old_stamp = json.load(fh)["utc"].replace(":", "").replace("-", "")
+        dest = os.path.join(RESULTS, "superseded", old_stamp)
+        os.makedirs(dest, exist_ok=True)
+        for name in PUBLISHED + ("post_hoc_exploration.json",):
+            src = os.path.join(RESULTS, name)
+            if os.path.exists(src):
+                shutil.move(src, os.path.join(dest, name))
+    for name in PUBLISHED:
+        src = os.path.join(stage, name)
+        if os.path.exists(src):
+            shutil.move(src, os.path.join(RESULTS, name))
+    os.rmdir(stage)
 
 
-def load_rows():
-    with gzip.open(os.path.join(RESULTS, "trials.jsonl.gz"), "rt") as fh:
+def load_rows(where):
+    with gzip.open(os.path.join(where, "trials.jsonl.gz"), "rt") as fh:
         return [json.loads(line) for line in fh]
 
 
-def report():
-    os.makedirs(os.path.join(RESULTS, "failures"), exist_ok=True)
-    cells = cell_list()
-    rows = load_rows()
-    with open(os.path.join(RESULTS, "chunk_invariance.json")) as fh:
+def report(where=RESULTS):
+    """Re-derive cells, failures, decision and REPORT.md from retained results only."""
+    os.makedirs(os.path.join(where, "failures"), exist_ok=True)
+    with open(os.path.join(where, "cell_list.json")) as fh:
+        cells = json.load(fh)
+    with open(os.path.join(where, "manifest.json")) as fh:
+        stop_reason = json.load(fh).get("stop_reason")
+    rows = load_rows(where)
+    with open(os.path.join(where, "chunk_invariance.json")) as fh:
         ci = json.load(fh)
-    with open(os.path.join(RESULTS, "false_acquisition.json")) as fh:
+    with open(os.path.join(where, "false_acquisition.json")) as fh:
         fa_doc = json.load(fh)
     fa = fa_doc["segments"]
     table = aggregate(rows, cells)
-    decision = decide(table, rows, fa, ci, cells)
+    decision = decide(table, rows, fa, ci, cells, stop_reason)
     cells_out = sorted(table.values(), key=lambda v: (v["config"], v["class"], v["cell"]))
-    with open(os.path.join(RESULTS, "cells.json"), "w") as fh:
-        json.dump(cells_out, fh, indent=1)
+    _dump(os.path.join(where, "cells.json"), cells_out)
     for name in CONFIGS:
         fails = [{k: r[k] for k in ("cell", "class", "trial", "seed", "ppm", "n_deliveries", "wrong", "genie_ok")}
                  for r in rows if r["config"] == name and not r["ok"]]
-        with gzip.open(os.path.join(RESULTS, "failures", f"{name}.jsonl.gz"), "wt") as fh:
+        with gzip.open(os.path.join(where, "failures", f"{name}.jsonl.gz"), "wt") as fh:
             fh.writelines(json.dumps(f) + "\n" for f in fails)
     fa_sum = {}
     for f in fa:
@@ -613,28 +733,35 @@ def report():
             d[k] += f[k]
     decision["false_acquisition"] = [{"corpus": c, "config": n, "hours": round(d["seconds"] / 3600, 3),
                                       "deliveries": d["deliveries"],
-                                      "acq_events_per_hour": round(d["acq_events"] / (d["seconds"] / 3600), 1)}
+                                      "acq_events_per_hour": (round(d["acq_events"] / (d["seconds"] / 3600), 1)
+                                                              if d["seconds"] > 0 else None)}
                                      for (c, n), d in sorted(fa_sum.items())]
     decision["false_acquisition_meta"] = fa_doc["meta"]
     decision["evidence_label"] = "simulated and retained replay; not over-the-air evidence"
-    with open(os.path.join(RESULTS, "decision.json"), "w") as fh:
-        json.dump(decision, fh, indent=1)
-    write_report(table, decision, rows, cells)
-    print(json.dumps({k: decision[k] for k in ("selected", "decision_step", "challenger_representative")}))
+    _dump(os.path.join(where, "decision.json"), decision)
+    write_report(table, decision, rows, cells, where)
+    print(json.dumps({k: decision[k] for k in ("selected", "decision_step", "challenger_representative",
+                                               "stop_reason")}))
 
 
-def write_report(table, decision, rows, cells):
+def write_report(table, decision, rows, cells, where=RESULTS):
     L = ["# C3-11 bootstrap bearer spike: results", "",
          "Simulated and retained-replay results only; none of this is over-the-air evidence.", "",
          f"Selected: **{decision['selected_bearer']}** (decision step {decision['decision_step']}; "
-         f"challenger representative `{decision['challenger_representative']}`).", "",
+         f"challenger representative `{decision['challenger_representative']}`; "
+         f"stop reason: {decision['stop_reason'] or 'none'}; "
+         f"missing evidence items: {decision['missing_evidence_count']}).", "",
          "## Bar per configuration", "",
          "| Config | worst B99 (s) | worst cell | false deliveries | p99 latency (ms) | chunk-invariant | wrong payloads | meets bar |",
          "|---|---|---|---|---|---|---|---|"]
     for name, e in decision["per_config"].items():
         wb = e["E1_worst_b99_s"]
-        L.append(f"| {name} | {'inf' if wb is None else wb} | {e['E1_worst_cell']} | {e['E2_false_deliveries']} | "
-                 f"{e['E3_p99_latency_ms']} | {e['E4_chunk_invariant']} | {e['E5_wrong_payload_deliveries']} | "
+
+        def shown(flag, value):
+            return "untested" if e[flag] == "untested" else value
+        L.append(f"| {name} | {shown('E1', 'inf' if wb is None else wb)} | {e['E1_worst_cell']} | "
+                 f"{shown('E2', e['E2_false_deliveries'])} | {shown('E3', e['E3_p99_latency_ms'])} | "
+                 f"{shown('E4', e['E4_chunk_invariant'])} | {shown('E5', e['E5_wrong_payload_deliveries'])} | "
                  f"{e['meets_bar']} |")
     L += ["", "## Beacon (16 B) delivery per cell", "",
           "Delivered / trials, with the genie-timing decode count in brackets; B99 in seconds (inf = not reachable).", "",
@@ -660,7 +787,7 @@ def write_report(table, decision, rows, cells):
                 continue
             g = sorted(v["g99_bps"] for v in vs)
             L.append(f"| {name} | {cls} ({CLASSES[cls]} B) | {vs[0]['frame_s'] * 1000:.1f} | {g[0]:.1f} | "
-                     f"{g[len(g) // 2]:.1f} | {sum(x == 0 for x in g)}/{len(g)} |")
+                     f"{float(np.median(g)):.1f} | {sum(x == 0 for x in g)}/{len(g)} |")
     L += ["", "## False acquisition", "", "| Corpus | Config | hours | integrity-valid deliveries | acquisition events / h |",
           "|---|---|---|---|---|"]
     for f in decision["false_acquisition"]:
@@ -669,7 +796,7 @@ def write_report(table, decision, rows, cells):
     L += ["", f"Retained room tone: {m['retained_room_tone_unique_s']:.0f} s unique from "
           f"{m['retained_room_tone_arrays']} arrays, tiled to 1 h. Retained bulk OFDM recordings: "
           f"{m['retained_bulk_ofdm_s'] / 60:.1f} min from {m['retained_bulk_ofdm_arrays']} arrays.", ""]
-    with open(os.path.join(RESULTS, "REPORT.md"), "w") as fh:
+    with open(os.path.join(where, "REPORT.md"), "w") as fh:
         fh.write("\n".join(L) + "\n")
 
 
