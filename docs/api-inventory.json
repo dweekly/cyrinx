@@ -39,7 +39,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 205,
+   "experimental": 208,
    "replace": 126,
    "retain": 45
   },
@@ -964,6 +964,54 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_receiver_t.CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_receiver_t.CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1",
+   "declaration": "CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 1,
+   "ordinal": 1,
+   "fingerprint": "d5bc8e94834fbb4ec28040766b121395a7316d2e03da095965e69914949a576f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Receivers (cyrinx_bulk_internal.h): names the released batch receiver and the clock-corrected receiver with the coherent pilot fit, chosen per decode. Experimental: no profile uses the second yet.",
+   "compatibility": "No compatibility promise before a profile using the clock-corrected receiver is qualified.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_receiver_t.CYRINX_RECEIVER_RELEASED_V1",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_receiver_t.CYRINX_RECEIVER_RELEASED_V1",
+   "declaration": "CYRINX_RECEIVER_RELEASED_V1",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 0,
+   "ordinal": 0,
+   "fingerprint": "906dbfb34e238a28ee2643bc9f76a284ec5bec6bb2c69b77d96096283e476869",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Receivers (cyrinx_bulk_internal.h): names the released batch receiver and the clock-corrected receiver with the coherent pilot fit, chosen per decode. Experimental: no profile uses the second yet.",
+   "compatibility": "No compatibility promise before a profile using the clock-corrected receiver is qualified.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
    "id": "c:CCyrinx:c.enum.case:cyrinx_reposition_hint.CYRINX_HINT_AIM_BOTTOM_EDGE",
    "language": "c",
    "kind": "c.enum.case",
@@ -1652,6 +1700,28 @@
     "all"
    ],
    "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.enum:cyrinx_receiver_t",
+   "language": "c",
+   "kind": "c.enum",
+   "path": "cyrinx_receiver_t",
+   "declaration": "typedef enum { ... } cyrinx_receiver_t;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "3a5124a60bfaf308b943b09095d633301bcd193e260253c5f691a640b17ece42",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Receivers (cyrinx_bulk_internal.h): names the released batch receiver and the clock-corrected receiver with the coherent pilot fit, chosen per decode. Experimental: no profile uses the second yet.",
+   "compatibility": "No compatibility promise before a profile using the clock-corrected receiver is qualified.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
   },
   {
    "id": "c:CCyrinx:c.enum:cyrinx_reposition_hint",

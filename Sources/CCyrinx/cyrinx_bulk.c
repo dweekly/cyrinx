@@ -158,6 +158,89 @@ static void cyrinx_fit_pilot_phase(double *ewr, double *ewi, const double *weigh
 #define CYRINX_PILOT_PHASE_FIT cyrinx_fit_pilot_phase
 #endif
 
+/* ---------------- Coherent pilot timing fit ----------------
+ * Used by receiver CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 only; the
+ * released receiver never calls it. The fit above estimates each symbol's
+ * timing slope from the average phase step between neighbouring pilots. With
+ * about a thousand pilots across a wide band, a small error in that average is
+ * multiplied by the width of the band: on retained 2.5 ft captures it reported
+ * slides of up to a sample that were not there, which rotated the band edges
+ * by one to two radians and lost the frame
+ * (docs/research/pilot-fit-and-blind-clock-correction-2026-11-10.md). This fit
+ * starts from that estimate and then searches near it for the slope that makes
+ * all pilots add up in phase, the maximum of
+ * |sum_i w_i e_i exp(-j slope k_i)|, which uses the whole band at once.
+ * Moved unchanged from the research decoder scratch/garage/clock_offset.c. */
+#define CYRINX_COHERENT_FIT_SEARCH_LOBES 4 /* search +/- this many main-lobe half-widths */
+#define CYRINX_COHERENT_FIT_STEPS_PER_LOBE 8
+#define CYRINX_COHERENT_FIT_REFINEMENTS 3
+
+static double cyrinx_coherent_fit_score(const double *ewr, const double *ewi, const double *weights, int n,
+                                        int pilot_every, double slope, double *sum_re, double *sum_im) {
+    double sr = 0.0, si = 0.0;
+    for (int i = 0; i < n; ++i) {
+        double weight = isfinite(weights[i]) && weights[i] > 0.0 ? weights[i] : 0.0;
+        double angle = -slope * (double)(i * pilot_every);
+        double c = cos(angle), s = sin(angle);
+        sr += weight * (ewr[i] * c - ewi[i] * s);
+        si += weight * (ewr[i] * s + ewi[i] * c);
+    }
+    if (sum_re != NULL)
+        *sum_re = sr;
+    if (sum_im != NULL)
+        *sum_im = si;
+    return sr * sr + si * si;
+}
+
+static void cyrinx_fit_pilot_phase_coherent(double *ewr, double *ewi, const double *weights, int n,
+                                            int pilot_every, double *slope_out, double *cpe_out) {
+    /* The released fit projects the observations onto the unit circle, rotates
+     * them by its slope in place, and gives the search its starting point. */
+    double start = 0.0, unused = 0.0;
+    cyrinx_fit_pilot_phase(ewr, ewi, weights, n, pilot_every, &start, &unused);
+    /* ewr/ewi now hold unit phasors with `start` already removed; search the
+     * remaining slope around zero. */
+    double lobe = 2.0 * CYRINX_PI / (double)((n > 1 ? n - 1 : 1) * pilot_every);
+    double step = lobe / (double)CYRINX_COHERENT_FIT_STEPS_PER_LOBE;
+    double best = 0.0, best_score = -1.0;
+    int reach = CYRINX_COHERENT_FIT_SEARCH_LOBES * CYRINX_COHERENT_FIT_STEPS_PER_LOBE;
+    for (int pass = 0; pass <= CYRINX_COHERENT_FIT_REFINEMENTS; ++pass) {
+        double centre = best;
+        for (int i = -reach; i <= reach; ++i) {
+            double slope = centre + step * (double)i;
+            double score = cyrinx_coherent_fit_score(ewr, ewi, weights, n, pilot_every, slope, NULL, NULL);
+            if (score > best_score) {
+                best_score = score;
+                best = slope;
+            }
+        }
+        step /= (double)CYRINX_COHERENT_FIT_STEPS_PER_LOBE;
+        reach = CYRINX_COHERENT_FIT_STEPS_PER_LOBE;
+    }
+    double sr = 0.0, si = 0.0;
+    cyrinx_coherent_fit_score(ewr, ewi, weights, n, pilot_every, best, &sr, &si);
+    for (int i = 0; i < n; ++i) { /* leave the observations de-sloped, as the released fit does */
+        double angle = -best * (double)(i * pilot_every);
+        double c = cos(angle), s = sin(angle);
+        double nr = ewr[i] * c - ewi[i] * s;
+        ewi[i] = ewr[i] * s + ewi[i] * c;
+        ewr[i] = nr;
+    }
+    *slope_out = start + best;
+    *cpe_out = atan2(si, sr);
+}
+
+/* The fit a decode uses, chosen by that decode's receiver. coherent == 0 is
+ * the released fit through the macro above, so the released receiver's
+ * arithmetic is unchanged. */
+static void cyrinx_pilot_fit(int coherent, double *ewr, double *ewi, const double *weights, int n,
+                             int pilot_every, double *slope_out, double *cpe_out) {
+    if (coherent)
+        cyrinx_fit_pilot_phase_coherent(ewr, ewi, weights, n, pilot_every, slope_out, cpe_out);
+    else
+        CYRINX_PILOT_PHASE_FIT(ewr, ewi, weights, n, pilot_every, slope_out, cpe_out);
+}
+
 /* Smooth residual power over nearby known pilots only. Replicate the endpoint
  * pilot at the band edges (numpy.pad(mode="edge") followed by an 11-tap
  * boxcar in the frozen replay prototype), so every output has the same window
@@ -1164,7 +1247,7 @@ static int cyrinx_select_auto_v1_receiver(const cyrinx_bulk_config *cfg, const c
                                           cyrinx_rfft_plan *fplan, const double *sig0, const double *sig1,
                                           int base, const double *hr, const double *hi,
                                           const double *nv_primary, const double *nv_mrc,
-                                          const double *pil_re, const double *pil_im,
+                                          const double *pil_re, const double *pil_im, int coherent_fit,
                                           cyrinx_bulk_diversity_diagnostics *diagnostics) {
     cyrinx_init_diversity_diagnostics(diagnostics);
     int n_pilots = g->n_pilots;
@@ -1272,8 +1355,8 @@ static int cyrinx_select_auto_v1_receiver(const cyrinx_bulk_config *cfg, const c
                 training_index++;
             }
             double slope = 0.0, phase = 0.0;
-            CYRINX_PILOT_PHASE_FIT(training_re, training_im, training_weights, training_count,
-                                   cfg->pilot_every * 2, &slope, &phase);
+            cyrinx_pilot_fit(coherent_fit, training_re, training_im, training_weights, training_count,
+                             cfg->pilot_every * 2, &slope, &phase);
             for (int m = 1; m < n_pilots; m += 2) {
                 int k = m * cfg->pilot_every;
                 double angle = -(phase + slope * (double)k);
@@ -1355,7 +1438,7 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
                                    size_t rx_len, const float *rx2, size_t rx2_len, uint8_t *out_payload,
                                    size_t out_cap, int *blocks_ok, int *blocks_total, double *evm_rms,
                                    uint8_t *block_valid_out, size_t block_valid_cap, int auto_v1,
-                                   cyrinx_bulk_diversity_diagnostics *diagnostics) {
+                                   int coherent_fit, cyrinx_bulk_diversity_diagnostics *diagnostics) {
     if (!cyrinx_internal_payload_scrambler_supported(payload_scrambler))
         return -1;
     if (auto_v1)
@@ -1525,8 +1608,9 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
 
     int use_mrc = nch == 2 && !auto_v1;
     if (auto_v1 && nch == 2 && nv_mrc != NULL) {
-        use_mrc = cyrinx_select_auto_v1_receiver(cfg, &g, fplan, sig, sig1, base, Hr, Hi, nv, nv_mrc, pil_re,
-                                                 pil_im, diagnostics) == CYRINX_BULK_DIVERSITY_MRC;
+        use_mrc =
+            cyrinx_select_auto_v1_receiver(cfg, &g, fplan, sig, sig1, base, Hr, Hi, nv, nv_mrc, pil_re,
+                                           pil_im, coherent_fit, diagnostics) == CYRINX_BULK_DIVERSITY_MRC;
     } else if (auto_v1 && nch == 1 && diagnostics != NULL) {
         diagnostics->selection_reason = CYRINX_BULK_AUTO_REASON_SECOND_UNAVAILABLE;
     }
@@ -1607,7 +1691,7 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
             ewi[m] = Zi[k] * pil_re[m] - Zr[k] * pil_im[m];
         }
         double slope_tot = 0.0, ph0 = 0.0;
-        CYRINX_PILOT_PHASE_FIT(ewr, ewi, pilot_weights, np, cfg->pilot_every, &slope_tot, &ph0);
+        cyrinx_pilot_fit(coherent_fit, ewr, ewi, pilot_weights, np, cfg->pilot_every, &slope_tot, &ph0);
         for (int k = 0; k < n_used; ++k) {
             double ang = -(ph0 + slope_tot * (double)k);
             double cr = cos(ang), ci = sin(ang);
@@ -1802,14 +1886,14 @@ long cyrinx_bulk_demodulate(const cyrinx_bulk_config *cfg, const float *rx, size
                             uint8_t *out_payload, size_t out_cap, int *blocks_ok, int *blocks_total,
                             double *evm_rms) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, NULL, 0, out_payload,
-                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, NULL);
+                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, 0, NULL);
 }
 
 long cyrinx_bulk_demodulate2(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len, const float *rx2,
                              size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok,
                              int *blocks_total, double *evm_rms) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
-                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, NULL);
+                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, 0, NULL);
 }
 
 long cyrinx_bulk_demodulate_with_block_validity(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
@@ -1818,7 +1902,7 @@ long cyrinx_bulk_demodulate_with_block_validity(const cyrinx_bulk_config *cfg, c
                                                 size_t block_valid_cap) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, NULL, 0, out_payload,
                                   out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap,
-                                  0, NULL);
+                                  0, 0, NULL);
 }
 
 long cyrinx_bulk_demodulate2_with_block_validity(const cyrinx_bulk_config *cfg, const float *rx,
@@ -1828,7 +1912,7 @@ long cyrinx_bulk_demodulate2_with_block_validity(const cyrinx_bulk_config *cfg, 
                                                  size_t block_valid_cap) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
                                   out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap,
-                                  0, NULL);
+                                  0, 0, NULL);
 }
 
 long cyrinx_bulk_demodulate2_auto_v1(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
@@ -1836,7 +1920,7 @@ long cyrinx_bulk_demodulate2_auto_v1(const cyrinx_bulk_config *cfg, const float 
                                      int *blocks_ok, int *blocks_total, double *evm_rms,
                                      cyrinx_bulk_diversity_diagnostics *diagnostics) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
-                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 1, diagnostics);
+                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 1, 0, diagnostics);
 }
 
 long cyrinx_bulk_demodulate2_auto_v1_with_block_validity(const cyrinx_bulk_config *cfg, const float *rx,
@@ -1847,15 +1931,335 @@ long cyrinx_bulk_demodulate2_auto_v1_with_block_validity(const cyrinx_bulk_confi
                                                          cyrinx_bulk_diversity_diagnostics *diagnostics) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
                                   out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap,
-                                  1, diagnostics);
+                                  1, 0, diagnostics);
+}
+
+/* ---------------- Clock-offset correction ----------------
+ * Used by receiver CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 only. Two
+ * devices' audio clocks differ by a fixed fraction, tens of parts per million.
+ * On the long symbols an off-contact link needs, that defeats the released
+ * receiver (docs/research/range-ladder-2026-11-10.md). The offset is measured
+ * from the frame's own two training symbols, and the capture is resampled by
+ * it before demodulation. Nothing here sees the payload. Moved unchanged from
+ * the research decoder scratch/garage/clock_offset.c, which now wraps it. */
+#define CYRINX_CLOCK_TAPS 128    /* resampler filter length, samples */
+#define CYRINX_CLOCK_PHASES 1024 /* fractional-delay table resolution */
+#define CYRINX_CLOCK_KAISER_BETA 5.0
+#define CYRINX_CLOCK_COARSE_STEP 0.1 /* samples of slide per training symbol */
+#define CYRINX_CLOCK_MIN_APPLY_PPM 0.05
+
+bool cyrinx_internal_receiver_supported(uint32_t receiver) {
+    return receiver == CYRINX_RECEIVER_RELEASED_V1 || receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1;
+}
+
+static double cyrinx_clock_bessel_i0(double x) {
+    double sum = 1.0, term = 1.0, half = x * 0.5;
+    for (int k = 1; k < 64; ++k) {
+        term *= (half / (double)k) * (half / (double)k);
+        sum += term;
+        if (term < sum * 1e-17)
+            break;
+    }
+    return sum;
+}
+
+long cyrinx_internal_clock_resample(const float *in, size_t in_len, double ppm, float *out, size_t out_cap) {
+    if (in == NULL || out == NULL || out_cap < in_len || in_len > (size_t)INT_MAX || !isfinite(ppm) ||
+        fabs(ppm) > 1e5)
+        return -1;
+    const int taps = CYRINX_CLOCK_TAPS, half = taps / 2, phases = CYRINX_CLOCK_PHASES;
+    double *table = (double *)malloc((size_t)(phases + 1) * (size_t)taps * sizeof(double));
+    if (table == NULL)
+        return -1;
+    double i0_beta = cyrinx_clock_bessel_i0(CYRINX_CLOCK_KAISER_BETA);
+    for (int p = 0; p <= phases; ++p) {
+        double frac = (double)p / (double)phases;
+        double *row = table + (size_t)p * (size_t)taps;
+        double sum = 0.0;
+        for (int j = 0; j < taps; ++j) {
+            double x = frac - (double)(j - half + 1); /* distance from tap j to the read point */
+            double sinc = fabs(x) < 1e-12 ? 1.0 : sin(CYRINX_PI * x) / (CYRINX_PI * x);
+            double r = x / (double)half;
+            double w = fabs(r) >= 1.0
+                           ? 0.0
+                           : cyrinx_clock_bessel_i0(CYRINX_CLOCK_KAISER_BETA * sqrt(1.0 - r * r)) / i0_beta;
+            row[j] = sinc * w;
+            sum += row[j];
+        }
+        for (int j = 0; j < taps; ++j)
+            row[j] /= sum; /* unity gain at DC for every fractional delay */
+    }
+    double scale = 1.0 + ppm * 1e-6;
+    long n = (long)in_len;
+    for (long i = 0; i < n; ++i) {
+        double t = (double)i * scale;
+        double fl = floor(t);
+        long base = (long)fl;
+        double pos = (t - fl) * (double)phases;
+        int p = (int)pos;
+        if (p >= phases)
+            p = phases - 1;
+        double a = pos - (double)p;
+        const double *r0 = table + (size_t)p * (size_t)taps, *r1 = r0 + taps;
+        double acc0 = 0.0, acc1 = 0.0;
+        long first = base - half + 1;
+        for (int j = 0; j < taps; ++j) {
+            long idx = first + j;
+            if (idx < 0 || idx >= n)
+                continue;
+            double v = (double)in[idx];
+            acc0 += v * r0[j];
+            acc1 += v * r1[j];
+        }
+        out[i] = (float)((1.0 - a) * acc0 + a * acc1);
+    }
+    free(table);
+    return n;
+}
+
+/* The decoder's own synchronization, repeated here so the estimate looks at the
+ * same samples the decoder will. Returns 0 and the first training symbol's
+ * start, or -1 when the frame does not fit in the capture. */
+static int cyrinx_clock_locate(const cyrinx_bulk_config *cfg, const cyrinx_bulk_geometry *g,
+                               const double *sig, size_t rx_len, const double *sync0_re,
+                               const double *sync0_im, int *base_out) {
+    const int nfft = cfg->nfft, cp = cfg->cp, sym = nfft + cp, half = nfft / 2 + 1;
+    int result = -1;
+    double *chirp = (double *)malloc((size_t)CYRINX_BULK_CHIRP_LEN * sizeof(double));
+    double *spec_re = (double *)malloc((size_t)half * sizeof(double));
+    double *spec_im = (double *)malloc((size_t)half * sizeof(double));
+    double *tbuf = (double *)malloc((size_t)nfft * sizeof(double));
+    double *ref = (double *)malloc((size_t)sym * sizeof(double));
+    cyrinx_irfft_plan *iplan = cyrinx_irfft_create(nfft);
+    if (chirp == NULL || spec_re == NULL || spec_im == NULL || tbuf == NULL || ref == NULL || iplan == NULL)
+        goto done;
+    double cf0 = cfg->chirp_f0 > 0 ? cfg->chirp_f0 : CYRINX_BULK_CHIRP_F0;
+    double cf1 = cfg->chirp_f1 > 0 ? cfg->chirp_f1 : CYRINX_BULK_CHIRP_F1;
+    cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
+    int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
+    int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
+    cyrinx_ofdm_mod_symbol(iplan, nfft, cp, g->bin_lo, g->n_used, sync0_re, sync0_im, spec_re, spec_im, tbuf,
+                           ref);
+    int fine_window = 400;
+    int64_t lo64 = coarse_base - fine_window;
+    if (lo64 < 0)
+        lo64 = 0;
+    if (coarse_base > INT_MAX || lo64 > INT_MAX || lo64 + sym > (int64_t)rx_len)
+        goto done;
+    int lo = (int)lo64;
+    int64_t desired_stop = coarse_base + fine_window + sym;
+    int stop = desired_stop < (int64_t)rx_len ? (int)desired_stop : (int)rx_len;
+    int base = lo + cyrinx_matched_filter(sig + lo, stop - lo, ref, sym, 0) - 24;
+    if (base < 0 || (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym > (int64_t)rx_len)
+        goto done;
+    *base_out = base;
+    result = 0;
+done:
+    if (iplan != NULL)
+        cyrinx_irfft_destroy(iplan);
+    free(chirp);
+    free(spec_re);
+    free(spec_im);
+    free(tbuf);
+    free(ref);
+    return result;
+}
+
+/* |sum_k cross[k] * exp(+j 2 pi bin_k t / nfft)|: how well a slide of t samples
+ * explains the phase difference between the two training symbols. */
+static double cyrinx_clock_slide_score(const double *cr, const double *ci, int n_used, int bin_lo, int nfft,
+                                       double t) {
+    double step = 2.0 * CYRINX_PI * t / (double)nfft;
+    double sr = 0.0, si = 0.0;
+    for (int k = 0; k < n_used; ++k) {
+        double ang = step * (double)(bin_lo + k);
+        double c = cos(ang), s = sin(ang);
+        sr += cr[k] * c - ci[k] * s;
+        si += cr[k] * s + ci[k] * c;
+    }
+    return sqrt(sr * sr + si * si);
+}
+
+int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                                          double max_abs_ppm, double *ppm_out, double *coherence_out) {
+    cyrinx_bulk_geometry g;
+    if (ppm_out == NULL || rx == NULL || !(max_abs_ppm > 0.0) || max_abs_ppm > 1000.0 ||
+        cyrinx_bulk_compute_geometry(cfg, &g) != 0 || rx_len < (size_t)g.frame_samples || rx_len > INT_MAX)
+        return -1;
+    const int nfft = cfg->nfft, cp = cfg->cp, sym = nfft + cp, half = nfft / 2 + 1, n_used = g.n_used;
+    int result = -1;
+    double *sig = (double *)malloc(rx_len * sizeof(double));
+    double *x_re = (double *)malloc((size_t)2 * (size_t)n_used * sizeof(double));
+    double *x_im = (double *)malloc((size_t)2 * (size_t)n_used * sizeof(double));
+    double *h_re = (double *)malloc((size_t)n_used * sizeof(double));
+    double *h_im = (double *)malloc((size_t)n_used * sizeof(double));
+    double *cr = (double *)malloc((size_t)n_used * sizeof(double));
+    double *ci = (double *)malloc((size_t)n_used * sizeof(double));
+    double *Yr = (double *)malloc((size_t)half * sizeof(double));
+    double *Yi = (double *)malloc((size_t)half * sizeof(double));
+    cyrinx_rfft_plan *fplan = cyrinx_rfft_create(nfft);
+    if (sig == NULL || x_re == NULL || x_im == NULL || h_re == NULL || h_im == NULL || cr == NULL ||
+        ci == NULL || Yr == NULL || Yi == NULL || fplan == NULL)
+        goto done;
+    for (size_t i = 0; i < rx_len; ++i)
+        sig[i] = (double)rx[i];
+    cyrinx_phase_symbols(0x5EED, n_used, x_re, x_im);
+    cyrinx_phase_symbols(0x5EED + 1, n_used, x_re + n_used, x_im + n_used);
+    int base = 0;
+    if (cyrinx_clock_locate(cfg, &g, sig, rx_len, x_re, x_im, &base) != 0)
+        goto done;
+    double total = 0.0;
+    for (int w = 0; w < 2; ++w) {
+        cyrinx_rfft(fplan, sig + base + w * sym + cp, Yr, Yi);
+        const double *xr = x_re + w * n_used, *xi = x_im + w * n_used;
+        for (int k = 0; k < n_used; ++k) {
+            double yr = Yr[g.bin_lo + k], yi = Yi[g.bin_lo + k];
+            double hr = yr * xr[k] + yi * xi[k], hi = yi * xr[k] - yr * xi[k];
+            if (w == 0) {
+                h_re[k] = hr;
+                h_im[k] = hi;
+            } else { /* cross = H1 * conj(H0) */
+                cr[k] = hr * h_re[k] + hi * h_im[k];
+                ci[k] = hi * h_re[k] - hr * h_im[k];
+                total += sqrt(cr[k] * cr[k] + ci[k] * ci[k]);
+            }
+        }
+    }
+    if (!(total > 0.0) || !isfinite(total))
+        goto done;
+    double limit = max_abs_ppm * 1e-6 * (double)sym;
+    double best_t = 0.0, best = -1.0;
+    int steps = (int)ceil(limit / CYRINX_CLOCK_COARSE_STEP);
+    for (int i = -steps; i <= steps; ++i) {
+        double t = (double)i * CYRINX_CLOCK_COARSE_STEP;
+        double score = cyrinx_clock_slide_score(cr, ci, n_used, g.bin_lo, nfft, t);
+        if (score > best) {
+            best = score;
+            best_t = t;
+        }
+    }
+    double span = CYRINX_CLOCK_COARSE_STEP;
+    for (int pass = 0; pass < 3; ++pass) { /* three tenfold refinements: 1e-4 sample */
+        double centre = best_t;
+        for (int i = -10; i <= 10; ++i) {
+            double t = centre + span * (double)i / 10.0;
+            double score = cyrinx_clock_slide_score(cr, ci, n_used, g.bin_lo, nfft, t);
+            if (score > best) {
+                best = score;
+                best_t = t;
+            }
+        }
+        span /= 10.0;
+    }
+    *ppm_out = best_t / (double)sym * 1e6;
+    if (coherence_out != NULL)
+        *coherence_out = best / total;
+    result = 0;
+done:
+    if (fplan != NULL)
+        cyrinx_rfft_destroy(fplan);
+    free(sig);
+    free(x_re);
+    free(x_im);
+    free(h_re);
+    free(h_im);
+    free(cr);
+    free(ci);
+    free(Yr);
+    free(Yi);
+    return result;
+}
+
+int cyrinx_internal_clock_correct(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                                  double max_abs_ppm, int passes, float *work, double *ppm_out) {
+    if (ppm_out != NULL)
+        *ppm_out = 0.0;
+    if (rx == NULL || work == NULL || ppm_out == NULL || passes < 1 || passes > 4)
+        return -1;
+    const float *current = rx;
+    double total_ppm = 0.0;
+    for (int pass = 0; pass < passes; ++pass) {
+        double step_ppm = 0.0;
+        if (cyrinx_internal_estimate_clock_offset(cfg, current, rx_len, max_abs_ppm, &step_ppm, NULL) != 0)
+            break;
+        total_ppm += step_ppm;
+        if (fabs(total_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM) {
+            current = rx;
+            break;
+        }
+        /* always resample from the original, so filter error does not compound */
+        if (cyrinx_internal_clock_resample(rx, rx_len, total_ppm, work, rx_len) < 0)
+            return -1;
+        current = work;
+        if (fabs(step_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM)
+            break;
+    }
+    if (current == rx)
+        return 0;
+    *ppm_out = total_ppm;
+    return 1;
+}
+
+/* Receiver CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1: estimate the clock
+ * offset on the synchronization channel `rx`, resample every channel by it
+ * from the original samples, then run the automatic receiver selection and
+ * demodulation with the coherent pilot fit. A capture whose offset cannot be
+ * estimated (no frame fits) is demodulated as given, and every input contract
+ * is then enforced by the demodulator itself. */
+static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                              const float *rx, size_t rx_len, const float *rx2,
+                                              size_t rx2_len, uint8_t *out_payload, size_t out_cap,
+                                              int *blocks_ok, int *blocks_total, double *evm_rms,
+                                              uint8_t *block_valid_out, size_t block_valid_cap,
+                                              cyrinx_bulk_diversity_diagnostics *diagnostics) {
+    float *work = NULL, *work2 = NULL;
+    const float *primary = rx, *secondary = rx2;
+    if (rx != NULL && rx_len > 0 && rx_len <= (size_t)INT_MAX && rx2_len <= (size_t)INT_MAX) {
+        work = (float *)malloc(rx_len * sizeof(float));
+        double ppm = 0.0;
+        int corrected =
+            work == NULL ? -1
+                         : cyrinx_internal_clock_correct(cfg, rx, rx_len, CYRINX_RECEIVER_CLOCK_MAX_ABS_PPM,
+                                                         CYRINX_RECEIVER_CLOCK_PASSES, work, &ppm);
+        if (corrected > 0) {
+            primary = work;
+            if (rx2 != NULL && rx2_len > 0) {
+                work2 = (float *)malloc(rx2_len * sizeof(float));
+                if (work2 == NULL || cyrinx_internal_clock_resample(rx2, rx2_len, ppm, work2, rx2_len) < 0)
+                    corrected = -1;
+                secondary = work2;
+            }
+        }
+        if (corrected < 0) {
+            free(work);
+            free(work2);
+            cyrinx_init_diversity_diagnostics(diagnostics);
+            if (diagnostics != NULL)
+                diagnostics->selection_reason = CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE;
+            return -1;
+        }
+    }
+    long n = cyrinx_bulk_demod_impl(cfg, payload_scrambler, primary, rx_len, secondary, rx2_len, out_payload,
+                                    out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out,
+                                    block_valid_cap, 1, 1, diagnostics);
+    free(work);
+    free(work2);
+    return n;
 }
 
 long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
-    const cyrinx_bulk_config *cfg, uint32_t payload_scrambler, const float *rx, size_t rx_len,
-    const float *rx2, size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok, int *blocks_total,
-    double *evm_rms, uint8_t *block_valid_out, size_t block_valid_cap,
+    const cyrinx_bulk_config *cfg, uint32_t payload_scrambler, uint32_t receiver, const float *rx,
+    size_t rx_len, const float *rx2, size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok,
+    int *blocks_total, double *evm_rms, uint8_t *block_valid_out, size_t block_valid_cap,
     cyrinx_bulk_diversity_diagnostics *diagnostics) {
+    if (!cyrinx_internal_payload_scrambler_supported(payload_scrambler) ||
+        !cyrinx_internal_receiver_supported(receiver))
+        return -1;
+    if (receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1)
+        return cyrinx_bulk_demod_clock_corrected(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
+                                                 out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
+                                                 block_valid_out, block_valid_cap, diagnostics);
     return cyrinx_bulk_demod_impl(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len, out_payload, out_cap,
-                                  blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap, 1,
+                                  blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap, 1, 0,
                                   diagnostics);
 }
