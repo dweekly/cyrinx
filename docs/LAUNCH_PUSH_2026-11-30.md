@@ -152,59 +152,80 @@ None block the session. Recorded here for his return:
 
 ## Progress
 
-As of 2026-12-01 02:45 PST. "Parked" means not merged and waiting on a decision below.
-It does not mean the workstream's gate passed. The previous version of
-this section was stamped 00:45 and was written at 00:36.
+As of 2026-12-01 07:40 PST. "Parked" means not merged and waiting on a
+decision below. It does not mean the workstream's gate passed. Open pull
+requests are not merged capabilities, whatever tests they pass.
 
 **On `main`:**
 
 - **Air Link.** The clock-corrected receiver (PR #132) and desk profiles 11
-  to 15 (PR #137). The over-the-air screen passed on 2026-12-01: profiles 11,
-  12 and 13 through `cyrinx_batch_decode_v2` decoded every dense control in
-  full and recovered both records on both phones (one block of 42 lost in one
-  Pixel 7a record frame). The rest of the workstream's gate is open: those
-  captures are not yet replay fixtures decoded identically through C, Swift
-  and Kotlin/JNI; the cross-binding fixture of profile 13 is generated. The
-  screen's script and the doc are parked in PR #147; the results are in a
-  comment there.
+  to 15 (PR #137). The over-the-air screen of profiles 11, 12 and 13 passed
+  on both phones on 2026-12-01 (one block of 42 lost in one Pixel 7a frame).
+  Those captures decode identically through C, Swift and Kotlin/JNI as
+  retained replay cases, but only on the parked branch of PR #173, so the
+  workstream's gate is not recorded as passed. The screen's script and the
+  doc are parked in PR #147.
 - **Stream Out.** The transmitter's C code (PR #127).
-- **Session Engine.** The reducer and its tests (PRs #139, #149); hardening
-  of discovery against an unauthenticated flood is in progress.
+- **Session Engine.** The reducer, its tests, discovery by beacons with flood
+  hardening, and the version-3 layouts (PRs #139, #149, #154, #162).
 - **Control Bearer in C.** The Reed-Solomon codec and the encoder (PRs #141,
-  #146); the streaming receiver is in review (PR #148).
+  #146).
+- **Measurements in C.** Passive room-tone measurements (PR #145).
 - **Bench record.** [desk-distance-2026-11-30.md](research/desk-distance-2026-11-30.md)
   (PR #144).
 
-**Parked:** Stream Out's remaining tests (#134); Stream In (#135, #136);
-Conformance Close (#125, #133, which passed on both phones); Control Bearer's
-comparison (#131, #130); Machine Gates (#129); Air Link's doc and script
-(#147).
+**Parked or in open pull requests:** Stream Out's remaining tests (#134);
+Stream In (#135, #136); Conformance Close (#125, #133); Control Bearer's
+comparison (#131, #130) and streaming receiver (#148, #165); Machine Gates
+(#129); Air Link's doc and script (#147); Device Audio for Apple (#140) and
+Android (#142); Live Link (#156 to #161); the session engine's role election
+and turns (#166, #168); the rest of Measurements (#150, #153, #163); Gate
+Evidence (#173). **In progress at this time:** messages and selective
+retransmission in the session engine, the chat apps over the live link, and
+diagnostics.
 
-**Stacked on parked work, drafts:** Device Audio for Apple (#140) and Android
-(#142). **In progress:** Measurements in C (#145, #150), and Live Link, which
-connects the session engine to the streaming audio.
+**The end-of-session smoke test passed, on an unmerged branch.** On
+`feature/live-link` at `76354bc`, which stacks the link layer on the parked
+streaming receiver, both audio adapters, the control receiver and the session
+engine's discovery, a Mac and each phone discovered each other over sound,
+settled roles, and delivered one short text in each direction with a
+confirmed receipt and matching bytes: 12 of 12 exchanges, 24 of 24 messages,
+between 05:29 and 05:47 PST, with nothing moved between runs. The results
+are in comments on PR #156. Limits: one desk; short texts only; every control
+message rides a four-second frame, so an exchange each way costs about 33
+seconds of airtime; no retransmission, so a lost frame or receipt is a failed
+message; and the message protocol is a stand-in inside the link layer, where
+the plan requires the session engine to own it.
 
-**The end-of-session smoke test passed in part.** On the branch
-`integration/launch-push`, which combined the streaming receiver, the desk
-profiles and the Apple and Android audio adapters with `main` for this test,
-frames crossed the desk in both directions with each end encoding or decoding
-on-device through the C streaming contexts. Those were test frames. A message
-through the session engine has not crossed yet; Live Link is that step.
+**Throughput, file-fed, on the parked branch of PR #173.** In the slowest of
+ten runs, streaming demodulation of profiles 3, 9, 12 and 14, mono and
+stereo, ran at 36.0 times real time or better on the Mac, 22.7 on the Pixel
+7a and 14.2 on the Moto G, against the gate's 4, with per-thread CPU and
+allocation counts kept. 1,000 frames of profile 12 replayed on each device
+with no duplicate, missing or reordered delivery. The decoder allocates
+outside the receiver's configured allocator, and no live audio callback was
+timed, so neither C3-09's nor C3-10's gate is recorded as passed. That
+branch's own review escalated on how broadly its phone results may be stated.
 
-**Throughput gates, measured on the integration branch, file-fed:** streaming
-demodulation of profile 12 runs at 24.8 to 28.7 times real time on the Pixel
-7a and 13.8 to 16.6 on the Moto G, against the gate's 4. The CPU and
-allocation traces the gate also asks for were not kept, and rendering cost
-was measured on the Mac only, so neither C3-09's nor C3-10's gate is recorded
-as passed.
+**Defects the over-the-air runs found, all fixed on their branches:** the
+phone's transmit command reported failure after playing every frame (#142);
+the streaming receiver delivered a reflection of a frame as a second frame
+on the Pixel 7a (#135); a silent primary microphone loses a frame the second
+microphone carries (issue #143, open).
+
+**Process deviation.** Two review escalations, on PRs #139 and #154, were
+decided by the implementing agent and recorded with `codex-review --decided`,
+and both PRs then merged. The owner's process parks an escalation in an
+unattended session. The coordinator's brief to that agent did not forbid it;
+every later brief did. The decisions are item 8 below.
 
 ### Decisions waiting on David
 
-On six branches the review tool escalated and will not review again until a
-decision is recorded with `codex-review --decided`: PRs #134, #135, #129,
-#125, #131 and #147. Three others have no lock of their own and wait on the
-PR they are stacked on: #136 on #135, #133 on #125, and #130 on #131. Item 7
-is a question with no branch.
+Where a pull request below is said to have escalated, the review tool will
+not review that branch again until a decision is recorded with
+`codex-review --decided`. Pull requests stacked on an escalated one wait on
+it. Each escalated pull request states its question, the options and a
+recommendation at the top of its body. Items 7 and 8 have no locked branch.
 
 1. **PR #134, transmitter tests.** The second review round found seven defects
    in the tests, none in the transmitter, and recommended keeping the tests.
@@ -236,3 +257,30 @@ is a question with no branch.
    failed phone to Mac in simulation on measured rooms. Should a short OFDM
    frame be considered as the control bearer? The comparison's rules forbade
    adding a candidate, so this is an agent's suggestion, not a finding.
+8. **Two escalations an agent decided, for review.** PR #139: whether an
+   observer must learn how every run ended; decided from section 7.4 of the
+   semantic contract (keep up to four unseen run records and refuse a new
+   start instead of discarding one). PR #154: whether the discovery deadlines
+   are requirements; decided by correcting the simulation, retuning the
+   beacon schedule and asserting the measured bounds. Both merged. Reverting
+   either is one command if David disagrees.
+9. **PR #148, control receiver** (escalated; #165 waits on it). Report a
+   frame's position only from correlation lags that pass the threshold, as
+   the reviewer recommends, or document positions as estimates?
+10. **PRs #157, #158, #160 and #161, Live Link** (escalated; #156 has three
+    documentation fixes not yet re-reviewed, and #159 passed). In order:
+    which part of the device's own playback should make it ignore a peer;
+    cancelling a message that awaits its receipt frees the turn too early;
+    live mode should open exactly the devices it verified; and both Android
+    audio threads must be joined when shutdown is interrupted.
+11. **PR #166, role election and turns** (escalated; #168 waits on it). When
+    the leader's longest turn loan is shorter than the follower's hand-back
+    time, refuse the pairing before either side reports active, as
+    recommended, or have the leader enlarge its grants?
+12. **PRs #150, #153 and #163, measurements.** #150 and #153 each had new
+    findings in their second round, fixed and not re-reviewed. #163
+    escalated: split ranging, which is complete, from the clock measurement,
+    whose second pass is unchecked?
+13. **PR #173, gate evidence** (escalated). Publish the phone results with
+    narrower claims, as recommended, or close the remaining instrument gaps
+    and repeat the phone runs first?
