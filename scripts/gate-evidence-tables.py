@@ -2,16 +2,20 @@
 """Print the Markdown tables of docs/research/gate-evidence-2026-12-01.md from the retained runs.
 
 Reads the JSON written by scripts/gate-evidence-mac.sh (OUT_DIR/mac) and by
-scripts/check-android-stream.py --parts gatebench,soak,render (OUT_DIR/android/check-*.json).
+scripts/check-android-stream.py --parts gatebench,soak,render (OUT_DIR/android/check-*.json),
+and summarizes the Time Profiler trace OUT_DIR/mac/rx-p12-1ch.trace through `xctrace export`.
 
 Usage: gate-evidence-tables.py OUT_DIR
 """
 import glob
 import json
 import math
+import collections
 import statistics
+import subprocess
 import sys
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 MIB = 2 ** 20
 
@@ -161,9 +165,38 @@ def android(out):
                   f"{report['render_cpu_ns'] / 1e9:.2f} | {r['before']['thermal']['status']} -> "
                   f"{r['thermal_after']['status']} |")
 
+def trace_summary(trace):
+    """Leaf functions and inclusive C-core entry points over every sample of a Time Profiler trace."""
+    if not trace.exists():
+        return
+    xpath = '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]'
+    exported = subprocess.run(["xcrun", "xctrace", "export", "--input", str(trace), "--xpath", xpath],
+                              capture_output=True, check=True).stdout
+    root = ET.fromstring(exported)
+    frames = {el.get("id"): el.get("name") for el in root.iter("frame") if el.get("id") and el.get("name")}
+    stacks = {bt.get("id"): [f.get("name") or frames.get(f.get("ref"), "?") for f in bt.findall("frame")]
+              for bt in root.iter("tagged-backtrace") if bt.get("id")}
+    leaf, inclusive, total = collections.Counter(), collections.Counter(), 0
+    for row in root.iter("row"):
+        bt = row.find("tagged-backtrace")
+        stack = stacks.get(bt.get("id") or bt.get("ref")) if bt is not None else None
+        if not stack:
+            continue
+        total += 1
+        leaf[stack[0]] += 1
+        for name in set(stack):
+            if name.startswith(("cyrinx_", "kiss")):
+                inclusive[name] += 1
+    print(f"\nTime Profiler, {trace.name}: {total} samples")
+    for label, counter in (("leaf", leaf), ("inclusive", inclusive)):
+        for name, count in counter.most_common(8):
+            print(f"- {label} {100 * count / total:.1f}% `{name}`")
+
+
 def main():
     out = Path(sys.argv[1]).expanduser()
     mac(out)
+    trace_summary(out / "mac" / "rx-p12-1ch.trace")
     android(out)
 
 
