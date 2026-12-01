@@ -48,6 +48,11 @@ Transfer progress and outcomes are `CHANGE_TRANSFER` commits: `handle` =
 transfer id, `state`, `reason`, `detail` = direction | outcome << 8 | 1 << 16
 while the message waits in the mailbox, `value` = segments done | segments
 total << 32. A `CLAIM` publishes the record again with the mailbox bit clear.
+`CHANGE_TRANSFER_INFO` carries the immutable description, when a record is
+created and again when an outbound message gets its wire id: `state` =
+direction, `detail` = message id | send flags << 16, `value` = bytes |
+profile id << 32. With both, a cursor can rebuild every transfer record from
+commits; `rounds` is a snapshot-only diagnostic.
 
 ## Replacing the live link layer's stand-in transfer
 
@@ -71,8 +76,10 @@ own framing. To use the engine's instead, the link layer:
 
 Multi-byte fields are big-endian. The association id is the connection's
 24-bit id. Message ids are 15 bits (1 to 32767, per connection, per
-direction); bit 15 is set when the initiator sent the message, so an endpoint
-never takes its own transmissions, heard back, for its peer's.
+direction), assigned when a message is first planned for a turn, so
+messages cancelled in the queue use none; bit 15 is set when the initiator
+sent the message, so an endpoint never takes its own transmissions, heard
+back, for its peer's.
 
 Announcement, 16 bytes, beacon class:
 
@@ -132,26 +139,46 @@ Sending:
 
 - One outbound message is on the air at a time, oldest first. In each turn
   the head message is announced, then its segments not yet played go out in
-  up to `frames_per_turn` frames (fewer when a responder's lease has room for
-  fewer: the lease must hold the announcement, the frames and the return).
-  Nothing is planned in a turn too short for an announcement and one frame
+  the frames the turn has left of `frames_per_turn` (fewer when a
+  responder's lease has room for fewer: the lease must hold the
+  announcement, the frames and the return). A message that finds no frame
+  left waits for the next turn without spending a round.
+- Nothing is planned in a turn too short for an announcement and one frame
   (an idle poll's lease); the responder returns it with the pending flag and
-  the initiator grants a full lease at once.
-- The initiator sends its messages before granting the turn, then grants a
-  full lease immediately so the responder can answer or send its own.
-- `rendering` is committed at the first `TX_DONE` for the message;
-  `rendered` and `bestEffortComplete` together when every segment's frame
-  was handed to the sink. A refused frame's segments are planned again in a
-  later turn. A message still incomplete after `max_rounds` turns ends
-  `partial` (some segments played) or `failed` with `RETRIES_EXHAUSTED`.
+  the initiator grants a full lease at once. If that next turn is still too
+  short (counting the airtime of acknowledgements it owes, which go first),
+  the message counts a starved turn, apart from its rounds; past
+  `max_rounds` starved turns it ends `RETRIES_EXHAUSTED`, so a peer whose
+  leases never fit, or that keeps acknowledgements owed every turn, cannot
+  keep it alive. A responder refuses `SEND` (`PROFILE_INVALID`)
+  when its own `turn_lease_ticks` cannot hold two control airtimes and one
+  bulk airtime.
+- The initiator sends no message before a return proved its responder
+  active; then it sends its messages before granting the turn, and grants a
+  full lease at once so the responder can answer or send its own.
+- `rendering` is committed when a message is planned for a turn (its first
+  transmission is then scheduled, contract section 6.2); `rendered` when
+  every segment's frame was handed to the sink, and `bestEffortComplete` in
+  the next reducer turn (the timer is armed for the same tick), so a
+  cancellation or failure ordered in between wins. A refused frame's
+  segments are planned again in a later turn; a refused announcement drops
+  the rest of that turn's plan, so no frame goes out unannounced. A message
+  still incomplete after `max_rounds` rounds ends `partial` (some segments
+  played) or `failed` with `RETRIES_EXHAUSTED`.
+- A local `DISCONNECT` or `STOP` cancels every nonterminal transfer at once
+  (outbound: `cancelled` with the stage; inbound: `cancelled` with
+  `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close, a link timeout or a
+  fatal route loss ends them `partial` or `failed` with `CONNECTION_ENDED`.
 
 Receiving:
 
-- An announcement under the live association, from the peer's direction,
-  with length at most `max_message_bytes` and at most 1,024 segments, starts
-  reassembly. A repeated announcement of the same id must match exactly. A
-  newer id (15-bit serial order) supersedes the message in progress, which
-  ends `partial` or `failed` with `SUPERSEDED`; an older id is refused.
+- Nothing is admitted unless the connection is active. An announcement under
+  the live association, from the peer's direction, with length at most
+  `max_message_bytes` and at most 1,024 segments, starts reassembly. A
+  repeated announcement of the same id must match exactly. An id up to 1,023
+  behind the newest one announced is stale and refused; any other id is a
+  new message and supersedes the one in progress, which ends `partial` or
+  `failed` with `SUPERSEDED`.
 - The inbound transfer record is created by the first admitted block
   (contract section 2.4), not by the announcement.
 - A block is admitted only when its CRC passed, it names the live
@@ -184,7 +211,10 @@ Reliable delivery (C3-22):
   the announcement is sent again, which asks the receiver to answer. When
   nothing is left to send but no receipt has come, the round is the
   announcement alone. After `max_rounds` rounds the message ends `partial`
-  (some segments acknowledged) or `failed`, `RETRIES_EXHAUSTED`.
+  (some segments acknowledged) or `failed`, `RETRIES_EXHAUSTED`, but only
+  `turn_latency_ticks` after its last round would have been planned, so a
+  receipt sent just before the turn came back still counts. Planning
+  reserves the airtime of the acknowledgements owed.
 - **States.** `rendering` at the first `TX_DONE`; `rendered` and
   `awaitingReceipt` together once every segment was played once; progress
   (`segments_done`) counts acknowledged segments. A receipt ends it
@@ -199,14 +229,17 @@ Reliable delivery (C3-22):
   `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
   message that ended (id and four-byte digest) and repeats the same receipt
   or refusal for a repeated announcement or block of it, without admitting
-  it again: one mailbox entry, one `received` outcome.
+  it again: one mailbox entry, one `received` outcome. Accepting a newer
+  announcement forgets it, so a later reuse of the id is a new message. A
+  reassembly timeout is remembered as a refusal.
 - **A lost final receipt** is not a failure: the sender's next round (within
   `max_rounds`) is the announcement, the receiver answers it with the
   receipt again.
 - **Checks on every acknowledgement**, before any of it is applied: the live
   association; a message id whose direction bit is ours; the head message,
   reliable and not terminal, with that id and the first two digest bytes; a
-  receipt or refusal only once every segment was sent at least once; a
+  receipt only once every segment was sent at least once (a refusal may
+  come earlier: a conflict ends reassembly at once); a
   cumulative point no further than the message's end with every segment
   below it sent; no bitmap claim past the message's end or for a segment
   never sent. One failed check rejects the whole fragment (`acks_rejected`).
@@ -224,12 +257,13 @@ Reliable delivery (C3-22):
 | Segments per message | 1,024; and at most `frames_per_turn * max_rounds` frames | `SEND` refused, `TOO_LARGE` |
 | Outbound messages not yet terminal | `outbound_capacity` | `SEND` refused, `QUEUE_FULL` |
 | Unclaimed received messages | `mailbox_capacity` | the next complete message ends `failed`, `MAILBOX_FULL` |
-| Transfer records | 16 | the oldest terminal record not in the mailbox is reused; `outbound_capacity + mailbox_capacity` must be at most 14, so one message being received always has a record |
+| Transfer records | 16 | the oldest terminal record that is not in the mailbox and whose last change the live cursor acknowledged is reused (also across `START`); when none is, `SEND` is refused `QUEUE_FULL` and a new inbound message is refused until the cursor acknowledges or its lease runs out. `outbound_capacity + mailbox_capacity` must be at most 14. |
 | Messages being received | one per connection | a newer announcement supersedes it |
 | Engine memory for messages | `max_message_bytes * (1 + outbound_capacity + mailbox_capacity)` + 16,832 bytes, allocated twice | the second copy is the shutdown-reserve probe's, so a message step at the generation reserve can be undone |
 
-Unclaimed mailbox entries survive the end of a run and are discarded,
-zeroed, at the next `START` (the contract allows stopping to discard them).
+Unclaimed mailbox entries are discarded and zeroed when the run starts
+stopping (contract section 6.3 allows it); each record is published again
+without the mailbox bit, and a later `CLAIM` is refused.
 
 ## What an unauthenticated peer can still do
 
@@ -262,12 +296,12 @@ message in a later one.
 
 ## Where the semantic contract needed an interpretation
 
-- **Rendering starts at the first `TX_DONE`.** The reducer commits only in
-  input handlers, so the announcement's (or first frame's) `TX_DONE` is the
-  first point at which a sample range is known to have reached the sink.
-- **`cancelled(afterRender)` is unreachable in best effort.** `rendered` and
-  `bestEffortComplete` commit together; a later `CANCEL` is an idempotent
-  no-op.
+- **Rendering starts when the message is planned for a turn.** The reducer
+  commits only in input handlers, never in the transmission pump; planning
+  happens in the handler of the step whose pump emits the first
+  transmission, so that is when a sample range becomes scheduled.
+- **`bestEffortComplete` follows `rendered` by one reducer turn**, through a
+  timer armed for the same tick, so `cancelled(afterRender)` is reachable.
 - **A refused frame is not a failure.** A failed `TX_DONE` leaves those
   segments unplayed and they are planned again, within `max_rounds`.
 - **Running out of rounds with acknowledged segments is `partial`.** Section
@@ -284,15 +318,17 @@ message in a later one.
 
 This builds on `feature/c3-18-election` (PR #166), whose open question is
 what happens when the initiator's turn lease is shorter than a responder
-needs. Messages inherit it: a responder whose granted leases never hold an
-announcement, one frame and a return keeps its message queued (it returns
-each turn with the pending flag) until the connection ends or the message is
-cancelled; no rounds are spent. Refusing such a pairing before either side is
-active, the recommended answer, removes the case. The integration with
+needs. Messages inherit it; locally, a responder refuses sends its own lease
+cannot carry, and a message whose peer's full grants never fit spends a
+round per such grant and ends within `max_rounds`. Refusing such a pairing
+before either side is active, the recommended answer, would remove the
+case. The integration with
 #166's code is limited to: a `turn started` hook at each place a turn
-begins, the transfer module's transmissions ahead of the grant (initiator)
-and the return (responder), the pending flag, a full lease after a turn that
-carried messages, and ending transfers when the connection becomes terminal.
+begins, the transfer module's transmissions ahead of the grant (initiator,
+only after a return confirmed the responder) and the return (responder), the
+pending flag, a full lease after a turn that carried messages, cancelling
+transfers on a local `DISCONNECT`, and ending them when the connection
+becomes terminal.
 
 ## Tests
 
@@ -318,7 +354,13 @@ refusals and tampering:
   and conflict checks (a reassembler model fed the same frames) and must
   produce false deliveries;
 - byte-identical traces for a seed, and a transfer facade rebuilt from
-  commits that matches the snapshot.
+  commits that matches the snapshot;
+- regressions from the first review (`CyrinxSessionMessageReviewTests`): a
+  refused announcement, two messages in a one-frame turn, short leases,
+  admission only when active, cancellation on close and stop, a lagging
+  cursor keeping terminal records, the mailbox discarded at stop, `rendered`
+  committed before completion with the description changes, and wire ids
+  not used by cancelled messages.
 
 Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
 
@@ -342,4 +384,10 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
 - 150 seeds with every fault at once: every confirmed message was claimed
   byte for byte by the receiver, and every transfer ends with an outcome and
   a reason. The negative control forges a receipt from a third party and the
-  same invariant reports it.
+  same invariant reports it; the invariant matches each confirmation to a
+  distinct delivery;
+- regressions from the first review (`CyrinxSessionReliableReviewTests`): a
+  receipt decoded after the turn came back, acknowledgements budgeted before
+  a responder plans, a peer that keeps acknowledgements owed every turn
+  (ends within the bound; a quiet control delivers), an early refusal, and a
+  reused id after other messages.
