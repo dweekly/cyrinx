@@ -10,11 +10,12 @@ static jbyteArray copy_bytes(JNIEnv *env, const uint8_t *data, jsize count) {
 }
 
 // Registered profiles are looked up through the v2 type, so the scrambled ones are reachable.
-// Returns the registry's status; an ID that does not fit the registry's type is not registered.
+// Returns the registry's status. The ID is the registry's unsigned key, carried in a jint as its
+// bit pattern, so every registry key can be asked for.
 static int32_t lookup_registered(jint id, cyrinx_profile_v2_t *profile) {
     *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    return id < 0 ? CYRINX_STATUS_ERR_NOT_FOUND : cyrinx_profile_v2_get_by_id((uint32_t)id, profile);
+    return cyrinx_profile_v2_get_by_id((uint32_t)id, profile);
 }
 
 // Every registered ID, scrambled profiles included. profileIDs below keeps the v1 view.

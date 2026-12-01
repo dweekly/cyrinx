@@ -57,7 +57,7 @@ Some faults are not in the audio but in the call. A probe takes an optional four
 
 | Case | Fault | Every binding must report |
 |---|---|---|
-| `unknown-registered-profile` | profile ID 11, which is not registered | not found (-11), nothing else |
+| `unknown-registered-profile`, `unknown-registered-profile-max` | profile ID 11, and the largest registry key, 4294967295; neither is registered | not found (-11), nothing else |
 | `stale-profile-hash` | one byte of the looked-up profile's identity changed | invalid argument (-1), nothing else |
 | `wrong-profile-abi` | the profile's ABI version one past the one the library implements | invalid argument (-1), nothing else |
 | `undersized-profile-prefix` | the profile's `struct_size` one byte short, on the v1 test-geometry path | invalid argument (-1), nothing else |

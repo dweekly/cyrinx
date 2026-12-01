@@ -28,7 +28,7 @@ REGISTRY = ROOT / "Tests/Fixtures/profiles/cyrinx_profiles_v2.json"
 MANIFEST = ROOT / "Tests/Fixtures/conformance/november-batch.json"
 SOURCES = ["cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_fft.c",
            "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c"]
-COMMAND = "scripts/generate-conformance-replays.py emit"
+COMMAND = ".venv/bin/python scripts/generate-conformance-replays.py emit"
 
 
 def capture_path(profile):

@@ -381,6 +381,12 @@ def validate_report(report):
         failed = row.get("status") == DECODE_FAILURE and report["status"] == "passed"
         if failed and not set(EXACT) | {"metrics"} <= row.keys():
             raise ValueError("report: a failed decode lacks its observed evidence")
+        # A refused call is held to every field, so its row carries every field: a short buffer's
+        # capacities are the evidence that it was negotiated, not merely refused. Research rows
+        # carry no status and are not records of a binding.
+        refused = "status" in row and row["status"] not in (0, DECODE_FAILURE) and report["status"] == "passed"
+        if refused and not set(EXACT) | set(METRICS) <= row.keys():
+            raise ValueError("report: a refused call lacks an observed field")
 
 
 # The JSON Schema keywords the report schema may use. Any other keyword is refused rather than
@@ -504,8 +510,8 @@ def validate_case(case, profile_count, registered=()):
     if "provenance" in case and (not isinstance(provenance, dict) or provenance.keys() != PROVENANCE_FIELDS
                                    or not all(isinstance(v, str) and v for k, v in provenance.items()
                                               if k != "sample_rate")
-                                   or not (type(provenance["sample_rate"]) is int or provenance["sample_rate"]
-                                           == NOT_RECORDED)):
+                                   or not ((type(provenance["sample_rate"]) is int and provenance["sample_rate"] > 0)
+                                           or provenance["sample_rate"] == NOT_RECORDED)):
         raise ValueError(f"{name}: provenance names each of {', '.join(sorted(PROVENANCE_FIELDS))}")
     profile = case.get("profile")
     if "profile" in case and (type(profile) is not int or not 0 <= profile < profile_count):
@@ -685,10 +691,12 @@ def compare_corpus(path, report, manifest, cases):
     for key, row in observed.items():
         for field, value in committed[key].items():
             tolerance = tolerances[key[2]].get(field, {}).get("tolerance")
+            # JSON tells true from 1 and false from 0, and so must this: a number is never a boolean.
+            numeric = all(type(v) in (int, float) for v in (value, row.get(field)))
             if tolerance is not None and not isinstance(value, str):
-                same = isinstance(row.get(field), (int, float)) and abs(row[field] - value) <= tolerance
+                same = numeric and abs(row[field] - value) <= tolerance
             else:
-                same = row.get(field) == value
+                same = row.get(field) == value and type(row.get(field)) is type(value)
             if not same or row.keys() != committed[key].keys():
                 raise ValueError(f"corpus {path.name}: {'/'.join(key)}: {field}: committed {value}, "
                                  f"observed {row.get(field)}")

@@ -70,7 +70,10 @@ object Replay {
         // the runner's own test geometries (Tests/BatchReplay/Profiles.h).
         val registered = args[1].removePrefix("registered:")
         val fixture = registered == args[1]
-        val key = (if (fixture) args[1] else registered).also { require(it.isNotEmpty() && it.all(Char::isDigit)) }.toInt()
+        val digits = (if (fixture) args[1] else registered).also { require(it.isNotEmpty() && it.all(Char::isDigit)) }
+        // A registered ID is the registry's unsigned 32-bit key, carried to C as its bit pattern;
+        // one that does not fit is refused, as C and Swift refuse it.
+        val key = if (fixture) digits.toInt() else digits.toUInt().toInt()
         val result = if (layout == "planar") {
             val half = samples.size / 2
             decode(key, samples.copyOfRange(0, half), samples.copyOfRange(half, samples.size), false, fixture, fault)

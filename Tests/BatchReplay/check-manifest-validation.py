@@ -92,6 +92,8 @@ def main():
             k: v for k, v in cases["pixel-desk-frame-1"]["provenance"].items() if k != "custodian"}),
         "a recording whose sample rate is not a number": changed("pixel-desk-frame-1", provenance=dict(
             cases["pixel-desk-frame-1"]["provenance"], sample_rate="48 kHz")),
+        "a recording made at zero hertz": changed("pixel-desk-frame-1", provenance=dict(
+            cases["pixel-desk-frame-1"]["provenance"], sample_rate=0)),
     }
     for label, case in rejected.items():
         try:
@@ -226,7 +228,18 @@ def main():
             raise
     else:
         raise RuntimeError("a passing report with no revision, tier or toolchains was accepted")
-    replay.validate_report(dict(good, status="passed", revision="0" * 40, tier="digital", toolchains={}))
+    complete = dict(replay.nothing_written(-3), binding="C", backend="KISS", fixture="short-payload-capacity",
+                    payload_required=19200, validity_required=75)
+    passing = dict(good, status="passed", revision="0" * 40, tier="digital", toolchains={}, results=[complete])
+    replay.validate_report(passing)
+    # A refused call's row must carry what it was held to: a short buffer's capacities above all.
+    try:
+        replay.validate_report(dict(passing, results=[dict(binding="C", backend="KISS", fixture="x", status=-3)]))
+    except ValueError as error:
+        if "a refused call lacks an observed field" not in str(error):
+            raise
+    else:
+        raise RuntimeError("a passing short-buffer row with no capacities was accepted")
     with tempfile.TemporaryDirectory(prefix="cyrinx-corpus-") as tmp:
         # Two committed rows for one result: the later must not hide the earlier.
         corpus = Path(tmp) / "corpus.json"
@@ -239,6 +252,16 @@ def main():
                 raise
         else:
             raise RuntimeError("a corpus with two rows for one result was reported as reproduced")
+        # JSON's false is not 0: a committed boolean where a count was observed is a difference.
+        corpus.write_text(json.dumps({"schema": replay.CORPUS_SCHEMA, "manifest_sha256": "0" * 64,
+                                      "rows": [dict(replay.canonical(complete), blocks_ok=False)]}))
+        try:
+            replay.compare_corpus(corpus, dict(good, results=[complete]), manifest, list(cases.values()))
+        except ValueError as error:
+            if "blocks_ok" not in str(error):
+                raise
+        else:
+            raise RuntimeError("a corpus row with false for a count of 0 was reported as reproduced")
         # Every generated replay must be in the replay list as the generator makes it.
         spec = importlib.util.spec_from_file_location("generate", root / "scripts/generate-conformance-replays.py")
         generate = importlib.util.module_from_spec(spec)
