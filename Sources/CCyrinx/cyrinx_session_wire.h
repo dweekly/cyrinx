@@ -1,6 +1,7 @@
 /* Session control-message wire format, version 1 (internal). Layouts are
  * documented in docs/SESSION_ENGINE.md; multi-byte fields are big-endian and
- * every message ends with a CRC-16/CCITT-FALSE of the bytes before it. */
+ * every message ends with a CRC-16/CCITT-FALSE of the bytes before it. The
+ * first byte is the wire version (high nibble) and the message type (low). */
 #ifndef CYRINX_SESSION_WIRE_H
 #define CYRINX_SESSION_WIRE_H
 
@@ -10,12 +11,49 @@
 
 #define SESSION_WIRE_VERSION 1u
 #define SESSION_WIRE_BEACON 1u
+#define SESSION_WIRE_ASSOC_REQUEST 2u
+#define SESSION_WIRE_ASSOC_ACCEPT 3u
+#define SESSION_WIRE_GRANT 4u
+#define SESSION_WIRE_CLOSE 5u
+#define SESSION_WIRE_RETURN 6u
+#define SESSION_WIRE_ANNOUNCE 7u /* message announcement (C3-19) */
+#define SESSION_WIRE_ACK 8u      /* acknowledgement fragment (C3-22) */
+#define SESSION_WIRE_DATA 9u     /* header of one data block in a bulk frame (C3-19) */
+#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame (C3-19) */
 #define SESSION_WIRE_BEACON_SIZE 16u
+#define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
+/* Association ids are 24 bits, drawn from the engine's seeded generator. */
+#define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
 #define SESSION_BEACON_FLAG_ACCEPTING 0x01u
 #define SESSION_BEACON_FLAG_SEEKING 0x02u
 #define SESSION_BEACON_SECURITY_SHIFT 2u
 #define SESSION_BEACON_SECURITY_MASK 0x1Cu
+
+/* A granted turn's lease travels in units of this many ticks. */
+#define SESSION_WIRE_LEASE_UNIT 256u
+/* RETURN flags. */
+#define SESSION_RETURN_PENDING 0x01u /* the responder has something to send */
+
+/* Messages (C3-19). A data block is an 8-byte header and one segment of the
+ * message; every segment but the last is block_bytes - 8 bytes long. */
+#define SESSION_WIRE_ANNOUNCE_SIZE 16u
+#define SESSION_WIRE_BLOCK_HEADER 8u
+#define SESSION_MIN_BLOCK_BYTES (SESSION_WIRE_BLOCK_HEADER + 1u)
+#define SESSION_MAX_BLOCK_BYTES (SESSION_WIRE_BLOCK_HEADER + 255u) /* the segment length is one byte */
+#define SESSION_MAX_SEGMENTS 1024u                                 /* segments in one message */
+#define SESSION_ANNOUNCE_LENGTH_MASK 0x7FFFFFu
+#define SESSION_ANNOUNCE_RELIABLE 0x800000u /* top bit of the length field */
+
+/* Acknowledgements (C3-22): a 13-byte header and trailer around 0 to 51
+ * bitmap bytes. Three bitmap bytes fill the 16-byte beacon class; 51 fill
+ * the 64-byte class. */
+#define SESSION_WIRE_ACK_OVERHEAD 13u
+#define SESSION_ACK_SHORT_BITMAP 3u
+#define SESSION_ACK_LONG_BITMAP 51u
+#define SESSION_ACK_COMPLETE 0x01u   /* receipt: the whole message is in the receiver's mailbox */
+#define SESSION_ACK_REFUSED 0x02u    /* the receiver ended the message without admitting it */
+#define SESSION_ACK_CUMULATIVE 0x04u /* every segment below `start` is held */
 
 typedef struct session_beacon {
     uint8_t version_min;
@@ -28,10 +66,77 @@ typedef struct session_beacon {
     uint8_t seek_byte;
 } session_beacon_t;
 
+/* Association request or acceptance. */
+typedef struct session_assoc {
+    uint8_t type;     /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
+    uint8_t security; /* required security mechanism; 0 = none */
+    uint32_t sender;
+    uint32_t target;
+    uint32_t association; /* 24 bits, chosen by the requester; never 0 */
+} session_assoc_t;
+
+/* Turn grant, turn return or close: addressed like an association message. */
+typedef struct session_turn {
+    uint8_t type; /* SESSION_WIRE_GRANT, _RETURN or _CLOSE */
+    uint8_t arg;  /* GRANT: lease in SESSION_WIRE_LEASE_UNIT ticks (nonzero); RETURN: flags; CLOSE: 0 */
+    uint32_t sender;
+    uint32_t target;
+    uint32_t association; /* 24 bits */
+    uint8_t sequence;     /* GRANT: its sequence (nonzero); RETURN: the grant returned; CLOSE: 0 */
+} session_turn_t;
+
+/* Message announcement: identity, length and digest of one message. */
+typedef struct session_announce {
+    uint32_t association;  /* 24 bits, never 0 */
+    uint16_t message_id;   /* never 0 */
+    bool reliable;         /* a receipt is required (C3-22) */
+    uint32_t length;       /* message bytes, 1 to SESSION_ANNOUNCE_LENGTH_MASK */
+    uint8_t segment_bytes; /* every segment but the last, never 0 */
+    uint8_t digest[4];     /* the first four bytes of the message's SHA-256 */
+} session_announce_t;
+
+/* The header of one data block. */
+typedef struct session_block {
+    uint32_t association; /* 24 bits, never 0 */
+    uint16_t message_id;  /* never 0 */
+    uint16_t index;       /* segment index */
+} session_block_t;
+
+/* One acknowledgement fragment: claims about one message's segments. */
+typedef struct session_ack {
+    uint32_t association;                    /* 24 bits, never 0 */
+    uint16_t message_id;                     /* the acknowledged message's id, never 0 */
+    uint8_t digest[2];                       /* the first two bytes of its announced digest */
+    uint8_t flags;                           /* SESSION_ACK_* */
+    uint16_t start;                          /* the segment bit 0 of the bitmap describes */
+    uint8_t bitmap_bytes;                    /* 0 to SESSION_ACK_LONG_BITMAP */
+    uint8_t bitmap[SESSION_ACK_LONG_BITMAP]; /* bit k of byte j: segment start + 8j + k is held */
+} session_ack_t;
+
 uint16_t session_crc16(const uint8_t *data, size_t length);
+/* The message type of a version-1 message with a valid CRC, else 0. */
+uint8_t session_wire_type(const uint8_t *data, size_t length);
 /* Writes SESSION_WIRE_BEACON_SIZE bytes. */
 void session_beacon_encode(const session_beacon_t *beacon, uint8_t *out);
 /* False for anything but a well-formed version-1 beacon with a valid CRC. */
 bool session_beacon_decode(const uint8_t *data, size_t length, session_beacon_t *out);
+/* Write SESSION_WIRE_CONNECTION_SIZE bytes; the CRC covers `service` (not sent). */
+void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_t *out);
+bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, session_assoc_t *out);
+void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *out);
+bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, session_turn_t *out);
+
+void session_announce_encode(const session_announce_t *announce, uint16_t service, uint8_t *out);
+bool session_announce_decode(const uint8_t *data, size_t length, uint16_t service, session_announce_t *out);
+/* Write SESSION_WIRE_BLOCK_HEADER bytes. */
+void session_block_encode(const session_block_t *block, uint8_t *out);
+/* The wire type of a block of at least SESSION_WIRE_BLOCK_HEADER bytes:
+ * SESSION_WIRE_DATA (with *out filled), SESSION_WIRE_FILL, or 0 for anything
+ * else, including a data header with a zero association or message id. */
+uint8_t session_block_decode(const uint8_t *data, session_block_t *out);
+
+/* Write SESSION_WIRE_ACK_OVERHEAD + bitmap_bytes bytes; returns that length. */
+size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out);
+bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out);
 
 #endif /* CYRINX_SESSION_WIRE_H */

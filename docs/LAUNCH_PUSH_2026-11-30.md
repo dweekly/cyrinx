@@ -152,26 +152,59 @@ None block the session. Recorded here for his return:
 
 ## Progress
 
-As of 2026-12-01 00:45 PST. "Held" means built and passing its gates on a
-branch, not merged.
+As of 2026-12-01 02:45 PST. "Parked" means not merged and waiting on a decision below.
+It does not mean the workstream's gate passed. The previous version of
+this section was stamped 00:45 and was written at 00:36.
 
-- **Stream Out:** the transmitter's C code is merged (PR #127). Its remaining
-  tests are held (PR #134).
-- **Stream In:** held (PRs #135, #136). Measured on the Mac at 36 to 64 times
-  real time; not yet measured on a phone.
-- **Machine Gates:** held (PR #129). No runner is registered.
-- **Air Link, Conformance Close, Control Bearer:** in review (PRs #132, #125,
-  #133, #130, #131). **Session Engine, Device Audio:** being built.
-- **Bench, 2026-11-30:** long-guard settings decoded in both directions at the
-  phones' placements; which Mac speaker plays, and combining the Pixel 7a's
-  two microphones, each decide whether a frame is recovered. Captures are in
-  the local archive under `ladder-*-20261130-*`; the write-up follows the Air
-  Link merge.
+**On `main`:**
+
+- **Air Link.** The clock-corrected receiver (PR #132) and desk profiles 11
+  to 15 (PR #137). The over-the-air screen passed on 2026-12-01: profiles 11,
+  12 and 13 through `cyrinx_batch_decode_v2` decoded every dense control in
+  full and recovered both records on both phones (one block of 42 lost in one
+  Pixel 7a record frame). The rest of the workstream's gate is open: those
+  captures are not yet replay fixtures decoded identically through C, Swift
+  and Kotlin/JNI; the cross-binding fixture of profile 13 is generated. The
+  screen's script and the doc are parked in PR #147; the results are in a
+  comment there.
+- **Stream Out.** The transmitter's C code (PR #127).
+- **Session Engine.** The reducer and its tests (PRs #139, #149); hardening
+  of discovery against an unauthenticated flood is in progress.
+- **Control Bearer in C.** The Reed-Solomon codec and the encoder (PRs #141,
+  #146); the streaming receiver is in review (PR #148).
+- **Bench record.** [desk-distance-2026-11-30.md](research/desk-distance-2026-11-30.md)
+  (PR #144).
+
+**Parked:** Stream Out's remaining tests (#134); Stream In (#135, #136);
+Conformance Close (#125, #133, which passed on both phones); Control Bearer's
+comparison (#131, #130); Machine Gates (#129); Air Link's doc and script
+(#147).
+
+**Stacked on parked work, drafts:** Device Audio for Apple (#140) and Android
+(#142). **In progress:** Measurements in C (#145, #150), and Live Link, which
+connects the session engine to the streaming audio.
+
+**The end-of-session smoke test passed in part.** On the branch
+`integration/launch-push`, which combined the streaming receiver, the desk
+profiles and the Apple and Android audio adapters with `main` for this test,
+frames crossed the desk in both directions with each end encoding or decoding
+on-device through the C streaming contexts. Those were test frames. A message
+through the session engine has not crossed yet; Live Link is that step.
+
+**Throughput gates, measured on the integration branch, file-fed:** streaming
+demodulation of profile 12 runs at 24.8 to 28.7 times real time on the Pixel
+7a and 13.8 to 16.6 on the Moto G, against the gate's 4. The CPU and
+allocation traces the gate also asks for were not kept, and rendering cost
+was measured on the Mac only, so neither C3-09's nor C3-10's gate is recorded
+as passed.
 
 ### Decisions waiting on David
 
-The review tool escalated these and will not review the branch again until a
-decision is recorded with `codex-review --decided`.
+On six branches the review tool escalated and will not review again until a
+decision is recorded with `codex-review --decided`: PRs #134, #135, #129,
+#125, #131 and #147. Three others have no lock of their own and wait on the
+PR they are stacked on: #136 on #135, #133 on #125, and #130 on #131. Item 7
+is a question with no branch.
 
 1. **PR #134, transmitter tests.** The second review round found seven defects
    in the tests, none in the transmitter, and recommended keeping the tests.
@@ -189,3 +222,17 @@ decision is recorded with `codex-review --decided`.
    hosted runners; or register the runner to a private repository that checks
    out this one's branches. Registration also needs `sudo` on trogdor, which a
    session does not have; the commands are in the PR body.
+4. **PRs #125 and #133, conformance.** The third review round on #125
+   escalated at the round limit without faulting the approach; its two
+   requested fixes are made. #133's own review returned no findings.
+5. **PRs #131 and #130, control bearer comparison.** Merge as research that
+   decides nothing beyond the preregistered rule, or require more first? By
+   that rule the Reed-Solomon MFSK floor is selected because neither
+   candidate met the bar.
+6. **PR #147, desk profile doc and screen script.** The second round asked
+   for narrower claims in the doc; the narrowing is made.
+7. **A question the comparison could not ask.** Long-guard OFDM frames
+   crossed the desk in both directions on 2026-12-01, where the MFSK floor
+   failed phone to Mac in simulation on measured rooms. Should a short OFDM
+   frame be considered as the control bearer? The comparison's rules forbade
+   adding a candidate, so this is an agent's suggestion, not a finding.

@@ -6,7 +6,7 @@ import Testing
 /// timers, the commit stream across a restart, and a retained teardown failure.
 @Suite struct CyrinxSessionBoundaryTests {
     @Test func theVersionOneInitializerWritesOnlyItsOwnLayoutAndIsRejected() {
-        var buffer = [UInt8](repeating: 0xA5, count: Int(CYRINX_SESSION_CONFIG_V2_SIZE))
+        var buffer = [UInt8](repeating: 0xA5, count: Int(CYRINX_SESSION_CONFIG_V3_SIZE))
         buffer.withUnsafeMutableBytes { raw in
             let config = raw.baseAddress!.assumingMemoryBound(to: cyrinx_session_config_t.self)
             cyrinx_session_config_init(config)
@@ -17,24 +17,49 @@ import Testing
     }
 
     @Test func layoutsMatchTheirNamedSizes() {
-        #expect(MemoryLayout<cyrinx_session_config_t>.size == Int(CYRINX_SESSION_CONFIG_V2_SIZE))
-        #expect(MemoryLayout<cyrinx_session_input_t>.size == Int(CYRINX_SESSION_INPUT_V2_SIZE))
-        #expect(MemoryLayout<cyrinx_session_step_result_t>.size == Int(CYRINX_SESSION_STEP_RESULT_V2_SIZE))
+        #expect(MemoryLayout<cyrinx_session_config_t>.size == Int(CYRINX_SESSION_CONFIG_V3_SIZE))
+        #expect(MemoryLayout<cyrinx_session_input_t>.size == Int(CYRINX_SESSION_INPUT_V3_SIZE))
+        #expect(MemoryLayout<cyrinx_session_step_result_t>.size == Int(CYRINX_SESSION_STEP_RESULT_V3_SIZE))
         #expect(MemoryLayout<cyrinx_session_event_t>.size == Int(CYRINX_SESSION_EVENT_V2_SIZE))
-        #expect(MemoryLayout<cyrinx_session_snapshot_t>.size == Int(CYRINX_SESSION_SNAPSHOT_V2_SIZE))
+        #expect(MemoryLayout<cyrinx_session_snapshot_t>.size == Int(CYRINX_SESSION_SNAPSHOT_V3_SIZE))
+    }
+
+    @Test func versionTwoStructuresAreRejectedWithoutAnyWrite() throws {
+        let engine = try SessionEngine()
+        var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)
+        var result = cyrinx_session_step_result_t()
+        result.struct_size = CYRINX_SESSION_STEP_RESULT_V3_SIZE
+        result.abi_version = 2
+        result.reserved0 = 0xAB
+        #expect(cyrinx_session_step(engine.context, &input, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(result.reserved0 == 0xAB, "nothing written")
+        result.abi_version = CYRINX_SESSION_ABI_VERSION
+        input.abi_version = 2
+        #expect(cyrinx_session_step(engine.context, &input, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        input.abi_version = CYRINX_SESSION_ABI_VERSION
+        input.struct_size = CYRINX_SESSION_INPUT_V2_SIZE
+        #expect(cyrinx_session_step(engine.context, &input, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        input.struct_size = CYRINX_SESSION_INPUT_V3_SIZE
+        input.reserved1 = 1
+        #expect(cyrinx_session_step(engine.context, &input, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(engine.snapshot().epoch == 0)
     }
 
     @Test func configurationIsValidatedBeforeAnyAllocation() {
         let counter = AllocationCounter()
         var allocator = counter.allocator
         var config = cyrinx_session_config_t()
-        cyrinx_session_config_init_v2(&config)
+        cyrinx_session_config_init_v3(&config)
         config.random_seed = 1
         var context: OpaquePointer?
         var mutations: [(inout cyrinx_session_config_t) -> Void] = []
         mutations.append { $0.random_seed = 0 }
         mutations.append { $0.beacon_jitter_ticks = 0 }
         mutations.append { $0.beacon_jitter_ticks = $0.beacon_interval_ticks / 4 - 1 }
+        mutations.append {
+            $0.beacon_interval_ticks = 7
+            $0.beacon_jitter_ticks = 1
+        }
         mutations.append { $0.beacon_interval_ticks = UInt64.max }
         mutations.append { $0.beacon_jitter_ticks = CYRINX_SESSION_MAX_DURATION_TICKS + 1 }
         mutations.append { $0.event_queue_capacity = 0 }
@@ -45,6 +70,7 @@ import Testing
         mutations.append { $0.service_id = 0x1_0000 }
         mutations.append { $0.beacon_interval_ticks = 0 }
         mutations.append { $0.startup_timeout_ticks = 0 }
+        mutations += versionThreeMutations()
         for mutate in mutations {
             var copy = config
             mutate(&copy)
@@ -129,4 +155,35 @@ final class AllocationCounter {
             },
             context: Unmanaged.passUnretained(self).toOpaque())
     }
+}
+
+/// Version 3: the version-2 layout, and each new field just past its bound.
+private func versionThreeMutations() -> [(inout cyrinx_session_config_t) -> Void] {
+    var mutations: [(inout cyrinx_session_config_t) -> Void] = []
+    mutations.append {
+        $0.abi_version = 2
+        $0.struct_size = CYRINX_SESSION_CONFIG_V2_SIZE
+    }
+    mutations.append { $0.turn_lease_ticks = 1000 }  // not a whole number of lease units
+    mutations.append { $0.turn_lease_ticks = 256 * 256 }  // more than 255 units
+    mutations.append { $0.turn_lease_ticks = 3072 }  // no room for a return after a 3200-tick message
+    mutations.append { $0.turn_latency_ticks = 0 }
+    mutations.append { $0.idle_poll_ticks = 0 }
+    mutations.append { $0.link_timeout_ticks = CYRINX_SESSION_MAX_DURATION_TICKS + 1 }
+    mutations.append { $0.establish_retry_ticks = 0 }
+    mutations.append { $0.control_airtime_ticks = 0 }
+    mutations.append { $0.bulk_airtime_ticks = 0 }
+    mutations.append { $0.reassembly_timeout_ticks = 0 }
+    mutations.append { $0.establish_attempts = 0 }
+    mutations.append { $0.establish_attempts = 65 }
+    mutations.append { $0.association_flags = 2 }
+    mutations.append { $0.max_message_bytes = 0 }
+    mutations.append { $0.max_message_bytes = CYRINX_SESSION_MAX_MESSAGE + 1 }
+    mutations.append { $0.outbound_capacity = CYRINX_SESSION_MAX_OUTBOUND + 1 }
+    mutations.append { $0.mailbox_capacity = 0 }
+    mutations.append { $0.frames_per_turn = 17 }
+    mutations.append { $0.max_rounds = 0 }
+    mutations.append { $0.reserved2 = 1 }
+    mutations.append { $0.reserved3 = 1 }
+    return mutations
 }
