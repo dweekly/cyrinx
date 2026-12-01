@@ -226,8 +226,8 @@ was retransmitted in it was not established. The runs are in comments on PR
 #181. A stop while an acknowledgement is owed still makes the peer report a
 delivered message as failed.
 
-**State at the end, 10:10 PST.** Nineteen pull requests merged in the
-session and thirty are open. The working tree is clean, every agent's branch
+**State at the end, 10:10 PST.** Twenty pull requests merged in the
+session, counting the one that adds this paragraph, and thirty are open. The working tree is clean, every agent's branch
 is on the remote, and no job is running. Two local branches that are not on
 the remote were left in place: `wip/c320a-full` and
 `feature/air-link-desk-evidence`, both snapshots taken before their work was
