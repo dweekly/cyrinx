@@ -6,7 +6,9 @@ package com.dweekly.cyrinx.chat.app
  * shows it as plain text, and this replaces every code point that could hide, reorder or spoof
  * what is shown with a visible `\u{XXXX}`: general category format (Cf), line separator,
  * paragraph separator, control (except line feed and tab), private use, surrogate (a lone half)
- * or unassigned, and the tag block U+E0000 to U+E007F. A zero-width joiner stays only between two
+ * or unassigned, and the Default_Ignorable_Code_Point set ([isDefaultIgnorable], a fixed copy of
+ * Unicode's list: the tag block, every variation selector, the blank Hangul fillers U+115F, U+1160,
+ * U+3164 and U+FFA0, and more). A zero-width joiner stays only between two
  * emoji (skipping U+FE0F before it), and U+FE0F only after an emoji or a keycap base (0-9, #, *).
  * "Emoji" is the fixed range list in [isEmoji], not a platform property, so both platforms agree.
  */
@@ -36,7 +38,7 @@ object ChatDisplayText {
     }
 
     private fun escapedByCategory(cp: Int): Boolean {
-        if (cp in 0xE0000..0xE007F) return true
+        if (isDefaultIgnorable(cp)) return true
         return when (Character.getType(cp).toByte()) {
             Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.PRIVATE_USE,
             Character.SURROGATE, Character.UNASSIGNED,
@@ -45,6 +47,13 @@ object ChatDisplayText {
             else -> false
         }
     }
+
+    /** Default_Ignorable_Code_Point (DerivedCoreProperties.txt), fixed here so both platforms agree. */
+    private fun isDefaultIgnorable(cp: Int) =
+        cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp in 0x115F..0x1160 || cp in 0x17B4..0x17B5 ||
+            cp in 0x180B..0x180F || cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F ||
+            cp == 0x3164 || cp in 0xFE00..0xFE0F || cp == 0xFEFF || cp == 0xFFA0 || cp in 0xFFF0..0xFFF8 ||
+            cp in 0x1BCA0..0x1BCA3 || cp in 0x1D173..0x1D17A || cp in 0xE0000..0xE0FFF
 
     private fun isKeycapBase(cp: Int) = cp in 0x30..0x39 || cp == 0x23 || cp == 0x2A
 

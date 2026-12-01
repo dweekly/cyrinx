@@ -5,7 +5,9 @@
 /// The rule, identical to the Kotlin `ChatDisplayText` and pinned by the shared fixture
 /// `Apps/Chat/fixtures/display-text.jsonl`, escapes a code point when its general category is
 /// format (Cf), line separator, paragraph separator, control (except line feed and tab), private
-/// use, surrogate or unassigned, or it lies in the tag block U+E0000 to U+E007F. Two exceptions
+/// use, surrogate or unassigned; when it is in the Default_Ignorable_Code_Point set (a fixed copy
+/// of Unicode's list, `isDefaultIgnorable`, which covers the tag block, every variation selector
+/// and the blank-rendering Hangul fillers U+115F, U+1160, U+3164 and U+FFA0). Two exceptions
 /// keep ordinary emoji working: a zero-width joiner (U+200D) stays when the code point before it
 /// (skipping U+FE0F) and the one after it are both emoji, and U+FE0F (VS16) stays only after an
 /// emoji or a keycap base (0-9, #, *); elsewhere both are escaped. "Emoji" here is a fixed list of
@@ -42,12 +44,24 @@ public enum ChatDisplayText {
 
     static func escapedByCategory(_ scalar: Unicode.Scalar) -> Bool {
         let v = scalar.value
-        if (0xE0000...0xE007F).contains(v) { return true }
+        if isDefaultIgnorable(v) { return true }
         switch scalar.properties.generalCategory {
         case .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned:
             return true
         case .control:
             return v != 0x0A && v != 0x09
+        default:
+            return false
+        }
+    }
+
+    /// Default_Ignorable_Code_Point (DerivedCoreProperties.txt), fixed here so both platforms agree.
+    static func isDefaultIgnorable(_ v: UInt32) -> Bool {
+        switch v {
+        case 0x00AD, 0x034F, 0x061C, 0x115F...0x1160, 0x17B4...0x17B5, 0x180B...0x180F, 0x200B...0x200F,
+            0x202A...0x202E, 0x2060...0x206F, 0x3164, 0xFE00...0xFE0F, 0xFEFF, 0xFFA0, 0xFFF0...0xFFF8,
+            0x1BCA0...0x1BCA3, 0x1D173...0x1D17A, 0xE0000...0xE0FFF:
+            return true
         default:
             return false
         }

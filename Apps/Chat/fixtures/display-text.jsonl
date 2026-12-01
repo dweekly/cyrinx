@@ -24,4 +24,16 @@
 {"name": "ZWJ after emoji at end", "input_utf8_hex": "f09f91a8e2808d", "expected_utf8_hex": "f09f91a85c757b323030447d"}
 {"name": "ZWJ before emoji only", "input_utf8_hex": "61e2808df09f91a8", "expected_utf8_hex": "615c757b323030447df09f91a8"}
 {"name": "VS16 after a letter", "input_utf8_hex": "61efb88f", "expected_utf8_hex": "615c757b464530467d"}
+{"name": "variation selectors 1 to 15 after a letter", "input_utf8_hex": "61efb88062efb88e", "expected_utf8_hex": "615c757b464530307d625c757b464530457d"}
+{"name": "variation selectors 1 and 15 after an emoji", "input_utf8_hex": "e29da4efb880e29da4efb88e", "expected_utf8_hex": "e29da45c757b464530307de29da45c757b464530457d"}
+{"name": "supplementary variation selectors", "input_utf8_hex": "e8bebbf3a0848078f3a087af", "expected_utf8_hex": "e8bebb5c757b45303130307d785c757b45303145467d"}
+{"name": "VS16 at the start", "input_utf8_hex": "efb88f61", "expected_utf8_hex": "5c757b464530467d61"}
+{"name": "VS16 after VS16 after an emoji", "input_utf8_hex": "e29da4efb88fefb88f", "expected_utf8_hex": "e29da4efb88f5c757b464530467d"}
+{"name": "combining grapheme joiner", "input_utf8_hex": "61cd8f62", "expected_utf8_hex": "615c757b303334467d62"}
+{"name": "Khmer inherent vowels", "input_utf8_hex": "e19eb4e19eb5", "expected_utf8_hex": "5c757b313742347d5c757b313742357d"}
+{"name": "Mongolian free variation selector", "input_utf8_hex": "e1a0a0e1a08b", "expected_utf8_hex": "e1a0a05c757b313830427d"}
+{"name": "word joiner and invisible operators", "input_utf8_hex": "61e281a062e281a463", "expected_utf8_hex": "615c757b323036307d625c757b323036347d63"}
+{"name": "blank Hangul fillers", "input_utf8_hex": "e1859fe185a0e385a4efbea0", "expected_utf8_hex": "5c757b313135467d5c757b313136307d5c757b333136347d5c757b464641307d"}
+{"name": "shorthand format controls", "input_utf8_hex": "f09bb2a0f09bb2a3", "expected_utf8_hex": "5c757b31424341307d5c757b31424341337d"}
+{"name": "musical format controls", "input_utf8_hex": "f09d85b3f09d85ba", "expected_utf8_hex": "5c757b31443137337d5c757b31443137417d"}
 {"name": "subdivision flag tags escaped", "input_utf8_hex": "f09f8fb4f3a081a7f3a081a2f3a081bf", "expected_utf8_hex": "f09f8fb45c757b45303036377d5c757b45303036327d5c757b45303037467d"}

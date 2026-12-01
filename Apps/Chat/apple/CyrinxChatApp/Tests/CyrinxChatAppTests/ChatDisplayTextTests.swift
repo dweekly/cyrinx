@@ -42,7 +42,7 @@ struct ChatDisplayTextTests {
     @Test("every shared fixture case")
     func sharedFixture() throws {
         let all = try Self.cases()
-        #expect(all.count >= 27)
+        #expect(all.count >= 39)
         for c in all {
             #expect(ChatDisplayText.visible(c.input) == c.expected, "\(c.name)")
         }

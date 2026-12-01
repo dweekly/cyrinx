@@ -50,7 +50,7 @@ class LinkCodesTest {
     fun displayTextMatchesTheSharedFixture() {
         fun utf8(hex: String) = String(ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }, Charsets.UTF_8)
         val lines = File("../fixtures/display-text.jsonl").readLines().filter { it.isNotBlank() }
-        assertTrue(lines.size >= 27)
+        assertTrue(lines.size >= 39)
         for (line in lines) {
             fun field(name: String) = Regex("\"$name\": \"([^\"]*)\"").find(line)!!.groupValues[1]
             assertEquals(field("name"), utf8(field("expected_utf8_hex")), ChatDisplayText.visible(utf8(field("input_utf8_hex"))))
