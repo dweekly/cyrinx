@@ -9,22 +9,26 @@ records those measurements.
   decoded frames at least four times faster than the audio plays, on a Mac and on a Pixel 7a,
   with records of processor time and memory allocation kept. Fed from generated audio in
   memory or from a file, with no speaker or microphone involved, the slowest of ten runs was
-  35.9 times real time on the Mac, 22.7 on the Pixel 7a and 14.2 on the Moto G (2026), across
+  36.0 times real time on the Mac, 22.7 on the Pixel 7a and 14.2 on the Moto G (2026), across
   four profiles in mono and stereo. A thousand frames in a row went through on each device
   with none lost, repeated or out of order, and memory stopped growing after the first few
   hundred frames. The receiver's audio-callback side made no allocator call that the
   instrumentation could see: none at all on the Mac, and none from the C core or its Android
   binding on the phones, where the counter does not see the Java runtime and audio came from a
-  file rather than a live callback. The decoding side allocates and frees about 30 to 54 MiB per frame through the
-  system allocator, which the plan's memory rule does not allow for; that is recorded below as
-  not met.
-- **Sending fast enough (C3-10).** The transmitter filled each audio buffer in at most 0.6
-  percent of the buffer's duration on the Mac and at most 30 percent on the Pixel 7a, over 1,000
-  messages, with no allocator call seen (on the phones, none from the C core or its binding). On the Moto G, in two of three runs, at least one
-  buffer in 394,200 took about twice its 10 ms budget (20.7 and 23.6 ms); the cause was not
-  found. This was measured by
-  writing into a buffer that is thrown away, not into a sound card, so it shows how much work
-  rendering costs, not whether a live audio callback keeps its deadline.
+  file rather than a live callback. The decoding side allocates and frees 28 to 54 MiB per
+  frame through the system allocator, which the plan's memory rule does not allow for; that is
+  recorded below as not met.
+- **Sending fast enough (C3-10).** Filling one audio buffer typically took 42 ns on the Mac
+  and 4 to 6 microseconds on the phones, against 5 to 11 ms of audio per buffer, over 1,000
+  messages, with no allocator call seen (on the phones, none from the C core or its binding).
+  The plan's deadline rule looks at the single slowest buffer, and that varied from run to run
+  far more than the typical cost did, which suggests scheduling rather than the code (not
+  verified): on the Mac it was 0.6 percent of the buffer's time in one run and 85 percent in
+  another, and on the Pixel 7a at most 30 percent. On the Moto G, in two of three runs, at
+  least one buffer in 394,200 took about twice its 10 ms budget (20.7 and 23.6 ms); the cause
+  was not found. This was measured by writing into a buffer that is thrown away, not into a
+  sound card, so it shows how much work rendering costs, not whether a live audio callback
+  keeps its deadline.
 - **Recordings of the desk test as fixtures.** The over-the-air recordings of desk profiles 11,
   12 and 13 from the night's screen are now replay cases: one control frame and one record
   frame per profile per phone, twelve in all. C, Swift and the Android binding decode every one
@@ -47,9 +51,11 @@ Following the gate specification's shared rule 1:
 
 ## Source, devices and builds
 
-- Mac runs: revision `d246435` (this branch, clean tree), Apple M4 Max, macOS 26.7.3 (25G342),
+- Mac runs: revision `d9ee68c` (this branch, clean tree), Apple M4 Max, macOS 26.7.3 (25G342),
   Swift 6.4.2, release build (`swift build -c release`). The Mac was shared with other agents'
-  builds and tests: load average 52 at the start and 31 at the end (16 cores). Throughput is
+  builds and tests: one-minute load average 20 at the start and 24 at the end (16 cores). An
+  earlier run of the same matrix at `d246435`, before the review fixes, is kept in
+  `mac-d246435/`; its figures are quoted where they differ. Throughput is
   divided by the measuring thread's own CPU time, which other load does not add to, but cache
   and frequency effects remain.
 - Phone runs: revision `a5fe7dc` for the receiver matrix and the first soak and render runs;
@@ -63,6 +69,10 @@ Following the gate specification's shared rule 1:
   in `check-a5fe7dc.json` was read before that run's install and names the previous APK
   (06:01:39); the install it then made is the one `check-065e4e7-soak-render.json` records
   (06:03:26). The script now reads the identity after installing.
+  After the review fixes, a short run of every phone part at `d9ee68c` with a freshly built
+  and installed APK (`android/smoke-d9ee68c/`) exercised the stricter checks: complete
+  allocation reports on every run, 0 capture-thread and writer-thread allocator calls, and the
+  4x, delivery and deadline checks passing.
   - Pixel 7a `38291JEHN00306`: `google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys`,
     Google GS201, arm64-v8a.
   - Moto G (2026) `ZT4226T9HB`: `motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys`,
@@ -106,7 +116,8 @@ scripts/gate-evidence-mac.sh ~/dev/cyrinx-artifacts/gate-evidence-20261201/mac
 
 - **Real-time factor (RTF):** seconds of audio divided by the CPU time of the thread that runs
   the receiver's worker (detection, decode, drain, snapshot). On the Mac the bench's one thread
-  also pushes; push took 0.1 to 0.5 percent of it. On the phones it is the app's
+  also pushes; push took 0.1 to 0.5 percent of it. The Mac's median is the median of the ten
+  CPU times (the mean of the two middle ones). On the phones it is the app's
   `cyrinx-rx-worker` thread (`Debug.threadCpuTimeNanos`); the capture thread that reads the
   file and pushes is separate. "Wall RTF" on the phones divides by elapsed time instead, file
   reading included. Each phone run decodes ten frames; each Mac run 40.
@@ -153,22 +164,22 @@ profiles, both with the clock-corrected receiver).
 
 | Profile | Channels | Runs | Median RTF | RTF at p95 time | Slowest RTF | Push allocator calls | Worker allocations / frame | Worker MiB allocated / frame | Context MiB | Peak resident MiB | Duplicate / missing / reordered |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3 | 1 | 10 | 39.7x | 38.9x | 38.9x | 0 | 65 | 33.3 | 1.99 | 123 | 0 / 0 / 0 |
-| 3 | 2 | 10 | 37.8x | 35.9x | 35.9x | 0 | 82 | 35.0 | 3.00 | 154 | 0 / 0 / 0 |
-| 9 | 1 | 10 | 38.0x | 37.7x | 37.7x | 0 | 65 | 51.1 | 2.51 | 167 | 0 / 0 / 0 |
-| 9 | 2 | 10 | 36.3x | 35.9x | 35.9x | 0 | 82 | 53.6 | 3.79 | 205 | 0 / 0 / 0 |
-| 12 | 1 | 10 | 78.6x | 78.1x | 78.1x | 0 | 130 | 36.9 | 1.89 | 144 | 0 / 0 / 0 |
-| 12 | 2 | 10 | 68.8x | 68.6x | 68.6x | 0 | 147 | 39.4 | 3.06 | 179 | 0 / 0 / 0 |
-| 14 | 1 | 10 | 162.0x | 161.5x | 161.5x | 0 | 130 | 28.5 | 1.80 | 153 | 0 / 0 / 0 |
-| 14 | 2 | 10 | 131.5x | 131.3x | 131.3x | 0 | 147 | 31.0 | 3.02 | 182 | 0 / 0 / 0 |
+| 3 | 1 | 10 | 38.9x | 38.3x | 38.3x | 0 | 65 | 33.3 | 1.99 | 121 | 0 / 0 / 0 |
+| 3 | 2 | 10 | 38.8x | 38.4x | 38.4x | 0 | 82 | 35.0 | 3.00 | 147 | 0 / 0 / 0 |
+| 9 | 1 | 10 | 38.6x | 37.9x | 37.9x | 0 | 65 | 51.1 | 2.51 | 167 | 0 / 0 / 0 |
+| 9 | 2 | 10 | 36.4x | 36.0x | 36.0x | 0 | 82 | 53.6 | 3.79 | 205 | 0 / 0 / 0 |
+| 12 | 1 | 10 | 79.4x | 70.8x | 70.8x | 0 | 130 | 36.9 | 1.89 | 149 | 0 / 0 / 0 |
+| 12 | 2 | 10 | 67.9x | 59.9x | 59.9x | 0 | 147 | 39.4 | 3.06 | 185 | 0 / 0 / 0 |
+| 14 | 1 | 10 | 165.2x | 160.9x | 160.9x | 0 | 130 | 28.5 | 1.80 | 149 | 0 / 0 / 0 |
+| 14 | 2 | 10 | 132.4x | 121.6x | 121.6x | 0 | 147 | 31.0 | 3.02 | 188 | 0 / 0 / 0 |
 
-Mac soak, profile 12 mono: 1000 delivered of 1000, 1000 with every block valid, duplicates 0, missing 0, reordered 0; 3999 s of audio at 78.4x; push allocator calls 0; footprint every 100 frames (MiB): 2262, 2263, 2265, 1614, 1615, 1615, 1615, 1615, 1615, 1615.
+Mac soak, profile 12 mono: 1000 delivered of 1000, 1000 with every block valid, duplicates 0, missing 0, reordered 0; 3999 s of audio at 72.9x; push allocator calls 0; footprint every 100 frames (MiB): 2264, 2266, 2268, 1895, 1520, 1520, 1520, 1520, 1520, 1520.
 
-The Time Profiler trace of profile 12 mono (`mac/rx-p12-1ch.trace`, 6,290 samples) puts 98
-percent of samples under `cyrinx_stream_rx_process`, 88 percent under
-`cyrinx_batch_decode_v2`, and 57 percent in `cyrinx_viterbi` alone; blind clock-offset
-estimation is 11 percent and the KISS FFT about 13 percent. The summary is
-`mac/rx-p12-1ch.trace-summary.txt`.
+The Time Profiler trace of profile 12 mono (`mac/rx-p12-1ch.trace`, 6,167 samples, summarized
+by `gate-evidence-tables.py` through `xctrace export`) puts 98 percent of samples under
+`cyrinx_stream_rx_process`, 88 percent under `cyrinx_batch_decode_v2`, and 57 percent in
+`cyrinx_viterbi` alone; blind clock-offset correction is 11 percent and the KISS FFT about 13
+percent. The earlier run's trace gives the same shares within 0.5 percent.
 
 ### Pixel 7a and Moto G (2026)
 
@@ -236,7 +247,7 @@ the worker's CPU time, but it is load a real application would not carry.
 ### Verdict for C3-09
 
 - **Throughput: met** on the Mac and the Pixel 7a for profiles 3, 9, 12 and 14, mono and
-  stereo, with the slowest run at 35.9x and 22.7x against 4x. The Moto G, measured as extra
+  stereo, with the slowest run at 36.0x and 22.7x against 4x. The Moto G, measured as extra
   evidence, is at 14.2x or more. CPU traces are retained: per-run thread CPU on every device,
   a Time Profiler trace on the Mac and sampled per-thread CPU on the phones.
 - **1,000 frames: met** on all three devices for profile 12 mono: no duplicate, missing or
@@ -248,7 +259,7 @@ the worker's CPU time, but it is load a real application would not carry.
   not see the Java runtime, and the input was a file, not an `AudioRecord` callback.
 - **Memory bounded: not met as the specification words it.** Memory stops growing: the soak's
   resident size in the last third of the run is within 2 MiB of the middle third on each phone in both soaks,
-  and the Mac's footprint is flat from frame 400 to 1,000. But the gate specification also
+  and the Mac's footprint is flat from frame 500 to 1,000. But the gate specification also
   requires that "the worker may allocate only through the configured allocator" and that
   high-water memory stay within the declared context plus caller buffers. The batch decoder
   the worker calls allocates 65 to 169 times per frame through the system allocator, 28 to 54
@@ -279,19 +290,24 @@ deep; the per-write figure is the stricter one.
 
 | Profile | Buffer | Calls | Median ns | p95 ns | p99.9 ns | Max ns | Deadline ms | Max / deadline | Render allocator calls | Underrun samples | Messages |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3 | 256 | 597375 | 42 | 125 | 375 | 11250 | 5.33 | 0.00211 | 0 | 0 | 1000 |
-| 3 | 512 | 298688 | 42 | 125 | 333 | 15959 | 10.67 | 0.00150 | 0 | 0 | 1000 |
-| 12 | 256 | 764625 | 42 | 42 | 250 | 32875 | 5.33 | 0.00616 | 0 | 0 | 1000 |
-| 12 | 512 | 382313 | 42 | 84 | 334 | 6000 | 10.67 | 0.00056 | 0 | 0 | 1000 |
+| 3 | 256 | 597375 | 42 | 167 | 459 | 33500 | 5.33 | 0.00628 | 0 | 0 | 1000 |
+| 3 | 512 | 298688 | 42 | 208 | 500 | 9093583 | 10.67 | 0.85252 | 0 | 0 | 1000 |
+| 12 | 256 | 764625 | 42 | 167 | 458 | 511250 | 5.33 | 0.09586 | 0 | 0 | 1000 |
+| 12 | 512 | 382313 | 42 | 167 | 417 | 149667 | 10.67 | 0.01403 | 0 | 0 | 1000 |
 
-Median and p95 times sit at the clock's resolution (41.7 ns). Preparing a frame, which runs on
+Median times sit at the clock's resolution (41.7 ns). The worst call differs by run: in this
+run one profile-3 call at 512 frames took 9.09 ms, 85 percent of its 10.67 ms deadline, and one
+profile-12 call at 256 frames 0.51 ms; in the earlier run at `d246435` the worst of all four
+configurations was 32.9 microseconds (0.6 percent). The p99.9 stayed under 0.5 microseconds in
+both. The bench runs at default priority on a shared machine, so an isolated multi-millisecond
+call is most likely the thread being descheduled, not render work; that was not traced. Preparing a frame, which runs on
 the control side and is not part of render, took a median of 2.0 ms (profile 12) and 2.8 ms
 (profile 3).
 
-| Phone | Profile | Messages completed | Write frames | Deadline ms | Calls with signal | Median us | p95 us | p99.9 us | Max us | Max / deadline | Writer allocations | Underrun samples | Writer CPU s | Thermal before -> after |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Pixel 7a | 12 | 1000 | 480 | 10.00 | 394200 | 4.3 | 9.9 | 99.2 | 2729.9 | 0.2730 | 0 | 27840 | 55.91 | 0 -> 0 |
-| moto g - 2026 | 12 | 1000 | 480 | 10.00 | 394200 | 6.1 | 11.7 | 76.5 | 23642.8 | 2.3643 | 0 | 28320 | 37.58 | 0 -> 0 |
+| Phone | Profile | Messages completed | Write frames | Deadline ms | Calls with signal | Median us | p95 us | p99.9 us | Max us, signal | Max us, all calls | Max / deadline, all calls | Writer allocator calls | Underrun samples | Writer CPU s | Thermal before -> after |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Pixel 7a | 12 | 1000 | 480 | 10.00 | 394200 | 4.3 | 9.9 | 99.2 | 2729.9 | 2729.9 | 0.2730 | 0 | 27840 | 55.91 | 0 -> 0 |
+| moto g - 2026 | 12 | 1000 | 480 | 10.00 | 394200 | 6.1 | 11.7 | 76.5 | 23642.8 | 23642.8 | 2.3643 | 0 | 28320 | 37.58 | 0 -> 0 |
 
 The one underrun episode on each phone is at the start, before the first frame was prepared;
 it is silence substituted while the 20x-paced sink waited, not a render cost.
@@ -308,7 +324,8 @@ read (the log-position fault described above); runs 2 and 3 read them.
 ### Verdict for C3-10
 
 - **Render cost within the deadline, null sink: met** on the Mac (256 and 512 frames, profiles 3
-  and 12, worst call 0.6 percent of its deadline) and on the Pixel 7a (480 frames, profile 12,
+  and 12, worst call 85 percent of its deadline in one run and 0.6 percent in the other; see the
+  caution above) and on the Pixel 7a (480 frames, profile 12,
   worst writer pass 30 percent of its deadline, p95 under 0.3 percent), across 1,000 messages
   in each run. These are the two targets the gate names.
 - **Moto G, extra evidence: not met per write.** Two of three runs had a writer pass of about
@@ -399,3 +416,6 @@ has one; then run `desk_air_replay_fixtures.py verify` and the replay.
 - Approval of the 4.0x threshold and of the render buffer and timing thresholds.
 - Routing the decoder's transient allocations through the receiver's configured allocator, or
   declaring them in its memory bound.
+- The debug allocation counter reports when the C context is destroyed, before the JNI binding
+  frees its handle and scratch buffer, so those frees land in the next report. Real-time-thread
+  counts are unaffected; moving the report to the end of the JNI destroy calls would fix it.
