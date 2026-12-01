@@ -43,10 +43,16 @@ swift test            # Swift + C unit tests
 
 `.github/workflows/trogdor-gates.yml` runs the Linux gates on a self-hosted runner on the
 maintainer's Linux server (labels `self-hosted, Linux, X64, trogdor, cyrinx`). It runs on every
-push to a branch of this repository and on demand; it has no `pull_request` trigger, so code from
-a fork never reaches that machine. A pull request from a branch here shows the checks of its head
-commit; a pull request from a fork shows none, and a maintainer runs the gates on a branch of
-their own before merging it.
+push to a branch of this repository and on demand; it has no `pull_request` trigger. A pull
+request from a branch here shows the checks of its head commit; a pull request from a fork shows
+none, and a maintainer runs the gates on a branch of their own before merging it.
+
+That trigger choice alone does not keep fork code off the runner. A runner registered to this
+public repository serves any workflow that asks for its labels, and a pull request's workflows,
+including ones the pull request itself adds or edits, run from the pull request. The admission
+control is GitHub's approval of workflow runs for pull requests from outside collaborators
+(Settings, Actions, General). Whether that is enough to register the runner at all is the
+owner's decision; until the runner is registered, these jobs wait in the queue.
 
 Every tool version is pinned in `scripts/ci/toolchain.sh`, which checks each download against a
 SHA-256. On the runner the tools are installed once by a separate user and the jobs can only read
