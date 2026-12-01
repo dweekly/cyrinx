@@ -16,7 +16,8 @@ let package = Package(
         .executable(name: "cyrinx-example-android-hil", targets: ["ExampleAndroidHIL"]),
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
         .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
-        .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"])
+        .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
+        .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"])
     ],
     targets: [
         .target(
@@ -68,8 +69,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "StreamRxBench",
-            dependencies: ["CCyrinx"],
+            dependencies: ["CCyrinx", "CRealtimeProbe"],
             path: "Examples/StreamRxBench"
+        ),
+        .executableTarget(
+            name: "StreamTxBench",
+            dependencies: ["CCyrinx", "CRealtimeProbe"],
+            path: "Examples/StreamTxBench"
         ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove
