@@ -240,6 +240,16 @@ def main():
             raise
     else:
         raise RuntimeError("a passing short-buffer row with no capacities was accepted")
+    try:
+        replay.validate_report(dict(passing, results=[dict(binding="C", backend="KISS", fixture="x")]))
+    except ValueError as error:
+        if "lacks its status" not in str(error):
+            raise
+    else:
+        raise RuntimeError("a passing row with no status was accepted")
+    # The research lane's rows are scored apart and carry no status.
+    replay.validate_report(dict(passing, results=[complete, dict(binding=replay.RESEARCH_BINDING, backend="KISS",
+                                                                 fixture="x", mask="1111")]))
     with tempfile.TemporaryDirectory(prefix="cyrinx-corpus-") as tmp:
         # Two committed rows for one result: the later must not hide the earlier.
         corpus = Path(tmp) / "corpus.json"

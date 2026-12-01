@@ -69,7 +69,7 @@ Some faults are not in the audio but in the call. A probe takes an optional four
 
 A case names its profile in one of two ways. `profile` is the key of a test geometry in `Profiles.h`, decoded through the v1 profile type and entry point. `registered_profile` is a registered ID, looked up in the library's registry through the v2 type and decoded through the v2 entry point, which is how a scrambled profile is reached. The list's `registered_profiles` gives the identity and frame length each such profile must report, and a probe is told the profile as `registered:<id>`.
 
-Before any case runs, each probe on each host backend is given four malformed profile arguments, such as an ID that is not a number or an unknown test-geometry key, and must exit with an error. A probe that fell back to some other profile would report a result from a decoder the case never asked for. A well-formed ID that is not registered is not malformed: it is the `unknown-registered-profile` case below, and every binding reports the registry's not-found status for it.
+Before any case runs, each probe on each host backend is given five malformed profile arguments, such as an ID that is not a number, an ID one past the largest registry key, or an unknown test-geometry key, and must exit with an error. A probe that fell back to some other profile would report a result from a decoder the case never asked for. A well-formed ID that is not registered is not malformed: it is the `unknown-registered-profile` case below, and every binding reports the registry's not-found status for it.
 
 ## A replay of every registered profile
 

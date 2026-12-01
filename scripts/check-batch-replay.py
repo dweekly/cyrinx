@@ -174,7 +174,7 @@ EXACT = ("status", "identity", "profile_id", "receiver", "reason", "blocks_total
 FIXTURE_ID_BASE = 0xF000  # Tests/BatchReplay/Profiles.h
 # Profile arguments no probe may accept: an ID that is not a number, an unknown test geometry,
 # and text that is not a key. A well-formed ID that is not registered is a case of its own.
-UNKNOWN_PROFILES = ("registered:", "registered:8x", "99", "seven")
+UNKNOWN_PROFILES = ("registered:", "registered:8x", "registered:4294967296", "99", "seven")
 INVALID_ARGUMENT = -1  # CYRINX_STATUS_ERR_INVALID_ARGUMENT
 BUFFER_TOO_SMALL = -3  # CYRINX_STATUS_ERR_BUFFER_TOO_SMALL
 DECODE_FAILURE = -10  # CYRINX_STATUS_ERR_DECODE
@@ -375,6 +375,10 @@ def validate_report(report):
             if key not in report:
                 raise ValueError(f"report: a passing report needs {key}")
     for row in report["results"]:
+        # Every passing row from a binding says what status it saw; only the evidence that status
+        # calls for is then required, so a row without one would escape every check below.
+        if report["status"] == "passed" and row["binding"] != RESEARCH_BINDING and "status" not in row:
+            raise ValueError("report: a binding's result lacks its status")
         decoded = row.get("status") == 0 and report["status"] == "passed"
         if decoded and not set(EXACT) | {"mask", "valid_payload_sha256", "metrics"} <= row.keys():
             raise ValueError("report: a decoded result lacks an observed field")
@@ -459,6 +463,7 @@ FILE_FIELDS = {"path", "generator"}, {"secondary_path", "dropout", "gain", "nonf
                                       "not_applicable"}
 RECORDING_FIELDS = {"archive", "source_sha256", "start", "samples", "provenance"}, {"member", "research"}
 RESEARCH_PROFILE = 2  # The control geometry is the only one the research lane decodes.
+RESEARCH_BINDING = "research C via ctypes"  # Its rows are scored apart and carry no status.
 # What a recording made by people and devices must say about itself (C3-08 gate specification,
 # Corpus and provenance). The capture's hash is its source_sha256. A value that was never written
 # down is the text "not recorded", and the report lists it.
@@ -627,7 +632,7 @@ def retained_research(build, cases, windows, rows, observe):
             actual, unexpected = research_outcome(case, bytes(decoded["block_valid"]), decoded["payload"])
             if unexpected and not observe:
                 raise ValueError(f"research decoder: unexpected result on {case['name']}")
-            rows.append(dict(fixture=case["name"], binding="research C via ctypes", backend="KISS", **actual))
+            rows.append(dict(fixture=case["name"], binding=RESEARCH_BINDING, backend="KISS", **actual))
 
 
 def validate_manifest(manifest):

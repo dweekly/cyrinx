@@ -2,6 +2,7 @@
 #define CYRINX_REPLAY_PROFILES_H
 
 #include "cyrinx/cyrinx_batch.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,8 +24,11 @@ static inline bool replay_names_registered(const char *argument) {
 static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *out, int32_t *status) {
     const char *digits = argument + strlen(REPLAY_REGISTERED_PREFIX);
     char *end = NULL;
+    // Where unsigned long is 32 bits, an ID past the largest key saturates to that key; ERANGE
+    // tells the two apart, so the first value beyond the largest key is refused everywhere.
+    errno = 0;
     unsigned long id = strtoul(digits, &end, 10);
-    if (*digits < '0' || *digits > '9' || *end != '\0' || id > UINT32_MAX) {
+    if (*digits < '0' || *digits > '9' || *end != '\0' || errno == ERANGE || id > UINT32_MAX) {
         return false;
     }
     *out = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
