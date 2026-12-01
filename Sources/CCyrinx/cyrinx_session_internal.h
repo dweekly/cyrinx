@@ -48,9 +48,11 @@ typedef struct session_transfer {
     uint32_t profile_id;
     uint32_t block_bytes;
     uint32_t blocks_per_frame;
-    uint32_t slot; /* outbound or mailbox slot of its bytes */
-    uint16_t message_id;
+    uint32_t slot;       /* outbound or mailbox slot of its bytes */
+    uint16_t message_id; /* 0 until the message is first planned for a turn */
     uint8_t digest[4];
+    uint64_t end_epoch;      /* the commit of its last published change: the record is */
+    uint64_t end_generation; /* not reused before the live cursor acknowledged it */
 } session_transfer_t;
 
 /* Message state: outbound progress of the head of the queue, the one inbound
@@ -69,6 +71,7 @@ typedef struct session_messages {
     bool planned;                           /* the head's plan for this turn is made */
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
+    bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
     /* The transmission in flight. */
     uint64_t tx_transfer;
@@ -120,6 +123,7 @@ typedef struct session_connection {
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
+    bool confirmed;             /* initiator: a return proved the responder active; messages may go */
 } session_connection_t;
 
 /* The final three generations of an epoch are the shutdown reserve. */
@@ -306,7 +310,8 @@ cyrinx_abi_status_t session_handle_claim(cyrinx_session_engine_t *session,
 bool session_transfer_receive_control(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
 /* One bulk frame whose geometry the caller has already bounded. */
 void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8_t *data,
-                                   const uint8_t *valid, uint32_t blocks, uint32_t block_bytes);
+                                   const uint8_t *valid, uint32_t blocks, uint32_t block_bytes,
+                                   uint32_t profile);
 /* A turn began for this endpoint. */
 void session_transfer_turn_started(cyrinx_session_engine_t *session);
 /* Request this endpoint's next transfer transmission if one fits in `budget`
@@ -319,6 +324,11 @@ void session_transfer_timer(cyrinx_session_engine_t *session);
 uint64_t session_transfer_deadline(const cyrinx_session_engine_t *session);
 /* The connection became terminal (its change is in the pending commit). */
 void session_transfer_connection_ended(cyrinx_session_engine_t *session);
+/* A local DISCONNECT or STOP was accepted: every nonterminal transfer is
+ * cancelled now (inbound ones with `inbound_reason`). */
+void session_transfer_cancel_all(cyrinx_session_engine_t *session, uint32_t inbound_reason);
+/* The run is stopping: unclaimed mailbox entries are discarded and zeroed. */
+void session_transfer_run_stopping(cyrinx_session_engine_t *session);
 /* A new run: every record, slot and buffer is dropped and zeroed. */
 void session_transfer_reset(cyrinx_session_engine_t *session);
 void session_transfer_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);

@@ -545,7 +545,7 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
     }
     channel_heard(session, input->arg0);
     session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
-                                  (uint32_t)blocks, (uint32_t)block_bytes);
+                                  (uint32_t)blocks, (uint32_t)block_bytes, (uint32_t)input->value);
     if (session->pending.change_count > 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
         session_commit(session);
@@ -691,6 +691,7 @@ static void enter_stopping(cyrinx_session_engine_t *session, uint32_t reason) {
     session->startup_deadline = 0;
     session->tx_token = 0;
     session->tx_kind = SESSION_TX_NONE;
+    session_transfer_run_stopping(session); /* unclaimed messages are discarded */
     /* Immediate close (contract section 3): the connection ends before the
      * transport leaves running, in the same commit. */
     session_connection_end(session, CYRINX_SESSION_CONNECTION_CLOSED,
@@ -867,6 +868,7 @@ static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session,
         enter_stopping(session, session->lifecycle_reason);
         break;
     default:
+        session_transfer_cancel_all(session, CYRINX_SESSION_REASON_STOP_REQUESTED);
         enter_stopping(session, CYRINX_SESSION_REASON_STOP_REQUESTED);
         break;
     }

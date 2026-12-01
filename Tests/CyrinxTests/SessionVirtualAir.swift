@@ -87,8 +87,9 @@ final class VirtualAir {
     /// Frames removed before delivery, by content (a lost announcement, a lost
     /// turn handover); applied after the seeded loss.
     var dropFrame: (_ sender: Int, _ bytes: [UInt8], _ bulk: Bool) -> Bool = { _, _, _ in false }
-    /// The sink refuses a bulk frame: TX_DONE reports a failure and nothing is sent.
-    var sinkRefuses: (_ sender: Int) -> Bool = { _ in false }
+    /// The sink refuses a frame (bulk, or a control message when `bulk` is
+    /// false): TX_DONE reports a failure and nothing is sent.
+    var sinkRefuses: (_ sender: Int, _ bulk: Bool) -> Bool = { _, _ in false }
     /// Every bulk frame delivered, with its receiver, in delivery order.
     private(set) var bulkLog: [(node: Int, delivery: BulkDelivery)] = []
 
@@ -183,22 +184,6 @@ final class VirtualAir {
         }
     }
 
-    /// Frames from different senders that shared air, both begun before
-    /// `end` and at least one at or after `tick`. Empty: the two never
-    /// transmitted at once in that window.
-    func overlappingFrames(from tick: UInt64, until end: UInt64 = .max) -> [(Frame, Frame)] {
-        var found: [(Frame, Frame)] = []
-        for (index, first) in frames.enumerated() where first.start < end {
-            for second in frames[(index + 1)...]
-            where second.sender != first.sender && second.start < end
-                && (first.start >= tick || second.start >= tick) && Self.overlap(first, second)
-            {
-                found.append((first, second))
-            }
-        }
-        return found
-    }
-
     /// Run the effects one step requested, as a host would.
     private func execute(_ node: Int, _ outcome: SessionStep) {
         for effect in outcome.effects {
@@ -252,6 +237,10 @@ final class VirtualAir {
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
         let bytes = withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
+        if sinkRefuses(node, false) {
+            refuse(node, effect)
+            return
+        }
         var listeners: [Int: UInt64] = [:]
         for (index, engine) in nodes.enumerated() where index != node {
             let snapshot = engine.snapshot()
@@ -318,6 +307,31 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    /// Frames from different senders that shared air, both begun before
+    /// `end` and at least one at or after `tick`. Empty: the two never
+    /// transmitted at once in that window.
+    func overlappingFrames(from tick: UInt64, until end: UInt64 = .max) -> [(Frame, Frame)] {
+        var found: [(Frame, Frame)] = []
+        for (index, first) in frames.enumerated() where first.start < end {
+            for second in frames[(index + 1)...]
+            where second.sender != first.sender && second.start < end
+                && (first.start >= tick || second.start >= tick) && Self.overlap(first, second)
+            {
+                found.append((first, second))
+            }
+        }
+        return found
+    }
+
+    /// The sink refused the frame: TX_DONE with a failure, nothing on the air.
+    fileprivate func refuse(_ node: Int, _ effect: cyrinx_session_effect_t) {
+        var refused = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
+        refused.epoch = effect.epoch
+        refused.token = effect.token
+        refused.status = CYRINX_STATUS_ERR_INTERNAL
+        schedule(at: now, node: node, event: .input(refused))
+    }
+
     fileprivate func transmitBulk(_ node: Int, _ effect: cyrinx_session_effect_t) {
         var bytes = [UInt8](repeating: 0, count: Int(effect.length))
         var length: UInt64 = 0
@@ -326,12 +340,8 @@ extension VirtualAir {
                 nodes[node].context, effect.epoch, effect.token, $0.baseAddress, UInt64($0.count), &length)
         }
         precondition(status == CYRINX_STATUS_OK && length == UInt64(effect.length), "read_tx failed")
-        if sinkRefuses(node) {
-            var refused = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
-            refused.epoch = effect.epoch
-            refused.token = effect.token
-            refused.status = CYRINX_STATUS_ERR_INTERNAL
-            schedule(at: now, node: node, event: .input(refused))
+        if sinkRefuses(node, true) {
+            refuse(node, effect)
             return
         }
         var listeners: [Int: UInt64] = [:]
