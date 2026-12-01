@@ -270,7 +270,14 @@ offset, so version-2 source recompiles unchanged; binaries built against
 version 2 are rejected (`abi_version` must equal 3). The commit event and
 change layouts are unchanged. `cyrinx_session_config_init_v3` fills the
 defaults; `cyrinx_session_config_init_v2` and `cyrinx_session_config_init`
-still write only their own, now rejected, layouts.
+still write only their own, now rejected, layouts. Until messages are built,
+the transfer fields stay zero and `SEND`, `CANCEL`, `CLAIM` and
+`BULK_RECEIVED` are refused.
+
+The engine context lives in `cyrinx_session_internal.h`, shared by the
+engine's modules (`cyrinx_session_connection.c` for connections); the
+helpers they need (`session_emit`, `session_commit` and the rest) are
+declared there.
 
 ## Observation
 
@@ -334,15 +341,17 @@ single cursor:
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
 beacon interval 6000 ticks plus up to 6000 of jitter, peer expiry 45000 ticks,
-listen-before-talk guard 300 ticks, service id 0; turn lease 24064 ticks
-(94 units: an announcement, four 4.5 s frames and a return), turn latency
-2000, idle poll 8000, link timeout 90000, request spacing 3000, control
-airtime bound 3200 (the 64-byte class at the shortest geometry is 3.17 s),
-eight association attempts, inbound associations accepted. The message
-fields (`bulk_airtime_ticks` 4500, `reassembly_timeout_ticks` 60000,
-`max_message_bytes` 16384, `outbound_capacity` 4, `mailbox_capacity` 4,
-`frames_per_turn` 4, `max_rounds` 16) are validated now and used from
-C3-19. The beacon schedule was set
+listen-before-talk guard 300 ticks, service id 0. Version 3 fields: turn
+lease 24576 ticks (96 units of 256: an announcement and a return at the
+3200-tick control bound plus four 4500-tick frames is 24400; a whole number
+of units, at most 255, above the control airtime), turn latency 2000, idle
+poll 8000, link timeout 90000, request spacing 3000, control airtime bound
+3200 (the 64-byte class at the shortest geometry is 3.17 s), eight
+association attempts (1 to 64), inbound associations accepted. The message
+fields, validated now and used from C3-19: bulk airtime bound 4500,
+reassembly timeout 60000, messages up to 16384 bytes (1 to 65536), four
+outbound and four mailbox slots (1 to 8), four frames per turn (1 to 16),
+sixteen reliable rounds (1 to 64). The beacon schedule was set
 for the control bearer's real beacon airtime (about 1.1 s); see Tests for the
 discovery times it gives in simulation.
 
