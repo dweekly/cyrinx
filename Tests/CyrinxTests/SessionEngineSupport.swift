@@ -161,6 +161,16 @@ final class SessionEngine {
         return (status, SessionCommit(event))
     }
 
+    /// Report a route loss for the current run's bearer (or another epoch's).
+    @discardableResult
+    func routeLost(fatal: Bool, epoch: UInt64? = nil) -> SessionStep {
+        let target = epoch ?? snapshot().epoch
+        return step(CYRINX_SESSION_INPUT_ROUTE_LOST) {
+            $0.epoch = target
+            $0.arg0 = fatal ? 1 : 0
+        }
+    }
+
     /// Start and open the bearer, leaving the engine running.
     func startRunning() {
         let start = step(CYRINX_SESSION_INPUT_START)

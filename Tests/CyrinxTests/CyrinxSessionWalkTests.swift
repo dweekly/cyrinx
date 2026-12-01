@@ -38,11 +38,7 @@ private struct FacadeModel {
     }
 
     mutating func apply(_ commit: SessionCommit) {
-        let contiguous =
-            commit.epoch == epoch
-            ? commit.generation == generation + 1
-            : commit.epoch > epoch && commit.generation == 1
-        if !contiguous {
+        if commit.epoch != epoch || commit.generation != generation + 1 {
             violations.append(
                 "non-contiguous commit \(commit.epoch).\(commit.generation) after \(epoch).\(generation)")
         }
@@ -67,6 +63,8 @@ private struct LifecycleWalk {
     var cursor: UInt64 = 0
     var issued: [cyrinx_session_effect_t] = []
     var staleTimerToken: UInt64 = 0
+    var epochRebases = 0
+    var resubscriptions = 0
 
     init(seed: UInt64, queueCapacity: UInt32) throws {
         engine = try SessionEngine {
@@ -120,8 +118,8 @@ private struct LifecycleWalk {
         case 9:
             let token = staleTimerToken
             return engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = token }
-        case 10: return engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST) { $0.arg0 = 1 }
-        default: return engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST)
+        case 10: return engine.routeLost(fatal: true, epoch: random.below(4) == 0 ? 1 : nil)
+        default: return engine.routeLost(fatal: false)
         }
     }
 
@@ -134,20 +132,32 @@ private struct LifecycleWalk {
         }
     }
 
+    /// Rebase, or, when the cursor was invalidated, subscribe afresh.
+    private mutating func recover() {
+        var (step, snapshot) = engine.rebase(cursor)
+        if step.status != CYRINX_STATUS_OK {
+            (step, snapshot) = engine.subscribe()
+            cursor = step.handle
+            resubscriptions += 1
+        }
+        if step.status != CYRINX_STATUS_OK { model.violations.append("recovery failed") }
+        model.install(snapshot)
+    }
+
     private mutating func drain() {
         while true {
             let (status, commit) = engine.peek(cursor)
             if status == CYRINX_STATUS_ERR_NOT_FOUND { return }
-            if status == CYRINX_STATUS_ERR_STATE {
-                let (rebased, snapshot) = engine.rebase(cursor)
-                guard rebased.status == CYRINX_STATUS_OK else {
-                    model.violations.append("rebase failed")
-                    return
-                }
-                model.install(snapshot)
+            guard status != CYRINX_STATUS_ERR_STATE, let commit else {
+                recover()
                 continue
             }
-            guard let commit else { return }
+            if commit.epoch != model.epoch {
+                // Deltas never cross an epoch boundary (contract section 7.4).
+                epochRebases += 1
+                recover()
+                continue
+            }
             model.apply(commit)
             engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
         }
@@ -159,11 +169,14 @@ private struct LifecycleWalk {
 @Suite struct CyrinxSessionWalkTests {
     @Test(arguments: [UInt32(1), 3, 32])
     func randomWalksOnlyTakeContractEdgesAndTheFacadeMatchesTheSnapshot(queueCapacity: UInt32) throws {
+        var epochRebases = 0
         for seed in UInt64(1)...300 {
             var walk = try LifecycleWalk(seed: seed &* 7919, queueCapacity: queueCapacity)
             walk.run(steps: 80)
             #expect(walk.model.violations.isEmpty, "seed \(seed): \(walk.model.violations.prefix(3))")
+            epochRebases += walk.epochRebases
         }
+        #expect(epochRebases > 100, "restarts are recovered through rebase, not deltas")
     }
 
     @Test func aSeedProducesByteIdenticalTracesAndADifferentSeedDoesNot() throws {

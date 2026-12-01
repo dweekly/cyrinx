@@ -130,9 +130,9 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
     @Test func fatalRouteLossFailsTheTransportAndNonFatalDoesNot() throws {
         let engine = try SessionEngine()
         engine.startRunning()
-        let mild = engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST)
+        let mild = engine.routeLost(fatal: false)
         #expect(mild.commitCount == 0 && engine.snapshot().lifecycle == running)
-        engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST) { $0.arg0 = 1 }
+        engine.routeLost(fatal: true)
         #expect(engine.snapshot().lifecycle == failed)
         #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_TRANSPORT_FATAL.rawValue)
     }
@@ -205,30 +205,68 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(sameBytes(before, engine.snapshot()))
     }
 
-    @Test func generationReserveCommitsFailedStoppingStoppedAtTheFinalThreeValues() throws {
-        let engine = try SessionEngine { $0.generation_limit = 6 }
-        engine.startRunning()  // generations 1, 2
-        engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST)  // no commit
-        engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST) { $0.arg0 = 1 }  // 3: failed, the last ordinary value
-        let cascade = engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST)
+    @Test func generationReserveUsesExactlyTheLastThreeGenerationsFromRunning() throws {
+        let engine = try SessionEngine { $0.generation_limit = 5 }
+        let open = engine.step(CYRINX_SESSION_INPUT_START).effects[0]
+        engine.complete(open)  // 1, 2 = limit - 3
+        #expect(engine.complete(open).stale, "an input that would not commit keeps its outcome")
+        #expect(engine.routeLost(fatal: false).commitCount == 0)
+        let cascade = engine.routeLost(fatal: true)
         #expect(cascade.disposition == CYRINX_SESSION_DISPOSITION_EXHAUSTED.rawValue)
-        // From failed only stopping and stopped remain (docs/SESSION_ENGINE.md, interpretation 2).
-        #expect(cascade.commitCount == 2 && cascade.firstGeneration == 4 && cascade.lastGeneration == 5)
-        let snapshot = engine.snapshot()
-        #expect(snapshot.lifecycle == stopped && snapshot.generation == 5)
-        #expect(snapshot.lifecycle_reason == CYRINX_SESSION_REASON_GENERATION_EXHAUSTED.rawValue)
+        #expect(cascade.commitCount == 2 && cascade.firstGeneration == 3 && cascade.lastGeneration == 4)
+        #expect(engine.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPING.rawValue)
+        #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_GENERATION_EXHAUSTED.rawValue)
         let close = try #require(cascade.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER).first)
-        #expect(close.flags & CYRINX_SESSION_EFFECT_FLAG_ALREADY_STOPPED != 0)
-        #expect(engine.complete(close).stale)
+        #expect(
+            engine.step(CYRINX_SESSION_INPUT_START).status == CYRINX_STATUS_ERR_BUSY, "bearer still closing")
+        let stoppedStep = engine.complete(close)
+        #expect(stoppedStep.firstGeneration == 5 && engine.snapshot().lifecycle == stopped)
         #expect(engine.step(CYRINX_SESSION_INPUT_START).firstGeneration == 1)
     }
 
-    @Test func generationReserveFromRunningUsesExactlyTheLastThreeGenerations() throws {
-        let engine = try SessionEngine { $0.generation_limit = 5 }
-        engine.startRunning()  // 1, 2 = limit - 3
-        let cascade = engine.step(CYRINX_SESSION_INPUT_ROUTE_LOST)
-        #expect(cascade.commitCount == 3 && cascade.firstGeneration == 3 && cascade.lastGeneration == 5)
-        #expect(engine.snapshot().lifecycle == stopped && engine.snapshot().has_active_run == 0)
+    @Test func generationReserveFromFailedCommitsStoppingThenStopped() throws {
+        let engine = try SessionEngine { $0.generation_limit = 6 }
+        engine.startRunning()  // 1, 2
+        engine.routeLost(fatal: true)  // 3 = limit - 3, the last ordinary value
+        let cascade = engine.step(CYRINX_SESSION_INPUT_STOP)
+        #expect(cascade.disposition == CYRINX_SESSION_DISPOSITION_EXHAUSTED.rawValue)
+        #expect(cascade.commitCount == 1 && cascade.firstGeneration == 4)
+        engine.complete(cascade.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        #expect(engine.snapshot().lifecycle == stopped && engine.snapshot().generation == 5)
+    }
+
+    @Test func teardownFailureAtTheReserveIsStillRetained() throws {
+        let engine = try SessionEngine { $0.generation_limit = 6 }
+        engine.startRunning()  // 1, 2
+        let stop = engine.step(CYRINX_SESSION_INPUT_STOP)  // 3
+        let close = stop.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0]
+        let stoppedStep = engine.complete(close, status: CYRINX_STATUS_ERR_INTERNAL)
+        #expect(stoppedStep.applied && stoppedStep.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER).isEmpty)
+        #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_TEARDOWN_FAILED.rawValue)
+    }
+
+    @Test func routeLossForAnEarlierRunIsStale() throws {
+        let engine = try SessionEngine()
+        engine.startRunning()
+        engine.complete(engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        engine.startRunning()
+        #expect(engine.routeLost(fatal: true, epoch: 1).stale)
+        #expect(engine.snapshot().lifecycle == running)
+    }
+
+    @Test func prefixRejectionWritesNoOutput() throws {
+        let engine = try SessionEngine()
+        var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)
+        input.struct_size = 8
+        var result = cyrinx_session_step_result_t()
+        result.struct_size = UInt32(MemoryLayout<cyrinx_session_step_result_t>.size)
+        result.abi_version = CYRINX_SESSION_ABI_VERSION
+        result.handle = 987
+        result.reason = 55
+        let before = result
+        #expect(cyrinx_session_step(engine.context, &input, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(sameBytes(before, result))
+        #expect(engine.snapshot().generation == 0)
     }
 
     @Test func configurationIsValidatedBeforeAnyAllocation() {

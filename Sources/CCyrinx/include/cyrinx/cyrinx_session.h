@@ -21,8 +21,9 @@
  * only read.
  *
  * Rejection: a step that returns an error status changes nothing (no commit,
- * no effect, no token, no random draw) and writes only the result header,
- * `status` and `reason`. A step whose input is valid but obsolete (a stale
+ * no effect, no token, no random draw). When the session, input or result
+ * prefix is invalid it writes no output at all; otherwise the result carries
+ * the status and a reason and every other field reads zero. A step whose input is valid but obsolete (a stale
  * effect token, an earlier timer) returns CYRINX_STATUS_OK with disposition
  * CYRINX_SESSION_DISPOSITION_DISCARDED_STALE and counts it in the snapshot.
  *
@@ -73,7 +74,7 @@ typedef enum {
     CYRINX_SESSION_REASON_TIME_REVERSED = 9,        /* input `now` earlier than an earlier input */
     CYRINX_SESSION_REASON_CURSOR_BUSY = 10,         /* one live cursor already exists */
     CYRINX_SESSION_REASON_CURSOR_INVALID = 11,      /* unknown, released or invalidated cursor */
-    CYRINX_SESSION_REASON_ACK_AHEAD = 12            /* acknowledged a commit that was never queued */
+    CYRINX_SESSION_REASON_ACK_UNKNOWN = 12          /* acknowledged a commit the cursor does not hold */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -122,7 +123,7 @@ typedef enum {
     CYRINX_SESSION_INPUT_RESET = 3,          /* command; stopped only, no cursor */
     CYRINX_SESSION_INPUT_EFFECT_RESULT = 4,  /* epoch + token + status of an executed effect */
     CYRINX_SESSION_INPUT_TIMER_FIRED = 5,    /* token of the armed session timer */
-    CYRINX_SESSION_INPUT_ROUTE_LOST = 6,     /* arg0: 1 when transport-fatal */
+    CYRINX_SESSION_INPUT_ROUTE_LOST = 6,     /* epoch of the affected bearer; arg0: 1 when transport-fatal */
     CYRINX_SESSION_INPUT_SUBSCRIBE = 7,      /* output: cyrinx_session_snapshot_t */
     CYRINX_SESSION_INPUT_ACKNOWLEDGE = 8,    /* handle: cursor; epoch + value: last applied commit */
     CYRINX_SESSION_INPUT_REBASE = 9,         /* handle: cursor; output: cyrinx_session_snapshot_t */
@@ -155,8 +156,8 @@ typedef enum {
      * with an EFFECT_RESULT carrying this epoch and token. */
     CYRINX_SESSION_EFFECT_OPEN_BEARER = 1,
     /* Close the bearer. Report completion (or a teardown failure) with an
-     * EFFECT_RESULT carrying this epoch and token. flags bit 0 set means the
-     * engine has already committed `stopped` and the result will be ignored. */
+     * EFFECT_RESULT carrying this epoch and token; that result commits
+     * `stopped`. */
     CYRINX_SESSION_EFFECT_CLOSE_BEARER = 2,
     /* Arm the single session timer at absolute tick `deadline`, replacing any
      * earlier arming. Deliver TIMER_FIRED with this token at or after it. */
@@ -164,8 +165,6 @@ typedef enum {
     /* Disarm the session timer. A firing that still arrives is discarded. */
     CYRINX_SESSION_EFFECT_DISARM_TIMER = 4
 } cyrinx_session_effect_kind_t;
-
-#define CYRINX_SESSION_EFFECT_FLAG_ALREADY_STOPPED 1u
 
 typedef struct cyrinx_session_effect {
     uint32_t kind;  /* cyrinx_session_effect_kind_t */
@@ -255,13 +254,16 @@ typedef struct cyrinx_session_snapshot {
     uint64_t cursor_ack_epoch; /* last acknowledged commit of the live cursor */
     uint64_t cursor_ack_generation;
     uint32_t cursor_overflow; /* 1 when the live cursor must rebase */
-    uint32_t reserved0;
-    uint64_t reserved1;
-    uint64_t reserved2;
+    /* The most recent run to reach stopped: its stopped commit and cause.
+     * Kept until the next run stops, so a cursor that lost that commit to
+     * overflow recovers it from a rebase. */
+    uint32_t last_run_reason;
+    uint64_t last_run_epoch;
+    uint64_t last_run_generation;
 } cyrinx_session_snapshot_t;
 
 /* ---------------- Entry points ---------------- */
-typedef struct cyrinx_session cyrinx_session_t;
+typedef struct cyrinx_session_engine cyrinx_session_engine_t;
 
 /* Validate the configuration and allocate a context in the never-started
  * state, epoch 0 and generation 0. All storage is allocated here. Returns
@@ -269,28 +271,29 @@ typedef struct cyrinx_session cyrinx_session_t;
  * CYRINX_STATUS_ERR_INTERNAL when allocation fails; *out_session is written
  * only on success. */
 CYRINX_API cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
-                                                     cyrinx_session_t **out_session);
+                                                     cyrinx_session_engine_t **out_session);
 
 /* Release a context in any state, including with effects outstanding. Results
  * for those effects must not be delivered afterward. NULL is a no-op. */
-CYRINX_API void cyrinx_session_destroy(cyrinx_session_t *session);
+CYRINX_API void cyrinx_session_destroy(cyrinx_session_engine_t *session);
 
-/* Apply one input. `result` must carry a valid ABI prefix; it is fully
- * rewritten. Returns result->status. */
-CYRINX_API cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_t *session,
+/* Apply one input. When the session, input and result prefix are valid the
+ * result is fully rewritten and its status is returned; otherwise
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT is returned and nothing is written. */
+CYRINX_API cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session,
                                                    const cyrinx_session_input_t *input,
                                                    cyrinx_session_step_result_t *result);
 
 /* Write the current snapshot. Read-only. */
-CYRINX_API cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_t *session,
+CYRINX_API cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,
                                                        cyrinx_session_snapshot_t *out_snapshot);
 
 /* Copy the oldest unacknowledged commit retained for `cursor`. Read-only.
  * Returns CYRINX_STATUS_OK with the commit, CYRINX_STATUS_ERR_NOT_FOUND when
  * nothing is pending, or CYRINX_STATUS_ERR_STATE when the cursor must rebase
  * (overflow reached) or is no longer valid. */
-CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_t *session, uint64_t cursor,
-                                                         cyrinx_session_event_t *out_event);
+CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session,
+                                                         uint64_t cursor, cyrinx_session_event_t *out_event);
 
 #ifdef __cplusplus
 }

@@ -39,7 +39,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 361,
+   "experimental": 362,
    "replace": 126,
    "retain": 45
   },
@@ -1828,11 +1828,11 @@
    "replacement": "plan:C3-17"
   },
   {
-   "id": "c:CCyrinx:c.enum.case:cyrinx_session_reason_t.CYRINX_SESSION_REASON_ACK_AHEAD",
+   "id": "c:CCyrinx:c.enum.case:cyrinx_session_reason_t.CYRINX_SESSION_REASON_ACK_UNKNOWN",
    "language": "c",
    "kind": "c.enum.case",
-   "path": "cyrinx_session_reason_t.CYRINX_SESSION_REASON_ACK_AHEAD",
-   "declaration": "CYRINX_SESSION_REASON_ACK_AHEAD",
+   "path": "cyrinx_session_reason_t.CYRINX_SESSION_REASON_ACK_UNKNOWN",
+   "declaration": "CYRINX_SESSION_REASON_ACK_UNKNOWN",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
    "origin": "source",
    "availability": [],
@@ -1840,7 +1840,7 @@
    "attributes": [],
    "enumValue": 12,
    "ordinal": 12,
-   "fingerprint": "4911a872faf3482d1eb401f45ce5313a2d42f0d02f1c3117e278e4137e904300",
+   "fingerprint": "6dd89e5b88bf90c79f626c7da91d11ca2aadb58234d5d3a53d2c3be5060fcf41",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -4333,7 +4333,7 @@
    "language": "c",
    "kind": "c.func",
    "path": "cyrinx_session_create",
-   "declaration": "cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config, cyrinx_session_t **out_session);",
+   "declaration": "cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config, cyrinx_session_engine_t **out_session);",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
    "origin": "source",
    "availability": [],
@@ -4341,7 +4341,7 @@
    "attributes": [
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
-   "fingerprint": "087a735edc6fd195002a629b7bdae5562ca60734de800a584de464a5f480b3b0",
+   "fingerprint": "7d930532e1279e3d6cbadd26a8d3844821bad6c88b618248f54b4be434a38758",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -4357,7 +4357,7 @@
    "language": "c",
    "kind": "c.func",
    "path": "cyrinx_session_destroy",
-   "declaration": "void cyrinx_session_destroy(cyrinx_session_t *session);",
+   "declaration": "void cyrinx_session_destroy(cyrinx_session_engine_t *session);",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
    "origin": "source",
    "availability": [],
@@ -4365,7 +4365,7 @@
    "attributes": [
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
-   "fingerprint": "499694be88d40c2b834e0a2c48ad2cabad2a1b8206cc7cdfbc7eb60a38df4d7e",
+   "fingerprint": "887b87d52d339264ff74efc8a2728c542c3957c2f84dfd98b075a3aa2499c157",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -4381,7 +4381,7 @@
    "language": "c",
    "kind": "c.func",
    "path": "cyrinx_session_peek_event",
-   "declaration": "cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_t *session, uint64_t cursor, cyrinx_session_event_t *out_event);",
+   "declaration": "cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session, uint64_t cursor, cyrinx_session_event_t *out_event);",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
    "origin": "source",
    "availability": [],
@@ -4389,7 +4389,7 @@
    "attributes": [
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
-   "fingerprint": "4ae627e0dc41cf821546fc3d59a86e24baf61b8d788068033a0873b842d4bbcd",
+   "fingerprint": "045136062119542ec3473a9b94e3fd0c0f06356022aab0365e4d5ea44bed9af5",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -4405,7 +4405,7 @@
    "language": "c",
    "kind": "c.func",
    "path": "cyrinx_session_snapshot",
-   "declaration": "cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_t *session, cyrinx_session_snapshot_t *out_snapshot);",
+   "declaration": "cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out_snapshot);",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
    "origin": "source",
    "availability": [],
@@ -4413,7 +4413,7 @@
    "attributes": [
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
-   "fingerprint": "1c5062c2fc5d45133a062ab6e1c68b2190f04c0b4c85c412842aa100ea7e8bf2",
+   "fingerprint": "8db85b285140c8d1e2a3a9bf0ca5e47e297a44970b2d5761c16de4986313a8f5",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -4429,7 +4429,7 @@
    "language": "c",
    "kind": "c.func",
    "path": "cyrinx_session_step",
-   "declaration": "cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_t *session, const cyrinx_session_input_t *input, cyrinx_session_step_result_t *result);",
+   "declaration": "cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input, cyrinx_session_step_result_t *result);",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
    "origin": "source",
    "availability": [],
@@ -4437,7 +4437,7 @@
    "attributes": [
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
-   "fingerprint": "9b3b0f3f98b7478df8767a43a224c1f827eaab7ba82722740b686b992fa669da",
+   "fingerprint": "b2884a90bbb069734043232d054aa7049eefc83e85f7abd7a535331518eb649c",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -5956,28 +5956,6 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "b53fc137d2e22da7e98337ad311bb0b30d0451427f7faac00052cdca7a6f1692",
-   "present": true,
-   "reviewState": "reviewed",
-   "disposition": "experimental",
-   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
-   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
-   "platforms": [
-    "all"
-   ],
-   "replacement": "plan:C3-17"
-  },
-  {
-   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_EFFECT_FLAG_ALREADY_STOPPED",
-   "language": "c",
-   "kind": "c.macro",
-   "path": "CYRINX_SESSION_EFFECT_FLAG_ALREADY_STOPPED",
-   "declaration": "#define CYRINX_SESSION_EFFECT_FLAG_ALREADY_STOPPED 1u",
-   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
-   "origin": "source",
-   "availability": [],
-   "conformances": [],
-   "attributes": [],
-   "fingerprint": "95f4a1030dfba4852a8b9f74678f676d7d2fb55d7d5faa7f847ac8558b1ad4d9",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -12743,6 +12721,75 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.last_run_epoch",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_session_snapshot.last_run_epoch",
+   "declaration": "uint64_t last_run_epoch;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 20,
+   "fingerprint": "58ef748532531580eabb6e8e0f1daa2d6dddc3f93900bdd1a6561cdfad7817a1",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.last_run_generation",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_session_snapshot.last_run_generation",
+   "declaration": "uint64_t last_run_generation;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 21,
+   "fingerprint": "ff5869e5776547c8b12f10a5d995d802bf7855bcec3e02f61cdb232c9277619d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.last_run_reason",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_session_snapshot.last_run_reason",
+   "declaration": "uint32_t last_run_reason;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 19,
+   "fingerprint": "b087f27630ff1e18c14dbce41c387b96a1059ab7a72104656d08fe56a94373e2",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
    "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.lifecycle",
    "language": "c",
    "kind": "c.property",
@@ -12801,75 +12848,6 @@
    "attributes": [],
    "ordinal": 14,
    "fingerprint": "6c354d82f151404b55045b4bf6f354edf027953ab301e3a9d246b1ff4dade689",
-   "present": true,
-   "reviewState": "reviewed",
-   "disposition": "experimental",
-   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
-   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
-   "platforms": [
-    "all"
-   ],
-   "replacement": "plan:C3-17"
-  },
-  {
-   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.reserved0",
-   "language": "c",
-   "kind": "c.property",
-   "path": "cyrinx_session_snapshot.reserved0",
-   "declaration": "uint32_t reserved0;",
-   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
-   "origin": "source",
-   "availability": [],
-   "conformances": [],
-   "attributes": [],
-   "ordinal": 19,
-   "fingerprint": "cfa71016d08babae6d7aded5ff601f7249cdd830063b72ef734e4ed010b3c291",
-   "present": true,
-   "reviewState": "reviewed",
-   "disposition": "experimental",
-   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
-   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
-   "platforms": [
-    "all"
-   ],
-   "replacement": "plan:C3-17"
-  },
-  {
-   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.reserved1",
-   "language": "c",
-   "kind": "c.property",
-   "path": "cyrinx_session_snapshot.reserved1",
-   "declaration": "uint64_t reserved1;",
-   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
-   "origin": "source",
-   "availability": [],
-   "conformances": [],
-   "attributes": [],
-   "ordinal": 20,
-   "fingerprint": "40dea81ed8bdc36d7a87f26ed8012d29bb5b9536b53df4133b5bc993ba1ab763",
-   "present": true,
-   "reviewState": "reviewed",
-   "disposition": "experimental",
-   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
-   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
-   "platforms": [
-    "all"
-   ],
-   "replacement": "plan:C3-17"
-  },
-  {
-   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.reserved2",
-   "language": "c",
-   "kind": "c.property",
-   "path": "cyrinx_session_snapshot.reserved2",
-   "declaration": "uint64_t reserved2;",
-   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
-   "origin": "source",
-   "availability": [],
-   "conformances": [],
-   "attributes": [],
-   "ordinal": 21,
-   "fingerprint": "9f667692ddd3b49509c0235c3c092268661322a59ed7ae19e1f92d4f24fb42d8",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -13954,6 +13932,28 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.tag.struct:cyrinx_session_engine",
+   "language": "c",
+   "kind": "c.tag.struct",
+   "path": "cyrinx_session_engine",
+   "declaration": "struct cyrinx_session_engine",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c30fdeba2da6058f7f5e014bb927031d2e46408ae75303f19d9fc84459d51e07",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
    "id": "c:CCyrinx:c.tag.struct:cyrinx_session_event",
    "language": "c",
    "kind": "c.tag.struct",
@@ -14339,6 +14339,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "3f1cf75a2a6471b0303a3e718feb620047f4e986253f3afc21b5b5d3a8d8f19e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.typealias:cyrinx_session_engine_t",
+   "language": "c",
+   "kind": "c.typealias",
+   "path": "cyrinx_session_engine_t",
+   "declaration": "typedef struct cyrinx_session_engine cyrinx_session_engine_t;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "433f898572f303a74b721277770458063e82e4c91f8f791a4a44045578838a31",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
