@@ -1,0 +1,93 @@
+# Link measurements in the C core
+
+## In plain English
+
+Before two devices pick how to talk over sound, each needs to know a few facts
+about the path between them: how loud the room is, whether a recording is
+clipped or broken, and whether a phone's two "microphones" are really one. These used to be computed only by Python
+research scripts on a laptop. They are now C functions in the library, which
+take recordings the caller already has and return numbers, each with a stated
+reason whenever the recording cannot support a number.
+
+They are measurements only. Nothing here decides how to transmit. Where a
+decision is built on a measurement, it is a separate function, labelled a
+policy, with its threshold passed in by the caller.
+
+The functions are experimental (plan step C3-20a). They have been checked on
+generated recordings with known answers and by replaying recordings retained
+from earlier bench sessions through both the C code and the Python code it was
+ported from. No new over-the-air recording was made for this work.
+
+## What is built
+
+All entry points are in
+[`cyrinx_measure.h`](../Sources/CCyrinx/include/cyrinx/cyrinx_measure.h).
+Every recording is 48 kHz PCM in a strided channel view, so mono, planar and
+interleaved stereo are all accepted without copying.
+
+| Entry point | Kind | What it returns |
+|---|---|---|
+| `cyrinx_measure_passive` | measurement | per channel: sample count, non-finite and clipped counts, longest clipped run, DC offset, RMS level in dBFS, peak, and the power in each caller-declared band; for two channels, their correlation, best lag, covariance and whether they carry one microphone |
+
+### Measurements and policy
+
+| Field | Measurement or policy | Notes |
+|---|---|---|
+| `rms`, `rms_dbfs`, `mean`, `peak_abs` | measurement | from the samples as given, DC included in `rms` |
+| `band_power`, `band_power_db` | measurement | Hann-windowed Welch spectrum, 50% overlap, scaled so a band's figure is the share of the variance in it |
+| `nonfinite_count`, `clipped_count`, `longest_clipped_run` | measurement (evidence) | always filled in, whatever the validity |
+| `validity` | measurement | why a figure is missing, never a figure |
+| `duplication` | classification of a measurement | `residual_fraction` against the declared constant `CYRINX_MEASURE_DUPLICATE_MAX_RESIDUAL` (1e-4) |
+| `clip_threshold` | caller's choice | the level at which a sample counts as clipped; the tests and parity checks use 0.99, as the Python tools warned at |
+
+## Refusals
+
+A call returns an error only for misuse (a NULL pointer, a wrong structure
+version, a limit exceeded) or an allocation failure, and then writes nothing.
+A recording that cannot support a figure returns success with a validity state:
+
+| State | Raised when |
+|---|---|
+| `INVALID_NONFINITE` | any NaN or infinite sample |
+| `INVALID_TOO_SHORT` | fewer samples than one Welch segment |
+| `INVALID_SILENT` | every sample exactly zero, as an Android capture taken with the app in the background returns |
+| `INVALID_CLIPPED` | any sample at or beyond the caller's clip threshold |
+| `INVALID_NO_VARIATION` | the two channels compared, one of them constant over the samples compared: no evidence either way about the microphones |
+| `NOT_APPLICABLE` | the input the figure needs was not supplied (no second channel) |
+
+## Limits
+
+| Limit | Value | Why |
+|---|---|---|
+| sample rate | 48 kHz | the rate every recording in the project uses |
+| channels | 1 or 2 | the phones measured so far expose two |
+| recording length | 1,440,000 samples (30 s) | bounds working memory |
+| bands | 16, each holding at least one Welch bin centre | fixed result size; a band too narrow for the segment length would read as zero |
+| Welch segment | 256 to 65,536, a power of two | |
+| duplicate lag search | 256 samples | about 5 ms |
+
+Working memory comes from the caller's allocator, or from `malloc` when none is
+given; nothing else allocates. The tests fail every allocation in turn and
+check that each failure returns an error, writes nothing and leaks nothing.
+
+## Evidence
+
+- Generated fixtures with known answers, in `Tests/CyrinxTests/CyrinxMeasure*Tests.swift`:
+  white noise at a known level, a tone in a known band, clipping, non-finite
+  samples, silence, exact, scaled, inverted and delayed duplicates, correlated
+  but separate microphones, and interleaved against planar layouts.
+- Parity with the Python references on generated inputs,
+  `scratch/garage/test_measure_parity.py`.
+- Retained-replay parity, `scratch/garage/retained_measure.py`, run by
+  `./scripts/test-research.sh --retained` (it fails if the archive is absent).
+  It covers every retained room tone in `selfcal-*` and `crosscal-*` (15, one
+  per microphone and direction) and every two-channel phone recording in
+  `rangefind-*`, `speakermatrix-*` and `crosscal-*` (25), in the local archive
+  as of 2026-12-01. This is replay of recordings made in earlier sessions, not
+  new over-the-air evidence. Each room tone's validity matches the one its
+  samples call for (one all-zero tone is refused as silent), levels and band
+  powers agree with `freqresp._welch` to within 1e-13 relative, and correlation
+  and differing-sample counts agree with numpy. The Moto G's three 2026-11-30
+  two-channel recordings are classified as one microphone (8 to 17 of 324,000
+  samples differ, by one 16-bit step); all 22 Pixel 7a recordings are
+  classified as two (residual 0.12 or more against the 1e-4 threshold).
