@@ -75,18 +75,34 @@ before it returns. Both are on the worker side only.
 1. **Detection.** The worker scans chirp lags in order. Each block correlates up
    to 12,289 lags against the profile's preamble chirp with one 16,384-point
    FFT, normalized by the energy of each 4,096-sample window. A block runs once
-   at least 2,048 new lags are available. The first lag whose normalized
-   correlation reaches the threshold (default 0.2, configurable in (0, 1])
-   starts a peak search. Non-finite samples are replaced with zero for detection
-   only.
+   at least 2,048 new lags are available. Every channel is scanned; the
+   earliest lag on any channel whose normalized correlation reaches the
+   threshold (default 0.12, configurable in (0, 1]) starts a peak search on that
+   channel. Non-finite samples are read as zero for detection only. The default
+   sits below the lowest chirp correlation measured on the four retained
+   November captures (0.42 and 0.33 on two Pixel desk frames that decode; 0.21
+   and 0.14 on two behind-monitor controls that demodulate with no valid
+   block), measured offline from the archive; those captures are not in the
+   repository and not in the test suites.
 2. **Peak.** Over the 512 lags from that crossing, the worker takes the argmax
    of the absolute direct correlation, the same definition and summation order
-   as the batch decoder's matched filter. That lag is the frame start.
+   as the batch decoder's matched filter. That lag is the frame start. A peak
+   inside the nominal span of the frame just delivered is accepted only if its
+   normalized correlation is at least 0.7 of that frame's chirp; otherwise it
+   is treated as an echo or a data-symbol correlation and the scan moves on.
 3. **Decode.** When the frame's last sample plus 256 samples of tail margin has
    arrived, the worker calls `cyrinx_batch_decode_v2` on the window from 256
    samples before the frame start to the end of the tail margin. The decoder
-   repeats its own synchronization inside that window. The search resumes 256
-   samples before the decoded frame's end, so back-to-back frames are found.
+   repeats its own synchronization inside that window. The scan resumes 512
+   samples after the peak, not at the frame's nominal end, because a
+   transmission can stop early and the next frame begin inside that span. A
+   decoder status other than OK or `ERR_DECODE` (it could not run) is returned
+   by `process` without queuing an event, and the frame is retried.
+
+The 0.7 rule is a heuristic and the open design question of this work: the
+second automated review found a restarted transmission with a weakened
+preamble that it rejects, and an echo at 0.8 of the direct path, 600 samples
+late, that it accepts as a second (zero-block) frame. See "Not done".
 
 The decode window holds the whole frame and no complete second chirp, and the
 decoder's fine synchronization, channel estimate and demodulation read only
@@ -165,7 +181,11 @@ Four Swift Testing suites, all digital and deterministic:
   and tail margin; 32 seeded chunk schedules round-robin over the 20
   profile/layout pairs with zero-length pushes and extra process and drain
   calls; zero-gap frames; inserted silence; the retained profile 8 replay
-  fixture, plain and with periodic dropout.
+  fixture, plain and with periodic dropout; the retained two-microphone golden
+  capture, which the batch decoder recovers with maximal-ratio combining; a
+  frame too faint on the primary microphone to detect there; a lone or cut-off
+  chirp before a frame; a frame cut short and followed at once by another; a
+  NaN inside a chirp; and producer index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
@@ -178,7 +198,8 @@ Four Swift Testing suites, all digital and deterministic:
 The default soak uses profile 8 cut to two data symbols and restamped (14,720
 samples per frame) so it runs in seconds under the sanitizers. Setting
 `CYRINX_STREAM_RX_SOAK_PROFILE=3` runs the same soak on registered profile 3;
-on 2026-11-30 that run (1,000 frames, about 51 minutes of audio, debug build)
+on 2026-11-30, before the review fixes, that run (1,000 frames, about 51
+minutes of audio, debug build)
 passed in 197 s.
 
 ## Measured throughput on a Mac
@@ -186,17 +207,18 @@ passed in 197 s.
 `swift run -c release cyrinx-stream-rx-bench` streams generated frames through
 the receiver in 480-sample chunks (10 ms at 48 kHz), runs the worker after
 every chunk, and divides the audio duration by the thread's CPU time. On an
-Apple M4 Max running macOS 26.7.3, five runs of 40 frames each:
+Apple M4 Max running macOS 26.7.3, five runs of 40 frames each, on
+2026-12-01 with the code in this document:
 
 | Profile | Channels | Median real-time factor | Frames per CPU second |
 |---|---|---|---|
-| 3 | 1 | 40.5x | 13.0 |
-| 3 | 2 | 40.6x | 13.0 |
-| 1 | 1 | 67.5x | 16.7 |
-| 9 | 2 | 38.3x | 8.4 |
+| 3 | 1 | 39.5x | 12.7 |
+| 3 | 2 | 38.0x | 12.2 |
+| 1 | 1 | 63.9x | 15.5 |
+| 9 | 2 | 36.5x | 8.0 |
 
-Push took 0.1 to 0.15 percent of that CPU time, including the clock reads
-around it. With 64-sample chunks, profile 3 measured 40.9x. These are
+Push took 0.09 to 0.15 percent of that CPU time, including the clock reads
+around it. With 64-sample chunks (20 frames), profile 3 measured 38.8x. These are
 digital-input measurements of the receive path only; they say nothing about an
 acoustic link, and the Pixel 7a measurement the merge gate names has not been
 made.
@@ -214,3 +236,11 @@ made.
   they never pass through the hook.
 - Reacquisition after a discontinuity is tested on generated audio, not on
   captures with a real route glitch.
+- Open findings of the second automated review (2026-12-01), which asked for a
+  design decision before merge: telling a restarted transmission from a room
+  echo (the 0.7 rule above rejects a restart with a weakened preamble and
+  accepts a strong late echo); choosing the stereo peak when the second
+  microphone triggers first and the primary is delayed, which cut a frame the
+  batch decoder recovers; and readiness checks that add to absolute indices and
+  can wrap after a gap that ends at the largest index.
+- The four retained November captures are not in the test suites.
