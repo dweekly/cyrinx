@@ -4,8 +4,7 @@
  * header has the record format, the recorder, the reader and the general
  * kinds: the versions in use, gaps and overflows, and short notes. The kinds
  * that record modem, transmitter, session, control and route state are
- * numbered here and added beside it. docs/DIAGNOSTICS.md describes every kind
- * and what is never recorded.
+ * numbered here and added beside it.
  *
  * Record format (version CYRINX_DIAG_RECORD_FORMAT_VERSION). Every record is
  * a 32-byte little-endian header followed by its payload:
@@ -17,8 +16,9 @@
  *   offset 24  u32 source_id       the recorder's configured source
  *   offset 28  u16 time_domain     CYRINX_DIAG_TIME_*
  *   offset 30  u16 flags           zero; readers ignore bits they do not know
- * Payload fields are little-endian, in the order documented per kind in
- * docs/DIAGNOSTICS.md; doubles are their IEEE-754 bit patterns, strings and
+ * Payload fields are little-endian, in the order of the decoded structure's
+ * fields (reserved fields and lengths omitted); doubles are their IEEE-754
+ * bit patterns, strings and
  * byte strings a u16 length then the bytes, repeated groups the entries
  * counted by an earlier field.
  *
@@ -30,7 +30,7 @@
  * Records are never split, so a reader can always find the next one.
  *
  * No record kind holds payload bytes; a kind that refers to a payload keeps
- * its length and SHA-256 only (docs/DIAGNOSTICS.md).
+ * its length and SHA-256 only.
  *
  * Threads. One producer and one consumer per recorder:
  *   - producer (real-time safe): the cyrinx_diag_record_* functions. They do

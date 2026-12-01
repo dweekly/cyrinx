@@ -52,7 +52,7 @@ import Testing
         try fixture.checkDecoded(bytes, records)
     }
 
-    /// The header and a payload, byte for byte as docs/DIAGNOSTICS.md lays them out. Encoding and
+    /// The header and a payload, byte for byte as cyrinx_diag.h lays them out. Encoding and
     /// decoding share one field table, so a round trip alone cannot catch a layout change.
     @Test func wireLayoutIsPinned() throws {
         let recorder = try Diag.Recorder()

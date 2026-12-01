@@ -1,5 +1,5 @@
 /* Cyrinx 3.0 structured diagnostics: record codec and recorder (C3-26).
- * See cyrinx/cyrinx_diag.h and docs/DIAGNOSTICS.md.
+ * See cyrinx/cyrinx_diag.h.
  *
  * Ring design: one byte ring shared by one producer (the record calls) and one
  * consumer (drain, snapshot). `tail` counts bytes ever written and is stored

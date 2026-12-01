@@ -180,8 +180,7 @@ over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
 experimental until C3-12 promotes.
 
 The entries of `cyrinx_diag.h`, the C core part of C3-26 structured
-diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new surface classified
-experimental until C3-26 promotes.
+diagnostics, are new surface classified experimental until C3-26 promotes.
 
 ### Replace
 

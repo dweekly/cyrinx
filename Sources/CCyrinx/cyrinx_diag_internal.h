@@ -55,26 +55,10 @@ typedef struct diag_kind {
 
 #define DIAG_FIELD(name, type, s, m) {name, type, 0, (uint32_t)offsetof(s, m), 0, 0, 0, NULL, 0}
 #define DIAG_U32(s, m) DIAG_FIELD(#m, DIAG_F_U32, s, m)
-#define DIAG_I32(s, m) DIAG_FIELD(#m, DIAG_F_I32, s, m)
 #define DIAG_U64(s, m) DIAG_FIELD(#m, DIAG_F_U64, s, m)
-#define DIAG_F64(s, m) DIAG_FIELD(#m, DIAG_F_F64, s, m)
-#define DIAG_NAMED_U32(name, s, m) DIAG_FIELD(name, DIAG_F_U32, s, m)
-#define DIAG_NAMED_U64(name, s, m) DIAG_FIELD(name, DIAG_F_U64, s, m)
 #define DIAG_BYTES(s, m, n) {#m, DIAG_F_BYTES, 0, (uint32_t)offsetof(s, m), 0, n, 0, NULL, 0}
 #define DIAG_TEXT(s, m, len, cap, cls)                                                                       \
     {#m, DIAG_F_TEXT, cls, (uint32_t)offsetof(s, m), (uint32_t)offsetof(s, len), cap, 0, NULL, 0}
-#define DIAG_BLOB(s, m, len, cap)                                                                            \
-    {#m, DIAG_F_BLOB, 0, (uint32_t)offsetof(s, m), (uint32_t)offsetof(s, len), cap, 0, NULL, 0}
-#define DIAG_GROUP(s, m, count, cap, entry, sub)                                                             \
-    {#m,                                                                                                     \
-     DIAG_F_GROUP,                                                                                           \
-     0,                                                                                                      \
-     (uint32_t)offsetof(s, m),                                                                               \
-     (uint32_t)offsetof(s, count),                                                                           \
-     cap,                                                                                                    \
-     (uint32_t)sizeof(entry),                                                                                \
-     sub,                                                                                                    \
-     (uint32_t)(sizeof(sub) / sizeof(sub[0]))}
 #define DIAG_COUNT(table) ((uint32_t)(sizeof(table) / sizeof(table[0])))
 
 /* Every decoded structure, so a record can be decoded into scratch first and

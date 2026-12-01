@@ -2,8 +2,8 @@ import CCyrinx
 import CRealtimeProbe
 import Foundation
 
-/// Helpers for the diagnostics suites: a recorder wrapper, record iteration and decoding, byte
-/// views of C tuples, and a seeded generator.
+/// Helpers for the diagnostics suites: a recorder wrapper, record iteration and decoding, and byte
+/// views of C tuples.
 enum Diag {
     struct Failure: Error, CustomStringConvertible {
         let description: String
@@ -125,29 +125,6 @@ enum Diag {
         var digest = [UInt8](repeating: 0, count: 32)
         data.withUnsafeBufferPointer { cyrinx_sha256($0.baseAddress, $0.count, &digest) }
         return digest
-    }
-
-    /// SplitMix64.
-    struct Random {
-        var state: UInt64
-        init(_ seed: UInt64) { state = seed }
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-        mutating func below(_ bound: Int) -> Int { Int(next() % UInt64(max(bound, 1))) }
-        mutating func bytes(_ count: Int) -> [UInt8] {
-            var out = [UInt8](repeating: 0, count: count)
-            var index = 0
-            while index < count {
-                out[index] = UInt8(truncatingIfNeeded: next())
-                index += 1
-            }
-            return out
-        }
     }
 
     /// Run `body` inside an allocator probe window on this thread; returns allocations plus
