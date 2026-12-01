@@ -568,7 +568,8 @@ cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, 
     atomic_store_explicit(&tx->in_render, 1, memory_order_seq_cst);
     const uint64_t clock = tx->clock;
     size_t i = 0;
-    uint32_t state = CYRINX_STREAM_TX_RENDER_IDLE;
+    /* Only render writes render_state; a call that renders nothing leaves it as it was. */
+    uint32_t state = atomic_load_explicit(&tx->render_state, memory_order_relaxed);
     for (;;) {
         if (tx->active == NULL) {
             if (i >= sample_count) {
