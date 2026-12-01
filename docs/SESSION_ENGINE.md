@@ -3,9 +3,10 @@
 ## In plain English
 
 A Cyrinx session has to keep track of many things at once. Today the engine
-in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown
-and what an observer has seen; discovery, connections and message tracking
-are planned separately and will live in the same place. It
+in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
+which nearby devices it has heard, and what an observer has seen; electing
+roles, connections and message tracking are planned separately and will live
+in the same place. It
 works like a ledger: the app or platform layer hands it one event at a time
 (a command, a timer firing, a result from the audio side) and it answers with
 the new state and a short list of things to do next, such as "open the audio
@@ -15,7 +16,8 @@ session would, with a fake clock, and get the same bytes out every time.
 
 This is built and tested in simulation only. Nothing here has been run over
 the air; the audio side and the robust control bearer it will drive are
-being built separately. Plan step C3-17; every symbol is experimental.
+being built separately. Plan steps C3-17 and C3-18 (discovery part); every
+symbol is experimental.
 
 ## The reducer
 
@@ -42,6 +44,7 @@ being built separately. Plan step C3-17; every symbol is experimental.
 | `CLOSE_BEARER` | Close them (teardown token) | `EFFECT_RESULT`, which commits `stopped` |
 | `ARM_TIMER` | Wake the engine at absolute tick `deadline` | `TIMER_FIRED` with the token at or after the deadline |
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
+| `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink |
 
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
@@ -57,6 +60,63 @@ wake at the earliest one; each new arming replaces the previous token.
 | `TIMER_FIRED` | any | Startup timeout in `starting`: `failed(startupTimeout)`. An early firing re-arms. |
 | `ROUTE_LOST` | any | Carries the bearer's epoch; another epoch's notice is stale. With `arg0 = 1` in `starting` or `running`: `failed(transportFatal)`. Otherwise no change. |
 | `SUBSCRIBE`, `ACKNOWLEDGE`, `REBASE`, `RELEASE_CURSOR` | any | Observation only; see below. Never advance the generation. |
+| `CONTROL_RECEIVED` | any | One control message the bearer decoded (`data`, `data_len`). Used only while `running`; see Discovery. |
+| `TX_DONE` | any | Ends the transmission with that epoch and token; anything else is stale. |
+
+## Discovery
+
+While `running`, the engine advertises itself and records who it hears. It
+asks for at most one transmission at a time.
+
+- **Identity.** Entering `running` draws an ephemeral 32-bit wire id (never
+  0) and a 16-bit role nonce from the seeded generator, committed as a
+  `LOCAL_IDENTITY` change. They last for the run. They are not stable across
+  runs, not a hardware identifier and not authenticated (contract 2.2).
+- **Beacons.** The first beacon is due at a random point in the first
+  `beacon_interval_ticks`; after each `TX_DONE` the next is due
+  `beacon_interval_ticks` plus a random 0 to `beacon_jitter_ticks` later, so
+  two peers started together drift apart.
+- **Listen before talk.** If a decodable control message arrived less than
+  `lbt_guard_ticks` before a beacon falls due, the beacon moves to a random
+  later slot. The engine only knows about messages it was given; carrier
+  sense below the decoder is the bearer's business.
+- **Peers.** A beacon with this endpoint's service id from another wire id
+  adds a peer (`PEER_FOUND`) or refreshes it (`PEER_UPDATED`, bit 0 of
+  `detail` set when its advertised security changed); each is one commit. A
+  peer not heard for `peer_expiry_ticks` is removed (`PEER_LOST`,
+  `PEER_EXPIRED`). Stopping removes every peer (`RUN_ENDED`) in the stopping
+  commit. Peer handles are unique within an epoch. At most eight peers; a
+  ninth is not admitted and is counted in `peers_ignored`.
+- **Echo and collision.** A beacon with this endpoint's wire id and nonce is
+  its own echo and is ignored. The same wire id with another nonce means two
+  endpoints drew the same id: this endpoint draws a new identity (a
+  `LOCAL_IDENTITY` commit) and counts it in `identity_collisions`.
+- **Rejection.** A message that is not a well-formed version-1 beacon with a
+  valid CRC is counted in `control_rejected` and changes nothing else.
+
+### Control-message wire format, version 1
+
+Multi-byte fields are big-endian. Every message ends with a CRC-16/CCITT-FALSE
+(polynomial 0x1021, initial value 0xFFFF, no reflection, no final XOR) over the
+bytes before it. The control bearer adds its own CRC-32; the session CRC also
+guards the engine against a bearer or test harness that hands it damaged bytes.
+
+Beacon, 16 bytes, sent in the bearer's beacon class:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Wire version (high nibble, 1) and message type (low nibble, 1 = beacon) |
+| 1 | 1 | Supported wire versions: lowest (high nibble), highest (low nibble) |
+| 2 | 2 | Service id (`service_id`) |
+| 4 | 4 | Sender's ephemeral wire id |
+| 8 | 2 | Role nonce |
+| 10 | 2 | Capability hash: CRC-16 of the two bytes (version range, security mechanism) |
+| 12 | 1 | Flags: bit 0 accepting associations, bit 1 seeking a peer, bits 2-4 security mechanism (0 = none) |
+| 13 | 1 | Seek target: low byte of the sought peer's wire id (0 when not seeking) |
+| 14 | 2 | CRC-16 of bytes 0 to 13 |
+
+This version never sets the accepting or seeking flags or a security
+mechanism; they are reserved for role election and association.
 
 ## Observation
 
@@ -109,9 +169,14 @@ single cursor:
 | Retained commits per cursor | `event_queue_capacity`, 1 to 64, default 32 | Sticky overflow, counted in `events_dropped`, cleared only by rebase |
 | Completed-run records | 4 (`CYRINX_SESSION_MAX_RUN_RECORDS`) | `START` refused with `HISTORY_FULL` until acknowledged or lease expiry |
 | Live cursors | 1 | `SUBSCRIBE` refused with `ERR_BUSY` until release or lease expiry |
+| Peer observations | 8 (`CYRINX_SESSION_MAX_PEERS`) | A new peer is not admitted; counted in `peers_ignored` |
+| Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
+| Transmissions in flight | 1 | The next waits for `TX_DONE` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
-Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32.
+Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
+beacon interval 3000 ticks plus up to 2000 of jitter, peer expiry 15000 ticks,
+listen-before-talk guard 300 ticks, service id 0.
 
 Memory is allocated only in `cyrinx_session_create`, through the injected
 allocator when one is given: the context, a same-sized copy used only at the generation reserve, and the event queue. The engine has
@@ -143,6 +208,12 @@ no globals and starts no threads.
    subscription; the C status space has no such code, so it is `ERR_BUSY`
    with reason `CURSOR_BUSY`.
 5. **Snapshot reads.** Subscribe and its snapshot happen in one `step`; the separate read-only snapshot call also reads one turn.
+6. **Peer reobservation.** Section 4 says reobserving a peer advances the
+   generation, so every beacon heard from a known peer is a `PEER_UPDATED`
+   commit, even when nothing but its time changed.
+7. **Observations in `failed`.** Discovery is meaningful only while running
+   (section 4), so a failed run neither beacons nor expires peers; its peers
+   stay in the snapshot until stopping removes them with `RUN_ENDED`.
 
 ## Tests
 
@@ -160,7 +231,20 @@ including the host status behind a failure. A deliberately
 broken edge (`failed -> stopped`) makes them fail. One seed gives
 byte-identical step traces; another seed gives a different trace.
 
+Discovery tests run engines over `SessionVirtualAir.swift`, a seeded model of
+a shared half-duplex channel: a frame occupies the air for its airtime; a
+receiver misses it if it was transmitting or another frame overlapped, or by
+seeded loss; a delivered frame may be duplicated, delayed or have one bit
+flipped. Two peers started at the same tick or up to 5000 ticks apart find
+each other within 60000 ticks for each of 1000 seeds with 10% loss, 5%
+duplication and 5% corruption; five simultaneous advertisers see every pair
+within 180000 ticks for 100 seeds; corrupted frames never create a peer. A
+hand-built beacon (independent encoder and CRC in Swift) checks the layout
+and the receive rules.
+
 ## Not yet built
 
-Discovery and role election (C3-18), connections, the wire formats, message
-transfers and the mailbox (C3-19) come next. Physical demonstrations stay open.
+Role election, association, half-duplex turns and connections (rest of
+C3-18), message transfers and the mailbox (C3-19) come next. Physical
+demonstrations, the long noise corpus run, and wiring to the control bearer
+(`cyrinx_control.h`) stay open.

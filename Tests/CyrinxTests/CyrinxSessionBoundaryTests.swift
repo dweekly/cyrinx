@@ -24,7 +24,9 @@ import Testing
         mutations.append { $0.event_queue_capacity = CYRINX_SESSION_MAX_EVENT_QUEUE + 1 }
         mutations.append { $0.generation_limit = 3 }
         mutations.append { $0.abi_version = 2 }
-        mutations.append { $0.reserved0 = 1 }
+        mutations.append { $0.reserved1 = 1 }
+        mutations.append { $0.service_id = 0x1_0000 }
+        mutations.append { $0.beacon_interval_ticks = 0 }
         mutations.append { $0.startup_timeout_ticks = 0 }
         for mutate in mutations {
             var copy = config

@@ -28,6 +28,8 @@ extern "C" {
 #define CYRINX_SESSION_MAX_CHANGES 64u     /* typed changes in one commit */
 #define CYRINX_SESSION_MAX_EVENT_QUEUE 64u /* retained commits per cursor */
 #define CYRINX_SESSION_MAX_RUN_RECORDS 4u  /* completed runs retained for the cursor */
+#define CYRINX_SESSION_MAX_PEERS 8u        /* peer observations held at once */
+#define CYRINX_SESSION_CONTROL_MAX 64u     /* bytes in one control message */
 
 /* ---------------- Lifecycle ---------------- */
 typedef enum {
@@ -55,7 +57,9 @@ typedef enum {
     CYRINX_SESSION_REASON_CURSOR_INVALID = 11,      /* unknown, released or invalidated cursor */
     CYRINX_SESSION_REASON_ACK_UNKNOWN = 12,         /* acknowledged a commit the cursor does not hold */
     CYRINX_SESSION_REASON_HISTORY_FULL = 13,        /* START would need to discard an unseen run record */
-    CYRINX_SESSION_REASON_STARTUP_CANCELLED = 14    /* the start's owner cancelled it before running */
+    CYRINX_SESSION_REASON_STARTUP_CANCELLED = 14,   /* the start's owner cancelled it before running */
+    CYRINX_SESSION_REASON_PEER_EXPIRED = 15,        /* no beacon within peer_expiry_ticks */
+    CYRINX_SESSION_REASON_RUN_ENDED = 16            /* the run stopped; its observations end */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -69,7 +73,7 @@ typedef struct cyrinx_session_allocator {
     void *context;
 } cyrinx_session_allocator_t;
 
-#define CYRINX_SESSION_CONFIG_V1_SIZE 64u
+#define CYRINX_SESSION_CONFIG_V1_SIZE 96u
 
 typedef struct cyrinx_session_config {
     uint32_t struct_size;
@@ -85,10 +89,18 @@ typedef struct cyrinx_session_config {
      * value exists so tests can reach the shutdown reserve; production callers
      * leave it 0. Must be 0 or at least 4. */
     uint64_t generation_limit;
+    /* Discovery (docs/SESSION_ENGINE.md): a beacon every interval plus a
+     * random 0..jitter ticks; a peer not heard for peer_expiry_ticks is lost;
+     * no beacon starts within lbt_guard_ticks of a received control message. */
+    uint64_t beacon_interval_ticks;
+    uint64_t beacon_jitter_ticks;
+    uint64_t peer_expiry_ticks;
+    uint64_t lbt_guard_ticks;
     /* Commits retained for the cursor before sticky overflow: 1 to
      * CYRINX_SESSION_MAX_EVENT_QUEUE. */
     uint32_t event_queue_capacity;
-    uint32_t reserved0; /* must be zero */
+    /* Beacons carry this 16-bit service identifier; others are ignored. */
+    uint32_t service_id;
     const cyrinx_session_allocator_t *allocator;
     CYRINX_ALIGN8 uint64_t reserved1; /* must be zero */
 } cyrinx_session_config_t;
@@ -102,33 +114,37 @@ typedef enum {
     CYRINX_SESSION_INPUT_START = 1, /* command */
     CYRINX_SESSION_INPUT_STOP = 2,  /* command; owner cancellation: arg0 = 1, epoch = OPEN_BEARER.epoch */
     CYRINX_SESSION_INPUT_RESET = 3, /* command; stopped only, no cursor */
-    CYRINX_SESSION_INPUT_EFFECT_RESULT = 4,  /* epoch + token + status of an executed effect */
-    CYRINX_SESSION_INPUT_TIMER_FIRED = 5,    /* token of the armed session timer */
-    CYRINX_SESSION_INPUT_ROUTE_LOST = 6,     /* epoch of the affected bearer; arg0: 1 when transport-fatal */
-    CYRINX_SESSION_INPUT_SUBSCRIBE = 7,      /* output: cyrinx_session_snapshot_t */
-    CYRINX_SESSION_INPUT_ACKNOWLEDGE = 8,    /* handle: cursor; epoch + value: last applied commit */
-    CYRINX_SESSION_INPUT_REBASE = 9,         /* handle: cursor; output: cyrinx_session_snapshot_t */
-    CYRINX_SESSION_INPUT_RELEASE_CURSOR = 10 /* handle: cursor */
+    CYRINX_SESSION_INPUT_EFFECT_RESULT = 4,   /* epoch + token + status of an executed effect */
+    CYRINX_SESSION_INPUT_TIMER_FIRED = 5,     /* token of the armed session timer */
+    CYRINX_SESSION_INPUT_ROUTE_LOST = 6,      /* epoch of the affected bearer; arg0: 1 when transport-fatal */
+    CYRINX_SESSION_INPUT_SUBSCRIBE = 7,       /* output: cyrinx_session_snapshot_t */
+    CYRINX_SESSION_INPUT_ACKNOWLEDGE = 8,     /* handle: cursor; epoch + value: last applied commit */
+    CYRINX_SESSION_INPUT_REBASE = 9,          /* handle: cursor; output: cyrinx_session_snapshot_t */
+    CYRINX_SESSION_INPUT_RELEASE_CURSOR = 10, /* handle: cursor */
+    CYRINX_SESSION_INPUT_CONTROL_RECEIVED = 11, /* data, data_len: one decoded control message */
+    CYRINX_SESSION_INPUT_TX_DONE = 12           /* epoch + token of a TX_CONTROL; status */
 } cyrinx_session_input_kind_t;
 
-#define CYRINX_SESSION_INPUT_V1_SIZE 80u
+#define CYRINX_SESSION_INPUT_V1_SIZE 96u
 
 /* One input event. Fields a kind does not use must be zero. Pointers are
  * borrowed only for the duration of the step call. */
 typedef struct cyrinx_session_input {
     uint32_t struct_size;
     uint32_t abi_version;
-    uint32_t kind;   /* cyrinx_session_input_kind_t */
-    int32_t status;  /* EFFECT_RESULT: CYRINX_STATUS_OK or a failure */
-    uint64_t now;    /* injected monotonic tick; never earlier than a previous input */
-    uint64_t epoch;  /* EFFECT_RESULT, ACKNOWLEDGE: the epoch the token or commit belongs to */
-    uint64_t token;  /* EFFECT_RESULT, TIMER_FIRED: the token from the effect */
-    uint64_t handle; /* cursor id for observation inputs */
-    uint64_t value;  /* ACKNOWLEDGE: generation */
-    uint32_t arg0;   /* kind-specific */
-    uint32_t arg1;   /* kind-specific */
-    void *output;    /* SUBSCRIBE, REBASE: where the snapshot is written */
-    CYRINX_ALIGN8 uint64_t reserved0; /* must be zero */
+    uint32_t kind;                  /* cyrinx_session_input_kind_t */
+    int32_t status;                 /* EFFECT_RESULT: CYRINX_STATUS_OK or a failure */
+    uint64_t now;                   /* injected monotonic tick; never earlier than a previous input */
+    uint64_t epoch;                 /* EFFECT_RESULT, ACKNOWLEDGE: the epoch the token or commit belongs to */
+    uint64_t token;                 /* EFFECT_RESULT, TIMER_FIRED: the token from the effect */
+    uint64_t handle;                /* cursor id for observation inputs */
+    uint64_t value;                 /* ACKNOWLEDGE: generation */
+    uint32_t arg0;                  /* kind-specific */
+    uint32_t arg1;                  /* kind-specific */
+    void *output;                   /* SUBSCRIBE, REBASE: where the snapshot is written */
+    CYRINX_ALIGN8 const void *data; /* CONTROL_RECEIVED: the message bytes */
+    CYRINX_ALIGN8 uint64_t data_len; /* CONTROL_RECEIVED: 1 to CYRINX_SESSION_CONTROL_MAX */
+    uint64_t reserved0;              /* must be zero */
 } cyrinx_session_input_t;
 
 /* ---------------- Effects ---------------- */
@@ -144,7 +160,12 @@ typedef enum {
      * earlier arming. Deliver TIMER_FIRED with this token at or after it. */
     CYRINX_SESSION_EFFECT_ARM_TIMER = 3,
     /* Disarm the session timer. A firing that still arrives is discarded. */
-    CYRINX_SESSION_EFFECT_DISARM_TIMER = 4
+    CYRINX_SESSION_EFFECT_DISARM_TIMER = 4,
+    /* Transmit control[0..length) on the control bearer, in its message class
+     * control_class (a CYRINX_CONTROL_CLASS_* value). Report TX_DONE with this
+     * epoch and token once the last sample is handed to the sink, or with a
+     * failure status. The engine requests at most one transmission at a time. */
+    CYRINX_SESSION_EFFECT_TX_CONTROL = 5
 } cyrinx_session_effect_kind_t;
 
 typedef struct cyrinx_session_effect {
@@ -152,7 +173,10 @@ typedef struct cyrinx_session_effect {
     uint32_t flags; /* CYRINX_SESSION_EFFECT_FLAG_* */
     uint64_t epoch;
     uint64_t token;
-    uint64_t deadline; /* ARM_TIMER */
+    uint64_t deadline;      /* ARM_TIMER */
+    uint32_t length;        /* TX_CONTROL: bytes of control[] to send */
+    uint32_t control_class; /* TX_CONTROL: control bearer message class */
+    uint8_t control[CYRINX_SESSION_CONTROL_MAX];
 } cyrinx_session_effect_t;
 
 typedef enum {
@@ -164,7 +188,7 @@ typedef enum {
     CYRINX_SESSION_DISPOSITION_EXHAUSTED = 5        /* superseded by the generation-reserve shutdown */
 } cyrinx_session_disposition_t;
 
-#define CYRINX_SESSION_STEP_RESULT_V1_SIZE 576u /* 64 + 32 * CYRINX_SESSION_MAX_EFFECTS */
+#define CYRINX_SESSION_STEP_RESULT_V1_SIZE 1728u /* 64 + 104 * CYRINX_SESSION_MAX_EFFECTS */
 
 typedef struct cyrinx_session_step_result {
     uint32_t struct_size;
@@ -186,8 +210,20 @@ typedef struct cyrinx_session_step_result {
 typedef enum {
     /* state: cyrinx_session_lifecycle_t; reason: cyrinx_session_reason_t;
      * handle: epoch; value: the host status behind the reason, as uint32. */
-    CYRINX_SESSION_CHANGE_LIFECYCLE = 1
+    CYRINX_SESSION_CHANGE_LIFECYCLE = 1,
+    /* This endpoint's ephemeral identity for the run: value: wire id;
+     * detail: role nonce. */
+    CYRINX_SESSION_CHANGE_LOCAL_IDENTITY = 2,
+    /* A peer observation (cyrinx_session_peer_view_t in the snapshot). handle:
+     * peer handle, unique within the epoch; value: its wire id. PEER_UPDATED
+     * detail bit 0: its advertised security changed. PEER_LOST reason:
+     * PEER_EXPIRED or RUN_ENDED. */
+    CYRINX_SESSION_CHANGE_PEER_FOUND = 3,
+    CYRINX_SESSION_CHANGE_PEER_UPDATED = 4,
+    CYRINX_SESSION_CHANGE_PEER_LOST = 5
 } cyrinx_session_change_kind_t;
+
+#define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u
 
 typedef struct cyrinx_session_change {
     uint32_t kind;   /* cyrinx_session_change_kind_t */
@@ -221,7 +257,21 @@ typedef struct cyrinx_session_run_record {
     int32_t end_status;          /* status the host reported for the bearer close */
 } cyrinx_session_run_record_t;
 
-#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 280u
+/* One peer observation: ephemeral and unauthenticated (contract section 2.2). */
+typedef struct cyrinx_session_peer_view {
+    uint64_t handle;
+    uint32_t wire_id;
+    uint16_t nonce;
+    uint16_t caps_hash;
+    uint8_t version_min;
+    uint8_t version_max;
+    uint8_t security; /* advertised mechanism; 0 = none */
+    uint8_t flags;    /* beacon flags */
+    uint32_t reserved0;
+    uint64_t observed_at; /* tick of the beacon that produced this observation */
+} cyrinx_session_peer_view_t;
+
+#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 576u
 
 /* An atomic view of the state after the last commit. */
 typedef struct cyrinx_session_snapshot {
@@ -253,6 +303,14 @@ typedef struct cyrinx_session_snapshot {
      * that rebases after losing commits learns how every run ended. */
     cyrinx_session_run_record_t run_records[CYRINX_SESSION_MAX_RUN_RECORDS];
     cyrinx_session_run_record_t active_run_record; /* the run in progress (has_active_run) */
+    uint32_t local_wire_id;                        /* this run's ephemeral identity; 0 before running */
+    uint32_t local_nonce;
+    uint32_t peer_count;
+    uint32_t reserved1;
+    uint64_t control_rejected;    /* control messages that failed to decode */
+    uint64_t identity_collisions; /* times another endpoint used our wire id */
+    uint64_t peers_ignored;       /* new peers not admitted: the table was full */
+    cyrinx_session_peer_view_t peers[CYRINX_SESSION_MAX_PEERS];
 } cyrinx_session_snapshot_t;
 
 /* ---------------- Entry points ---------------- */
