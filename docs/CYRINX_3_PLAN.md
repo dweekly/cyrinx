@@ -55,7 +55,8 @@ criteria without delaying the critical path.
 ## Implementation status ledger
 
 This ledger records repository state, not intent. Rows C3-09
-to C3-20a are pinned to `main@f091693` (2026-12-01). Rows C3-01 to C3-08 and
+to C3-20a are pinned to `main@f091693` (2026-12-01), and the C3-26 row to
+`main@6261af6`. Rows C3-01 to C3-08 and
 C3-28 onward were last checked in full against `main@4174dcd`; on 2026-12-01
 they were changed only to say that PR #105 merged on 2026-11-22, to name the
 later pull requests that added profiles 11 to 15, and to correct counts a
@@ -82,7 +83,9 @@ named below are not merged capabilities, whatever tests they pass.
 | C3-18 | **PARTIAL, MERGE GATE OPEN** | Discovery by 16-byte beacons, with a bounded peer table, merged in PR #154, tested in simulation only. Role election, association and half-duplex turns are in open PR #166. Still open: those, the noise-corpus run and the physical demonstration. |
 | C3-19 | **NOT MERGED** | No message path is on `main`. |
 | C3-20a | **PARTIAL, MERGE GATE OPEN** | Passive room-tone measurements merged in PR #145 (`cyrinx_measure_passive`), experimental, equal to the Python reference on generated and retained inputs within stated tolerances. The sounding sweep and impulse response, delay spread and guard policy, and ranging and clock offset are in open PRs #150, #153 and #163. Still open: those, the per-bin and capacity measurements in the item's scope, bindings, and C3-16's on-device evidence. |
-| C3-20b through C3-27 | **NOT MERGED** | No independently gated implementation is present on `main`. Incidental candidate code on another branch does not complete these tasks. |
+| C3-20b through C3-25 | **NOT MERGED** | No independently gated implementation is present on `main`. Incidental candidate code on another branch does not complete these tasks. |
+| C3-26 | **PARTIAL, MERGE GATE OPEN** | A diagnostic record format, a recorder whose record calls make no allocation in the tests' instrumented check, and record kinds for versions, gaps, notes, profiles, batch results, transmitter events and snapshots, session steps and commits, control messages and routes merged in PRs #155 and #164 (`cyrinx_diag`, `cyrinx_diag_kinds`, [DIAGNOSTICS.md](DIAGNOSTICS.md)), experimental, pinned to `main@6261af6`. Records keep a length and SHA-256 of a payload, never its bytes. The support-bundle writer and reader and the JSON export are in open PRs #167 and #180. Still open: those, the offline replay command, bindings, and any component that feeds the recorder; nothing does yet. It formally depends on C3-23, which has not started. |
+| C3-27 | **NOT MERGED** | No packaged artifacts exist. |
 | C3-28 | **MERGED** | Cross-platform chat contract, envelope, deterministic simulator, and golden traces merged in PR #70. |
 | C3-29 | **MERGED, OFFLINE ONLY** | Apple simulator chat app merged in PR #73; it is not a live acoustic transport. |
 | C3-30 | **MERGED, OFFLINE ONLY** | Android simulator chat app merged in PR #74; it is not a JNI/live acoustic transport. |

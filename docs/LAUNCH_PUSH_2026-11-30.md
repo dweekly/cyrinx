@@ -152,7 +152,7 @@ None block the session. Recorded here for his return:
 
 ## Progress
 
-As of 2026-12-01 07:40 PST. "Parked" means not merged and waiting on a
+As of 2026-12-01 10:20 PST, near the end of the session. "Parked" means not merged and waiting on a
 decision below. It does not mean the workstream's gate passed. Open pull
 requests are not merged capabilities, whatever tests they pass.
 
@@ -171,6 +171,8 @@ requests are not merged capabilities, whatever tests they pass.
 - **Control Bearer in C.** The Reed-Solomon codec and the encoder (PRs #141,
   #146).
 - **Measurements in C.** Passive room-tone measurements (PR #145).
+- **Diagnostics in C.** The record format, recorder and record kinds (PRs
+  #155, #164). Nothing feeds the recorder yet.
 - **Bench record.** [desk-distance-2026-11-30.md](research/desk-distance-2026-11-30.md)
   (PR #144).
 
@@ -180,9 +182,10 @@ comparison (#131, #130) and streaming receiver (#148, #165); Machine Gates
 (#129); Air Link's doc and script (#147); Device Audio for Apple (#140) and
 Android (#142); Live Link (#156 to #161); the session engine's role election
 and turns (#166, #168); the rest of Measurements (#150, #153, #163); Gate
-Evidence (#173). **In progress at this time:** messages and selective
-retransmission in the session engine, the chat apps over the live link, and
-diagnostics.
+Evidence (#173); messages and selective retransmission in the session engine
+(#170, #171, #172); the chat apps over the live link (#169, #175 to #179);
+the diagnostics bundle and its JSON export (#167, #180); and the live link
+on the engine's messages (#181, unreviewed).
 
 **The end-of-session smoke test passed, on an unmerged branch.** On
 `feature/live-link` at `76354bc`, which stacks the link layer on the parked
@@ -196,6 +199,30 @@ message rides a four-second frame, so an exchange each way costs about 33
 seconds of airtime; no retransmission, so a lost frame or receipt is a failed
 message; and the message protocol is a stand-in inside the link layer, where
 the plan requires the session engine to own it.
+
+**Chat crossed the desk, on an unmerged branch.** On `feature/chat-live` at
+`914049a`, stacked on the live link, the Android chat app and the Mac chat
+client (the Mac app's model and live adapter without its window) each
+delivered one chat message to the other with the contract's delivered state
+and matching text, once per phone, at 07:55 to 07:58 PST. Two earlier runs
+failed because the phone was locked and Android stopped the chat activity;
+the fix is unreviewed. The results are in a comment on PR #179. The windowed
+Mac app was not run.
+
+**The live link on the engine's reliable messages, on an unmerged and
+unreviewed branch.** PR #181 (`feature/live-link-engine` at `1a2144c`) removes
+the link layer's stand-in protocol and sends connections and messages
+through the session engine's association, turns and selective
+retransmission from PRs #166 to #172. Over the air between 09:41 and 09:55
+PST, one short text each way reached the other end with the right bytes in
+all five runs. In the first three the sender of one message reported it
+failed, because each test tool stops six seconds after it has both a local
+send outcome and the peer's message, which is before its turn comes to
+acknowledge that message; with both ends told to
+stay 45 seconds, both phones passed with receipts confirmed in both
+directions. The runs are in a comment on PR #181. A stop while an
+acknowledgement is owed still makes the peer report a delivered message as
+failed.
 
 **Throughput, on the parked branch of PR #173.** These are audio seconds
 divided by the decode worker's CPU time, not by elapsed time; the Mac's input
@@ -288,3 +315,21 @@ recommendation at the top of its body. Items 7 and 8 have no locked branch.
 13. **PR #173, gate evidence** (escalated). Publish the phone results with
     narrower claims, as recommended, or close the remaining instrument gaps
     and repeat the phone runs first?
+14. **PRs #170 and #171, messages in the engine** (#170 escalated; #171 has
+    two documentation fixes not yet re-reviewed; both stack on #166). When
+    may a sender announce its next message? Recommended: wait out the turn
+    latency between messages; the alternative keeps a superseded reassembly
+    open for that window.
+15. **PR #172, selective retransmission** (escalated). Recommended: revise a
+    turn's plan as frames finish and acknowledgements arrive, and count a
+    round only when data is sent.
+16. **PRs #169 and #175 to #179, chat over the live link.** #178 escalated
+    on who owns the microphone across rotation, Home and relaunch on
+    Android; #169, #176 and #179 each had new findings in their second
+    round; #175 passed. A reviewer also asks whether the contract's
+    32-sequence reorder window binds a live transport that never
+    retransmits.
+17. **PRs #167 and #180, diagnostics bundle and JSON export.** #180
+    escalated: refuse a caller passing the same buffer as bundle input and
+    JSON output, as recommended, or document it? #167 has two second-round
+    fixes not yet re-reviewed.
