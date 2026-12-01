@@ -90,3 +90,11 @@ def test_coherent_fit_stays_unambiguous_with_few_pilots(codec, receiver):
     for mode in (receiver.RELEASED, receiver.CLOCK_CORRECTED):
         decoded = receiver.decode(cfg, x, receiver=mode)
         assert codec.ordered_verified_blocks(decoded, payload) == codec.geometry(cfg).n_blocks, mode
+
+
+def test_an_explicit_library_is_used_for_sizing_too(codec, receiver):
+    """Geometry comes from the library passed in, so a replay needs only that library."""
+    cfg, payload, x = _capture(codec, 6, 0.0)
+    library = codec._default_codec()._lib  # noqa: SLF001
+    decoded = receiver.decode(cfg, x, receiver=receiver.CLOCK_CORRECTED, library=library)
+    assert codec.ordered_verified_blocks(decoded, payload) == codec.geometry(cfg).n_blocks

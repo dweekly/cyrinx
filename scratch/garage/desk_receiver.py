@@ -42,6 +42,14 @@ def _function(library):
     return _BOUND[key]
 
 
+def _geometry(library, cfg):
+    """The frame geometry from the same library that will decode it."""
+    geom = clib.Geo()
+    if library.cyrinx_bulk_compute_geometry(ctypes.byref(cfg), ctypes.byref(geom)) != 0:
+        raise ValueError("invalid config")
+    return geom
+
+
 def decode(cfg, rx, rx2=None, receiver=CLOCK_CORRECTED, scrambler=SCRAMBLER_NONE, library=None):
     """Decode one frame through `receiver`, with rx2 as the second microphone when given.
 
@@ -51,7 +59,7 @@ def decode(cfg, rx, rx2=None, receiver=CLOCK_CORRECTED, scrambler=SCRAMBLER_NONE
     if library is None:
         clib.geometry(cfg)  # loads the default codec
         library = clib._default_codec()._lib  # noqa: SLF001
-    geom = clib.geometry(cfg)
+    geom = _geometry(library, cfg)
     a = np.ascontiguousarray(rx, dtype=np.float32)
     b = None if rx2 is None else np.ascontiguousarray(rx2, dtype=np.float32)
     out = (ctypes.c_uint8 * geom.payload_bytes)()
