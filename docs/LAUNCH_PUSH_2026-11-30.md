@@ -216,8 +216,9 @@ through the session engine's association, turns and selective
 retransmission from PRs #166 to #172. Over the air between 09:41 and 09:55
 PST, one short text each way reached the other end with the right bytes in
 all five runs. In the first three the sender of one message reported it
-failed, because the test tools stop six seconds after their own messages
-are done and left before acknowledging the peer's; with both ends told to
+failed, because each test tool stops six seconds after it has both a local
+send outcome and the peer's message, which is before its turn comes to
+acknowledge that message; with both ends told to
 stay 45 seconds, both phones passed with receipts confirmed in both
 directions. The runs are in a comment on PR #181. A stop while an
 acknowledgement is owed still makes the peer report a delivered message as
