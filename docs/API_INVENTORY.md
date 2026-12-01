@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1128 classified identities comprise the complete surface emitted by the
+The 1303 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 418 | 126 | 688 |
-| **Total** | **98** | **225** | **564** | **241** | **1128** |
+| C | 45 | 99 | 593 | 126 | 863 |
+| **Total** | **98** | **225** | **739** | **241** | **1303** |
 
 The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -57,6 +57,7 @@ The C total includes all declarations from every header in
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_stream_rx.h` | 0 | 0 | 118 | 0 | 118 |
 | `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
 
 ## Reviewed Swift decisions
 
@@ -175,6 +176,10 @@ experimental until C3-10 promotes.
 The 118 entries of `cyrinx_stream_rx.h`, the C3-09 bounded streaming
 receiver, are new surface classified experimental until C3-09 promotes.
 
+The 5 entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11)
+codec over GF(16), are new surface classified experimental until C3-12
+promotes.
+
 ### Replace
 
 - stream IDs/flags, QoS, frame type, gear, event, channel report, metrics,
@@ -267,7 +272,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1128 entries. File, line, and declaration spelling
+paths are unique across all 1303 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while
