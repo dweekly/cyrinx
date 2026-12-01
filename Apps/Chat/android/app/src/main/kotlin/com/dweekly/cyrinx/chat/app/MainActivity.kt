@@ -48,10 +48,19 @@ class MainActivity : ComponentActivity() {
         }
 
     /** Live mode and its bench run start only from a trusted launch: a debuggable build AND the
-     * shell-only property `debug.cyrinx.chat.live` set to 1 (`adb shell setprop`). The exported
-     * launcher cannot be driven into recording or sending by another app's intent. */
-    private val live: Boolean
-        get() = !launchConfig.simulated && ChatViewModelFactory.isDebuggable(this) && trustedLiveLaunch()
+     * shell-only property `debug.cyrinx.chat.live` set to 1 (`adb shell setprop`) AND a launch
+     * through the shell-only `.LiveLaunch` alias. The exported launcher cannot be driven into
+     * recording or sending by another app's intent. Read once, so teardown never depends on a
+     * property changed later. */
+    private val live: Boolean by lazy {
+        !launchConfig.simulated && ChatViewModelFactory.isDebuggable(this) && fromLiveLaunch(intent) &&
+            trustedLiveLaunch()
+    }
+
+    /** The debug-only alias `.LiveLaunch` (debug manifest) is protected by the DUMP permission,
+     * which the adb shell holds and ordinary apps cannot: only it may start live mode. */
+    private fun fromLiveLaunch(intent: android.content.Intent?) =
+        intent?.component?.className == "$packageName.LiveLaunch"
 
     private fun trustedLiveLaunch(): Boolean =
         try {
@@ -65,7 +74,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         val keys = intent.extras?.keySet().orEmpty()
-        if (keys.any { it.startsWith("chat.") }) {
+        if (fromLiveLaunch(intent) && keys.any { it.startsWith("chat.") }) {
             finish()
             startActivity(intent)
         }

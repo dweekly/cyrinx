@@ -252,7 +252,10 @@ class ChatViewModel(
                 // successfully -- see [nextOutgoingSequence]'s doc comment for
                 // why this mirrors, rather than reads, the transport's own
                 // "per accepted send()" counter.
-                val sequence = nextOutgoingSequence.getAndIncrement()
+                val mirrored = nextOutgoingSequence.getAndIncrement()
+                // Live: the adapter's record is the wire truth (its sequence restarts per connection).
+                val record = liveClient?.diagnostics()?.outbound?.firstOrNull { it.messageIdHex == idHex }
+                val sequence = record?.sequence ?: mirrored
                 val sentAtMs = timeSourceRef.nowMs()
                 val senderIdHex = localPeerIdHex ?: liveClient?.diagnostics()?.localWireIdHex
                 _uiState.update { current ->
@@ -266,17 +269,27 @@ class ChatViewModel(
                 }
                 // A status that arrived before the row existed was dropped by the reducer: take the
                 // adapter's current one.
-                liveClient?.diagnostics()?.outbound?.firstOrNull { it.messageIdHex == idHex }?.let { record ->
+                liveClient?.diagnostics()?.outbound?.firstOrNull { it.messageIdHex == idHex }?.let { latest ->
                     val status =
-                        when (record.status) {
+                        when (latest.status) {
                             "transmitting" -> ChatMessageDisplayStatus.Transmitting
                             "delivered" -> ChatMessageDisplayStatus.Delivered
-                            "failed" -> ChatMessageDisplayStatus.Failed(record.failureReason ?: "failed")
+                            "failed" -> ChatMessageDisplayStatus.Failed(latest.failureReason ?: "failed")
                             else -> null
                         }
                     if (status != null) {
                         _uiState.update { s ->
-                            s.copy(messages = s.messages.map { m -> if (m.id.toHexString() == idHex) m.withStatus(status) else m })
+                            // Only forward from queued: never undo a terminal update already applied.
+                            s.copy(
+                                messages =
+                                    s.messages.map { m ->
+                                        if (m.id.toHexString() == idHex && m.status == ChatMessageDisplayStatus.Queued) {
+                                            m.withStatus(status)
+                                        } else {
+                                            m
+                                        }
+                                    },
+                            )
                         }
                     }
                 }

@@ -22,6 +22,8 @@ class LiveChatBench(
     val resultName: String?,
     val seconds: Int,
     private val lingerMs: Long = 15_000,
+    /** A result name was given but refused (not a plain file name): the run cannot pass. */
+    val resultRejected: Boolean = false,
 ) {
     /** Runs the bench; [send] is the view model's composer path, [end] ends the session. */
     suspend fun run(
@@ -77,7 +79,7 @@ class LiveChatBench(
                 .put("link_events_lost", diagnostics.linkEventsLost)
         // A run whose requested result could not be written does not pass: the file of that
         // name, if any, is an earlier run's.
-        val written = resultName?.let { write(it, result.toString(1)) } ?: true
+        val written = if (resultRejected) false else resultName?.let { write(it, result.toString(1)) } ?: true
         log("chat live done: result=${resultName ?: "none"} pass=${succeeded && written} written=$written")
     }
 
@@ -97,7 +99,7 @@ class LiveChatBench(
     /** Live mode could not start: a requested result records the failure. */
     fun fail(reason: String, write: (String, String) -> Boolean, log: (String) -> Unit) {
         val result = JSONObject().put("end", "android").put("pass", false).put("error", reason).put("messages", JSONArray())
-        val written = resultName?.let { write(it, result.toString(1)) } ?: true
+        val written = if (resultRejected) false else resultName?.let { write(it, result.toString(1)) } ?: true
         log("chat live done: result=${resultName ?: "none"} pass=false written=$written error=$reason")
     }
 
@@ -137,11 +139,12 @@ class LiveChatBench(
          * plain file name (it is written in the app's files directory). */
         fun fromExtras(get: (String) -> String?): LiveChatBench? {
             val text = get(SEND_TEXT)
-            val result = get(RESULT)?.takeIf { SAFE_NAME.matches(it) && it != "." && it != ".." }
-            if (text == null && result == null) return null
+            val requested = get(RESULT)
+            val result = requested?.takeIf { SAFE_NAME.matches(it) && it != "." && it != ".." }
+            if (text == null && requested == null) return null
             val seconds = get(SECONDS)?.toIntOrNull()?.coerceIn(10, 3600) ?: 150
             // Unchanged: the envelope encoder enforces the 2,048-byte body limit.
-            return LiveChatBench(text, result, seconds)
+            return LiveChatBench(text, result, seconds, resultRejected = requested != null && result == null)
         }
     }
 }
