@@ -34,8 +34,13 @@
  * Results. cyrinx_stream_rx_process queues events in stream order: a FRAME
  * event for each decoded frame and a GAP event for each discontinuity. A frame
  * whose decode window would span a discontinuity is abandoned, never
- * delivered. The queue is bounded; when it is full, process stops and returns
- * CYRINX_STATUS_ERR_BUSY, and the caller drains before calling it again.
+ * delivered. A chirp found after a delivered frame's start and more than
+ * CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES before its end is delivered only when its
+ * own decode yields at least one CRC-valid block (a transmission restarted
+ * before the previous one ended); otherwise it is counted in the snapshot's
+ * suppressed_candidates (an echo) and not delivered. A chirp outside such a
+ * span is delivered whatever its decode yields, including zero valid blocks. The queue is bounded; when it is
+ * full, process stops and returns CYRINX_STATUS_ERR_BUSY, and the caller drains before calling it again.
  */
 #ifndef CYRINX_STREAM_RX_H
 #define CYRINX_STREAM_RX_H
@@ -170,7 +175,7 @@ typedef struct cyrinx_stream_rx_event {
 #define CYRINX_STREAM_RX_RT_SITE_DECODE 5u
 
 #define CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION 1u
-#define CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE 192u
+#define CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE 200u
 
 typedef struct cyrinx_stream_rx_snapshot {
     uint32_t struct_size;
@@ -204,6 +209,9 @@ typedef struct cyrinx_stream_rx_snapshot {
     uint64_t detection_blocks;
     double detection_threshold;
     uint64_t process_blocked; /* process calls that stopped on a full event queue */
+    /* Chirps found inside the span of a delivered frame whose trial decode gave
+     * no CRC-valid block: taken as echoes and not delivered. */
+    uint64_t suppressed_candidates;
 } cyrinx_stream_rx_snapshot_t;
 
 typedef struct cyrinx_stream_rx cyrinx_stream_rx_t;

@@ -86,10 +86,13 @@ before it returns. Both are on the worker side only.
    repository and not in the test suites.
 2. **Peak.** Over the 512 lags from that crossing, the worker takes the argmax
    of the absolute direct correlation, the same definition and summation order
-   as the batch decoder's matched filter. That lag is the frame start. A peak
-   inside the nominal span of the frame just delivered is accepted only if its
-   normalized correlation is at least 0.7 of that frame's chirp; otherwise it
-   is treated as an echo or a data-symbol correlation and the scan moves on.
+   as the batch decoder's matched filter. That lag is the frame start. When the
+   crossing was on the second channel, the worker repeats the search on the
+   primary over the same span (from 256 samples before the crossing to 512
+   after the secondary's peak); if the primary's chirp correlation there
+   reaches the threshold, its peak becomes the frame start, because the batch
+   decoder synchronizes on the primary. Without this, a primary arriving 320
+   samples after the secondary fell outside the decode window.
 3. **Decode.** When the frame's last sample plus 256 samples of tail margin has
    arrived, the worker calls `cyrinx_batch_decode_v2` on the window from 256
    samples before the frame start to the end of the tail margin. The decoder
@@ -99,10 +102,28 @@ before it returns. Both are on the worker side only.
    decoder status other than OK or `ERR_DECODE` (it could not run) is returned
    by `process` without queuing an event, and the frame is retried.
 
-The 0.7 rule is a heuristic and the open design question of this work: the
-second automated review found a restarted transmission with a weakened
-preamble that it rejects, and an echo at 0.8 of the direct path, 600 samples
-late, that it accepts as a second (zero-block) frame. See "Not done".
+**Restart or echo.** A chirp found after a delivered frame's start and more
+than 256 samples before that frame's nominal end is either a transmission that
+restarted before the previous one finished or a reflection of the previous one.
+Correlation strength cannot tell them apart: a restart can have a damaged
+preamble and an echo can be nearly as strong as the direct path. So such a
+chirp is decoded on trial and delivered only if its own decode yields at least
+one CRC-valid block. Otherwise nothing is queued and the snapshot's
+`suppressed_candidates` counts it. A reflection rarely decodes, because the
+stronger direct path then arrives before the decoder's synchronization point
+and spills across symbol boundaries. A chirp outside every delivered frame's
+span is delivered whatever its decode yields, including zero valid blocks, so
+a frame the channel destroyed is still reported. This rule is the
+coordinator's choice of the second automated review's recommended option,
+pending David's confirmation. Its known limit: a reflection stronger than the
+direct path, inside the span, whose decode succeeds would be delivered as a
+second frame; no test covers that case.
+
+Tests: a frame cut 512 samples short followed at once by one whose first 3,072
+chirp samples are zero (delivered, all 107 blocks, batch decision); one frame
+plus a 0.8-gain reflection 600 samples late on profiles 1 (cyclic prefix 768)
+and 8 (96) (one frame, batch decision, at least one suppressed candidate). With
+the suppression disabled, the reflection test fails on both profiles.
 
 The decode window holds the whole frame and no complete second chirp, and the
 decoder's fine synchronization, channel estimate and demodulation read only
@@ -185,7 +206,9 @@ Four Swift Testing suites, all digital and deterministic:
   capture, which the batch decoder recovers with maximal-ratio combining; a
   frame too faint on the primary microphone to detect there; a lone or cut-off
   chirp before a frame; a frame cut short and followed at once by another; a
-  NaN inside a chirp; and producer index limits.
+  NaN inside a chirp; a restart with a weakened preamble; a 0.8-gain reflection
+  600 samples late on profiles 1 and 8; the primary microphone 320 samples
+  behind the secondary; and producer and worker index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
@@ -198,9 +221,8 @@ Four Swift Testing suites, all digital and deterministic:
 The default soak uses profile 8 cut to two data symbols and restamped (14,720
 samples per frame) so it runs in seconds under the sanitizers. Setting
 `CYRINX_STREAM_RX_SOAK_PROFILE=3` runs the same soak on registered profile 3;
-on 2026-11-30, before the review fixes, that run (1,000 frames, about 51
-minutes of audio, debug build)
-passed in 197 s.
+on 2026-12-01, on the code in this document, that run (1,000 frames, about 51
+minutes of audio, debug build) passed in 198 s.
 
 ## Measured throughput on a Mac
 
@@ -212,13 +234,13 @@ Apple M4 Max running macOS 26.7.3, five runs of 40 frames each, on
 
 | Profile | Channels | Median real-time factor | Frames per CPU second |
 |---|---|---|---|
-| 3 | 1 | 39.5x | 12.7 |
-| 3 | 2 | 38.0x | 12.2 |
-| 1 | 1 | 63.9x | 15.5 |
-| 9 | 2 | 36.5x | 8.0 |
+| 3 | 1 | 41.0x | 13.2 |
+| 3 | 2 | 39.1x | 12.6 |
+| 1 | 1 | 66.0x | 16.3 |
+| 9 | 2 | 37.2x | 8.2 |
 
-Push took 0.09 to 0.15 percent of that CPU time, including the clock reads
-around it. With 64-sample chunks (20 frames), profile 3 measured 38.8x. These are
+Push took 0.09 to 0.20 percent of that CPU time, including the clock reads
+around it. With 64-sample chunks (20 frames), profile 3 measured 40.7x. These are
 digital-input measurements of the receive path only; they say nothing about an
 acoustic link, and the Pixel 7a measurement the merge gate names has not been
 made.
@@ -227,8 +249,23 @@ made.
 
 - Pixel 7a throughput with CPU and allocation traces (merge-gate item; needs
   the C3-07 NDK runner and the hardware).
-- Clock-skewed chunks and caller-supplied timestamps: indices are sample counts
-  only.
+- Clock skew between the two devices, and caller-supplied timestamps: indices
+  are receiver sample counts only, and no test feeds skewed audio. What it
+  would take: the clock-corrected receiver (`CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`,
+  used by the profiles 11 to 15 the launch push adds) estimates and removes the
+  offset inside each batch decode, and this receiver decodes every frame
+  through `cyrinx_batch_decode_v2`, so a profile that selects it gets per-frame
+  correction with no change here. The receiver's own parts are skew-tolerant
+  by margin rather than by design: at the decoder's +/-150 ppm search bound, a
+  147,648-sample frame (profile 3) stretches or shrinks by about 22 samples,
+  inside the 256-sample tail margin, and the 4,096-sample chirp drifts by under
+  one sample, which the correlation peak absorbs. Still needed: a test suite
+  that resamples generated frames by a known offset (for example +/-100 ppm)
+  and checks frame starts and decisions against batch on the same resampled
+  audio; once a profile with the clock-corrected receiver is registered, the
+  equivalence suite run on it; and, for long sessions, a running offset
+  estimate across frames so frame indices can be mapped to the sender's clock
+  and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08
   conformance manifest and report; the pull-request tier's 32 schedules run.
 - The decoder's transient allocations are not routed through the caller's
@@ -236,11 +273,11 @@ made.
   they never pass through the hook.
 - Reacquisition after a discontinuity is tested on generated audio, not on
   captures with a real route glitch.
-- Open findings of the second automated review (2026-12-01), which asked for a
-  design decision before merge: telling a restarted transmission from a room
-  echo (the 0.7 rule above rejects a restart with a weakened preamble and
-  accepts a strong late echo); choosing the stereo peak when the second
-  microphone triggers first and the primary is delayed, which cut a frame the
-  batch decoder recovers; and readiness checks that add to absolute indices and
-  can wrap after a gap that ends at the largest index.
+- David's confirmation of the restart-or-echo rule above. The second automated
+  review (2026-12-01) asked for that decision; the rule implemented is its
+  recommended option, chosen by the coordinator. Its other two findings (the
+  stereo peak with a delayed primary, and index arithmetic after a gap ending
+  at the largest index) are fixed and tested. No automated review has run on
+  these fixes.
+- Echoes measured in a real room: the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
