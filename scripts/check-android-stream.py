@@ -483,15 +483,17 @@ class Sampler:
 
 
 def alloc_probe_lines(phone):
-    """The debug build's allocation-counter lines (cyrinx-audio alloc_probe.c) in the log buffer."""
-    return [line for line in phone.adb("logcat", "-d", "-s", "CyrinxAllocProbe:I").splitlines()
-            if "alloc_probe: " in line]
+    """The phone's clock (epoch seconds) before a run. The probe lines are read by time, not by
+    position: the 256 KiB log ring rotates when other apps log heavily, which shifts positions."""
+    return phone.shell("date", "+%s").strip()
 
 
-def alloc_probe_since(phone, before):
-    """Per-thread counts logged after `before` lines: allocator calls made from libcyrinx_audio.so
-    on each thread while the stream ran, cleared at each context destroy."""
-    new = alloc_probe_lines(phone)[len(before):]
+def alloc_probe_since(phone, since):
+    """Per-thread counts the debug build's allocation counter (cyrinx-audio alloc_probe.c) logged
+    after `since`: allocator calls made from libcyrinx_audio.so on each thread while the stream ran,
+    cleared at each context destroy."""
+    new = [line for line in phone.adb("logcat", "-d", "-T", f"{since}.000", "-s", "CyrinxAllocProbe:I").splitlines()
+           if "alloc_probe: " in line]
     rows = []
     for line in new:
         fields = dict(re.findall(r"(\w+)=(\S+)", line.split("alloc_probe: ", 1)[1]))
