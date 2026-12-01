@@ -139,6 +139,11 @@ final class VirtualAir {
         }
     }
 
+    /// Whether two frames shared any tick of air; a frame cut to zero length shares none.
+    static func overlap(_ first: Frame, _ second: Frame) -> Bool {
+        max(first.start, second.start) < min(first.end, second.end)
+    }
+
     private func cancelTimer(_ node: Int) {
         queue.removeAll { item in
             if item.node == node, case .input(let input) = item.event {
@@ -177,7 +182,7 @@ final class VirtualAir {
         let frame = frames[index]
         if frame.cut { return }
         let collided = frames.indices.contains { other in
-            other != index && frames[other].start < frame.end && frame.start < frames[other].end
+            other != index && Self.overlap(frames[other], frame)
         }
         for (receiver, epoch) in frame.listeners.sorted(by: { $0.key < $1.key }) {
             let current = nodes[receiver].snapshot()
@@ -186,7 +191,7 @@ final class VirtualAir {
                 continue  // it was not in the same run for the whole frame
             }
             let deafened = frames.contains {
-                $0.sender == receiver && $0.start < frame.end && frame.start < $0.end
+                $0.sender == receiver && Self.overlap($0, frame)
             }
             if collided || deafened || random.below(1000) < faults.lossPerMille { continue }
             let copies = random.below(1000) < faults.duplicatePerMille ? 2 : 1

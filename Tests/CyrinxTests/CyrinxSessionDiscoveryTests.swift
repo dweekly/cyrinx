@@ -124,6 +124,15 @@ import Testing
             air.nodes[0].snapshot().stale_results == 0, "the virtual host replaced and disarmed its timers")
     }
 
+    @Test func aFrameCutToNothingDoesNotCollide() {
+        let heard = VirtualAir.Frame(sender: 0, start: 2243, end: 3373, bytes: [], listeners: [:])
+        let cut = VirtualAir.Frame(sender: 1, start: 3192, end: 3192, cut: true, bytes: [], listeners: [:])
+        #expect(!VirtualAir.overlap(heard, cut))
+        #expect(
+            VirtualAir.overlap(
+                heard, VirtualAir.Frame(sender: 1, start: 3192, end: 3200, bytes: [], listeners: [:])))
+    }
+
     @Test func aGivenSeedGivesByteIdenticalTraces() throws {
         func trace(_ seed: UInt64) throws -> [[UInt8]] {
             let air = try VirtualAir(count: 3, seed: seed, faults: Self.lossy)
