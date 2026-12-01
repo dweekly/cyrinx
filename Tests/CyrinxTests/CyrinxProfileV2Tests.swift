@@ -8,7 +8,7 @@ import Testing
         #expect(MemoryLayout<cyrinx_profile_v2_t>.size == Int(CYRINX_PROFILE_V2_SIZE))
         #expect(MemoryLayout<cyrinx_profile_t>.size == Int(CYRINX_PROFILE_V1_SIZE))
         #expect(MemoryLayout<cyrinx_profile_v2_t>.offset(of: \.payload_scrambler) == 128)
-        #expect(MemoryLayout<cyrinx_profile_v2_t>.offset(of: \.reserved0) == 132)
+        #expect(MemoryLayout<cyrinx_profile_v2_t>.offset(of: \.receiver) == 132)
         #expect(MemoryLayout<cyrinx_profile_v2_t>.offset(of: \.identity_sha256) == 96)
     }
 
@@ -41,7 +41,7 @@ import Testing
             #expect(cyrinx_profile_v2_get_by_index(index, &profile) == CYRINX_STATUS_OK)
             #expect(cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK, "profile \(profile.id)")
             #expect(profile.struct_size == CYRINX_PROFILE_V2_SIZE)
-            #expect(profile.reserved0 == 0)
+            #expect(profile.receiver == CYRINX_RECEIVER_RELEASED_V1.rawValue)
             ids.insert(profile.id)
             identities.insert(C3V2.identityHex(profile))
 
@@ -134,9 +134,11 @@ import Testing
         // No identity exists for a mode the library does not implement, so it cannot be stamped.
         #expect(C3V2.restamp(&unsupported) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
 
-        var reserved = scrambled
-        reserved.reserved0 = 1
-        #expect(cyrinx_profile_v2_validate(&reserved) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        var unknownReceiver = scrambled
+        unknownReceiver.receiver = 2
+        #expect(cyrinx_profile_v2_validate(&unknownReceiver) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        // No identity exists for a receiver the library does not implement either.
+        #expect(C3V2.restamp(&unknownReceiver) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
 
         var staleDigest = scrambled
         staleDigest.identity_sha256.0 ^= 0xFF
