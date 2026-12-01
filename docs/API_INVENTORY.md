@@ -23,23 +23,22 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1420 classified identities comprise the complete surface emitted by the
+The 1303 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
-| Swift | 53 | 126 | 439 | 115 | 733 |
-| C | 45 | 99 | 417 | 126 | 687 |
-| **Total** | **98** | **225** | **856** | **241** | **1420** |
+| Swift | 53 | 126 | 146 | 115 | 440 |
+| C | 45 | 99 | 593 | 126 | 863 |
+| **Total** | **98** | **225** | **739** | **241** | **1303** |
 
-The Swift total includes 724 source-declared entries and nine source-less
+The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
-`--skip-synthesized-members`. Those nine are classified with their owning
+`--skip-synthesized-members`. Those seven are classified with their owning
 types. Public conformance relationships are recorded on their owner entries.
-Sixty entries are marked macOS-only: the raw macOS link/diagnostic surface,
-four system-volume methods, and the 41 entries of the C3-14 device-backed
-`StreamAudioLink`. The remaining 673 form the current portable Swift
-extraction surface.
+Nineteen entries are marked macOS-only: the raw macOS link/diagnostic surface
+and four system-volume methods. The remaining 421 form the current portable
+Swift extraction surface.
 
 The C total includes all declarations from every header in
 `Sources/CCyrinx/include/cyrinx`, whether or not the declaration currently uses
@@ -56,8 +55,9 @@ The C total includes all declarations from every header in
 | `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
 | `cyrinx_profiles.h` | 0 | 0 | 87 | 0 | 87 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
-| `cyrinx_stream_rx.h` | 0 | 0 | 117 | 0 | 117 |
+| `cyrinx_stream_rx.h` | 0 | 0 | 118 | 0 | 118 |
 | `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
 
 ## Reviewed Swift decisions
 
@@ -110,16 +110,6 @@ adapter in C3-14, lifecycle to `CyrinxTransport`, frame submission to
 - the direct Swift wrapper of prototype sounder bit loading;
 - simulation profiles, options, results, and runner; and
 - `AcousticPHYDebug` and its decode result.
-
-The 293 entries added by C3-14 are new surface classified experimental: the
-`StreamTransmitter`, `StreamReceiver` and `StreamStatusError` bindings of the
-C streaming contexts, and the Apple PCM adapter (`StreamAudioPump`,
-`StreamAudioRoute`, `StreamAudioEvent`, `StreamAudioState`,
-`StreamAudioCounters`, `StreamAudioError`, `SpeakerRouting`, `CaptureLayout`,
-`AudioDeviceDescription`, and the macOS-only `StreamAudioLink`). They stay in
-the `Cyrinx` module because this checker extracts only that module; ADR 0004
-places the adapter in `CyrinxAppleAudio`, a move for when the checker covers a
-second module. See [APPLE_AUDIO.md](APPLE_AUDIO.md).
 
 ### Replace
 
@@ -183,8 +173,12 @@ The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
 transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
 experimental until C3-10 promotes.
 
-The 117 entries of `cyrinx_stream_rx.h`, the C3-09 bounded streaming
+The 118 entries of `cyrinx_stream_rx.h`, the C3-09 bounded streaming
 receiver, are new surface classified experimental until C3-09 promotes.
+
+The 5 entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11)
+codec over GF(16), are new surface classified experimental until C3-12
+promotes.
 
 ### Replace
 
@@ -278,7 +272,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1420 entries. File, line, and declaration spelling
+paths are unique across all 1303 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while

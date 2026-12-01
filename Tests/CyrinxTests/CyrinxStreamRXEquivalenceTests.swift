@@ -330,6 +330,92 @@ extension CyrinxStreamRXEquivalenceTests {
     }
 }
 
+/// Duplicates: a reflection that decodes, and the same payload sent again, inside a delivered
+/// frame's span. Over the air (desk profile 12, Pixel 7a, 2026-12-01) a reflection 735 samples
+/// after a frame decoded 15 of 42 blocks and was delivered as a fourth frame for three sent.
+extension CyrinxStreamRXEquivalenceTests {
+    /// A registered profile with a 4,096-sample cyclic prefix (FFT 8,192, eight symbols), so a
+    /// path 735 samples late lies inside the prefix, as on the desk profile, and restamped.
+    static func longPrefixProfile(_ base: UInt32) -> cyrinx_profile_v2_t? {
+        guard var profile = SRX.profile(base) else { return nil }
+        profile.fft_size = 8_192
+        profile.cyclic_prefix = 4_096
+        profile.symbol_count = 8
+        profile.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        guard C3V2.restamp(&profile) == CYRINX_STATUS_OK else { return nil }
+        for blocks in UInt32(1)...200 {
+            profile.block_count = blocks
+            if cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK { return profile }
+        }
+        return nil
+    }
+
+    /// Payload blocks that are CRC-valid in `frame` and differ from `payload`.
+    static func wrongValidBlocks(_ frame: SRX.Frame, _ payload: [UInt8]) -> Int {
+        let size = Int(CYRINX_BULK_CRC_BLOCK)
+        return frame.decision.mask.indices.filter { block in
+            frame.decision.mask[block] == 1
+                && Array(frame.decision.payload[(block * size)..<((block + 1) * size)])
+                    != Array(payload[(block * size)..<((block + 1) * size)])
+        }.count
+    }
+
+    /// A reflection at 0.9 gain, 735 samples late, with the direct path blocked after the
+    /// preamble: the frame decodes on the direct timing and the reflection decodes on its own,
+    /// with the same blocks. One frame is delivered; the reflection is a suppressed duplicate.
+    /// Profiles 1 and 6 are the unscrambled and scrambled forms of the same geometry.
+    @Test(arguments: [UInt32(1), 6])
+    func decodableReflectionIsNotASecondFrame(base: UInt32) throws {
+        let profile = try #require(Self.longPrefixProfile(base))
+        let sizes = try #require(C3V2.sizes(profile))
+        let payload = C3V2.varied(sizes.payloadBytes, seed: 51)
+        let frame = try #require(C3V2.encode(profile, payload: payload))
+        let start = 2_000
+        let source = [Float](repeating: 0, count: start) + frame + [Float](repeating: 0, count: 3_000)
+        var mixed = source
+        for index in source.indices {
+            let direct = index < start + Int(CYRINX_BULK_CHIRP_LEN) + 735 ? source[index] : 0
+            mixed[index] = direct + (index >= 735 ? 0.9 * source[index - 735] : 0)
+        }
+        let capture = SRX.Capture(
+            channels: 1, interleaved: mixed, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: mixed.count, seed: 52)).compactMap(
+            \.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(start)])
+        #expect(
+            frames.first.map { $0.decision.blocksOk > 0 && Self.wrongValidBlocks($0, payload) == 0 } == true)
+        #expect(rx.snapshot().suppressed_duplicates == 1)
+    }
+
+    /// A frame cut off and the same payload sent again at once, on an unscrambled and a scrambled
+    /// profile: the payload is delivered once, from the first decode that has valid blocks, and
+    /// every delivered valid block is correct.
+    @Test(arguments: [UInt32(3), 8])
+    func retransmissionOfTheSamePayloadIsDeliveredOnce(id: UInt32) throws {
+        let profile = try #require(SRX.profile(id))
+        let sizes = try #require(C3V2.sizes(profile))
+        let payload = C3V2.varied(sizes.payloadBytes, seed: 53)
+        let frame = try #require(C3V2.encode(profile, payload: payload))
+        let cut = frame.count - frame.count / 20
+        let start = 2_000
+        let samples =
+            [Float](repeating: 0, count: start) + Array(frame[..<cut]) + frame
+            + [Float](repeating: 0, count: 1_000)
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: samples.count, seed: 54))
+            .compactMap(\.frame)
+        let decoded = frames.filter { $0.decision.blocksOk > 0 }
+        #expect(decoded.count == 1, "\(frames.map { ($0.frameStart, $0.decision.blocksOk) })")
+        #expect(frames.allSatisfy { Self.wrongValidBlocks($0, payload) == 0 })
+        if frames.first?.decision.blocksOk ?? 0 > 0 {
+            #expect(frames.count == 1 && rx.snapshot().suppressed_duplicates == 1)
+        }
+    }
+}
+
 /// Retained two-microphone replay and detection on either channel.
 extension CyrinxStreamRXEquivalenceTests {
     static func fixtureFloats(_ path: String) throws -> [Float] {

@@ -52,6 +52,7 @@ _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, producer_position) == 40, "
 _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, detection_threshold) == 176, "snapshot v1 layout");
 _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, process_blocked) == 184, "snapshot v1 layout");
 _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_candidates) == 192, "snapshot v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_duplicates) == 200, "snapshot v1 layout");
 
 #define SRX_PI 3.14159265358979323846264338327950288
 #define SRX_CHIRP_LEN ((uint64_t)CYRINX_BULK_CHIRP_LEN)
@@ -94,6 +95,8 @@ struct cyrinx_stream_rx {
     cyrinx_stream_rx_event_t *events;
     uint8_t *event_payload;
     uint8_t *event_validity;
+    uint8_t *last_payload;  /* payload of the frame delivered last */
+    uint8_t *last_validity; /* its ordered validity mask */
     double *chirp;
     double chirp_energy;
     double *det_time;
@@ -140,6 +143,7 @@ struct cyrinx_stream_rx {
     uint64_t last_frame_start;
     uint64_t last_frame_end;
     uint64_t suppressed_candidates;
+    uint64_t suppressed_duplicates;
     uint32_t reacquiring;
     uint64_t reacquire_from;
     uint32_t ev_head;
@@ -216,7 +220,7 @@ typedef struct {
     uint32_t n_blocks;
     double chirp_f0;
     double chirp_f1;
-    size_t off_ring, off_hist, off_events, off_payload, off_validity, off_chirp, off_det;
+    size_t off_ring, off_hist, off_events, off_payload, off_validity, off_last, off_chirp, off_det;
     size_t total;
 } srx_plan;
 
@@ -317,6 +321,7 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *profile,
                             (uint64_t)plan->max_events * sizeof(cyrinx_stream_rx_event_t)) &&
              srx_layout_add(&total, &plan->off_payload, (uint64_t)plan->max_events * plan->payload_bytes) &&
              srx_layout_add(&total, &plan->off_validity, (uint64_t)plan->max_events * plan->n_blocks) &&
+             srx_layout_add(&total, &plan->off_last, plan->payload_bytes + plan->n_blocks) &&
              srx_layout_add(&total, &plan->off_chirp, SRX_CHIRP_LEN * sizeof(double)) &&
              srx_layout_add(&total, &plan->off_det,
                             ((uint64_t)SRX_DETECT_FFT * 2u + 1u + 4u * SRX_DETECT_HALF) * sizeof(double));
@@ -378,6 +383,7 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
     rx->suppressed_candidates = 0;
+    rx->suppressed_duplicates = 0;
     rx->reacquiring = 0;
     rx->reacquire_from = 0;
     rx->ev_head = 0;
@@ -468,6 +474,8 @@ cyrinx_abi_status_t cyrinx_stream_rx_create(const cyrinx_profile_v2_t *profile,
     rx->events = (cyrinx_stream_rx_event_t *)(base + plan.off_events);
     rx->event_payload = base + plan.off_payload;
     rx->event_validity = base + plan.off_validity;
+    rx->last_payload = base + plan.off_last;
+    rx->last_validity = rx->last_payload + plan.payload_bytes;
     rx->chirp = (double *)(base + plan.off_chirp);
     double *det = (double *)(base + plan.off_det);
     rx->det_time = det;
@@ -834,6 +842,26 @@ static void srx_detect_block(cyrinx_stream_rx_t *rx, uint64_t n_lags) {
     rx->search_pos += n_lags;
 }
 
+/* Whether a decoded candidate duplicates the frame delivered last: at least one
+ * of its CRC-valid blocks has a valid counterpart there, and every such pair
+ * carries the same bytes. Payload bytes are compared after descrambling, as the
+ * decoder returns them. */
+static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, const uint8_t *payload,
+                               const uint8_t *validity) {
+    uint32_t shared = 0;
+    for (uint32_t b = 0; b < rx->n_blocks; ++b) {
+        if (validity[b] == 0 || rx->last_validity[b] == 0) {
+            continue;
+        }
+        size_t offset = (size_t)b * CYRINX_BULK_CRC_BLOCK;
+        if (memcmp(payload + offset, rx->last_payload + offset, CYRINX_BULK_CRC_BLOCK) != 0) {
+            return 0;
+        }
+        shared += 1;
+    }
+    return shared > 0;
+}
+
 /* Decode the pending frame over [peak - LEAD, end) and queue the FRAME event.
  * A status other than OK or ERR_DECODE (the decoder could not run, for example
  * for want of memory) is returned without queuing anything or moving on, so
@@ -878,12 +906,20 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     rx->search_pos = rx->peak + SRX_PEAK_LAGS;
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
     if (rx->frames_delivered > 0 && rx->peak > rx->last_frame_start &&
-        rx->peak + SRX_LEAD < rx->last_frame_end && valid == 0) {
-        /* Inside the span of a delivered frame with no CRC-valid block of its
-         * own: an echo of that frame (or a correlation in its data), which no
-         * later evidence can turn into a frame. Nothing is queued. */
-        rx->suppressed_candidates += 1;
-        return CYRINX_STATUS_OK;
+        rx->peak + SRX_LEAD < rx->last_frame_end) {
+        if (valid == 0) {
+            /* Inside the span of a delivered frame with no CRC-valid block of
+             * its own: an echo of that frame (or a correlation in its data),
+             * which no later evidence can turn into a frame. Nothing is queued. */
+            rx->suppressed_candidates += 1;
+            return CYRINX_STATUS_OK;
+        }
+        if (srx_duplicates_last(rx, payload, validity)) {
+            /* A reflection that decodes, or the same payload sent again: the
+             * blocks it shares with the delivered frame are identical. */
+            rx->suppressed_duplicates += 1;
+            return CYRINX_STATUS_OK;
+        }
     }
 
     event->kind = CYRINX_STREAM_RX_EVENT_FRAME;
@@ -913,6 +949,8 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     }
     rx->last_frame_start = rx->peak;
     rx->last_frame_end = rx->peak + rx->frame_samples;
+    memcpy(rx->last_payload, payload, (size_t)rx->payload_bytes);
+    memcpy(rx->last_validity, validity, rx->n_blocks);
     return CYRINX_STATUS_OK;
 }
 
@@ -1141,6 +1179,7 @@ cyrinx_abi_status_t cyrinx_stream_rx_snapshot(const cyrinx_stream_rx_t *rx,
     s.detection_threshold = rx->threshold;
     s.process_blocked = rx->process_blocked;
     s.suppressed_candidates = rx->suppressed_candidates;
+    s.suppressed_duplicates = rx->suppressed_duplicates;
     memcpy(out_snapshot, &s, CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE);
     return CYRINX_STATUS_OK;
 }
