@@ -89,6 +89,18 @@ func makeAnnounce(
     return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
 }
 
+/// An acknowledgement fragment built independently of the engine's encoder:
+/// type 8, association u24, message id u16, two digest bytes, flags
+/// (1 complete, 2 refused, 4 cumulative), start u16, bitmap, CRC.
+func makeAck(
+    tag: UInt32, id: UInt16, digest: [UInt8], flags: UInt8, start: UInt16 = 0, bitmap: [UInt8] = []
+) -> [UInt8] {
+    var bytes: [UInt8] = [0x18] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
+    bytes += Array(digest.prefix(2)) + [flags] + bigEndianBytes(UInt64(start), 2) + bitmap
+    let crc = sessionCRC16([0, 0] + bytes)
+    return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
+}
+
 /// The first four bytes of a message's SHA-256, as the announcement carries.
 func digestPrefix(_ bytes: [UInt8]) -> [UInt8] {
     var digest = [UInt8](repeating: 0, count: 32)

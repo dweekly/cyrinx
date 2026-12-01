@@ -178,6 +178,17 @@ final class MessageLink {
         Self.falseDeliveries(claimed: claimed[receiver], sent: sent[1 - receiver].map(\.bytes))
     }
 
+    /// The receipt invariant for one sender: every message it reports
+    /// receiptConfirmed was claimed, byte for byte, by the other endpoint.
+    func falseReceipts(from sender: Int) -> [String] {
+        sent[sender].compactMap { message in
+            guard transfer(sender, message.id)?.outcome == CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED,
+                !claimed[1 - sender].contains(message.bytes)
+            else { return nil }
+            return "transfer \(message.id) confirmed but never delivered"
+        }
+    }
+
     static func falseDeliveries(claimed: [[UInt8]], sent: [[UInt8]]) -> [String] {
         var violations: [String] = []
         var next = 0

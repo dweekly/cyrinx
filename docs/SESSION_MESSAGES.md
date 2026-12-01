@@ -11,11 +11,14 @@ announces it with its length and a short fingerprint of its bytes, and asks
 the host to play the frames during its own turns. The receiving engine puts
 the pieces back together using only the blocks whose checksum passed, checks
 the fingerprint of the whole message, and only then places it in a bounded
-mailbox for the application to collect. This version is best effort: the
-sender reports that it played every frame, never that the message arrived.
-A message with a missing piece ends as partial at the receiver and is never
-delivered. Everything here is exercised in simulation only; no frame of this
-protocol has been sent between two devices yet.
+mailbox for the application to collect. A message can be sent best effort,
+where the sender reports only that it played every frame, or reliably, where
+the receiver answers after each burst of frames with a short list of the
+pieces it holds, the sender plays only the missing ones again, and the
+sender reports the message delivered only when the receiver says it has
+put the whole message in its mailbox. A message with a missing piece is
+never delivered. Everything here is exercised in simulation only; no frame
+of this protocol has been sent between two devices yet.
 
 ## How the host drives it
 
@@ -25,8 +28,8 @@ the number of blocks per frame.
 
 | Step | Input or effect | Fields |
 |---|---|---|
-| Send | `SEND` input | `handle` = connection id; `data`, `data_len` = the message (copied at acceptance); `arg0` = profile id; `arg1` = 0 (best effort); `value` = block_bytes << 32 \| blocks per frame. Result `handle` = transfer id. |
-| Play an announcement | `TX_CONTROL` effect | 16 bytes, beacon class, like every other session message |
+| Send | `SEND` input | `handle` = connection id; `data`, `data_len` = the message (copied at acceptance); `arg0` = profile id; `arg1` = 0 (best effort) or `CYRINX_SESSION_SEND_RELIABLE`; `value` = block_bytes << 32 \| blocks per frame. Result `handle` = transfer id. |
+| Play an announcement or acknowledgement | `TX_CONTROL` effect | the announcement: 16 bytes, beacon class; an acknowledgement: 13 to 64 bytes, beacon or capability class as `control_class` says |
 | Play a frame | `TX_BULK` effect | `profile_id`, `block_bytes`, `block_count`, `length`; the bytes come from `cyrinx_session_read_tx(session, epoch, token, out, capacity, &length)` while the effect is in flight |
 | Report it played | `TX_DONE` input | `epoch`, `token`, `status` (a failure means the sink did not take it) |
 | A frame was heard | `BULK_RECEIVED` input | `epoch`; `data`, `data_len` = the frame payload; `aux`, `aux_len` = one byte per block, nonzero when that block's CRC passed; `arg0` = airtime; `arg1` = block_bytes; `value` = profile id |
@@ -78,7 +81,7 @@ Announcement, 16 bytes, beacon class:
 | 0 | version 1 (high nibble) \| type 7 |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
-| 6 | bit 23: reliable (refused before admission in this version); bits 0-22: length in bytes, never 0 |
+| 6 | bit 23: reliable (a receipt is required); bits 0-22: length in bytes, never 0 |
 | 9 | segment bytes, u8, never 0: every segment but the last is this long |
 | 10 | the first four bytes of the SHA-256 of the whole message |
 | 14 | CRC-16/CCITT-FALSE of the service id (u16, not sent), then bytes 0-13 |
@@ -98,6 +101,30 @@ A message is cut into `ceil(length / (block_bytes - 8))` segments. Segment
 `i` is bytes `i * s` to `min(length, (i + 1) * s)` of the message, where `s`
 = block_bytes - 8: the announcement fixes the tiling, so a sender cannot
 describe pieces that overlap or leave a gap.
+
+Acknowledgement fragment, 13 to 64 bytes (C3-22):
+
+| Offset | Field |
+|---:|---|
+| 0 | version 1 \| type 8 |
+| 1 | association id, u24, never 0 |
+| 4 | the acknowledged message's id, u16 |
+| 6 | the first two bytes of its announced digest |
+| 8 | flags: bit 0 complete (a receipt), bit 1 refused, bit 2 cumulative; complete and refused exclude each other and carry no bitmap |
+| 9 | start, u16: the segment that bit 0 of the bitmap describes; with the cumulative bit, every segment below it is held |
+| 11 | bitmap, 0 to 51 bytes: bit k (least significant first) of byte j is set when segment start + 8j + k is held |
+| 11 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |
+
+**Why these classes.** An acknowledgement uses the 16-byte beacon class (3
+bitmap bytes, 24 segments) while two such fragments cover everything held
+past the first missing segment, and the 64-byte capability class (51 bytes,
+408 segments) beyond that. At the shortest control geometry a 16-byte frame
+is 1.13 s and a 64-byte frame 3.17 s, so up to two short fragments (2.26 s)
+cost less than one long one, and a third would cost more. A receipt or
+refusal is 13 bytes, one beacon-class frame. One acknowledgement has at most
+four fragments: with a long bitmap that describes 1,632 segments past the
+cumulative point, more than a message can have; with short ones it never
+needs more than two.
 
 ## Rules
 
@@ -146,6 +173,47 @@ Receiving:
   `failed` with `REASSEMBLY_TIMEOUT`. The connection ending ends every
   nonterminal transfer with `CONNECTION_ENDED`.
 
+Reliable delivery (C3-22):
+
+- **Rounds.** A round is one turn in which the message sends anything. The
+  receiver acknowledges in its next turn, so with `frames_per_turn` = N it
+  answers after up to N frames (4 by default and in the tests).
+- **Sender, each round:** if the last round's acknowledgement arrived, every
+  segment it did not confirm goes out, lowest first, packed into as few
+  frames as fit; if it did not arrive, only segments never sent go out and
+  the announcement is sent again, which asks the receiver to answer. When
+  nothing is left to send but no receipt has come, the round is the
+  announcement alone. After `max_rounds` rounds the message ends `partial`
+  (some segments acknowledged) or `failed`, `RETRIES_EXHAUSTED`.
+- **States.** `rendering` at the first `TX_DONE`; `rendered` and
+  `awaitingReceipt` together once every segment was played once; progress
+  (`segments_done`) counts acknowledged segments. A receipt ends it
+  `receiptConfirmed`; a refusal ends it `partial` or `failed`,
+  `REMOTE_REFUSED`; `CANCEL` while awaiting is `cancelled`,
+  `CANCEL_AFTER_RENDER`.
+- **Receiver.** It owes an acknowledgement after any announcement or valid
+  block of a reliable message, and sends it first in its next turn: a
+  cumulative fragment from the first missing segment, then bitmaps up to
+  the last held one. When the message is admitted to the mailbox it owes a
+  receipt; when it ends any other way (`INTEGRITY`, `MAILBOX_FULL`,
+  `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
+  message that ended (id and four-byte digest) and repeats the same receipt
+  or refusal for a repeated announcement or block of it, without admitting
+  it again: one mailbox entry, one `received` outcome.
+- **A lost final receipt** is not a failure: the sender's next round (within
+  `max_rounds`) is the announcement, the receiver answers it with the
+  receipt again.
+- **Checks on every acknowledgement**, before any of it is applied: the live
+  association; a message id whose direction bit is ours; the head message,
+  reliable and not terminal, with that id and the first two digest bytes; a
+  receipt or refusal only once every segment was sent at least once; a
+  cumulative point no further than the message's end with every segment
+  below it sent; no bitmap claim past the message's end or for a segment
+  never sent. One failed check rejects the whole fragment (`acks_rejected`).
+  A fragment that marks as missing a segment an earlier one confirmed counts
+  in `acks_conflicting`; the earlier confirmation stands (a receiver never
+  gives a segment up).
+
 ## Limits
 
 | Limit | Value | When reached |
@@ -177,7 +245,16 @@ can:
   digest check fail it with `INTEGRITY`;
 - craft a message whose four-byte SHA-256 prefix matches its forged
   announcement: the digest catches accidental mixing and corruption that
-  passed a block CRC, not a deliberate forgery.
+  passed a block CRC, not a deliberate forgery;
+- forge an acknowledgement or a receipt for the message in flight: once
+  every segment was sent, a forged receipt makes the sender report
+  `receiptConfirmed` for a message the receiver may not hold (the negative
+  control test does exactly this). A receipt is protocol evidence, not
+  authenticated identity (contract section 6.4).
+
+The checks above do stop a forged or replayed acknowledgement from counting
+for another message identity, for a segment never sent, or as a receipt
+before the whole message was sent.
 
 It cannot make the receiver deliver bytes that were not all admitted for one
 announced message, deliver a message twice, or leave bytes of an earlier
@@ -193,9 +270,15 @@ message in a later one.
   no-op.
 - **A refused frame is not a failure.** A failed `TX_DONE` leaves those
   segments unplayed and they are planned again, within `max_rounds`.
+- **Running out of rounds with acknowledged segments is `partial`.** Section
+  6.2 makes a timeout after rendering `failed` unless selective receipt
+  evidence proves a partial result; acknowledged segments are that evidence.
+- **A receiver refusal fails the sender.** A full mailbox, an integrity
+  failure or a block conflict at the receiver ends the reliable message at
+  the sender with `REMOTE_REFUSED` rather than retrying it (section 6.3
+  leaves bounded retry or a terminal outcome to policy).
 - **Not in this version:** priority classes, deadlines and profile policies
-  from `SendOptions` (section 8.1); `receiptRequired` is refused before
-  admission with `UNSUPPORTED` (C3-22 enables it).
+  from `SendOptions` (section 8.1).
 
 ## Depends on the parked connection pull request
 
@@ -236,3 +319,27 @@ refusals and tampering:
   produce false deliveries;
 - byte-identical traces for a seed, and a transfer facade rebuilt from
   commits that matches the snapshot.
+
+Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
+
+- every size above in both directions confirmed in one round per four
+  frames on a lossless channel, and both endpoints sending reliably at once;
+- one block lost in every frame, 100 seeds each, four frames' worth of
+  message: rounds to `receiptConfirmed` measured and asserted;
+
+  | Geometry | Loss | 2 rounds | 3 rounds | 5 rounds | Asserted bound |
+  |---|---|---:|---:|---:|---:|
+  | profile 14, 11 blocks | 1 in 11 | 66 | 31 | 3 | 5 |
+  | profile 12, 42 blocks | 1 in 42 | 90 | 10 | 0 | 3 |
+
+- lost acknowledgements, lost receipts (asked for again, one mailbox entry),
+  the round limit (`failed` and `partial`), a full mailbox (refused, never
+  confirmed), cancellation while awaiting the receipt;
+- forged acknowledgements for another message id, replayed ones from an
+  earlier message, another digest, association or direction, cumulative
+  points and bitmaps past the end, a conflicting withdrawal, and receipts
+  before the whole message was sent;
+- 150 seeds with every fault at once: every confirmed message was claimed
+  byte for byte by the receiver, and every transfer ends with an outcome and
+  a reason. The negative control forges a receipt from a third party and the
+  same invariant reports it.

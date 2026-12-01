@@ -26,7 +26,10 @@ enum MessageChaos {
         }
     }
 
-    static func run(seed: UInt64, messages: Int = 3, tamperPerMille: UInt64 = 20) throws -> Run {
+    static func run(
+        seed: UInt64, messages: Int = 3, tamperPerMille: UInt64 = 20, reliable: Bool = false,
+        setUp: (MessageLink) -> Void = { _ in }
+    ) throws -> Run {
         var random = TestRandom(state: seed ^ 0xC4A0_5000)
         let faults = AirFaults(
             lossPerMille: random.below(100), duplicatePerMille: random.below(50),
@@ -35,25 +38,28 @@ enum MessageChaos {
         guard link.establish() else { return Run(link: link, violations: ["never connected"]) }
         link.air.blockFaults = BlockLoss.independent(random.below(60))
         link.air.tamper = tamper(tamperPerMille)
+        setUp(link)
         for index in 0..<messages {
             for node in 0..<2 {
                 let size = 1 + Int(random.below(12_000))
                 let geometry: BulkGeometry = random.below(2) == 0 ? .desk12 : .desk14
                 link.send(
-                    node, messageBytes(size, seed: seed &* 31 &+ UInt64(index * 2 + node)), geometry: geometry
-                )
+                    node, messageBytes(size, seed: seed &* 31 &+ UInt64(index * 2 + node)),
+                    geometry: geometry,
+                    reliable: reliable)
             }
         }
         link.run(until: link.air.now + 900_000) { link.settled }
         link.run(until: link.air.now + 70_000)
         var result = Run(link: link)
         for node in 0..<2 {
-            result.violations += link.falseDeliveries(to: node)
+            result.violations += link.falseDeliveries(to: node) + link.falseReceipts(from: node)
             for view in link.nodes[node].transfers() {
                 if view.state != terminal {
                     result.violations.append("node \(node) transfer \(view.id) never ended")
                 }
                 if view.outcome != CYRINX_SESSION_OUTCOME_RECEIVED
+                    && view.outcome != CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
                     && view.outcome != CYRINX_SESSION_OUTCOME_BEST_EFFORT_COMPLETE
                     && view.reason == 0
                 {

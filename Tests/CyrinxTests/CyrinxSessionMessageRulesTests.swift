@@ -19,7 +19,6 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         #expect(
             refusal([UInt8](repeating: 1, count: Int(CYRINX_SESSION_MAX_MESSAGE) + 1))
                 == CYRINX_SESSION_REASON_TOO_LARGE.rawValue)
-        #expect(refusal([1], reliable: true) == CYRINX_SESSION_REASON_UNSUPPORTED.rawValue)
         let shortBlocks = [BulkGeometry(profile: 1, blockBytes: 8, blocks: 4)]
         let longBlocks = [BulkGeometry(profile: 1, blockBytes: 264, blocks: 4)]
         let noBlocks = [BulkGeometry(profile: 1, blockBytes: 256, blocks: 0)]
