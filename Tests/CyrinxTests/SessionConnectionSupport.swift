@@ -2,19 +2,6 @@ import CCyrinx
 import Foundation
 import Testing
 
-extension Tag {
-    /// Runs over hundreds or thousands of seeds. `CYRINX_TEST_SEED_LIMIT`
-    /// caps their seed count (scripts/test-sanitizers.sh sets it).
-    @Tag static var manySeeds: Self
-}
-
-/// The seeds a many-seed test runs: 1...full, or fewer when the environment
-/// caps them (the sanitizer script does, and says so).
-func testSeeds(_ full: UInt64) -> ClosedRange<UInt64> {
-    let limit = ProcessInfo.processInfo.environment["CYRINX_TEST_SEED_LIMIT"].flatMap(UInt64.init) ?? full
-    return 1...max(1, min(full, limit))
-}
-
 /// How one election run ended.
 struct ElectionOutcome {
     /// Ticks from both endpoints having asked to connect (or the one asking)
