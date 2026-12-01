@@ -4,7 +4,7 @@ A target is checked against the files git tracks (or a directory holding one), n
 tree, so a link to a local, ignored file such as one under artifacts/ fails here as it would for
 a reader of a clean checkout.
 
-Links with a scheme (https:, mailto:) and same-page anchors are not followed; a link's own
+Both inline links and reference definitions (`[name]: path`) are checked. Links with a scheme (https:, mailto:) and same-page anchors are not followed; a link's own
 #anchor is ignored, only its path is checked. Fenced code blocks and inline code are skipped.
 
     check-doc-links.py              check the tracked Markdown files of this checkout
@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*<?([^\s>]+)>?", re.M)
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -39,8 +40,9 @@ def broken_links(root, files, tracked):
     for name in files:
         path = root / name
         text = INLINE_CODE.sub("", FENCE.sub("", path.read_text(errors="replace")))
-        for match in LINK.finditer(text):
-            target = match.group(1)
+        targets = [match.group(1) for match in LINK.finditer(text)]
+        targets += [match.group(1) for match in REFERENCE.finditer(text)]
+        for target in targets:
             if SCHEME.match(target) or target.startswith("#"):
                 continue
             relative = urllib.parse.unquote(target.split("#", 1)[0].split("?", 1)[0])
@@ -61,13 +63,15 @@ def self_test():
         (root / "untracked.md").write_text("on disk, not tracked\n")
         (root / "docs/doc.md").write_text("[fine](../present.md#top) [dir](.) [web](https://example.com) "
                                           "`[code](absent-in-code.md)`\n[gone](absent.md) "
-                                          "[local](../untracked.md)\n")
+                                          "[local](../untracked.md)\nSee [spec][spec].\n\n"
+                                          "[spec]: ../absent-reference.md\n[ok]: ../present.md\n")
         files = ["present.md", "docs/doc.md"]
         broken, checked = broken_links(root, files, tracked_paths(files))
-    if broken != ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md"] or checked != 4:
+    expected = ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md", "docs/doc.md: ../absent-reference.md"]
+    if broken != expected or checked != 6:
         print(f"self-test failed: broken={broken} checked={checked}", file=sys.stderr)
         return 1
-    print("self-test passed: a missing and an untracked target were reported and nothing else")
+    print("self-test passed: missing, untracked and reference-style targets were reported, nothing else")
     return 0
 
 
