@@ -129,7 +129,7 @@ class Codec:
 
     def profile(self, identifier):
         profile = Profile(struct_size=136, abi_version=2)
-        if self.c.cyrinx_profile_v2_get_by_id(ctypes.c_uint32(identifier), ctypes.byref(profile)) != 0:
+        if self.c.cyrinx_profile_v2_get_by_id_all(ctypes.c_uint32(identifier), ctypes.byref(profile)) != 0:
             raise ValueError(f"profile {identifier} is not registered")
         return profile
 

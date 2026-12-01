@@ -82,12 +82,18 @@ class AudioRecordCapture private constructor(
         record.removeOnRoutingChangedListener(routingListener)
     }
 
+    // The platform object cannot be queried once released, so the last description is kept.
+    @Volatile private var describedAtRelease: Map<String, String>? = null
+
     override fun release() {
+        if (describedAtRelease != null) return
+        describedAtRelease = describe()
         record.removeOnRoutingChangedListener(routingListener)
         record.release()
     }
 
     override fun describe(): Map<String, String> {
+        describedAtRelease?.let { return it }
         val format = record.format
         return linkedMapOf(
             "kind" to "audio_record",
@@ -236,12 +242,18 @@ class AudioTrackRender private constructor(
         }
     }
 
+    // The platform object cannot be queried once released, so the last description is kept.
+    @Volatile private var describedAtRelease: Map<String, String>? = null
+
     override fun release() {
+        if (describedAtRelease != null) return
+        describedAtRelease = describe()
         track.removeOnRoutingChangedListener(routingListener)
         track.release()
     }
 
     override fun describe(): Map<String, String> {
+        describedAtRelease?.let { return it }
         val format = track.format
         return linkedMapOf(
             "kind" to "audio_track",

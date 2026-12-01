@@ -47,7 +47,7 @@ static int lookup_profile(jint id, cyrinx_profile_v2_t *profile) {
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
     if (id < 0)
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    return cyrinx_profile_v2_get_by_id((uint32_t)id, profile);
+    return cyrinx_profile_v2_get_by_id_all((uint32_t)id, profile);
 }
 
 static void set_longs(JNIEnv *env, jlongArray array, const jlong *values, jsize count) {
