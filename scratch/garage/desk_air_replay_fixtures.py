@@ -20,6 +20,7 @@ Usage:
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -31,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import android_stream as stream  # noqa: E402
 
-ARCHIVE = Path.home() / "dev/cyrinx-artifacts/garage"
+# The same archive the replay runner reads (check-batch-replay.py --archive default).
+ARCHIVE = Path(os.environ.get("CYRINX_GARAGE_ARTIFACTS") or Path.home() / "dev/cyrinx-artifacts/garage")
 MANIFEST = ROOT / "Tests/Fixtures/conformance/november-batch.json"
 PROVENANCE = ROOT / "Tests/Fixtures/conformance/desk-air-20261201.provenance.json"
 PHONES = {"38291JEHN00306": "pixel", "ZT4226T9HB": "moto"}

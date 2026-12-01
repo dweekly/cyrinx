@@ -12,13 +12,15 @@ records those measurements.
   35.9 times real time on the Mac, 22.7 on the Pixel 7a and 14.2 on the Moto G (2026), across
   four profiles in mono and stereo. A thousand frames in a row went through on each device
   with none lost, repeated or out of order, and memory stopped growing after the first few
-  hundred frames. The audio callback's side of the receiver made no memory allocation on any
-  device. The decoding side allocates and frees about 30 to 54 MiB per frame through the
+  hundred frames. The receiver's audio-callback side made no allocator call that the
+  instrumentation could see: none at all on the Mac, and none from the C core or its Android
+  binding on the phones, where the counter does not see the Java runtime and audio came from a
+  file rather than a live callback. The decoding side allocates and frees about 30 to 54 MiB per frame through the
   system allocator, which the plan's memory rule does not allow for; that is recorded below as
   not met.
 - **Sending fast enough (C3-10).** The transmitter filled each audio buffer in at most 0.6
-  percent of the buffer's duration on the Mac and at most 30 percent on the Pixel 7a, with no
-  memory allocation, over 1,000 messages. On the Moto G, in two of three runs, at least one
+  percent of the buffer's duration on the Mac and at most 30 percent on the Pixel 7a, over 1,000
+  messages, with no allocator call seen (on the phones, none from the C core or its binding). On the Moto G, in two of three runs, at least one
   buffer in 394,200 took about twice its 10 ms budget (20.7 and 23.6 ms); the cause was not
   found. This was measured by
   writing into a buffer that is thrown away, not into a sound card, so it shows how much work
@@ -57,7 +59,10 @@ Following the gate specification's shared rule 1:
   both phones. The C core in it is compiled `-O2` as in every build type of `cyrinx-audio`,
   plus the debug-only allocation counter described below; the Kotlin code is a debug build.
   The gate specification asks for release builds; the native code that does the work is
-  compiled the same way in both, but no release APK was measured.
+  compiled the same way in both, but no release APK was measured. The `apk_last_update` field
+  in `check-a5fe7dc.json` was read before that run's install and names the previous APK
+  (06:01:39); the install it then made is the one `check-065e4e7-soak-render.json` records
+  (06:03:26). The script now reads the identity after installing.
   - Pixel 7a `38291JEHN00306`: `google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys`,
     Google GS201, arm64-v8a.
   - Moto G (2026) `ZT4226T9HB`: `motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys`,
@@ -212,8 +217,12 @@ samples apart), from `check-065e4e7-soak-render.json`:
 
 The first soak on each phone (`check-a5fe7dc.json`) gave the same deliveries and 41.1x and
 23.0x, with the last third 0.7 and 1.8 MiB below the middle third. The soak's 130 worker
-allocations per frame equal the Mac's; the matrix's 151 and 169 for profile 12 include
-allocations made once per run, spread over its ten frames.
+allocations per frame equal the Mac's. The matrix's 151 and 169 for profile 12 differ with the
+input, not with start-up: replaying the matrix's ten-frame mono input on the host, the
+automated review counted 130 allocations in six frame decodes and 182 in four, and the same
+again when the input was repeated in one context. The matrix input carries added noise
+(`generated_case`, standard deviation 0.002); the soak's and the Mac bench's frames carry none.
+Which decoder path the extra allocations come from was not traced.
 
 On both phones the receiver's snapshot after the soak shows zero real-time violations, zero
 overflow, zero abandoned frames, ingress high water 48,480 of 96,000 sample frames and an
@@ -232,9 +241,11 @@ the worker's CPU time, but it is load a real application would not carry.
   a Time Profiler trace on the Mac and sampled per-thread CPU on the phones.
 - **1,000 frames: met** on all three devices for profile 12 mono: no duplicate, missing or
   reordered delivery and every block of every frame valid.
-- **Real-time push path allocates nothing: met** on the Mac (0 allocator calls over every push
-  of every run) and on both phones (0 on the capture thread in every run whose counts were
-  read, and in the soaks).
+- **Real-time push path allocates nothing: met as far as the instruments see.** On the Mac, 0
+  allocator calls of any origin inside every push of every run (`malloc_logger`). On the
+  phones, 0 allocations and 0 frees made by the C core or its JNI binding on the capture
+  thread, in the 127 matrix runs whose counts were read and in both soaks; the counter does
+  not see the Java runtime, and the input was a file, not an `AudioRecord` callback.
 - **Memory bounded: not met as the specification words it.** Memory stops growing: the soak's
   resident size in the last third of the run is within 2 MiB of the middle third on each phone in both soaks,
   and the Mac's footprint is flat from frame 400 to 1,000. But the gate specification also
@@ -286,10 +297,10 @@ The one underrun episode on each phone is at the start, before the first frame w
 it is silence substituted while the 20x-paced sink waited, not a render cost.
 
 The table is the second run on each phone. All runs of 1,000 profile-12 messages, worst
-writer pass with signal: Pixel 7a 2.95 ms (run 1, `check-a5fe7dc.json`) and 2.73 ms (run 2);
-Moto G 3.00 ms (run 1), 23.64 ms (run 2) and 20.66 ms (run 3,
-`android/repeat/check-065e4e7-render-moto.json`). The p99.9 stayed under 0.12 ms in every run,
-so these are isolated passes. The sink records percentiles, not each pass, so how many passes
+writer pass of any buffer, silent or not: Pixel 7a 2.95 ms (run 1, `check-a5fe7dc.json`) and
+2.73 ms (run 2); Moto G 3.78 ms (run 1), 23.64 ms (run 2) and 20.66 ms (run 3,
+`android/repeat/check-065e4e7-render-moto.json`). No pass went unrecorded in any run. The
+p99.9 stayed under 0.13 ms in every run, so these are isolated passes. The sink records percentiles, not each pass, so how many passes
 exceeded 10 ms is not known, nor whether the writer thread was descheduled, paused by the
 runtime, or slowed by a frequency change. In run 1 the allocation counter's lines were not
 read (the log-position fault described above); runs 2 and 3 read them.
@@ -301,12 +312,14 @@ read (the log-position fault described above); runs 2 and 3 read them.
   worst writer pass 30 percent of its deadline, p95 under 0.3 percent), across 1,000 messages
   in each run. These are the two targets the gate names.
 - **Moto G, extra evidence: not met per write.** Two of three runs had a writer pass of about
-  twice the 10 ms write period. Against the track's 16,416-frame buffer (342 ms), which is what
+  twice the 10 ms write period, the worst 23.6 ms. Against the track's 16,416-frame buffer (342 ms), which is what
   a blocking `AudioTrack` writer must keep ahead of, the worst pass is 7 percent; the gate
   specification names a callback buffer, and for a blocking writer which of the two applies is
   a decision, not a measurement.
-- **Render path allocates nothing: met** on the Mac (0 allocator calls in every render call)
-  and on both phones (0 counted on the writer thread in each run whose counts were read).
+- **Render path allocates nothing: met as far as the instruments see** on the Mac (0 allocator
+  calls of any origin in every render call) and on both phones (0 allocations and 0 frees by
+  the C core or its binding on the writer thread in each run whose counts were read; the Java
+  runtime is not counted).
 - **Not met: a live callback measurement.** A null sink shows the work per buffer. It does not
   show what a live output does: an `AudioTrack` write blocks until there is room, the platform
   can preempt the writer, and the Mac's Core Audio callback runs on a real-time thread with its

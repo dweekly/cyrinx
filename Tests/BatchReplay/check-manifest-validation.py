@@ -36,6 +36,8 @@ def main():
         "second channel on a recording": changed("pixel-desk-frame-2", secondary_path="x.f32"),
         "two channels on a NumPy recording": changed("pixel-desk-frame-2", channels=2),
         "a channel count other than two": changed("desk-air-p12-pixel-record", channels=1),
+        "a channel count that is not an integer": changed("desk-air-p12-pixel-record", channels=2.0),
+        "an array member on a raw recording": changed("desk-air-p12-pixel-record", member="nonexistent"),
         "research on the desk profile": changed(
             "pixel-desk-frame-2", research=cases["pixel-behind-monitor-control"]["research"]),
         "research on a checkout file": changed(

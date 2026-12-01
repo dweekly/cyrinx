@@ -157,8 +157,9 @@ func streamOnce(
         while position < sampleFrames {
             let count = min(options.chunk, sampleFrames - position)
             let pushBegin = threadSeconds()
+            let chunk = buffer.baseAddress! + position * options.channels
             _ = cyrinx_rt_probe_begin()
-            _ = cyrinx_stream_rx_push(rx, buffer.baseAddress! + position * options.channels, count)
+            _ = cyrinx_stream_rx_push(rx, chunk, count)
             var allocations: UInt64 = 0
             var deallocations: UInt64 = 0
             var bytes: UInt64 = 0
@@ -260,7 +261,14 @@ func factorAtTimePercentile(_ percentile: Double) -> Double {
     let rank = max(1, Int((percentile / 100 * Double(runs.count)).rounded(.up)))
     return audioSeconds / runs[rank - 1].cpuSeconds
 }
+/// Representative run for the per-run details (allocations, push share): the upper middle one.
 let median = runs[runs.count / 2]
+/// Median CPU time over all runs (mean of the two central values for an even count), as a factor.
+let medianFactor =
+    audioSeconds
+    / (runs.count % 2 == 1
+        ? runs[runs.count / 2].cpuSeconds
+        : (runs[runs.count / 2 - 1].cpuSeconds + runs[runs.count / 2].cpuSeconds) / 2)
 let p95 = factorAtTimePercentile(95)
 let slowest = runs.last!
 let pushAllocations = runs.reduce(0) { $0 + $1.pushAllocations }
@@ -269,7 +277,7 @@ print(String(format: "audio %.2f s per run, %d runs", audioSeconds, options.repe
 print(
     String(
         format: "real-time factor (audio s / thread CPU s): median %.1fx, p95-time %.1fx, slowest %.1fx, fastest %.1fx",
-        median.factor, p95, slowest.factor, runs.first!.factor))
+        medianFactor, p95, slowest.factor, runs.first!.factor))
 print(String(format: "frames decoded per CPU second: %.1f (median run)", Double(options.frames) / median.cpuSeconds))
 print(String(format: "push share of CPU: %.4f%% (median run)", 100 * median.pushSeconds / median.cpuSeconds))
 print("push-path allocator calls, all runs: \(pushAllocations)")
@@ -299,7 +307,7 @@ if let path = options.json {
         "evidence_class": "digital (generated frames, file-free, no audio)",
         "profile": options.profile, "channels": options.channels, "frames": options.frames,
         "chunk": options.chunk, "repeats": options.repeats, "audio_s": audioSeconds,
-        "rtf_median": median.factor, "rtf_at_p95_time": p95, "rtf_slowest": slowest.factor,
+        "rtf_median": medianFactor, "rtf_at_p95_time": p95, "rtf_slowest": slowest.factor,
         "rtf_fastest": runs.first!.factor, "push_allocator_calls_total": pushAllocations,
         "worker_allocations_per_frame_median_run": Double(median.workerAllocations) / Double(options.frames),
         "worker_bytes_per_frame_median_run": Double(median.workerBytes) / Double(options.frames),
@@ -311,3 +319,5 @@ if let path = options.json {
     let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
     try data.write(to: URL(fileURLWithPath: path))
 }
+// The real-time push path must not touch the allocator; the measurements are kept either way.
+if pushAllocations != 0 { fail("push path made \(pushAllocations) allocator calls") }
