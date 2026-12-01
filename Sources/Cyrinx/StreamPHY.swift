@@ -356,6 +356,9 @@ public final class StreamReceiver {
         public let contextBytes: UInt64
         public let detectionThreshold: Double
         public let processBlocked: UInt64
+        /// Chirps inside a just-delivered frame that were not delivered because a trial decode
+        /// found no valid block.
+        public let suppressedCandidates: UInt64
 
         init(_ raw: cyrinx_stream_rx_snapshot_t) {
             acquisitionState = raw.acquisition_state
@@ -380,6 +383,7 @@ public final class StreamReceiver {
             contextBytes = raw.context_bytes
             detectionThreshold = raw.detection_threshold
             processBlocked = raw.process_blocked
+            suppressedCandidates = raw.suppressed_candidates
         }
     }
 
