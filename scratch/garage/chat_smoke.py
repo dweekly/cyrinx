@@ -152,9 +152,12 @@ def main():
     if not 30 <= args.seconds <= 3600:
         raise SystemExit("--seconds must be 30 to 3600")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    mac_text = args.mac_text or f"chat from the Mac {stamp}"
-    phone_text = args.phone_text or f"chat from the phone {stamp}"
+    mac_text = args.mac_text if args.mac_text is not None else f"chat from the Mac {stamp}"
+    phone_text = args.phone_text if args.phone_text is not None else f"chat from the phone {stamp}"
     for text in (mac_text, phone_text):
+        # The composers refuse an empty message, so the bench cannot exercise one.
+        if not text:
+            raise SystemExit("a bench message must not be empty")
         if len(text.encode("utf-8")) > 2048:
             raise SystemExit("a chat message is at most 2048 bytes")
     base = Path(retain.session_dir(args.outdir))
@@ -188,8 +191,25 @@ def main():
         facts["phone"] = harness.collect_android_target_provenance(package=CHAT_PKG)
         checked(["shell", "pm", "grant", CHAT_PKG, "android.permission.RECORD_AUDIO"], "microphone grant")
         # Live mode needs this shell-only property (a trusted launch); cleared again below.
-        checked(["shell", "setprop", LIVE_PROP, "1"], "live-mode property")
         checked(["shell", "am", "force-stop", CHAT_PKG], "chat app stop")  # a fresh session, never HIL
+        try:
+            checked(["shell", "setprop", LIVE_PROP, "1"], "live-mode property")
+            run_ends(args, facts, folder, mac_tool, mac_text, phone_text, phone_result_name, mac_result)
+        finally:
+            # Whatever happened, the phone ends recording before the lock is released.
+            facts["cleanup"] = {
+                "chat_app_stop": harness.adb(["shell", "am", "force-stop", CHAT_PKG]).returncode,
+                "live_property_cleared": harness.adb(["shell", "setprop", LIVE_PROP, "0"]).returncode,
+            }
+            if any(facts["cleanup"].values()):
+                print(f"WARNING: phone cleanup failed: {facts['cleanup']}", file=sys.stderr)
+    facts["mac_output_after"] = harness.mac_get_output_state()
+    report(facts, folder, mac_text, phone_text)
+
+
+def run_ends(args, facts, folder, mac_tool, mac_text, phone_text, phone_result_name, mac_result):
+    """Both ends, inside the bench lock."""
+    if True:
         checked(["shell", "input", "keyevent", "KEYCODE_WAKEUP"], "wake")
         checked(["shell", "wm", "dismiss-keyguard"], "keyguard dismiss")
         checked(["shell", "cmd", "statusbar", "collapse"], "status bar collapse")
@@ -215,16 +235,28 @@ def main():
             facts["phone_done"] = wait_log(f"chat live done: result={phone_result_name} ", args.seconds + 90)
         except TimeoutError as error:
             facts["phone_done"] = f"timeout: {error}"
-        pulled = harness.adb(["exec-out", "run-as", CHAT_PKG, "cat", f"files/{phone_result_name}"], text=False)
+        # `shell -T` keeps the remote exit status and stderr apart, so an error message can never be
+        # saved as the result.
+        pulled = harness.adb(["shell", "-T", "run-as", CHAT_PKG, "cat", f"files/{phone_result_name}"], text=False)
+        facts["phone_result_pull"] = pulled.returncode
         if pulled.returncode == 0 and pulled.stdout:
             unique(folder, "phone.result.json").write_bytes(pulled.stdout)
-        unique(folder, "phone.log.txt").write_text("\n".join(chat_log("chat live")) + "\n")
-        harness.adb(["shell", "setprop", LIVE_PROP, "0"])
-    facts["mac_output_after"] = harness.mac_get_output_state()
+        marker = f"result={phone_result_name} "
+        unique(folder, "phone.log.txt").write_text("\n".join(chat_log(marker)) + "\n")
 
+
+def report(facts, folder, mac_text, phone_text):
     def load(name):
+        """A missing or unreadable result is a recorded failure, not a crash."""
         path = folder / name
-        return json.loads(path.read_text()) if path.exists() else {}
+        if not path.exists():
+            facts[f"{name}_error"] = "missing"
+            return {}
+        try:
+            return json.loads(path.read_text())
+        except ValueError as error:
+            facts[f"{name}_error"] = f"unreadable: {error}"
+            return {}
 
     mac_end, phone_end = load("mac.result.json"), load("phone.result.json")
     rows = {"mac->phone": direction(mac_end, phone_end, mac_text),
@@ -249,7 +281,7 @@ def main():
         passed &= ok
         print(f"{name:11} {state:28} {row['receiver_state']:14} {'yes' if row['envelope_matches_text'] else 'no':7} "
               f"{row['envelope_sha256'] or '-'}")
-    print(f"mac client exit {facts['mac_exit']}")
+    print(f"mac client exit {facts.get('mac_exit')}")
     print(f"retained: {folder}")
     print("result: " + ("PASS" if passed else "FAIL"))
     sys.exit(0 if passed else 1)

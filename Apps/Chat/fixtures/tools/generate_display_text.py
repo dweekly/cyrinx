@@ -45,6 +45,11 @@ cases = [
     ("blank Hangul fillers", "\u115f\u1160\u3164\uffa0", E(0x115F) + E(0x1160) + E(0x3164) + E(0xFFA0)),
     ("shorthand format controls", "\U0001bca0\U0001bca3", E(0x1BCA0) + E(0x1BCA3)),
     ("musical format controls", "\U0001d173\U0001d17a", E(0x1D173) + E(0x1D17A)),
+    ("emoji outside the old blocks keeps VS16", "\u25c0\ufe0f", "\u25c0\ufe0f"),
+    ("non-emoji symbol escapes VS16", "\u2318\ufe0f", "\u2318" + E(0xFE0F)),
+    ("ZWJ after an escaped second VS16", "\u2764\ufe0f\ufe0f\u200d\U0001f525",
+     "\u2764\ufe0f" + E(0xFE0F) + E(0x200D) + "\U0001f525"),
+    ("heart on fire", "\u2764\ufe0f\u200d\U0001f525", "\u2764\ufe0f\u200d\U0001f525"),
     ("subdivision flag tags escaped", "\U0001f3f4\U000e0067\U000e0062\U000e007f",
      "\U0001f3f4" + E(0xE0067) + E(0xE0062) + E(0xE007F)),
 ]

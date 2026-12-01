@@ -94,7 +94,9 @@ versions.
   timeouts.
 - A cancel cannot recall frames already played; the message may still be
   delivered.
-- Sequence scope is the adapter instance; there is no reconnection reset.
+- Sequence scope is one link connection: a new connection restarts sequences
+  at 1 at both ends (the Mac chat model still numbers its rows with its own
+  counter; the Android rows take the wire sequence).
 - Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
   whose events were lost to a full link event queue stays in the mailbox.
 - Android: leaving the app (not rotating) ends the live session; relaunch to

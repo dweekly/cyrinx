@@ -39,6 +39,18 @@ struct ChatDisplayTextTests {
         }
     }
 
+    @Test("the embedded emoji table equals fixtures/emoji-ranges.txt")
+    func emojiTable() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/emoji-ranges.txt")
+        let pinned = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+            .flatMap { $0.split(separator: " ").compactMap { UInt32($0, radix: 16) } }
+        #expect(pinned.count > 200)
+        #expect(ChatDisplayText.emojiRanges == pinned)
+    }
+
     @Test("every shared fixture case")
     func sharedFixture() throws {
         let all = try Self.cases()

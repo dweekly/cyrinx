@@ -57,6 +57,14 @@ class LinkCodesTest {
         }
     }
 
+    @Test
+    fun embeddedEmojiTableEqualsTheFixture() {
+        val pinned = File("../fixtures/emoji-ranges.txt").readLines().filter { it.isNotBlank() }
+            .flatMap { line -> line.split(" ").map { it.toInt(16) } }
+        assertTrue(pinned.size > 200)
+        assertEquals(pinned, ChatDisplayText.EMOJI_RANGES.toList())
+    }
+
     /** Kotlin strings can hold a lone surrogate (Swift strings cannot, so it is not in the fixture). */
     @Test
     fun aLoneSurrogateIsEscaped() {

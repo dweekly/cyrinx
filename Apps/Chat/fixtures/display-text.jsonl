@@ -36,4 +36,8 @@
 {"name": "blank Hangul fillers", "input_utf8_hex": "e1859fe185a0e385a4efbea0", "expected_utf8_hex": "5c757b313135467d5c757b313136307d5c757b333136347d5c757b464641307d"}
 {"name": "shorthand format controls", "input_utf8_hex": "f09bb2a0f09bb2a3", "expected_utf8_hex": "5c757b31424341307d5c757b31424341337d"}
 {"name": "musical format controls", "input_utf8_hex": "f09d85b3f09d85ba", "expected_utf8_hex": "5c757b31443137337d5c757b31443137417d"}
+{"name": "emoji outside the old blocks keeps VS16", "input_utf8_hex": "e29780efb88f", "expected_utf8_hex": "e29780efb88f"}
+{"name": "non-emoji symbol escapes VS16", "input_utf8_hex": "e28c98efb88f", "expected_utf8_hex": "e28c985c757b464530467d"}
+{"name": "ZWJ after an escaped second VS16", "input_utf8_hex": "e29da4efb88fefb88fe2808df09f94a5", "expected_utf8_hex": "e29da4efb88f5c757b464530467d5c757b323030447df09f94a5"}
+{"name": "heart on fire", "input_utf8_hex": "e29da4efb88fe2808df09f94a5", "expected_utf8_hex": "e29da4efb88fe2808df09f94a5"}
 {"name": "subdivision flag tags escaped", "input_utf8_hex": "f09f8fb4f3a081a7f3a081a2f3a081bf", "expected_utf8_hex": "f09f8fb45c757b45303036377d5c757b45303036327d5c757b45303037467d"}
