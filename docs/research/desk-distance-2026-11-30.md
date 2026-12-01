@@ -144,8 +144,8 @@ about `main`.
 
 | Direction | Transmitter | Receiver | Profile | Frames | Blocks per frame |
 |---|---|---|---|---|---|
-| Mac to Moto G | host batch encoder, both speakers | phone, C streaming receiver through JNI | 12 | 3 of 3 | 42/42 |
-| Mac to Pixel 7a | host batch encoder, both speakers | phone, as above | 12 | 3 of 3 | 42/42 |
+| Mac to Moto G | host batch encoder, mono playback, speaker arrangement not selected | phone, C streaming receiver through JNI | 12 | 3 of 3 | 42/42 |
+| Mac to Pixel 7a | host batch encoder, mono playback, speaker arrangement not selected | phone, as above | 12 | 3 of 3 | 42/42 |
 | Moto G to Mac | phone, C streaming transmitter | host C streaming receiver | 14 | 3 of 3 | 11/11 |
 | Pixel 7a to Mac | phone, C streaming transmitter | host C streaming receiver | 14 | 3 of 3 | 11/11 |
 | Pixel 7a to Mac | phone, C streaming transmitter | `cyrinx-air-receive`, live from the microphone | 14 | 3 of 3 | 11/11 |
