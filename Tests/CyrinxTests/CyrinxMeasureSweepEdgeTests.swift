@@ -63,4 +63,18 @@ import Testing
         #expect(call.result.noise_validity == CYRINX_MEASURE_INVALID_NO_VARIATION)
         #expect(call.result.peak_to_noise_db == 0 && call.result.noise_power == 0)
     }
+
+    /// Review finding (round 2): a recording that began after the sweep did holds only part of
+    /// it; its main tap falls before the first fully overlapped sample and is refused.
+    @Test func aRecordingThatMissedTheSweepsStartIsRefused() {
+        let sweep = Measure.sweep(amplitude: 0.5)
+        let capture = Array(sweep[240_000...]) + [Float](repeating: 0, count: 240_000)
+        let call = Measure.impulseResponse(capture: capture)
+        #expect(call.result.validity == CYRINX_MEASURE_INVALID_TOO_SHORT)
+        #expect(call.result.ir_length == 0 && call.result.peak_value == 0)
+        // The sweep starting exactly at the first sample is whole and is measured.
+        let whole = Measure.impulseResponse(capture: sweep + [Float](repeating: 0, count: 30_000))
+        #expect(whole.result.validity == CYRINX_MEASURE_VALID)
+        #expect(whole.result.peak_index == UInt64(Self.sweepLength - 1))
+    }
 }

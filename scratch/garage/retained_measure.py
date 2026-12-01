@@ -94,6 +94,21 @@ def _rel(a, b):
     return abs(a - b) / max(abs(b), 1e-300)
 
 
+def _expected_sweep_validity(x, min_len):
+    """The state a sweep recording or room tone calls for, from its own samples."""
+    if not np.all(np.isfinite(x)):
+        return M.INVALID_NONFINITE
+    if not np.any(x):
+        return M.INVALID_SILENT
+    if np.all(x == x[0]):
+        return M.INVALID_NO_VARIATION
+    if np.any(np.abs(x) >= CLIP):
+        return M.INVALID_CLIPPED
+    if len(x) < min_len:
+        return M.INVALID_TOO_SHORT
+    return M.VALID
+
+
 def ir_rows():
     """One row per link: the C impulse response and noise floor against acquire/delay_spread."""
     rows, sounders, inverses = [], {}, {}
@@ -105,21 +120,23 @@ def ir_rows():
         ton = np.asarray(tone, np.float32).astype(np.float64)
         out, ir = sounder.impulse_response(cap, ton, horizon_samples=int(HORIZON_MS * 48), pre_tap_samples=240)
         row = {"link": name, "sweep_amp": amp, "c_validity": out.validity,
-               "c_noise_validity": out.noise_validity}
-        if not np.any(cap):
-            row["python"] = "silent capture"
+               "c_noise_validity": out.noise_validity,
+               "expected_validity": _expected_sweep_validity(cap, len(inv)),
+               "expected_noise_validity": _expected_sweep_validity(ton, len(inv) + 1)}
+        if row["expected_noise_validity"] == M.VALID:
+            noise = ds.NoiseReference.from_pcm(ton, inv, F.SR)
+            row.update(noise_power_c=out.noise_power, noise_power_py=noise.power,
+                       noise_power_rel=_rel(out.noise_power, noise.power))
+        if row["expected_validity"] != M.VALID:
             rows.append(row)
             continue
         ref = acquire.deconvolve(cap, inv, F.SR, horizon_ms=HORIZON_MS)
-        noise = ds.NoiseReference.from_pcm(ton, inv, F.SR)
         row.update(
             peak_offset_c=int(out.peak_offset), peak_offset_py=int(ref.peak_idx),
             ir_length_c=int(out.ir_length), ir_length_py=len(ref.ir),
             support_c=SUPPORT[out.support], support_py=ref.support,
             ir_max_abs_diff_rel=float(np.max(np.abs(ir - ref.ir)) / np.max(np.abs(ref.ir)))
             if len(ir) == len(ref.ir) else None,
-            noise_power_c=out.noise_power, noise_power_py=noise.power,
-            noise_power_rel=_rel(out.noise_power, noise.power),
             peak_to_noise_db_c=out.peak_to_noise_db)
         rows.append(row)
     return rows
@@ -183,17 +200,20 @@ def test_retained_impulse_responses_match_the_python_reference():
     rows = ir_rows()
     assert len(rows) >= 15
     for row in rows:
-        if "python" in row:
-            # The 2026-11-10 after-level-drop phone->Mac capture is all zeros: C refuses it.
-            assert row["c_validity"] == M.INVALID_SILENT and row["c_noise_validity"] == M.INVALID_SILENT
-            continue
-        assert row["c_validity"] == M.VALID, row
-        assert row["peak_offset_c"] == row["peak_offset_py"], row
-        assert row["ir_length_c"] == row["ir_length_py"], row
-        assert row["support_c"] == row["support_py"], row
-        assert row["ir_max_abs_diff_rel"] < 1e-9, row
-        assert row["c_noise_validity"] == M.VALID and row["noise_power_rel"] < 1e-9, row
-    assert sum("python" in row for row in rows) == 1
+        # Each validity follows from its own recording's samples, never from the C result.
+        assert row["c_validity"] == row["expected_validity"], row
+        assert row["c_noise_validity"] == row["expected_noise_validity"], row
+        if row["expected_noise_validity"] == M.VALID:
+            assert row["noise_power_rel"] < 1e-9, row
+        if row["expected_validity"] == M.VALID:
+            assert row["peak_offset_c"] == row["peak_offset_py"], row
+            assert row["ir_length_c"] == row["ir_length_py"], row
+            assert row["support_c"] == row["support_py"], row
+            assert row["ir_max_abs_diff_rel"] < 1e-9, row
+    # The archive as of 2026-12-01: one link (2026-11-10 after-level-drop, phone->Mac) recorded
+    # all zeros, capture and room tone; every other capture and tone is measurable.
+    refused = [r["link"] for r in rows if r["expected_validity"] != M.VALID]
+    assert refused == [l for l in refused if "after-level-drop" in l and "phone->mac" in l] and len(refused) == 1
 
 
 def test_retained_room_tones_match_the_python_spectrum():

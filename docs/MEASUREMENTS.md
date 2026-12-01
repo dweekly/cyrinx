@@ -64,7 +64,7 @@ A recording that cannot support a figure returns success with a validity state:
 | State | Raised when |
 |---|---|
 | `INVALID_NONFINITE` | any NaN or infinite sample |
-| `INVALID_TOO_SHORT` | fewer samples than one Welch segment; a sweep recording shorter than the sweep, or one whose main tap falls past its end; a room tone no longer than the inverse filter |
+| `INVALID_TOO_SHORT` | fewer samples than one Welch segment; a sweep recording shorter than the sweep, or one whose main tap falls past its end or less than the sweep's length into it (the recording missed the sweep's start); a room tone no longer than the inverse filter |
 | `INVALID_SILENT` | every sample exactly zero, as an Android capture taken with the app in the background returns |
 | `INVALID_CLIPPED` | any sample at or beyond the caller's clip threshold; for a sweep recording this matters because clipping spreads distortion products the deconvolution reads as echo |
 | `INVALID_NO_VARIATION` | the two channels compared, one of them constant over the samples compared: no evidence either way about the microphones |

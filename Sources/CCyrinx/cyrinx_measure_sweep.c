@@ -290,9 +290,11 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
                 peak = i;
             }
         }
-        if (peak >= n_capture) {
-            /* Fully overlapped output ends at index n_capture - 1 (acquire.deconvolve);
-             * a main tap past it lies in the filter's ramp-down, not in the recording. */
+        if (peak >= n_capture || peak + 1 < n_inv) {
+            /* Fully overlapped output runs from index n_inv - 1 to n_capture - 1
+             * (acquire.deconvolve keeps the end). A main tap past it lies in the
+             * filter's ramp-down; one before it means the recording began after
+             * the sweep did, and only part of the sweep was deconvolved. */
             r.validity = CYRINX_MEASURE_INVALID_TOO_SHORT;
         } else {
             const uint64_t supported = n_capture - peak;

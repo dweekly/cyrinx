@@ -273,7 +273,8 @@ typedef struct cyrinx_measure_ir_result {
  * the delay-spread readout needs.
  *
  * A capture shorter than the sweep is INVALID_TOO_SHORT, and so is one whose
- * main tap falls past its last sample (the sweep was cut off); a constant
+ * main tap falls past its last sample (the sweep was cut off) or before the
+ * sweep's length into it (the recording began after the sweep did); a constant
  * capture or room tone is INVALID_NO_VARIATION; a room tone no longer
  * than the sweep has no fully overlapped interior and its noise is
  * INVALID_TOO_SHORT. A clipped capture or room tone is INVALID_CLIPPED: a
