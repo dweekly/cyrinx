@@ -113,16 +113,24 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         let message = messageBytes(300, seed: 5)
         let before = link.nodes[1].snapshot().messages_rejected
         link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 1, message: message))  // never announced
-        // Another association.
-        link.inject(1, blocks: makeBlocks(tag: tag ^ 1, id: dir | 1, message: message))
         // Our own direction: what endpoint 1 itself would send, heard back.
         link.inject(
             1,
             control: makeAnnounce(
                 tag: tag, id: (dir ^ 0x8000) | 1, length: 300, digest: digestPrefix(message)))
         link.inject(1, blocks: makeBlocks(tag: tag, id: (dir ^ 0x8000) | 1, message: message))
+        #expect(link.nodes[1].snapshot().messages_rejected == before + 5)
+        #expect(inbound(link).isEmpty)
+        // Announced under the live association, the same blocks under another
+        // association make no progress; under the live one they deliver.
+        link.inject(
+            1, control: makeAnnounce(tag: tag, id: dir | 2, length: 300, digest: digestPrefix(message)))
+        link.inject(1, blocks: makeBlocks(tag: tag ^ 1, id: dir | 2, message: message))
         #expect(link.nodes[1].snapshot().messages_rejected == before + 7)
         #expect(inbound(link).isEmpty)
+        link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 2, message: message))
+        link.drainMailboxes()
+        #expect(link.claimed[1] == [message])
     }
 
     @Test func anAnnouncementFloodCannotExhaustTheTransferTable() throws {
@@ -155,9 +163,11 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
     @Test func bulkInputLengthsAreBoundedBeforeAnyByteIsRead() throws {
         let (link, _) = try link(37)
         let generation = link.nodes[1].snapshot().generation
-        let block = [UInt8](repeating: 0x19, count: 256)
+        // A buffer large enough for every case, so each one fails only on the
+        // bound it names: the block count, the block size, or the product.
+        let backing = [UInt8](repeating: 0x19, count: 65 * 264)
         func bulk(_ edit: (inout cyrinx_session_input_t) -> Void) -> SessionStep {
-            block.withUnsafeBytes { data in
+            backing.withUnsafeBytes { data in
                 [UInt8](repeating: 1, count: 65).withUnsafeBytes { valid in
                     link.nodes[1].step(CYRINX_SESSION_INPUT_BULK_RECEIVED) {
                         $0.epoch = link.nodes[1].snapshot().epoch
@@ -171,13 +181,19 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
                 }
             }
         }
-        var cases: [(inout cyrinx_session_input_t) -> Void] = [{ $0.aux_len = 0 }, { $0.aux_len = 65 }]
-        cases += [{ $0.data_len = 255 }, { $0.data_len = 0 }, { $0.arg1 = 8 }, { $0.arg1 = 264 }]
-        cases += [{ $0.data = nil }, { $0.aux = nil }, { $0.aux_len = UInt64.max / 128 }]
+        // Bounds with a consistent product: zero or 65 blocks, 8- or 264-byte blocks.
+        var cases: [(inout cyrinx_session_input_t) -> Void] = [{ ($0.aux_len, $0.data_len) = (0, 0) }]
+        cases += [{ ($0.aux_len, $0.data_len) = (65, 65 * 256) }, { ($0.arg1, $0.data_len) = (8, 8) }]
+        cases += [{ ($0.arg1, $0.data_len) = (264, 264) }]
+        // Products that do not match, missing pointers, a product that would wrap.
+        cases += [{ $0.data_len = 255 }, { $0.data_len = 0 }, { $0.data = nil }, { $0.aux = nil }]
+        cases += [{ $0.aux_len = UInt64.max / 128 }]
         for edit in cases {
             let outcome = bulk(edit)
             #expect(outcome.status == CYRINX_STATUS_ERR_INVALID_ARGUMENT && outcome.commitCount == 0)
         }
+        // The largest legal frame is accepted.
+        #expect(bulk { ($0.aux_len, $0.arg1, $0.data_len) = (64, 263, 64 * 263) }.status == CYRINX_STATUS_OK)
         #expect(bulk { _ in }.status == CYRINX_STATUS_OK)
         #expect(bulk { $0.epoch = 99 }.stale)
         #expect(link.nodes[1].snapshot().generation == generation)

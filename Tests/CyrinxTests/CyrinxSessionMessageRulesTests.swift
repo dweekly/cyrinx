@@ -87,6 +87,7 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
             link.nodes[1].transfers().filter { $0.state == terminal }.count == 2
         }
         let inbound = link.nodes[1].transfers().sorted { $0.id < $1.id }
+        try #require(inbound.count == 2)
         #expect(inbound.map(\.outcome) == [CYRINX_SESSION_OUTCOME_RECEIVED, CYRINX_SESSION_OUTCOME_FAILED])
         #expect(inbound[1].reason == CYRINX_SESSION_REASON_MAILBOX_FULL.rawValue)
         #expect(link.nodes[1].snapshot().mailbox_count == 1)

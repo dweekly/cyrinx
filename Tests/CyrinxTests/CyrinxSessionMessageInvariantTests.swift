@@ -39,9 +39,12 @@ enum MessageChaos {
             for node in 0..<2 {
                 let size = 1 + Int(random.below(12_000))
                 let geometry: BulkGeometry = random.below(2) == 0 ? .desk12 : .desk14
-                link.send(
+                let admitted = link.send(
                     node, messageBytes(size, seed: seed &* 31 &+ UInt64(index * 2 + node)), geometry: geometry
                 )
+                if admitted.status != CYRINX_STATUS_OK {
+                    return Run(link: link, violations: ["send refused: \(admitted.reason)"])
+                }
             }
         }
         link.run(until: link.air.now + 900_000) { link.settled }
@@ -161,12 +164,27 @@ enum MessageChaos {
         #expect(try traces(9) != traces(10))
     }
 
+    /// A transfer record rebuilt from its last state change and description.
+    private func matches(
+        _ view: cyrinx_session_transfer_view_t, _ change: cyrinx_session_change_t,
+        _ info: cyrinx_session_change_t
+    ) {
+        #expect(info.state == view.direction && info.detail & 0xFFFF == view.message_id)
+        #expect(info.detail >> 16 == view.flags & 0xFFFF)
+        #expect(info.value == view.bytes | UInt64(view.profile_id) << 32)
+        #expect(change.state == view.state && change.reason == view.reason)
+        #expect(change.detail & 0xFF == view.direction && (change.detail >> 8) & 0xFF == view.outcome)
+        #expect((change.detail >> 16) & 1 == (view.flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX != 0 ? 1 : 0))
+        #expect(change.value == UInt64(view.segments_done) | UInt64(view.segments_total) << 32)
+    }
+
     @Test func aFacadeRebuiltFromCommitsMatchesTheTransferSnapshot() throws {
         let link = try MessageLink(seed: 41, faults: AirFaults(lossPerMille: 30))
         #expect(link.establish())
         link.air.blockFaults = BlockLoss.independent(20)
         var cursors: [UInt64] = []
         var facades: [[UInt64: cyrinx_session_change_t]] = [[:], [:]]
+        var descriptions: [[UInt64: cyrinx_session_change_t]] = [[:], [:]]
         for node in 0..<2 {
             let (subscribed, baseline) = link.nodes[node].subscribe()
             #expect(baseline.transfer_count == 0)
@@ -178,6 +196,10 @@ enum MessageChaos {
                     for change in commit.changes where change.kind == CYRINX_SESSION_CHANGE_TRANSFER.rawValue
                     {
                         facades[node][change.handle] = change
+                    }
+                    for change in commit.changes
+                    where change.kind == CYRINX_SESSION_CHANGE_TRANSFER_INFO.rawValue {
+                        descriptions[node][change.handle] = change
                     }
                     link.nodes[node].acknowledge(
                         cursors[node], epoch: commit.epoch, generation: commit.generation)
@@ -197,12 +219,7 @@ enum MessageChaos {
             #expect(!views.isEmpty)
             for view in views {
                 let change = try #require(facades[node][view.id])
-                #expect(change.state == view.state && change.reason == view.reason)
-                #expect(change.detail & 0xFF == view.direction && (change.detail >> 8) & 0xFF == view.outcome)
-                #expect(
-                    (change.detail >> 16) & 1
-                        == (view.flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX != 0 ? 1 : 0))
-                #expect(change.value == UInt64(view.segments_done) | UInt64(view.segments_total) << 32)
+                matches(view, change, try #require(descriptions[node][view.id]))
             }
         }
     }

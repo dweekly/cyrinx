@@ -13,8 +13,8 @@ the pieces back together using only the blocks whose checksum passed, checks
 the fingerprint of the whole message, and only then places it in a bounded
 mailbox for the application to collect. This version is best effort: the
 sender reports that it played every frame, never that the message arrived.
-A message with a missing piece ends as partial at the receiver and is never
-delivered. Everything here is exercised in simulation only; no frame of this
+A message with a missing piece is never delivered; the receiver reports it
+partial only if at least one piece arrived. Everything here is exercised in simulation only; no frame of this
 protocol has been sent between two devices yet.
 
 ## How the host drives it
@@ -25,7 +25,7 @@ the number of blocks per frame.
 
 | Step | Input or effect | Fields |
 |---|---|---|
-| Send | `SEND` input | `handle` = connection id; `data`, `data_len` = the message (copied at acceptance); `arg0` = profile id; `arg1` = 0 (best effort); `value` = block_bytes << 32 \| blocks per frame. Result `handle` = transfer id. |
+| Send | `SEND` input | `handle` = connection id; `data`, `data_len` = the message (copied at acceptance); `arg0` = profile id; `arg1` = 0 (best effort); `value` = `((uint64_t)block_bytes << 32) | blocks_per_frame`. Result `handle` = transfer id. |
 | Play an announcement | `TX_CONTROL` effect | 16 bytes, beacon class, like every other session message |
 | Play a frame | `TX_BULK` effect | `profile_id`, `block_bytes`, `block_count`, `length`; the bytes come from `cyrinx_session_read_tx(session, epoch, token, out, capacity, &length)` while the effect is in flight |
 | Report it played | `TX_DONE` input | `epoch`, `token`, `status` (a failure means the sink did not take it) |
@@ -59,7 +59,7 @@ own framing. To use the engine's instead, the link layer:
 1. Runs the session engine for discovery and `CONNECT` as it would for any
    connection, and waits for `CHANGE_CONNECTION` active.
 2. Submits each message with `SEND` (profile 12 or 14 as tonight's bench
-   used, `value = 256 << 32 | 42` or `256 << 32 | 11`) instead of its own
+   used, `value = (UINT64_C(256) << 32) | 42` or `(UINT64_C(256) << 32) | 11`) instead of its own
    fragmenter.
 3. Executes `TX_CONTROL` through its control bearer and `TX_BULK` by reading
    the frame with `cyrinx_session_read_tx` and modulating it with
@@ -85,7 +85,7 @@ Announcement, 16 bytes, beacon class:
 | 0 | version 1 (high nibble) \| type 7 |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
-| 6 | bit 23: reliable (refused before admission in this version); bits 0-22: length in bytes, never 0 |
+| 6 | bit 23: reliable (the sender requires a receipt; this version refuses a local reliable `SEND`, and a receiver that admits such a message gives it no receipt); bits 0-22: length in bytes, never 0 |
 | 9 | segment bytes, u8, never 0: every segment but the last is this long |
 | 10 | the first four bytes of the SHA-256 of the whole message |
 | 14 | CRC-16/CCITT-FALSE of the service id (u16, not sent), then bytes 0-13 |
@@ -195,8 +195,11 @@ message id and digest prefix travel in the clear, so anyone who hears them
 can:
 
 - announce a newer message and supersede the one being received (each
-  supersession ends a transfer with a stated reason; records are reused, so
-  the table cannot be filled, and mailbox entries are never displaced);
+  supersession ends a transfer with a stated reason, and mailbox entries are
+  never displaced; terminal records are reused only once the live cursor has
+  acknowledged them, so with a lagging cursor the flood can fill the table and
+  stall admission (inbound messages and local `SEND`) until the cursor
+  acknowledges or its lease runs out);
 - send a block with other bytes for a segment already held and fail the
   message with `BLOCK_CONFLICT`, or for a segment not yet held and make the
   digest check fail it with `INTEGRITY`;
@@ -205,7 +208,8 @@ can:
   passed a block CRC, not a deliberate forgery.
 
 It cannot make the receiver deliver bytes that were not all admitted for one
-announced message, deliver a message twice, or leave bytes of an earlier
+announced message, deliver a message twice while its id is within the 1,023 ids the receiver
+treats as stale (duplicate suppression is bounded to that window), or leave bytes of an earlier
 message in a later one.
 
 ## Where the semantic contract needed an interpretation
