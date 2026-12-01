@@ -434,6 +434,11 @@ cyrinx_abi_status_t cyrinx_measure_passive(const cyrinx_measure_passive_input_t 
         r.pair.duplication = CYRINX_MEASURE_CHANNELS_UNDETERMINED;
         if (r.pair.validity != CYRINX_MEASURE_INVALID_NONFINITE)
             pair_raw(x[0], x[1], n, &r.pair);
+        /* As few common samples as one Welch segment cannot tell microphones
+         * apart (any two-sample overlap correlates +/-1); lags are then bounded
+         * by half of them, so every compared overlap is at least half a segment. */
+        if (r.pair.validity == CYRINX_MEASURE_VALID && n < input->welch_nfft)
+            r.pair.validity = CYRINX_MEASURE_INVALID_TOO_SHORT;
         if (r.pair.validity == CYRINX_MEASURE_VALID)
             pair_measure(x[0], x[1], n, input->max_duplicate_lag, &r.pair);
     }

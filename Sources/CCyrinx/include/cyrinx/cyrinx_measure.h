@@ -152,6 +152,7 @@ typedef struct cyrinx_measure_channel_pair {
     uint32_t duplication; /* CYRINX_MEASURE_CHANNELS_* */
     /* VALID; NOT_APPLICABLE for one channel; INVALID_NONFINITE or INVALID_SILENT
      * when either channel's compared samples are (non-finite first);
+     * INVALID_TOO_SHORT when fewer than welch_nfft samples are common;
      * INVALID_NO_VARIATION when either is constant over them. Clipping does
      * not stop the comparison. */
     uint32_t validity;
