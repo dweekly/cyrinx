@@ -1,5 +1,6 @@
 import CCyrinx
 import Foundation
+import Testing
 
 /// One step of the C session engine as Swift values.
 struct SessionStep {
@@ -33,7 +34,7 @@ final class SessionEngine {
 
     init(configure: (inout cyrinx_session_config_t) -> Void = { _ in }) throws {
         var config = cyrinx_session_config_t()
-        cyrinx_session_config_init_v2(&config)
+        cyrinx_session_config_init_v3(&config)
         config.random_seed = 0x5EED_0001
         configure(&config)
         var context: OpaquePointer?
@@ -226,4 +227,17 @@ struct TestRandom {
     }
 
     mutating func below(_ bound: UInt64) -> UInt64 { bound == 0 ? 0 : next() % bound }
+}
+
+extension Tag {
+    /// Runs over hundreds or thousands of seeds. `CYRINX_TEST_SEED_LIMIT`
+    /// caps their seed count (scripts/test-sanitizers.sh sets it).
+    @Tag static var manySeeds: Self
+}
+
+/// The seeds a many-seed test runs: 1...full, or fewer when the environment
+/// caps them (the sanitizer script does, and says so).
+func testSeeds(_ full: UInt64) -> ClosedRange<UInt64> {
+    let limit = ProcessInfo.processInfo.environment["CYRINX_TEST_SEED_LIMIT"].flatMap(UInt64.init) ?? full
+    return 1...max(1, min(full, limit))
 }
