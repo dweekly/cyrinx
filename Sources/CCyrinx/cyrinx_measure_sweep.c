@@ -154,11 +154,11 @@ void cyrinx_measure_sounder_destroy(cyrinx_measure_sounder_t *sounder) {
 /* ---------------- Impulse response ---------------- */
 
 /* Evidence and the data checks shared by capture and room tone. Returns the
- * validity of the samples (VALID, NONFINITE, SILENT, CLIPPED) and removes the
- * mean when VALID or CLIPPED. */
+ * validity of the samples (VALID, NONFINITE, SILENT, NO_VARIATION, CLIPPED) and
+ * removes the mean when VALID or CLIPPED. */
 uint32_t cyrinx_measure_scan(double *x, uint64_t n, double clip, uint64_t *nonfinite, uint64_t *clipped) {
     uint64_t bad = 0, hot = 0;
-    bool nonzero = false;
+    bool nonzero = false, varies = false;
     double sum = 0.0;
     for (uint64_t i = 0; i < n; ++i) {
         if (!isfinite(x[i])) {
@@ -167,6 +167,8 @@ uint32_t cyrinx_measure_scan(double *x, uint64_t n, double clip, uint64_t *nonfi
         }
         if (x[i] != 0.0)
             nonzero = true;
+        if (x[i] != x[0])
+            varies = true;
         if (fabs(x[i]) >= clip)
             hot++;
         sum += x[i];
@@ -179,6 +181,8 @@ uint32_t cyrinx_measure_scan(double *x, uint64_t n, double clip, uint64_t *nonfi
         return CYRINX_MEASURE_INVALID_NONFINITE;
     if (!nonzero)
         return CYRINX_MEASURE_INVALID_SILENT;
+    if (!varies)
+        return CYRINX_MEASURE_INVALID_NO_VARIATION;
     double mean = sum / (double)n;
     for (uint64_t i = 0; i < n; ++i)
         x[i] -= mean;
@@ -228,50 +232,10 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
     r.room_tone_samples = n_tone;
     r.noise_validity = has_tone ? CYRINX_MEASURE_VALID : CYRINX_MEASURE_NOT_APPLICABLE;
 
-    double *x = cyrinx_measure_alloc(mem, (size_t)n_capture, sizeof(double));
-    if (x == NULL)
-        return CYRINX_STATUS_ERR_INTERNAL;
-    cyrinx_measure_channel_read(&input->capture, n_capture, x);
-    r.validity =
-        cyrinx_measure_scan(x, n_capture, input->clip_threshold, &r.capture_nonfinite, &r.capture_clipped);
-    /* A recording shorter than the sweep cannot hold all of it. */
-    if (r.validity == CYRINX_MEASURE_VALID && n_capture < n_inv)
-        r.validity = CYRINX_MEASURE_INVALID_TOO_SHORT;
     double *full = NULL;
     int nfft = 0;
-    if (r.validity == CYRINX_MEASURE_VALID) {
-        if (!cyrinx_measure_convolve(mem, x, n_capture, inv, n_inv, &full, &nfft)) {
-            cyrinx_measure_free(mem, x);
-            return CYRINX_STATUS_ERR_INTERNAL;
-        }
-        const uint64_t n_full = n_capture + n_inv - 1;
-        uint64_t peak = 0;
-        double best = -1.0;
-        for (uint64_t i = 0; i < n_full; ++i) {
-            if (fabs(full[i]) > best) {
-                best = fabs(full[i]);
-                peak = i;
-            }
-        }
-        /* Fully overlapped output ends at index n_capture - 1 (acquire.deconvolve). */
-        const uint64_t supported = n_capture > peak ? n_capture - peak : 0;
-        const uint64_t lo = peak > input->pre_tap_samples ? peak - input->pre_tap_samples : 0;
-        const uint64_t available = supported < input->horizon_samples ? supported : input->horizon_samples;
-        r.peak_index = peak;
-        r.peak_offset = peak - lo;
-        r.ir_length = peak + available - lo;
-        r.horizon_ms = 1000.0 * (double)available / CYRINX_MEASURE_SAMPLE_RATE;
-        r.support = supported >= input->horizon_samples ? CYRINX_MEASURE_SUPPORT_OK
-                                                        : CYRINX_MEASURE_SUPPORT_RECORDING_ENDED_EARLY;
-        r.peak_value = full[peak];
-        if (ir_out != NULL)
-            memcpy(ir_out, full + lo, (size_t)r.ir_length * sizeof(double));
-        cyrinx_measure_free(mem, full);
-        full = NULL;
-    }
-    cyrinx_measure_free(mem, x);
-    x = NULL;
-
+    /* The room tone first: every allocation that can fail happens before
+     * anything is written to ir_out. */
     if (has_tone) {
         double *t = cyrinx_measure_alloc(mem, (size_t)n_tone, sizeof(double));
         if (t == NULL)
@@ -290,16 +254,66 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
             const uint64_t used = n_tone - n_inv + 1;
             for (uint64_t i = n_inv - 1; i < n_tone; ++i)
                 power += full[i] * full[i];
-            r.noise_power = power / (double)used;
-            r.noise_samples_used = used;
             cyrinx_measure_free(mem, full);
+            full = NULL;
+            if (power > 0.0) {
+                r.noise_power = power / (double)used;
+                r.noise_samples_used = used;
+            } else {
+                v = CYRINX_MEASURE_INVALID_NO_VARIATION;
+            }
         }
         cyrinx_measure_free(mem, t);
         r.noise_validity = v;
     }
+
+    double *x = cyrinx_measure_alloc(mem, (size_t)n_capture, sizeof(double));
+    if (x == NULL)
+        return CYRINX_STATUS_ERR_INTERNAL;
+    cyrinx_measure_channel_read(&input->capture, n_capture, x);
+    r.validity =
+        cyrinx_measure_scan(x, n_capture, input->clip_threshold, &r.capture_nonfinite, &r.capture_clipped);
+    /* A recording shorter than the sweep cannot hold all of it. */
+    if (r.validity == CYRINX_MEASURE_VALID && n_capture < n_inv)
+        r.validity = CYRINX_MEASURE_INVALID_TOO_SHORT;
+    if (r.validity == CYRINX_MEASURE_VALID) {
+        if (!cyrinx_measure_convolve(mem, x, n_capture, inv, n_inv, &full, &nfft)) {
+            cyrinx_measure_free(mem, x);
+            return CYRINX_STATUS_ERR_INTERNAL;
+        }
+        const uint64_t n_full = n_capture + n_inv - 1;
+        uint64_t peak = 0;
+        double best = -1.0;
+        for (uint64_t i = 0; i < n_full; ++i) {
+            if (fabs(full[i]) > best) {
+                best = fabs(full[i]);
+                peak = i;
+            }
+        }
+        if (peak >= n_capture) {
+            /* Fully overlapped output ends at index n_capture - 1 (acquire.deconvolve);
+             * a main tap past it lies in the filter's ramp-down, not in the recording. */
+            r.validity = CYRINX_MEASURE_INVALID_TOO_SHORT;
+        } else {
+            const uint64_t supported = n_capture - peak;
+            const uint64_t lo = peak > input->pre_tap_samples ? peak - input->pre_tap_samples : 0;
+            const uint64_t available =
+                supported < input->horizon_samples ? supported : input->horizon_samples;
+            r.peak_index = peak;
+            r.peak_offset = peak - lo;
+            r.ir_length = peak + available - lo;
+            r.horizon_ms = 1000.0 * (double)available / CYRINX_MEASURE_SAMPLE_RATE;
+            r.support = supported >= input->horizon_samples ? CYRINX_MEASURE_SUPPORT_OK
+                                                            : CYRINX_MEASURE_SUPPORT_RECORDING_ENDED_EARLY;
+            r.peak_value = full[peak];
+            if (ir_out != NULL) /* nothing can fail from here on */
+                memcpy(ir_out, full + lo, (size_t)r.ir_length * sizeof(double));
+        }
+        cyrinx_measure_free(mem, full);
+    }
+    cyrinx_measure_free(mem, x);
     if (r.validity == CYRINX_MEASURE_VALID && r.noise_validity == CYRINX_MEASURE_VALID)
-        r.peak_to_noise_db =
-            r.noise_power > 0.0 ? cyrinx_measure_db(r.peak_value * r.peak_value / r.noise_power) : 400.0;
+        r.peak_to_noise_db = cyrinx_measure_db(r.peak_value * r.peak_value / r.noise_power);
     memcpy(out_result, &r, sizeof(r));
     return CYRINX_STATUS_OK;
 }

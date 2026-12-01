@@ -53,8 +53,9 @@ extern "C" {
 #define CYRINX_MEASURE_MAX_BANDS 16u
 /* Longest recording any entry point accepts, in logical samples: 30 s. The
  * sweep deconvolution works on one FFT of the next power of two at or above
- * the recording plus the sweep, at most 2^21 points here, and needs about 48
- * bytes per point (about 100 MB at the limit). */
+ * the recording plus the sweep, at most 2^21 points here; at the limit it held
+ * 148,042,376 bytes of working memory at once on a 64-bit build (measured with
+ * a counting allocator in review), beside the caller's PCM and output. */
 #define CYRINX_MEASURE_MAX_CAPTURE_SAMPLES 1440000u
 /* Welch segment length bounds for the passive spectrum (powers of two). */
 #define CYRINX_MEASURE_MIN_WELCH_NFFT 256u
@@ -243,9 +244,10 @@ typedef struct cyrinx_measure_ir_input {
 typedef struct cyrinx_measure_ir_result {
     uint32_t struct_size;
     uint32_t abi_version;
-    uint32_t validity;       /* VALID, INVALID_NONFINITE, _TOO_SHORT, _SILENT, _CLIPPED */
+    uint32_t validity;       /* VALID, INVALID_NONFINITE, _TOO_SHORT, _SILENT, _NO_VARIATION, _CLIPPED */
     uint32_t support;        /* CYRINX_MEASURE_SUPPORT_*; meaningful when validity is VALID */
-    uint32_t noise_validity; /* VALID, NOT_APPLICABLE, INVALID_NONFINITE, _TOO_SHORT, _SILENT, _CLIPPED */
+    uint32_t noise_validity; /* VALID, NOT_APPLICABLE, INVALID_NONFINITE, _TOO_SHORT, _SILENT,
+                              * _NO_VARIATION, _CLIPPED */
     uint32_t reserved0;
     uint64_t capture_samples;    /* logical samples in the capture */
     uint64_t capture_nonfinite;  /* evidence */
@@ -270,7 +272,9 @@ typedef struct cyrinx_measure_ir_result {
  * inverse filter, fully overlapped interior only), which is the noise floor
  * the delay-spread readout needs.
  *
- * A capture shorter than the sweep is INVALID_TOO_SHORT; a room tone no longer
+ * A capture shorter than the sweep is INVALID_TOO_SHORT, and so is one whose
+ * main tap falls past its last sample (the sweep was cut off); a constant
+ * capture or room tone is INVALID_NO_VARIATION; a room tone no longer
  * than the sweep has no fully overlapped interior and its noise is
  * INVALID_TOO_SHORT. A clipped capture or room tone is INVALID_CLIPPED: a
  * clipped sweep spreads distortion products that the deconvolution reads as

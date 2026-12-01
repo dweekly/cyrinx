@@ -16,6 +16,7 @@ $CYRINX_GARAGE_ARCHIVE, else $CYRINX_GARAGE_ARTIFACTS (where retain.py writes), 
 """
 
 import glob
+import json
 import os
 import sys
 
@@ -38,6 +39,8 @@ BANDS = [(300, 23000), (300, 1000), (1000, 2000), (2000, 4000), (4000, 8000), (8
          (12000, 16000), (16000, 20000), (20000, 23000)]
 CLIP = 0.99
 HORIZON_MS = 500.0
+SUPPORT = {M.SUPPORT_OK: acquire.SUPPORT_OK,
+           M.SUPPORT_RECORDING_ENDED_EARLY: acquire.SUPPORT_RECORDING_ENDED_EARLY}
 
 
 def _files(pattern):
@@ -64,21 +67,27 @@ def _expected_validity(x):
     return M.VALID
 
 
+def _sweep_amp(path):
+    """The sweep amplitude the recording was made at, from its companion JSON."""
+    with open(path[:-4] + ".json") as fh:
+        return float(json.load(fh)["sweep_amp"])
+
+
 def sweep_links():
-    """(name, capture, room tone) for every retained sweep recording with a room tone."""
+    """(name, capture, room tone, sweep amplitude) for every retained sweep recording with a room tone."""
     for path in _files("selfcal-*.npz"):
         z = np.load(path)
-        yield os.path.basename(path)[:-4] + " mac self", z["capture"], z["room_tone"]
+        yield os.path.basename(path)[:-4] + " mac self", z["capture"], z["room_tone"], _sweep_amp(path)
     for path in _files("crosscal-*.npz"):
         z = np.load(path)
-        base = os.path.basename(path)[:-4]
+        base, amp = os.path.basename(path)[:-4], _sweep_amp(path)
         if "mac_to_phone_capture_all_mics" in z.files:
             for mic in range(z["mac_to_phone_capture_all_mics"].shape[1]):
                 yield (f"{base} mac->phone mic{mic}", z["mac_to_phone_capture_all_mics"][:, mic],
-                       z["mac_to_phone_tone_all_mics"][:, mic])
+                       z["mac_to_phone_tone_all_mics"][:, mic], amp)
         else:
-            yield f"{base} mac->phone", z["mac_to_phone_capture"], z["mac_to_phone_tone"]
-        yield f"{base} phone->mac", z["phone_to_mac_capture"], z["phone_to_mac_tone"]
+            yield f"{base} mac->phone", z["mac_to_phone_capture"], z["mac_to_phone_tone"], amp
+        yield f"{base} phone->mac", z["phone_to_mac_capture"], z["phone_to_mac_tone"], amp
 
 
 def _rel(a, b):
@@ -87,14 +96,16 @@ def _rel(a, b):
 
 def ir_rows():
     """One row per link: the C impulse response and noise floor against acquire/delay_spread."""
-    _, inv = F.make_ess(amp=F.AMP)
-    sounder = M.Sounder(F.AMP)
-    rows = []
-    for name, capture, tone in sweep_links():
+    rows, sounders, inverses = [], {}, {}
+    for name, capture, tone, amp in sweep_links():
+        if amp not in sounders:
+            sounders[amp], inverses[amp] = M.Sounder(amp), F.make_ess(amp=amp)[1]
+        sounder, inv = sounders[amp], inverses[amp]
         cap = np.asarray(capture, np.float32).astype(np.float64)
         ton = np.asarray(tone, np.float32).astype(np.float64)
         out, ir = sounder.impulse_response(cap, ton, horizon_samples=int(HORIZON_MS * 48), pre_tap_samples=240)
-        row = {"link": name, "c_validity": out.validity, "c_noise_validity": out.noise_validity}
+        row = {"link": name, "sweep_amp": amp, "c_validity": out.validity,
+               "c_noise_validity": out.noise_validity}
         if not np.any(cap):
             row["python"] = "silent capture"
             rows.append(row)
@@ -104,7 +115,7 @@ def ir_rows():
         row.update(
             peak_offset_c=int(out.peak_offset), peak_offset_py=int(ref.peak_idx),
             ir_length_c=int(out.ir_length), ir_length_py=len(ref.ir),
-            support_c="ok" if out.support == M.SUPPORT_OK else "ended-early", support_py=ref.support,
+            support_c=SUPPORT[out.support], support_py=ref.support,
             ir_max_abs_diff_rel=float(np.max(np.abs(ir - ref.ir)) / np.max(np.abs(ref.ir)))
             if len(ir) == len(ref.ir) else None,
             noise_power_c=out.noise_power, noise_power_py=noise.power,
@@ -117,7 +128,7 @@ def ir_rows():
 def passive_rows():
     """Passive measurement of every retained room tone against freqresp._welch."""
     rows = []
-    for name, _, tone in sweep_links():
+    for name, _, tone, _ in sweep_links():
         x = np.asarray(tone, np.float32).astype(np.float64)
         out = M.passive([x], BANDS, clip_threshold=CLIP)
         c = out.channels[0]

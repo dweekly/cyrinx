@@ -125,3 +125,9 @@ def test_channel_comparison_matches_numpy(lib):
                                                    abs=1e-12)
     assert list(p.covariance) == pytest.approx([np.mean(da * da), np.mean(da * db), np.mean(db * db)], rel=1e-9)
     assert p.duplication == M.CHANNELS_DISTINCT
+
+
+def test_a_multichannel_array_is_refused_not_read_interleaved(sounder):
+    x, _ = F.make_ess(amp=0.5)
+    with pytest.raises(ValueError):
+        sounder.impulse_response(np.column_stack((x, np.zeros_like(x))))

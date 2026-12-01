@@ -134,8 +134,13 @@ def load():
 
 
 def channel(samples):
-    """A contiguous float32 view; the array is returned too and must stay alive."""
+    """A contiguous float32 view of one channel; the array is returned too and must stay alive.
+
+    A (frames, microphones) array is refused: select one microphone, samples[:, mic].
+    """
     arr = np.ascontiguousarray(samples, dtype=np.float32)
+    if arr.ndim != 1:
+        raise ValueError(f"one channel expected, got shape {arr.shape}; select samples[:, mic]")
     view = Channel(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(arr), 0, 1, 0)
     return view, arr
 

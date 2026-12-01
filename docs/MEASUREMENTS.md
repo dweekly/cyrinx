@@ -64,7 +64,7 @@ A recording that cannot support a figure returns success with a validity state:
 | State | Raised when |
 |---|---|
 | `INVALID_NONFINITE` | any NaN or infinite sample |
-| `INVALID_TOO_SHORT` | fewer samples than one Welch segment; a sweep recording shorter than the sweep; a room tone no longer than the inverse filter |
+| `INVALID_TOO_SHORT` | fewer samples than one Welch segment; a sweep recording shorter than the sweep, or one whose main tap falls past its end; a room tone no longer than the inverse filter |
 | `INVALID_SILENT` | every sample exactly zero, as an Android capture taken with the app in the background returns |
 | `INVALID_CLIPPED` | any sample at or beyond the caller's clip threshold; for a sweep recording this matters because clipping spreads distortion products the deconvolution reads as echo |
 | `INVALID_NO_VARIATION` | the two channels compared, one of them constant over the samples compared: no evidence either way about the microphones |
@@ -76,7 +76,7 @@ A recording that cannot support a figure returns success with a validity state:
 |---|---|---|
 | sample rate | 48 kHz | the rate every recording in the project uses |
 | channels | 1 or 2 | the phones measured so far expose two |
-| recording length | 1,440,000 samples (30 s) | bounds the deconvolution FFT at 2^21 points, about 100 MB of working memory |
+| recording length | 1,440,000 samples (30 s) | bounds the deconvolution FFT at 2^21 points; at the limit the deconvolution held 148,042,376 bytes of working memory at once on a 64-bit build |
 | bands | 16, each holding at least one Welch bin centre | fixed result size; a band too narrow for the segment length would read as zero |
 | Welch segment | 256 to 65,536, a power of two | |
 | duplicate lag search | 256 samples | about 5 ms |
