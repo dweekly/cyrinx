@@ -89,16 +89,29 @@ import Testing
         var longEffect = DiagFixture.sessionResult()
         longEffect.effects.0.length = CYRINX_SESSION_CONTROL_MAX + 1
         rejected.append(cyrinx_diag_record_session_step(r, none, 0, &input, &longEffect))
-        // The session's rejected version-2 prefixes: shorter than the layouts the effects are read with.
-        var shortInput = DiagFixture.sessionInput()
-        shortInput.struct_size = CYRINX_SESSION_INPUT_V2_SIZE
-        rejected.append(cyrinx_diag_record_session_step(r, none, 0, &shortInput, &goodStep))
-        var shortStep = DiagFixture.sessionResult()
-        shortStep.struct_size = CYRINX_SESSION_STEP_RESULT_V2_SIZE
-        rejected.append(cyrinx_diag_record_session_step(r, none, 0, &input, &shortStep))
         for (index, status) in rejected.enumerated() {
             #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT, "case \(index)")
         }
+        #expect(recorder.snapshot().next_sequence == 1)
+    }
+
+    /// The session's rejected version-2 prefixes are shorter than the layouts the effects are read with.
+    @Test func shortSessionPrefixesRecordNothing() throws {
+        let recorder = try Diag.Recorder()
+        let r = recorder.pointer
+        let none = CYRINX_DIAG_TIME_NONE
+        var input = DiagFixture.sessionInput()
+        var step = DiagFixture.sessionResult()
+        var shortInput = DiagFixture.sessionInput()
+        shortInput.struct_size = CYRINX_SESSION_INPUT_V2_SIZE
+        var shortStep = DiagFixture.sessionResult()
+        shortStep.struct_size = CYRINX_SESSION_STEP_RESULT_V2_SIZE
+        #expect(
+            cyrinx_diag_record_session_step(r, none, 0, &shortInput, &step)
+                == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(
+            cyrinx_diag_record_session_step(r, none, 0, &input, &shortStep)
+                == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(recorder.snapshot().next_sequence == 1)
     }
 
