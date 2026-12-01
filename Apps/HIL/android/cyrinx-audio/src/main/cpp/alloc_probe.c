@@ -1,14 +1,16 @@
 /* Debug-build allocation counter for the gate evidence (docs/research/gate-evidence-2026-12-01.md).
  *
  * Compiled only when CMake option CYRINX_ALLOC_PROBE is ON, which the library's debug build type
- * sets. The link then wraps malloc, calloc, realloc, free, posix_memalign and aligned_alloc
- * (-Wl,--wrap), so every allocator call made by code inside libcyrinx_audio.so (the C core and
- * this binding) passes through the counters below before reaching libc. Calls made by the JVM,
- * by other libraries or by libc itself are not seen.
+ * sets. The link then wraps malloc, calloc, realloc, free and posix_memalign (-Wl,--wrap;
+ * aligned_alloc is absent below API 28 and the core does not call it), so every allocator call
+ * made by code inside libcyrinx_audio.so (the C core and this binding) passes through the
+ * counters below before reaching libc. Calls made by the JVM, by other libraries or by libc
+ * itself are not seen.
  *
  * Counts are kept per thread (by kernel thread id, with the thread's name) and logged with tag
- * CyrinxAllocProbe, then cleared and their slots released, whenever a receiver or transmitter context is destroyed; the
- * destroy calls are wrapped too. The counting path takes no lock and allocates nothing. */
+ * CyrinxAllocProbe, then cleared and their slots released, whenever a receiver or transmitter
+ * context is destroyed; the destroy calls are wrapped too. The counting path takes no lock and
+ * allocates nothing. */
 #include <android/log.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -24,7 +26,6 @@ void *__real_calloc(size_t count, size_t size);
 void *__real_realloc(void *pointer, size_t size);
 void __real_free(void *pointer);
 int __real_posix_memalign(void **out, size_t alignment, size_t size);
-void *__real_aligned_alloc(size_t alignment, size_t size);
 void __real_cyrinx_stream_rx_destroy(cyrinx_stream_rx_t *rx);
 void __real_cyrinx_stream_tx_destroy(cyrinx_stream_tx_t *tx);
 
@@ -98,11 +99,6 @@ void __wrap_free(void *pointer) {
 int __wrap_posix_memalign(void **out, size_t alignment, size_t size) {
     note(1, 0, size);
     return __real_posix_memalign(out, alignment, size);
-}
-
-void *__wrap_aligned_alloc(size_t alignment, size_t size) {
-    note(1, 0, size);
-    return __real_aligned_alloc(alignment, size);
 }
 
 /* Log every thread's counts since the last report, then clear them. */

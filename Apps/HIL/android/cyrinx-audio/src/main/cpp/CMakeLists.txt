@@ -25,6 +25,6 @@ if(CYRINX_ALLOC_PROBE)
     target_sources(cyrinx_audio PRIVATE alloc_probe.c)
     target_link_libraries(cyrinx_audio PRIVATE log)
     target_link_options(cyrinx_audio PRIVATE
-        -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=posix_memalign,--wrap=aligned_alloc
+        -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=posix_memalign
         -Wl,--wrap=cyrinx_stream_rx_destroy,--wrap=cyrinx_stream_tx_destroy)
 endif()
