@@ -15,6 +15,8 @@ import Testing
         private var stop = false
         /// nil: render freely. Otherwise the samples render may still produce before it waits.
         private var budget: Int?
+        /// Samples taken from the budget whose render call has not returned yet.
+        private var inFlight = 0
         var chunks: [(start: Int, samples: [Float])] = []
         var allocations: UInt64 = 0
         var probeFailures = 0
@@ -46,15 +48,24 @@ import Testing
             guard let left = budget else { return wanted }
             let granted = min(wanted, left)
             budget = left - granted
+            inFlight += granted
             return granted
         }
 
-        /// Grant `samples` and wait until render has used them, or the stop is requested.
+        /// Called after the render call for a `take` returns.
+        func rendered(_ samples: Int) {
+            lock.lock()
+            inFlight -= min(samples, inFlight)
+            lock.unlock()
+        }
+
+        /// Grant `samples` and wait until render has rendered them (the calls have returned), or
+        /// the stop is requested.
         func grantAndWait(_ samples: Int) {
             setBudget(samples)
             while !stopRequested {
                 lock.lock()
-                let used = budget == 0
+                let used = budget == 0 && inFlight == 0
                 lock.unlock()
                 if used { return }
                 usleep(20)
@@ -83,7 +94,9 @@ import Testing
                 if cyrinx_rt_probe_end(&allocations, &deallocations) != 0 { state.probeFailures += 1 }
                 state.allocations += allocations + deallocations
             }
-            if buffer[0..<size].contains(where: { $0 != 0 }) {
+            state.rendered(size)
+            // Bit patterns, not values: a frame can hold -0.0, which a value test would call silence.
+            if buffer[0..<size].contains(where: { $0.bitPattern != 0 }) {
                 state.chunks.append((position, Array(buffer[0..<size])))
             }
             position += size
@@ -200,7 +213,7 @@ import Testing
             #expect(
                 StreamTX.firstDifference(got, Array(frame[0..<rendered])) == nil, "message \(event.message)")
             let pre = Int(event.pre_samples)
-            #expect(Self.extract(state.chunks, (first - pre)..<first).allSatisfy { $0 == 0 })
+            #expect(Self.extract(state.chunks, (first - pre)..<first).allSatisfy { $0.bitPattern == 0 })
         }
         return frames.sorted { $0.lowerBound < $1.lowerBound }
     }
@@ -209,7 +222,7 @@ import Testing
     static func samplesOutside(_ frames: [Range<Int>], _ state: RenderThreadState) -> Int {
         var outside = 0
         for chunk in state.chunks {
-            for (offset, sample) in chunk.samples.enumerated() where sample != 0 {
+            for (offset, sample) in chunk.samples.enumerated() where sample.bitPattern != 0 {
                 let position = chunk.start + offset
                 if !frames.contains(where: { $0.contains(position) }) { outside += 1 }
             }

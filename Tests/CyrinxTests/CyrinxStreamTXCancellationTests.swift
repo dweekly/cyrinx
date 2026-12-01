@@ -201,7 +201,8 @@ import Testing
         #expect(StreamTX.firstDifference(output, expected) == nil)
         snapshot = context.snapshot()
         #expect(snapshot.underrun_samples == 1_234 && snapshot.idle_samples == 0)
-        #expect(context.renderAllocations == 0 && context.probeFailures == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     @Test func destroyWithQueuedAndActiveWork() throws {

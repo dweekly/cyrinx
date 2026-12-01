@@ -55,7 +55,8 @@ import Testing
             + "atomic_compare_exchange_strong_explicit finish_active cyrinx_stream_tx_render sizeof "
             + "if for while switch return").split(separator: " ").map(String.init))
 
-    /// Identifiers used as calls in C source, with comments removed.
+    /// Identifiers used as calls in C source, with comments removed. A call through a
+    /// parenthesized expression, such as `(*tx->callback)(tx)`, is reported as "indirect call".
     static func calls(in source: String) -> Set<String> {
         let noBlock = source.replacingOccurrences(
             of: #"/\*[\s\S]*?\*/"#, with: " ", options: .regularExpression)
@@ -67,6 +68,9 @@ import Testing
             if let match, let name = Range(match.range(at: 1), in: noLine) {
                 found.insert(String(noLine[name]))
             }
+        }
+        if noLine.range(of: #"\)\s*\("#, options: .regularExpression) != nil {
+            found.insert("indirect call")
         }
         return found
     }
@@ -85,27 +89,34 @@ import Testing
 
     @Test func renderPathCallsOnlyCopiesAndAtomics() throws {
         let section = try Self.realtimeSection()
-        #expect(section.contains("cyrinx_stream_tx_render("))
-        #expect(section.contains("finish_active("))
+        // Both definitions, not only call sites, are inside the audited text.
+        #expect(section.contains("static void finish_active(cyrinx_stream_tx_t *tx"))
+        #expect(section.contains("cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx"))
         let forbidden = Self.calls(in: section).subtracting(Self.permittedCalls)
         #expect(forbidden.isEmpty, "render path calls \(forbidden.sorted())")
     }
 
-    /// Negative controls for the audit: one injected allocation, lock, wait, log, or callback in
-    /// the audited text must each be reported by name.
+    /// Negative controls for the audit: one injected allocation, lock, wait, log, or callback,
+    /// direct or through a function pointer, must each be reported by name. Each entry is the
+    /// injected statement and the name the audit must report.
     static let injections =
-        #"malloc(16);|free(p);|pthread_mutex_lock(&m);|pthread_cond_wait(&c, &m);|printf("x");"#
-        + #"|os_log(log, "x");|tx->callback(tx);|cyrinx_profile_v2_validate(p);|kiss_fftr(cfg, in, out);"#
+        #"malloc(16);=malloc|free(p);=free|pthread_mutex_lock(&m);=pthread_mutex_lock"#
+        + #"|pthread_cond_wait(&c, &m);=pthread_cond_wait|printf("x");=printf|os_log(log, "x");=os_log"#
+        + #"|tx->callback(tx);=callback|(*tx->callback)(tx);=indirect call"#
+        + #"|cyrinx_profile_v2_validate(p);=cyrinx_profile_v2_validate|kiss_fftr(cfg, in, out);=kiss_fftr"#
 
-    @Test(arguments: injections.split(separator: "|").map(String.init))
-    func auditCatchesInjectedForbiddenCall(injected: String) throws {
+    /// Where to inject: inside the renderer, and inside finish_active, which completes and cancels.
+    static let anchors = ["size_t i = 0;", "slot->end_index = at;"]
+
+    @Test(arguments: injections.split(separator: "|").map(String.init), anchors)
+    func auditCatchesInjectedForbiddenCall(injection: String, anchor: String) throws {
+        let parts = injection.components(separatedBy: "=")
         let section = try Self.realtimeSection()
-        let tampered = section.replacingOccurrences(
-            of: "size_t i = 0;", with: "size_t i = 0;\n    \(injected)")
+        #expect(section.components(separatedBy: anchor).count == 2, "anchor \(anchor) occurs once")
+        let tampered = section.replacingOccurrences(of: anchor, with: "\(anchor)\n    \(parts[0])")
         #expect(tampered != section)
         let forbidden = Self.calls(in: tampered).subtracting(Self.permittedCalls)
-        let name = String(injected.prefix { $0 != "(" }).components(separatedBy: "->").last ?? ""
-        #expect(forbidden == [name], "audit reported \(forbidden.sorted()) for \(injected)")
+        #expect(forbidden == [parts[1]], "audit reported \(forbidden.sorted()) for \(parts[0]) at \(anchor)")
     }
 
     // MARK: Cost

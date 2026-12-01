@@ -67,6 +67,8 @@ import Testing
                 && snapshot.events_pending <= snapshot.event_capacity
         }
         #expect(withinBounds)
+        #expect(completed == UInt64(messages.count), "completion events read")
+        #expect(control.probeFailures == 0)
         let snapshot = context.snapshot()
         #expect(snapshot.messages_completed == 1_000 && snapshot.messages_cancelled == 0)
         #expect(snapshot.underrun_samples == 0)
@@ -83,17 +85,25 @@ import Testing
     struct ControlAllocations {
         var allocations: UInt64 = 0
         var deallocations: UInt64 = 0
+        var probeFailures = 0
 
         mutating func measure<T>(_ body: () throws -> T) rethrows -> T {
-            let armed = cyrinx_rt_probe_begin() == 0
-            let value = try body()
-            var allocated: UInt64 = 0
-            var freed: UInt64 = 0
-            if armed, cyrinx_rt_probe_end(&allocated, &freed) == 0 {
-                allocations += allocated
-                deallocations += freed
+            guard cyrinx_rt_probe_begin() == 0 else {
+                probeFailures += 1
+                return try body()
             }
-            return value
+            // Close the window however body exits, so a throw cannot leave this thread armed.
+            defer {
+                var allocated: UInt64 = 0
+                var freed: UInt64 = 0
+                if cyrinx_rt_probe_end(&allocated, &freed) == 0 {
+                    allocations += allocated
+                    deallocations += freed
+                } else {
+                    probeFailures += 1
+                }
+            }
+            return try body()
         }
     }
 

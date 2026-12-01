@@ -6,8 +6,10 @@ import Testing
 /// cuts around every structural boundary, seeded random buffer sizes, and runs of messages
 /// crossing every ordered pair of profiles. Digital comparison only; nothing here is acoustic.
 @Suite struct CyrinxStreamTXWaveformTests {
-    /// A registered profile and a payload length: the full frame on profiles 1 to 5, and one byte,
-    /// one block boundary minus, at and plus one, and the maximum on the scrambled profiles 6 to 10.
+    /// A registered profile and a payload length: empty, one byte, one block boundary minus, at
+    /// and plus one, and the maximum, on every registered profile. The C encoder zero-fills a
+    /// short payload on every profile; on profiles 1 to 5 such a frame need not decode
+    /// (NEGATIVE_FINDINGS entry 26), but its waveform is still the reference here.
     struct PayloadCase: Sendable, CustomTestStringConvertible {
         let id: UInt32
         let length: Int
@@ -26,14 +28,15 @@ import Testing
             guard let profile = C3V2.registryProfile(id: id), let sizes = C3V2.sizes(profile) else {
                 continue
             }
-            let lengths = id <= 5 ? [sizes.payloadBytes] : [1, 255, 256, 257, sizes.payloadBytes]
+            let lengths = [0, 1, 255, 256, 257, sizes.payloadBytes]
             cases += lengths.map { PayloadCase(id: id, length: $0) }
         }
         return cases
     }()
 
     @Test func everyRegisteredProfileAndBoundaryIsCovered() {
-        #expect(Self.cases.count == 30)
+        #expect(Self.cases.count == 60)
+        #expect(Self.cases.filter { $0.length == 0 }.count == 10)
         #expect(Set(Self.cases.map(\.id)) == Set(UInt32(1)...10))
     }
 
@@ -95,16 +98,18 @@ import Testing
         #expect(inFrame.last == frame, "the frame is a whole number of symbols after the preamble")
         let output = try context.render(expected.count, cuts: cuts)
         #expect(StreamTX.firstDifference(output, expected) == nil)
-        #expect(context.renderAllocations == 0 && context.probeFailures == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
         let kinds = context.events().filter { $0.kind == CYRINX_STREAM_TX_EVENT_COMPLETED }.map(\.pre_kind)
         #expect(kinds == [CYRINX_STREAM_TX_PRE_LEAD_IN, CYRINX_STREAM_TX_PRE_GAP])
     }
 
-    /// 32 seeded random buffer-size sequences, distributed round-robin over the 30 profile and
-    /// payload pairs so every pair runs once before any repeats.
+    /// 32 seeded random buffer-size sequences, distributed round-robin over the 60 profile and
+    /// payload pairs (so no pair repeats), taking every second pair to spread them over all
+    /// profiles.
     @Test(arguments: 0..<32)
     func randomBufferSizesMatchBatch(seed: Int) throws {
-        let payloadCase = Self.cases[seed % Self.cases.count]
+        let payloadCase = Self.cases[(seed * 2 + seed / 30) % Self.cases.count]
         let pads = StreamTX.Pads()
         let message = try payloadCase.message()
         let cache = StreamTX.FrameCache()
@@ -117,7 +122,8 @@ import Testing
             expected.count, sizes: StreamTX.randomSizes(seed: UInt64(seed) &+ 0xC3_10))
         #expect(
             StreamTX.firstDifference(output, expected) == nil, "seed \(seed), \(payloadCase.testDescription)")
-        #expect(context.renderAllocations == 0 && context.probeFailures == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     /// A de Bruijn order of the ten profiles: 101 messages in which every ordered pair of
@@ -187,6 +193,7 @@ import Testing
         let snapshot = context.snapshot()
         #expect(snapshot.underrun_samples == 0)
         #expect(snapshot.messages_completed == 101)
-        #expect(context.renderAllocations == 0 && context.probeFailures == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 }
