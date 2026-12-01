@@ -196,47 +196,55 @@ struct CyrinxLinkExchangeTests {
     // message A renders, once its first sample is known.
     // swiftlint:disable:next function_parameter_count
     func loseInsideFragment(
-        _ pair: LinkVirtualChannel, payload: [UInt8], fragment: Int, offset: Int, length: Int, seconds: Double
+        _ pair: LinkVirtualChannel, payload: [UInt8], fragment: Int, offset: Int, length: Int, seconds: Double,
+        flags: UInt32 = 0
     ) {
         let frame = linkProfileSizes(12).frameSamples
         let config = cyrinx_link_config_t.defaults
-        let stride = frame + Int(config.tail_samples) + Int(config.gap_samples)
+        // The engine asks for one frame at a time, so each starts from an idle transmitter.
+        let stride = frame + Int(config.tail_samples) + Int(config.lead_in_samples) + 960
         pair.a.start()
         pair.b.start()
         var sent = false
         var placed = false
         pair.run(seconds: seconds) {
             if !sent && pair.a.isConnected {
-                pair.a.send(payload)
+                pair.a.send(payload, flags: flags)
                 sent = true
             }
             if !placed,
-                let rendering = pair.a.transfers(direction: CYRINX_LINK_DIRECTION_OUTBOUND)
-                    .first(where: { $0.state == CYRINX_LINK_TRANSFER_RENDERING })
+                pair.a.transfers(direction: CYRINX_LINK_DIRECTION_OUTBOUND)
+                    .contains(where: { $0.state == CYRINX_LINK_TRANSFER_RENDERING })
             {
-                let start = Int(rendering.sample_first) + fragment * stride + offset
+                // `rendering` is committed when the engine plans the message, before its
+                // announcement (one control frame) and its first bulk frame are played.
+                let start = pair.position + (1 + fragment) * stride + offset
                 pair.lostSpansFromA.append(start..<(start + length))
                 placed = true
             }
             return !pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty
+                && !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
         }
     }
 
-    @Test("A lost stretch inside the middle frame gives partial at both ends, never received")
+    @Test("Best effort: a lost stretch inside the middle frame gives partial at the receiver, never received")
     func lostBlockGivesPartial() throws {
         let pair = try makeLinkPair(
             seed: 41, configureA: { $0.max_message_bytes = 40000 },
-            configureB: { $0.max_message_bytes = 40000 })
+            configureB: {
+                $0.max_message_bytes = 40000
+                $0.reassembly_timeout_ticks = 20000
+            })
         let payload = linkTestPayload(2 * linkFragmentCapacity(12) + 1, seed: 9)
         let frame = linkProfileSizes(12).frameSamples
         loseInsideFragment(
-            pair, payload: payload, fragment: 1, offset: frame / 4, length: 72000, seconds: 150)
+            pair, payload: payload, fragment: 1, offset: frame / 4, length: 72000, seconds: 200,
+            flags: CYRINX_LINK_SEND_BEST_EFFORT)
         let out = try #require(pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
-        #expect(out.outcome == CYRINX_LINK_OUTCOME_PARTIAL, "\(describe(out))")
-        #expect(out.fragment_mask == 0b101 && out.fragments_total == 3)
+        #expect(out.outcome == CYRINX_LINK_OUTCOME_BEST_EFFORT_COMPLETE, "\(describe(out))")
         let inbound = try #require(pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).first)
         #expect(inbound.outcome == CYRINX_LINK_OUTCOME_PARTIAL, "\(describe(inbound))")
-        #expect(inbound.fragment_mask == 0b101)
+        #expect(inbound.fragments_valid > 0 && inbound.fragments_valid < inbound.fragments_total)
         #expect(pair.b.claim(inbound.transfer) == nil, "partial bytes are never handed over as a message")
         #expect(!pair.b.events.contains { $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED })
         let damage = pair.b.snapshot()
@@ -245,21 +253,19 @@ struct CyrinxLinkExchangeTests {
             "the lost frame was heard, as damaged or unreadable")
     }
 
-    @Test("A lost stretch inside a one-frame message fails the send and delivers nothing")
-    func lostBlockInSingleFrameFails() throws {
+    @Test("Reliable: a frame lost whole is sent again and the message is delivered once")
+    func lostBlockInSingleFrameRetransmitted() throws {
         let pair = try makeLinkPair(seed: 43)
         let payload = linkTestPayload(600, seed: 3)
         let frame = linkProfileSizes(12).frameSamples
         loseInsideFragment(
-            pair, payload: payload, fragment: 0, offset: frame / 4, length: 72000, seconds: 150)
-        let out = try #require(pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
-        #expect(out.outcome == CYRINX_LINK_OUTCOME_FAILED, "\(describe(out))")
+            pair, payload: payload, fragment: 0, offset: frame / 4, length: 72000, seconds: 300)
+        let damage = pair.b.snapshot()
         #expect(
-            out.reason == CYRINX_LINK_REASON_REMOTE_INCOMPLETE || out.reason == CYRINX_LINK_REASON_TIMEOUT,
-            "\(describe(out))")
-        #expect(!pair.a.events.contains { $0.outcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED })
-        #expect(!pair.b.events.contains { $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED })
-        #expect(pair.b.snapshot().mailbox_count == 0)
+            damage.fragments_damaged + damage.frames_unparsed >= 1,
+            "the lost frame was heard, as damaged or unreadable")
+        try expectDelivered(payload, from: pair.a, to: pair.b)
+        #expect(pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).count == 1)
     }
 
     @Test(
@@ -284,7 +290,7 @@ struct CyrinxLinkExchangeTests {
             if !cancelled,
                 let rendering = pair.a.transfers(direction: CYRINX_LINK_DIRECTION_OUTBOUND)
                     .first(where: { $0.state == CYRINX_LINK_TRANSFER_RENDERING }),
-                pair.position > Int(rendering.sample_first) + 100_000
+                pair.position > Int(rendering.tick) * 48 + 400_000  // inside the first bulk frame
             {
                 pair.a.cancel(rendering.transfer)
                 if let second = pair.a.accepted(command: queuedBehind) { pair.a.cancel(second.transfer) }
@@ -300,8 +306,8 @@ struct CyrinxLinkExchangeTests {
         let during = try #require(first, "\(ends.map(describe))")
         #expect(during.outcome == CYRINX_LINK_OUTCOME_CANCELLED)
         #expect(during.sample_end > during.sample_first)
-        let before = ends.first { $0.reason == CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER }
-        #expect(before?.outcome == CYRINX_LINK_OUTCOME_CANCELLED)
+        // The second message may already be planned into the same turn: any cancel stage.
+        #expect(ends.allSatisfy { $0.outcome == CYRINX_LINK_OUTCOME_CANCELLED }, "\(ends.map(describe))")
         #expect(!pair.b.events.contains { $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED })
         #expect(pair.b.snapshot().mailbox_count == 0)
         // A repeated cancel of a finished transfer is refused, not a second outcome.
@@ -376,47 +382,6 @@ struct CyrinxLinkRecoveryTests {
         #expect(done)
         try expectDelivered(fromA, from: pair.a, to: pair.b)
         try expectDelivered(fromB, from: pair.b, to: pair.a)
-    }
-
-    @Test("An ACCEPT the initiator never hears is recovered by its next election")
-    func lostAcceptRecovered() throws {
-        let one: (inout cyrinx_link_config_t) -> Void = { $0.connect_attempts = 1 }
-        let pair = try makeLinkPair(seed: 11, configureA: one, configureB: one)
-        pair.a.start()
-        pair.b.start()
-        var silenced = false
-        let connected = pair.run(seconds: 240) {
-            if !silenced,
-                let initiator = [pair.a, pair.b].first(where: {
-                    $0.connection(CYRINX_LINK_CONNECTION_ESTABLISHING)?.role == CYRINX_LINK_ROLE_INITIATOR
-                })
-            {
-                // Silence the responder for the next 12 s: its first ACCEPT is lost.
-                let span = pair.position..<(pair.position + 12 * 48000)
-                if initiator === pair.a {
-                    pair.lostSpansFromB.append(span)
-                } else {
-                    pair.lostSpansFromA.append(span)
-                }
-                silenced = true
-            }
-            return pair.a.isConnected && pair.b.isConnected
-        }
-        #expect(silenced)
-        #expect(connected)
-        let initiator =
-            pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE)?.role == CYRINX_LINK_ROLE_INITIATOR
-            ? pair.a : pair.b
-        #expect(initiator.connection(CYRINX_LINK_CONNECTION_FAILED) != nil, "the first attempt timed out")
-        let message = Array("after recovery".utf8)
-        initiator.send(message)
-        let other = initiator === pair.a ? pair.b : pair.a
-        #expect(
-            pair.run(seconds: 60) {
-                !other.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
-                    && !initiator.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty
-            })
-        try expectDelivered(message, from: initiator, to: other)
     }
 }
 

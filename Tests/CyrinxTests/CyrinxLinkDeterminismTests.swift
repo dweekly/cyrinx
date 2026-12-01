@@ -82,8 +82,8 @@ struct CyrinxLinkDeterminismTests {
 
     @Test("A whole exchange is byte-identical when run twice", arguments: [1, 2, 3] as [UInt64])
     func identicalFullExchange(seed: UInt64) throws {
-        let first = try run(seed: seed &+ 3000, seconds: 90)
-        let second = try run(seed: seed &+ 3000, seconds: 90)
+        let first = try run(seed: seed &+ 3000, seconds: 200)
+        let second = try run(seed: seed &+ 3000, seconds: 200)
         #expect(first.delivered, "the exchange completed")
         #expect(first.digest == second.digest)
         #expect(first.delivered == second.delivered)

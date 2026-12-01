@@ -936,6 +936,12 @@ static void commit_transfer(cyrinx_link_t *link, const cyrinx_session_change_t *
         outcome = CYRINX_SESSION_OUTCOME_FAILED;
         x->reason = CYRINX_LINK_REASON_STOPPED;
     }
+    if (x->sample_first != 0 && x->sample_end <= x->sample_first) {
+        /* Ended while its first frame was still playing (a frame already
+         * handed to the sink is not cut): what had been rendered so far. */
+        uint64_t rendered = atomic_load_explicit(&link->rendered, memory_order_acquire);
+        x->sample_end = rendered > x->sample_first ? rendered : x->sample_first + 1u;
+    }
     x->state = CYRINX_LINK_TRANSFER_TERMINAL;
     x->outcome = outcome;
     emit_transfer(link, x);
