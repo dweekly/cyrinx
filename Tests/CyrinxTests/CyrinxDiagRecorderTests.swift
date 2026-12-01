@@ -117,8 +117,9 @@ import Testing
         #expect(snapshot.records_written + snapshot.records_dropped == UInt64(attempts))
         #expect(snapshot.records_drained == snapshot.records_written)
         #expect(snapshot.ring_used_bytes == 0)
-        #expect(snapshot.ring_high_water_bytes <= UInt64(CYRINX_DIAG_MIN_RING_BYTES))
-        #expect(snapshot.ring_high_water_bytes > UInt64(CYRINX_DIAG_MIN_RING_BYTES) - 238)
+        // Without concurrent drains the high-water mark is the exact peak: the largest multiple of
+        // a record that fits the ring.
+        #expect(snapshot.ring_high_water_bytes == UInt64(CYRINX_DIAG_MIN_RING_BYTES) / 238 * 238)
         let present = Set(records.map { $0.view.sequence })
         let missing = (1...UInt64(attempts)).filter { !present.contains($0) }
         #expect(missing == dropped)

@@ -227,18 +227,6 @@ static void encode_fields(encoder *e, const diag_field *fields, uint32_t count, 
             }
             break;
         }
-        case DIAG_F_GROUP: {
-            uint32_t entries;
-            memcpy(&entries, src + field->length_offset, 4);
-            if (entries > field->capacity) {
-                e->ok = false;
-                break;
-            }
-            for (uint32_t i = 0; i < entries && e->ok; ++i) {
-                encode_fields(e, field->fields, field->field_count, value + (size_t)i * field->stride);
-            }
-            break;
-        }
         default:
             e->ok = false;
             break;
@@ -312,18 +300,6 @@ static void decode_fields(decoder *d, const diag_field *fields, uint32_t count, 
                 value[length] = 0;
             }
             memcpy(dst + field->length_offset, &length, 4);
-            break;
-        }
-        case DIAG_F_GROUP: {
-            uint32_t entries;
-            memcpy(&entries, dst + field->length_offset, 4);
-            if (entries > field->capacity) {
-                d->ok = false;
-                break;
-            }
-            for (uint32_t i = 0; i < entries && d->ok; ++i) {
-                decode_fields(d, field->fields, field->field_count, value + (size_t)i * field->stride);
-            }
             break;
         }
         default:
@@ -403,8 +379,12 @@ cyrinx_abi_status_t cyrinx_diag_decode(const uint8_t *data, size_t length,
     memset(&check, 0, sizeof(check));
     check.struct_size = CYRINX_DIAG_RECORD_VIEW_V1_SIZE;
     check.abi_version = CYRINX_DIAG_RECORD_VIEW_ABI_VERSION;
-    if (cyrinx_diag_next_record(data, length, &at, &check) != CYRINX_STATUS_OK || check.kind != view->kind ||
-        check.payload_bytes != view->payload_bytes || check.schema_version != view->schema_version) {
+    /* Every header field must match, so a view saved from an earlier use of the
+     * same buffer cannot be paired with a different record's payload. */
+    if (cyrinx_diag_next_record(data, length, &at, &check) != CYRINX_STATUS_OK ||
+        memcmp((const uint8_t *)&check + CYRINX_ABI_HEADER_SIZE,
+               (const uint8_t *)view + CYRINX_ABI_HEADER_SIZE,
+               CYRINX_DIAG_RECORD_VIEW_V1_SIZE - CYRINX_ABI_HEADER_SIZE) != 0) {
         return CYRINX_STATUS_ERR_DECODE;
     }
     diag_any_record scratch;
@@ -655,8 +635,12 @@ cyrinx_abi_status_t cyrinx_diag_internal_emit(cyrinx_diag_recorder_t *r, uint32_
     ring_write(r, tail, r->scratch, size);
     atomic_store_explicit(&r->tail, tail + size, memory_order_release);
     atomic_fetch_add_explicit(&r->records_written, 1u, memory_order_release);
-    if (used + size > atomic_load_explicit(&r->high_water, memory_order_relaxed)) {
-        atomic_store_explicit(&r->high_water, used + size, memory_order_release);
+    /* Occupancy just after the store, from a fresh read of head: a value that
+     * actually occurred, never more than the true peak (the consumer may have
+     * drained between the two reads of head, so it can be less). */
+    uint64_t occupied = tail + size - atomic_load_explicit(&r->head, memory_order_acquire);
+    if (occupied > atomic_load_explicit(&r->high_water, memory_order_relaxed)) {
+        atomic_store_explicit(&r->high_water, occupied, memory_order_release);
     }
     return CYRINX_STATUS_OK;
 }

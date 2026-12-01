@@ -1,5 +1,4 @@
-/* The library's semantic version string, shared by cyrinx_version() (cyrinx.c) and the
- * diagnostic versions record (cyrinx_diag.c). Internal; not installed. */
+/* The library's semantic version, for cyrinx_version() and the diagnostics versions record. */
 #ifndef CYRINX_VERSION_INTERNAL_H
 #define CYRINX_VERSION_INTERNAL_H
 

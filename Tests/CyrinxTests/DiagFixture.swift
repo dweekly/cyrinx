@@ -48,16 +48,7 @@ extension DiagFixture {
         let library = Array(String(cString: cyrinx_version()).utf8)
         v.library_version_length = UInt32(library.count)
         Diag.setBytes(&v.library_version, library.map { UInt8($0) } + [0])
-        // h0 = 32 zero bytes; h(i+1) = SHA-256(h(i) || identity(i)).
-        var chain = [UInt8](repeating: 0, count: 32)
-        var index = 0
-        while index < cyrinx_profile_v2_get_count_all() {
-            var profile = C3V2.emptyProfile()
-            _ = cyrinx_profile_v2_get_by_index_all(index, &profile)
-            chain = Diag.sha256(chain + Diag.bytes(profile.identity_sha256))
-            index += 1
-        }
-        Diag.setBytes(&v.registry_sha256, chain)
+        Diag.setBytes(&v.registry_sha256, Diag.registryChain())
         return v
     }
 

@@ -127,6 +127,19 @@ enum Diag {
         return digest
     }
 
+    /// The chained registry digest: h0 = 32 zero bytes, h(i+1) = SHA-256(h(i) || identity(i)).
+    static func registryChain() -> [UInt8] {
+        var chain = [UInt8](repeating: 0, count: 32)
+        var index = 0
+        while index < cyrinx_profile_v2_get_count_all() {
+            var profile = C3V2.emptyProfile()
+            _ = cyrinx_profile_v2_get_by_index_all(index, &profile)
+            chain = sha256(chain + bytes(profile.identity_sha256))
+            index += 1
+        }
+        return chain
+    }
+
     /// Run `body` inside an allocator probe window on this thread; returns allocations plus
     /// deallocations counted, or nil when the probe could not open a window.
     static func allocatorCalls(_ body: () -> Void) -> UInt64? {

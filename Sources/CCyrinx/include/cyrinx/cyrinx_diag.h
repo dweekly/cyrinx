@@ -17,10 +17,9 @@
  *   offset 28  u16 time_domain     CYRINX_DIAG_TIME_*
  *   offset 30  u16 flags           zero; readers ignore bits they do not know
  * Payload fields are little-endian, in the order of the decoded structure's
- * fields (reserved fields and lengths omitted); doubles are their IEEE-754
- * bit patterns, strings and
- * byte strings a u16 length then the bytes, repeated groups the entries
- * counted by an earlier field.
+ * fields (reserved fields and length fields omitted): integers at their
+ * width; a fixed-size byte array (a SHA-256 digest) as exactly its bytes,
+ * with no length; a variable-length string as a u16 length then its bytes.
  *
  * Compatibility rules, which let an older reader skip what it does not know:
  *   - a kind's schema version grows only by appending payload fields, so a
@@ -51,12 +50,8 @@
  * exactly (records_dropped, bytes_dropped, first and last dropped sequence).
  * The producer never overwrites a record the consumer has not drained.
  *
- * Receiver records. cyrinx_stream_rx.h (C3-09) is not yet on main. Kind
- * numbers CYRINX_DIAG_KIND_RESERVED_RX_EVENT and _RX_SNAPSHOT are reserved
- * for its event and snapshot; when it lands they are added as new kinds with
- * their own record functions, decoding into cyrinx_stream_rx_event_t and
- * cyrinx_stream_rx_snapshot_t. A reader built before then skips them like
- * any unknown kind.
+ * Kinds 12 and 13 are reserved for the streaming receiver's event and
+ * snapshot (cyrinx_stream_rx.h, C3-09, not yet on main).
  */
 #ifndef CYRINX_DIAG_H
 #define CYRINX_DIAG_H
@@ -123,8 +118,11 @@ typedef struct cyrinx_diag_allocator {
 #define CYRINX_DIAG_RECORDER_SNAPSHOT_ABI_VERSION 1u
 #define CYRINX_DIAG_RECORDER_SNAPSHOT_V1_SIZE 104u
 
-/* Each counter is exact. While a producer call runs concurrently the counters
- * are not one atomic view: each is the latest the producer has published. */
+/* Each counter is exact, except ring_high_water_bytes, which is the largest
+ * occupancy the producer observed just after storing a record: a value that
+ * occurred, at most the true peak, and equal to it when the consumer does not
+ * drain during a producer call. While a producer call runs concurrently the
+ * counters are not one atomic view: each is the latest published. */
 typedef struct cyrinx_diag_recorder_snapshot {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -289,8 +287,10 @@ typedef struct cyrinx_diag_versions {
     uint32_t registered_profiles;          /* cyrinx_profile_v2_get_count_all() */
     uint32_t library_version_length;
     char library_version[32]; /* semantic version, NUL-terminated */
-    /* SHA-256 over the identity digests of every registered profile, in
-     * whole-registry order: one value that changes when any profile does. */
+    /* A chained digest of every registered profile's identity, in
+     * whole-registry order (cyrinx_profile_v2_get_by_index_all): h0 is 32 zero
+     * bytes, h(i+1) = SHA-256(h(i) || identity_sha256 of profile i), and this
+     * is h(n). One value that changes when any profile does. */
     uint8_t registry_sha256[32];
 } cyrinx_diag_versions_t;
 

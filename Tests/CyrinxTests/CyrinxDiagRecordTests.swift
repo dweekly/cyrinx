@@ -2,21 +2,9 @@ import CCyrinx
 import Foundation
 import Testing
 
-/// Diagnostic records (C3-26): layouts, a round trip of every kind, forward compatibility,
-/// argument checks and text rules.
+/// Diagnostic records (C3-26): kinds, a round trip of every kind, the wire layout, forward
+/// compatibility and malformed input. Structure layouts are pinned by _Static_asserts in C.
 @Suite struct CyrinxDiagRecordTests {
-    @Test func structuresHaveTheirNamedSizes() {
-        #expect(MemoryLayout<cyrinx_diag_recorder_config_t>.size == Int(CYRINX_DIAG_RECORDER_CONFIG_V1_SIZE))
-        #expect(
-            MemoryLayout<cyrinx_diag_recorder_snapshot_t>.size == Int(CYRINX_DIAG_RECORDER_SNAPSHOT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_record_view_t>.size == Int(CYRINX_DIAG_RECORD_VIEW_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_versions_t>.size == Int(CYRINX_DIAG_VERSIONS_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_gap_record_t>.size == Int(CYRINX_DIAG_GAP_RECORD_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_note_record_t>.size == Int(CYRINX_DIAG_NOTE_RECORD_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_record_view_t>.offset(of: \.payload_offset) == 48)
-        #expect(CYRINX_DIAG_STATUS_DROPPED == CYRINX_STATUS_ERR_BUSY)
-    }
-
     @Test func kindNamesAndVersions() {
         let kinds = [CYRINX_DIAG_KIND_VERSIONS, CYRINX_DIAG_KIND_GAP, CYRINX_DIAG_KIND_NOTE]
         for (kind, name) in zip(kinds, ["versions", "gap", "note"]) {
@@ -70,6 +58,42 @@ import Testing
             [11, 0, 1, 0, 9, 0, 0, 0] + u64(2) + u64(0) + [7, 0, 0, 0, 0, 0, 0, 0]
             + [2, 1, 0, 0, 3, 0, 0xC3, 0xA9, 0x21]
         #expect(bytes == gap + note)
+    }
+
+    /// The versions payload built here from the header's rules alone: nine u32 values, the
+    /// library version as a u16 length and its bytes, then the 32-byte registry digest with no
+    /// length prefix, chained as the header specifies.
+    @Test func versionsPayloadIsPinned() throws {
+        let recorder = try Diag.Recorder()
+        #expect(cyrinx_diag_record_versions(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0) == CYRINX_STATUS_OK)
+        let bytes = try recorder.drainAll()
+        let u32 = { (value: UInt32) in (0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
+        var numbers: [UInt32] = [1, CYRINX_PROFILE_V2_ABI_VERSION, CYRINX_BATCH_RESULT_ABI_VERSION]
+        numbers += [CYRINX_STREAM_TX_EVENT_ABI_VERSION, CYRINX_SESSION_ABI_VERSION]
+        numbers += [CYRINX_CONTROL_WIRE_VERSION]
+        numbers += [CYRINX_CONTROL_GEOMETRY_ABI_VERSION, UInt32(CYRINX_BULK_AUTO_V1_POLICY_VERSION)]
+        numbers += [UInt32(cyrinx_profile_v2_get_count_all())]
+        let library = Array(String(cString: cyrinx_version()).utf8)
+        let payload = numbers.flatMap(u32) + [UInt8(library.count), 0] + library + Diag.registryChain()
+        #expect(Array(bytes[32...]) == payload)
+        #expect(Array(bytes[4..<8]) == u32(UInt32(payload.count)))
+    }
+
+    /// A view saved from an earlier drain into the same buffer is not paired with the record
+    /// that now occupies those bytes.
+    @Test func aStaleViewIsRejected() throws {
+        let recorder = try Diag.Recorder()
+        #expect(cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_SAMPLE_CLOCK, 100, 1, 2, 3) == 0)
+        let first = try recorder.drainAll()
+        let stale = try Diag.records(first)[0]
+        #expect(cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_SAMPLE_CLOCK, 200, 1, 2, 3) == 0)
+        let second = try recorder.drainAll()
+        #expect(second.count == first.count)
+        var gap = Diag.prefixed(
+            cyrinx_diag_gap_record_t(), size: CYRINX_DIAG_GAP_RECORD_V1_SIZE,
+            version: CYRINX_DIAG_GAP_RECORD_ABI_VERSION)
+        #expect(Diag.decode(second, stale, into: &gap) == CYRINX_STATUS_ERR_DECODE)
+        #expect(Diag.decode(second, try Diag.records(second)[0], into: &gap) == CYRINX_STATUS_OK)
     }
 
     // MARK: - Forward compatibility

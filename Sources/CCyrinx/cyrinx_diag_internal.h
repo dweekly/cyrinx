@@ -1,9 +1,6 @@
-/* Internal record codec shared by the diagnostic recorder, bundle and export
- * code. Not installed.
- *
- * Each record kind is described by a table of fields. The same table drives
- * encoding (struct -> little-endian payload), decoding (payload -> struct)
- * and the field names other writers use, so the three cannot disagree.
+/* Internal record codec of the diagnostic records. Not installed. Each record kind is described by a table of
+ * fields. The same table drives encoding (struct -> little-endian payload), decoding (payload -> struct) and
+ * the field names other writers use, so the three cannot disagree.
  */
 #ifndef CYRINX_DIAG_INTERNAL_H
 #define CYRINX_DIAG_INTERNAL_H
