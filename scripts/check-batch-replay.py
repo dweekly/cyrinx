@@ -118,13 +118,19 @@ def fixture_bytes(case, archive):
         with source.open("rb") as file:
             if hashlib.file_digest(file, "sha256").hexdigest() != case["source_sha256"]:
                 raise ValueError(f"source digest mismatch for {source}")
-        if "member" in case:
-            with np.load(source, allow_pickle=False) as arrays:
-                samples = arrays[case["member"]]
-        else:
-            samples = np.load(source, allow_pickle=False)
         start, count = case["start"], case["samples"]
-        pcm = samples[start:start + count].astype("<f4").tobytes()
+        if source.suffix == ".pcm":
+            # A phone's raw recording: int16, two channels interleaved. One channel is channel 0;
+            # two stay interleaved. Converted as the over-the-air screen converted it.
+            window = np.fromfile(source, "<i2").reshape(-1, 2)[start:start + count]
+            window = window if case.get("channels", 1) == 2 else window[:, 0]
+            pcm = (window.reshape(-1).astype(np.float32) / 32768).astype("<f4").tobytes()
+            count *= case.get("channels", 1)
+        elif "member" in case:
+            with np.load(source, allow_pickle=False) as arrays:
+                pcm = arrays[case["member"]][start:start + count].astype("<f4").tobytes()
+        else:
+            pcm = np.load(source, allow_pickle=False)[start:start + count].astype("<f4").tobytes()
         if len(pcm) != 4 * count:
             raise ValueError(f"truncated window in {source}")
     if sha(pcm) != case["pcm_sha256"]:
@@ -191,9 +197,14 @@ def profile_facts(case, manifest):
                 frame_samples=manifest["frame_samples"][key])
 
 
+def channel_count(case):
+    """Channels interleaved in a case's capture: a second microphone file, or a recording's two."""
+    return 2 if "secondary_path" in case else case.get("channels", 1)
+
+
 def expectation(case, manifest, pcm):
     """What every binding must report for this case, from the list and the input itself."""
-    channels = 2 if "secondary_path" in case else 1
+    channels = channel_count(case)
     if case.get("status", 0) == DECODE_FAILURE:
         # The decoder gave up after reading the capture. It still reports which profile it was
         # given, what that profile needs, how much it read and what it saw, with nothing produced.
@@ -316,7 +327,7 @@ PROFILE_FIELDS = {"profile", "registered_profile"}
 FAILURE_FIELDS = {"blocks", "receiver", "reason", "clipping", "nonfinite", "metrics"}
 DECODED_FIELDS = {"mask", "receiver", "reason", "valid_payload_sha256", "clipping", "nonfinite", "metrics"}
 FILE_FIELDS = {"path"}, {"secondary_path", "dropout", "gain", "nonfinite_at", "truncate", "delay", "status"}
-RECORDING_FIELDS = {"archive", "source_sha256", "start", "samples"}, {"member", "research"}
+RECORDING_FIELDS = {"archive", "source_sha256", "start", "samples"}, {"member", "research", "channels"}
 RESEARCH_PROFILE = 2  # The control geometry is the only one the research lane decodes.
 
 
@@ -393,6 +404,9 @@ def validate_case(case, profile_count, registered=()):
                                 or not all(type(v) is int for v in dropout.values())
                                 or not 0 < dropout["width"] <= dropout["period"]):
         raise ValueError(f"{name}: dropout needs whole-number period and width, with width within the period")
+    if "channels" in case and (case["channels"] != 2 or not case["archive"].endswith(".pcm")):
+        # One channel is the default; two apply only to a raw two-channel recording.
+        raise ValueError(f"{name}: channels is 2, for a .pcm recording only")
     research = case.get("research")
     if research is not None and (profile != RESEARCH_PROFILE or not isinstance(research, dict)
                                  or research.keys() != {"mask", "valid_payload_sha256"}):
@@ -474,6 +488,12 @@ def execute(args, report):
     manifest = json.loads(args.manifest.read_bytes())
     validate_manifest(manifest)
     cases = [case for case in manifest["cases"] if not args.digital_only or "archive" not in case]
+    skipped = [case["name"] for case in manifest["cases"] if case not in cases]
+    if skipped:
+        # Said aloud, so a digital run is never read as covering the recordings.
+        print(f"--digital-only: skipping {len(skipped)} retained recordings not in the checkout: "
+              + ", ".join(skipped), flush=True)
+        report["skipped"] = {"reason": "--digital-only: recording not in the checkout", "fixtures": skipped}
     # The tier names the evidence this run reads, whichever flags selected it.
     report["tier"] = "retained" if any("archive" in case for case in cases) else "digital"
     if not cases:
@@ -558,7 +578,7 @@ def execute(args, report):
                     # Named before the probe runs, so a crash or a sanitizer report is attributed.
                     report["checking"] = f"{backend}/{name}/{case['name']}"
                     packet = run([*cmd, probe_profile(case), windows[case["name"]],
-                                  2 if "secondary_path" in case else 1])
+                                  channel_count(case)])
                     packet = judge(backend, name, case, packet, reference)
                     # Bindings share one C build, so their records are identical to the byte. The
                     # sanitized probe is a separate build and is held to the tolerances instead.

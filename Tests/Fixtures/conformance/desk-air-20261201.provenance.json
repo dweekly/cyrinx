@@ -1,0 +1,410 @@
+[
+ {
+  "case": "desk-air-p11-pixel-control",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-11 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
+  },
+  "receiver": {
+   "serial": "38291JEHN00306",
+   "model": "Pixel 7a",
+   "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 2,
+  "channel_order": "channel 0 is the decoder's primary",
+  "frame": {
+   "slot": 0,
+   "schedule_label": "dense control, scrambled",
+   "payload": "dense-0"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 42530, window [39458, 240994)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "0900303b8b36d00c5e00d87401832d25f07f9681958449a4587bfdbcefb0fb60",
+  "window_float32_sha256": "ffee947ab11a8b390cf0c9779bd43b14be82d9c5e34d3d1013dead142a1b8b3b",
+  "blocks_valid_verified_against_transmitter": "21/21"
+ },
+ {
+  "case": "desk-air-p11-pixel-record",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-11 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
+  },
+  "receiver": {
+   "serial": "38291JEHN00306",
+   "model": "Pixel 7a",
+   "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 2,
+  "channel_order": "channel 0 is the decoder's primary",
+  "frame": {
+   "slot": 1,
+   "schedule_label": "record A, scrambled",
+   "payload": "record-A"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 42530, window [241922, 443458)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "0900303b8b36d00c5e00d87401832d25f07f9681958449a4587bfdbcefb0fb60",
+  "window_float32_sha256": "3d687dee5006e373aca9fcf59ad9075e39be6b6390cde12a5bdfd164a0b9b2b2",
+  "blocks_valid_verified_against_transmitter": "21/21"
+ },
+ {
+  "case": "desk-air-p11-moto-control",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-11 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
+  },
+  "receiver": {
+   "serial": "ZT4226T9HB",
+   "model": "moto g - 2026",
+   "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 1,
+  "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+  "frame": {
+   "slot": 0,
+   "schedule_label": "dense control, scrambled",
+   "payload": "dense-0"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 77534, window [74462, 275998)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "6e93513c2ffb16ed3cbf9f876e22f39f09f85623fc5efc13a68279572331f3cd",
+  "window_float32_sha256": "b69a681be2503e3c2106a05abf06ab771b1c31e1d35f42d1f87b5a7a6f805f64",
+  "blocks_valid_verified_against_transmitter": "21/21"
+ },
+ {
+  "case": "desk-air-p11-moto-record",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-11 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
+  },
+  "receiver": {
+   "serial": "ZT4226T9HB",
+   "model": "moto g - 2026",
+   "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 1,
+  "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+  "frame": {
+   "slot": 1,
+   "schedule_label": "record A, scrambled",
+   "payload": "record-A"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 77534, window [276926, 478462)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "6e93513c2ffb16ed3cbf9f876e22f39f09f85623fc5efc13a68279572331f3cd",
+  "window_float32_sha256": "ff2093239c4ef32f9319b78857d81015491b2ba4e6149298b43db1cdfba90cfb",
+  "blocks_valid_verified_against_transmitter": "21/21"
+ },
+ {
+  "case": "desk-air-p12-pixel-control",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-12 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
+  },
+  "receiver": {
+   "serial": "38291JEHN00306",
+   "model": "Pixel 7a",
+   "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 2,
+  "channel_order": "channel 0 is the decoder's primary",
+  "frame": {
+   "slot": 0,
+   "schedule_label": "dense control, scrambled",
+   "payload": "dense-0"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 45645, window [42573, 244109)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "a8c32caaeaba8cfad8d8c37f3b429b38eae614e479faa9158c39329a0572d565",
+  "window_float32_sha256": "bb5b5df74336e5d8c0ba56dcde9683f0d0a12238d4287961cdbf459c057eeac6",
+  "blocks_valid_verified_against_transmitter": "42/42"
+ },
+ {
+  "case": "desk-air-p12-pixel-record",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-12 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
+  },
+  "receiver": {
+   "serial": "38291JEHN00306",
+   "model": "Pixel 7a",
+   "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 2,
+  "channel_order": "channel 0 is the decoder's primary",
+  "frame": {
+   "slot": 1,
+   "schedule_label": "record A, scrambled",
+   "payload": "record-A"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 45645, window [245037, 446573)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "a8c32caaeaba8cfad8d8c37f3b429b38eae614e479faa9158c39329a0572d565",
+  "window_float32_sha256": "1f71345256206b8c12ea3c1a0e05668f33f67984c35635acacc5251716b58e3a",
+  "blocks_valid_verified_against_transmitter": "41/42"
+ },
+ {
+  "case": "desk-air-p12-moto-control",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-12 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
+  },
+  "receiver": {
+   "serial": "ZT4226T9HB",
+   "model": "moto g - 2026",
+   "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 1,
+  "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+  "frame": {
+   "slot": 0,
+   "schedule_label": "dense control, scrambled",
+   "payload": "dense-0"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 78248, window [75176, 276712)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "f14bf45706e871541868ce47ecf05b9e9975801dd1d212b78cddc15b506043ad",
+  "window_float32_sha256": "a9cdbdddbb57b2141083313868528e1f7048511d2d1ae97a1d6757c32e0db66b",
+  "blocks_valid_verified_against_transmitter": "42/42"
+ },
+ {
+  "case": "desk-air-p12-moto-record",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-12 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
+  },
+  "receiver": {
+   "serial": "ZT4226T9HB",
+   "model": "moto g - 2026",
+   "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 1,
+  "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+  "frame": {
+   "slot": 1,
+   "schedule_label": "record A, scrambled",
+   "payload": "record-A"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 78248, window [277640, 479176)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "f14bf45706e871541868ce47ecf05b9e9975801dd1d212b78cddc15b506043ad",
+  "window_float32_sha256": "93e23db27a32d43593566314c9094dee95c38e317f17521c2ae3a1c0e7744926",
+  "blocks_valid_verified_against_transmitter": "42/42"
+ },
+ {
+  "case": "desk-air-p13-pixel-control",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-13 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
+  },
+  "receiver": {
+   "serial": "38291JEHN00306",
+   "model": "Pixel 7a",
+   "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 2,
+  "channel_order": "channel 0 is the decoder's primary",
+  "frame": {
+   "slot": 0,
+   "schedule_label": "dense control, scrambled",
+   "payload": "dense-0"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 43510, window [40438, 254262)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "a92ba9b48e12470a4bb63188ad8cc4638641e81acb0754cec1b348a50d7795c1",
+  "window_float32_sha256": "41a3ccb732e7b596b10d3c99ccf9bb85804bf2296b423733f3cd9d02425a7eac",
+  "blocks_valid_verified_against_transmitter": "32/32"
+ },
+ {
+  "case": "desk-air-p13-pixel-record",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-13 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
+  },
+  "receiver": {
+   "serial": "38291JEHN00306",
+   "model": "Pixel 7a",
+   "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 2,
+  "channel_order": "channel 0 is the decoder's primary",
+  "frame": {
+   "slot": 1,
+   "schedule_label": "record A, scrambled",
+   "payload": "record-A"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 43510, window [255190, 469014)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "a92ba9b48e12470a4bb63188ad8cc4638641e81acb0754cec1b348a50d7795c1",
+  "window_float32_sha256": "f4a08a4349f052ef34127c1372ec4cf98544f97849fb0e22b19b883a55d06aab",
+  "blocks_valid_verified_against_transmitter": "32/32"
+ },
+ {
+  "case": "desk-air-p13-moto-control",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-13 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
+  },
+  "receiver": {
+   "serial": "ZT4226T9HB",
+   "model": "moto g - 2026",
+   "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 1,
+  "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+  "frame": {
+   "slot": 0,
+   "schedule_label": "dense control, scrambled",
+   "payload": "dense-0"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 74270, window [71198, 285022)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "9bd77276156db24373a223b338a6ce1273ddd825c4ad79ecddded64bc61aebc0",
+  "window_float32_sha256": "b0e9277141e8f11ee5422309097986a6f5103fe53c5dc7e024236289b9a5e9c0",
+  "blocks_valid_verified_against_transmitter": "32/32"
+ },
+ {
+  "case": "desk-air-p13-moto-record",
+  "classification": "retained replay of an over-the-air capture",
+  "acquired": "2026-12-01",
+  "screen": "desk-air-20261201-13 (scrambler_air_screen.py record, revision 61a05daf7a3dc6881ff3ed663d1feacd9cc2ea43)",
+  "transmitter": {
+   "device": "MacBook Pro (Apple M4 Max), built-in speakers",
+   "volume_percent": 94,
+   "muted": false,
+   "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
+  },
+  "receiver": {
+   "serial": "ZT4226T9HB",
+   "model": "moto g - 2026",
+   "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
+   "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
+   "route": "HIL app rec_pcm, built-in microphones",
+   "gain": "not recorded"
+  },
+  "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+  "format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+  "channels_decoded": 1,
+  "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+  "frame": {
+   "slot": 1,
+   "schedule_label": "record A, scrambled",
+   "payload": "record-A"
+  },
+  "cut": "scrambler_air_screen.py score(): alignment 74270, window [285950, 499774)",
+  "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
+  "file_sha256": "9bd77276156db24373a223b338a6ce1273ddd825c4ad79ecddded64bc61aebc0",
+  "window_float32_sha256": "5b51aadc7dfc889b8f294a9bd46d4be702380642412fe03393a54add12dbb80b",
+  "blocks_valid_verified_against_transmitter": "32/32"
+ }
+]
