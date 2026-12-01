@@ -419,7 +419,7 @@ static cyrinx_link_event_t *emit_reject(cyrinx_link_t *link, uint64_t command, i
     return e;
 }
 
-static void emit_connection(cyrinx_link_t *link, uint32_t reason) {
+static cyrinx_link_event_t *emit_connection(cyrinx_link_t *link, uint32_t reason) {
     cyrinx_link_event_t *e = event_new(link, CYRINX_LINK_EVENT_CONNECTION);
     e->connection = link->conn.id;
     e->state = link->conn.state;
@@ -427,6 +427,7 @@ static void emit_connection(cyrinx_link_t *link, uint32_t reason) {
     e->reason = reason;
     e->peer_wire_id = link->conn.peer_wire;
     e->peer = link->conn.peer_handle;
+    return e;
 }
 
 /* ======================================================================
@@ -871,16 +872,7 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     }
     link->conn.state = state;
     link->conn.role = c->detail;
-    emit_connection(link, map_reason(c->reason));
-    if (link->ev_count > 0 || link->stats.events_dropped == 0) {
-        /* The raw engine reason, for diagnosis (the event just queued). */
-        cyrinx_link_event_t *e =
-            &link->events[(link->ev_head + link->ev_count + link->cfg.event_capacity - 1u) %
-                          link->cfg.event_capacity];
-        if (e->kind == CYRINX_LINK_EVENT_CONNECTION && e->connection == link->conn.id) {
-            e->value = c->reason;
-        }
-    }
+    emit_connection(link, map_reason(c->reason))->value = c->reason; /* the engine's own reason */
 }
 
 static void commit_transfer_info(cyrinx_link_t *link, const cyrinx_session_change_t *c) {
@@ -1386,6 +1378,9 @@ static void poll_receivers(cyrinx_link_t *link) {
             memset(&ev, 0, sizeof(ev));
             ev.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE;
             ev.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION;
+            /* No byte or validity flag of an earlier frame can reach the engine. */
+            memset(link->rx_payload, 0, link->rx_payload_cap);
+            memset(link->rx_validity, 0, link->rx_blocks);
             cyrinx_abi_status_t d = cyrinx_stream_rx_drain(
                 link->rx, &ev, link->rx_payload, link->rx_payload_cap, link->rx_validity, link->rx_blocks);
             if (d != CYRINX_STATUS_OK) {
