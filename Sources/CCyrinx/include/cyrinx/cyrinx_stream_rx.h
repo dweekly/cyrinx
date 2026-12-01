@@ -80,8 +80,10 @@ extern "C" {
 /* Lags after the first detection-threshold crossing searched for the chirp's
  * correlation peak. */
 #define CYRINX_STREAM_RX_PEAK_SEARCH_LAGS 512u
-/* Default normalized chirp-correlation threshold for detection. */
-#define CYRINX_STREAM_RX_DEFAULT_DETECTION_THRESHOLD 0.2
+/* Default normalized chirp-correlation threshold for detection, set below the
+ * lowest chirp correlation measured on the retained November captures (0.143,
+ * a capture the batch decoder demodulates with no valid block). */
+#define CYRINX_STREAM_RX_DEFAULT_DETECTION_THRESHOLD 0.12
 
 /* ---------------- Configuration ---------------- */
 #define CYRINX_STREAM_RX_CONFIG_ABI_VERSION 1u
@@ -228,11 +230,14 @@ CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_create(const cyrinx_profile_v2_t
 CYRINX_API void cyrinx_stream_rx_destroy(cyrinx_stream_rx_t *rx);
 
 /* Producer, real-time safe. Copy `frames` sample frames of interleaved PCM
- * (channel_count floats each). Zero frames is a no-op. Returns OK when every
- * frame was stored, CYRINX_STATUS_ERR_BUSY when the ring could not hold them
- * all (the stored prefix is kept and the rest recorded as one overflow gap with
- * its exact range), INVALID_ARGUMENT for a NULL context or NULL samples with
- * nonzero frames (no state change). */
+ * (channel_count floats each). Returns OK when every frame was stored,
+ * CYRINX_STATUS_ERR_BUSY when the ring could not hold them all (the stored
+ * prefix is kept and the rest recorded as one overflow gap with its exact
+ * range), INVALID_ARGUMENT for a NULL context, NULL samples with nonzero
+ * frames, or a count that would carry the absolute index past UINT64_MAX (no
+ * state change). Zero frames stores nothing but hands the worker a gap that
+ * was waiting for a free gap record; it returns ERR_BUSY while one still
+ * waits, so a producer that has stopped can flush its last gap this way. */
 CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, const float *interleaved,
                                                      size_t frames);
 
@@ -240,7 +245,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, con
  * lost before the next pushed sample (for example an input-route glitch the
  * platform reported). They consume absolute indices. Zero declares a break in
  * continuity with no samples missing. Returns OK, ERR_BUSY when the gap had to
- * be merged into a pending gap, or INVALID_ARGUMENT for a NULL context. */
+ * be merged into a pending gap, or INVALID_ARGUMENT for a NULL context or a
+ * count that would carry the absolute index past UINT64_MAX. */
 CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_declare_gap(cyrinx_stream_rx_t *rx, uint64_t missing_frames);
 
 /* Worker. Move pushed samples into history, search for chirps, decode every

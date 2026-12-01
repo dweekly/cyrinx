@@ -64,6 +64,11 @@ _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, process_blocked) == 184, "s
 #define SRX_TAIL ((uint64_t)CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES)
 #define SRX_PEAK_LAGS ((uint64_t)CYRINX_STREAM_RX_PEAK_SEARCH_LAGS)
 #define SRX_HISTORY_SLACK 16384u
+/* A chirp found inside the nominal span of the frame just delivered is taken as
+ * a new frame only if its normalized correlation is at least this fraction of
+ * that frame's chirp. A heuristic: room echoes and data symbols correlate far
+ * more weakly than a direct-path chirp; a new transmission's chirp does not. */
+#define SRX_INSIDE_FRAME_RATIO 0.7
 #define SRX_DEFAULT_EVENTS 16u
 #define SRX_GAPS CYRINX_STREAM_RX_GAP_RECORDS
 
@@ -135,6 +140,9 @@ struct cyrinx_stream_rx {
     uint64_t trigger_lag;
     uint32_t trigger_channel;
     uint64_t peak;
+    double peak_score;
+    double last_peak_score;
+    uint64_t last_frame_end;
     uint32_t reacquiring;
     uint64_t reacquire_from;
     uint32_t ev_head;
@@ -369,6 +377,9 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->trigger_lag = 0;
     rx->trigger_channel = 0;
     rx->peak = 0;
+    rx->peak_score = 0.0;
+    rx->last_peak_score = 0.0;
+    rx->last_frame_end = 0;
     rx->reacquiring = 0;
     rx->reacquire_from = 0;
     rx->ev_head = 0;
@@ -520,18 +531,23 @@ void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags
     }
 }
 
+static double srx_finite(float sample) {
+    double value = (double)sample;
+    return isfinite(value) ? value : 0.0; /* detection only; the decoder sees the raw sample */
+}
+
 /* Direct correlation of `count` lags against the chirp, the batch decoder's
- * definition: argmax of |sum x[i+k] chirp[k]|, earliest lag on a tie,
- * non-finite lags skipped. Returns the offset of the best lag (0 if none is
- * finite). */
-static uint64_t srx_direct_peak(cyrinx_stream_rx_t *rx, const float *x, uint64_t count) {
+ * definition (argmax of |sum x[i+k] chirp[k]|, earliest lag on a tie), with
+ * non-finite samples read as zero as in the FFT detector. Returns the offset
+ * of the best lag and writes its normalized correlation to *out_score. */
+static uint64_t srx_direct_peak(cyrinx_stream_rx_t *rx, const float *x, uint64_t count, double *out_score) {
     srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_CORRELATION);
     uint64_t best_i = 0;
     double best = -1.0;
     for (uint64_t i = 0; i < count; ++i) {
         double acc = 0.0;
         for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
-            acc += (double)x[i + k] * rx->chirp[k];
+            acc += srx_finite(x[i + k]) * rx->chirp[k];
         }
         double a = fabs(acc);
         if (a > best) {
@@ -539,6 +555,12 @@ static uint64_t srx_direct_peak(cyrinx_stream_rx_t *rx, const float *x, uint64_t
             best_i = i;
         }
     }
+    double energy = 0.0;
+    for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+        double v = srx_finite(x[best_i + k]);
+        energy += v * v;
+    }
+    *out_score = energy > 0.0 ? best / sqrt(rx->chirp_energy * energy) : 0.0;
     return best_i;
 }
 
@@ -554,7 +576,8 @@ static void srx_inject_faults(cyrinx_stream_rx_t *rx, uint32_t flags, const floa
     }
     if ((flags & CYRINX_STREAM_RX_FAULT_CORRELATE_IN_PUSH) != 0 && samples != NULL &&
         frames * rx->channels >= SRX_CHIRP_LEN) {
-        (void)srx_direct_peak(rx, samples, 1);
+        double score = 0.0;
+        (void)srx_direct_peak(rx, samples, 1, &score);
     }
     if ((flags & CYRINX_STREAM_RX_FAULT_FFT_IN_PUSH) != 0) {
         srx_fft_forward(rx, rx->det_time, rx->det_x_re, rx->det_x_im);
@@ -607,11 +630,17 @@ static int srx_record_gap(cyrinx_stream_rx_t *rx, uint64_t length, uint32_t caus
 }
 
 cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, const float *interleaved, size_t frames) {
-    if (rx == NULL || (interleaved == NULL && frames != 0)) {
+    if (rx == NULL || (interleaved == NULL && frames != 0) || (uint64_t)frames > UINT64_MAX - rx->prod_abs) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (frames == 0) {
-        return CYRINX_STATUS_OK;
+        /* Stores nothing, but hands over a gap still pending for want of a free
+         * record, so a stream that has stopped can still report its last gap. */
+        srx_rt_enter(rx);
+        srx_publish_pending(rx);
+        cyrinx_abi_status_t pending = rx->pending_active ? CYRINX_STATUS_ERR_BUSY : CYRINX_STATUS_OK;
+        srx_rt_leave(rx);
+        return pending;
     }
     srx_rt_enter(rx);
     uint32_t faults = atomic_load_explicit(&rx->fault_flags, memory_order_relaxed);
@@ -660,7 +689,7 @@ cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, const float *i
 }
 
 cyrinx_abi_status_t cyrinx_stream_rx_declare_gap(cyrinx_stream_rx_t *rx, uint64_t missing_frames) {
-    if (rx == NULL) {
+    if (rx == NULL || missing_frames > UINT64_MAX - rx->prod_abs) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     srx_rt_enter(rx);
@@ -807,8 +836,11 @@ static void srx_detect_block(cyrinx_stream_rx_t *rx, uint64_t n_lags) {
     rx->search_pos += n_lags;
 }
 
-/* Decode the pending frame over [peak - LEAD, end) and queue the FRAME event. */
-static void srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
+/* Decode the pending frame over [peak - LEAD, end) and queue the FRAME event.
+ * A status other than OK or ERR_DECODE (the decoder could not run, for example
+ * for want of memory) is returned without queuing anything or moving on, so
+ * the caller can retry the same frame. */
+static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
     srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
     uint64_t start = rx->peak > SRX_LEAD ? rx->peak - SRX_LEAD : 0;
     if (start < rx->hist_start) {
@@ -838,6 +870,9 @@ static void srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
     memset(validity, 0, rx->n_blocks);
     cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
         &rx->profile, &input, payload, (size_t)rx->payload_bytes, validity, rx->n_blocks, &result);
+    if (status != CYRINX_STATUS_OK && status != CYRINX_STATUS_ERR_DECODE) {
+        return status;
+    }
 
     event->kind = CYRINX_STREAM_RX_EVENT_FRAME;
     event->status = status;
@@ -865,14 +900,14 @@ static void srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
         rx->reacquiring = 0;
     }
     rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
-    /* A frame with no valid block may have been a lone or cut-off chirp ahead of
-     * a real frame, so only that chirp is skipped; otherwise the scan resumes
-     * just before the decoded frame's end, where a back-to-back frame starts. */
-    if (status != CYRINX_STATUS_OK || event->blocks_ok == 0) {
-        rx->search_pos = rx->peak + SRX_CHIRP_LEN;
-    } else {
-        rx->search_pos = rx->peak + rx->frame_samples - SRX_LEAD;
-    }
+    /* The scan resumes just past this chirp's peak search, not at the frame's
+     * nominal end: a transmission can stop early and the next frame start
+     * inside the nominal span. Later chirps inside the span are then held to
+     * SRX_INSIDE_FRAME_RATIO of this chirp's correlation (see the peak step). */
+    rx->search_pos = rx->peak + SRX_PEAK_LAGS;
+    rx->last_peak_score = rx->peak_score;
+    rx->last_frame_end = rx->peak + rx->frame_samples;
+    return CYRINX_STATUS_OK;
 }
 
 /* Give up a pending detection, keeping the scan moving past it. */
@@ -911,13 +946,26 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                     rx->process_blocked += 1;
                     return CYRINX_STATUS_ERR_BUSY;
                 }
-                srx_decode_frame(rx, hist_end >= full_end ? full_end : hist_end);
+                cyrinx_abi_status_t status = srx_decode_frame(rx, hist_end >= full_end ? full_end : hist_end);
+                if (status != CYRINX_STATUS_OK) {
+                    return status;
+                }
                 continue;
             }
         } else if (rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING) {
             if (hist_end >= rx->trigger_lag + SRX_PEAK_LAGS - 1 + SRX_CHIRP_LEN) {
                 const float *x = rx->hist[rx->trigger_channel] + (rx->trigger_lag - rx->hist_start);
-                rx->peak = rx->trigger_lag + srx_direct_peak(rx, x, SRX_PEAK_LAGS);
+                double score = 0.0;
+                uint64_t peak = rx->trigger_lag + srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score);
+                if (peak < rx->last_frame_end && score < SRX_INSIDE_FRAME_RATIO * rx->last_peak_score) {
+                    /* An echo or a data-symbol correlation inside the frame just
+                     * delivered, weaker than that frame's chirp: not a frame. */
+                    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
+                    rx->search_pos = peak + 1;
+                    continue;
+                }
+                rx->peak = peak;
+                rx->peak_score = score;
                 rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
                 continue;
             }

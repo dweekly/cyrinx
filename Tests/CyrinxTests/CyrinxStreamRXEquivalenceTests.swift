@@ -240,13 +240,15 @@ import Testing
         #expect(SRX.feed(monoRx, mono, chunks: [total]).isEmpty, "primary alone stays below the threshold")
     }
 
-    /// A lone chirp (a cut-off transmission) shortly before a complete frame: the lone chirp's
-    /// failed decode must not hide the frame that follows it.
-    @Test func loneChirpBeforeFrameDoesNotHideIt() throws {
-        let fixture = try Self.makeCase(id: 8, channels: 1, silences: [6_096, 1_000], seed: 14)
+    /// A lone or cut-off chirp shortly before a complete frame: its failed decode must not hide
+    /// the frame that follows it. Lengths are the whole chirp and a chirp interrupted at 2,000.
+    @Test(arguments: [Int(CYRINX_BULK_CHIRP_LEN), 2_000])
+    func loneChirpBeforeFrameDoesNotHideIt(length: Int) throws {
+        let fixture = try Self.makeCase(
+            id: 8, channels: 1, silences: [1_000 + length + 1_000, 1_000], seed: 14)
         var samples = fixture.capture.interleaved
         let start = fixture.capture.frameStarts[0]
-        for index in 0..<Int(CYRINX_BULK_CHIRP_LEN) {
+        for index in 0..<length {
             samples[1_000 + index] += 0.8 * samples[start + index]
         }
         var capture = fixture.capture
@@ -257,5 +259,67 @@ import Testing
         let delivered = frames.filter { $0.frameStart == UInt64(start) }
         #expect(delivered.map(\.decision) == [fixture.references[0]])
         #expect(frames.allSatisfy { $0.frameStart == UInt64(start) || $0.decision.blocksOk == 0 })
+    }
+}
+
+/// Truncated transmissions, non-finite samples and producer index limits.
+extension CyrinxStreamRXEquivalenceTests {
+    /// A frame cut 512 samples short and followed at once by a complete frame: both are found,
+    /// because the scan does not skip the first frame's nominal span.
+    @Test func truncatedFrameFollowedAtOnceByAnother() throws {
+        let fixture = try Self.makeCase(id: 8, channels: 1, silences: [2_000, 0, 1_000], seed: 17)
+        let starts = fixture.capture.frameStarts
+        var capture = fixture.capture
+        capture.interleaved.removeSubrange((starts[1] - 512)..<starts[1])
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 18))
+            .compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(starts[0]), UInt64(starts[1] - 512)])
+        #expect(frames.last?.decision == fixture.references[1])
+    }
+
+    /// A NaN inside the chirp: the frame is located at its true start (non-finite samples read as
+    /// zero for detection, as in the FFT stage), so a continuity break right after the frame's
+    /// last sample does not cut it, and the decision is the batch one.
+    @Test func nonfiniteChirpSampleKeepsTheFrameStart() throws {
+        let fixture = try Self.makeCase(id: 8, channels: 1, silences: [3_000, 2_000], seed: 19)
+        let start = fixture.capture.frameStarts[0]
+        var capture = fixture.capture
+        capture.interleaved[start + 2] = .nan
+        let reference = try #require(SRX.references(fixture.profile, capture))
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let end = start + capture.frameSamples
+        capture.interleaved.withUnsafeBufferPointer { buffer in
+            _ = rx.push(buffer, from: 0, to: end)
+            #expect(cyrinx_stream_rx_declare_gap(rx.handle, 0) == CYRINX_STATUS_OK)
+            _ = rx.push(buffer, from: end, to: capture.sampleFrames)
+        }
+        rx.process()
+        let frames = rx.drainAll().compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(start)])
+        #expect(frames.map(\.decision) == reference)
+    }
+
+    /// Producer calls that would carry the absolute index past UINT64_MAX are refused, and a gap
+    /// left waiting for a free record is handed over by a zero-length push.
+    @Test func producerIndexCannotWrapAndLastGapCanBeFlushed() throws {
+        let profile = try #require(SRX.profile(1))
+        var config = SRX.config(channels: 1)
+        config.max_queued_events = 64
+        let rx = try #require(SRX.Receiver(profile, channels: 1, config: config))
+        #expect(cyrinx_stream_rx_declare_gap(rx.handle, 1) == CYRINX_STATUS_OK)
+        #expect(cyrinx_stream_rx_declare_gap(rx.handle, .max) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        for _ in 0..<Int(CYRINX_STREAM_RX_GAP_RECORDS) {
+            _ = cyrinx_stream_rx_declare_gap(rx.handle, 1)
+        }
+        rx.process()
+        var gaps = rx.drainAll().compactMap(\.gap)
+        #expect(gaps.count == Int(CYRINX_STREAM_RX_GAP_RECORDS))
+        #expect(rx.snapshot().producer_position == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
+        #expect(cyrinx_stream_rx_push(rx.handle, nil, 0) == CYRINX_STATUS_OK)
+        rx.process()
+        gaps += rx.drainAll().compactMap(\.gap)
+        #expect(gaps.last?.end == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
+        #expect(rx.snapshot().consumer_position == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
     }
 }
