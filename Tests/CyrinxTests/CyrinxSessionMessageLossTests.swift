@@ -101,7 +101,8 @@ enum BestEffort {
     @Test func aSinkFailureIsRetriedInALaterTurn() throws {
         var refusals = 2
         let outcome = try BestEffort.run(seed: 8, size: 5000) { air in
-            air.sinkRefuses = { _ in
+            air.sinkRefuses = { _, bulk in
+                guard bulk else { return false }
                 refusals -= 1
                 return refusals >= 0
             }
