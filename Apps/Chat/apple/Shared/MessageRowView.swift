@@ -65,7 +65,7 @@ struct MessageRowView: View {
 
     private var bubbleAccessibilityLabel: String {
         let directionWord = message.direction == .outgoing ? "You" : "Peer"
-        return "\(directionWord): \(message.body)."
+        return "\(directionWord): \(ChatDisplayText.visible(message.body))."
     }
 
     private var statusText: String {

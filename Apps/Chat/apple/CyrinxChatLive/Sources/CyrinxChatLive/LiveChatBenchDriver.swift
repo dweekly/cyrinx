@@ -55,7 +55,12 @@ public final class LiveChatBenchDriver {
             }
             if doneAt == nil && finished { doneAt = Date() }
             if let doneAt, Date().timeIntervalSince(doneAt) >= options.lingerSeconds { break }
-            try? await Task.sleep(for: .milliseconds(100))
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
+        }
+        // Cancelled by the owner: stop the transport, but publish nothing.
+        if Task.isCancelled {
+            await model.teardown()
+            return false
         }
         observe()
         await model.teardown()

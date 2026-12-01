@@ -35,8 +35,7 @@ struct ChatRootView: View {
         } else {
             ProgressView()
                 .task {
-                    let live = ChatAppSession()
-                    session = live
+                    session = await ChatAppSession.makeLive()
                 }
         }
     }
@@ -100,7 +99,7 @@ struct ChatRootView: View {
                     selection: Binding(
                         get: { session.speakers },
                         set: { choice in
-                            guard choice != session.speakers else { return }
+                            guard choice != session.speakers, !session.isBench else { return }
                             ChatLiveLaunchArgs.chosenSpeakers = choice
                             UserDefaults.standard.set(choice.rawValue, forKey: ChatLiveLaunchArgs.speakersKey)
                             Task {
@@ -117,6 +116,7 @@ struct ChatRootView: View {
             } label: {
                 Label("Speakers", systemImage: "hifispeaker.2")
             }
+            .disabled(session.isBench)
             .accessibilityIdentifier("chat.speakerMenu")
         }
     #endif
@@ -128,7 +128,16 @@ struct ChatRootView: View {
     /// modifier with no view.
     private func reconnectShortcut(_ session: ChatAppSession) -> some View {
         Button("Reconnect") {
-            Task { await session.model.disconnect() }
+            if session.isLive {
+                // A live disconnect ends the link for good: start a fresh session instead.
+                guard !session.isBench else { return }
+                Task {
+                    await session.stop()
+                    self.session = nil
+                }
+            } else {
+                Task { await session.model.disconnect() }
+            }
         }
         .keyboardShortcut("n", modifiers: .command)
         .accessibilityHidden(true)
