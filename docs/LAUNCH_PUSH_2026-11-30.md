@@ -220,9 +220,18 @@ failed, because each test tool stops six seconds after it has both a local
 send outcome and the peer's message, which is before its turn comes to
 acknowledge that message; with both ends told to
 stay 45 seconds, both phones passed with receipts confirmed in both
-directions. The runs are in a comment on PR #181. A stop while an
-acknowledgement is owed still makes the peer report a delivered message as
-failed.
+directions. One transfer of 20,000 bytes each way on the Pixel 7a then
+completed with receipts confirmed, at 10:02 to 10:05 PST; whether any block
+was retransmitted in it was not established. The runs are in comments on PR
+#181. A stop while an acknowledgement is owed still makes the peer report a
+delivered message as failed.
+
+**State at the end, 10:10 PST.** Twenty pull requests merged in the
+session, counting the one that adds this paragraph, and thirty are open. The working tree is clean, every agent's branch
+is on the remote, and no job is running. Two local branches that are not on
+the remote were left in place: `wip/c320a-full` and
+`feature/air-link-desk-evidence`, both snapshots taken before their work was
+split into the open pull requests.
 
 **Throughput, on the parked branch of PR #173.** These are audio seconds
 divided by the decode worker's CPU time, not by elapsed time; the Mac's input
