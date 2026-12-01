@@ -250,6 +250,9 @@ All in Swift Testing, under `Tests/CyrinxTests`, and run by
     `cyrinx_link_set_rx_filter`), a four-frame message each way, reliable: both
     delivered hash-correct and claimed byte for byte. Each end heard 5 frames
     (4 plus one retransmission), 131 s of simulated audio for both exchanges;
+  - 20,000 bytes each way (81 segments: 2 frames of profile 12 from A, 8 of
+    profile 14 from B) with the same damage: both delivered hash-correct; A's
+    message took 3 frames, B's 9, 151 s of simulated audio in all;
   - the same damage, best effort, two frames: the sender reports
     `best-effort-complete`, the receiver `partial` with fewer segments than the
     total, nothing in the mailbox, no `received` and no `receipt-confirmed`;

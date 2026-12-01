@@ -102,6 +102,32 @@ struct CyrinxLinkEngineTests {
         #expect(damageB.frames <= 64 && damageA.frames <= 64)
     }
 
+    @Test("20,000 bytes each way with one block damaged in every frame: the bench's large message")
+    func twentyKilobytesEachWay() throws {
+        let pair = try makeLinkPair(
+            seed: 25, configureA: { $0.max_message_bytes = 32768 },
+            configureB: { $0.max_message_bytes = 32768 })
+        let damageA = BlockDamage()
+        let damageB = BlockDamage()
+        damageA.attach(to: pair.a)
+        damageB.attach(to: pair.b)
+        let fromA = linkTestPayload(20000, seed: 5)
+        let fromB = linkTestPayload(20000, seed: 6)
+        let done = runConnected(pair, fromA: fromA, fromB: fromB, seconds: 900) {
+            pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
+                && pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
+                && !pair.a.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
+                && !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
+        }
+        #expect(
+            done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
+        try expectDelivered(fromA, from: pair.a, to: pair.b)
+        try expectDelivered(fromB, from: pair.b, to: pair.a)
+        print(
+            "20 kB each way, one block damaged per frame: B heard \(damageB.frames) frames from A (2 needed), "
+                + "A heard \(damageA.frames) frames from B (8 needed), audio \(pair.position / 48000) s")
+    }
+
     @Test("With one block damaged in every frame, best effort reports partial and never delivers")
     func bestEffortNeverFalselyDelivers() throws {
         let pair = try makeLinkPair(
