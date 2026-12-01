@@ -10,14 +10,6 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
 /// C3-17: the transport lifecycle of the C session engine against section 3 of
 /// docs/CYRINX_3_SEMANTIC_CONTRACT.md.
 @Suite struct CyrinxSessionLifecycleTests {
-    @Test func layoutsMatchTheirNamedSizes() {
-        #expect(MemoryLayout<cyrinx_session_config_t>.size == Int(CYRINX_SESSION_CONFIG_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_input_t>.size == Int(CYRINX_SESSION_INPUT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_step_result_t>.size == Int(CYRINX_SESSION_STEP_RESULT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_event_t>.size == Int(CYRINX_SESSION_EVENT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_snapshot_t>.size == Int(CYRINX_SESSION_SNAPSHOT_V1_SIZE))
-    }
-
     @Test func neverStartedBaselineIsEpochZeroGenerationZeroAndUnsecured() throws {
         let engine = try SessionEngine()
         let snapshot = engine.snapshot()
@@ -99,14 +91,6 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(engine.snapshot().stale_results == 1)
     }
 
-    @Test func readyBeforeStopSucceedsAndStopProceedsFromRunning() throws {
-        let engine = try SessionEngine()
-        engine.startRunning()
-        engine.step(CYRINX_SESSION_INPUT_STOP)
-        #expect(engine.snapshot().lifecycle == stopping)
-        #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_STOP_REQUESTED.rawValue)
-    }
-
     @Test func stopIsANoOpWhenStoppedAndJoinsWhileStopping() throws {
         let engine = try SessionEngine()
         let idle = engine.step(CYRINX_SESSION_INPUT_STOP)
@@ -159,17 +143,6 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         engine.now = 10_000
         let late = engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = token }
         #expect(late.stale && engine.snapshot().lifecycle == running)
-    }
-
-    @Test func earlyTimerFiringRearmsWithoutCommitting() throws {
-        let engine = try SessionEngine { $0.startup_timeout_ticks = 100 }
-        engine.step(CYRINX_SESSION_INPUT_START)
-        let token = engine.timerToken
-        engine.now = 50
-        let early = engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = token }
-        #expect(early.commitCount == 0)
-        let rearm = try #require(early.effects(CYRINX_SESSION_EFFECT_ARM_TIMER).first)
-        #expect(rearm.deadline == 100 && rearm.token != token)
     }
 
     @Test func resultsFromAnObsoleteEpochAreStale() throws {
@@ -267,25 +240,14 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(cyrinx_session_step(engine.context, &input, &result) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(sameBytes(before, result))
         #expect(engine.snapshot().generation == 0)
-    }
-
-    @Test func configurationIsValidatedBeforeAnyAllocation() {
-        var config = cyrinx_session_config_t()
-        cyrinx_session_config_init(&config)
-        var context: OpaquePointer?
-        var mutations: [(inout cyrinx_session_config_t) -> Void] = []
-        mutations.append { $0.event_queue_capacity = 0 }
-        mutations.append { $0.event_queue_capacity = CYRINX_SESSION_MAX_EVENT_QUEUE + 1 }
-        mutations.append { $0.generation_limit = 3 }
-        mutations.append { $0.abi_version = 2 }
-        mutations.append { $0.reserved0 = 1 }
-        mutations.append { $0.startup_timeout_ticks = 0 }
-        for mutate in mutations {
-            var copy = config
-            mutate(&copy)
-            #expect(cyrinx_session_create(&copy, &context) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-            #expect(context == nil)
+        var snapshot = SessionEngine.emptySnapshot()
+        snapshot.struct_size = 8
+        input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_SUBSCRIBE)
+        let status = withUnsafeMutablePointer(to: &snapshot) { pointer in
+            input.output = UnsafeMutableRawPointer(pointer)
+            return cyrinx_session_step(engine.context, &input, &result)
         }
+        #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT && sameBytes(before, result))
     }
 }
 

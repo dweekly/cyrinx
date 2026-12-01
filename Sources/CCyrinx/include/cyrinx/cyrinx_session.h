@@ -1,35 +1,16 @@
 /* Cyrinx 3.0 serialized session engine (C3-17), experimental.
  *
- * The engine is a reducer. The caller owns one context and feeds it input
- * events, one at a time, through cyrinx_session_step. Each step reads the
- * current state and the event and produces a new state, zero or more commits
- * (each one externally visible change with its own generation), and a bounded
- * list of effects for the caller to execute: open or close the bearer, arm or
- * disarm the session timer. The engine never reads a clock, sleeps, starts a
- * thread, touches a global, or performs I/O. Time arrives as the `now` field of
- * every input (an injected monotonic tick count); randomness comes from a
- * seeded generator whose state is part of the context.
+ * A reducer: cyrinx_session_step takes one input and the current state and
+ * produces the new state, generation-tagged commits, and a bounded list of
+ * effects for the caller to run. Time is the `now` of every input; randomness
+ * is a seeded generator inside the context. No clocks, sleeps, threads,
+ * globals or I/O. A context is not concurrently callable: serialize every call
+ * on one executor (ADR 0002). All mutation happens in cyrinx_session_step; a
+ * rejected step changes nothing, and an invalid structure prefix writes no
+ * output. Obsolete results return OK with disposition DISCARDED_STALE.
  *
- * Executor contract (ADR 0002): a context is not concurrently callable. Every
- * call on one context, including the read-only ones, must be serialized by the
- * caller, normally on one serial executor. The calls may move between
- * operating-system threads. No call invokes caller code; the only callbacks are
- * the injected allocator's, and those run only inside create and destroy.
- *
- * Mutation: every change to session or observation state happens inside
- * cyrinx_session_step. cyrinx_session_snapshot and cyrinx_session_peek_event
- * only read.
- *
- * Rejection: a step that returns an error status changes nothing (no commit,
- * no effect, no token, no random draw). When the session, input or result
- * prefix is invalid it writes no output at all; otherwise the result carries
- * the status and a reason and every other field reads zero. A step whose input is valid but obsolete (a stale
- * effect token, an earlier timer) returns CYRINX_STATUS_OK with disposition
- * CYRINX_SESSION_DISPOSITION_DISCARDED_STALE and counts it in the snapshot.
- *
- * Wire formats, state machines and limits: docs/SESSION_ENGINE.md. Semantics:
- * docs/CYRINX_3_SEMANTIC_CONTRACT.md. Nothing here is a stable API yet; every
- * symbol is classified experimental in docs/api-inventory.json.
+ * Contract, limits and interpretations: docs/SESSION_ENGINE.md and
+ * docs/CYRINX_3_SEMANTIC_CONTRACT.md. Every symbol here is experimental.
  */
 #ifndef CYRINX_SESSION_H
 #define CYRINX_SESSION_H
@@ -49,6 +30,7 @@ extern "C" {
 #define CYRINX_SESSION_MAX_EFFECTS 16u     /* effects one step can request */
 #define CYRINX_SESSION_MAX_CHANGES 64u     /* typed changes in one commit */
 #define CYRINX_SESSION_MAX_EVENT_QUEUE 64u /* retained commits per cursor */
+#define CYRINX_SESSION_MAX_RUN_RECORDS 4u  /* completed runs retained for the cursor */
 
 /* ---------------- Lifecycle ---------------- */
 typedef enum {
@@ -74,7 +56,8 @@ typedef enum {
     CYRINX_SESSION_REASON_TIME_REVERSED = 9,        /* input `now` earlier than an earlier input */
     CYRINX_SESSION_REASON_CURSOR_BUSY = 10,         /* one live cursor already exists */
     CYRINX_SESSION_REASON_CURSOR_INVALID = 11,      /* unknown, released or invalidated cursor */
-    CYRINX_SESSION_REASON_ACK_UNKNOWN = 12          /* acknowledged a commit the cursor does not hold */
+    CYRINX_SESSION_REASON_ACK_UNKNOWN = 12,         /* acknowledged a commit the cursor does not hold */
+    CYRINX_SESSION_REASON_HISTORY_FULL = 13         /* START would need to discard an unseen run record */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -195,7 +178,7 @@ typedef struct cyrinx_session_step_result {
     uint64_t first_generation; /* first commit of this step, 0 when none */
     uint64_t last_generation;  /* last commit of this step, 0 when none */
     uint64_t handle;           /* SUBSCRIBE: the new cursor id */
-    uint64_t value;            /* reserved for kind-specific results; 0 */
+    uint64_t value;            /* START refused in failed: the retained host status (as uint32) */
     uint32_t commit_count;
     uint32_t reserved0;
     cyrinx_session_effect_t effects[CYRINX_SESSION_MAX_EFFECTS];
@@ -204,7 +187,7 @@ typedef struct cyrinx_session_step_result {
 /* ---------------- Observation: commits and snapshots ---------------- */
 typedef enum {
     /* state: cyrinx_session_lifecycle_t; reason: cyrinx_session_reason_t;
-     * handle: epoch. */
+     * handle: epoch; value: the host status behind the reason, as uint32. */
     CYRINX_SESSION_CHANGE_LIFECYCLE = 1
 } cyrinx_session_change_kind_t;
 
@@ -230,7 +213,17 @@ typedef struct cyrinx_session_event {
     cyrinx_session_change_t changes[CYRINX_SESSION_MAX_CHANGES];
 } cyrinx_session_event_t;
 
-#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 128u
+/* How one completed run started and ended. */
+typedef struct cyrinx_session_run_record {
+    uint64_t epoch;
+    uint64_t stopped_generation; /* the commit that reached stopped */
+    uint32_t start_reason;       /* REASON_NONE when the run reached running */
+    int32_t start_status;        /* status the host reported for the bearer open, if any */
+    uint32_t end_reason;         /* cause of stopped, as in the lifecycle change */
+    int32_t end_status;          /* status the host reported for the bearer close */
+} cyrinx_session_run_record_t;
+
+#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 248u
 
 /* An atomic view of the state after the last commit. */
 typedef struct cyrinx_session_snapshot {
@@ -253,13 +246,14 @@ typedef struct cyrinx_session_snapshot {
     uint64_t cursor_id;        /* the live cursor, 0 when none */
     uint64_t cursor_ack_epoch; /* last acknowledged commit of the live cursor */
     uint64_t cursor_ack_generation;
-    uint32_t cursor_overflow; /* 1 when the live cursor must rebase */
-    /* The most recent run to reach stopped: its stopped commit and cause.
-     * Kept until the next run stops, so a cursor that lost that commit to
-     * overflow recovers it from a rebase. */
-    uint32_t last_run_reason;
-    uint64_t last_run_epoch;
-    uint64_t last_run_generation;
+    uint32_t cursor_overflow;  /* 1 when the live cursor must rebase */
+    int32_t lifecycle_status;  /* host status behind lifecycle_reason; CYRINX_STATUS_OK if none */
+    uint32_t run_record_count; /* entries of run_records that are valid */
+    uint32_t reserved0;
+    /* Completed runs, oldest first: every run whose stopped commit the live
+     * cursor has not acknowledged, and always the most recent one. A cursor
+     * that rebases after losing commits learns how every run ended. */
+    cyrinx_session_run_record_t run_records[CYRINX_SESSION_MAX_RUN_RECORDS];
 } cyrinx_session_snapshot_t;
 
 /* ---------------- Entry points ---------------- */

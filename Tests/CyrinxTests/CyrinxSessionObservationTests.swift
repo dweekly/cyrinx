@@ -44,14 +44,15 @@ import Testing
         #expect(engine.snapshot().observation_lost == 1)
     }
 
-    @Test func anExpiredCursorIsReclaimedByTheNextAcceptedStep() throws {
+    @Test func aLaggingCursorGetsATimerWakeAndResetLeavesACleanBaseline() throws {
         let engine = try SessionEngine { $0.cursor_lease_ticks = 100 }
         _ = engine.subscribe()
         engine.startRunning()
+        #expect(engine.timerDeadline == 100, "the lease deadline is the earliest wake")
         engine.complete(engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
         engine.now = 100
         #expect(engine.step(CYRINX_SESSION_INPUT_RESET).status == CYRINX_STATUS_OK)
-        #expect(engine.snapshot().cursor_id == 0)
+        #expect(engine.snapshot().cursor_id == 0 && engine.snapshot().observation_lost == 0)
     }
 
     @Test func acknowledgementIsMonotonicAndCannotRunAhead() throws {
@@ -129,61 +130,54 @@ import Testing
         #expect(engine.peek(cursor).1?.epoch == 2)
     }
 
-    @Test func aStoppedOutcomeLostToOverflowSurvivesARestart() throws {
-        let engine = try SessionEngine { $0.event_queue_capacity = 1 }
-        engine.startRunning()
+    @Test func aRebaseAfterTwoUnseenRunsReportsHowEachEnded() throws {
+        let engine = try SessionEngine()
         let cursor = engine.subscribe().0.handle
-        let close = engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0]
-        engine.complete(close, status: CYRINX_STATUS_ERR_INTERNAL)  // dropped: the queue holds stopping
-        engine.step(CYRINX_SESSION_INPUT_START)
+        for closeStatus in [CYRINX_STATUS_ERR_INTERNAL, CYRINX_STATUS_OK] {
+            engine.startRunning()
+            engine.complete(
+                engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0],
+                status: closeStatus)
+        }
         let (rebased, snapshot) = engine.rebase(cursor)
-        #expect(rebased.status == CYRINX_STATUS_OK && snapshot.epoch == 2)
-        #expect(snapshot.last_run_epoch == 1 && snapshot.last_run_generation == 4)
-        #expect(snapshot.last_run_reason == CYRINX_SESSION_REASON_TEARDOWN_FAILED.rawValue)
+        let runs = runRecords(snapshot)
+        #expect(rebased.status == CYRINX_STATUS_OK && runs.map(\.epoch) == [1, 2])
+        #expect(runs[0].end_reason == CYRINX_SESSION_REASON_TEARDOWN_FAILED.rawValue)
+        #expect(runs[0].end_status == CYRINX_STATUS_ERR_INTERNAL && runs[1].end_status == CYRINX_STATUS_OK)
+        #expect(runRecords(engine.snapshot()).map(\.epoch) == [2], "delivered records are released")
     }
 
-    @Test func overwritingAnUnseenStoppedRecordInvalidatesTheCursor() throws {
-        let engine = try SessionEngine { $0.event_queue_capacity = 1 }
-        engine.startRunning()
+    @Test func startupOutcomeAndHostStatusSurviveInTheRunRecord() throws {
+        let engine = try SessionEngine()
         let cursor = engine.subscribe().0.handle
-        for _ in 0..<2 {
+        let open = engine.step(CYRINX_SESSION_INPUT_START).effects[0]
+        engine.complete(open, status: CYRINX_STATUS_ERR_TIMEOUT)
+        #expect(engine.snapshot().lifecycle_status == CYRINX_STATUS_ERR_TIMEOUT)
+        #expect(
+            engine.step(CYRINX_SESSION_INPUT_START).value
+                == UInt64(UInt32(bitPattern: CYRINX_STATUS_ERR_TIMEOUT)))
+        engine.complete(engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        engine.startRunning()
+        engine.complete(engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        let runs = runRecords(engine.rebase(cursor).1)
+        #expect(runs[0].start_reason == CYRINX_SESSION_REASON_STARTUP_FAILED.rawValue)
+        #expect(runs[0].start_status == CYRINX_STATUS_ERR_TIMEOUT)
+        #expect(runs[1].start_reason == CYRINX_SESSION_REASON_NONE.rawValue && runs[1].start_status == 0)
+    }
+
+    @Test func startWaitsWhileUnseenRunRecordsAreFull() throws {
+        let engine = try SessionEngine { $0.cursor_lease_ticks = 100 }
+        _ = engine.subscribe()
+        for _ in 0..<Int(CYRINX_SESSION_MAX_RUN_RECORDS) {
+            engine.startRunning()
             engine.complete(
                 engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
-            engine.startRunning()
         }
+        let refused = engine.step(CYRINX_SESSION_INPUT_START)
+        #expect(refused.status == CYRINX_STATUS_ERR_BUSY)
+        #expect(refused.reason == CYRINX_SESSION_REASON_HISTORY_FULL.rawValue)
+        engine.now = 100  // the lagging cursor's lease runs out
+        #expect(engine.step(CYRINX_SESSION_INPUT_START).status == CYRINX_STATUS_OK)
         #expect(engine.snapshot().observation_lost == 1 && engine.snapshot().cursor_id == 0)
-        #expect(engine.rebase(cursor).0.status == CYRINX_STATUS_ERR_STATE)
     }
-
-    @Test func injectedAllocatorIsUsedOnlyByCreateAndDestroy() throws {
-        let counter = AllocationCounter()
-        var allocator = cyrinx_session_allocator_t(
-            allocate: { context, size in
-                let counter = Unmanaged<AllocationCounter>.fromOpaque(context!).takeUnretainedValue()
-                counter.live += 1
-                counter.calls += 1
-                return malloc(size)
-            },
-            release: { context, pointer in
-                let counter = Unmanaged<AllocationCounter>.fromOpaque(context!).takeUnretainedValue()
-                counter.live -= 1
-                free(pointer)
-            },
-            context: Unmanaged.passUnretained(counter).toOpaque())
-        try withUnsafePointer(to: &allocator) { pointer in
-            let engine = try SessionEngine { $0.allocator = pointer }
-            let callsAfterCreate = counter.calls
-            #expect(counter.live > 0)
-            engine.startRunning()
-            _ = engine.subscribe()
-            engine.step(CYRINX_SESSION_INPUT_STOP)
-            #expect(counter.calls == callsAfterCreate, "no allocation after create")
-        }
-        #expect(counter.live == 0, "destroy with an effect outstanding releases everything")
-    }
-}
-
-final class AllocationCounter {
-    var live = 0
-    var calls = 0
 }

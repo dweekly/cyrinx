@@ -180,12 +180,18 @@ final class SessionEngine {
     }
 }
 
+func runRecords(_ snapshot: cyrinx_session_snapshot_t) -> [cyrinx_session_run_record_t] {
+    withUnsafeBytes(of: snapshot.run_records) { raw in
+        Array(raw.bindMemory(to: cyrinx_session_run_record_t.self).prefix(Int(snapshot.run_record_count)))
+    }
+}
+
 enum SessionEngineError: Error {
     case create(Int32)
 }
 
 /// One commit (event envelope) as Swift values.
-struct SessionCommit: Equatable {
+struct SessionCommit {
     var epoch: UInt64
     var generation: UInt64
     var changes: [cyrinx_session_change_t]
@@ -196,13 +202,5 @@ struct SessionCommit: Equatable {
         changes = withUnsafeBytes(of: event.changes) { raw in
             Array(raw.bindMemory(to: cyrinx_session_change_t.self).prefix(Int(event.change_count)))
         }
-    }
-
-    static func == (lhs: SessionCommit, rhs: SessionCommit) -> Bool {
-        lhs.epoch == rhs.epoch && lhs.generation == rhs.generation
-            && lhs.changes.count == rhs.changes.count
-            && zip(lhs.changes, rhs.changes).allSatisfy { first, second in
-                withUnsafeBytes(of: first) { a in withUnsafeBytes(of: second) { b in a.elementsEqual(b) } }
-            }
     }
 }

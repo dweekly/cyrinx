@@ -19,23 +19,8 @@ being built separately.
 
 ## Status and scope
 
-Plan step C3-17 (core). Every symbol is experimental
-(`docs/api-inventory.json`). The engine is not yet wired to the streaming
-receiver or transmitter, the bootstrap bearer (C3-12) or the faulting
-simulator (C3-13); it is written against an abstract bearer so those can be
-attached without changing its state machines.
-
-Implemented here:
-
-- an opaque context with create, destroy, `step`, snapshot, and reset;
-- the transport lifecycle of the semantic contract, section 3, including
-  join, idempotence, retained startup failure, stop racing startup, startup
-  timeout through the injected timer, fatal route loss, and teardown failure;
-- epochs, effect tokens, and stale-result rejection;
-- one commit per generation, the generation shutdown reserve, and a single
-  observation cursor with acknowledgement, sticky overflow and
-  snapshot-and-rebase (section 7);
-- the unsecured `SecurityStatus` baseline in every snapshot (section 10).
+Plan step C3-17 (core); every symbol is experimental. Written against an
+abstract bearer, not yet wired to the streaming contexts, C3-12 or C3-13.
 
 ## The reducer
 
@@ -111,12 +96,18 @@ single cursor:
    expires. An expired cursor cannot renew itself: its acknowledge, rebase
    and release are refused, the next accepted step invalidates it, and the
    loss is counted in `observation_lost`.
-6. **Completed runs.** The snapshot keeps the most recent run to reach
-   `stopped` (`last_run_epoch`, `last_run_generation`, `last_run_reason`), so a
-   cursor that lost that commit to overflow, even across a restart, recovers
-   it by rebasing. If a later run stops while a cursor in overflow still has
-   not acknowledged that record, the cursor is invalidated and the loss
-   counted rather than the record silently replaced.
+6. **Completed runs.** The snapshot carries a record for every run whose
+   stopped commit the cursor has not acknowledged, plus the most recent run:
+   how it started (`start_reason`, the host's open status) and how it ended
+   (`end_reason`, the host's close status). A cursor that rebases after a
+   restart therefore learns how every earlier run ended. There is room for
+   four; `START` is refused with `ERR_BUSY` (`HISTORY_FULL`) rather than let a
+   later stop discard an unseen record, until the cursor acknowledges or its
+   lease expires (then it is invalidated and the loss counted). This follows
+   section 7.4: terminal records stay until acknowledged, with a bounded
+   lease. The host status behind every failure (`lifecycle_status`, and the
+   `value` of the lifecycle change) is kept, so a timeout stays distinct from
+   an internal error.
 
 ## Limits
 
@@ -125,6 +116,7 @@ single cursor:
 | Effects per step | 16 (`CYRINX_SESSION_MAX_EFFECTS`) | Cannot happen by construction; the engine aborts rather than drop one |
 | Changes per commit | 64 (`CYRINX_SESSION_MAX_CHANGES`) | As above |
 | Retained commits per cursor | `event_queue_capacity`, 1 to 64, default 32 | Sticky overflow, counted in `events_dropped`, cleared only by rebase |
+| Completed-run records | 4 (`CYRINX_SESSION_MAX_RUN_RECORDS`) | `START` refused with `HISTORY_FULL` until acknowledged or lease expiry |
 | Live cursors | 1 | `SUBSCRIBE` refused with `ERR_BUSY` until release or lease expiry |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
@@ -136,12 +128,10 @@ no globals and starts no threads.
 
 ## Executor contract
 
-A context is not concurrently callable. All calls on one context, read-only
-ones included, must be serialized by the caller, normally on one serial
-executor; they may move between threads. The engine never calls back into
-caller code except the allocator inside create and destroy. Destroying a
-context with effects outstanding is allowed; their results must not be
-delivered afterward.
+Serialize every call on one context, read-only ones included, on one executor
+(threads may change). Only the allocator is ever called back, inside create
+and destroy. Destroying a context with effects outstanding is allowed; their
+results must not be delivered afterward.
 
 ## Where the semantic contract needed an interpretation
 
@@ -181,14 +171,9 @@ and no sleeps or wall clock:
 
 - every lifecycle edge and race listed in section 3, one test each;
 - cursor busy, lease expiry, acknowledgement bounds, sticky overflow, failed
-  and successful rebase, release, and epoch change in the commit stream;
-- the injected allocator: no allocation after create, and destroy with an
-  effect outstanding releases everything.
+  and successful rebase, release, epoch change and completed-run records.
 
 ## Not yet built
 
-Discovery and role election (C3-18), connections, message transfers and the
-inbound mailbox (C3-19), the control-message wire formats, and terminal-record
-retention for transfers come in the following changes. The physical
-demonstrations of C3-18 and C3-19 need the bearer and on-device audio work
-and remain open.
+Discovery and role election (C3-18), connections, the wire formats, message
+transfers and the mailbox (C3-19) come next. Physical demonstrations stay open.
