@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Print the Markdown tables of docs/research/gate-evidence-2026-12-01.md from the retained runs.
+
+Reads the JSON written by scripts/gate-evidence-mac.sh (OUT_DIR/mac) and by
+scripts/check-android-stream.py --parts gatebench,soak,render (OUT_DIR/android/check-*.json).
+
+Usage: gate-evidence-tables.py OUT_DIR
+"""
+import glob
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+
+MIB = 2 ** 20
+
+
+def percentile(values, p):
+    """Nearest rank, as the benches use."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(p / 100 * len(ordered)) - 1)]
+
+
+def mac(out):
+    print("### Mac receiver\n")
+    print("| Profile | Channels | Runs | Median RTF | RTF at p95 time | Slowest RTF | Push allocator calls | "
+          "Worker allocations / frame | Worker MiB allocated / frame | Context MiB | Peak resident MiB | "
+          "Duplicate / missing / reordered |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for profile in (3, 9, 12, 14):
+        for channels in (1, 2):
+            path = out / "mac" / f"rx-p{profile}-{channels}ch.json"
+            if not path.exists():
+                continue
+            d = json.loads(path.read_text())
+            runs = d["runs_in_order"]
+            bad = [sum(r[k] for r in runs) for k in ("duplicates", "missing", "reordered")]
+            print(f"| {profile} | {channels} | {d['repeats']} | {d['rtf_median']:.1f}x | {d['rtf_at_p95_time']:.1f}x | "
+                  f"{d['rtf_slowest']:.1f}x | {d['push_allocator_calls_total']} | "
+                  f"{d['worker_allocations_per_frame_median_run']:.0f} | "
+                  f"{d['worker_bytes_per_frame_median_run'] / MIB:.1f} | {runs[0]['context_bytes'] / MIB:.2f} | "
+                  f"{d['peak_resident_bytes'] / MIB:.0f} | {bad[0]} / {bad[1]} / {bad[2]} |")
+    soak = out / "mac" / "rx-soak-p12-1000.json"
+    if soak.exists():
+        d = json.loads(soak.read_text())
+        run = d["runs_in_order"][0]
+        samples = ", ".join(f"{x / MIB:.0f}" for x in run["footprint_every_100_frames_bytes"])
+        print(f"\nMac soak, profile 12 mono: {run['delivered']} delivered of {d['frames']}, {run['complete']} with every "
+              f"block valid, duplicates {run['duplicates']}, missing {run['missing']}, reordered {run['reordered']}; "
+              f"{d['audio_s']:.0f} s of audio at {d['rtf_median']:.1f}x; push allocator calls "
+              f"{d['push_allocator_calls_total']}; footprint every 100 frames (MiB): {samples}.")
+    print("\n### Mac transmitter render, null sink\n")
+    print("| Profile | Buffer | Calls | Median ns | p95 ns | p99.9 ns | Max ns | Deadline ms | Max / deadline | "
+          "Render allocator calls | Underrun samples | Messages |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for profile in (3, 12):
+        for buffer in (256, 512):
+            path = out / "mac" / f"tx-p{profile}-b{buffer}.json"
+            if not path.exists():
+                continue
+            d = json.loads(path.read_text())
+            print(f"| {profile} | {buffer} | {d['render_calls']} | {d['render_ns_median']} | {d['render_ns_p95']} | "
+                  f"{d['render_ns_p999']} | {d['render_ns_max']} | {d['deadline_ns'] / 1e6:.2f} | "
+                  f"{d['max_over_deadline']:.5f} | {d['render_allocator_calls']} | {d['underrun_samples']} | "
+                  f"{d['messages_completed']} |")
+
+
+def android(out):
+    reports = sorted(glob.glob(str(out / "android" / "check-*.json")))
+    if not reports:
+        return
+    d = json.loads(Path(reports[-1]).read_text())
+    print(f"\n### Android receiver (report {Path(reports[-1]).name}, revision {d['revision'][:7]})\n")
+    for serial, phone in d["phones"].items():
+        identity = phone.get("identity", {})
+        print(f"- {phone['model']} `{serial}`: {identity.get('ro.build.fingerprint')}, SoC "
+              f"{identity.get('ro.soc.manufacturer')} {identity.get('ro.soc.model')}, {phone['abi']}")
+    print("\n| Phone | Profile | Channels | Runs with correct deliveries | Runs with allocation counts read | Median RTF | RTF at p95 time | Slowest RTF | Median wall RTF | "
+          "Worker CPU s (median) | Process CPU s (median) | Capture-thread allocations | Worker allocations / frame | "
+          "Peak VmHWM MiB | Native heap alloc MiB (max sample) | Thermal before -> after | Foreground load seen |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    rows = d.get("gatebench", [])
+    keys = sorted({(r["model"], r["profile"], r["channels"]) for r in rows}, key=lambda k: (k[0], k[1], k[2]))
+    for model, profile, channels in keys:
+        group = [r for r in rows if (r["model"], r["profile"], r["channels"]) == (model, profile, channels)]
+        rtf = [r["rtf_worker_cpu"] for r in group]
+        cpu = [r["worker_cpu_s"] for r in group]
+        audio = group[0]["audio_s"]
+        slow95 = audio / percentile(cpu, 95)
+        heap = max((h["heap_alloc"] for r in group for h in r["process"]["native_heap"]), default=0)
+        thermal = sorted({f"{r['before']['thermal']['status']}->{r['thermal_after']['status']}" for r in group})
+        busy = sorted({b["name"].split(":")[0] for r in group for b in r["before"]["load"]["busy_over_10_percent"]})
+        process_cpu = [r["process"]["process_cpu_s"] for r in group if r["process"]["process_cpu_s"] is not None]
+        delivered = sum(not r["parity_failures"] and r["delivery"]["duplicates"] == r["delivery"]["missing"]
+                        == r["delivery"]["reordered"] == r["delivery"]["unknown"] == r["delivery"]["gaps"] == 0
+                        for r in group)
+        read = [r for r in group if r["alloc_probe"]["available"]]
+        print(f"| {model} | {profile} | {channels} | {delivered}/{len(group)} | {len(read)}/{len(group)} | "
+              f"{statistics.median(rtf):.1f}x | {slow95:.1f}x | {min(rtf):.1f}x | "
+              f"{statistics.median(r['rtf_wall'] for r in group):.1f}x | {statistics.median(cpu):.2f} | "
+              f"{statistics.median(process_cpu):.2f} | {sum(r['capture_allocations'] for r in read)} | "
+              f"{statistics.median(r['worker_allocations_per_frame'] for r in read) if read else float('nan'):.0f} | "
+              f"{max(r['process']['vm_hwm_bytes'] for r in group) / MIB:.0f} | {heap / MIB:.1f} | "
+              f"{', '.join(thermal)} | {', '.join(busy) or 'none'} |")
+    for r in d.get("soak", []):
+        rss = r["process"]["vm_rss_bytes"]
+        heap = [h["heap_alloc"] / MIB for h in r["process"]["native_heap"]]
+        print(f"\nSoak, {r['model']}, profile {r['profile']} mono: {r['delivery']['delivered']} delivered of "
+              f"{r['frames_sent']}, duplicates {r['delivery']['duplicates']}, missing {r['delivery']['missing']}, "
+              f"reordered {r['delivery']['reordered']}, gaps {r['delivery']['gaps']}, frames with a lost block "
+              f"{r['incomplete_frames']}, frame starts off schedule {r['frame_start_mismatches']}; "
+              f"{r['audio_s']:.0f} s of audio in {r['wall_s']:.0f} s, worker {r['rtf_worker_cpu']:.1f}x; "
+              f"VmRSS {min(rss) / MIB:.0f} to {max(rss) / MIB:.0f} MiB over {len(rss)} samples, last third minus "
+              f"middle third {r['rss_last_third_minus_middle_third_bytes'] / MIB:+.1f} MiB; native heap allocated "
+              f"{min(heap):.1f} to {max(heap):.1f} MiB over {len(heap)} samples; thermal "
+              f"{r['before']['thermal']['status']} -> {r['thermal_after']['status']}; capture-thread allocations "
+              f"{sum(t['allocations'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-captu'))}; "
+              f"thread CPU s {r['process']['thread_cpu_s']}. {'PASS' if r['passed'] else 'FAIL'}")
+    if d.get("render"):
+        print("\n### Android transmitter writer loop, null sink\n")
+        print("| Phone | Profile | Messages completed | Write frames | Deadline ms | Calls with signal | Median us | p95 us | "
+              "p99.9 us | Max us | Max / deadline | Writer allocations | Underrun samples | Writer CPU s | "
+              "Thermal before -> after |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for r in d["render"]:
+            t = r["summary"]["render_timing"]
+            s = t["signal"]
+            report = r["summary"]["report"]
+            snap = report.get("snapshot") or {}
+            print(f"| {r['model']} | {r['profile']} | {r['summary']['completed']} | {t['write_frames']} | "
+                  f"{t['deadline_ns'] / 1e6:.2f} | {s['calls']} | {s['median_ns'] / 1e3:.1f} | {s['p95_ns'] / 1e3:.1f} | "
+                  f"{s['p999_ns'] / 1e3:.1f} | {s['max_ns'] / 1e3:.1f} | {s['max_over_deadline']:.4f} | "
+                  f"{r['writer_allocations']} | {snap.get('underrunSamples')} | {report['render_cpu_ns'] / 1e9:.2f} | "
+                  f"{r['before']['thermal']['status']} -> {r['thermal_after']['status']} |")
+
+
+def main():
+    out = Path(sys.argv[1]).expanduser()
+    mac(out)
+    android(out)
+
+
+if __name__ == "__main__":
+    main()
