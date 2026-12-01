@@ -1,0 +1,21 @@
+/* Internal (non-installed) test instrumentation for the streaming receiver.
+ * Not part of the public ABI surface.
+ *
+ * Fault injection exists so the real-time-path proof has negative controls:
+ * each flag makes cyrinx_stream_rx_push perform one forbidden operation
+ * through the same guarded entry point the worker uses, and the context's
+ * violation counter must record it with the matching site. Production code
+ * never sets these flags. */
+#ifndef CYRINX_STREAM_RX_INTERNAL_H
+#define CYRINX_STREAM_RX_INTERNAL_H
+
+#include "cyrinx/cyrinx_stream_rx.h"
+
+#define CYRINX_STREAM_RX_FAULT_ALLOCATE_IN_PUSH 1u
+#define CYRINX_STREAM_RX_FAULT_CORRELATE_IN_PUSH 2u
+#define CYRINX_STREAM_RX_FAULT_FFT_IN_PUSH 4u
+
+/* Set the fault flags read by the next producer calls. Exclusive, like reset. */
+void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
+
+#endif /* CYRINX_STREAM_RX_INTERNAL_H */
