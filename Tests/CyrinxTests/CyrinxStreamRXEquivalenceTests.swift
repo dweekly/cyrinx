@@ -238,3 +238,94 @@ extension CyrinxStreamRXEquivalenceTests {
         #expect(rx.snapshot().consumer_position == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
     }
 }
+
+/// Restarts against echoes, a delayed primary microphone, and the largest absolute index.
+extension CyrinxStreamRXEquivalenceTests {
+    /// A frame cut 512 samples short, then at once a second frame whose first 3,072 chirp samples
+    /// are zero. The weak chirp lies inside the first frame's span; its own decode recovers CRC-valid
+    /// blocks, which confirms it as a new transmission, so it is delivered with the batch decision.
+    @Test func restartWithWeakenedPreambleIsDelivered() throws {
+        let fixture = try Self.makeCase(id: 8, channels: 1, silences: [2_000, 0, 1_000], seed: 23)
+        var capture = fixture.capture
+        let restart = fixture.capture.frameStarts[1] - 512
+        capture.interleaved.removeSubrange(restart..<(restart + 512))
+        for index in restart..<(restart + 3_072) {
+            capture.interleaved[index] = 0
+        }
+        capture.frameStarts = [fixture.capture.frameStarts[0], restart]
+        let references = try #require(SRX.references(fixture.profile, capture))
+        #expect(references[1].blocksOk == UInt32(C3V2.sizes(fixture.profile)?.blocks ?? 0))
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 24))
+            .compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == capture.frameStarts.map { UInt64($0) })
+        #expect(frames.last?.decision == references[1])
+    }
+
+    /// One transmission plus a 0.8-gain reflection 600 samples late, on a long and a short cyclic
+    /// prefix: one frame, with the batch decision for the whole capture, and the reflection's chirp
+    /// counted as a suppressed candidate rather than missed or delivered.
+    @Test(arguments: [UInt32(1), 8])
+    func echoProducesNoSecondFrame(id: UInt32) throws {
+        let fixture = try Self.makeCase(id: id, channels: 1, silences: [2_000, 2_000], seed: 25)
+        var capture = fixture.capture
+        let direct = fixture.capture.interleaved
+        for index in 600..<direct.count {
+            capture.interleaved[index] += 0.8 * direct[index - 600]
+        }
+        let reference = try #require(SRX.batch(fixture.profile, primary: capture.interleaved, secondary: nil))
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let events = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 26))
+        let frames = events.compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(fixture.capture.frameStarts[0])])
+        #expect(frames.first?.decision == reference)
+        #expect(rx.snapshot().suppressed_candidates >= 1)
+    }
+
+    /// The secondary microphone hears the frame 320 samples before the primary, so detection
+    /// triggers on the secondary; the frame is anchored on the primary's chirp, which the batch
+    /// decoder synchronizes on, and the decision equals batch over the whole capture.
+    @Test func primaryDelayedBehindSecondaryMatchesBatch() throws {
+        let profile = try #require(SRX.profile(8))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 31)))
+        let lead = 2_000
+        let delay = 320
+        let total = lead + delay + frame.count + 1_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        primary.replaceSubrange((lead + delay)..<(lead + delay + frame.count), with: frame)
+        secondary.replaceSubrange(lead..<(lead + frame.count), with: frame)
+        let reference = try #require(SRX.batch(profile, primary: primary, secondary: secondary))
+        #expect(reference.blocksOk > 0)
+        var interleaved = [Float](repeating: 0, count: total * 2)
+        for index in 0..<total {
+            interleaved[2 * index] = primary[index]
+            interleaved[2 * index + 1] = secondary[index]
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: interleaved, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: total, seed: 32)).compactMap(
+            \.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(lead + delay)])
+        #expect(frames.first?.decision == reference)
+    }
+
+    /// A gap that ends at the largest absolute index: the worker reports it and then idles,
+    /// without forming an index past the end of its history, and further audio is refused.
+    @Test func gapToTheLargestIndexLeavesTheWorkerIdle() throws {
+        let profile = try #require(SRX.profile(1))
+        let rx = try #require(SRX.Receiver(profile, channels: 1))
+        #expect(cyrinx_stream_rx_declare_gap(rx.handle, .max) == CYRINX_STATUS_OK)
+        #expect(rx.process() == CYRINX_STATUS_OK)
+        let expected = SRX.Gap(start: 0, end: .max, causes: CYRINX_STREAM_RX_GAP_DECLARED, sequence: 0)
+        #expect(rx.drainAll().compactMap(\.gap) == [expected])
+        #expect(rx.process() == CYRINX_STATUS_OK)
+        let samples = [Float](repeating: 0.5, count: 8)
+        #expect(cyrinx_stream_rx_push(rx.handle, samples, 8) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        let snapshot = rx.snapshot()
+        #expect(snapshot.consumer_position == .max && snapshot.search_position == .max)
+        #expect(snapshot.acquisition_state == CYRINX_STREAM_RX_STATE_SEARCHING && rx.drainOne() == nil)
+    }
+}
