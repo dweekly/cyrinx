@@ -33,10 +33,11 @@ extern probe_malloc_logger_t *malloc_logger;
 static _Atomic(uintptr_t) slot_thread[PROBE_SLOTS];
 static _Atomic uint64_t slot_allocations[PROBE_SLOTS];
 static _Atomic uint64_t slot_deallocations[PROBE_SLOTS];
+static _Atomic uint64_t slot_bytes[PROBE_SLOTS];
 static _Atomic int armed_slots;
 static pthread_once_t install_once = PTHREAD_ONCE_INIT;
 
-static void note(bool allocation, bool deallocation) {
+static void note(bool allocation, bool deallocation, uint64_t bytes) {
     if (atomic_load_explicit(&armed_slots, memory_order_acquire) == 0) {
         return;
     }
@@ -45,6 +46,7 @@ static void note(bool allocation, bool deallocation) {
         if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
             if (allocation) {
                 atomic_fetch_add_explicit(&slot_allocations[i], 1, memory_order_relaxed);
+                atomic_fetch_add_explicit(&slot_bytes[i], bytes, memory_order_relaxed);
             }
             if (deallocation) {
                 atomic_fetch_add_explicit(&slot_deallocations[i], 1, memory_order_relaxed);
@@ -57,12 +59,11 @@ static void note(bool allocation, bool deallocation) {
 #ifdef PROBE_SANITIZER
 static void on_malloc(const volatile void *pointer, size_t size) {
     (void)pointer;
-    (void)size;
-    note(true, false);
+    note(true, false, size);
 }
 static void on_free(const volatile void *pointer) {
     (void)pointer;
-    note(false, true);
+    note(false, true, 0);
 }
 static void install(void) {
     (void)__sanitizer_install_malloc_and_free_hooks(on_malloc, on_free);
@@ -74,11 +75,13 @@ const char *cyrinx_rt_probe_mechanism(void) {
 static void logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result,
                    uint32_t skip) {
     (void)arg1;
-    (void)arg2;
-    (void)arg3;
     (void)result;
     (void)skip;
-    note((type & PROBE_LOG_TYPE_ALLOCATE) != 0, (type & PROBE_LOG_TYPE_DEALLOCATE) != 0);
+    bool allocation = (type & PROBE_LOG_TYPE_ALLOCATE) != 0;
+    bool deallocation = (type & PROBE_LOG_TYPE_DEALLOCATE) != 0;
+    /* libmalloc passes the requested size in arg2 for malloc, calloc (count times size) and
+     * memalign, and the new size in arg3 for realloc (arg2 is then the old pointer). */
+    note(allocation, deallocation, allocation ? (uint64_t)(deallocation ? arg3 : arg2) : 0);
 }
 static void install(void) {
     malloc_logger = logger;
@@ -102,6 +105,7 @@ int cyrinx_rt_probe_begin(void) {
                                                     memory_order_acquire)) {
             atomic_store_explicit(&slot_allocations[i], 0, memory_order_relaxed);
             atomic_store_explicit(&slot_deallocations[i], 0, memory_order_relaxed);
+            atomic_store_explicit(&slot_bytes[i], 0, memory_order_relaxed);
             atomic_fetch_add_explicit(&armed_slots, 1, memory_order_acq_rel);
             return 0;
         }
@@ -110,11 +114,16 @@ int cyrinx_rt_probe_begin(void) {
 }
 
 int cyrinx_rt_probe_end(uint64_t *out_allocations, uint64_t *out_deallocations) {
+    return cyrinx_rt_probe_end_bytes(out_allocations, out_deallocations, NULL);
+}
+
+int cyrinx_rt_probe_end_bytes(uint64_t *out_allocations, uint64_t *out_deallocations, uint64_t *out_bytes) {
     uintptr_t self = (uintptr_t)pthread_self();
     for (int i = 0; i < PROBE_SLOTS; ++i) {
         if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
             uint64_t allocations = atomic_load_explicit(&slot_allocations[i], memory_order_relaxed);
             uint64_t deallocations = atomic_load_explicit(&slot_deallocations[i], memory_order_relaxed);
+            uint64_t bytes = atomic_load_explicit(&slot_bytes[i], memory_order_relaxed);
             atomic_fetch_sub_explicit(&armed_slots, 1, memory_order_acq_rel);
             atomic_store_explicit(&slot_thread[i], 0, memory_order_release);
             if (out_allocations != NULL) {
@@ -122,6 +131,9 @@ int cyrinx_rt_probe_end(uint64_t *out_allocations, uint64_t *out_deallocations) 
             }
             if (out_deallocations != NULL) {
                 *out_deallocations = deallocations;
+            }
+            if (out_bytes != NULL) {
+                *out_bytes = bytes;
             }
             return 0;
         }
