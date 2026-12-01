@@ -16,6 +16,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = ROOT / "Tests/BatchReplay"
+BINDING = ROOT / "Tests/BatchJNI"  # the test JNI binding (C3-07)
 CORE = ROOT / "Sources/CCyrinx"
 FIXTURES = ROOT / "Tests/Fixtures/conformance"
 MANIFEST = FIXTURES / "november-batch.json"
@@ -61,12 +62,14 @@ def compile_probes(build, backend, java_home, jar):
          library, "-Xlinker", "-rpath", "-Xlinker", build, "-o", wrapper])
     run([*swift_flags, "-I", ADAPTERS, ADAPTERS / "Replay.swift", wrapper,
          library, "-Xlinker", "-rpath", "-Xlinker", build, "-o", swift])
+    # One JNI library for both Kotlin surfaces: the replay probe and the test binding.
     jni = build / ("libreplay" + suffix)
-    run(["clang", "-std=c11", shared, "-fPIC", *includes, "-I", java_home / "include",
+    run(["clang", "-std=c11", shared, "-fPIC", *includes, "-I", ADAPTERS, "-I", java_home / "include",
          "-I", java_home / "include" / ("darwin" if apple else "linux"),
-         ADAPTERS / "jni.c", *link, "-o", jni])
-    probes = {"C": [direct], "Swift": [swift],
-              "Kotlin/JNI": [java_home / "bin/java", "-Xcheck:jni", "-cp", jar, "Replay", jni]}
+         ADAPTERS / "jni.c", BINDING / "binding.c", *link, "-o", jni])
+    jvm = [java_home / "bin/java", "-Xcheck:jni", "-cp", jar]
+    probes = {"C": [direct], "Swift": [swift], "Kotlin/JNI": [*jvm, "Replay", jni],
+              BINDING_LANE: [*jvm, "cyrinx.batch.BindingReplay", jni]}
     if backend == "KISS":
         # The same C sources and probe, instrumented. Any report from either sanitizer ends the
         # process with a failure, which fails the run.
@@ -166,7 +169,8 @@ def fixture_bytes(case, archive):
 
 SANITIZED = "C (ASan+UBSan)"
 # Binding families a case may name. Direct C owns the result and is never set aside.
-BINDINGS = ("C", "Swift", "Kotlin/JNI", SANITIZED)
+BINDING_LANE = "Kotlin binding"  # the test JNI binding, used only through its public surface
+BINDINGS = ("C", "Swift", "Kotlin/JNI", BINDING_LANE, SANITIZED)
 HEADER = struct.Struct("<i32s8I4Q3d")  # Tests/BatchReplay/Packet.h
 EXACT = ("status", "identity", "profile_id", "receiver", "reason", "blocks_total", "blocks_ok",
          "validity_required", "clipping", "nonfinite", "payload_required", "frame_samples",
@@ -763,7 +767,7 @@ def execute(args, report, controls=()):
             windows[case["name"]] = path
             expected[case["name"]] = expectation(case, manifest, pcm)
         jar = build / "adapter.jar"
-        run([kotlin, ADAPTERS / "Replay.kt", "-include-runtime", "-d", jar])
+        run([kotlin, ADAPTERS / "Replay.kt", *sorted(BINDING.glob("*.kt")), "-include-runtime", "-d", jar])
         kiss_reference = {}
         records = {}
         mutated = []
@@ -808,6 +812,12 @@ def execute(args, report, controls=()):
             if run([*probes["Kotlin/JNI"], "registry"]) != b"registry OK":
                 raise ValueError(f"{backend}: JNI registry round trip failed")
             report.setdefault("jni_registry", []).append(backend)
+            # The test binding's own suite, on this backend's C build, with JNI checks on.
+            report["checking"] = f"{backend}/{BINDING_LANE}/binding tests"
+            tests = run([*probes[BINDING_LANE][:-2], "cyrinx.batch.BindingTests", probes[BINDING_LANE][-1]])
+            if not tests.endswith(b"binding OK"):
+                raise ValueError(f"{backend}: the JNI binding's tests did not finish")
+            report.setdefault("jni_binding_tests", []).append(backend)
             # A profile argument that names nothing must stop the probe. One that fell back to
             # some other profile would produce a result from a decoder the case never asked for.
             for name, cmd in probes.items():

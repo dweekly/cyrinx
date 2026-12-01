@@ -34,6 +34,10 @@ def build(work, adapters, jar):
     return dex, native / "libreplay.so", (ndk / "source.properties").read_text().strip()
 
 
+# The test binding's lane name; scripts/check-batch-replay.py calls it BINDING_LANE.
+BINDING_FAMILY = "Kotlin binding"
+
+
 def replay(serial, dex, library, cases, windows, expected, report, judge, probe_args):
     adb = ["adb", "-s", serial]
     remote = "/data/local/tmp/cyrinx-replay-" + secrets.token_hex(8)
@@ -47,24 +51,34 @@ def replay(serial, dex, library, cases, windows, expected, report, judge, probe_
         for file, dest in zip([dex, library], paths):
             output([*adb, "push", file, dest])
         output([*adb, "shell", "chmod", "444", paths[0]])
-        art = [*adb, "exec-out", "env", f"CLASSPATH={paths[0]}", "app_process", "/", "Replay", paths[1]]
-        if output([*art, "registry"]) != b"registry OK":
+        def art(entry):
+            return [*adb, "exec-out", "env", f"CLASSPATH={paths[0]}", "app_process", "/", entry, paths[1]]
+
+        if output([*art("Replay"), "registry"]) != b"registry OK":
             raise ValueError(f"Android/{serial}: JNI registry round trip failed")
         report["android"][serial]["registry_round_trip"] = True
+        # The test binding's own suite, under ART.
+        report["checking"] = f"KISS/Android {BINDING_FAMILY} {serial}/binding tests"
+        if not output(art("cyrinx.batch.BindingTests")).endswith(b"binding OK"):
+            raise ValueError(f"Android/{serial}: the JNI binding's tests did not finish")
+        report["android"][serial]["binding_tests"] = True
+        # Each case through the replay probe, then through the test binding's public surface.
+        lanes = (("Replay", "Kotlin/JNI"), ("cyrinx.batch.BindingReplay", BINDING_FAMILY))
         for case in cases:
             name = case["name"]
-            reason = case.get("not_applicable", {}).get("Kotlin/JNI")
-            if reason:
-                report["not_applicable"].append(dict(backend="KISS", binding=f"Android Kotlin/JNI {serial}",
-                                                     fixture=name, reason=reason))
-                continue
-            report["checking"] = f"KISS/Android Kotlin/JNI {serial}/{name}"
             output([*adb, "push", windows[name], paths[2]])
-            # The probe's arguments are the host probes': profile, capture, layout and any fault.
-            packet = output([*art, *probe_args(case, paths[2])])
-            # A different C library and math library: decisions must match host C exactly, and
-            # metrics stay within each fixture's tolerance.
-            judge("KISS", f"Android Kotlin/JNI {serial}", case, packet, expected[name])
+            for entry, family in lanes:
+                binding = f"Android {family} {serial}"
+                reason = case.get("not_applicable", {}).get(family)
+                if reason:
+                    report["not_applicable"].append(dict(backend="KISS", binding=binding, fixture=name, reason=reason))
+                    continue
+                report["checking"] = f"KISS/{binding}/{name}"
+                # The probe's arguments are the host probes': profile, capture, layout and any fault.
+                packet = output([*art(entry), *probe_args(case, paths[2])])
+                # A different C library and math library: decisions must match host C exactly, and
+                # metrics stay within each fixture's tolerance.
+                judge("KISS", binding, case, packet, expected[name])
     finally:
         output([*adb, "shell", "rm", "-f", *paths])
         output([*adb, "shell", "rmdir", remote])

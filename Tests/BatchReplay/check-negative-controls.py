@@ -40,10 +40,17 @@ CONTROLS = [
     # The generated replay of a registered profile.
     ("KISS/Kotlin/JNI/generated-registered-4", "identity"),
     ("Accelerate/C/generated-registered-9", "mask"),
+    # The test JNI binding, used only through its public surface: a layout, a refusal, and the
+    # evidence of a failed decode it carries in DecodeFailedException.
+    ("KISS/Kotlin binding/two-mic-planar", "mask"),
+    ("Accelerate/Kotlin binding/stale-profile-hash", "status"),
+    ("KISS/Kotlin binding/late-chirp", "evm_rms"),
+    ("Accelerate/Kotlin binding/generated-registered-7", "payload"),
 ]
 # A control aimed at a record the run does not produce, or at a binding the list sets aside, has
 # tested nothing and must be refused, not passed.
-UNMATCHED = [("KISS/C/pixel-desk-frame-1", "identity"), ("KISS/Swift/short-payload-capacity", "status")]
+UNMATCHED = [("KISS/C/pixel-desk-frame-1", "identity"), ("KISS/Swift/short-payload-capacity", "status"),
+             ("KISS/Kotlin binding/wrong-profile-abi", "status")]
 
 
 def main():

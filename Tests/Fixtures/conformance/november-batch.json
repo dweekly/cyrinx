@@ -578,7 +578,10 @@
       "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
       "fault": "wrong-abi",
       "status": -1,
-      "pcm_sha256": "ee2566a9bd2ca9f97fe8bffb3678454ee8bf1d9a1e285bce1977c3a0f2074f3c"
+      "pcm_sha256": "ee2566a9bd2ca9f97fe8bffb3678454ee8bf1d9a1e285bce1977c3a0f2074f3c",
+      "not_applicable": {
+        "Kotlin binding": "The test binding sets each C structure's size and version itself, so a caller cannot give it a profile with a wrong ABI version or an undersized prefix"
+      }
     },
     {
       "name": "undersized-profile-prefix",
@@ -588,7 +591,10 @@
       "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
       "fault": "undersized-prefix",
       "status": -1,
-      "pcm_sha256": "84ddd4d2a1f5dfa4b9a590553d8ef2be0cc6769337ecc5f53e609b18bee71a95"
+      "pcm_sha256": "84ddd4d2a1f5dfa4b9a590553d8ef2be0cc6769337ecc5f53e609b18bee71a95",
+      "not_applicable": {
+        "Kotlin binding": "The test binding sets each C structure's size and version itself, so a caller cannot give it a profile with a wrong ABI version or an undersized prefix"
+      }
     },
     {
       "name": "short-payload-capacity",
@@ -601,7 +607,8 @@
       "status": -3,
       "blocks": 75,
       "not_applicable": {
-        "Swift": "BatchPHY allocates its output buffers from the profile's own capacity query, so a caller cannot offer it a short buffer"
+        "Swift": "BatchPHY allocates its output buffers from the profile's own capacity query, so a caller cannot offer it a short buffer",
+        "Kotlin binding": "The test binding sizes its output storage from the profile's own capacity query when a session opens, so a caller cannot offer it a short buffer"
       },
       "pcm_sha256": "1d20bc1d38378ab0df86188d5fb6ffe5b3641cbd6d3d359fc2498444f7c83c3e"
     },

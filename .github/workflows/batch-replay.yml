@@ -10,6 +10,7 @@ on:
       - 'Tests/CyrinxTests/BatchPHYConcurrencyTests.swift'
       - 'Package.swift'
       - 'Tests/BatchReplay/**'
+      - 'Tests/BatchJNI/**'
       - 'Tests/Fixtures/conformance/**'
       - 'Tests/Fixtures/golden/**'
       - 'Tests/Fixtures/profiles/**'

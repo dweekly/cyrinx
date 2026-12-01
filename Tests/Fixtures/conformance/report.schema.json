@@ -39,6 +39,7 @@
     },
     "jni_registry": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
     "unknown_profiles_refused": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
+    "jni_binding_tests": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
     "android": {
       "type": "object",
       "additionalProperties": {
@@ -48,7 +49,8 @@
           "ro.product.model": {"type": "string"},
           "ro.build.fingerprint": {"type": "string"},
           "ro.product.cpu.abi": {"type": "string"},
-          "registry_round_trip": {"type": "boolean"}
+          "registry_round_trip": {"type": "boolean"},
+          "binding_tests": {"type": "boolean"}
         }
       }
     },
