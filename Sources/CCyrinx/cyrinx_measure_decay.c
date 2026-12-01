@@ -306,14 +306,18 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
         double late = 0.0;
         for (uint64_t i = guard; i < n; ++i)
             late += tail[i] * tail[i];
+        /* Energy above the noise must exceed what summation error alone could
+         * leave behind: a response sitting at the floor is noise-limited, not a
+         * zero late share. */
+        const double roundoff = CYRINX_MEASURE_ENERGY_ROUNDOFF * (total + noise_power * (double)n);
         const double total_c = total - noise_power * (double)n;
         const double late_c = late - noise_power * (double)(n - guard);
         e.late_fraction_raw = total > 0.0 ? late / total : 0.0;
-        if (total_c <= 0.0) {
+        if (total_c <= roundoff) {
             e.validity = CYRINX_MEASURE_NOISE_LIMITED;
         } else {
             e.validity = CYRINX_MEASURE_VALID;
-            e.late_fraction = late_c > 0.0 ? late_c / total_c : 0.0;
+            e.late_fraction = late_c > roundoff ? late_c / total_c : 0.0;
             if (e.late_fraction > 1.0)
                 e.late_fraction = 1.0;
         }
@@ -329,7 +333,7 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
         }
         const double inside_c = best - noise_power * (double)guard;
         const double outside_c = (total - best) - noise_power * (double)(n - guard);
-        if (inside_c <= 0.0 || outside_c <= 0.0) {
+        if (inside_c <= roundoff || outside_c <= roundoff) {
             e.ser_validity = CYRINX_MEASURE_NOISE_LIMITED;
         } else {
             e.ser_validity = CYRINX_MEASURE_VALID;

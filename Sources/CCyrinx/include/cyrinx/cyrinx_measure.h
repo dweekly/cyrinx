@@ -371,6 +371,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, s
 #define CYRINX_MEASURE_MAX_GUARDS 8u
 #define CYRINX_MEASURE_DEFAULT_GUARD_COUNT 5u
 #define CYRINX_MEASURE_DEFAULT_GUARDS {240u, 768u, 2048u, 4096u, 8192u}
+/* Energy above the noise counts only beyond this fraction of the energies
+ * involved, the margin for summation error: a response at its noise floor is
+ * NOISE_LIMITED rather than read as having no late energy. */
+#define CYRINX_MEASURE_ENERGY_ROUNDOFF 1e-9
 
 typedef struct cyrinx_measure_guard_energy {
     uint32_t guard_samples;

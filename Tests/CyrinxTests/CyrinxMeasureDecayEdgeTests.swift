@@ -10,6 +10,7 @@ import Testing
         var result = cyrinx_measure_decay_result_t()
         result.struct_size = CYRINX_MEASURE_DECAY_RESULT_V1_SIZE
         result.abi_version = CYRINX_MEASURE_DECAY_RESULT_ABI_VERSION
+        result.reserved0 = 0xA5A5  // a sentinel a failed call must leave in place
         let status = tail.withUnsafeBufferPointer { t in
             guard var allocator else {
                 return cyrinx_measure_delay_spread(
@@ -50,8 +51,36 @@ import Testing
             counter.calls = 0
             counter.failAt = failing
             let failed = Self.spread(tail, allocator: counter.c)
-            #expect(failed.status == CYRINX_STATUS_ERR_INTERNAL && failed.result.validity == 0)
+            var untouched = cyrinx_measure_decay_result_t()
+            untouched.struct_size = CYRINX_MEASURE_DECAY_RESULT_V1_SIZE
+            untouched.abi_version = CYRINX_MEASURE_DECAY_RESULT_ABI_VERSION
+            untouched.reserved0 = 0xA5A5
+            #expect(failed.status == CYRINX_STATUS_ERR_INTERNAL)
+            #expect(Measure.sameBytes(failed.result, untouched))
             #expect(counter.live == 0)
+        }
+    }
+
+    /// Review finding (round 2): a response sitting exactly at the supplied noise floor has no
+    /// energy above it; summation error must not turn that into a zero late share and a
+    /// recommended guard.
+    @Test func aResponseAtItsNoiseFloorIsNoiseLimited() {
+        let tail = (0..<24000).map { $0 % 2 == 0 ? 0.01 : -0.01 }
+        let guards = [UInt32](arrayLiteral: 240, 768, 2048, 4096, 8192)
+        var out = [cyrinx_measure_guard_energy_t](
+            repeating: cyrinx_measure_guard_energy_t(), count: guards.count)
+        let status = tail.withUnsafeBufferPointer { t in
+            guards.withUnsafeBufferPointer { g in
+                out.withUnsafeMutableBufferPointer {
+                    cyrinx_measure_guard_energy(
+                        t.baseAddress, t.count, 1e-4, g.baseAddress, 5, $0.baseAddress)
+                }
+            }
+        }
+        #expect(status == CYRINX_STATUS_OK)
+        for e in out {
+            #expect(e.validity == CYRINX_MEASURE_NOISE_LIMITED && e.late_fraction == 0)
+            #expect(e.ser_validity == CYRINX_MEASURE_NOISE_LIMITED)
         }
     }
 }

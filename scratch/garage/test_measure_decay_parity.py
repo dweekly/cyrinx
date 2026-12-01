@@ -72,9 +72,19 @@ CASES = {
 }
 
 
+_ACQUIRED = {}
+
+
+def acquired(name):
+    """Each case's acquisition, made once and shared by the tests that read it."""
+    if name not in _ACQUIRED:
+        _ACQUIRED[name] = CASES[name]()
+    return _ACQUIRED[name]
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_readout_matches_delay_spread_measure(lib, name):
-    acq, noise = CASES[name]()
+    acq, noise = acquired(name)
     ref = ds.measure(acq, noise)
     support = M.SUPPORT_OK if acq.support == acquire.SUPPORT_OK else M.SUPPORT_RECORDING_ENDED_EARLY
     out = M.delay_spread(acq.tail, noise.power, support, acq.horizon_ms)
@@ -117,7 +127,7 @@ GUARDS = [240, 768, 2048, 4096, 8192]
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_signal_to_echo_matches_band_spread(lib, name):
-    acq, noise = CASES[name]()
+    acq, noise = acquired(name)
     out = M.guard_energy(acq.tail, noise.power, GUARDS)
     energy = acq.tail ** 2
     total = energy.sum()
