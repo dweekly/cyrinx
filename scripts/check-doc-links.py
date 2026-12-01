@@ -1,0 +1,92 @@
+"""Check that every relative link in the tracked Markdown files points at a tracked file.
+
+A target is checked against the files git tracks (or a directory holding one), not the working
+tree, so a link to a local, ignored file such as one under artifacts/ fails here as it would for
+a reader of a clean checkout.
+
+Links with a scheme (https:, mailto:) and same-page anchors are not followed; a link's own
+#anchor is ignored, only its path is checked. Fenced code blocks and inline code are skipped.
+
+    check-doc-links.py              check the tracked Markdown files of this checkout
+    check-doc-links.py --self-test  require planted missing and untracked targets to be reported
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+INLINE_CODE = re.compile(r"`[^`\n]*`")
+LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def tracked_paths(files):
+    """The tracked files and every directory that holds one, as normalized relative paths."""
+    paths = {"."}
+    for name in files:
+        parts = Path(name).parts
+        paths.update(Path(*parts[:end]).as_posix() for end in range(1, len(parts) + 1))
+    return paths
+
+
+def broken_links(root, files, tracked):
+    broken, checked = [], 0
+    for name in files:
+        path = root / name
+        text = INLINE_CODE.sub("", FENCE.sub("", path.read_text(errors="replace")))
+        for match in LINK.finditer(text):
+            target = match.group(1)
+            if SCHEME.match(target) or target.startswith("#"):
+                continue
+            relative = urllib.parse.unquote(target.split("#", 1)[0].split("?", 1)[0])
+            if not relative:
+                continue
+            checked += 1
+            resolved = Path(relative.lstrip("/")) if relative.startswith("/") else Path(name).parent / relative
+            if os.path.normpath(resolved).replace(os.sep, "/") not in tracked:
+                broken.append(f"{name}: {target}")
+    return broken, checked
+
+
+def self_test():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "docs").mkdir()
+        (root / "present.md").write_text("ok\n")
+        (root / "untracked.md").write_text("on disk, not tracked\n")
+        (root / "docs/doc.md").write_text("[fine](../present.md#top) [dir](.) [web](https://example.com) "
+                                          "`[code](absent-in-code.md)`\n[gone](absent.md) "
+                                          "[local](../untracked.md)\n")
+        files = ["present.md", "docs/doc.md"]
+        broken, checked = broken_links(root, files, tracked_paths(files))
+    if broken != ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md"] or checked != 4:
+        print(f"self-test failed: broken={broken} checked={checked}", file=sys.stderr)
+        return 1
+    print("self-test passed: a missing and an untracked target were reported and nothing else")
+    return 0
+
+
+def main(argv):
+    if argv[1:] == ["--self-test"]:
+        return self_test()
+    files = subprocess.run(["git", "ls-files", "-z", "*.md"], cwd=ROOT, check=True,
+                           capture_output=True).stdout.decode().split("\0")
+    files = [name for name in files if name]
+    tracked = tracked_paths(subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
+                                           capture_output=True).stdout.decode().split("\0")[:-1])
+    broken, checked = broken_links(ROOT, files, tracked)
+    for line in broken:
+        print(f"broken link: {line}", file=sys.stderr)
+    if broken:
+        return 1
+    print(f"Documentation links passed ({checked} relative links checked).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

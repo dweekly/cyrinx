@@ -29,7 +29,7 @@ a counterfactual decode would manufacture performance evidence.
 
 ## Frozen evaluation contract
 
-The [preregistration](../../artifacts/spikes/spike8d-effective-sinr-20260718/preregistration.json)
+The preregistration (`artifacts/spikes/spike8d-effective-sinr-20260718/preregistration.json`, a local artifact that is not in the repository)
 was written before raw-PCM, per-bin data, or alternate-policy inspection. The
 committed Rank 5 report had necessarily exposed aggregate outcomes before this
 freeze; that limitation is recorded rather than presenting R2 as blind.
@@ -93,7 +93,7 @@ illustrates why one global stationary-PSD rate claim would be unsafe.
 ## Minimum new acquisition
 
 The generated
-[acquisition plan](../../artifacts/spikes/spike8d-effective-sinr-20260718/minimum-ota-acquisition-plan.json)
+acquisition plan (`artifacts/spikes/spike8d-effective-sinr-20260718/minimum-ota-acquisition-plan.json`, a local artifact that is not in the repository)
 contains 32 deterministic jobs: four position-balanced rounds of all four
 policies in one calibration cell and one outcome-blind 20 mm lateral holdout
 cell. Every job has a unique committed payload seed. Each round requires:
@@ -123,7 +123,7 @@ From the repository root, using the repository virtual environment:
   artifacts/spikes/spike8d-effective-sinr-20260718/minimum-ota-acquisition-plan.json
 ```
 
-The [offline audit](../../artifacts/spikes/spike8d-effective-sinr-20260718/offline-audit.json)
+The offline audit (`artifacts/spikes/spike8d-effective-sinr-20260718/offline-audit.json`, a local artifact that is not in the repository)
 contains hashes for all 21 retained inputs plus the estimator source. Raw PCM
 was hashed but not semantically inspected. The audit records one unique physical profile, one
 unique payload hash, zero alternate-policy outcomes, and null performance
