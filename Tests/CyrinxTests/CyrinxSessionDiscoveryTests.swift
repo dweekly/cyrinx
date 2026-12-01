@@ -52,18 +52,29 @@ import Testing
         }
     }
 
-    @Test func corruptedFramesNeverCreatePeers() throws {
-        var faults = Self.lossy
-        faults.corruptPerMille = 500
+    @Test func corruptedFramesNeverCreateOrUpdateAPeer() throws {
+        let faults = AirFaults(corruptPerMille: 1000)  // every delivered frame has one bit flipped
         let air = try VirtualAir(count: 2, seed: 7, faults: faults)
+        let cursors = air.nodes.map { $0.subscribe().0.handle }
         air.start(0, at: 0)
         air.start(1, at: 0)
-        air.run(until: 120_000)
-        let ids = Set(air.nodes.map { $0.snapshot().local_wire_id })
-        for node in air.nodes {
-            #expect(Set(node.peers().map(\.wire_id)).isSubset(of: ids))
+        var peerChanges = 0
+        for tick in stride(from: UInt64(1000), through: 120_000, by: 1000) {
+            air.run(until: tick)
+            for (node, cursor) in zip(air.nodes, cursors) {
+                while case (CYRINX_STATUS_OK, let commit?) = node.peek(cursor) {
+                    peerChanges +=
+                        commit.changes.filter {
+                            $0.kind == CYRINX_SESSION_CHANGE_PEER_FOUND.rawValue
+                                || $0.kind == CYRINX_SESSION_CHANGE_PEER_UPDATED.rawValue
+                        }.count
+                    node.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+                }
+            }
         }
-        #expect(air.nodes.map { $0.snapshot().control_rejected }.reduce(0, +) > 0)
+        #expect(peerChanges == 0)
+        #expect(
+            air.nodes.allSatisfy { $0.snapshot().control_rejected > 5 }, "frames were delivered and refused")
     }
 
     @Test func aStoppedPeerExpiresAndStopEndsEveryObservation() throws {
@@ -153,38 +164,23 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
         #expect(engine.peers().count == 1)
     }
 
-    @Test func anIdentityCollisionDrawsANewIdentity() throws {
-        let engine = try runningEngine()
-        let before = engine.snapshot()
-        let clash = makeBeacon(
-            sender: before.local_wire_id, nonce: UInt16(truncatingIfNeeded: before.local_nonce &+ 1))
-        let step = engine.receive(clash)
-        let after = engine.snapshot()
-        #expect(step.applied && after.identity_collisions == 1)
-        #expect(after.local_wire_id != before.local_wire_id && engine.peers().isEmpty)
-    }
-
-    @Test func aFullPeerTableIgnoresNewcomers() throws {
-        let engine = try runningEngine()
-        for index in 0..<Int(CYRINX_SESSION_MAX_PEERS) + 1 {
-            engine.receive(makeBeacon(sender: 0x1000 + UInt32(index), nonce: 1))
-        }
-        #expect(engine.peers().count == Int(CYRINX_SESSION_MAX_PEERS) && engine.snapshot().peers_ignored == 1)
-    }
-
     @Test func listenBeforeTalkDefersADueBeacon() throws {
         let engine = try SessionEngine {
             $0.beacon_interval_ticks = 1000
             $0.beacon_jitter_ticks = 0
             $0.lbt_guard_ticks = 300
         }
-        engine.startRunning()
+        let first = try #require(firstBeacon(engine))
+        engine.now += 500
+        engine.step(CYRINX_SESSION_INPUT_TX_DONE) {
+            $0.epoch = first.epoch
+            $0.token = first.token
+        }
         let due = engine.timerDeadline
         engine.now = due - 100
         engine.receive(makeBeacon(sender: 0x55, nonce: 1))
         engine.now = due
-        let deferred = engine.fireTimer()
-        #expect(deferred.effects(CYRINX_SESSION_EFFECT_TX_CONTROL).isEmpty)
+        #expect(engine.fireTimer().effects(CYRINX_SESSION_EFFECT_TX_CONTROL).isEmpty)
         #expect(engine.timerDeadline >= due - 100 + 300)
     }
 
@@ -204,5 +200,122 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
             $0.token = beacon.token
         }
         #expect(!done.stale && done.commitCount == 0)
+    }
+}
+
+/// The limits on what an unauthenticated sender can do to discovery
+/// (docs/SESSION_ENGINE.md, "What an unauthenticated peer can still do").
+@Suite struct CyrinxSessionDiscoveryAbuseTests {
+    private func engine(_ configure: (inout cyrinx_session_config_t) -> Void = { _ in }) throws
+        -> SessionEngine
+    {
+        let engine = try SessionEngine {
+            $0.beacon_interval_ticks = 1000
+            $0.beacon_jitter_ticks = 0
+            $0.peer_expiry_ticks = 100_000
+            configure(&$0)
+        }
+        engine.startRunning()
+        return engine
+    }
+
+    @Test func aFloodOfInventedIdsIsAdmittedOnlyAtTheRateLimit() throws {
+        let engine = try engine()
+        for index in 0..<20 { engine.receive(makeBeacon(sender: 0x1000 + UInt32(index), nonce: 1)) }
+        #expect(engine.peers().count == 4 && engine.snapshot().peers_ignored == 16)
+        engine.now = 1000
+        #expect(engine.receive(makeBeacon(sender: 0xFEED, nonce: 1)).applied, "a new window admits again")
+    }
+
+    @Test func aFullTableEvictsTheLongestSilentOnceHeardPeer() throws {
+        let engine = try engine()
+        let cursor = engine.subscribe().0.handle
+        for index in 0..<4 { engine.receive(makeBeacon(sender: 0x100 + UInt32(index), nonce: 1)) }
+        engine.now = 1000
+        for index in 0..<4 { engine.receive(makeBeacon(sender: 0x200 + UInt32(index), nonce: 1)) }
+        engine.receive(makeBeacon(sender: 0x100, nonce: 1))  // heard twice: not the first choice
+        engine.now = 2000
+        engine.receive(makeBeacon(sender: 0x300, nonce: 1))
+        let ids = Set(engine.peers().map(\.wire_id))
+        #expect(engine.peers().count == 8 && engine.snapshot().peers_evicted == 1)
+        #expect(ids.contains(0x100) && !ids.contains(0x101) && ids.contains(0x300))
+        var lost: [UInt32] = []
+        while case (CYRINX_STATUS_OK, let commit?) = engine.peek(cursor) {
+            lost += commit.changes.filter { $0.kind == CYRINX_SESSION_CHANGE_PEER_LOST.rawValue }.map(
+                \.reason)
+            engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        #expect(lost == [CYRINX_SESSION_REASON_PEER_EVICTED.rawValue])
+    }
+
+    @Test func identityRenewalNeedsRepeatedReportsAndIsRateLimited() throws {
+        let engine = try engine()
+        let original = engine.snapshot()
+        let clash = makeBeacon(
+            sender: original.local_wire_id, nonce: UInt16(truncatingIfNeeded: original.local_nonce &+ 1))
+        engine.receive(clash)
+        #expect(
+            engine.snapshot().local_wire_id == original.local_wire_id
+                && engine.snapshot().identity_suppressed == 1)
+        engine.now = 10
+        #expect(engine.receive(clash).applied, "a second report within the window renews")
+        let renewed = engine.snapshot()
+        #expect(renewed.local_wire_id != original.local_wire_id)
+        let newClash = makeBeacon(
+            sender: renewed.local_wire_id, nonce: UInt16(truncatingIfNeeded: renewed.local_nonce &+ 1))
+        engine.receive(newClash)
+        engine.receive(newClash)
+        #expect(engine.snapshot().local_wire_id == renewed.local_wire_id, "at most one renewal per interval")
+        #expect(engine.snapshot().identity_suppressed == 3)
+        let echo = makeBeacon(sender: original.local_wire_id, nonce: UInt16(original.local_nonce))
+        #expect(engine.receive(echo).commitCount == 0 && engine.peers().isEmpty, "the old identity's echo")
+    }
+
+    @Test func onlyChangedObservationsAndRateLimitedLivenessAreCommitted() throws {
+        let engine = try engine { $0.peer_expiry_ticks = 10_000 }
+        let beacon = makeBeacon(sender: 0xABCD, nonce: 1)
+        #expect(engine.receive(beacon).applied)
+        #expect(engine.receive(beacon).commitCount == 0, "a duplicate is not a new observation")
+        engine.now = 4999
+        #expect(engine.receive(beacon).commitCount == 0, "liveness refreshed silently")
+        engine.now = 5000
+        let liveness = engine.receive(beacon)
+        #expect(liveness.applied)
+        let updated = try #require(engine.peers().first)
+        #expect(updated.observed_at == 5000 && updated.observed_generation == liveness.firstGeneration)
+        #expect(engine.receive(makeBeacon(sender: 0xABCD, nonce: 2)).applied, "a changed nonce is published")
+    }
+
+    @Test func foreignTrafficCannotDeferABeaconForever() throws {
+        let engine = try engine { $0.lbt_guard_ticks = 300 }
+        var sent = false
+        for _ in 0..<40 where !sent {
+            engine.now += 100
+            // Not a beacon, but the channel was busy.
+            var steps = [engine.receive([0x01, 0x02, 0x03], airtime: 0)]
+            if engine.now >= engine.timerDeadline && engine.timerDeadline != 0 {
+                steps.append(engine.fireTimer())
+            }
+            sent = steps.contains { !$0.effects(CYRINX_SESSION_EFFECT_TX_CONTROL).isEmpty }
+        }
+        #expect(sent, "after three deferrals the beacon goes anyway")
+    }
+
+    @Test func staleCallbacksAndOtherRunsCannotDriveDiscovery() throws {
+        let engine = try engine()
+        engine.now = engine.timerDeadline
+        let stale = engine.step(CYRINX_SESSION_INPUT_TX_DONE) { $0.token = 9999 }
+        #expect(stale.stale && stale.effects.isEmpty, "a stale callback starts no transmission")
+        let otherRun = engine.receive(makeBeacon(sender: 0x77, nonce: 1), epoch: 99)
+        #expect(otherRun.stale && engine.peers().isEmpty)
+    }
+
+    @Test func anOverduePeerIsLostBeforeItCanBeRefreshed() throws {
+        let engine = try engine { $0.peer_expiry_ticks = 10 }
+        engine.receive(makeBeacon(sender: 0x42, nonce: 1))
+        let first = engine.peers()[0].handle
+        engine.now = 11
+        engine.receive(makeBeacon(sender: 0x42, nonce: 1))
+        #expect(engine.peers().count == 1 && engine.peers()[0].handle != first)
     }
 }

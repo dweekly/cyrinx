@@ -21,7 +21,9 @@
 extern "C" {
 #endif
 
-#define CYRINX_SESSION_ABI_VERSION 1u
+/* Version 2 added discovery and enlarged the configuration, input, effect,
+ * step-result and snapshot layouts. Version 1 structures are rejected. */
+#define CYRINX_SESSION_ABI_VERSION 2u
 
 /* Compile-time ceilings: every output structure has a fixed size. */
 #define CYRINX_SESSION_MAX_EFFECTS 16u     /* effects one step can request */
@@ -59,7 +61,8 @@ typedef enum {
     CYRINX_SESSION_REASON_HISTORY_FULL = 13,        /* START would need to discard an unseen run record */
     CYRINX_SESSION_REASON_STARTUP_CANCELLED = 14,   /* the start's owner cancelled it before running */
     CYRINX_SESSION_REASON_PEER_EXPIRED = 15,        /* no beacon within peer_expiry_ticks */
-    CYRINX_SESSION_REASON_RUN_ENDED = 16            /* the run stopped; its observations end */
+    CYRINX_SESSION_REASON_RUN_ENDED = 16,           /* the run stopped; its observations end */
+    CYRINX_SESSION_REASON_PEER_EVICTED = 17         /* table full: the longest-silent peer made room */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -73,13 +76,16 @@ typedef struct cyrinx_session_allocator {
     void *context;
 } cyrinx_session_allocator_t;
 
-#define CYRINX_SESSION_CONFIG_V1_SIZE 96u
+#define CYRINX_SESSION_CONFIG_V1_SIZE 64u /* the rejected version-1 layout */
+#define CYRINX_SESSION_CONFIG_V2_SIZE 96u
 
 typedef struct cyrinx_session_config {
     uint32_t struct_size;
     uint32_t abi_version;
-    /* Seed of the engine's random generator (SplitMix64). Two contexts with the
-     * same seed and the same inputs produce byte-identical outputs. */
+    /* Seed of the engine's random generator (SplitMix64); must be nonzero.
+     * It draws the endpoint's ephemeral identity, so every endpoint needs its
+     * own seed (from the platform's random source); tests fix it for replay.
+     * Two contexts with the same seed and inputs give byte-identical outputs. */
     uint64_t random_seed;
     /* Ticks to wait for the bearer-open result before failing the start. */
     uint64_t startup_timeout_ticks;
@@ -91,7 +97,8 @@ typedef struct cyrinx_session_config {
     uint64_t generation_limit;
     /* Discovery (docs/SESSION_ENGINE.md): a beacon every interval plus a
      * random 0..jitter ticks; a peer not heard for peer_expiry_ticks is lost;
-     * no beacon starts within lbt_guard_ticks of a received control message. */
+     * no beacon starts within lbt_guard_ticks of a received control message.
+     * Each of these is at most CYRINX_SESSION_MAX_DURATION_TICKS. */
     uint64_t beacon_interval_ticks;
     uint64_t beacon_jitter_ticks;
     uint64_t peer_expiry_ticks;
@@ -105,8 +112,17 @@ typedef struct cyrinx_session_config {
     CYRINX_ALIGN8 uint64_t reserved1; /* must be zero */
 } cyrinx_session_config_t;
 
-/* Fill a configuration with the documented defaults (docs/SESSION_ENGINE.md),
- * including the ABI prefix. */
+#define CYRINX_SESSION_MAX_DURATION_TICKS (1ull << 40)
+
+/* Fill a version-2 configuration with the documented defaults
+ * (docs/SESSION_ENGINE.md), including the ABI prefix; random_seed is left 0
+ * and must be set. Writes CYRINX_SESSION_CONFIG_V2_SIZE bytes. */
+CYRINX_API void cyrinx_session_config_init_v2(cyrinx_session_config_t *config);
+
+/* The version-1 initializer: writes only CYRINX_SESSION_CONFIG_V1_SIZE bytes
+ * with abi_version 1, which cyrinx_session_create now rejects. Kept so a
+ * caller built against the version-1 header fails cleanly instead of having
+ * its memory overwritten. */
 CYRINX_API void cyrinx_session_config_init(cyrinx_session_config_t *config);
 
 /* ---------------- Inputs ---------------- */
@@ -121,11 +137,13 @@ typedef enum {
     CYRINX_SESSION_INPUT_ACKNOWLEDGE = 8,     /* handle: cursor; epoch + value: last applied commit */
     CYRINX_SESSION_INPUT_REBASE = 9,          /* handle: cursor; output: cyrinx_session_snapshot_t */
     CYRINX_SESSION_INPUT_RELEASE_CURSOR = 10, /* handle: cursor */
-    CYRINX_SESSION_INPUT_CONTROL_RECEIVED = 11, /* data, data_len: one decoded control message */
-    CYRINX_SESSION_INPUT_TX_DONE = 12           /* epoch + token of a TX_CONTROL; status */
+    CYRINX_SESSION_INPUT_CONTROL_RECEIVED =
+        11,                           /* epoch of the receiving bearer; data, data_len: one
+                                       * decoded message; arg0: its airtime in ticks, 0 if unknown */
+    CYRINX_SESSION_INPUT_TX_DONE = 12 /* epoch + token of a TX_CONTROL; status */
 } cyrinx_session_input_kind_t;
 
-#define CYRINX_SESSION_INPUT_V1_SIZE 96u
+#define CYRINX_SESSION_INPUT_V2_SIZE 96u
 
 /* One input event. Fields a kind does not use must be zero. Pointers are
  * borrowed only for the duration of the step call. */
@@ -188,7 +206,7 @@ typedef enum {
     CYRINX_SESSION_DISPOSITION_EXHAUSTED = 5        /* superseded by the generation-reserve shutdown */
 } cyrinx_session_disposition_t;
 
-#define CYRINX_SESSION_STEP_RESULT_V1_SIZE 1728u /* 64 + 104 * CYRINX_SESSION_MAX_EFFECTS */
+#define CYRINX_SESSION_STEP_RESULT_V2_SIZE 1728u /* 64 + 104 * CYRINX_SESSION_MAX_EFFECTS */
 
 typedef struct cyrinx_session_step_result {
     uint32_t struct_size;
@@ -214,16 +232,21 @@ typedef enum {
     /* This endpoint's ephemeral identity for the run: value: wire id;
      * detail: role nonce. */
     CYRINX_SESSION_CHANGE_LOCAL_IDENTITY = 2,
-    /* A peer observation (cyrinx_session_peer_view_t in the snapshot). handle:
-     * peer handle, unique within the epoch; value: its wire id. PEER_UPDATED
-     * detail bit 0: its advertised security changed. PEER_LOST reason:
-     * PEER_EXPIRED or RUN_ENDED. */
+    /* A peer observation; handle: the peer handle, unique within the epoch.
+     * FOUND and UPDATED carry the whole immutable observation: state =
+     * version_min << 4 | version_max; detail = flags | security << 8 |
+     * caps_hash << 16; value = wire_id | nonce << 32 | update bits << 48
+     * (CYRINX_SESSION_PEER_*). UPDATED is published only when an advertised
+     * field changes, or as a liveness refresh at most once per half
+     * peer_expiry_ticks. LOST: value = wire_id; reason PEER_EXPIRED,
+     * PEER_EVICTED or RUN_ENDED. */
     CYRINX_SESSION_CHANGE_PEER_FOUND = 3,
     CYRINX_SESSION_CHANGE_PEER_UPDATED = 4,
     CYRINX_SESSION_CHANGE_PEER_LOST = 5
 } cyrinx_session_change_kind_t;
 
-#define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u
+#define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u /* the advertised security mechanism changed */
+#define CYRINX_SESSION_PEER_LIVENESS 2u         /* nothing advertised changed; heard again */
 
 typedef struct cyrinx_session_change {
     uint32_t kind;   /* cyrinx_session_change_kind_t */
@@ -234,7 +257,7 @@ typedef struct cyrinx_session_change {
     uint64_t value;  /* kind-specific */
 } cyrinx_session_change_t;
 
-#define CYRINX_SESSION_EVENT_V1_SIZE 2080u /* 32 + 32 * CYRINX_SESSION_MAX_CHANGES */
+#define CYRINX_SESSION_EVENT_V2_SIZE 2080u /* 32 + 32 * CYRINX_SESSION_MAX_CHANGES */
 
 /* One commit: every change made by one reducer commit, in order. */
 typedef struct cyrinx_session_event {
@@ -268,10 +291,11 @@ typedef struct cyrinx_session_peer_view {
     uint8_t security; /* advertised mechanism; 0 = none */
     uint8_t flags;    /* beacon flags */
     uint32_t reserved0;
-    uint64_t observed_at; /* tick of the beacon that produced this observation */
+    uint64_t observed_at;         /* tick of the published observation */
+    uint64_t observed_generation; /* generation of the commit that published it */
 } cyrinx_session_peer_view_t;
 
-#define CYRINX_SESSION_SNAPSHOT_V1_SIZE 576u
+#define CYRINX_SESSION_SNAPSHOT_V2_SIZE 656u
 
 /* An atomic view of the state after the last commit. */
 typedef struct cyrinx_session_snapshot {
@@ -309,7 +333,9 @@ typedef struct cyrinx_session_snapshot {
     uint32_t reserved1;
     uint64_t control_rejected;    /* control messages that failed to decode */
     uint64_t identity_collisions; /* times another endpoint used our wire id */
-    uint64_t peers_ignored;       /* new peers not admitted: the table was full */
+    uint64_t peers_ignored;       /* new peers refused by the admission rate limit */
+    uint64_t peers_evicted;       /* peers removed to make room for a newcomer */
+    uint64_t identity_suppressed; /* collision reports that did not change our identity */
     cyrinx_session_peer_view_t peers[CYRINX_SESSION_MAX_PEERS];
 } cyrinx_session_snapshot_t;
 

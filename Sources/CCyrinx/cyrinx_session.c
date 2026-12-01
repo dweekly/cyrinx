@@ -8,34 +8,34 @@
 #include "cyrinx/cyrinx_control.h"
 #include "cyrinx_session_wire.h"
 
-/* Freeze the v1 layouts on every ABI (scripts/check-abi-layout.py compiles
+/* Freeze the v2 layouts on every ABI (scripts/check-abi-layout.py compiles
  * these for the 32-bit Android targets too). */
-_Static_assert(sizeof(cyrinx_session_config_t) == CYRINX_SESSION_CONFIG_V1_SIZE, "session config v1 size");
-_Static_assert(offsetof(cyrinx_session_config_t, event_queue_capacity) == 72, "session config v1 layout");
-_Static_assert(offsetof(cyrinx_session_config_t, allocator) == 80, "session config v1 layout");
-_Static_assert(offsetof(cyrinx_session_config_t, reserved1) == 88, "session config v1 layout");
-_Static_assert(sizeof(cyrinx_session_input_t) == CYRINX_SESSION_INPUT_V1_SIZE, "session input v1 size");
-_Static_assert(offsetof(cyrinx_session_input_t, now) == 16, "session input v1 layout");
-_Static_assert(offsetof(cyrinx_session_input_t, arg0) == 56, "session input v1 layout");
-_Static_assert(offsetof(cyrinx_session_input_t, output) == 64, "session input v1 layout");
-_Static_assert(offsetof(cyrinx_session_input_t, data) == 72, "session input v1 layout");
-_Static_assert(offsetof(cyrinx_session_input_t, data_len) == 80, "session input v1 layout");
-_Static_assert(offsetof(cyrinx_session_input_t, reserved0) == 88, "session input v1 layout");
-_Static_assert(sizeof(cyrinx_session_effect_t) == 104, "session effect v1 size");
-_Static_assert(offsetof(cyrinx_session_effect_t, control) == 40, "session effect v1 layout");
-_Static_assert(sizeof(cyrinx_session_step_result_t) == CYRINX_SESSION_STEP_RESULT_V1_SIZE,
-               "session step result v1 size");
-_Static_assert(offsetof(cyrinx_session_step_result_t, effects) == 64, "session step result v1 layout");
-_Static_assert(sizeof(cyrinx_session_change_t) == 32, "session change v1 size");
-_Static_assert(sizeof(cyrinx_session_event_t) == CYRINX_SESSION_EVENT_V1_SIZE, "session event v1 size");
-_Static_assert(offsetof(cyrinx_session_event_t, changes) == 32, "session event v1 layout");
-_Static_assert(sizeof(cyrinx_session_run_record_t) == 32, "session run record v1 size");
-_Static_assert(offsetof(cyrinx_session_snapshot_t, run_records) == 120, "session snapshot v1 layout");
-_Static_assert(offsetof(cyrinx_session_snapshot_t, active_run_record) == 248, "session snapshot v1 layout");
-_Static_assert(sizeof(cyrinx_session_peer_view_t) == 32, "session peer view v1 size");
-_Static_assert(offsetof(cyrinx_session_snapshot_t, peers) == 320, "session snapshot v1 layout");
-_Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V1_SIZE,
-               "session snapshot v1 size");
+_Static_assert(sizeof(cyrinx_session_config_t) == CYRINX_SESSION_CONFIG_V2_SIZE, "session config v2 size");
+_Static_assert(offsetof(cyrinx_session_config_t, event_queue_capacity) == 72, "session config v2 layout");
+_Static_assert(offsetof(cyrinx_session_config_t, allocator) == 80, "session config v2 layout");
+_Static_assert(offsetof(cyrinx_session_config_t, reserved1) == 88, "session config v2 layout");
+_Static_assert(sizeof(cyrinx_session_input_t) == CYRINX_SESSION_INPUT_V2_SIZE, "session input v2 size");
+_Static_assert(offsetof(cyrinx_session_input_t, now) == 16, "session input v2 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, arg0) == 56, "session input v2 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, output) == 64, "session input v2 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, data) == 72, "session input v2 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, data_len) == 80, "session input v2 layout");
+_Static_assert(offsetof(cyrinx_session_input_t, reserved0) == 88, "session input v2 layout");
+_Static_assert(sizeof(cyrinx_session_effect_t) == 104, "session effect v2 size");
+_Static_assert(offsetof(cyrinx_session_effect_t, control) == 40, "session effect v2 layout");
+_Static_assert(sizeof(cyrinx_session_step_result_t) == CYRINX_SESSION_STEP_RESULT_V2_SIZE,
+               "session step result v2 size");
+_Static_assert(offsetof(cyrinx_session_step_result_t, effects) == 64, "session step result v2 layout");
+_Static_assert(sizeof(cyrinx_session_change_t) == 32, "session change v2 size");
+_Static_assert(sizeof(cyrinx_session_event_t) == CYRINX_SESSION_EVENT_V2_SIZE, "session event v2 size");
+_Static_assert(offsetof(cyrinx_session_event_t, changes) == 32, "session event v2 layout");
+_Static_assert(sizeof(cyrinx_session_run_record_t) == 32, "session run record v2 size");
+_Static_assert(offsetof(cyrinx_session_snapshot_t, run_records) == 120, "session snapshot v2 layout");
+_Static_assert(offsetof(cyrinx_session_snapshot_t, active_run_record) == 248, "session snapshot v2 layout");
+_Static_assert(sizeof(cyrinx_session_peer_view_t) == 40, "session peer view v2 size");
+_Static_assert(offsetof(cyrinx_session_snapshot_t, peers) == 336, "session snapshot v2 layout");
+_Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V2_SIZE,
+               "session snapshot v2 size");
 
 #define DEFAULT_STARTUP_TIMEOUT_TICKS 5000u
 #define DEFAULT_CURSOR_LEASE_TICKS 60000u
@@ -44,6 +44,12 @@ _Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V1_S
 #define DEFAULT_BEACON_JITTER_TICKS 2000u
 #define DEFAULT_PEER_EXPIRY_TICKS 15000u
 #define DEFAULT_LBT_GUARD_TICKS 300u
+
+/* Admission and churn limits against a flood of unauthenticated beacons
+ * (docs/SESSION_ENGINE.md, "What an unauthenticated peer can still do"). */
+#define PEER_ADMISSIONS_PER_INTERVAL (CYRINX_SESSION_MAX_PEERS / 2u)
+#define COLLISIONS_BEFORE_RENEWAL 2u
+#define MAX_LBT_DEFERRALS 3u
 
 typedef struct session_peer {
     bool used;
@@ -55,7 +61,10 @@ typedef struct session_peer {
     uint8_t version_max;
     uint8_t security;
     uint8_t flags;
-    uint64_t observed_at; /* tick of its last beacon; also its liveness */
+    uint32_t beacons;             /* beacons heard, saturating */
+    uint64_t observed_at;         /* tick of the last published observation */
+    uint64_t observed_generation; /* generation of that publication */
+    uint64_t last_heard;          /* tick of the last beacon: liveness, not published */
 } session_peer_t;
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
@@ -79,13 +88,22 @@ struct cyrinx_session_engine {
     uint16_t local_nonce;
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
-    uint64_t last_rx_any; /* tick of the last decoded control message */
-    bool heard_any;
-    uint64_t tx_token; /* the transmission in flight; ordinary, 0 when none */
+    uint64_t busy_until;       /* listen before talk: the channel was heard busy until here */
+    uint32_t deferrals;        /* consecutive beacon deferrals */
+    uint64_t tx_token;         /* the transmission in flight; ordinary, 0 when none */
+    uint32_t previous_wire_id; /* identity before the last renewal, to drop its echoes */
+    uint16_t previous_nonce;
+    uint32_t collision_count; /* collision reports in the current window */
+    uint64_t collision_window_end;
+    uint64_t identity_renewed_at; /* 0 when never renewed in this run */
+    uint32_t admissions;          /* new peers admitted in the current window */
+    uint64_t admission_window_end;
     session_peer_t peers[CYRINX_SESSION_MAX_PEERS];
     uint64_t control_rejected;
     uint64_t identity_collisions;
     uint64_t peers_ignored;
+    uint64_t peers_evicted;
+    uint64_t identity_suppressed;
     uint64_t last_now;
 
     /* Lifecycle and ordering. */
@@ -238,7 +256,7 @@ static void commit(cyrinx_session_engine_t *session) {
         return;
     }
     session->generation++;
-    pending->struct_size = CYRINX_SESSION_EVENT_V1_SIZE;
+    pending->struct_size = CYRINX_SESSION_EVENT_V2_SIZE;
     pending->abi_version = CYRINX_SESSION_ABI_VERSION;
     pending->epoch = session->epoch;
     pending->generation = session->generation;
@@ -280,7 +298,7 @@ static uint64_t generation_ceiling(const cyrinx_session_engine_t *session) {
 
 static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out) {
     uint32_t struct_size = out->struct_size;
-    memset(out, 0, CYRINX_SESSION_SNAPSHOT_V1_SIZE);
+    memset(out, 0, CYRINX_SESSION_SNAPSHOT_V2_SIZE);
     out->struct_size = struct_size;
     out->abi_version = CYRINX_SESSION_ABI_VERSION;
     out->epoch = session->epoch;
@@ -307,6 +325,8 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
     out->control_rejected = session->control_rejected;
     out->identity_collisions = session->identity_collisions;
     out->peers_ignored = session->peers_ignored;
+    out->peers_evicted = session->peers_evicted;
+    out->identity_suppressed = session->identity_suppressed;
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         const session_peer_t *peer = &session->peers[i];
         if (!peer->used) {
@@ -322,6 +342,7 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
         view->security = peer->security;
         view->flags = peer->flags;
         view->observed_at = peer->observed_at;
+        view->observed_generation = peer->observed_generation;
     }
 }
 
@@ -339,8 +360,11 @@ static uint64_t jitter(cyrinx_session_engine_t *session, uint64_t span) {
     return span == 0 ? 0 : next_random(session) % (span + 1);
 }
 
-/* A fresh ephemeral wire id (never 0) and role nonce for this run. */
+/* A fresh ephemeral wire id (never 0) and role nonce. The identity it
+ * replaces is kept so that its delayed echoes are still recognized. */
 static void generate_identity(cyrinx_session_engine_t *session) {
+    session->previous_wire_id = session->local_wire_id;
+    session->previous_nonce = session->local_nonce;
     uint64_t draw = next_random(session);
     session->local_wire_id = (uint32_t)draw != 0 ? (uint32_t)draw : 1u;
     session->local_nonce = (uint16_t)(draw >> 32);
@@ -348,12 +372,15 @@ static void generate_identity(cyrinx_session_engine_t *session) {
                session->local_nonce, 0, session->local_wire_id);
 }
 
+static void lose_peer(cyrinx_session_engine_t *session, session_peer_t *peer, uint32_t reason) {
+    add_change(session, CYRINX_SESSION_CHANGE_PEER_LOST, 0, reason, 0, peer->handle, peer->wire_id);
+    peer->used = false;
+}
+
 static void lose_all_peers(cyrinx_session_engine_t *session, uint32_t reason) {
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
-        session_peer_t *peer = &session->peers[i];
-        if (peer->used) {
-            add_change(session, CYRINX_SESSION_CHANGE_PEER_LOST, 0, reason, 0, peer->handle, peer->wire_id);
-            peer->used = false;
+        if (session->peers[i].used) {
+            lose_peer(session, &session->peers[i], reason);
         }
     }
 }
@@ -365,40 +392,127 @@ static uint16_t local_caps_hash(void) {
     return session_crc16(fragment, sizeof(fragment));
 }
 
-static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
-    session_peer_t *peer = NULL;
-    session_peer_t *free_slot = NULL;
+static void expire_peers(cyrinx_session_engine_t *session) {
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
-        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
-            peer = &session->peers[i];
-        } else if (!session->peers[i].used && free_slot == NULL) {
-            free_slot = &session->peers[i];
+        session_peer_t *peer = &session->peers[i];
+        if (peer->used && session->now >= add_ticks(peer->last_heard, session->peer_expiry_ticks)) {
+            lose_peer(session, peer, CYRINX_SESSION_REASON_PEER_EXPIRED);
         }
     }
-    bool found = peer == NULL;
-    if (found) {
-        if (free_slot == NULL) {
+}
+
+/* Publish the whole observation in the change, so a cursor can replay it. */
+static void publish_peer(cyrinx_session_engine_t *session, session_peer_t *peer, uint32_t kind,
+                         uint64_t bits) {
+    peer->observed_at = session->now;
+    peer->observed_generation = session->generation + 1; /* the commit being built */
+    uint32_t detail =
+        (uint32_t)peer->flags | ((uint32_t)peer->security << 8) | ((uint32_t)peer->caps_hash << 16);
+    uint64_t value = (uint64_t)peer->wire_id | ((uint64_t)peer->nonce << 32) | (bits << 48);
+    add_change(session, kind, (uint32_t)((peer->version_min << 4) | peer->version_max),
+               CYRINX_SESSION_REASON_NONE, detail, peer->handle, value);
+}
+
+/* A slot for a newcomer: a free one, else the peer silent longest (one heard
+ * only once first), which is evicted. Ties go to the lowest slot. */
+static session_peer_t *slot_for_newcomer(cyrinx_session_engine_t *session) {
+    session_peer_t *victim = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
+        session_peer_t *peer = &session->peers[i];
+        if (!peer->used) {
+            return peer;
+        }
+        bool once = peer->beacons <= 1;
+        bool victim_once = victim != NULL && victim->beacons <= 1;
+        if (victim == NULL || (once && !victim_once) ||
+            (once == victim_once && peer->last_heard < victim->last_heard)) {
+            victim = peer;
+        }
+    }
+    session->peers_evicted++;
+    lose_peer(session, victim, CYRINX_SESSION_REASON_PEER_EVICTED);
+    return victim;
+}
+
+static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
+    session_peer_t *peer = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
+        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
+            peer = &session->peers[i];
+        }
+    }
+    uint8_t security =
+        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
+    if (peer == NULL) {
+        /* Admission is rate-limited so a flood of invented ids cannot hold
+         * every slot or keep evicting real peers. */
+        if (session->now >= session->admission_window_end) {
+            session->admissions = 0;
+            session->admission_window_end = add_ticks(session->now, session->beacon_interval_ticks);
+        }
+        if (session->admissions >= PEER_ADMISSIONS_PER_INTERVAL) {
             session->peers_ignored++;
             return;
         }
-        peer = free_slot;
+        session->admissions++;
+        peer = slot_for_newcomer(session);
         memset(peer, 0, sizeof(*peer));
         peer->used = true;
         peer->handle = ++session->next_peer_handle;
         peer->wire_id = beacon->sender;
+        peer->nonce = beacon->nonce;
+        peer->caps_hash = beacon->caps_hash;
+        peer->version_min = beacon->version_min;
+        peer->version_max = beacon->version_max;
+        peer->security = security;
+        peer->flags = beacon->flags;
+        peer->beacons = 1;
+        peer->last_heard = session->now;
+        publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_FOUND, 0);
+        return;
     }
-    uint8_t security =
-        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
-    uint32_t detail = (!found && security != peer->security) ? CYRINX_SESSION_PEER_SECURITY_CHANGED : 0u;
+    peer->last_heard = session->now;
+    peer->beacons += peer->beacons < UINT32_MAX ? 1u : 0u;
+    uint64_t bits = security != peer->security ? CYRINX_SESSION_PEER_SECURITY_CHANGED : 0u;
+    bool changed = bits != 0 || peer->nonce != beacon->nonce || peer->caps_hash != beacon->caps_hash ||
+                   peer->version_min != beacon->version_min || peer->version_max != beacon->version_max ||
+                   peer->flags != beacon->flags;
+    if (!changed) {
+        /* Liveness only: refreshed silently, published at most once per half
+         * expiry so a beacon flood cannot crowd slower observers' queues. */
+        if (session->now < add_ticks(peer->observed_at, session->peer_expiry_ticks / 2)) {
+            return;
+        }
+        bits = CYRINX_SESSION_PEER_LIVENESS;
+    }
     peer->nonce = beacon->nonce;
     peer->caps_hash = beacon->caps_hash;
     peer->version_min = beacon->version_min;
     peer->version_max = beacon->version_max;
     peer->security = security;
     peer->flags = beacon->flags;
-    peer->observed_at = session->now;
-    add_change(session, found ? CYRINX_SESSION_CHANGE_PEER_FOUND : CYRINX_SESSION_CHANGE_PEER_UPDATED, 0,
-               CYRINX_SESSION_REASON_NONE, detail, peer->handle, peer->wire_id);
+    publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, bits);
+}
+
+/* Our wire id with another nonce: two endpoints drew the same id, or someone
+ * is replaying it. Renew only after repeated reports within a window, and at
+ * most once per beacon interval, so a sender cannot keep churning it. */
+static void handle_collision(cyrinx_session_engine_t *session) {
+    session->identity_collisions++;
+    if (session->now >= session->collision_window_end) {
+        session->collision_count = 0;
+        session->collision_window_end = add_ticks(session->now, 2 * session->beacon_interval_ticks);
+    }
+    session->collision_count++;
+    bool recent = session->identity_renewed_at != 0 &&
+                  session->now < add_ticks(session->identity_renewed_at, session->beacon_interval_ticks);
+    if (session->collision_count < COLLISIONS_BEFORE_RENEWAL || recent) {
+        session->identity_suppressed++;
+        return;
+    }
+    session->collision_count = 0;
+    session->identity_renewed_at = session->now != 0 ? session->now : 1;
+    generate_identity(session);
 }
 
 static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *session,
@@ -406,27 +520,26 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     if (input->data == NULL || input->data_len == 0 || input->data_len > CYRINX_SESSION_CONTROL_MAX) {
         return reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
     }
-    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
-    if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
-        return CYRINX_STATUS_OK; /* discovery runs only while running */
+    if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    /* Any frame the bearer decoded shows the channel was in use, ours or not. */
+    uint64_t busy = input->arg0 > session->lbt_guard_ticks ? input->arg0 : session->lbt_guard_ticks;
+    uint64_t until = add_ticks(
+        session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
+    session->busy_until = until > session->busy_until ? until : session->busy_until;
+    expire_peers(session); /* an overdue peer is lost before it can be refreshed */
     session_beacon_t beacon;
     if (!session_beacon_decode((const uint8_t *)input->data, (size_t)input->data_len, &beacon)) {
         session->control_rejected++;
-        return CYRINX_STATUS_OK;
-    }
-    session->last_rx_any = session->now; /* the channel was busy, whoever sent it */
-    session->heard_any = true;
-    if (beacon.service != (uint16_t)session->service_id) {
-        return CYRINX_STATUS_OK;
-    }
-    if (beacon.sender == session->local_wire_id) {
-        if (beacon.nonce == session->local_nonce) {
-            return CYRINX_STATUS_OK; /* our own beacon heard back */
-        }
-        /* Another endpoint drew the same wire id: draw a new identity. */
-        session->identity_collisions++;
-        generate_identity(session);
+    } else if (beacon.service != (uint16_t)session->service_id) {
+        /* another service's beacon */
+    } else if ((beacon.sender == session->local_wire_id && beacon.nonce == session->local_nonce) ||
+               (beacon.sender == session->previous_wire_id && beacon.nonce == session->previous_nonce)) {
+        /* our own beacon, current or before the last renewal, heard back */
+    } else if (beacon.sender == session->local_wire_id) {
+        handle_collision(session);
     } else {
         observe_beacon(session, &beacon);
     }
@@ -444,36 +557,29 @@ static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
     }
     session->tx_token = 0;
     /* Sent or not, the next beacon waits a full randomized interval. */
-    session->next_beacon_at = add_ticks(session->now, session->beacon_interval_ticks +
-                                                          jitter(session, session->beacon_jitter_ticks));
+    session->next_beacon_at = add_ticks(add_ticks(session->now, session->beacon_interval_ticks),
+                                        jitter(session, session->beacon_jitter_ticks));
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     return CYRINX_STATUS_OK;
 }
 
-static void expire_peers(cyrinx_session_engine_t *session) {
-    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
-        session_peer_t *peer = &session->peers[i];
-        if (peer->used && session->now >= add_ticks(peer->observed_at, session->peer_expiry_ticks)) {
-            add_change(session, CYRINX_SESSION_CHANGE_PEER_LOST, 0, CYRINX_SESSION_REASON_PEER_EXPIRED, 0,
-                       peer->handle, peer->wire_id);
-            peer->used = false;
-        }
-    }
-}
-
 /* Request a beacon when one is due and the channel is free. Runs at the end of
- * every accepted step. */
+ * every accepted step that was not a discarded stale result. */
 static void discovery_pump(cyrinx_session_engine_t *session) {
     if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING || session->tx_token != 0 ||
         session->now < session->next_beacon_at) {
         return;
     }
-    if (session->heard_any && session->now < add_ticks(session->last_rx_any, session->lbt_guard_ticks)) {
-        /* Listen before talk: someone just transmitted; move to a random later slot. */
-        session->next_beacon_at = add_ticks(
-            session->last_rx_any, session->lbt_guard_ticks + jitter(session, session->beacon_jitter_ticks));
+    if (session->now < session->busy_until && session->deferrals < MAX_LBT_DEFERRALS) {
+        /* Listen before talk: move to a random slot after the busy period.
+         * After MAX_LBT_DEFERRALS in a row the beacon goes anyway, so traffic
+         * that is not ours cannot starve discovery. */
+        session->deferrals++;
+        session->next_beacon_at =
+            add_ticks(session->busy_until, jitter(session, session->beacon_jitter_ticks));
         return;
     }
+    session->deferrals = 0;
     session_beacon_t beacon;
     memset(&beacon, 0, sizeof(beacon));
     beacon.version_min = SESSION_WIRE_VERSION;
@@ -498,7 +604,7 @@ static uint64_t discovery_deadline(const cyrinx_session_engine_t *session) {
     uint64_t deadline = session->tx_token == 0 ? session->next_beacon_at : 0;
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         if (session->peers[i].used) {
-            uint64_t expiry = add_ticks(session->peers[i].observed_at, session->peer_expiry_ticks);
+            uint64_t expiry = add_ticks(session->peers[i].last_heard, session->peer_expiry_ticks);
             deadline = (deadline == 0 || expiry < deadline) ? expiry : deadline;
         }
     }
@@ -736,8 +842,17 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             session->startup_deadline = 0;
             set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_RUNNING, CYRINX_SESSION_REASON_NONE,
                           CYRINX_STATUS_OK);
+            memset(session->peers, 0, sizeof(session->peers));
+            session->busy_until = 0;
+            session->deferrals = 0;
+            session->collision_count = 0;
+            session->collision_window_end = 0;
+            session->identity_renewed_at = 0;
+            session->admissions = 0;
+            session->admission_window_end = 0;
             generate_identity(session);
-            session->heard_any = false;
+            session->previous_wire_id = 0;
+            session->previous_nonce = 0;
             /* Desynchronize peers started together: the first beacon goes out
              * at a random point of the first interval. */
             session->next_beacon_at =
@@ -822,6 +937,8 @@ static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
     session->control_rejected = 0;
     session->identity_collisions = 0;
     session->peers_ignored = 0;
+    session->peers_evicted = 0;
+    session->identity_suppressed = 0;
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     return CYRINX_STATUS_OK;
 }
@@ -830,7 +947,7 @@ static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
 
 static bool snapshot_output_ok(const void *output) {
     return output != NULL &&
-           cyrinx_abi_accepts(output, CYRINX_SESSION_SNAPSHOT_V1_SIZE, CYRINX_SESSION_ABI_VERSION);
+           cyrinx_abi_accepts(output, CYRINX_SESSION_SNAPSHOT_V2_SIZE, CYRINX_SESSION_ABI_VERSION);
 }
 
 static bool cursor_lagging(const cyrinx_session_engine_t *session) {
@@ -942,11 +1059,19 @@ static cyrinx_abi_status_t handle_release(cyrinx_session_engine_t *session,
 /* ---------------- Public entry points ---------------- */
 
 void cyrinx_session_config_init(cyrinx_session_config_t *config) {
+    if (config != NULL) {
+        memset(config, 0, CYRINX_SESSION_CONFIG_V1_SIZE);
+        config->struct_size = CYRINX_SESSION_CONFIG_V1_SIZE;
+        config->abi_version = 1;
+    }
+}
+
+void cyrinx_session_config_init_v2(cyrinx_session_config_t *config) {
     if (config == NULL) {
         return;
     }
     memset(config, 0, sizeof(*config));
-    config->struct_size = CYRINX_SESSION_CONFIG_V1_SIZE;
+    config->struct_size = CYRINX_SESSION_CONFIG_V2_SIZE;
     config->abi_version = CYRINX_SESSION_ABI_VERSION;
     config->startup_timeout_ticks = DEFAULT_STARTUP_TIMEOUT_TICKS;
     config->cursor_lease_ticks = DEFAULT_CURSOR_LEASE_TICKS;
@@ -958,7 +1083,7 @@ void cyrinx_session_config_init(cyrinx_session_config_t *config) {
 }
 
 static bool config_valid(const cyrinx_session_config_t *config) {
-    if (!cyrinx_abi_accepts(config, CYRINX_SESSION_CONFIG_V1_SIZE, CYRINX_SESSION_ABI_VERSION)) {
+    if (!cyrinx_abi_accepts(config, CYRINX_SESSION_CONFIG_V2_SIZE, CYRINX_SESSION_ABI_VERSION)) {
         return false;
     }
     if (config->event_queue_capacity == 0 || config->event_queue_capacity > CYRINX_SESSION_MAX_EVENT_QUEUE) {
@@ -970,8 +1095,12 @@ static bool config_valid(const cyrinx_session_config_t *config) {
     if (config->generation_limit != 0 && config->generation_limit < 4) {
         return false;
     }
-    if (config->beacon_interval_ticks == 0 || config->peer_expiry_ticks == 0 ||
-        config->service_id > 0xFFFFu || config->reserved1 != 0) {
+    if (config->random_seed == 0 || config->beacon_interval_ticks == 0 || config->peer_expiry_ticks == 0 ||
+        config->beacon_interval_ticks > CYRINX_SESSION_MAX_DURATION_TICKS ||
+        config->beacon_jitter_ticks > CYRINX_SESSION_MAX_DURATION_TICKS ||
+        config->peer_expiry_ticks > CYRINX_SESSION_MAX_DURATION_TICKS ||
+        config->lbt_guard_ticks > CYRINX_SESSION_MAX_DURATION_TICKS || config->service_id > 0xFFFFu ||
+        config->reserved1 != 0) {
         return false;
     }
     const cyrinx_session_allocator_t *allocator = config->allocator;
@@ -1037,7 +1166,7 @@ void cyrinx_session_destroy(cyrinx_session_engine_t *session) {
 
 static void begin_result(cyrinx_session_step_result_t *result) {
     uint32_t struct_size = result->struct_size;
-    memset(result, 0, CYRINX_SESSION_STEP_RESULT_V1_SIZE);
+    memset(result, 0, CYRINX_SESSION_STEP_RESULT_V2_SIZE);
     result->struct_size = struct_size;
     result->abi_version = CYRINX_SESSION_ABI_VERSION;
     result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
@@ -1073,8 +1202,8 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
                                         cyrinx_session_step_result_t *result) {
     /* Prefix rejections write no output at all (cyrinx_base.h). */
     if (session == NULL ||
-        !cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V1_SIZE, CYRINX_SESSION_ABI_VERSION) ||
-        !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V1_SIZE, CYRINX_SESSION_ABI_VERSION)) {
+        !cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V2_SIZE, CYRINX_SESSION_ABI_VERSION) ||
+        !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V2_SIZE, CYRINX_SESSION_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if ((input->kind == CYRINX_SESSION_INPUT_SUBSCRIBE || input->kind == CYRINX_SESSION_INPUT_REBASE) &&
@@ -1133,7 +1262,9 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
         invalidate_cursor(session); /* a lagging cursor's lease ran out */
         prune_runs(session);
     }
-    discovery_pump(session);
+    if (result->disposition != CYRINX_SESSION_DISPOSITION_DISCARDED_STALE) {
+        discovery_pump(session); /* a stale callback never starts a transmission */
+    }
     reschedule_timer(session);
     result->status = CYRINX_STATUS_OK;
     session->result = NULL;
@@ -1152,7 +1283,7 @@ cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *sessi
 cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session, uint64_t cursor,
                                               cyrinx_session_event_t *out_event) {
     if (session == NULL ||
-        !cyrinx_abi_accepts(out_event, CYRINX_SESSION_EVENT_V1_SIZE, CYRINX_SESSION_ABI_VERSION)) {
+        !cyrinx_abi_accepts(out_event, CYRINX_SESSION_EVENT_V2_SIZE, CYRINX_SESSION_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (session->cursor_id == 0 || cursor != session->cursor_id ||
@@ -1163,7 +1294,7 @@ cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *ses
         return session->cursor_overflow ? CYRINX_STATUS_ERR_STATE : CYRINX_STATUS_ERR_NOT_FOUND;
     }
     uint32_t struct_size = out_event->struct_size;
-    memcpy(out_event, &session->queue[session->queue_head], CYRINX_SESSION_EVENT_V1_SIZE);
+    memcpy(out_event, &session->queue[session->queue_head], CYRINX_SESSION_EVENT_V2_SIZE);
     out_event->struct_size = struct_size;
     return CYRINX_STATUS_OK;
 }

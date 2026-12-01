@@ -33,7 +33,8 @@ final class SessionEngine {
 
     init(configure: (inout cyrinx_session_config_t) -> Void = { _ in }) throws {
         var config = cyrinx_session_config_t()
-        cyrinx_session_config_init(&config)
+        cyrinx_session_config_init_v2(&config)
+        config.random_seed = 0x5EED_0001
         configure(&config)
         var context: OpaquePointer?
         let status = cyrinx_session_create(&config, &context)

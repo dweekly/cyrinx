@@ -70,29 +70,53 @@ asks for at most one transmission at a time.
 
 - **Identity.** Entering `running` draws an ephemeral 32-bit wire id (never
   0) and a 16-bit role nonce from the seeded generator, committed as a
-  `LOCAL_IDENTITY` change. They last for the run. They are not stable across
+  `LOCAL_IDENTITY` change. `random_seed` must be nonzero and must differ
+  between endpoints (take it from the platform's random source): two
+  endpoints with the same seed draw the same identity and each would take
+  the other's beacons for its own echo. The identity is not stable across
   runs, not a hardware identifier and not authenticated (contract 2.2).
 - **Beacons.** The first beacon is due at a random point in the first
   `beacon_interval_ticks`; after each `TX_DONE` the next is due
   `beacon_interval_ticks` plus a random 0 to `beacon_jitter_ticks` later, so
   two peers started together drift apart.
-- **Listen before talk.** If a decodable control message arrived less than
-  `lbt_guard_ticks` before a beacon falls due, the beacon moves to a random
-  later slot. The engine only knows about messages it was given; carrier
-  sense below the decoder is the bearer's business.
+- **Listen before talk.** Every `CONTROL_RECEIVED` for the current run, a
+  beacon or not, marks the channel busy for `lbt_guard_ticks`, or for the
+  frame's airtime when the host passes it in `arg0` and it is longer. A
+  beacon that falls due while the channel is busy moves to a random slot
+  after the busy period, at most three times in a row; the fourth time it is
+  sent anyway. The engine only knows about frames it was given; carrier sense
+  below the decoder is the bearer's business.
 - **Peers.** A beacon with this endpoint's service id from another wire id
-  adds a peer (`PEER_FOUND`) or refreshes it (`PEER_UPDATED`, bit 0 of
-  `detail` set when its advertised security changed); each is one commit. A
-  peer not heard for `peer_expiry_ticks` is removed (`PEER_LOST`,
-  `PEER_EXPIRED`). Stopping removes every peer (`RUN_ENDED`) in the stopping
-  commit. Peer handles are unique within an epoch. At most eight peers; a
-  ninth is not admitted and is counted in `peers_ignored`.
-- **Echo and collision.** A beacon with this endpoint's wire id and nonce is
-  its own echo and is ignored. The same wire id with another nonce means two
-  endpoints drew the same id: this endpoint draws a new identity (a
-  `LOCAL_IDENTITY` commit) and counts it in `identity_collisions`.
-- **Rejection.** A message that is not a well-formed version-1 beacon with a
-  valid CRC is counted in `control_rejected` and changes nothing else.
+  adds a peer (`PEER_FOUND`). Later beacons refresh its liveness silently and
+  publish `PEER_UPDATED` only when an advertised field (nonce, capability
+  hash, version range, security, flags) changed, or, if nothing changed, as
+  a liveness refresh at most once per half `peer_expiry_ticks`. Each change
+  carries the whole observation (see the header), and the snapshot gives the
+  tick and generation of each peer's last publication. A peer not heard for
+  `peer_expiry_ticks` is removed (`PEER_LOST`, `PEER_EXPIRED`), checked before
+  any received beacon is applied. Stopping removes every peer (`RUN_ENDED`)
+  in the stopping commit. Peer handles are unique within an epoch.
+- **Echo and collision.** A beacon with this endpoint's wire id and nonce,
+  or with the identity it had before its last renewal, is its own echo and is
+  ignored. The same wire id with another nonce is a collision report.
+- **Rejection.** A frame that is not a well-formed version-1 beacon with a
+  valid CRC is counted in `control_rejected` and changes nothing else. A
+  frame delivered for another epoch's bearer, or while not running, is stale.
+
+### What an unauthenticated peer can still do
+
+Cyrinx 3.0 is unauthenticated: anyone within earshot can send beacons with
+any content, and the engine cannot tell a real peer from an invented one. The
+limits below keep such a sender from cheaply starving or churning a session;
+they do not stop spoofing.
+
+| Abuse | Limit | What still gets through |
+|---|---|---|
+| Filling the peer table with invented ids | At most four new peers admitted per beacon interval (the rest counted in `peers_ignored`); when the table of eight is full a newcomer evicts the peer silent longest, preferring one heard only once (`PEER_LOST`, `PEER_EVICTED`, counted in `peers_evicted`) | A sustained flood still churns the table at four peers per interval and can evict a real peer that has been silent longer than the invented ones |
+| Forcing identity renewal with our wire id | Renewal only after two collision reports within two beacon intervals, and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
+| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
+| Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
+| Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Control-message wire format, version 1
 
@@ -117,6 +141,15 @@ Beacon, 16 bytes, sent in the bearer's beacon class:
 
 This version never sets the accepting or seeking flags or a security
 mechanism; they are reserved for role election and association.
+
+## Versions
+
+`CYRINX_SESSION_ABI_VERSION` is 2: adding discovery enlarged the
+configuration, input, effect, step-result and snapshot layouts. Every
+structure carries version 2 and its `_V2_SIZE`. A version-1 caller's
+`cyrinx_session_config_init` still writes only its 64-byte layout, which
+`cyrinx_session_create` then rejects; new callers use
+`cyrinx_session_config_init_v2`.
 
 ## Observation
 
@@ -169,7 +202,7 @@ single cursor:
 | Retained commits per cursor | `event_queue_capacity`, 1 to 64, default 32 | Sticky overflow, counted in `events_dropped`, cleared only by rebase |
 | Completed-run records | 4 (`CYRINX_SESSION_MAX_RUN_RECORDS`) | `START` refused with `HISTORY_FULL` until acknowledged or lease expiry |
 | Live cursors | 1 | `SUBSCRIBE` refused with `ERR_BUSY` until release or lease expiry |
-| Peer observations | 8 (`CYRINX_SESSION_MAX_PEERS`) | A new peer is not admitted; counted in `peers_ignored` |
+| Peer observations | 8 (`CYRINX_SESSION_MAX_PEERS`) | The peer silent longest is evicted; new peers are admitted at most four per beacon interval |
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
@@ -208,9 +241,12 @@ no globals and starts no threads.
    subscription; the C status space has no such code, so it is `ERR_BUSY`
    with reason `CURSOR_BUSY`.
 5. **Snapshot reads.** Subscribe and its snapshot happen in one `step`; the separate read-only snapshot call also reads one turn.
-6. **Peer reobservation.** Section 4 says reobserving a peer advances the
-   generation, so every beacon heard from a known peer is a `PEER_UPDATED`
-   commit, even when nothing but its time changed.
+6. **Peer reobservation.** Section 4 says reobserving a peer updates its
+   snapshot and advances the generation. Publishing every beacon would let
+   any nearby sender flood the event queue, so an unchanged beacon refreshes
+   liveness without a commit and the snapshot exposes only published
+   observations; a liveness `PEER_UPDATED` is published at most once per half
+   expiry (decided by the session coordinator after a security review).
 7. **Observations in `failed`.** Discovery is meaningful only while running
    (section 4), so a failed run neither beacons nor expires peers; its peers
    stay in the snapshot until stopping removes them with `RUN_ENDED`.
@@ -235,12 +271,15 @@ Discovery tests run engines over `SessionVirtualAir.swift`, a seeded model of
 a shared half-duplex channel: a frame occupies the air for its airtime; a
 receiver misses it if it was transmitting or another frame overlapped, or by
 seeded loss; a delivered frame may be duplicated, delayed or have one bit
-flipped. Two peers started at the same tick or up to 5000 ticks apart find
-each other within 60000 ticks for each of 1000 seeds with 10% loss, 5%
-duplication and 5% corruption; five simultaneous advertisers see every pair
-within 180000 ticks for 100 seeds; corrupted frames never create a peer. A
-hand-built beacon (independent encoder and CRC in Swift) checks the layout
-and the receive rules.
+flipped. The airtime is the control bearer's own beacon frame length at its
+shortest geometry (`cyrinx_control_frame_samples`, about 1.1 s), so the
+channel load is the real one. With the default schedule, two peers started at
+the same tick or up to 5000 ticks apart find each other within 60000 ticks
+for each of 1000 seeds with 10% loss, 5% duplication and 5% corruption; five
+simultaneous advertisers see every pair within 180000 ticks for 100 seeds;
+with every delivered frame corrupted, no peer is ever found or updated. A
+hand-built beacon (independent encoder and CRC in Swift) checks the layout,
+the receive rules and each abuse limit above.
 
 ## Not yet built
 

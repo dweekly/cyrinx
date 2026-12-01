@@ -8,8 +8,9 @@ struct AirFaults {
     var corruptPerMille: UInt64 = 0
     /// Extra delivery delay, uniformly 0...maxDelay ticks after the frame ends.
     var maxDelay: UInt64 = 0
-    /// Airtime of one control frame in ticks.
-    var airtime: UInt64 = 400
+    /// Airtime of one control frame in ticks (milliseconds): the beacon class
+    /// at the shortest control-bearer geometry, from the bearer itself.
+    var airtime: UInt64 = beaconAirtimeTicks
 }
 
 /// A deterministic shared acoustic channel for several engines, driven by a
@@ -101,13 +102,7 @@ final class VirtualAir {
         case .frameEnd(let index):
             endFrame(index)
         case .deliver(let bytes):
-            let outcome = bytes.withUnsafeBytes { raw in
-                engine.step(CYRINX_SESSION_INPUT_CONTROL_RECEIVED) {
-                    $0.data = raw.baseAddress
-                    $0.data_len = UInt64(raw.count)
-                }
-            }
-            execute(node, outcome)
+            execute(node, engine.receive(bytes, airtime: faults.airtime))
         }
     }
 
@@ -170,6 +165,14 @@ final class VirtualAir {
     }
 }
 
+/// Milliseconds one beacon-class control frame occupies at the shortest
+/// geometry (CYRINX_CONTROL_GEOMETRY_S120_K45), rounded up.
+let beaconAirtimeTicks: UInt64 = {
+    var samples: UInt64 = 0
+    _ = cyrinx_control_frame_samples(CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_CLASS_BEACON, &samples)
+    return (samples + 47) / 48
+}()
+
 /// CRC-16/CCITT-FALSE, an independent implementation of the session wire CRC.
 func sessionCRC16(_ bytes: [UInt8]) -> UInt16 {
     var crc: UInt16 = 0xFFFF
@@ -193,13 +196,16 @@ func makeBeacon(sender: UInt32, nonce: UInt16, service: UInt16 = 0, flags: UInt8
 }
 
 extension SessionEngine {
-    /// Deliver raw control bytes as CONTROL_RECEIVED.
+    /// Deliver raw control bytes as CONTROL_RECEIVED on the current run's bearer.
     @discardableResult
-    func receive(_ bytes: [UInt8]) -> SessionStep {
-        bytes.withUnsafeBytes { raw in
+    func receive(_ bytes: [UInt8], airtime: UInt64 = 0, epoch: UInt64? = nil) -> SessionStep {
+        let target = epoch ?? snapshot().epoch
+        return bytes.withUnsafeBytes { raw in
             step(CYRINX_SESSION_INPUT_CONTROL_RECEIVED) {
+                $0.epoch = target
                 $0.data = raw.baseAddress
                 $0.data_len = UInt64(raw.count)
+                $0.arg0 = UInt32(truncatingIfNeeded: airtime)
             }
         }
     }

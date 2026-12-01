@@ -5,25 +5,40 @@ import Testing
 /// C3-17: structure layouts, configuration, the injected allocator, early
 /// timers, the commit stream across a restart, and a retained teardown failure.
 @Suite struct CyrinxSessionBoundaryTests {
+    @Test func theVersionOneInitializerWritesOnlyItsOwnLayoutAndIsRejected() {
+        var buffer = [UInt8](repeating: 0xA5, count: Int(CYRINX_SESSION_CONFIG_V2_SIZE))
+        buffer.withUnsafeMutableBytes { raw in
+            let config = raw.baseAddress!.assumingMemoryBound(to: cyrinx_session_config_t.self)
+            cyrinx_session_config_init(config)
+            var context: OpaquePointer?
+            #expect(cyrinx_session_create(config, &context) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        }
+        #expect(buffer[Int(CYRINX_SESSION_CONFIG_V1_SIZE)...].allSatisfy { $0 == 0xA5 }, "no write past v1")
+    }
+
     @Test func layoutsMatchTheirNamedSizes() {
-        #expect(MemoryLayout<cyrinx_session_config_t>.size == Int(CYRINX_SESSION_CONFIG_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_input_t>.size == Int(CYRINX_SESSION_INPUT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_step_result_t>.size == Int(CYRINX_SESSION_STEP_RESULT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_event_t>.size == Int(CYRINX_SESSION_EVENT_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_session_snapshot_t>.size == Int(CYRINX_SESSION_SNAPSHOT_V1_SIZE))
+        #expect(MemoryLayout<cyrinx_session_config_t>.size == Int(CYRINX_SESSION_CONFIG_V2_SIZE))
+        #expect(MemoryLayout<cyrinx_session_input_t>.size == Int(CYRINX_SESSION_INPUT_V2_SIZE))
+        #expect(MemoryLayout<cyrinx_session_step_result_t>.size == Int(CYRINX_SESSION_STEP_RESULT_V2_SIZE))
+        #expect(MemoryLayout<cyrinx_session_event_t>.size == Int(CYRINX_SESSION_EVENT_V2_SIZE))
+        #expect(MemoryLayout<cyrinx_session_snapshot_t>.size == Int(CYRINX_SESSION_SNAPSHOT_V2_SIZE))
     }
 
     @Test func configurationIsValidatedBeforeAnyAllocation() {
         let counter = AllocationCounter()
         var allocator = counter.allocator
         var config = cyrinx_session_config_t()
-        cyrinx_session_config_init(&config)
+        cyrinx_session_config_init_v2(&config)
+        config.random_seed = 1
         var context: OpaquePointer?
         var mutations: [(inout cyrinx_session_config_t) -> Void] = []
+        mutations.append { $0.random_seed = 0 }
+        mutations.append { $0.beacon_interval_ticks = UInt64.max }
+        mutations.append { $0.beacon_jitter_ticks = CYRINX_SESSION_MAX_DURATION_TICKS + 1 }
         mutations.append { $0.event_queue_capacity = 0 }
         mutations.append { $0.event_queue_capacity = CYRINX_SESSION_MAX_EVENT_QUEUE + 1 }
         mutations.append { $0.generation_limit = 3 }
-        mutations.append { $0.abi_version = 2 }
+        mutations.append { $0.abi_version = 1 }
         mutations.append { $0.reserved1 = 1 }
         mutations.append { $0.service_id = 0x1_0000 }
         mutations.append { $0.beacon_interval_ticks = 0 }
