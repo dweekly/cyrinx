@@ -169,34 +169,6 @@ enum SRX {
 }
 
 extension SRX {
-    /// An allocator that counts what the receiver obtains from it.
-    final class CountingAllocator {
-        var allocations = 0
-        var deallocations = 0
-        var liveBytes = 0
-        var peakBytes = 0
-
-        var table: cyrinx_stream_rx_allocator_t {
-            cyrinx_stream_rx_allocator_t(
-                allocate: { user, bytes in
-                    guard let user else { return nil }
-                    let me = Unmanaged<CountingAllocator>.fromOpaque(user).takeUnretainedValue()
-                    me.allocations += 1
-                    me.liveBytes += bytes
-                    me.peakBytes = max(me.peakBytes, me.liveBytes)
-                    return malloc(bytes)
-                },
-                deallocate: { user, pointer, bytes in
-                    guard let user else { return }
-                    let me = Unmanaged<CountingAllocator>.fromOpaque(user).takeUnretainedValue()
-                    me.deallocations += 1
-                    me.liveBytes -= bytes
-                    free(pointer)
-                },
-                user: Unmanaged.passUnretained(self).toOpaque())
-        }
-    }
-
     /// A config with the defaults, except an ingress ring of `ingress` sample frames when given.
     static func config(channels: Int, ingress: Int = 0) -> cyrinx_stream_rx_config_t {
         var config = cyrinx_stream_rx_config_t()
@@ -223,13 +195,13 @@ extension SRX {
 
         init?(
             _ profile: cyrinx_profile_v2_t, channels: Int, config: cyrinx_stream_rx_config_t? = nil,
-            allocator: CountingAllocator? = nil
+            allocator: cyrinx_stream_rx_allocator_t? = nil
         ) {
             guard let sizes = C3V2.sizes(profile) else { return nil }
             var profile = profile
             var config = config ?? SRX.config(channels: channels)
             var out: OpaquePointer?
-            var table = allocator?.table
+            var table = allocator
             let status: cyrinx_abi_status_t
             if table != nil {
                 status = cyrinx_stream_rx_create(&profile, &config, &table!, &out)
