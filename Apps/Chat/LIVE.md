@@ -1,0 +1,125 @@
+# The chat sample on the live link
+
+## In plain English
+
+The Mac chat app and the Android chat app can now run on the experimental
+live link (`docs/LIVE_LINK.md`) instead of their simulated transport: the two
+devices find each other over sound, connect, and each typed message travels
+as a chat envelope (`ENVELOPE.md`) inside one link message. Each message shows
+the link's real progress: queued, then transmitting while its frames play
+(tens of seconds), then delivered only when the other side's receipt confirms
+it holds exactly those bytes, or failed with a reason.
+
+This is plan step C3-31 as a pre-packaging integration, stacked on the
+unmerged `feature/live-link` branch. It is not the C3-31 merge gate, which
+needs the packaged SDK (C3-27); the apps here link the repository's C core
+directly. Everything shown so far is without sound: a scripted fake link, and
+two real C links joined in one process. No chat message has crossed the air
+through this code yet; `scratch/garage/chat_smoke.py` is the bench run that
+would show it.
+
+## What is connected
+
+| Piece | Apple (macOS) | Android |
+|---|---|---|
+| Adapter | `apple/CyrinxChatLive`, `LiveChatTransportClient` over a `LinkPort` | `android/app/.../live/LiveChatTransportClient.kt` over a `LinkPort` |
+| Link | `CLinkPort` over `cyrinx_link_t`; `MacLiveLink` on the default devices through `LiveLinkAudioIO` | `LiveLinkPort` over cyrinx-audio's `LiveLink` and `LiveLinkAudio` (built in place from `Apps/HIL/android/cyrinx-audio`) |
+| Profiles | transmit 12, receive 14 | transmit 14, receive 12, stereo unprocessed capture |
+| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | `-e chat.simulated false`, debuggable builds only |
+| Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
+| Microphone | audio-input entitlement; macOS asks on first use | system permission dialog before any audio opens (`RECORD_AUDIO` in the debug manifest only) |
+| Without a window | `chat-live-peer` (same model and adapter) | none |
+
+The simulated pair stays the default on both platforms, and its golden traces
+are unchanged. iOS runs the simulated transport only.
+
+## How link events become chat states
+
+| Link (`cyrinx_link.h`) | Chat contract (`CONTRACT.md` 1) |
+|---|---|
+| `peer-found` | `peerFound`; a peer's id is its 4-byte wire id, the envelope `senderId` it uses |
+| `peer-lost` | `peerLost(reason)`: `peerExpired`, `peerEvicted`, ... |
+| connection `establishing` / `active` | `connectionChanged(connecting)` / `(connected)` |
+| connection `closed` / `failed` | `connectionChanged(disconnected(reason))`: `timeout`, `superseded`, `transportFault`, ... |
+| `send` command queued | `messageStatusChanged(queued)` |
+| outbound `rendering` | `transmitting` (stays through `rendered` and `awaiting-receipt`) |
+| outbound terminal `receipt-confirmed`, link SHA-256 equal to the envelope's | `delivered` |
+| `receipt-confirmed` with any other hash | `failed(integrity)` |
+| outbound terminal `failed(timeout)` | `failed(noAcknowledgment)` |
+| `partial`, `cancelled`, `failed(remote-incomplete / remote-refused / ...)` | `failed(partial)`, `failed(cancelled)`, `failed(remoteIncomplete)`, ... |
+| `rejected` for a send (`queue-full`, `not-connected`) | `failed(queueFull)`, `failed(notConnected)` |
+| inbound `received`, claimed from the mailbox | decoded; `messageReceived` only for a valid envelope from the connected peer with an unseen id and a higher sequence; a skipped sequence is `messageGap` |
+| lifecycle `failed` | `clientFailed(reason)` |
+
+Received bytes are hostile: anything over 2,126 bytes, any decode error, a
+sender other than the connected peer, a repeated message id or an older
+sequence is dropped and counted (diagnostics), never shown. Peer text is
+displayed as plain text with controls and bidirectional overrides made
+visible (`ChatDisplayText`), and is never logged.
+
+## Where the live link and the contract differ
+
+- No `degraded` and no `linkBudgetChanged`: the link reports no link quality.
+  Live mode hides the budget badge rather than show the model's placeholder.
+- The link elects roles and connects by itself once it hears a peer, so both
+  ends pass through `connecting` (the contract's passive side does not), and
+  `connect(toPeer:)` only accepts a discovered peer and shows `connecting`; it
+  cannot choose a different peer while the link holds one.
+- No retransmission: a lost frame is `failed(partial)` or
+  `failed(noAcknowledgment)`; a lost receipt reports a delivered message as
+  `failed(noAcknowledgment)`. The receiver surfaces the gap only when a later
+  message arrives.
+- `peerLost` does not end the connection: the link has no liveness check.
+- `disconnect()` stops the link (the contract's terminal disconnect); the link
+  sends nothing on stop, so the peer's connection stays up until its own
+  timeouts.
+- A cancel cannot recall frames already played; the message may still be
+  delivered.
+- Sequence scope is the adapter instance; there is no reconnection reset.
+- Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
+  whose events were lost to a full link event queue stays in the mailbox.
+- Android: leaving the app (not rotating) ends the live session; relaunch to
+  start a new one.
+
+## Running it
+
+Tests without sound:
+
+```console
+swift test --package-path Apps/Chat/apple/CyrinxChatLive
+cd Apps/Chat/android && ./gradlew :app:testDebugUnitTest
+# two real links through JNI on a phone, no audio:
+cd Apps/Chat/android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s SERIAL shell am instrument -w -e class com.dweekly.cyrinx.chat.app.LiveChatJoinedLinkInstrumentedTest \
+    com.dweekly.cyrinx.chat.app.test/androidx.test.runner.AndroidJUnitRunner
+# the Mac end and a simulated peer in one process, no audio:
+swift run --package-path Apps/Chat/apple/CyrinxChatLive chat-live-peer --dry-run
+```
+
+At an acoustic bench only (plays and records):
+
+```console
+.venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
+```
+
+By hand: launch the Mac app with `-chat.simulated false` and the phone app with
+`adb shell am start -n com.dweekly.cyrinx.chat.app/.MainActivity --es chat.simulated false`;
+type on either side once both show connected.
+
+App-only launch arguments (not in `CONTRACT.md` 5's registry):
+`chat.speakers` (Mac), and for the bench `chat.live.sendText`,
+`chat.live.result` (Mac: a path; Android: a file name in the app's files
+directory) and `chat.live.seconds`.
+
+## What should change elsewhere
+
+- The link: a way to ask for a connection to a chosen peer, a link-quality
+  estimate the chat could show as its budget, retransmission (C3-22), and a
+  liveness check.
+- cyrinx-audio: expose `cyrinx_link_mailbox_peek`; its lint reports
+  `AudioDeviceInfo.getAddress` (API 28) called under minSdk 26 in
+  `PlatformAudio.kt`, which the chat's Gradle build now includes.
+- The contract: a reason vocabulary that includes the link's endings, and a
+  way to say "no budget known".
