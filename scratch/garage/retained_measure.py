@@ -382,7 +382,7 @@ def test_retained_bands_match_band_spread():
 def range_rows():
     """Two-way range per run and phone microphone, C against rangefind.estimate."""
     import rangefind as Rf
-    from test_measure_range_parity import c_range
+    from test_measure_range_parity import c_range, py_lists
 
     rows = []
     for path in _files("rangefind-*.npz"):
@@ -395,14 +395,23 @@ def range_rows():
             phone = np.asarray(z[f"phone#{run}"], np.float64)
             for mic in range(phone.shape[1]):
                 want, detail = Rf.estimate(mac, phone[:, mic], temp_c)
-                got, _ = c_range(mac, phone[:, mic], temp_c)
+                got, lists = c_range(mac, phone[:, mic], temp_c)
+                python = py_lists(mac, phone[:, mic])
+                list_diff = max((float(np.max(np.abs(c - p), initial=0.0)) if len(c) == len(p) else float("inf"))
+                                for c, p in zip(lists, python))
                 rows.append({"recording": f"{os.path.basename(path)[:-4]} run {run} mic {mic}",
                              "distance_m_c": None if got is None or got.validity != M.VALID else got.distance_m,
                              "distance_m_py": want, "pairs_c": 0 if got is None else got.pairs,
                              "pairs_py": detail["pairs"],
                              "spread_m_c": None if got is None else round(got.spread_m, 4),
-                             "spread_m_py": detail.get("spread_m")})
+                             "spread_m_py": detail.get("spread_m"), "arrival_lists_max_diff": list_diff})
     return rows
+
+
+# The two 2026-11-30 downlink ladder recordings, Mac to each phone, and their six cells.
+CLOCK_RECORDINGS = ("ladder-moto-20cm-20261130-down-20261130T230508", "ladder-pixel-63cm-20261130-down-20261130T230901")
+CLOCK_CELLS = ("qpsk-full-g85", "16qam-full-g85", "16qam-full-g171", "64qam-full-g171", "qpsk-full-g43",
+               "qpsk-full-g64")
 
 
 def clock_rows():
@@ -411,13 +420,14 @@ def clock_rows():
     import clock_offset
 
     rows = []
-    for path in _files("ladder-*20261130*-down-*.npz"):
+    for stem in CLOCK_RECORDINGS:
+        path = os.path.join(ARCHIVE, stem + ".npz")
         z = np.load(path)
         with open(path[:-4] + ".jsonl") as fh:
             cells = [json.loads(line) for line in fh if line.strip()]
+        assert sorted(row["name"] for row in cells) == sorted(CLOCK_CELLS), stem
         for row in cells:
-            if row["name"] not in z.files:
-                continue
+            assert row["name"] in z.files, (stem, row["name"])
             cfg = clib.make_cfg(bits_per_bin=row["bits_per_bin"], rate=row["rate"], n_sym=row["n_sym"],
                                 f_lo=row["f_lo"], f_hi=row["f_hi"], nfft=row["nfft"], cp=row["cp"], amp=row["amp"],
                                 pilot_every=row["pilot_every"])
@@ -426,6 +436,7 @@ def clock_rows():
             research = clock_offset.decode(cfg, rx)
             rows.append({"recording": f"{os.path.basename(path)[:-4]} {row['name']}", "validity": got.validity,
                          "ppm_c": round(got.ppm, 4), "coherence_c": round(got.coherence, 3),
+                         "effective_bin_fraction_c": round(got.effective_bin_fraction, 3),
                          "ppm_research": None if research is None else round(research["ppm"], 4),
                          "ppm_ladder_frames": (row.get("blind") or {}).get("ppm")})
     return rows
@@ -438,13 +449,14 @@ def test_retained_ranges_match_rangefind():
         if row["distance_m_py"] is None:
             assert row["distance_m_c"] is None, row
             continue
+        assert row["arrival_lists_max_diff"] < 1e-6, row
         assert row["pairs_c"] == row["pairs_py"], row
         assert row["distance_m_c"] == pytest.approx(row["distance_m_py"], abs=1e-9), row
 
 
 def test_retained_clock_offsets_match_the_research_decoder():
     rows = clock_rows()
-    assert len(rows) >= 6
+    assert len(rows) == len(CLOCK_RECORDINGS) * len(CLOCK_CELLS)
     for row in rows:
         if row["ppm_research"] is None:
             assert row["validity"] == M.NOT_APPLICABLE, row

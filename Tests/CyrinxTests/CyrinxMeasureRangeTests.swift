@@ -107,6 +107,9 @@ import Testing
     @Test func recordingsWithoutChirpsAreStated() {
         let silent = Self.arrivals([Float](repeating: 0, count: 48000), shape: 1, maxCount: 4, period: 17760)
         #expect(silent.status == CYRINX_STATUS_OK && silent.result.validity == CYRINX_MEASURE_INVALID_SILENT)
+        let constant = Self.arrivals(
+            [Float](repeating: 0.1, count: 48000), shape: 1, maxCount: 4, period: 17760)
+        #expect(constant.result.validity == CYRINX_MEASURE_INVALID_NO_VARIATION && constant.arrivals.isEmpty)
         let short = Self.arrivals([Float](repeating: 0.1, count: 100), shape: 1, maxCount: 4, period: 17760)
         #expect(short.result.validity == CYRINX_MEASURE_INVALID_TOO_SHORT)
         var noise = Measure.Noise(seed: 53)

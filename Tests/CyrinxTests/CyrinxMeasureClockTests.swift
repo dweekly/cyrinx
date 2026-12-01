@@ -57,7 +57,8 @@ import Testing
         let (status, still) = Self.measure(profile, x)
         #expect(status == CYRINX_STATUS_OK && still.validity == CYRINX_MEASURE_VALID)
         #expect(abs(still.ppm) < 1)
-        #expect(still.coherence > 0.9 && still.passes == UInt32(CYRINX_MEASURE_CLOCK_PASSES))
+        #expect(still.coherence > 0.9 && still.passes >= 1)
+        #expect(still.effective_bin_fraction > CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION)
         for offset in [30.0, -8.0] {
             let (_, moved) = Self.measure(profile, Self.stretch(x, ppm: offset))
             #expect(moved.validity == CYRINX_MEASURE_VALID)
@@ -78,12 +79,15 @@ import Testing
         let hiss = noise.gaussian(x.count, sigma: 0.01)
         let (status, none) = Self.measure(profile, hiss)
         #expect(status == CYRINX_STATUS_OK)
-        // Noise holds no frame; if the search still locks onto something, it explains little of it.
-        if none.validity == CYRINX_MEASURE_VALID {
-            #expect(none.coherence < 0.5)
-        } else {
-            #expect(none.validity == CYRINX_MEASURE_NOT_APPLICABLE)
+        // Noise spreads over the band with no coherence between the training symbols, and a tone
+        // has coherence on a handful of bins; neither is a frame (review finding, round 1).
+        #expect(none.validity == CYRINX_MEASURE_NOT_APPLICABLE && none.ppm == 0)
+        var tone = [Float](repeating: 0, count: x.count)
+        for index in 2000..<26000 {
+            tone[index] = Float(0.1 * sin(2 * Double.pi * 3000 * Double(index) / 48000))
         }
+        let (_, toneResult) = Self.measure(profile, tone)
+        #expect(toneResult.validity == CYRINX_MEASURE_NOT_APPLICABLE && toneResult.ppm == 0)
         var broken = profile
         broken.fft_size = 3
         #expect(Self.measure(broken, x).0 == CYRINX_STATUS_ERR_INVALID_ARGUMENT)

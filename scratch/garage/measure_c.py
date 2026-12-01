@@ -7,7 +7,8 @@ references they were ported from. The library is built by
 
     clang -std=c11 -O2 -dynamiclib -Dkiss_fft_scalar=double \
       -ISources/CCyrinx/include -ISources/CCyrinx/kissfft -ISources/CCyrinx \
-      Sources/CCyrinx/cyrinx_measure*.c \
+      Sources/CCyrinx/cyrinx_measure*.c Sources/CCyrinx/cyrinx_bulk.c Sources/CCyrinx/cyrinx_fft.c \
+      Sources/CCyrinx/cyrinx_profiles.c Sources/CCyrinx/cyrinx_sha256.c \
       Sources/CCyrinx/kissfft/kiss_fft.c Sources/CCyrinx/kissfft/kiss_fftr.c \
       -o scratch/garage/libcyrinxmeasure.dylib -lm
 
@@ -375,7 +376,8 @@ class RangeResult(ctypes.Structure):
 class ClockResult(ctypes.Structure):
     _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
                 ("validity", ctypes.c_uint32), ("passes", ctypes.c_uint32),
-                ("recording_samples", ctypes.c_uint64), ("ppm", ctypes.c_double), ("coherence", ctypes.c_double)]
+                ("recording_samples", ctypes.c_uint64), ("ppm", ctypes.c_double), ("coherence", ctypes.c_double),
+                ("effective_bin_fraction", ctypes.c_double)]
 
 
 def _range_lib():
@@ -395,8 +397,21 @@ def _range_lib():
                                                                     ctypes.c_double, ctypes.c_void_p,
                                                                     ctypes.POINTER(ClockResult)]
         lib.cyrinx_measure_internal_clock_offset_config.restype = ctypes.c_int32
+        lib.cyrinx_measure_chirp_v1_render.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_float),
+                                                       ctypes.c_size_t]
+        lib.cyrinx_measure_chirp_v1_render.restype = ctypes.c_int32
         lib._range_ready = True
     return lib
+
+
+def chirp_v1(rising):
+    out = np.zeros(1920, dtype=np.float32)
+    status = _range_lib().cyrinx_measure_chirp_v1_render(CHIRP_RISING if rising else CHIRP_FALLING,
+                                                          out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                                                          len(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_chirp_v1_render returned {status}")
+    return out
 
 
 def chirp_arrivals(recording, rising, max_count, period_samples, mask=None):

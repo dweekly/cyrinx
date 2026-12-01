@@ -41,7 +41,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 611,
+   "experimental": 614,
    "replace": 126,
    "retain": 45
   },
@@ -5469,6 +5469,50 @@
    "replacement": "plan:C3-20a"
   },
   {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_MIN_COHERENCE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_MIN_COHERENCE",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_MIN_COHERENCE 0.5",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "35fd27553c0d7d39890c5a5200d582ae445f50a908748f82355a4e4a412bb439",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION 0.1",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "84a9ec363579532d9adbb4f93084994b09f473b4b39023f9d12468825fbe14be",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
    "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_PASSES",
    "language": "c",
    "kind": "c.macro",
@@ -5517,13 +5561,13 @@
    "language": "c",
    "kind": "c.macro",
    "path": "CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE",
-   "declaration": "#define CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE 40u",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE 48u",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
    "origin": "source",
    "availability": [],
    "conformances": [],
    "attributes": [],
-   "fingerprint": "a2410f96df0f8777d532d1af2f31c5d8bd1ab0ff2ca68a1fb5be0507de144e64",
+   "fingerprint": "2f6a1ead93ce7b9a67b6a8b9f6e648d214c7f78050fbee830b745d50124af26f",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -12741,6 +12785,29 @@
    "attributes": [],
    "ordinal": 6,
    "fingerprint": "4d71b5bc3cdbdeccfb8465b6696432fb3fe28f9f6b4c0a7a5211a1025f25103f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.effective_bin_fraction",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.effective_bin_fraction",
+   "declaration": "double effective_bin_fraction;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 7,
+   "fingerprint": "3af5f34a7f2771423873c657e7e8c7ca5278a49d4896c77a8acb49c101280aea",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

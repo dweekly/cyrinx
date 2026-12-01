@@ -144,17 +144,21 @@ cyrinx_abi_status_t cyrinx_measure_chirp_arrivals(const cyrinx_measure_arrivals_
     if (x == NULL)
         return CYRINX_STATUS_ERR_INTERNAL;
     cyrinx_measure_channel_read(&input->recording, n, x);
-    bool finite = true, nonzero = false;
+    bool finite = true, nonzero = false, varies = false;
     for (uint64_t i = 0; i < n; ++i) {
-        if (!isfinite(x[i]))
+        if (!isfinite(x[i])) {
             finite = false;
-        else if (x[i] != 0.0)
-            nonzero = true;
+            continue;
+        }
+        nonzero = nonzero || x[i] != 0.0;
+        varies = varies || x[i] != x[0];
     }
-    if (!finite || n < CYRINX_MEASURE_CHIRP_V1_SAMPLES || !nonzero) {
-        r.validity = !finite ? CYRINX_MEASURE_INVALID_NONFINITE
-                             : (n < CYRINX_MEASURE_CHIRP_V1_SAMPLES ? CYRINX_MEASURE_INVALID_TOO_SHORT
-                                                                    : CYRINX_MEASURE_INVALID_SILENT);
+    if (!finite || n < CYRINX_MEASURE_CHIRP_V1_SAMPLES || !nonzero || !varies) {
+        /* A constant recording's ends alone make a matched-filter peak; it holds no chirp. */
+        r.validity = !finite                               ? CYRINX_MEASURE_INVALID_NONFINITE
+                     : n < CYRINX_MEASURE_CHIRP_V1_SAMPLES ? CYRINX_MEASURE_INVALID_TOO_SHORT
+                     : !nonzero                            ? CYRINX_MEASURE_INVALID_SILENT
+                                                           : CYRINX_MEASURE_INVALID_NO_VARIATION;
         cyrinx_measure_free(&mem, x);
         memcpy(out_result, &r, sizeof(r));
         return CYRINX_STATUS_OK;

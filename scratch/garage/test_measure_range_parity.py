@@ -40,24 +40,45 @@ def c_range(mac, phone, temp_c=20.0):
     return out, (a_own, a_other, b_own, b_other)
 
 
-def test_chirps_are_bit_identical_in_shape(lib):
+def py_lists(mac, phone):
+    """rangefind.estimate's four arrival lists."""
+    a_own = R.arrivals(mac, True, R.MAC_CHIRPS)
+    b_own = R.arrivals(phone, False, R.PHONE_CHIRPS)
+    return (a_own, R.arrivals(mac, False, R.PHONE_CHIRPS, mask_around=a_own), b_own,
+            R.arrivals(phone, True, R.MAC_CHIRPS, mask_around=b_own))
+
+
+def assert_same_lists(c_lists, python_lists, tol=1e-6):
+    for name, c, p in zip(("a_own", "a_other", "b_own", "b_other"), c_lists, python_lists):
+        assert len(c) == len(p), name
+        assert np.max(np.abs(c - p), initial=0.0) < tol, name
+
+
+def test_the_rendered_chirps_are_rangefind_chirps(lib):
     for rising in (True, False):
-        arrivals, _ = M.chirp_arrivals(np.concatenate([np.zeros(5000), R.chirp(rising), np.zeros(5000)]),
-                                       rising, 1, A_PERIOD)
+        rendered = M.chirp_v1(rising)
+        want = R.chirp(rising).astype(np.float32)
+        assert np.max(np.abs(rendered - want)) <= 1e-7
+        assert np.max(np.abs(rendered)) > 0.99  # unit amplitude
+        arrivals, _ = M.chirp_arrivals(np.concatenate([np.zeros(5000), rendered, np.zeros(5000)]), rising, 1,
+                                       A_PERIOD)
         assert arrivals[0] == pytest.approx(5000, abs=0.5)
 
 
 @pytest.mark.parametrize("distance", [0.10, 0.30, 0.76, 2.0])
-@pytest.mark.parametrize("variant", ["plain", "28 ppm", "stronger reflection"])
+@pytest.mark.parametrize("variant", ["plain", "phone clock 28 ppm fast", "stronger reflection"])
 def test_the_c_chain_matches_rangefind(lib, distance, variant):
     mac, phone = _recordings(distance, mac_start_s=1.0, phone_start_s=3.13,
-                             ppm=28.0 if variant == "28 ppm" else 0.0, echo=variant == "stronger reflection")
+                             echo=variant == "stronger reflection")
+    if variant == "phone clock 28 ppm fast":
+        # The whole phone recording, both chirp shapes, sampled by a clock 28 ppm away.
+        t = np.arange(len(phone)) * (1 + 28e-6)
+        phone = np.interp(t, np.arange(len(phone)), phone, right=0.0)
     # The C core reads float32 PCM, as a device records it; give Python the same samples.
     mac, phone = (np.asarray(x, np.float32).astype(np.float64) for x in (mac, phone))
     want, detail = R.estimate(mac, phone, 20.0)
     got, lists = c_range(mac, phone)
-    py_lists = (R.arrivals(mac, True, R.MAC_CHIRPS),)
-    assert np.array_equal(lists[0], py_lists[0])
+    assert_same_lists(lists, py_lists(mac, phone))
     assert got.validity == M.VALID
     assert got.pairs == detail["pairs"]
     assert got.distance_m == pytest.approx(want, abs=1e-12)
