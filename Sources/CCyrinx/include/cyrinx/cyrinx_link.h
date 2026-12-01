@@ -86,8 +86,8 @@ extern "C" {
 
 /* ---------------- Bearer mapping ---------------- */
 /* Control messages (engine beacons and the link's own CONNECT, ACCEPT and
- * RECEIPT) each travel as one frame of the transmit profile: about 3.6 to
- * 3.9 s of airtime with the desk profiles. Received by the bulk receiver. */
+ * RECEIPT) each travel as one frame of the transmit profile: 3.97 s of
+ * airtime with desk profile 12, 4.22 s with 14. Received by the bulk receiver. */
 #define CYRINX_LINK_BEARER_FRAME 1u
 /* Control messages travel on the MFSK control bearer, in its beacon class
  * (16-byte slot): 1.13 s at S120_K45, 2.09 s at S240_K165, 3.05 s at
