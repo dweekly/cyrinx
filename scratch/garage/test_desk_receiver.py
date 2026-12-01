@@ -18,13 +18,26 @@ def receiver(codec):
     return pytest.importorskip("desk_receiver")
 
 
+def _resample(x, ppm, half=32):
+    """x read at times i * (1 + ppm 1e-6), Hann-windowed sinc; independent of the codec's resampler."""
+    t = np.arange(len(x)) * (1.0 + ppm * 1e-6)
+    base = np.floor(t).astype(np.int64)
+    frac = t - base
+    out = np.zeros(len(x))
+    for offset in range(1 - half, half + 1):
+        idx = base + offset
+        ok = (idx >= 0) & (idx < len(x))
+        d = frac - offset
+        out[ok] += x[idx[ok]] * (np.sinc(d) * (0.5 + 0.5 * np.cos(np.pi * d / half)))[ok]
+    return out
+
+
 def _capture(codec, seed, ppm, snr_db=25.0):
-    clock_offset = pytest.importorskip("clock_offset")
     cfg = codec.make_cfg(**LONG)
     payload = np.random.default_rng(seed).integers(0, 256, codec.geometry(cfg).payload_bytes, np.uint8).tobytes()
     x = np.concatenate([np.zeros(3000), np.asarray(codec.encode(cfg, payload), float), np.zeros(6000)])
     if ppm:
-        x = np.asarray(clock_offset.resample(x, -ppm), float)  # needs +ppm to undo
+        x = _resample(x, -ppm)  # needs about +ppm to undo
     rng = np.random.default_rng(seed + 1000)
     sigma = np.sqrt(np.mean(x[np.abs(x) > 0] ** 2) / 10 ** (snr_db / 10))
     return cfg, payload, x + rng.normal(size=len(x)) * sigma
@@ -59,3 +72,10 @@ def test_unknown_receiver_and_scrambler_are_refused(codec, receiver):
     cfg, _, x = _capture(codec, 4, 0.0)
     assert receiver.decode(cfg, x, receiver=2) is None
     assert receiver.decode(cfg, x, scrambler=9) is None
+
+
+@pytest.mark.parametrize("ppm", [-180.0, 180.0])
+def test_an_estimate_never_leaves_its_search_bound(codec, receiver, ppm):
+    cfg, _, x = _capture(codec, 5, ppm)
+    estimate, _ = receiver.estimate(cfg, x, 150.0)
+    assert abs(estimate) <= 150.0

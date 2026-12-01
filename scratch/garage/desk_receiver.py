@@ -65,3 +65,23 @@ def decode(cfg, rx, rx2=None, receiver=CLOCK_CORRECTED, scrambler=SCRAMBLER_NONE
         return None
     return {"payload": bytes(out), "blocks_ok": ok.value, "blocks_total": total.value,
             "block_valid": [bool(mask[i]) for i in range(geom.n_blocks)], "evm": evm.value}
+
+
+def estimate(cfg, rx, max_abs_ppm, library=None):
+    """The receiver's clock-offset estimate (ppm, coherence) for the frame in rx, or None.
+
+    cyrinx_internal_estimate_clock_offset: resampling rx by the returned ppm removes the offset.
+    """
+    if library is None:
+        clib.geometry(cfg)
+        library = clib._default_codec()._lib  # noqa: SLF001
+    fn = library.cyrinx_internal_estimate_clock_offset
+    fn.argtypes = [ctypes.POINTER(clib.Cfg), _F, ctypes.c_size_t, ctypes.c_double,
+                   ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)]
+    fn.restype = ctypes.c_int
+    a = np.ascontiguousarray(rx, dtype=np.float32)
+    ppm, coherence = ctypes.c_double(0.0), ctypes.c_double(0.0)
+    if fn(ctypes.byref(cfg), a.ctypes.data_as(_F), len(a), max_abs_ppm, ctypes.byref(ppm),
+          ctypes.byref(coherence)) != 0:
+        return None
+    return ppm.value, coherence.value

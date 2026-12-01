@@ -2131,7 +2131,8 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
     double best_t = 0.0, best = -1.0;
     int steps = (int)ceil(limit / CYRINX_CLOCK_COARSE_STEP);
     for (int i = -steps; i <= steps; ++i) {
-        double t = (double)i * CYRINX_CLOCK_COARSE_STEP;
+        /* The grid's end points round outward; hold them to the bound. */
+        double t = fmax(-limit, fmin(limit, (double)i * CYRINX_CLOCK_COARSE_STEP));
         double score = cyrinx_clock_slide_score(cr, ci, n_used, g.bin_lo, nfft, t);
         if (score > best) {
             best = score;
@@ -2143,6 +2144,8 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
         double centre = best_t;
         for (int i = -10; i <= 10; ++i) {
             double t = centre + span * (double)i / 10.0;
+            if (fabs(t) > limit)
+                continue; /* an estimate never leaves +/- max_abs_ppm */
             double score = cyrinx_clock_slide_score(cr, ci, n_used, g.bin_lo, nfft, t);
             if (score > best) {
                 best = score;
