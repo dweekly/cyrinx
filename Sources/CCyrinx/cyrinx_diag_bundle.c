@@ -81,6 +81,32 @@ const diag_kind cyrinx_diag_internal_manifest = {
     finish_manifest,
 };
 
+/* Raw metadata a reader and the writer both accept. A content kind this
+ * library does not know is accepted by a reader (a later writer may add one)
+ * but never written. */
+static bool raw_meta_ok(uint32_t content, uint32_t channels, uint32_t sample_rate, uint64_t length,
+                        bool reading) {
+    if (length > CYRINX_DIAG_BUNDLE_MAX_RAW_BYTES) {
+        return false;
+    }
+    if (content == CYRINX_DIAG_RAW_PCM_F32LE) {
+        return (channels == 1u || channels == 2u) && sample_rate != 0u && length % (4u * channels) == 0u;
+    }
+    if (content == CYRINX_DIAG_RAW_PAYLOAD) {
+        return channels == 0u && sample_rate == 0u;
+    }
+    return reading;
+}
+
+static bool has_source(const cyrinx_diag_bundle_manifest_t *m, uint32_t source_id) {
+    for (uint32_t i = 0; i < m->source_count; ++i) {
+        if (m->sources[i].source_id == source_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* ---------------- Parsing ---------------- */
 
 typedef struct {
@@ -188,8 +214,19 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
             out->manifest.struct_size = CYRINX_DIAG_BUNDLE_MANIFEST_V1_SIZE;
             out->manifest.abi_version = CYRINX_DIAG_BUNDLE_MANIFEST_ABI_VERSION;
             if (!cyrinx_diag_internal_decode(&cyrinx_diag_internal_manifest, body, (size_t)body_length,
-                                             &out->manifest)) {
+                                             &out->manifest) ||
+                out->manifest.record_format_version == 0u) {
                 return CYRINX_STATUS_ERR_DECODE;
+            }
+            if (out->manifest.record_format_version > CYRINX_DIAG_RECORD_FORMAT_VERSION) {
+                return CYRINX_STATUS_ERR_UNSUPPORTED; /* records framed in a way this reader does not know */
+            }
+            for (uint32_t i = 0; i < out->manifest.source_count; ++i) {
+                for (uint32_t j = 0; j < i; ++j) {
+                    if (out->manifest.sources[i].source_id == out->manifest.sources[j].source_id) {
+                        return CYRINX_STATUS_ERR_DECODE;
+                    }
+                }
             }
         } else if (type == CYRINX_DIAG_SECTION_RECORDS) {
             if (body_length < RECORDS_BODY_PREFIX || records_seen >= m->source_count ||
@@ -203,7 +240,8 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
             if (!walk_records(body + RECORDS_BODY_PREFIX, body_length - RECORDS_BODY_PREFIX,
                               source->source_id, &count, &first, &last) ||
                 count != cyrinx_diag_get_u32(body + 4) || count != source->records_in_bundle ||
-                first != source->first_sequence || last != source->last_sequence) {
+                first != source->first_sequence || last != source->last_sequence ||
+                (count != 0u && last >= source->next_sequence)) {
                 return CYRINX_STATUS_ERR_DECODE;
             }
             out->records_offset[records_seen] = body_at + RECORDS_BODY_PREFIX;
@@ -212,8 +250,9 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
             record_total += count;
             records_seen += 1u;
         } else if (type == CYRINX_DIAG_SECTION_RAW) {
-            if (body_length < RAW_BODY_PREFIX || raw_seen >= m->raw_count) {
-                return CYRINX_STATUS_ERR_DECODE;
+            if (body_length < RAW_BODY_PREFIX || raw_seen >= m->raw_count ||
+                records_seen != m->source_count) {
+                return CYRINX_STATUS_ERR_DECODE; /* raw sections follow every records section */
             }
             cyrinx_diag_raw_info_t *raw = &out->raw[raw_seen];
             raw->struct_size = CYRINX_DIAG_RAW_INFO_V1_SIZE;
@@ -225,8 +264,11 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
             raw->sample_rate = cyrinx_diag_get_u32(body + 20);
             raw->offset = body_at + RAW_BODY_PREFIX;
             raw->length = body_length - RAW_BODY_PREFIX;
-            cyrinx_sha256(body + RAW_BODY_PREFIX, (size_t)raw->length, raw->sha256);
-            raw_seen += 1u;
+            if (!raw_meta_ok(raw->content, raw->channels, raw->sample_rate, raw->length, true) ||
+                !has_source(m, raw->source_id)) {
+                return CYRINX_STATUS_ERR_DECODE;
+            }
+            raw_seen += 1u; /* its digest is computed only by cyrinx_diag_bundle_raw */
         } else if ((section_flags & CYRINX_DIAG_SECTION_FLAG_REQUIRED) != 0u) {
             return CYRINX_STATUS_ERR_UNSUPPORTED;
         } else {
@@ -241,6 +283,16 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
     bool has_raw = (flags & CYRINX_DIAG_BUNDLE_FLAG_CONTAINS_RAW) != 0u;
     if (records_seen != m->source_count || raw_seen != m->raw_count || has_raw != (raw_seen != 0u) ||
         record_total != m->record_count) {
+        return CYRINX_STATUS_ERR_DECODE;
+    }
+    uint64_t dropped = 0;
+    for (uint32_t i = 0; i < m->source_count; ++i) {
+        if (m->sources[i].records_dropped > UINT64_MAX - dropped) {
+            return CYRINX_STATUS_ERR_DECODE;
+        }
+        dropped += m->sources[i].records_dropped;
+    }
+    if (dropped != m->records_dropped) {
         return CYRINX_STATUS_ERR_DECODE;
     }
     uint8_t content[32];
@@ -333,8 +385,9 @@ cyrinx_abi_status_t cyrinx_diag_bundle_raw(const uint8_t *data, size_t length, u
     if (raw_index >= parsed.manifest.raw_count) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
     }
-    memcpy((uint8_t *)out_info + CYRINX_ABI_HEADER_SIZE,
-           (const uint8_t *)&parsed.raw[raw_index] + CYRINX_ABI_HEADER_SIZE,
+    cyrinx_diag_raw_info_t *raw = &parsed.raw[raw_index];
+    cyrinx_sha256(data + raw->offset, (size_t)raw->length, raw->sha256);
+    memcpy((uint8_t *)out_info + CYRINX_ABI_HEADER_SIZE, (const uint8_t *)raw + CYRINX_ABI_HEADER_SIZE,
            CYRINX_DIAG_RAW_INFO_V1_SIZE - CYRINX_ABI_HEADER_SIZE);
     return CYRINX_STATUS_OK;
 }
@@ -381,6 +434,10 @@ static bool check_source(const cyrinx_diag_bundle_source_t *source,
         if (!cyrinx_diag_internal_decode(kind, payload, view.payload_bytes, &decoded)) {
             return false;
         }
+        if (view.kind == CYRINX_DIAG_KIND_SESSION_COMMIT &&
+            !cyrinx_diag_internal_commit_redacted(&decoded.commit)) {
+            return false; /* carries an identity the recorder removes */
+        }
         size_t again = cyrinx_diag_internal_encode(kind, &decoded, encoded, sizeof(encoded), &ok);
         if (!ok || again != view.payload_bytes || memcmp(encoded, payload, again) != 0) {
             return false;
@@ -406,15 +463,10 @@ static bool check_source(const cyrinx_diag_bundle_source_t *source,
     return true;
 }
 
-static bool raw_ok(const cyrinx_diag_raw_section_t *raw) {
-    if ((raw->bytes == NULL && raw->length != 0u) || raw->length > CYRINX_DIAG_BUNDLE_MAX_RAW_BYTES) {
-        return false;
-    }
-    if (raw->content == CYRINX_DIAG_RAW_PCM_F32LE) {
-        return (raw->channels == 1u || raw->channels == 2u) && raw->sample_rate != 0u &&
-               raw->length % (4u * raw->channels) == 0u;
-    }
-    return raw->content == CYRINX_DIAG_RAW_PAYLOAD && raw->channels == 0u && raw->sample_rate == 0u;
+static bool raw_ok(const cyrinx_diag_raw_section_t *raw, const cyrinx_diag_bundle_manifest_t *manifest) {
+    return (raw->bytes != NULL || raw->length == 0u) &&
+           raw_meta_ok(raw->content, raw->channels, raw->sample_rate, raw->length, false) &&
+           has_source(manifest, raw->source_id);
 }
 
 static void put_section_header(uint8_t *at, uint32_t type, uint32_t flags, uint64_t body_length) {
@@ -459,6 +511,9 @@ static cyrinx_abi_status_t write_bundle(const char *source_revision,
                 return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
             }
         }
+        if (sources[i].records_bytes > CYRINX_DIAG_BUNDLE_MAX_BYTES) {
+            return CYRINX_STATUS_ERR_UNSUPPORTED;
+        }
         if (!check_source(&sources[i], &manifest.sources[i])) {
             return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
         }
@@ -467,7 +522,7 @@ static cyrinx_abi_status_t write_bundle(const char *source_revision,
         total += CYRINX_DIAG_BUNDLE_SECTION_HEADER_BYTES + RECORDS_BODY_PREFIX + sources[i].records_bytes;
     }
     for (uint32_t i = 0; i < raw_count; ++i) {
-        if (!raw_ok(&raw_sections[i])) {
+        if (!raw_ok(&raw_sections[i], &manifest)) {
             return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
         }
         total += CYRINX_DIAG_BUNDLE_SECTION_HEADER_BYTES + RAW_BODY_PREFIX + raw_sections[i].length;

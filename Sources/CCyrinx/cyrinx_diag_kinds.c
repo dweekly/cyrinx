@@ -427,6 +427,17 @@ static void redact_change(cyrinx_session_change_t *change) {
     }
 }
 
+bool cyrinx_diag_internal_commit_redacted(const cyrinx_diag_session_commit_record_t *commit) {
+    for (uint32_t i = 0; i < commit->changes_recorded && i < CYRINX_DIAG_MAX_SESSION_CHANGES; ++i) {
+        cyrinx_session_change_t copy = commit->changes[i];
+        redact_change(&copy);
+        if (memcmp(&copy, &commit->changes[i], sizeof(copy)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
                                                       uint64_t time, const cyrinx_session_event_t *event) {
     if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time) ||

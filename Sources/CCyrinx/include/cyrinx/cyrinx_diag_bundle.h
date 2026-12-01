@@ -95,8 +95,10 @@ typedef struct cyrinx_diag_bundle_source {
  * Every record of a source must: be whole; carry the source's source_id; be
  * of a kind and schema version this library writes; re-encode to exactly its
  * bytes; have a known time domain, a zero time in domain 0 and zero flags;
- * and have a sequence number above the previous record's and below the
- * counters' next_sequence. Anything else is INVALID_ARGUMENT.
+ * have a sequence number above the previous record's and below the
+ * counters' next_sequence; and, for a session commit, carry no identity the
+ * recorder removes. Anything else is INVALID_ARGUMENT, as are repeated
+ * source ids. A source over CYRINX_DIAG_BUNDLE_MAX_BYTES is UNSUPPORTED.
  *
  * Size query: with out NULL and out_capacity 0, or any capacity below the
  * bundle's size, returns CYRINX_STATUS_ERR_BUFFER_TOO_SMALL and writes the
@@ -130,7 +132,7 @@ typedef struct cyrinx_diag_raw_section {
  * raw sections after the records and setting
  * CYRINX_DIAG_BUNDLE_FLAG_CONTAINS_RAW. Separately named so that no default
  * path can include raw audio or payload bytes. PCM length must be a whole
- * number of sample frames. */
+ * number of sample frames, and source_id must be one of the sources'. */
 CYRINX_API cyrinx_abi_status_t
 cyrinx_diag_bundle_write_with_raw(const char *source_revision, const cyrinx_diag_bundle_source_t *sources,
                                   uint32_t source_count, const cyrinx_diag_raw_section_t *raw_sections,
@@ -161,14 +163,17 @@ typedef struct cyrinx_diag_bundle_info {
 
 /* Validate a whole bundle: size at most CYRINX_DIAG_BUNDLE_MAX_BYTES and equal
  * to total_bytes; magic; major version; the trailer and every section hash;
- * every section inside the bundle; the manifest first and decodable; one
- * records section per manifest source, in order, holding whole records of that
- * source and the count the manifest states; the raw count and flag; and the
- * manifest's content digest. Records of unknown kinds or later schema versions
- * are accepted (decode each with cyrinx_diag_decode). Returns OK and the info;
- * UNSUPPORTED for a later major version or an unknown required section;
- * CYRINX_STATUS_ERR_DECODE for anything truncated, corrupted, inconsistent or
- * over a limit; INVALID_ARGUMENT for NULL arguments or a bad info prefix. On
+ * every section inside the bundle; the manifest first and decodable, with a
+ * record format this library reads (a later one is UNSUPPORTED), distinct
+ * source ids and a dropped total equal to the sources' sum; one records
+ * section per manifest source, in order, holding whole records of that source
+ * in increasing sequence below its next_sequence and the count the manifest
+ * states; raw sections only after every records section, each with valid
+ * metadata, at most CYRINX_DIAG_BUNDLE_MAX_RAW_BYTES and a manifest source;
+ * the raw count and flag; and the manifest's content digest. Records of unknown kinds or later schema
+ * versions are accepted (decode each with cyrinx_diag_decode). Returns OK and the info; UNSUPPORTED for a
+ * later major version or an unknown required section; CYRINX_STATUS_ERR_DECODE for anything truncated,
+ * corrupted, inconsistent or over a limit; INVALID_ARGUMENT for NULL arguments or a bad info prefix. On
  * failure nothing is written. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_open(const uint8_t *data, size_t length,
                                                        cyrinx_diag_bundle_info_t *out_info);
@@ -243,8 +248,8 @@ typedef struct cyrinx_diag_raw_info {
 } cyrinx_diag_raw_info_t;
 
 /* Describe raw section `raw_index` (0-based) of a bundle that
- * cyrinx_diag_bundle_open accepted. NOT_FOUND past the last; other errors as
- * for cyrinx_diag_bundle_manifest. */
+ * cyrinx_diag_bundle_open accepted, hashing its bytes. NOT_FOUND past the
+ * last; other errors as for cyrinx_diag_bundle_manifest. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_raw(const uint8_t *data, size_t length, uint32_t raw_index,
                                                       cyrinx_diag_raw_info_t *out_info);
 

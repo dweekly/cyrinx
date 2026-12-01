@@ -1,0 +1,112 @@
+import CCyrinx
+import Foundation
+import Testing
+
+/// Consistency checks a support bundle must pass beyond its hashes (C3-26). Each case changes one
+/// field of a valid bundle and re-signs it, so only the check under test can refuse it.
+@Suite struct CyrinxDiagBundleCheckTests {
+    /// Manifest body offsets for the revision "test-revision" (13 bytes) and library "2.0.0":
+    /// record_format_version 0, records_dropped 20, the first source entry at 82, each entry 104
+    /// bytes with next_sequence at entry + 32.
+    static let manifestBody = 32 + 48
+    static let firstSource = manifestBody + 82
+
+    static func changed(_ bundle: [UInt8], _ change: (inout [UInt8]) -> Void) -> cyrinx_abi_status_t {
+        var bytes = bundle
+        change(&bytes)
+        Diag.resign(&bytes)
+        return Diag.open(bytes).0
+    }
+
+    static func oneSource() throws -> (bundle: [UInt8], source: Diag.Source) {
+        let recorder = try Diag.Recorder()
+        _ = cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, 1, 2, 3)
+        let source = try Diag.source(recorder)
+        return (try Diag.bundle([source]).get(), source)
+    }
+
+    @Test func manifestFieldsAreCrossChecked() throws {
+        let (bundle, _) = try Self.oneSource()
+        #expect(String(cString: cyrinx_version()) == "2.0.0", "the offsets above assume this version")
+        #expect(Self.changed(bundle) { _ in } == CYRINX_STATUS_OK)
+        #expect(Self.changed(bundle) { $0[Self.manifestBody] = 0 } == CYRINX_STATUS_ERR_DECODE)
+        #expect(Self.changed(bundle) { $0[Self.manifestBody] = 2 } == CYRINX_STATUS_ERR_UNSUPPORTED)
+        #expect(Self.changed(bundle) { $0[Self.manifestBody + 20] = 1 } == CYRINX_STATUS_ERR_DECODE)
+        // next_sequence equal to the last recorded sequence (1).
+        #expect(
+            Self.changed(bundle) { Diag.put64(&$0, Self.firstSource + 32, 1) } == CYRINX_STATUS_ERR_DECODE)
+    }
+
+    @Test func manifestSourceIdsAreDistinct() throws {
+        let first = try Diag.Recorder(Diag.config(source: 1))
+        let second = try Diag.Recorder(Diag.config(source: 2))
+        let bundle = try Diag.bundle([try Diag.source(first), try Diag.source(second)]).get()
+        #expect(Self.changed(bundle) { _ in } == CYRINX_STATUS_OK)
+        #expect(Self.changed(bundle) { $0[Self.firstSource + 104] = 1 } == CYRINX_STATUS_ERR_DECODE)
+    }
+
+    static func withRaw(_ source: Diag.Source, sourceId: UInt32, channels: UInt32 = 2) throws -> [UInt8]? {
+        let samples = [UInt8](repeating: 3, count: 4 * 2 * 8)
+        return samples.withUnsafeBufferPointer { pointer in
+            let raw = cyrinx_diag_raw_section_t(
+                bytes: pointer.baseAddress, length: UInt64(pointer.count), content: CYRINX_DIAG_RAW_PCM_F32LE,
+                source_id: sourceId, start: 0, channels: channels, sample_rate: 48_000)
+            return try? Diag.bundle([source], raw: [raw]).get()
+        }
+    }
+
+    @Test func rawSectionsAreCheckedWhenRead() throws {
+        let (_, source) = try Self.oneSource()
+        #expect(
+            try Self.withRaw(source, sourceId: 9) == nil, "the writer accepted a raw section of no source")
+        let bundle = try #require(try Self.withRaw(source, sourceId: 7))
+        #expect(Diag.open(bundle).0 == CYRINX_STATUS_OK)
+        let rawSection = bundle.count - 32 - 48 - 24 - 64
+        #expect(Diag.get32(bundle, rawSection) == CYRINX_DIAG_SECTION_RAW)
+        let body = rawSection + 48
+        #expect(Self.changed(bundle) { Diag.put32(&$0, body + 16, 0) } == CYRINX_STATUS_ERR_DECODE)
+        #expect(Self.changed(bundle) { Diag.put32(&$0, body + 20, 0) } == CYRINX_STATUS_ERR_DECODE)
+        #expect(Self.changed(bundle) { Diag.put32(&$0, body + 4, 9) } == CYRINX_STATUS_ERR_DECODE)
+        #expect(
+            Self.changed(bundle) { Diag.put32(&$0, body, 77) } == CYRINX_STATUS_OK, "an unknown content kind")
+        // The raw section moved ahead of the records section.
+        let records = Self.manifestBody + Int(Diag.get64(bundle, 32 + 8))
+        let swapped =
+            Array(bundle[0..<records]) + Array(bundle[rawSection..<(bundle.count - 32)])
+            + Array(bundle[records..<rawSection]) + Array(bundle[(bundle.count - 32)...])
+        #expect(Self.changed(swapped) { _ in } == CYRINX_STATUS_ERR_DECODE)
+    }
+
+    /// A session commit whose change still carries an identity the recorder removes is refused by
+    /// the default writer, though it decodes and re-encodes to the same bytes.
+    @Test func writerRefusesUnredactedCommits() throws {
+        let recorder = try Diag.Recorder()
+        #expect(DiagFixture.recordSession(recorder.pointer, CYRINX_DIAG_TIME_SAMPLE_CLOCK) == [0, 0])
+        var source = try Diag.source(recorder)
+        let commit = try Diag.records(source.records)[1]
+        #expect(commit.kind == CYRINX_DIAG_KIND_SESSION_COMMIT)
+        #expect((try? Diag.bundle([source]).get()) != nil)
+        // The second change has value 10; make it a local-identity change.
+        source.records[Int(commit.view.payload_offset) + 32 + 32] = UInt8(
+            CYRINX_SESSION_CHANGE_LOCAL_IDENTITY.rawValue)
+        #expect((try? Diag.bundle([source]).get()) == nil)
+    }
+
+    @Test func anOversizedSourceIsUnsupported() {
+        var counters = cyrinx_diag_recorder_snapshot_t()
+        counters.struct_size = CYRINX_DIAG_RECORDER_SNAPSHOT_V1_SIZE
+        counters.abi_version = CYRINX_DIAG_RECORDER_SNAPSHOT_ABI_VERSION
+        counters.source_id = 1
+        counters.next_sequence = 1
+        let byte: [UInt8] = [0]
+        let status = byte.withUnsafeBufferPointer { pointer -> cyrinx_abi_status_t in
+            var source = cyrinx_diag_bundle_source_t()
+            source.records = pointer.baseAddress
+            source.records_bytes = UInt64(CYRINX_DIAG_BUNDLE_MAX_BYTES) + 1
+            source.counters = counters
+            var written = 0
+            return cyrinx_diag_bundle_write("r", &source, 1, nil, 0, &written)
+        }
+        #expect(status == CYRINX_STATUS_ERR_UNSUPPORTED)
+    }
+}
