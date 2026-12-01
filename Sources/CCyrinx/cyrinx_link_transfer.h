@@ -18,6 +18,10 @@
 #ifndef CYRINX_LINK_TRANSFER_H
 #define CYRINX_LINK_TRANSFER_H
 
+/* Empty unless cyrinx_link.c includes it: tools that parse every header in the
+ * target on its own (the API inventory) must see nothing here. */
+#ifdef CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK
+
 typedef struct link_msg {
     uint32_t type;
     uint32_t sender;
@@ -926,4 +930,5 @@ static bool holds_beacons(const cyrinx_link_t *link) {
                                                            link->cfg.responder_holdoff_ticks / 2u));
 }
 
+#endif /* CYRINX_LINK_TRANSFER_INCLUDED_BY_LINK */
 #endif /* CYRINX_LINK_TRANSFER_H */
