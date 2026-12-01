@@ -140,7 +140,8 @@ typedef struct cyrinx_link_config {
                                         * inbound message */
     uint64_t turn_guard_ticks;         /* quiet time after channel activity before any transmission; also
                                         * the engine's lbt_guard_ticks */
-    uint64_t responder_holdoff_ticks;  /* engine idle_poll_ticks: how often the initiator offers an idle turn */
+    uint64_t
+        responder_holdoff_ticks; /* engine idle_poll_ticks: how often the initiator offers an idle turn */
     uint32_t self_gate_margin_samples; /* receive gate around own transmissions, each side */
     uint32_t lead_in_samples;          /* transmitter silence before a frame from idle */
     uint32_t gap_samples;              /* transmitter silence between back-to-back frames */
@@ -216,11 +217,12 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_REASON_ALREADY_TERMINAL 16u /* cancel: the transfer had already ended */
 #define CYRINX_LINK_REASON_LIFECYCLE 17u        /* the engine refused the command; status says why */
 #define CYRINX_LINK_REASON_RENDER_FAILED 18u    /* the transmitter could not render a frame */
-#define CYRINX_LINK_REASON_RETRIES_EXHAUSTED 19u /* reliable: the engine's round limit passed without a receipt */
-#define CYRINX_LINK_REASON_CONNECTION_ENDED 20u  /* the connection ended before the transfer did */
-#define CYRINX_LINK_REASON_BLOCK_CONFLICT 21u    /* inbound: a held block arrived again with other bytes */
-#define CYRINX_LINK_REASON_REMOTE_CLOSE 22u      /* the peer closed the connection */
-#define CYRINX_LINK_REASON_ENGINE 23u            /* another session-engine reason; see docs/LIVE_LINK.md */
+#define CYRINX_LINK_REASON_RETRIES_EXHAUSTED                                                                 \
+    19u /* reliable: the engine's round limit passed without a receipt */
+#define CYRINX_LINK_REASON_CONNECTION_ENDED 20u /* the connection ended before the transfer did */
+#define CYRINX_LINK_REASON_BLOCK_CONFLICT 21u   /* inbound: a held block arrived again with other bytes */
+#define CYRINX_LINK_REASON_REMOTE_CLOSE 22u     /* the peer closed the connection */
+#define CYRINX_LINK_REASON_ENGINE 23u           /* another session-engine reason; see docs/LIVE_LINK.md */
 
 /* Send flags. */
 #define CYRINX_LINK_SEND_BEST_EFFORT 1u /* complete at the last rendered sample; no receipt requested */

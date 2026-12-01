@@ -65,7 +65,8 @@ struct CyrinxLinkEngineTests {
     @Test("With one block damaged in every frame, reliable delivery is hash-correct both ways")
     func reliableSurvivesOneBlockPerFrame() throws {
         let pair = try makeLinkPair(
-            seed: 21, configureA: { $0.max_message_bytes = 65536 }, configureB: { $0.max_message_bytes = 65536 })
+            seed: 21, configureA: { $0.max_message_bytes = 65536 },
+            configureB: { $0.max_message_bytes = 65536 })
         let damageA = BlockDamage()
         let damageB = BlockDamage()
         damageA.attach(to: pair.a)
@@ -79,7 +80,8 @@ struct CyrinxLinkEngineTests {
                 && !pair.a.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
                 && !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
         }
-        #expect(done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
+        #expect(
+            done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
         try expectDelivered(fromA, from: pair.a, to: pair.b)
         try expectDelivered(fromB, from: pair.b, to: pair.a)
         // Every bulk frame each end heard had a damaged block, and the loss was real.
@@ -109,7 +111,8 @@ struct CyrinxLinkEngineTests {
             pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
                 && !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
         }
-        #expect(done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
+        #expect(
+            done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
         let out = try #require(pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
         #expect(out.outcome == CYRINX_LINK_OUTCOME_BEST_EFFORT_COMPLETE, "\(describe(out))")
         let inbound = try #require(pair.b.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).first)
@@ -168,7 +171,8 @@ struct CyrinxLinkEngineTests {
             }
             return sent && pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
         }
-        #expect(done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
+        #expect(
+            done, "A: \(pair.a.events.suffix(4).map(describe)) B: \(pair.b.events.suffix(4).map(describe))")
         let start = try #require(dropStart)
         let end = try #require(dropEnd)
         #expect(end - start > linkProfileSizes(14).frameSamples / 2, "a whole frame of B's was silenced")
@@ -188,7 +192,9 @@ struct CyrinxLinkEngineTests {
             runConnected(pair, fromA: linkTestPayload(3000, seed: seed), fromB: nil, seconds: 200) {
                 pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 1
             }
-            return (pair.a.events.map(describe) + pair.b.events.map(describe), pair.a.rendered + pair.b.rendered)
+            return (
+                pair.a.events.map(describe) + pair.b.events.map(describe), pair.a.rendered + pair.b.rendered
+            )
         }
         let first = try run()
         let second = try run()

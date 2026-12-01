@@ -69,11 +69,11 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define MAX_DURATION_TICKS (1ull << 40)
 
 /* Engine settings the link fixes (docs/LIVE_LINK.md). */
-#define ENGINE_MAX_CAPACITY 7u      /* outbound_capacity + mailbox_capacity must be at most 14 */
-#define ENGINE_FRAMES_PER_TURN 4u   /* bulk frames per turn, so per acknowledgement */
-#define ENGINE_MAX_ROUNDS 16u       /* reliable: turns spent on one message */
-#define ENGINE_TURN_LATENCY 3000u   /* frame end to delivery, including decode and service delay */
-#define AIRTIME_MARGIN_TICKS 250u   /* added to every computed airtime bound */
+#define ENGINE_MAX_CAPACITY 7u    /* outbound_capacity + mailbox_capacity must be at most 14 */
+#define ENGINE_FRAMES_PER_TURN 4u /* bulk frames per turn, so per acknowledgement */
+#define ENGINE_MAX_ROUNDS 16u     /* reliable: turns spent on one message */
+#define ENGINE_TURN_LATENCY 3000u /* frame end to delivery, including decode and service delay */
+#define AIRTIME_MARGIN_TICKS 250u /* added to every computed airtime bound */
 #define MAX_TURN_LEASE (255u * 256u)
 
 /* Transmitter sizing: the engine requests one transmission at a time. */
@@ -834,7 +834,8 @@ static uint32_t engine_peer_wire(const cyrinx_link_t *link, uint64_t connection)
     memset(&snap, 0, sizeof(snap));
     snap.struct_size = CYRINX_SESSION_SNAPSHOT_V3_SIZE;
     snap.abi_version = CYRINX_SESSION_ABI_VERSION;
-    if (cyrinx_session_snapshot(link->engine, &snap) != CYRINX_STATUS_OK || snap.connection.id != connection) {
+    if (cyrinx_session_snapshot(link->engine, &snap) != CYRINX_STATUS_OK ||
+        snap.connection.id != connection) {
         return 0;
     }
     return snap.connection.peer_wire_id;
@@ -1104,8 +1105,9 @@ static xfer_t *tx_owner(cyrinx_link_t *link) {
 static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     link->stats.transmissions++;
     if (item->kind == TX_ENGINE && link->crx != NULL) {
-        uint32_t cls = item->control_class == CYRINX_CONTROL_CLASS_CAPABILITY ? CYRINX_CONTROL_CLASS_CAPABILITY
-                                                                               : CYRINX_CONTROL_CLASS_BEACON;
+        uint32_t cls = item->control_class == CYRINX_CONTROL_CLASS_CAPABILITY
+                           ? CYRINX_CONTROL_CLASS_CAPABILITY
+                           : CYRINX_CONTROL_CLASS_BEACON;
         size_t written = 0;
         if (cyrinx_control_encode(link->cfg.control_geometry, cls, item->bytes, item->length,
                                   link->ctl_pcm + link->cfg.lead_in_samples,
@@ -2113,8 +2115,10 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrin
     sc.establish_attempts = c->connect_attempts;
     sc.association_flags = CYRINX_SESSION_ACCEPT_INBOUND;
     sc.max_message_bytes = c->max_message_bytes;
-    sc.outbound_capacity = c->outbound_capacity < ENGINE_MAX_CAPACITY ? c->outbound_capacity : ENGINE_MAX_CAPACITY;
-    sc.mailbox_capacity = c->mailbox_capacity < ENGINE_MAX_CAPACITY ? c->mailbox_capacity : ENGINE_MAX_CAPACITY;
+    sc.outbound_capacity =
+        c->outbound_capacity < ENGINE_MAX_CAPACITY ? c->outbound_capacity : ENGINE_MAX_CAPACITY;
+    sc.mailbox_capacity =
+        c->mailbox_capacity < ENGINE_MAX_CAPACITY ? c->mailbox_capacity : ENGINE_MAX_CAPACITY;
     sc.frames_per_turn = ENGINE_FRAMES_PER_TURN;
     sc.max_rounds = ENGINE_MAX_ROUNDS;
     if (has_alloc) {

@@ -196,7 +196,8 @@ struct CyrinxLinkExchangeTests {
     // message A renders, once its first sample is known.
     // swiftlint:disable:next function_parameter_count
     func loseInsideFragment(
-        _ pair: LinkVirtualChannel, payload: [UInt8], fragment: Int, offset: Int, length: Int, seconds: Double,
+        _ pair: LinkVirtualChannel, payload: [UInt8], fragment: Int, offset: Int, length: Int,
+        seconds: Double,
         flags: UInt32 = 0
     ) {
         let frame = linkProfileSizes(12).frameSamples
