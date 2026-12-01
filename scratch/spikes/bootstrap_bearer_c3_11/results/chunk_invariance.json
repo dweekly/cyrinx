@@ -1,0 +1,1022 @@
+[
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 9,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4695
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 3,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4695
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 2,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5091
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 7,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4504
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 4,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5743
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 1,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5127
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 8,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 6172
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 2,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5091
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 0,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5904
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 5,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 6080
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 0,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [
+   [
+    "bff53cd12cb0d141334748649513fe27",
+    31615
+   ]
+  ],
+  "equal": false,
+  "n_chunks": 5904
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 6,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5977
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 1,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "89bf685fb4159184d7bb759ecb7dea91",
+    20944
+   ]
+  ],
+  "chunked": [
+   [
+    "89bf685fb4159184d7bb759ecb7dea91",
+    20944
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 5127
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 4,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5743
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 7,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4504
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 5,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 6080
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 3,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4695
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 6,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5977
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 8,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 6172
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 9,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4695
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 1,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 6084
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 3,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 7675
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 3,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4882
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 0,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5904
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 2,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5325
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 5,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [
+   [
+    "65493cdb9d1f9e80c2b97a0e35563198",
+    32553
+   ]
+  ],
+  "equal": false,
+  "n_chunks": 6026
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 8,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5060
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 7,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5342
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 6,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5641
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 4,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 6016
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 9,
+  "config": "dcss-legacy-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4827
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 0,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 5904
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 1,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [
+   [
+    "21beb5f1a88e513670cd0744730d843c",
+    34659
+   ]
+  ],
+  "equal": false,
+  "n_chunks": 6084
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 2,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "chunked": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 5325
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 3,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "610b5c40b102526961dd05a645eac31f",
+    18033
+   ]
+  ],
+  "chunked": [
+   [
+    "610b5c40b102526961dd05a645eac31f",
+    18033
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 4882
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 4,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "7b3bf0efeb732b22da1ae3eea0c90cc6",
+    34492
+   ]
+  ],
+  "chunked": [
+   [
+    "7b3bf0efeb732b22da1ae3eea0c90cc6",
+    34492
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 6016
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 5,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "65493cdb9d1f9e80c2b97a0e35563198",
+    32553
+   ]
+  ],
+  "chunked": [
+   [
+    "65493cdb9d1f9e80c2b97a0e35563198",
+    32553
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 6026
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 1,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "89bf685fb4159184d7bb759ecb7dea91",
+    20944
+   ]
+  ],
+  "chunked": [
+   [
+    "89bf685fb4159184d7bb759ecb7dea91",
+    20944
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8117
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 2,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "59c9e851adafcc986a3341a516e34674",
+    19678
+   ]
+  ],
+  "chunked": [
+   [
+    "59c9e851adafcc986a3341a516e34674",
+    19678
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8098
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 6,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "b61ae5bcf9f6374ee0adb4fced60b843",
+    29708
+   ]
+  ],
+  "chunked": [
+   [
+    "b61ae5bcf9f6374ee0adb4fced60b843",
+    29708
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 5641
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 7,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "e5c5130bca4db8aedc443e0fa28b817c",
+    13038
+   ]
+  ],
+  "chunked": [
+   [
+    "e5c5130bca4db8aedc443e0fa28b817c",
+    13038
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 7464
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 9,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 4827
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 8,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "906be2460bb8b12aed5f2fedf34267be",
+    18644
+   ]
+  ],
+  "chunked": [
+   [
+    "906be2460bb8b12aed5f2fedf34267be",
+    18644
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 5060
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 7,
+  "config": "dcss-in-band",
+  "mode": "small",
+  "whole": [
+   [
+    "313aef8093023a96c23580aeceba1483",
+    24087
+   ]
+  ],
+  "chunked": [
+   [
+    "313aef8093023a96c23580aeceba1483",
+    24087
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 5342
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 9,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "b4b8802e787711d6f7d022818043fa59",
+    16360
+   ]
+  ],
+  "chunked": [
+   [
+    "b4b8802e787711d6f7d022818043fa59",
+    16360
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 7703
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 0,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "bff53cd12cb0d141334748649513fe27",
+    31615
+   ]
+  ],
+  "chunked": [
+   [
+    "bff53cd12cb0d141334748649513fe27",
+    31615
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8874
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 4,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "0a2a92ba8c00722d7aa3ab0c60cdd3e9",
+    29490
+   ]
+  ],
+  "chunked": [
+   [
+    "0a2a92ba8c00722d7aa3ab0c60cdd3e9",
+    29490
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8759
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 8,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "7f319efa7cb316b18388f9d450533651",
+    35495
+   ]
+  ],
+  "chunked": [
+   [
+    "7f319efa7cb316b18388f9d450533651",
+    35495
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 9094
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 6,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "589cc7d7bda1ddbac7e8db53ba93cd9a",
+    32230
+   ]
+  ],
+  "chunked": [
+   [
+    "589cc7d7bda1ddbac7e8db53ba93cd9a",
+    32230
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8932
+ },
+ {
+  "cell": "synth-desk-m2p-snr20",
+  "trial": 5,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "6f5788fedc9c3f65770d268010793bb4",
+    35862
+   ]
+  ],
+  "chunked": [
+   [
+    "6f5788fedc9c3f65770d268010793bb4",
+    35862
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 9045
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 0,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "6c142de2dbbc7ff8a6cefd0bb0ccef82",
+    33206
+   ]
+  ],
+  "chunked": [
+   [
+    "6c142de2dbbc7ff8a6cefd0bb0ccef82",
+    33206
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8813
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 2,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "chunked": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8319
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 4,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "7b3bf0efeb732b22da1ae3eea0c90cc6",
+    34492
+   ]
+  ],
+  "chunked": [
+   [
+    "7b3bf0efeb732b22da1ae3eea0c90cc6",
+    34492
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 9000
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 9,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "48986b412c80ef8d82ea131c31741832",
+    18133
+   ]
+  ],
+  "chunked": [
+   [
+    "48986b412c80ef8d82ea131c31741832",
+    18133
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 7839
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 8,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "906be2460bb8b12aed5f2fedf34267be",
+    18644
+   ]
+  ],
+  "chunked": [
+   [
+    "906be2460bb8b12aed5f2fedf34267be",
+    18644
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 7962
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 6,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "b61ae5bcf9f6374ee0adb4fced60b843",
+    29708
+   ]
+  ],
+  "chunked": [
+   [
+    "b61ae5bcf9f6374ee0adb4fced60b843",
+    29708
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8680
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 5,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "65493cdb9d1f9e80c2b97a0e35563198",
+    32553
+   ]
+  ],
+  "chunked": [
+   [
+    "65493cdb9d1f9e80c2b97a0e35563198",
+    32553
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 9047
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 1,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "21beb5f1a88e513670cd0744730d843c",
+    34659
+   ]
+  ],
+  "chunked": [
+   [
+    "21beb5f1a88e513670cd0744730d843c",
+    34659
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 9014
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 3,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "610b5c40b102526961dd05a645eac31f",
+    18033
+   ]
+  ],
+  "chunked": [
+   [
+    "610b5c40b102526961dd05a645eac31f",
+    18033
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 7997
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 7,
+  "config": "mfsk",
+  "mode": "small",
+  "whole": [
+   [
+    "313aef8093023a96c23580aeceba1483",
+    24087
+   ]
+  ],
+  "chunked": [
+   [
+    "313aef8093023a96c23580aeceba1483",
+    24087
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 8361
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 1,
+  "config": "dcss-legacy-band",
+  "mode": "single",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 91609
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 0,
+  "config": "dcss-legacy-band",
+  "mode": "single",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 90161
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 2,
+  "config": "dcss-legacy-band",
+  "mode": "single",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 79503
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 0,
+  "config": "dcss-in-band",
+  "mode": "single",
+  "whole": [],
+  "chunked": [
+   [
+    "6c142de2dbbc7ff8a6cefd0bb0ccef82",
+    33206
+   ]
+  ],
+  "equal": false,
+  "n_chunks": 90161
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 1,
+  "config": "dcss-in-band",
+  "mode": "single",
+  "whole": [],
+  "chunked": [],
+  "equal": true,
+  "n_chunks": 91609
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 2,
+  "config": "dcss-in-band",
+  "mode": "single",
+  "whole": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "chunked": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 79503
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 2,
+  "config": "mfsk",
+  "mode": "single",
+  "whole": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "chunked": [
+   [
+    "52989070d6f58868082b2e1ae1a17523",
+    22552
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 124791
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 0,
+  "config": "mfsk",
+  "mode": "single",
+  "whole": [
+   [
+    "6c142de2dbbc7ff8a6cefd0bb0ccef82",
+    33206
+   ]
+  ],
+  "chunked": [
+   [
+    "6c142de2dbbc7ff8a6cefd0bb0ccef82",
+    33206
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 135452
+ },
+ {
+  "cell": "synth-near-m2p-snr20",
+  "trial": 1,
+  "config": "mfsk",
+  "mode": "single",
+  "whole": [
+   [
+    "21beb5f1a88e513670cd0744730d843c",
+    34659
+   ]
+  ],
+  "chunked": [
+   [
+    "21beb5f1a88e513670cd0744730d843c",
+    34659
+   ]
+  ],
+  "equal": true,
+  "n_chunks": 136896
+ }
+]

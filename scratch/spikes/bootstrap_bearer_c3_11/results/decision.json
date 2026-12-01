@@ -1,0 +1,143 @@
+{
+ "challenger_representative": "dcss-legacy-band",
+ "per_config": {
+  "dcss-legacy-band": {
+   "E1_worst_b99_s": null,
+   "E1_worst_cell": "measured-2p5ft-after-level-drop-m2p-att0",
+   "E1": false,
+   "E2_false_deliveries": 0,
+   "E2": true,
+   "E3_p99_latency_ms": 900.23,
+   "E3": false,
+   "E4_chunk_invariant": false,
+   "E4": false,
+   "E5_wrong_payload_deliveries": 0,
+   "E5": true,
+   "meets_bar": false
+  },
+  "dcss-in-band": {
+   "E1_worst_b99_s": null,
+   "E1_worst_cell": "measured-2p5ft-after-level-drop-m2p-att0",
+   "E1": false,
+   "E2_false_deliveries": 0,
+   "E2": true,
+   "E3_p99_latency_ms": 857.96,
+   "E3": false,
+   "E4_chunk_invariant": false,
+   "E4": false,
+   "E5_wrong_payload_deliveries": 0,
+   "E5": true,
+   "meets_bar": false
+  },
+  "mfsk": {
+   "E1_worst_b99_s": null,
+   "E1_worst_cell": "measured-2p5ft-after-level-drop-m2p-att0",
+   "E1": false,
+   "E2_false_deliveries": 0,
+   "E2": true,
+   "E3_p99_latency_ms": 72.92,
+   "E3": true,
+   "E4_chunk_invariant": true,
+   "E4": true,
+   "E5_wrong_payload_deliveries": 0,
+   "E5": true,
+   "meets_bar": false
+  }
+ },
+ "decision_step": "4",
+ "selected": "mfsk",
+ "selected_bearer": "RS(15,11) MFSK floor",
+ "false_acquisition": [
+  {
+   "corpus": "retained-bulk-ofdm",
+   "config": "dcss-in-band",
+   "hours": 1.784,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "retained-bulk-ofdm",
+   "config": "dcss-legacy-band",
+   "hours": 1.784,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "retained-bulk-ofdm",
+   "config": "mfsk",
+   "hours": 1.784,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "retained-room-tone",
+   "config": "dcss-in-band",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "retained-room-tone",
+   "config": "dcss-legacy-band",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "retained-room-tone",
+   "config": "mfsk",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "synthesized-pink",
+   "config": "dcss-in-band",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "synthesized-pink",
+   "config": "dcss-legacy-band",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "synthesized-pink",
+   "config": "mfsk",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "synthesized-white",
+   "config": "dcss-in-band",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "synthesized-white",
+   "config": "dcss-legacy-band",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  },
+  {
+   "corpus": "synthesized-white",
+   "config": "mfsk",
+   "hours": 1.0,
+   "deliveries": 0,
+   "acq_events_per_hour": 0.0
+  }
+ ],
+ "false_acquisition_meta": {
+  "retained_room_tone_unique_s": 120.0,
+  "retained_room_tone_arrays": 15,
+  "retained_bulk_ofdm_s": 6423.839333333333,
+  "retained_bulk_ofdm_arrays": 371
+ },
+ "evidence_label": "simulated and retained replay; not over-the-air evidence"
+}
