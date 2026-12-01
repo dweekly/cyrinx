@@ -17,6 +17,7 @@
 #define SESSION_WIRE_CLOSE 5u
 #define SESSION_WIRE_RETURN 6u
 #define SESSION_WIRE_ANNOUNCE 7u /* message announcement (C3-19) */
+#define SESSION_WIRE_ACK 8u      /* acknowledgement fragment (C3-22) */
 #define SESSION_WIRE_DATA 9u     /* header of one data block in a bulk frame (C3-19) */
 #define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame (C3-19) */
 #define SESSION_WIRE_BEACON_SIZE 16u
@@ -43,6 +44,16 @@
 #define SESSION_MAX_SEGMENTS 1024u                                 /* segments in one message */
 #define SESSION_ANNOUNCE_LENGTH_MASK 0x7FFFFFu
 #define SESSION_ANNOUNCE_RELIABLE 0x800000u /* top bit of the length field */
+
+/* Acknowledgements (C3-22): a 13-byte header and trailer around 0 to 51
+ * bitmap bytes. Three bitmap bytes fill the 16-byte beacon class; 51 fill
+ * the 64-byte class. */
+#define SESSION_WIRE_ACK_OVERHEAD 13u
+#define SESSION_ACK_SHORT_BITMAP 3u
+#define SESSION_ACK_LONG_BITMAP 51u
+#define SESSION_ACK_COMPLETE 0x01u   /* receipt: the whole message is in the receiver's mailbox */
+#define SESSION_ACK_REFUSED 0x02u    /* the receiver ended the message without admitting it */
+#define SESSION_ACK_CUMULATIVE 0x04u /* every segment below `start` is held */
 
 typedef struct session_beacon {
     uint8_t version_min;
@@ -91,6 +102,17 @@ typedef struct session_block {
     uint16_t index;       /* segment index */
 } session_block_t;
 
+/* One acknowledgement fragment: claims about one message's segments. */
+typedef struct session_ack {
+    uint32_t association;                    /* 24 bits, never 0 */
+    uint16_t message_id;                     /* the acknowledged message's id, never 0 */
+    uint8_t digest[2];                       /* the first two bytes of its announced digest */
+    uint8_t flags;                           /* SESSION_ACK_* */
+    uint16_t start;                          /* the segment bit 0 of the bitmap describes */
+    uint8_t bitmap_bytes;                    /* 0 to SESSION_ACK_LONG_BITMAP */
+    uint8_t bitmap[SESSION_ACK_LONG_BITMAP]; /* bit k of byte j: segment start + 8j + k is held */
+} session_ack_t;
+
 uint16_t session_crc16(const uint8_t *data, size_t length);
 /* The message type of a version-1 message with a valid CRC, else 0. */
 uint8_t session_wire_type(const uint8_t *data, size_t length);
@@ -112,5 +134,9 @@ void session_block_encode(const session_block_t *block, uint8_t *out);
  * SESSION_WIRE_DATA (with *out filled), SESSION_WIRE_FILL, or 0 for anything
  * else, including a data header with a zero association or message id. */
 uint8_t session_block_decode(const uint8_t *data, session_block_t *out);
+
+/* Write SESSION_WIRE_ACK_OVERHEAD + bitmap_bytes bytes; returns that length. */
+size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out);
+bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out);
 
 #endif /* CYRINX_SESSION_WIRE_H */

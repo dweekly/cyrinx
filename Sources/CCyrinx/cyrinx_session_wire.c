@@ -254,3 +254,54 @@ uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
     out->index = get16(data + 6);
     return out->association != 0 && out->message_id != 0 ? SESSION_WIRE_DATA : 0;
 }
+
+/* Acknowledgement fragment, 13 to 64 bytes (C3-22):
+ *   0  version | type 8
+ *   1  association id, u24 (never 0)
+ *   4  the acknowledged message's id, u16 (never 0)
+ *   6  the first two bytes of its announced digest
+ *   8  flags: bit 0 complete (a receipt), bit 1 refused, bit 2 cumulative
+ *      (every segment below `start` is held); others zero. Complete and
+ *      refused exclude each other and carry no bitmap and no cumulative bit.
+ *   9  start, u16: the segment bit 0 of the bitmap describes
+ *  11  bitmap, 0 to 51 bytes: bit k (least significant first) of byte j set
+ *      when segment start + 8j + k is held
+ *  11 + n  CRC-16 of the service id (u16, not sent) then every byte before it */
+size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out) {
+    size_t bitmap =
+        ack->bitmap_bytes <= SESSION_ACK_LONG_BITMAP ? ack->bitmap_bytes : SESSION_ACK_LONG_BITMAP;
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_ACK);
+    put24(out + 1, ack->association);
+    put16(out + 4, ack->message_id);
+    out[6] = ack->digest[0];
+    out[7] = ack->digest[1];
+    out[8] = ack->flags;
+    put16(out + 9, ack->start);
+    memcpy(out + 11, ack->bitmap, bitmap);
+    put16(out + 11 + bitmap, service_crc16(service, out, 11 + bitmap));
+    return SESSION_WIRE_ACK_OVERHEAD + bitmap;
+}
+
+bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out) {
+    if (data == NULL || length < SESSION_WIRE_ACK_OVERHEAD ||
+        length > SESSION_WIRE_ACK_OVERHEAD + SESSION_ACK_LONG_BITMAP ||
+        data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_ACK) ||
+        get16(data + length - 2) != service_crc16(service, data, length - 2)) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->association = get24(data + 1);
+    out->message_id = get16(data + 4);
+    out->digest[0] = data[6];
+    out->digest[1] = data[7];
+    out->flags = data[8];
+    out->start = get16(data + 9);
+    out->bitmap_bytes = (uint8_t)(length - SESSION_WIRE_ACK_OVERHEAD);
+    memcpy(out->bitmap, data + 11, out->bitmap_bytes);
+    uint8_t final = out->flags & (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED);
+    bool flags_valid =
+        (out->flags & ~(SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED | SESSION_ACK_CUMULATIVE)) == 0 &&
+        final != (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED) &&
+        (final == 0 || (out->bitmap_bytes == 0 && (out->flags & SESSION_ACK_CUMULATIVE) == 0));
+    return flags_valid && out->association != 0 && out->message_id != 0;
+}
