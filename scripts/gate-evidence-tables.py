@@ -67,11 +67,21 @@ def mac(out):
 
 
 def android(out):
-    reports = sorted(glob.glob(str(out / "android" / "check-*.json")))
+    # Each part comes from the newest report (by modification time) that contains it.
+    reports = sorted(glob.glob(str(out / "android" / "check-*.json")), key=lambda p: Path(p).stat().st_mtime)
     if not reports:
         return
-    d = json.loads(Path(reports[-1]).read_text())
-    print(f"\n### Android receiver (report {Path(reports[-1]).name}, revision {d['revision'][:7]})\n")
+    loaded = [(Path(p).name, json.loads(Path(p).read_text())) for p in reports]
+    d, sources = {}, {}
+    for name, report in loaded:
+        for part in ("gatebench", "soak", "render"):
+            if part in report:
+                d[part] = report[part]
+                sources[part] = f"report `{name}`, revision {report['revision'][:7]}, started {report['started']}"
+        d["phones"] = report["phones"]
+    for part, source in sources.items():
+        print(f"- {part}: {source}")
+    print("\n### Android receiver\n")
     for serial, phone in d["phones"].items():
         identity = phone.get("identity", {})
         print(f"- {phone['model']} `{serial}`: {identity.get('ro.build.fingerprint')}, SoC "
@@ -115,7 +125,10 @@ def android(out):
               f"middle third {r['rss_last_third_minus_middle_third_bytes'] / MIB:+.1f} MiB; native heap allocated "
               f"{min(heap):.1f} to {max(heap):.1f} MiB over {len(heap)} samples; thermal "
               f"{r['before']['thermal']['status']} -> {r['thermal_after']['status']}; capture-thread allocations "
-              f"{sum(t['allocations'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-captu'))}; "
+              f"{sum(t['allocations'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-captu'))}"
+              f"{'' if r['alloc_probe']['available'] else ' (counts not read)'}; worker allocations per frame "
+              f"{sum(t['allocations'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-worke')) / r['frames_sent']:.0f} "
+              f"({sum(t['bytes'] for t in r['alloc_probe']['threads'] if t['thread'].startswith('cyrinx-rx-worke')) / r['frames_sent'] / MIB:.1f} MiB); "
               f"thread CPU s {r['process']['thread_cpu_s']}. {'PASS' if r['passed'] else 'FAIL'}")
     if d.get("render"):
         print("\n### Android transmitter writer loop, null sink\n")
