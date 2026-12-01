@@ -41,7 +41,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 417,
+   "experimental": 416,
    "replace": 126,
    "retain": 45
   },
@@ -2941,6 +2941,29 @@
    "replacement": "plan:C3-05"
   },
   {
+   "id": "c:CCyrinx:c.func:cyrinx_profile_v2_get_by_id_all",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_profile_v2_get_by_id_all",
+   "declaration": "cyrinx_abi_status_t cyrinx_profile_v2_get_by_id_all(uint32_t id, cyrinx_profile_v2_t *out_profile);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "ab34c41dc93852ee1ea9f420bdc588e0977dbb38bae726069090dbfe55827fde",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "all"
+   ]
+  },
+  {
    "id": "c:CCyrinx:c.func:cyrinx_profile_v2_get_by_index",
    "language": "c",
    "kind": "c.func",
@@ -2965,6 +2988,29 @@
    "replacement": "plan:C3-05"
   },
   {
+   "id": "c:CCyrinx:c.func:cyrinx_profile_v2_get_by_index_all",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_profile_v2_get_by_index_all",
+   "declaration": "cyrinx_abi_status_t cyrinx_profile_v2_get_by_index_all(size_t index, cyrinx_profile_v2_t *out_profile);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "0106e5767b8a4b442ee6c31fa0ee2ab4febf9886354a74c85103e9b429134bcd",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "all"
+   ]
+  },
+  {
    "id": "c:CCyrinx:c.func:cyrinx_profile_v2_get_count",
    "language": "c",
    "kind": "c.func",
@@ -2987,6 +3033,29 @@
     "all"
    ],
    "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_profile_v2_get_count_all",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_profile_v2_get_count_all",
+   "declaration": "size_t cyrinx_profile_v2_get_count_all();",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "3064c9819e29a29f5ab9970ecf0e574715a5fc8330d1d3e498f6d5ca2979ce05",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "all"
+   ]
   },
   {
    "id": "c:CCyrinx:c.func:cyrinx_profile_v2_serialize_identity",
@@ -5149,6 +5218,48 @@
     "all"
    ],
    "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_PROFILE_IDENTITY_V3_DOMAIN",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_PROFILE_IDENTITY_V3_DOMAIN",
+   "declaration": "#define CYRINX_PROFILE_IDENTITY_V3_DOMAIN \"cyrinx-profile-identity-v3\"",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "618f6a43a544930666870786ddcb288ebb52ff31ea7e9e356977ab32292e83c1",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "all"
+   ]
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE",
+   "declaration": "#define CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE 110u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "901339510d45fe72d85dde72e7bf236434c0d8cdedaf513ef97cb2ebfd549604",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "all"
+   ]
   },
   {
    "id": "c:CCyrinx:c.macro:CYRINX_PROFILE_V1_SIZE",
@@ -11730,6 +11841,28 @@
    "replacement": "plan:C3-05"
   },
   {
+   "id": "c:CCyrinx:c.property:cyrinx_profile_v2.receiver",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_profile_v2.receiver",
+   "declaration": "uint32_t receiver;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 20,
+   "fingerprint": "e1946c9da7002fdc23237605491ceb05d3d568e809c5af3a029fef4ef57dcdbf",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "all"
+   ]
+  },
+  {
    "id": "c:CCyrinx:c.property:cyrinx_profile_v2.reserved0",
    "language": "c",
    "kind": "c.property",
@@ -11742,15 +11875,16 @@
    "attributes": [],
    "ordinal": 20,
    "fingerprint": "19b5785c4130c784f09da4b038aede5832b65e7cbe89b94ea071e1bdde029762",
-   "present": true,
-   "reviewState": "reviewed",
+   "present": false,
+   "reviewState": "removal_unreviewed",
    "disposition": "experimental",
    "decision": "Scrambled profiles (docs/SCRAMBLER_PLAN.md): the separately named v2 profile type, its registry view, identity and validation, and the v2 batch entry points that carry the scrambler mode. Experimental: no scrambled profile is qualified.",
    "compatibility": "No compatibility promise before a scrambled profile is qualified; the v2 layout is pinned by _Static_asserts and CyrinxProfileV2Tests.",
    "platforms": [
     "all"
    ],
-   "replacement": "plan:C3-05"
+   "replacement": "plan:C3-05",
+   "removalTarget": "plan:C3-05"
   },
   {
    "id": "c:CCyrinx:c.property:cyrinx_profile_v2.sample_rate",
@@ -22558,6 +22692,27 @@
    "replacement": "plan:C3-06"
   },
   {
+   "id": "swift:Cyrinx:swift.property:BatchPHY.Profile.isClockCorrected",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "BatchPHY.Profile.isClockCorrected",
+   "declaration": "var isClockCorrected: Bool { get }",
+   "source": "Sources/Cyrinx/BatchPHY.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "665a99b3423b933c8ecbd01f160ac946b0b03f0efaa0e3c0cb3633a98c7a5dd4",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "UNCLASSIFIED"
+   ]
+  },
+  {
    "id": "swift:Cyrinx:swift.property:BatchPHY.Profile.isScrambled",
    "language": "swift",
    "kind": "swift.property",
@@ -22688,6 +22843,27 @@
     "all"
    ],
    "replacement": "plan:C3-06"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:BatchPHY.Profile.receiver",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "BatchPHY.Profile.receiver",
+   "declaration": "var receiver: UInt32 { get }",
+   "source": "Sources/Cyrinx/BatchPHY.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c8377a81e8f93a9d0bed6dc9b67884d7a7436b4515c119b532837de41111679a",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "UNCLASSIFIED"
+   ]
   },
   {
    "id": "swift:Cyrinx:swift.property:BatchPHY.Profile.sampleRate",
@@ -31092,6 +31268,27 @@
     "all"
    ],
    "replacement": "module:CyrinxExperimental"
+  },
+  {
+   "id": "swift:Cyrinx:swift.type.method:BatchPHY.Profile.allRegistered()",
+   "language": "swift",
+   "kind": "swift.type.method",
+   "path": "BatchPHY.Profile.allRegistered()",
+   "declaration": "static func allRegistered() throws -> [`Self`]",
+   "source": "Sources/Cyrinx/BatchPHY.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "65c441dd5fc7413e08772e253d11441ece3a4a46a12e1d515712727b28e030b5",
+   "present": true,
+   "reviewState": "new_unclassified",
+   "disposition": "UNCLASSIFIED",
+   "decision": "Classify this symbol before committing the refreshed inventory.",
+   "compatibility": "UNCLASSIFIED compatibility promise.",
+   "platforms": [
+    "UNCLASSIFIED"
+   ]
   },
   {
    "id": "swift:Cyrinx:swift.type.method:BatchPHY.Profile.registered()",
