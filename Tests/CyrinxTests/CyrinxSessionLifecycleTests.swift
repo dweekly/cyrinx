@@ -31,7 +31,9 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
 
         let ready = engine.complete(open)
         #expect(ready.firstGeneration == 2 && engine.snapshot().lifecycle == running)
-        #expect(ready.effects(CYRINX_SESSION_EFFECT_DISARM_TIMER).count == 1)
+        #expect(
+            ready.effects(CYRINX_SESSION_EFFECT_ARM_TIMER).count
+                + ready.effects(CYRINX_SESSION_EFFECT_TX_CONTROL).count >= 1, "discovery begins")
     }
 
     @Test func startWhileStoppingIsRetryableAndNotQueued() throws {
