@@ -238,3 +238,91 @@ extension CyrinxStreamRXEquivalenceTests {
         #expect(rx.snapshot().consumer_position == UInt64(CYRINX_STREAM_RX_GAP_RECORDS) + 1)
     }
 }
+
+/// Retained two-microphone replay and detection on either channel.
+extension CyrinxStreamRXEquivalenceTests {
+    static func fixtureFloats(_ path: String) throws -> [Float] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(path)
+        return try Data(contentsOf: url).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    }
+
+    /// The 16-QAM rate-3/4 test geometry of the batch replay runner (Tests/BatchReplay/Profiles.h,
+    /// key 3) as a validated v2 profile.
+    static func goldenQAM16Profile() -> cyrinx_profile_v2_t? {
+        guard var profile = SRX.profile(1) else { return nil }
+        profile.id = 0xF003
+        profile.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        profile.modulation = CYRINX_MODULATION_16QAM.rawValue
+        profile.code_rate = CYRINX_CODE_RATE_3_4.rawValue
+        profile.low_frequency_hz = 1_101.5625
+        profile.high_frequency_hz = 22_992.1875
+        profile.symbol_count = 4
+        profile.block_count = 4
+        guard C3V2.restamp(&profile) == CYRINX_STATUS_OK,
+            cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK
+        else { return nil }
+        return profile
+    }
+
+    /// The retained two-microphone golden capture, in which the primary channel alone recovers
+    /// nothing and the receiver selects maximal-ratio combining. The primary channel's chirp
+    /// correlation is far below the detection threshold, so detection must use both channels.
+    @Test(arguments: [false, true])
+    func goldenTwoMicrophoneReplayMatchesBatch(reversed: Bool) throws {
+        let profile = try #require(Self.goldenQAM16Profile())
+        let first = try Self.fixtureFloats("Fixtures/golden/qam16_r34_mrc/rx_wave.bin")
+        let second = try Self.fixtureFloats("Fixtures/golden/qam16_r34_mrc/rx_wave2.bin")
+        let (primary, secondary) = reversed ? (second, first) : (first, second)
+        let count = min(primary.count, secondary.count)
+        let reference = try #require(
+            SRX.batch(profile, primary: Array(primary[..<count]), secondary: Array(secondary[..<count])))
+        #expect(reference.receiver == UInt32(CYRINX_BULK_DIVERSITY_MRC) && reference.blocksOk == 4)
+        var interleaved = [Float](repeating: 0, count: (count + 512) * 2)
+        for index in 0..<count {
+            interleaved[2 * index] = primary[index]
+            interleaved[2 * index + 1] = secondary[index]
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: interleaved, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let events = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 9))
+        #expect(events.compactMap(\.frame).map(\.decision) == [reference])
+    }
+
+    /// A frame the primary microphone hears too faintly to cross a detection threshold of 0.5,
+    /// while the second one hears it clearly: detection on either channel finds it, and the decode
+    /// (which synchronizes on the primary, as batch does) matches batch. A mono receiver fed the
+    /// primary channel alone finds nothing, so the second channel is what found the frame.
+    @Test func frameFaintOnPrimaryIsFoundOnSecondary() throws {
+        let profile = try #require(SRX.profile(8))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 77)))
+        let lead = 3_000
+        let total = lead + frame.count + 1_000
+        var rng = SRX.Rng(state: 404)
+        var interleaved = [Float](repeating: 0, count: total * 2)
+        for index in 0..<total {
+            let sample = index >= lead && index < lead + frame.count ? frame[index - lead] : 0
+            interleaved[2 * index] = 0.045 * sample + 0.05 * rng.unit()
+            interleaved[2 * index + 1] = sample + 0.002 * rng.unit()
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: interleaved, frameStarts: [lead], frameSamples: frame.count,
+            payloads: [])
+        let references = try #require(SRX.references(profile, capture))
+        #expect(references[0].blocksOk > 0 && references[0].receiver == UInt32(CYRINX_BULK_DIVERSITY_MRC))
+        var config = SRX.config(channels: 2, ingress: total)
+        config.detection_threshold = 0.5
+        let rx = try #require(SRX.Receiver(profile, channels: 2, config: config))
+        let events = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: total, seed: 16))
+        Self.expectEquivalent(events, capture, references, "faint primary")
+
+        let mono = SRX.Capture(
+            channels: 1, interleaved: capture.channel(0, 0..<total), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        config.channel_count = 1
+        let monoRx = try #require(SRX.Receiver(profile, channels: 1, config: config))
+        #expect(SRX.feed(monoRx, mono, chunks: [total]).isEmpty, "primary alone stays below the threshold")
+    }
+}
