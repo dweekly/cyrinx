@@ -109,21 +109,44 @@ Correlation strength cannot tell them apart: a restart can have a damaged
 preamble and an echo can be nearly as strong as the direct path. So such a
 chirp is decoded on trial and delivered only if its own decode yields at least
 one CRC-valid block. Otherwise nothing is queued and the snapshot's
-`suppressed_candidates` counts it. A reflection rarely decodes, because the
-stronger direct path then arrives before the decoder's synchronization point
-and spills across symbol boundaries. A chirp outside every delivered frame's
+`suppressed_candidates` counts it. A chirp outside every delivered frame's
 span is delivered whatever its decode yields, including zero valid blocks, so
 a frame the channel destroyed is still reported. This rule is the
 coordinator's choice of the second automated review's recommended option,
-pending David's confirmation. Its known limit: a reflection stronger than the
-direct path, inside the span, whose decode succeeds would be delivered as a
-second frame; no test covers that case.
+pending David's confirmation.
+
+**Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
+Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
+prefix and the clock-corrected receiver, on an integration branch) delivered
+four frames for three sent: the fourth started 735 samples after the third, a
+reflection, and 15 of its 42 blocks were CRC-valid. Those blocks necessarily
+carried the third frame's bytes. So a candidate inside a delivered frame's
+span whose valid blocks include at least one that is also valid in that frame,
+and whose every such shared block carries the same 256 bytes, is a duplicate:
+nothing is queued and the snapshot's `suppressed_duplicates` counts it. The
+bytes compared are the decoder's output, after descrambling on a scrambled
+profile. A restart carrying a different payload differs in a shared block and
+is still delivered. A retransmission of the same payload inside the span is
+treated as a duplicate too. Today a duplicate's valid blocks that the
+delivered frame lacked are discarded; merging them into the delivered frame
+would recover blocks lost on the first decode, but it is not implemented.
+Remaining limit: a candidate whose valid blocks are all ones the delivered
+frame lacked cannot be compared and is delivered as a new frame.
 
 Tests: a frame cut 512 samples short followed at once by one whose first 3,072
 chirp samples are zero (delivered, all 107 blocks, batch decision); one frame
 plus a 0.8-gain reflection 600 samples late on profiles 1 (cyclic prefix 768)
-and 8 (96) (one frame, batch decision, at least one suppressed candidate). With
-the suppression disabled, the reflection test fails on both profiles.
+and 8 (96) (one frame, batch decision, at least one suppressed candidate); a
+0.9-gain reflection 735 samples late with the direct path blocked after the
+preamble, on profiles 1 and 6 (unscrambled and scrambled) cut to an 8,192-point
+FFT with a 4,096-sample prefix, where both the frame and the reflection decode
+(one frame, one suppressed duplicate); a frame cut off and the same payload
+sent again at once on profiles 3 and 8 (the payload delivered once, every
+delivered valid block correct); and a restart with a different payload
+(delivered). With the duplicate check disabled, the 735-sample test delivers a
+second frame on both profiles and the retransmission test fails on profile 8.
+With the suppression disabled, the 600-sample reflection test fails on both
+profiles.
 
 The decode window holds the whole frame and no complete second chirp, and the
 decoder's fine synchronization, channel estimate and demodulation read only
@@ -279,5 +302,6 @@ made.
   stereo peak with a delayed primary, and index arithmetic after a gap ending
   at the largest index) are fixed and tested. No automated review has run on
   these fixes.
-- Echoes measured in a real room: the reflection tests are synthetic.
+- An over-the-air rerun with the duplicate check: the one observed duplicate
+  (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
