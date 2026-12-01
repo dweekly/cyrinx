@@ -40,13 +40,15 @@ enum Election {
         while tick < (settleUntil ?? limit) {
             tick += 250
             air.run(until: tick)
-            for node in 0..<2 where asked[node] == nil && (symmetric || node == 0) {
-                let snapshot = air.nodes[node].snapshot()
-                guard snapshot.connection.id == 0 || snapshot.connection.state >= 6,
-                    let peer = air.nodes[node].peers().first
-                else { continue }
-                asked[node] = tick
-                air.command(node, CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
+            // Symmetric: both ask in the same tick, once each has heard the
+            // other. One-sided: endpoint 0 asks once it has heard endpoint 1.
+            let heard = air.nodes.map { !$0.peers().isEmpty }
+            if asked[0] == nil && (symmetric ? heard[0] && heard[1] : heard[0]) {
+                for node in (symmetric ? [0, 1] : [0]) {
+                    let peer = air.nodes[node].peers()[0]
+                    asked[node] = tick
+                    air.command(node, CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
+                }
             }
             let connections = air.nodes.map { $0.snapshot().connection }
             let active = connections.allSatisfy { $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue }
@@ -82,19 +84,20 @@ private func bigEndian(_ value: UInt32, bytes count: Int) -> [UInt8] {
     (0..<count).reversed().map { UInt8((value >> (8 * UInt32($0))) & 0xFF) }
 }
 
-private func withCRC(_ bytes: [UInt8]) -> [UInt8] {
-    let crc = sessionCRC16(bytes)
+/// Connection messages: the CRC covers the 16-bit service id (not sent) first.
+private func withCRC(_ bytes: [UInt8], service: UInt16 = 0) -> [UInt8] {
+    let crc = sessionCRC16([UInt8(service >> 8), UInt8(service & 0xFF)] + bytes)
     return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
 }
 
 /// A hand-built version-1 association message (independent of the engine's
-/// encoder): type, security, service low byte, sender, target, 24-bit id.
-func makeAssociation(request: Bool, sender: UInt32, target: UInt32, tag: UInt32, security: UInt8 = 0)
-    -> [UInt8]
-{
-    var bytes: [UInt8] = [request ? 0x12 : 0x13, security, 0]
-    bytes += bigEndian(sender, bytes: 4) + bigEndian(target, bytes: 4) + bigEndian(tag, bytes: 3)
-    return withCRC(bytes)
+/// encoder): type, security, sender, target, 24-bit id, a zero byte.
+func makeAssociation(
+    request: Bool, sender: UInt32, target: UInt32, tag: UInt32, security: UInt8 = 0, service: UInt16 = 0
+) -> [UInt8] {
+    var bytes: [UInt8] = [request ? 0x12 : 0x13, security]
+    bytes += bigEndian(sender, bytes: 4) + bigEndian(target, bytes: 4) + bigEndian(tag, bytes: 3) + [0]
+    return withCRC(bytes, service: service)
 }
 
 /// A hand-built turn grant (lease > 0; `.returned()` makes it a return) or

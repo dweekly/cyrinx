@@ -54,6 +54,7 @@ typedef struct session_connection {
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
     uint64_t last_heard;        /* last valid message from the peer under this association */
+    uint64_t adopted_at;        /* responder: when it took on the current association */
 } session_connection_t;
 
 /* The final three generations of an epoch are the shutdown reserve. */
@@ -211,8 +212,8 @@ bool session_connection_live(const cyrinx_session_engine_t *session);
 bool session_connection_quiet(const cyrinx_session_engine_t *session);
 /* The run is ending: a nonterminal connection becomes `state` for `reason`. */
 void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason);
-/* A known peer's beacon changed its advertised security. */
-void session_connection_peer_security(cyrinx_session_engine_t *session, const session_peer_t *peer);
+/* A beacon from a known peer was applied (new or updated observation). */
+void session_connection_peer_observed(cyrinx_session_engine_t *session, const session_peer_t *peer);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 
 #endif /* CYRINX_SESSION_INTERNAL_H */

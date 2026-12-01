@@ -17,8 +17,7 @@
 #define SESSION_WIRE_CLOSE 5u
 #define SESSION_WIRE_RETURN 6u
 #define SESSION_WIRE_BEACON_SIZE 16u
-#define SESSION_WIRE_ASSOC_SIZE 16u
-#define SESSION_WIRE_TURN_SIZE 16u
+#define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
 #define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
@@ -45,9 +44,8 @@ typedef struct session_beacon {
 
 /* Association request or acceptance. */
 typedef struct session_assoc {
-    uint8_t type;        /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
-    uint8_t security;    /* required security mechanism; 0 = none */
-    uint8_t service_low; /* low byte of the service id (the beacon carried all of it) */
+    uint8_t type;     /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
+    uint8_t security; /* required security mechanism; 0 = none */
     uint32_t sender;
     uint32_t target;
     uint32_t association; /* 24 bits, chosen by the requester; never 0 */
@@ -70,11 +68,10 @@ uint8_t session_wire_type(const uint8_t *data, size_t length);
 void session_beacon_encode(const session_beacon_t *beacon, uint8_t *out);
 /* False for anything but a well-formed version-1 beacon with a valid CRC. */
 bool session_beacon_decode(const uint8_t *data, size_t length, session_beacon_t *out);
-/* Writes SESSION_WIRE_ASSOC_SIZE bytes. */
-void session_assoc_encode(const session_assoc_t *assoc, uint8_t *out);
-bool session_assoc_decode(const uint8_t *data, size_t length, session_assoc_t *out);
-/* Writes SESSION_WIRE_TURN_SIZE bytes. */
-void session_turn_encode(const session_turn_t *turn, uint8_t *out);
-bool session_turn_decode(const uint8_t *data, size_t length, session_turn_t *out);
+/* Write SESSION_WIRE_CONNECTION_SIZE bytes; the CRC covers `service` (not sent). */
+void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_t *out);
+bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, session_assoc_t *out);
+void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *out);
+bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, session_turn_t *out);
 
 #endif /* CYRINX_SESSION_WIRE_H */

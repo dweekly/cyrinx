@@ -163,11 +163,17 @@ static bool request_insecure(const session_assoc_t *request, const session_peer_
     return request->security != 0 || peer->security != 0;
 }
 
+static bool accept_on_air(const cyrinx_session_engine_t *session) {
+    return session->tx_token != 0 && session->tx_kind == SESSION_TX_CONNECTION &&
+           session->conn.tx_message == SESSION_WIRE_ASSOC_ACCEPT;
+}
+
 /* Adopt a request into the live, establishing connection as its responder. */
 static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_t *request,
                           const session_peer_t *peer) {
     session_connection_t *conn = &session->conn;
     bool role_changed = conn->role != CYRINX_SESSION_ROLE_RESPONDER;
+    bool repeated = !role_changed && conn->association == request->association;
     conn->requesting = false;
     conn->association = request->association;
     conn->role = CYRINX_SESSION_ROLE_RESPONDER;
@@ -176,7 +182,14 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
     }
-    conn->accept_pending = true;
+    /* A repeat while our acceptance is still on the air needs no second one:
+     * the initiator's hold-off covers only one. */
+    if (!repeated || !accept_on_air(session)) {
+        conn->accept_pending = true;
+    }
+    if (!repeated) {
+        conn->adopted_at = session->now;
+    }
     conn->deadline = session_add_ticks(session->now, session->link_timeout_ticks);
     if (role_changed) {
         set_state(session, CYRINX_SESSION_CONNECTION_ESTABLISHING, CYRINX_SESSION_REASON_NONE);
@@ -185,25 +198,25 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
 
 static void receive_request(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     session_connection_t *conn = &session->conn;
-    if (request->target != session->local_wire_id || request->service_low != (uint8_t)session->service_id) {
-        session->associations_ignored++; /* not for us */
+    if (request->target != session->local_wire_id) {
+        session->associations_ignored++; /* not for us (its CRC already proved our service) */
         return;
     }
     session_peer_t *peer = session_find_peer(session, request->sender);
     if (peer == NULL) {
         /* A request is an addressed beacon: a requester has stopped
          * beaconing, so one we have not heard yet is observed from it, under
-         * the same admission limit as beacons. */
-        session_beacon_t seen = {
-            SESSION_WIRE_VERSION,
-            SESSION_WIRE_VERSION,
-            (uint16_t)session->service_id,
-            request->sender,
-            0,
-            0,
-            (uint8_t)((request->security << SESSION_BEACON_SECURITY_SHIFT) & SESSION_BEACON_SECURITY_MASK),
-            0};
-        peer = session_admit_peer(session, &seen);
+         * the same admission limit as beacons. One that requires security
+         * is not observed at all, rather than recorded as unsecured. */
+        session_beacon_t seen = {SESSION_WIRE_VERSION,
+                                 SESSION_WIRE_VERSION,
+                                 (uint16_t)session->service_id,
+                                 request->sender,
+                                 0,
+                                 0,
+                                 0,
+                                 0};
+        peer = request->security == 0 ? session_admit_peer(session, &seen) : NULL;
         if (peer == NULL) {
             session->associations_ignored++;
             return;
@@ -211,24 +224,36 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
     }
     if (session_connection_live(session)) {
         bool establishing = conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING;
-        if (conn->peer_wire_id != request->sender) {
-            session->associations_ignored++; /* one connection at a time */
-        } else if (request->association == conn->association) {
-            if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && establishing) {
-                adopt_request(session, request, peer); /* our acceptance was lost: answer again */
+        if (conn->peer_wire_id != request->sender || !establishing) {
+            /* One connection at a time; an active one is never replaced. */
+            session->associations_ignored++;
+        } else if (conn->requesting) {
+            /* Both requested (even with equal association ids): the smaller
+             * wire id answers, the larger waits for its own answer. */
+            if (session->local_wire_id < request->sender) {
+                adopt_request(session, request, peer);
             } else {
+                /* The smaller endpoint has just finished transmitting and
+                 * is listening: ask again now rather than at the next retry. */
                 session->associations_ignored++;
+                uint64_t soon =
+                    session_add_ticks(session->now, session_jitter(session, session->lbt_guard_ticks));
+                conn->next_request_at = soon < conn->next_request_at ? soon : conn->next_request_at;
             }
-        } else if (establishing && (conn->role == CYRINX_SESSION_ROLE_RESPONDER ||
-                                    (conn->requesting && session->local_wire_id < request->sender))) {
-            /* A responder follows the peer's newest attempt. When both
-             * requested at once, the smaller wire id answers. */
+        } else if (conn->role == CYRINX_SESSION_ROLE_RESPONDER &&
+                   (request->association == conn->association ||
+                    session->now >= session_add_ticks(conn->adopted_at, session->turn_latency_ticks))) {
+            /* A repeat, or the peer's newer attempt. A different association
+             * within the latency bound of the last adoption may be an older
+             * request delivered late, so it never displaces the newer one. */
             adopt_request(session, request, peer);
         } else {
-            /* The larger id waits for its own answer; an active connection
-             * is never replaced by a request. */
             session->associations_ignored++;
         }
+        return;
+    }
+    if (conn->id != 0 && conn->peer_wire_id == request->sender && conn->association == request->association) {
+        session->associations_ignored++; /* a retry of an attempt that already ended here */
         return;
     }
     if ((session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) == 0 ||
@@ -238,6 +263,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
     }
     session->inbound_window_end = session_add_ticks(session->now, session->establish_retry_ticks);
     conn = open_connection(session, peer, CYRINX_SESSION_ROLE_RESPONDER, request->association);
+    heard(session);
     set_state(session, CYRINX_SESSION_CONNECTION_ESTABLISHING, CYRINX_SESSION_REASON_NONE);
     if (request_insecure(request, peer)) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
@@ -248,6 +274,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         return;
     }
     conn->accept_pending = true;
+    conn->adopted_at = session->now;
     conn->deadline = session_add_ticks(session->now, session->link_timeout_ticks);
 }
 
@@ -255,8 +282,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     session_connection_t *conn = &session->conn;
     if (!session_connection_live(session) || conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING ||
         !conn->requesting || accept->target != session->local_wire_id ||
-        accept->sender != conn->peer_wire_id || accept->association != conn->association ||
-        accept->service_low != (uint8_t)session->service_id) {
+        accept->sender != conn->peer_wire_id || accept->association != conn->association) {
         session->associations_ignored++;
         return;
     }
@@ -337,7 +363,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
 bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
     session_assoc_t assoc;
     session_turn_t turn;
-    if (session_assoc_decode(data, length, &assoc)) {
+    if (session_assoc_decode(data, length, (uint16_t)session->service_id, &assoc)) {
         if (assoc.type == SESSION_WIRE_ASSOC_REQUEST) {
             receive_request(session, &assoc);
         } else {
@@ -345,18 +371,24 @@ bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t 
         }
         return true;
     }
-    if (session_turn_decode(data, length, &turn)) {
+    if (session_turn_decode(data, length, (uint16_t)session->service_id, &turn)) {
         receive_turn(session, &turn);
         return true;
     }
     return false;
 }
 
-void session_connection_peer_security(cyrinx_session_engine_t *session, const session_peer_t *peer) {
-    /* Contract section 10: a security offer that changes during or after
-     * establishment fails the connection rather than continue unsecured. */
-    if (session_connection_live(session) && peer->wire_id == session->conn.peer_wire_id) {
+void session_connection_peer_observed(cyrinx_session_engine_t *session, const session_peer_t *peer) {
+    if (!session_connection_live(session) || peer->wire_id != session->conn.peer_wire_id) {
+        return;
+    }
+    /* Checked on every beacon from the connection's peer, new observation or
+     * not: a security offer (contract section 10) or a version range without
+     * ours fails the connection rather than let it continue. */
+    if (peer->security != 0) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
+    } else if (!version_compatible(peer)) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_VERSION_MISMATCH);
     }
 }
 
@@ -364,16 +396,15 @@ void session_connection_peer_security(cyrinx_session_engine_t *session, const se
 
 static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     session_connection_t *conn = &session->conn;
-    session_assoc_t assoc = {
-        type, 0, (uint8_t)session->service_id, session->local_wire_id, conn->peer_wire_id, conn->association};
+    session_assoc_t assoc = {type, 0, session->local_wire_id, conn->peer_wire_id, conn->association};
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
     session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
-    effect->length = SESSION_WIRE_ASSOC_SIZE;
+    effect->length = SESSION_WIRE_CONNECTION_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
-    session_assoc_encode(&assoc, effect->control);
+    session_assoc_encode(&assoc, (uint16_t)session->service_id, effect->control);
 }
 
 static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence) {
@@ -385,9 +416,9 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
     conn->tx_message = type;
     session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
-    effect->length = SESSION_WIRE_TURN_SIZE;
+    effect->length = SESSION_WIRE_CONNECTION_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
-    session_turn_encode(&turn, effect->control);
+    session_turn_encode(&turn, (uint16_t)session->service_id, effect->control);
 }
 
 /* Responder: what is left of the lease, 0 when it is over. */
@@ -496,6 +527,14 @@ void session_connection_pump(cyrinx_session_engine_t *session) {
     }
 }
 
+/* Jitter span before the next request: doubled after each unanswered one, up
+ * to eight times, so two requesters whose requests collided (neither hears
+ * anything) drift apart instead of colliding again. */
+static uint64_t backoff(const cyrinx_session_engine_t *session) {
+    uint32_t doublings = session->conn.attempts > 1 ? session->conn.attempts - 1 : 0;
+    return session->establish_retry_ticks << (doublings < 3 ? doublings : 3);
+}
+
 void session_connection_tx_done(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     uint8_t message = conn->tx_message;
@@ -517,7 +556,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
         }
         conn->next_request_at =
             session_add_ticks(session_add_ticks(session->now, session->establish_retry_ticks),
-                              session_jitter(session, session->establish_retry_ticks));
+                              session_jitter(session, backoff(session)));
     } else if (message == SESSION_WIRE_GRANT && conn->turn == CYRINX_SESSION_TURN_REMOTE) {
         /* The responder's lease began no earlier than now and its last frame
          * ends by now + lease + its decode delay (at most the latency bound). */
@@ -563,6 +602,7 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         conn->reclaim_at = UINT64_MAX;
         conn->next_poll_at = now;
         session->turns_reclaimed++;
+        conn->peer_pending = true; /* unanswered: the next grant lends the full lease */
     }
 }
 

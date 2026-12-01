@@ -409,7 +409,10 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     uint8_t security =
         (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
     if (peer == NULL) {
-        (void)session_admit_peer(session, beacon);
+        peer = session_admit_peer(session, beacon);
+        if (peer != NULL) {
+            session_connection_peer_observed(session, peer); /* a connection can outlive its observation */
+        }
         return;
     }
     peer->last_heard = session->now;
@@ -433,9 +436,7 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     peer->security = security;
     peer->flags = beacon->flags;
     publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, bits);
-    if ((bits & CYRINX_SESSION_PEER_SECURITY_CHANGED) != 0) {
-        session_connection_peer_security(session, peer); /* in the same commit as the update */
-    }
+    session_connection_peer_observed(session, peer); /* in the same commit as the update */
 }
 
 /* Our wire id with another nonce: two endpoints drew the same id, or someone
@@ -493,7 +494,8 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     uint64_t until = session_add_ticks(
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
-    expire_peers(session); /* an overdue peer is lost before it can be refreshed */
+    expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
+    session_connection_timer(session); /* so is an overdue connection */
     session_beacon_t beacon;
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */
@@ -777,8 +779,8 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     }
     session->epoch = ++session->epoch_counter;
     session->timer_token = 0; /* never carry an arming into a new epoch */
-    session->next_peer_handle = 0;
-    session->next_connection_id = 0; /* connection ids are unique within an epoch */
+    /* Peer and connection handles keep counting across epochs, so a handle
+     * from an earlier run never names something in this one. */
     memset(&session->conn, 0, sizeof(session->conn));
     session->local_wire_id = 0;
     session->local_nonce = 0;

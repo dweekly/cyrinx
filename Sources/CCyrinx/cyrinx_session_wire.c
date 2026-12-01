@@ -3,8 +3,7 @@
 
 #include <string.h>
 
-uint16_t session_crc16(const uint8_t *data, size_t length) {
-    uint16_t crc = 0xFFFFu;
+static uint16_t crc16_update(uint16_t crc, const uint8_t *data, size_t length) {
     for (size_t i = 0; i < length; i++) {
         crc ^= (uint16_t)((uint16_t)data[i] << 8);
         for (int bit = 0; bit < 8; bit++) {
@@ -12,6 +11,17 @@ uint16_t session_crc16(const uint8_t *data, size_t length) {
         }
     }
     return crc;
+}
+
+uint16_t session_crc16(const uint8_t *data, size_t length) {
+    return crc16_update(0xFFFFu, data, length);
+}
+
+/* Connection messages: the CRC also covers the 16-bit service id, which is
+ * not sent, so a message for another service fails its CRC. */
+static uint16_t service_crc16(uint16_t service, const uint8_t *data, size_t length) {
+    uint8_t prefix[2] = {(uint8_t)(service >> 8), (uint8_t)service};
+    return crc16_update(crc16_update(0xFFFFu, prefix, 2), data, length);
 }
 
 static void put16(uint8_t *out, uint16_t value) {
@@ -90,40 +100,47 @@ static uint32_t get24(const uint8_t *in) {
     return ((uint32_t)in[0] << 16) | get16(in + 1);
 }
 
+static bool connection_header(const uint8_t *data, size_t length, uint16_t service, uint8_t *type) {
+    if (data == NULL || length != SESSION_WIRE_CONNECTION_SIZE || (data[0] >> 4) != SESSION_WIRE_VERSION ||
+        get16(data + 14) != service_crc16(service, data, 14)) {
+        return false;
+    }
+    *type = (uint8_t)(data[0] & 0x0Fu);
+    return true;
+}
+
 /* Association request or acceptance, 16 bytes, beacon class:
  *   0  version | type (2 request, 3 accept)
  *   1  required security mechanism (0 = none)
- *   2  low byte of the service id
- *   3  sender's wire id, u32
- *   7  target's wire id, u32 (never the sender's)
- *  11  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
- *  14  CRC-16 of bytes 0..13 */
-void session_assoc_encode(const session_assoc_t *assoc, uint8_t *out) {
+ *   2  sender's wire id, u32
+ *   6  target's wire id, u32 (never the sender's)
+ *  10  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
+ *  13  reserved, 0
+ *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13 */
+void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (assoc->type & 0x0Fu));
     out[1] = assoc->security;
-    out[2] = assoc->service_low;
-    put32(out + 3, assoc->sender);
-    put32(out + 7, assoc->target);
-    put24(out + 11, assoc->association);
-    put16(out + 14, session_crc16(out, 14));
+    put32(out + 2, assoc->sender);
+    put32(out + 6, assoc->target);
+    put24(out + 10, assoc->association);
+    out[13] = 0;
+    put16(out + 14, service_crc16(service, out, 14));
 }
 
-bool session_assoc_decode(const uint8_t *data, size_t length, session_assoc_t *out) {
-    if (length != SESSION_WIRE_ASSOC_SIZE) {
-        return false;
-    }
-    uint8_t type = session_wire_type(data, length);
-    if (type != SESSION_WIRE_ASSOC_REQUEST && type != SESSION_WIRE_ASSOC_ACCEPT) {
+bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, session_assoc_t *out) {
+    uint8_t type = 0;
+    if (!connection_header(data, length, service, &type) ||
+        (type != SESSION_WIRE_ASSOC_REQUEST && type != SESSION_WIRE_ASSOC_ACCEPT)) {
         return false;
     }
     memset(out, 0, sizeof(*out));
     out->type = type;
     out->security = data[1];
-    out->service_low = data[2];
-    out->sender = get32(data + 3);
-    out->target = get32(data + 7);
-    out->association = get24(data + 11);
-    return out->sender != 0 && out->target != 0 && out->sender != out->target && out->association != 0;
+    out->sender = get32(data + 2);
+    out->target = get32(data + 6);
+    out->association = get24(data + 10);
+    return data[13] == 0 && out->sender != 0 && out->target != 0 && out->sender != out->target &&
+           out->association != 0;
 }
 
 /* Turn grant, turn return or close, 16 bytes, beacon class:
@@ -135,25 +152,23 @@ bool session_assoc_decode(const uint8_t *data, size_t length, session_assoc_t *o
  *  10  association id, u24 (never 0)
  *  13  GRANT: its sequence, u8 (never 0); RETURN: the sequence of the grant
  *      returned; CLOSE: 0
- *  14  CRC-16 of bytes 0..13
+ *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13
  * A version that negotiates a security mechanism will append its MAC before
  * the CRC (and so use the 64-byte class); version 1 accepts only 16 bytes. */
-void session_turn_encode(const session_turn_t *turn, uint8_t *out) {
+void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (turn->type & 0x0Fu));
     out[1] = turn->arg;
     put32(out + 2, turn->sender);
     put32(out + 6, turn->target);
     put24(out + 10, turn->association);
     out[13] = turn->sequence;
-    put16(out + 14, session_crc16(out, 14));
+    put16(out + 14, service_crc16(service, out, 14));
 }
 
-bool session_turn_decode(const uint8_t *data, size_t length, session_turn_t *out) {
-    if (length != SESSION_WIRE_TURN_SIZE) {
-        return false;
-    }
-    uint8_t type = session_wire_type(data, length);
-    if (type != SESSION_WIRE_GRANT && type != SESSION_WIRE_RETURN && type != SESSION_WIRE_CLOSE) {
+bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, session_turn_t *out) {
+    uint8_t type = 0;
+    if (!connection_header(data, length, service, &type) ||
+        (type != SESSION_WIRE_GRANT && type != SESSION_WIRE_RETURN && type != SESSION_WIRE_CLOSE)) {
         return false;
     }
     memset(out, 0, sizeof(*out));
