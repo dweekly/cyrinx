@@ -365,10 +365,12 @@ def thermal(phone):
 
 
 def foreground_load(phone):
-    """Processes using CPU just before a timed run (other agents' apps may share the phone)."""
-    lines = phone.shell("top", "-b", "-n", "1", "-m", "8", "-o", "PID,%CPU,NAME").splitlines()
+    """Processes using CPU just before a timed run (other agents' apps may share the phone): the
+    second of two half-second `top` samples, sorted by CPU, in percent of one core."""
+    lines = phone.shell("top", "-b", "-n", "2", "-d", "0.5", "-m", "8", "-s", "2", "-o", "PID,%CPU,NAME").splitlines()
+    headers = [i for i, line in enumerate(lines) if "PID" in line and "NAME" in line]
     rows = []
-    for line in lines:
+    for line in lines[headers[-1] + 1 if headers else 0:]:
         parts = line.split()
         if len(parts) >= 3 and parts[0].isdigit():
             try:
@@ -389,12 +391,17 @@ TICKS_PER_SECOND = 100  # Android kernels report /proc times in USER_HZ = 100
 
 def sample_process(phone, pid):
     """One sample of the app process: VmRSS/VmHWM and every thread's name and CPU ticks."""
-    script = f"cat /proc/{pid}/status; for t in /proc/{pid}/task/*; do echo T $(cat $t/stat); done"
+    script = (f"cat /proc/{pid}/status; echo P $(cat /proc/{pid}/stat); "
+              f"for t in /proc/{pid}/task/*; do echo T $(cat $t/stat); done")
     text = phone.adb("shell", "run-as", stream.PACKAGE, "sh", "-c", f"'{script}'", check=False)
     sample = {"t": time.time(), "threads": {}}
     for line in text.splitlines():
         if line.startswith("VmRSS:") or line.startswith("VmHWM:"):
             sample[line.split(":")[0]] = int(line.split()[1]) * 1024
+        elif line.startswith("P ") and "(" in line:
+            # Process total, which keeps the time of threads that have already exited.
+            fields = line[line.rindex(")") + 2:].split()
+            sample["process_cpu_s"] = (int(fields[11]) + int(fields[12])) / TICKS_PER_SECOND
         elif line.startswith("T ") and "(" in line:
             stat = line[2:]
             name = stat[stat.index("(") + 1:stat.rindex(")")]
@@ -453,7 +460,9 @@ class Sampler:
 
     def summary(self):
         """CPU seconds each thread used between the first and last sample (threads that started
-        after the first sample count from zero), at the kernel's 10 ms tick resolution."""
+        after the first sample count from zero; a thread that exited between samples loses its
+        last interval), and the whole process's CPU over the same span, which keeps exited
+        threads' time. Both at the kernel's 10 ms tick resolution."""
         first = self.samples[0]["threads"]
         threads = {}
         for sample in self.samples:
@@ -462,7 +471,9 @@ class Sampler:
                 threads[f"{info['name']}:{tid}"] = round(info["cpu_s"] - start, 2)
         busy = {key: value for key, value in threads.items() if value >= 0.05}
         rss = [s["VmRSS"] for s in self.samples if "VmRSS" in s]
+        totals = [sample["process_cpu_s"] for sample in self.samples if "process_cpu_s" in sample]
         return {"pid": self.pid, "samples": len(self.samples), "thread_cpu_s": dict(sorted(busy.items())),
+                "process_cpu_s": round(totals[-1] - totals[0], 2) if totals else None,
                 "vm_rss_bytes": rss, "vm_hwm_bytes": max((s.get("VmHWM", 0) for s in self.samples), default=0),
                 "native_heap": self.heap}
 
@@ -654,7 +665,7 @@ def part_render(codec, phones, args, workdir, report):
         print(f"render {phone.model:16} completed={summary['completed']} write_frames={timing['write_frames']} "
               f"deadline={timing['deadline_ns'] / 1e6:.2f}ms signal calls={sig['calls']} "
               f"median={sig['median_ns'] / 1e3:.1f}us p95={sig['p95_ns'] / 1e3:.1f}us max={sig['max_ns'] / 1e3:.1f}us "
-              f"underrun_samples={snapshot.get('underrun_samples')} writer_allocations={writer_allocations} "
+              f"underrun_samples={snapshot.get('underrunSamples')} writer_allocations={writer_allocations} "
               f"{'PASS' if passed else 'FAIL'}", flush=True)
     report["render"] = rows
     return ok
