@@ -75,14 +75,36 @@ import Testing
         #expect(cyrinx_control_rx_drain(receiver.rx, &event) == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(cyrinx_control_rx_snapshot(receiver.rx, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(cyrinx_control_rx_reset(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        // The absolute index cannot pass UINT64_MAX.
-        #expect(cyrinx_control_rx_declare_gap(receiver.rx, UInt64.max - 10) == CYRINX_STATUS_OK)
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, UInt64.max) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(receiver.snapshot().producer_position == 0)
+    }
+
+    /// The absolute index stops at CYRINX_CONTROL_RX_MAX_POSITION: a gap to just below it is
+    /// reported, the worker reads nothing it does not hold (run under AddressSanitizer by
+    /// scripts/test-sanitizers.sh), a frame there is still delivered, and pushes past it are refused.
+    @Test func indicesStopAtTheDeclaredCeiling() throws {
+        let receiver = try ControlReceiver(ControlReceiver.config())
+        let ceiling = CYRINX_CONTROL_RX_MAX_POSITION
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [9, 8, 7, 6, 5, 4, 3, 2]))
+        let tail = [Float](repeating: 0, count: 1_000) + ack + [Float](repeating: 0, count: 1_000)
+        let start = ceiling - UInt64(tail.count) - 10
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, start) == CYRINX_STATUS_OK)
+        var events = receiver.processAndDrain()
+        #expect(events.count == 1 && events.first?.kind == CYRINX_CONTROL_RX_EVENT_GAP)
+        #expect(events.first?.gap_end_sample == start)
+        #expect(receiver.snapshot().state == CYRINX_CONTROL_RX_STATE_SEARCHING)
+        events = Control.run(receiver, [Control.Piece(samples: tail)], chunk: { _, _ in 4_096 })
+        #expect(events.count == 1 && events.first?.frame_start_sample == start + 1_000)
+        let eleven = [Float](repeating: 0, count: 11)
+        #expect(receiver.push(eleven[...]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(cyrinx_control_rx_declare_gap(receiver.rx, 11) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        let samples = [Float](repeating: 0, count: 11)
-        #expect(receiver.push(samples[...]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(receiver.snapshot().producer_position == UInt64.max - 10)
-        #expect(receiver.push(samples[0..<10]) == CYRINX_STATUS_OK)
-        #expect(receiver.snapshot().producer_position == UInt64.max)
+        #expect(receiver.push(eleven[0..<10]) == CYRINX_STATUS_OK)
+        #expect(receiver.snapshot().producer_position == ceiling)
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 0) == CYRINX_STATUS_OK)
+        #expect(receiver.push(eleven[0..<1]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        events = receiver.processAndDrain()
+        #expect(events.count == 1 && events.first?.gap_start_sample == ceiling)
+        #expect(receiver.snapshot().consumer_position == ceiling)
     }
 
     /// Every class at every geometry, after silence and in light noise, is delivered once, with

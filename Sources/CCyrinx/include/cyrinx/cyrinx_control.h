@@ -155,6 +155,13 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint3
  * them; when all are in use, the producer drops further input into one
  * pending gap until a record frees, so gap ranges stay exact. */
 #define CYRINX_CONTROL_RX_GAP_RECORDS 16u
+/* Ceiling on absolute sample indices (2^62, about 3 million years at 48 kHz).
+ * A push or declared gap that would carry the producer position past it is
+ * refused with CYRINX_STATUS_ERR_INVALID_ARGUMENT and changes nothing, so
+ * every index the worker forms (a position plus at most a frame, a block and
+ * the refinement window, all under 2^21) is far below UINT64_MAX and cannot
+ * wrap. */
+#define CYRINX_CONTROL_RX_MAX_POSITION 4611686018427387904ull
 /* Matched-filter block: FFT size, and the lags each block evaluates
  * (FFT size - chirp samples + 1). */
 #define CYRINX_CONTROL_RX_CORRELATION_FFT 16384u
@@ -281,7 +288,8 @@ CYRINX_API void cyrinx_control_rx_destroy(cyrinx_control_rx_t *rx);
  * prefix is kept and the rest recorded as one overflow gap with its exact
  * range) or a gap is still waiting for a record; INVALID_ARGUMENT, changing
  * nothing, for a NULL context, NULL samples with nonzero frames, or a count
- * that would carry the absolute index past UINT64_MAX. Zero frames stores
+ * that would carry the absolute index past CYRINX_CONTROL_RX_MAX_POSITION.
+ * Zero frames stores
  * nothing but retries publishing a waiting gap. */
 CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float *interleaved,
                                                       size_t frames);
@@ -290,7 +298,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, c
  * lost before the next pushed sample; they consume absolute indices. Zero
  * declares a break in continuity with nothing missing. Returns OK, ERR_BUSY
  * when the gap is waiting for a record (it is published by a later producer
- * call), or INVALID_ARGUMENT for a NULL context or an index overflow. */
+ * call), or INVALID_ARGUMENT, changing nothing, for a NULL context or a count
+ * that would carry the absolute index past CYRINX_CONTROL_RX_MAX_POSITION. */
 CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_declare_gap(cyrinx_control_rx_t *rx,
                                                              uint64_t missing_frames);
 

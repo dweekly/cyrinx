@@ -57,6 +57,9 @@ enum {
     CORR_HOP = CORR_FFT - CHIRP_SAMPLES + 1,
     CORR_SLOTS = 2
 };
+/* Every index the worker forms is a position at most the ceiling plus a sum of
+ * frame, block and window lengths, each far below 2^62, so none can wrap. */
+_Static_assert(CYRINX_CONTROL_RX_MAX_POSITION <= UINT64_MAX / 2u, "index arithmetic headroom");
 _Static_assert(CYRINX_CONTROL_RX_REFINE_BEFORE + CYRINX_CONTROL_RX_REFINE_AFTER < CORR_HOP,
                "the refinement window spans at most two blocks");
 
@@ -415,7 +418,7 @@ static void add_counter(_Atomic uint64_t *counter, uint64_t amount) {
 
 cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float *interleaved, size_t frames) {
     if (rx == NULL || (interleaved == NULL && frames != 0) ||
-        (uint64_t)frames > UINT64_MAX - rx->producer_position) {
+        (uint64_t)frames > CYRINX_CONTROL_RX_MAX_POSITION - rx->producer_position) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (rx->pending_gap && !try_publish_gap(rx)) {
@@ -468,7 +471,7 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
 }
 
 cyrinx_abi_status_t cyrinx_control_rx_declare_gap(cyrinx_control_rx_t *rx, uint64_t missing_frames) {
-    if (rx == NULL || missing_frames > UINT64_MAX - rx->producer_position) {
+    if (rx == NULL || missing_frames > CYRINX_CONTROL_RX_MAX_POSITION - rx->producer_position) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     rx->producer_position += missing_frames;
@@ -622,6 +625,10 @@ static corr_slot_t *get_block(cyrinx_control_rx_t *rx, uint64_t start, const cor
     if (end < start) {
         end = start;
     }
+    if (end > hist_end(rx)) {
+        rx->internal_error = true; /* the block's samples are not in history: a bug, never read */
+        return NULL;
+    }
     corr_slot_t *slot = &rx->slots[rx->slot_next];
     if (slot == keep) {
         rx->slot_next = (rx->slot_next + 1u) % CORR_SLOTS;
@@ -695,6 +702,11 @@ static void symbol_energies(cyrinx_control_rx_t *rx, uint32_t c, uint32_t symbol
     for (uint32_t s = rx->energy_symbols[c]; s < symbols; ++s) {
         const uint64_t a =
             data_start + (uint64_t)s * rx->geometry->symbol_samples + rx->geometry->skip_samples;
+        if (a < rx->hist_base || a - rx->hist_base > rx->hist_len ||
+            rx->hist_len - (a - rx->hist_base) < rx->wlen) {
+            rx->internal_error = true; /* the window is not in history: a bug, never read */
+            return;
+        }
         const float *x = rx->history[c] + (a - rx->hist_base);
         double *row = rx->energy[c] + (size_t)s * TONES;
         for (uint32_t k = 0; k < TONES; ++k) {

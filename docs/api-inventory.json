@@ -41,7 +41,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 618,
+   "experimental": 619,
    "replace": 126,
    "retain": 45
   },
@@ -6782,6 +6782,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "03739f88db761a6a6012943786a59f4c131b776b614190f8c8e0a030e6f3873f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control (bootstrap) bearer (docs/CONTROL_BEARER.md): RS-coded MFSK encoder and a bounded streaming receiver with real-time-safe push, worker-side process, drain, snapshot and reset. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; the v1 config, event and snapshot layouts are pinned by _Static_asserts and the CyrinxControl test suites; control wire format version 1.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_CONTROL_RX_MAX_POSITION",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_CONTROL_RX_MAX_POSITION",
+   "declaration": "#define CYRINX_CONTROL_RX_MAX_POSITION 4611686018427387904ull",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_control.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "266d1aaac98ffcda90ec37bcf7d9d455cf354f58a06c41ba40e37f1c52d2957f",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

@@ -153,6 +153,7 @@ and a GAP event reports the gap; the next segment starts a new grid.
 | History | longest enabled frame + 29,889 frames per channel, fixed at create |
 | Memory (`context_bytes`) | 2.0 MB (`S120_K45`, mono, default ring) to 16.4 MB (`S360_K285`, stereo, 30 s ring), plus two FFT plans |
 | Detection threshold | default 0.12, any value in (0, 1] at create |
+| Absolute sample index | at most 2^62; a push or gap past it is refused (INVALID_ARGUMENT), so no index can wrap |
 
 **Threshold.** The default, 0.12, sits below the lowest true-chirp correlation
 the C3-11 spike measured in its rooms (0.15; the spike's own 0.20 missed real
@@ -215,7 +216,9 @@ Receiver (`CyrinxControlRxTests.swift`):
 - `push` and `declare_gap` make no allocator call, in 48,000+ calls of 1 to
   4,096 frames, counted by the `CRealtimeProbe` allocator hook, whose negative
   control (one malloc and free) is counted; `process` made none either;
-- configuration, NULL and index-overflow checks, class masks, and reset.
+- configuration, NULL and index-ceiling checks (a gap declared to just below
+  2^62 is reported, a frame there is delivered, pushes past it are refused,
+  run under AddressSanitizer), class masks, and reset.
 
 Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
 
