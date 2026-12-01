@@ -1,25 +1,30 @@
 # Desk profiles and the clock-corrected receiver
 
-Status: built in the C core, Swift, the Kotlin probe and the
-replay; measured in digital loopback and by replaying retained recordings; not yet sent over
-the air in registered form. Written 2026-11-30.
+Status: built in the C core, Swift, the Kotlin probe and the replay; measured in digital
+loopback and by replaying retained recordings. Profiles 12 and 14 were also carried over the
+air on 2026-12-01 in a smoke test on an integration branch that is not `main` (below); the
+over-the-air screen of the registered profiles on `main` has not been run. Written 2026-11-30.
 
 ## In plain English
 
 On 2026-11-30 no registered profile decoded between a MacBook and a phone across a desk (a
 Moto G at 20 cm, a Pixel 7a at 63 cm). The room keeps echoing for longer than the short guard
 interval those profiles leave between symbols, and the echo spills into the next symbol.
-Profiles with a much longer guard did decode that evening, but only with a research receiver
-that does two extra things: it measures how far apart the two devices' audio clocks run (tens
-of parts per million) and corrects for it, and it fits the timing of each symbol using all of
-its pilot tones at once.
+Profiles with a much longer guard did decode that evening. With the Moto G the shipped
+receiver already recovered every block of them. With the Pixel 7a it recovered none, and only
+a research receiver recovered them, using both of the phone's microphones: that receiver
+measures how far apart the two devices' audio clocks run (tens of parts per million) and
+corrects for it, and it fits the timing of each symbol using all of its pilot tones at once.
 
 This change moves that receiver into the library and registers five such geometries as
 profiles 11 to 15. Each profile says which receiver decodes it, so a caller does nothing
 different: look the profile up, encode, decode. The older profiles keep the receiver they had,
 and their results are unchanged bit for bit. The new profiles are experimental. They have been
 measured in a simulated channel and by replaying that evening's recordings, which were sent
-unscrambled; the registered, scrambled form has not yet been sent over the air.
+unscrambled. On 2026-12-01 a smoke test on an integration branch carried profile 12 to both
+phones and profile 14 from both phones, three frames each way, every one whole; that branch
+held other unmerged work, so it is not evidence about `main`. The over-the-air screen below,
+on `main`, has not been run.
 
 ## The profiles
 
@@ -146,8 +151,9 @@ recovers 23 of 32 from the same capture (`replayFixtureNeedsTheClockCorrectedRec
 
 ### Retained recordings from 2026-11-30
 
-`scratch/garage/desk_retained_replay.py` (and its test, `test_desk_retained_replay.py`, run by
-`./scripts/test-research.sh`) replays the ladder captures retained in
+`scratch/garage/desk_retained_replay.py` (and its test, `test_desk_retained_replay.py`, which
+runs only when `CYRINX_RETAINED_REPLAY=1` is set, since `./scripts/test-research.sh` must pass
+on a checkout without the archive) replays the ladder captures retained in
 `~/dev/cyrinx-artifacts/garage/` through the promoted receiver, as the batch decoder reaches
 it, with the scrambler off because those frames were sent unscrambled. This is retained-replay
 evidence, not a fresh over-the-air run. "Research" is what the ladder's research decoder
@@ -170,7 +176,16 @@ two microphones by maximal ratio and the promoted one uses the automatic selecti
 microphones the results agree. The single-microphone difference is in a cell where neither
 recovers a usable frame, and it was not investigated further.
 
-## Over the air: to be run
+## Over the air
+
+On 2026-12-01, on the branch `integration/launch-push` (which merged this work with the
+unmerged streaming receiver and audio adapters), profile 12 went from the Mac to both phones and
+profile 14 from both phones to the Mac, three frames each way, each frame whole (docs/research/desk-distance-2026-11-30.md, "The first on-device transfers").
+That is a smoke test of that combination, not evidence about `main`, and it did not use the
+screen below.
+
+The screen below, on `main`, has not been run.
+
 
 `scratch/garage/scrambler_air_screen.py` now screens a desk profile too. A desk profile has no
 unscrambled parent, so a run sends four frames on the candidate: a dense control, two 128-byte

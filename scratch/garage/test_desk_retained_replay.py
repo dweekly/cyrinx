@@ -1,8 +1,14 @@
 """The promoted clock-corrected receiver on the retained 2026-11-30 ladder captures.
 
-Retained-replay evidence, not an over-the-air run: see desk_retained_replay.py. Skips only when
-the captures are not in the archive directory ($CYRINX_GARAGE_ARTIFACTS or
-~/dev/cyrinx-artifacts/garage), which is outside every checkout.
+Retained-replay evidence, not an over-the-air run: see desk_retained_replay.py. It reads captures
+kept outside every checkout ($CYRINX_GARAGE_ARTIFACTS or ~/dev/cyrinx-artifacts/garage), so it
+runs only when asked, and is then required to find them:
+
+    CYRINX_RETAINED_REPLAY=1 ./scripts/test-research.sh
+
+Without the variable conftest.py leaves the module uncollected, so scripts/test-research.sh,
+which fails on any skip, still passes on a checkout without the archive. With it, an absent
+archive is a skip, and test-research.sh then fails.
 """
 
 import pytest
