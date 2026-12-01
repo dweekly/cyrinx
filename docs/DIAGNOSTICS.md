@@ -2,11 +2,9 @@
 
 ## In plain English
 
-When a transfer fails on a phone, the people investigating need facts, not a description: which settings were in use, which blocks of each frame were received, which microphone combination the receiver chose and why, whether audio was clipped or samples were lost, what the audio route looked like, and what the session engine decided and when. Until now those facts had to be dug out by hand from logs and recordings. The diagnostics module in `cyrinx_diag.h` gives the C core one place to keep them: a bounded memory buffer of small, versioned, self-describing records. The audio thread can add a record without allocating memory, taking a lock or logging; a worker thread copies the records out. When the buffer is full the newest record is refused, and exactly how many were refused, and which, is counted.
+When a transfer fails on a phone, the people investigating need facts, not a description: which settings were in use, which blocks of each frame were received, which microphone combination the receiver chose and why, whether audio was clipped or samples were lost, what the audio route looked like, and what the session engine decided and when. The diagnostics module in `cyrinx_diag.h` gives the C core one place to keep such facts: a bounded memory buffer of small, versioned, self-describing records. The audio thread can add a record without allocating memory, taking a lock or logging; a worker thread copies the records out. When the buffer is full the newest record is refused, and exactly how many were refused, and which, is counted.
 
-Records never hold message contents. A decode or control record keeps the length and SHA-256 hash of the payload, enough to tell whether two devices saw the same bytes, and nothing that recovers the bytes themselves.
-
-What exists so far is the record format, the recorder and the decoder, with deterministic tests on this Mac. Nothing in the library calls the recorder yet: the session engine, the link layers and the platform audio adapters still have to be connected to it (see [Feeding the recorder](#feeding-the-recorder)). No measurement on hardware is part of this work.
+What exists so far is the record format, the recorder, the decoder, and three general record kinds: the versions in use, gaps and overflows, and notes. The kinds that record decode results, transmitter and session state, control messages and audio routes are numbered and follow in the next change, then a support-bundle file and a JSON export. Nothing in the library calls the recorder yet. All evidence is digital, from deterministic tests on this Mac.
 
 ## Records
 
@@ -23,14 +21,14 @@ Every record is a 32-byte header followed by a payload. All integers are little-
 | 28 | `u16 time_domain` | 0 none (time is 0), 1 the source's audio sample clock, 2 the session engine's tick |
 | 30 | `u16 flags` | zero; readers ignore bits they do not know |
 
-Payload fields follow in the order listed per kind. `u32`, `i32` and `u64` are little-endian integers; `f64` is the IEEE-754 bit pattern as a little-endian `u64`; `bytes[n]` is exactly n bytes; `text` and `blob` are a `u16` length followed by that many bytes (`text` is UTF-8 with no control characters); a group is the number of entries named by an earlier count field, each entry its fields in order.
+Payload fields follow in the order listed per kind. `u32` and `u64` are little-endian integers; `bytes[n]` is exactly n bytes; `text` is a `u16` length followed by that many bytes of UTF-8 with no control characters.
 
 ### Compatibility
 
 - A kind's schema version only ever grows by appending fields. A reader decodes the fields it knows and ignores any bytes after them, so a record from a newer library still decodes.
 - A change that is not an append gets a new kind number.
 - A reader skips a kind it does not know: `payload_bytes` tells it where the next record starts. Records are never split.
-- A record shorter than the fields its reader knows, a count or length over its bound, or text that is not valid UTF-8 is rejected for that record only.
+- A record shorter than the fields its reader knows, a length over its bound, or text that is not valid UTF-8 is rejected for that record only.
 
 ### Kinds
 
@@ -39,28 +37,16 @@ Kind numbers are stable and never reused. Each decodes, with `cyrinx_diag_decode
 | Kind | Name | Decodes into | Payload fields, in order |
 |---:|---|---|---|
 | 1 | `versions` | `cyrinx_diag_versions_t` | `u32` record_format_version, profile_abi_version, batch_result_abi_version, stream_tx_abi_version, session_abi_version, control_wire_version, control_geometry_abi_version, bulk_policy_version, registered_profiles; `text` library_version (at most 31 bytes); `bytes[32]` registry_sha256 |
-| 2 | `profile` | `cyrinx_diag_profile_record_t` | `u32` usage, id, classification, modulation, code_rate; `f64` low_frequency_hz, high_frequency_hz; `u32` fft_size, cyclic_prefix, sample_rate, pilot_every, symbol_count, block_count; `f64` amplitude, clip_sigma, chirp_f0, chirp_f1; `bytes[32]` identity_sha256; `u32` payload_scrambler, receiver |
-| 3 | `batch` | `cyrinx_diag_batch_record_t` | `u32` operation; `i32` status; `u32` profile_id, selected_receiver, selection_reason, blocks_total, blocks_ok, block_validity_required; `u64` payload_bytes_required, logical_frame_samples, logical_samples_decoded, payload_bytes_produced, samples_produced; `u32` clipping_evidence, nonfinite_evidence; `f64` evm_rms, primary_holdout_pilot_rms, mrc_holdout_pilot_rms; `bytes[32]` profile_identity_sha256; `u64` payload_bytes; `bytes[32]` payload_sha256; `u32` payload_hashed, mask_bits, mask_truncated; `blob` block_mask (at most 64 bytes) |
-| 4 | `tx_event` | `cyrinx_stream_tx_event_t` | `u32` event_kind, profile_id; `u64` message, event_sequence, sample_index, rendered_first, rendered_count, frame_samples; `u32` pre_kind, pre_samples, preamble_samples, tail_samples |
-| 5 | `tx_snapshot` | `cyrinx_stream_tx_snapshot_t` | `u32` render_state, queued_messages; `u64` samples_rendered, active_message, queued_bytes, messages_accepted, messages_completed, messages_cancelled, underrun_samples, underrun_episodes, idle_samples, context_bytes; `u32` prepared_in_use, events_pending, event_capacity, max_frame_samples, max_payload_bytes |
-| 6 | `session_step` | `cyrinx_diag_session_step_record_t` | `u32` input_kind; `i32` input_status; `u64` input_now, input_epoch, input_token, input_handle, input_value; `u32` input_arg0, input_arg1; `i32` status; `u32` reason, disposition, effect_count; `u64` first_generation, last_generation, result_handle, result_value; `u32` commit_count; group effects (effect_count entries, at most 16): `u32` kind, flags; `u64` epoch, token, deadline |
-| 7 | `session_commit` | `cyrinx_diag_session_commit_record_t` | `u64` epoch, generation; `u32` change_count, changes_recorded; group changes (changes_recorded entries, at most 16, equal to min(change_count, 16)): `u32` kind, state, reason, detail; `u64` handle, value |
-| 8 | `control` | `cyrinx_diag_control_record_t` | `u32` direction, geometry_id, message_class, wire_version; `i32` status; `u32` payload_hashed; `u64` payload_bytes, frame_samples; `bytes[32]` payload_sha256 |
-| 9 | `route` | `cyrinx_diag_route_record_t` | `u32` pair_count; group pairs (pair_count entries, at most 16): `text` key (1 to 31 bytes of `a-z 0-9 _ . -`), `text` value (at most 63 bytes) |
+| 2 to 9 | reserved | | profile, batch result, transmitter event, transmitter snapshot, session step, session commit, control message, route; added in the next change |
 | 10 | `gap` | `cyrinx_diag_gap_record_t` | `u32` causes; `u64` start, length |
 | 11 | `note` | `cyrinx_diag_note_record_t` | `u32` code; `text` text (at most 255 bytes) |
-| 12, 13 | reserved | | for the streaming receiver's event and snapshot (below) |
-
-Notes on particular fields:
+| 12, 13 | reserved | | the streaming receiver's event and snapshot |
 
 - `versions` records the independent version axes of [ADR 0001](adr/0001-canonical-ownership-and-versioning.md) that exist in this library today. `registry_sha256` is a chained digest of every registered profile's identity in whole-registry order (start with 32 zero bytes; for each profile, hash the previous 32 bytes followed by its identity digest), so one value changes whenever any registered profile does.
-- `batch` keeps the ordered block-validity mask the batch call wrote, one bit per block (block i is bit i % 8 of byte i / 8), for up to 512 blocks; the largest registered profile has 169. A longer mask sets `mask_truncated`. The payload is represented by `payload_bytes` and `payload_sha256` only, and `payload_hashed` is 0 when no payload was given.
 - `gap` causes are a bit set: 1 capture overflow, 2 declared by the adapter, 4 render underrun, 8 route change, 16 interruption, 32 events not observed. A length of 0 marks a break in continuity with nothing missing.
-- `route` values describe the local audio route, supplied by the platform adapter; see [Route facts](#route-facts).
+- `note` text is written by the application or library; it must never be copied from a peer.
 
-### Receiver records
-
-`cyrinx_stream_rx.h` (the streaming receiver, C3-09) is not on `main` yet, so it has no record kinds. Kinds 12 and 13 are reserved for its event and snapshot. When it lands, they are added as `rx_event` and `rx_snapshot` with their own record functions, decoding into `cyrinx_stream_rx_event_t` and `cyrinx_stream_rx_snapshot_t` the way the transmitter kinds decode into the transmitter's structures; the event's payload is replaced by its length and SHA-256 and its validity mask packed as in `batch`. Its snapshot already carries the counters the 2026-11-30 desk investigation needed (overflow and declared-gap counts, suppressed echo and duplicate candidates, high-water marks). Readers built before then skip those kinds.
+`cyrinx_stream_rx.h` (the streaming receiver, C3-09) is not on `main` yet, so kinds 12 and 13 are only reserved. When it lands they are added with their own record functions, decoding into `cyrinx_stream_rx_event_t` and `cyrinx_stream_rx_snapshot_t`, with the event's payload replaced by its length and SHA-256. Readers built before then skip them.
 
 ## The recorder
 
@@ -73,44 +59,11 @@ Notes on particular fields:
 | Exclusive | `create`, `reset`, `destroy` | no other call in progress |
 | Readers | `cyrinx_diag_next_record`, `cyrinx_diag_decode`, `cyrinx_diag_kind_name`, `cyrinx_diag_kind_schema_version` | any thread; they touch only the bytes given |
 
-A producer call does not allocate, lock, wait, log or call back into the application. Its work is bounded by the record's size and, for `batch` and `control`, one SHA-256 of the payload given. A test counts every allocator call made inside a window around each record function, including when the ring is full, and requires zero, with a negative control that must be counted. Give each producing thread its own recorder; the source number in every record tells them apart.
+A producer call does not allocate, lock, wait, log or call back into the application; its work is bounded by the record's size. A test counts every allocator call made inside a window around the producer calls, including when the ring is full, and requires zero, with a negative control that must be counted. Give each producing thread its own recorder; the source number in every record tells them apart.
 
 **Overflow policy: drop the newest.** A record that does not fit in the free space is not stored, but its sequence number is used, so the sequence numbers missing from a drained stream are exactly the dropped records. The snapshot counts them (`records_dropped`, `bytes_dropped`, `first_dropped_sequence`, `last_dropped_sequence`). The producer never overwrites a record the consumer has not drained. `reset` discards buffered records into `records_discarded` and keeps the sequence numbering, so `records_written = records_drained + records_discarded + ring contents` always holds.
 
-A call with a bad argument (a NULL pointer, an unaccepted structure prefix, a time with domain 0 that is not 0, text that is too long or not valid UTF-8, a key outside its alphabet) records nothing and uses no sequence number.
-
-## What is never recorded
-
-No record kind has a field for payload bytes, message contents or keys. `batch` and `control` keep a payload's length and SHA-256 only. `route` and `note` carry text written by the adapter or application; they must not carry anything a peer sent, which the C core cannot check, so connecting a layer to the recorder includes reviewing what it puts there.
-
-A SHA-256 of a payload is not secret: anyone who can guess a short or predictable payload can confirm the guess against the hash. The hash is kept unsalted on purpose, so that the transmitting and the receiving device's records can be compared. A layer handling payloads that must not be confirmable should record them with no payload (`NULL`, 0), which records neither length nor hash.
-
-## Route facts
-
-A platform adapter describes its route with `cyrinx_diag_record_route`: up to 16 key-value pairs, keys of 1 to 31 bytes from `a-z 0-9 _ . -`, values of up to 63 bytes of UTF-8 with no control characters. Record a route when the stream starts and again whenever it changes (with a `gap` record carrying the route-change cause). Keys used by the desk investigation of 2026-11-30, as a starting vocabulary (a convention, not checked by the library):
-
-| Key | Example value |
-|---|---|
-| `input.device`, `output.device` | `Pixel 7a bottom mic`, `MacBook Pro speakers` |
-| `input.channels`, `output.channels` | `2` |
-| `input.layout` | `interleaved`, `planar`, `mono duplicated` |
-| `input.sample_rate`, `output.sample_rate` | `48000` |
-| `input.processing` | `unprocessed`, `voice communication` |
-| `output.speaker` | `left`, `right`, `both` |
-| `resampled` | `no`, `44100 to 48000` |
-
-## Feeding the recorder
-
-The record functions exist; nothing calls them yet. What each layer is expected to call:
-
-| Layer | Calls | When |
-|---|---|---|
-| Any owner of a recorder | `record_versions` | once after create, and in every bundle |
-| Platform audio adapter (Apple C3-14, Android C3-15) | `record_route`; `record_gap` with capture overflow, declared, route change or interruption | at stream start and every route change; at every discontinuity it reports to the streaming contexts |
-| Transmitter owner (control thread) | `record_profile` (transmit); `record_tx_event` for each polled event; `record_tx_snapshot` periodically and at stop | as events are polled |
-| Receiver owner | `record_profile` (receive); `record_batch` for each decode; the reserved receiver kinds once C3-09 lands | per frame |
-| Session engine owner (C3-17) | `record_session_step` for every step; `record_session_commit` for every commit read from a cursor; `record_gap` with events-not-observed when a cursor overflows | per step |
-| Control bearer (C3-12) | `record_control` per encoded or decoded message | per message |
+A call with a bad argument (a NULL pointer, a time with domain 0 that is not 0, text that is too long or not valid UTF-8) records nothing and uses no sequence number.
 
 ## Reading records
 
@@ -120,6 +73,7 @@ The record functions exist; nothing calls them yet. What each layer is expected 
 
 All digital, on macOS arm64:
 
-- `CyrinxDiagRecordTests`: layouts; every kind round-trips byte for byte; the header and two payloads are pinned byte for byte; unknown kinds and longer, newer records are skipped or decoded; short records, bad headers and forged views are rejected without output; 3000 seeded mutations of a stream holding every kind are read and decoded with both outcomes reached; argument and text rules.
-- `CyrinxDiagRecorderTests`: configuration limits; memory from the injected allocator within its bound; overflow accounting checked against the missing sequence numbers; reset; no allocator call on any producer path, with a negative control; a producer thread and a consumer thread accounting for 20000 attempts.
+- `CyrinxDiagRecordTests`: layouts; every kind round-trips byte for byte; the header and two payloads are pinned byte for byte; unknown kinds and longer, newer records are skipped or decoded; short records, bad headers and forged views are rejected without output.
+- `CyrinxDiagRecordInputTests`: argument and text rules; 3000 seeded mutations of a record stream are read and decoded, reaching every outcome.
+- `CyrinxDiagRecorderTests`, `CyrinxDiagRecorderThreadTests`: configuration limits; memory from the injected allocator within its bound; overflow accounting checked against the missing sequence numbers; reset; no allocator call on the producer path, with a negative control; a producer thread and a consumer thread accounting for 20000 attempts.
 - `scripts/check-abi-layout.py` compiles the layout assertions for the four Android ABIs.

@@ -8,43 +8,18 @@ import Testing
     @Test func rejectedArgumentsRecordNothingAndConsumeNoSequence() throws {
         let recorder = try Diag.Recorder()
         let r = recorder.pointer
-        var result = DiagFixture.batchResult()
-        var badResult = result
-        badResult.abi_version = 2
-        var profile = try #require(C3V2.registryProfile(id: 8))
         var rejected: [cyrinx_abi_status_t] = []
         rejected.append(cyrinx_diag_record_versions(nil, CYRINX_DIAG_TIME_NONE, 0))
         rejected.append(cyrinx_diag_record_versions(r, CYRINX_DIAG_TIME_NONE, 5))
         rejected.append(cyrinx_diag_record_versions(r, 3, 5))
-        rejected.append(cyrinx_diag_record_profile(r, CYRINX_DIAG_TIME_NONE, 0, 4, &profile))
-        rejected.append(cyrinx_diag_record_profile(r, CYRINX_DIAG_TIME_NONE, 0, 1, nil))
-        rejected.append(cyrinx_diag_record_batch(r, CYRINX_DIAG_TIME_NONE, 0, 3, 0, &result, nil, 0, nil, 0))
-        rejected.append(
-            cyrinx_diag_record_batch(r, CYRINX_DIAG_TIME_NONE, 0, 1, 0, &badResult, nil, 0, nil, 0))
-        rejected.append(cyrinx_diag_record_batch(r, CYRINX_DIAG_TIME_NONE, 0, 1, 0, &result, nil, 4, nil, 0))
-        rejected.append(cyrinx_diag_record_batch(r, CYRINX_DIAG_TIME_NONE, 0, 1, 0, &result, nil, 0, nil, 4))
-        rejected.append(cyrinx_diag_record_tx_event(r, CYRINX_DIAG_TIME_NONE, 0, nil))
-        rejected.append(cyrinx_diag_record_tx_snapshot(r, CYRINX_DIAG_TIME_NONE, 0, nil))
-        rejected.append(cyrinx_diag_record_session_step(r, CYRINX_DIAG_TIME_NONE, 0, nil, nil))
-        rejected.append(cyrinx_diag_record_session_commit(r, CYRINX_DIAG_TIME_NONE, 0, nil))
-        rejected.append(cyrinx_diag_record_control(r, CYRINX_DIAG_TIME_NONE, 0, 0, 1, 1, 1, 0, 0, nil, 0))
-        rejected.append(cyrinx_diag_record_control(r, CYRINX_DIAG_TIME_NONE, 0, 1, 1, 1, 1, 0, 0, nil, 3))
         rejected.append(cyrinx_diag_record_gap(r, CYRINX_DIAG_TIME_NONE, 0, 0, 0, 0))
         rejected.append(cyrinx_diag_record_gap(r, CYRINX_DIAG_TIME_NONE, 0, 64, 0, 0))
+        rejected.append(cyrinx_diag_record_gap(nil, CYRINX_DIAG_TIME_NONE, 0, 1, 0, 0))
         rejected.append(cyrinx_diag_record_note(r, CYRINX_DIAG_TIME_NONE, 0, 0, nil, 1))
-        rejected.append(cyrinx_diag_record_route(r, CYRINX_DIAG_TIME_NONE, 0, nil, 1))
-        rejected.append(
-            cyrinx_diag_record_route(r, CYRINX_DIAG_TIME_NONE, 0, nil, CYRINX_DIAG_ROUTE_MAX_PAIRS + 1))
+        rejected.append(cyrinx_diag_record_note(nil, CYRINX_DIAG_TIME_NONE, 0, 0, nil, 0))
         for (index, status) in rejected.enumerated() {
             #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT, "case \(index)")
         }
-        var input = DiagFixture.sessionInput()
-        var step = DiagFixture.sessionResult()
-        step.effect_count = CYRINX_SESSION_MAX_EFFECTS + 1
-        #expect(cyrinx_diag_record_session_step(r, CYRINX_DIAG_TIME_NONE, 0, &input, &step) == -1)
-        var commit = DiagFixture.sessionEvent()
-        commit.change_count = CYRINX_SESSION_MAX_CHANGES + 1
-        #expect(cyrinx_diag_record_session_commit(r, CYRINX_DIAG_TIME_NONE, 0, &commit) == -1)
         let snapshot = recorder.snapshot()
         #expect(snapshot.next_sequence == 1)
         #expect(snapshot.records_written == 0 && snapshot.records_dropped == 0)
@@ -53,29 +28,19 @@ import Testing
     @Test func textOutsideTheRulesIsRefused() throws {
         let recorder = try Diag.Recorder()
         let r = recorder.pointer
-        var rejected: [cyrinx_abi_status_t] = []
         let tooLongNote = [UInt8](repeating: 0x41, count: Int(CYRINX_DIAG_NOTE_MAX_BYTES) + 1)
         let badUTF8: [[UInt8]] =
             [[0xC3, 0x28], [0xE2, 0x82], [0xED, 0xA0, 0x80]] + [[0xC0, 0xAF], [0xC2, 0x85]]
         let badNotes = [Array("a\nb".utf8), [0x7F], tooLongNote, [0xF5, 0x80, 0x80, 0x80]] + badUTF8
-        for note in badNotes {
-            rejected.append(Self.recordNote(r, note))
-        }
-        let tooLong = String(repeating: "k", count: Int(CYRINX_DIAG_ROUTE_MAX_KEY_BYTES) + 1)
-        let longValue = String(repeating: "v", count: Int(CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES) + 1)
-        let badPairs = [("Upper", "v"), ("", "v"), ("a b", "v")] + [(tooLong, "v"), ("k", "tab\there")]
-        for (key, value) in badPairs + [("k", longValue)] {
-            rejected.append(Self.recordRoute(r, [(key, value)]))
-        }
-        for (index, status) in rejected.enumerated() {
-            #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT, "case \(index)")
+        for (index, note) in badNotes.enumerated() {
+            #expect(Self.recordNote(r, note) == CYRINX_STATUS_ERR_INVALID_ARGUMENT, "case \(index)")
         }
         #expect(recorder.snapshot().next_sequence == 1)
 
-        // The longest accepted values, multi-byte UTF-8 included, are recorded.
-        let key = String(repeating: "k", count: Int(CYRINX_DIAG_ROUTE_MAX_KEY_BYTES))
-        let value = String(repeating: "\u{E9}", count: Int(CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES) / 2)
-        #expect(Self.recordRoute(r, [(key, value)]) == CYRINX_STATUS_OK)
+        // The longest accepted text, multi-byte UTF-8 included, is recorded.
+        let longest =
+            Array(String(repeating: "\u{E9}", count: Int(CYRINX_DIAG_NOTE_MAX_BYTES) / 2).utf8) + [0x21]
+        #expect(Self.recordNote(r, longest) == CYRINX_STATUS_OK)
         #expect(Self.recordNote(r, Array("\u{1F50A} ok".utf8)) == CYRINX_STATUS_OK)
         #expect(Self.recordNote(r, []) == CYRINX_STATUS_OK)
         #expect(recorder.snapshot().next_sequence == 4)
@@ -87,17 +52,6 @@ import Testing
                 cyrinx_diag_record_note(recorder, CYRINX_DIAG_TIME_NONE, 0, 0, $0.baseAddress, $0.count)
             }
         }
-    }
-
-    static func recordRoute(_ recorder: OpaquePointer, _ pairs: [(String, String)]) -> cyrinx_abi_status_t {
-        let keys = pairs.map { strdup($0.0) }
-        let values = pairs.map { strdup($0.1) }
-        defer {
-            keys.forEach { free($0) }
-            values.forEach { free($0) }
-        }
-        var entries = zip(keys, values).map { cyrinx_diag_route_pair_t(key: $0, value: $1) }
-        return cyrinx_diag_record_route(recorder, CYRINX_DIAG_TIME_NONE, 0, &entries, UInt32(entries.count))
     }
 
     // MARK: - Mutations
@@ -147,14 +101,6 @@ import Testing
     static let decodedSizes: [UInt32: UInt32] = {
         var sizes: [UInt32: UInt32] = [:]
         sizes[CYRINX_DIAG_KIND_VERSIONS] = CYRINX_DIAG_VERSIONS_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_PROFILE] = CYRINX_DIAG_PROFILE_RECORD_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_BATCH] = CYRINX_DIAG_BATCH_RECORD_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_TX_EVENT] = CYRINX_STREAM_TX_EVENT_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_TX_SNAPSHOT] = CYRINX_STREAM_TX_SNAPSHOT_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_SESSION_STEP] = CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_SESSION_COMMIT] = CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_CONTROL] = CYRINX_DIAG_CONTROL_RECORD_V1_SIZE
-        sizes[CYRINX_DIAG_KIND_ROUTE] = CYRINX_DIAG_ROUTE_RECORD_V1_SIZE
         sizes[CYRINX_DIAG_KIND_GAP] = CYRINX_DIAG_GAP_RECORD_V1_SIZE
         sizes[CYRINX_DIAG_KIND_NOTE] = CYRINX_DIAG_NOTE_RECORD_V1_SIZE
         return sizes

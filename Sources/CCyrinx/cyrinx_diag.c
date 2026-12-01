@@ -16,8 +16,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cyrinx/cyrinx_batch.h"
 #include "cyrinx/cyrinx_bulk.h"
 #include "cyrinx/cyrinx_control.h"
+#include "cyrinx/cyrinx_profiles.h"
+#include "cyrinx/cyrinx_session.h"
+#include "cyrinx/cyrinx_stream_tx.h"
 #include "cyrinx_diag_internal.h"
 #include "cyrinx_version_internal.h"
 
@@ -31,22 +35,6 @@ _Static_assert(sizeof(cyrinx_diag_record_view_t) == CYRINX_DIAG_RECORD_VIEW_V1_S
 _Static_assert(offsetof(cyrinx_diag_record_view_t, payload_offset) == 48, "view layout");
 _Static_assert(sizeof(cyrinx_diag_versions_t) == CYRINX_DIAG_VERSIONS_V1_SIZE, "versions size");
 _Static_assert(offsetof(cyrinx_diag_versions_t, library_version) == 48, "versions layout");
-_Static_assert(sizeof(cyrinx_diag_profile_record_t) == CYRINX_DIAG_PROFILE_RECORD_V1_SIZE, "profile size");
-_Static_assert(offsetof(cyrinx_diag_profile_record_t, profile) == 16, "profile layout");
-_Static_assert(sizeof(cyrinx_diag_batch_record_t) == CYRINX_DIAG_BATCH_RECORD_V1_SIZE, "batch size");
-_Static_assert(offsetof(cyrinx_diag_batch_record_t, result) == 16, "batch layout");
-_Static_assert(offsetof(cyrinx_diag_batch_record_t, payload_bytes) == 152, "batch layout");
-_Static_assert(offsetof(cyrinx_diag_batch_record_t, block_mask) == 208, "batch layout");
-_Static_assert(sizeof(cyrinx_diag_session_step_record_t) == CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE, "step");
-_Static_assert(offsetof(cyrinx_diag_session_step_record_t, first_generation) == 80, "step layout");
-_Static_assert(offsetof(cyrinx_diag_session_step_record_t, effects) == 120, "step layout");
-_Static_assert(sizeof(cyrinx_diag_session_commit_record_t) == CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE,
-               "commit");
-_Static_assert(offsetof(cyrinx_diag_session_commit_record_t, changes) == 32, "commit layout");
-_Static_assert(sizeof(cyrinx_diag_control_record_t) == CYRINX_DIAG_CONTROL_RECORD_V1_SIZE, "control size");
-_Static_assert(offsetof(cyrinx_diag_control_record_t, payload_bytes) == 32, "control layout");
-_Static_assert(sizeof(cyrinx_diag_route_entry_t) == 104, "route entry size");
-_Static_assert(sizeof(cyrinx_diag_route_record_t) == CYRINX_DIAG_ROUTE_RECORD_V1_SIZE, "route size");
 _Static_assert(sizeof(cyrinx_diag_gap_record_t) == CYRINX_DIAG_GAP_RECORD_V1_SIZE, "gap size");
 _Static_assert(offsetof(cyrinx_diag_gap_record_t, start) == 16, "gap layout");
 _Static_assert(sizeof(cyrinx_diag_note_record_t) == CYRINX_DIAG_NOTE_RECORD_V1_SIZE, "note size");
@@ -54,193 +42,29 @@ _Static_assert(CYRINX_DIAG_MIN_RING_BYTES >= CYRINX_DIAG_MAX_RECORD_BYTES, "a ri
 
 /* ---------------- Field tables ---------------- */
 
-#define FIELD(name, type, s, m) {name, type, 0, (uint32_t)offsetof(s, m), 0, 0, 0, NULL, 0}
-#define U32(s, m) FIELD(#m, DIAG_F_U32, s, m)
-#define I32(s, m) FIELD(#m, DIAG_F_I32, s, m)
-#define U64(s, m) FIELD(#m, DIAG_F_U64, s, m)
-#define F64(s, m) FIELD(#m, DIAG_F_F64, s, m)
-#define NAMED_U32(name, s, m) FIELD(name, DIAG_F_U32, s, m)
-#define NAMED_U64(name, s, m) FIELD(name, DIAG_F_U64, s, m)
-#define BYTES(s, m, n) {#m, DIAG_F_BYTES, 0, (uint32_t)offsetof(s, m), 0, n, 0, NULL, 0}
-#define TEXT(s, m, len, cap, cls)                                                                            \
-    {#m, DIAG_F_TEXT, cls, (uint32_t)offsetof(s, m), (uint32_t)offsetof(s, len), cap, 0, NULL, 0}
-#define BLOB(s, m, len, cap)                                                                                 \
-    {#m, DIAG_F_BLOB, 0, (uint32_t)offsetof(s, m), (uint32_t)offsetof(s, len), cap, 0, NULL, 0}
-#define GROUP(s, m, count, cap, entry, sub)                                                                  \
-    {#m,                                                                                                     \
-     DIAG_F_GROUP,                                                                                           \
-     0,                                                                                                      \
-     (uint32_t)offsetof(s, m),                                                                               \
-     (uint32_t)offsetof(s, count),                                                                           \
-     cap,                                                                                                    \
-     (uint32_t)sizeof(entry),                                                                                \
-     sub,                                                                                                    \
-     (uint32_t)(sizeof(sub) / sizeof(sub[0]))}
-#define COUNT(table) ((uint32_t)(sizeof(table) / sizeof(table[0])))
-
 #define VS cyrinx_diag_versions_t
 static const diag_field kVersionsFields[] = {
-    U32(VS, record_format_version),
-    U32(VS, profile_abi_version),
-    U32(VS, batch_result_abi_version),
-    U32(VS, stream_tx_abi_version),
-    U32(VS, session_abi_version),
-    U32(VS, control_wire_version),
-    U32(VS, control_geometry_abi_version),
-    U32(VS, bulk_policy_version),
-    U32(VS, registered_profiles),
-    TEXT(VS, library_version, library_version_length, CYRINX_DIAG_LIBRARY_VERSION_MAX_BYTES, DIAG_TEXT_UTF8),
-    BYTES(VS, registry_sha256, 32),
-};
-
-#define PR cyrinx_diag_profile_record_t
-static const diag_field kProfileFields[] = {
-    U32(PR, usage),
-    U32(PR, profile.id),
-    U32(PR, profile.classification),
-    U32(PR, profile.modulation),
-    U32(PR, profile.code_rate),
-    F64(PR, profile.low_frequency_hz),
-    F64(PR, profile.high_frequency_hz),
-    U32(PR, profile.fft_size),
-    U32(PR, profile.cyclic_prefix),
-    U32(PR, profile.sample_rate),
-    U32(PR, profile.pilot_every),
-    U32(PR, profile.symbol_count),
-    U32(PR, profile.block_count),
-    F64(PR, profile.amplitude),
-    F64(PR, profile.clip_sigma),
-    F64(PR, profile.chirp_f0),
-    F64(PR, profile.chirp_f1),
-    BYTES(PR, profile.identity_sha256, 32),
-    U32(PR, profile.payload_scrambler),
-    U32(PR, profile.receiver),
-};
-
-#define BR cyrinx_diag_batch_record_t
-static const diag_field kBatchFields[] = {
-    U32(BR, operation),
-    I32(BR, status),
-    U32(BR, result.profile_id),
-    U32(BR, result.selected_receiver),
-    U32(BR, result.selection_reason),
-    U32(BR, result.blocks_total),
-    U32(BR, result.blocks_ok),
-    U32(BR, result.block_validity_required),
-    U64(BR, result.payload_bytes_required),
-    U64(BR, result.logical_frame_samples),
-    U64(BR, result.logical_samples_decoded),
-    U64(BR, result.payload_bytes_produced),
-    U64(BR, result.samples_produced),
-    U32(BR, result.clipping_evidence),
-    U32(BR, result.nonfinite_evidence),
-    F64(BR, result.evm_rms),
-    F64(BR, result.primary_holdout_pilot_rms),
-    F64(BR, result.mrc_holdout_pilot_rms),
-    BYTES(BR, result.profile_identity_sha256, 32),
-    U64(BR, payload_bytes),
-    BYTES(BR, payload_sha256, 32),
-    U32(BR, payload_hashed),
-    U32(BR, mask_bits),
-    U32(BR, mask_truncated),
-    BLOB(BR, block_mask, mask_length, 64),
-};
-
-#define TE cyrinx_stream_tx_event_t
-static const diag_field kTxEventFields[] = {
-    NAMED_U32("event_kind", TE, kind),
-    U32(TE, profile_id),
-    U64(TE, message),
-    NAMED_U64("event_sequence", TE, sequence),
-    U64(TE, sample_index),
-    U64(TE, rendered_first),
-    U64(TE, rendered_count),
-    U64(TE, frame_samples),
-    U32(TE, pre_kind),
-    U32(TE, pre_samples),
-    U32(TE, preamble_samples),
-    U32(TE, tail_samples),
-};
-
-#define TS cyrinx_stream_tx_snapshot_t
-static const diag_field kTxSnapshotFields[] = {
-    U32(TS, render_state),       U32(TS, queued_messages),    U64(TS, samples_rendered),
-    U64(TS, active_message),     U64(TS, queued_bytes),       U64(TS, messages_accepted),
-    U64(TS, messages_completed), U64(TS, messages_cancelled), U64(TS, underrun_samples),
-    U64(TS, underrun_episodes),  U64(TS, idle_samples),       U64(TS, context_bytes),
-    U32(TS, prepared_in_use),    U32(TS, events_pending),     U32(TS, event_capacity),
-    U32(TS, max_frame_samples),  U32(TS, max_payload_bytes),
-};
-
-#define EF cyrinx_session_effect_t
-static const diag_field kEffectFields[] = {
-    U32(EF, kind), U32(EF, flags), U64(EF, epoch), U64(EF, token), U64(EF, deadline),
-};
-
-#define SS cyrinx_diag_session_step_record_t
-static const diag_field kStepFields[] = {
-    U32(SS, input_kind),
-    I32(SS, input_status),
-    U64(SS, input_now),
-    U64(SS, input_epoch),
-    U64(SS, input_token),
-    U64(SS, input_handle),
-    U64(SS, input_value),
-    U32(SS, input_arg0),
-    U32(SS, input_arg1),
-    I32(SS, status),
-    U32(SS, reason),
-    U32(SS, disposition),
-    U32(SS, effect_count),
-    U64(SS, first_generation),
-    U64(SS, last_generation),
-    U64(SS, result_handle),
-    U64(SS, result_value),
-    U32(SS, commit_count),
-    GROUP(SS, effects, effect_count, CYRINX_SESSION_MAX_EFFECTS, cyrinx_session_effect_t, kEffectFields),
-};
-
-#define CH cyrinx_session_change_t
-static const diag_field kChangeFields[] = {
-    U32(CH, kind), U32(CH, state), U32(CH, reason), U32(CH, detail), U64(CH, handle), U64(CH, value),
-};
-
-#define SC cyrinx_diag_session_commit_record_t
-static const diag_field kCommitFields[] = {
-    U64(SC, epoch),
-    U64(SC, generation),
-    U32(SC, change_count),
-    U32(SC, changes_recorded),
-    GROUP(SC, changes, changes_recorded, CYRINX_DIAG_MAX_SESSION_CHANGES, cyrinx_session_change_t,
-          kChangeFields),
-};
-
-#define CR cyrinx_diag_control_record_t
-static const diag_field kControlFields[] = {
-    U32(CR, direction),     U32(CR, geometry_id),   U32(CR, message_class),
-    U32(CR, wire_version),  I32(CR, status),        U32(CR, payload_hashed),
-    U64(CR, payload_bytes), U64(CR, frame_samples), BYTES(CR, payload_sha256, 32),
-};
-
-#define RE cyrinx_diag_route_entry_t
-static const diag_field kRouteEntryFields[] = {
-    TEXT(RE, key, key_length, CYRINX_DIAG_ROUTE_MAX_KEY_BYTES, DIAG_TEXT_KEY),
-    TEXT(RE, value, value_length, CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES, DIAG_TEXT_UTF8),
-};
-
-#define RR cyrinx_diag_route_record_t
-static const diag_field kRouteFields[] = {
-    U32(RR, pair_count),
-    GROUP(RR, pairs, pair_count, CYRINX_DIAG_ROUTE_MAX_PAIRS, cyrinx_diag_route_entry_t, kRouteEntryFields),
+    DIAG_U32(VS, record_format_version),
+    DIAG_U32(VS, profile_abi_version),
+    DIAG_U32(VS, batch_result_abi_version),
+    DIAG_U32(VS, stream_tx_abi_version),
+    DIAG_U32(VS, session_abi_version),
+    DIAG_U32(VS, control_wire_version),
+    DIAG_U32(VS, control_geometry_abi_version),
+    DIAG_U32(VS, bulk_policy_version),
+    DIAG_U32(VS, registered_profiles),
+    DIAG_TEXT(VS, library_version, library_version_length, CYRINX_DIAG_LIBRARY_VERSION_MAX_BYTES,
+              DIAG_TEXT_UTF8),
+    DIAG_BYTES(VS, registry_sha256, 32),
 };
 
 #define GR cyrinx_diag_gap_record_t
-static const diag_field kGapFields[] = {U32(GR, causes), U64(GR, start), U64(GR, length)};
+static const diag_field kGapFields[] = {DIAG_U32(GR, causes), DIAG_U64(GR, start), DIAG_U64(GR, length)};
 
 #define NR cyrinx_diag_note_record_t
 static const diag_field kNoteFields[] = {
-    U32(NR, code),
-    TEXT(NR, text, text_length, CYRINX_DIAG_NOTE_MAX_BYTES, DIAG_TEXT_UTF8),
+    DIAG_U32(NR, code),
+    DIAG_TEXT(NR, text, text_length, CYRINX_DIAG_NOTE_MAX_BYTES, DIAG_TEXT_UTF8),
 };
 
 static bool finish_none(void *decoded) {
@@ -248,71 +72,12 @@ static bool finish_none(void *decoded) {
     return true;
 }
 
-static bool finish_profile(void *decoded) {
-    cyrinx_diag_profile_record_t *record = decoded;
-    record->profile.struct_size = CYRINX_PROFILE_V2_SIZE;
-    record->profile.abi_version = CYRINX_PROFILE_V2_ABI_VERSION;
-    return true;
-}
-
-static bool finish_batch(void *decoded) {
-    cyrinx_diag_batch_record_t *record = decoded;
-    record->result.struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
-    record->result.abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
-    if (record->mask_bits > CYRINX_DIAG_MAX_MASK_BITS ||
-        record->mask_length != (record->mask_bits + 7u) / 8u || record->payload_hashed > 1u ||
-        record->mask_truncated > 1u) {
-        return false;
-    }
-    if (record->mask_bits % 8u != 0u) {
-        uint8_t unused = (uint8_t)(0xFFu << (record->mask_bits % 8u));
-        if ((record->block_mask[record->mask_length - 1u] & unused) != 0u) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool finish_commit(void *decoded) {
-    const cyrinx_diag_session_commit_record_t *record = decoded;
-    uint32_t expected = record->change_count < CYRINX_DIAG_MAX_SESSION_CHANGES
-                            ? record->change_count
-                            : CYRINX_DIAG_MAX_SESSION_CHANGES;
-    return record->changes_recorded == expected;
-}
-
-static bool finish_route(void *decoded) {
-    const cyrinx_diag_route_record_t *record = decoded;
-    for (uint32_t i = 0; i < record->pair_count; ++i) {
-        if (record->pairs[i].key_length == 0u) {
-            return false;
-        }
-    }
-    return true;
-}
-
 #define KIND(number, name, table, type, abi, finish)                                                         \
-    {number, 1u, name, table, COUNT(table), (uint32_t)sizeof(type), abi, finish}
+    {number, 1u, name, table, DIAG_COUNT(table), (uint32_t)sizeof(type), abi, finish}
 
 static const diag_kind kKinds[] = {
     KIND(CYRINX_DIAG_KIND_VERSIONS, "versions", kVersionsFields, cyrinx_diag_versions_t,
          CYRINX_DIAG_VERSIONS_ABI_VERSION, finish_none),
-    KIND(CYRINX_DIAG_KIND_PROFILE, "profile", kProfileFields, cyrinx_diag_profile_record_t,
-         CYRINX_DIAG_PROFILE_RECORD_ABI_VERSION, finish_profile),
-    KIND(CYRINX_DIAG_KIND_BATCH, "batch", kBatchFields, cyrinx_diag_batch_record_t,
-         CYRINX_DIAG_BATCH_RECORD_ABI_VERSION, finish_batch),
-    KIND(CYRINX_DIAG_KIND_TX_EVENT, "tx_event", kTxEventFields, cyrinx_stream_tx_event_t,
-         CYRINX_STREAM_TX_EVENT_ABI_VERSION, finish_none),
-    KIND(CYRINX_DIAG_KIND_TX_SNAPSHOT, "tx_snapshot", kTxSnapshotFields, cyrinx_stream_tx_snapshot_t,
-         CYRINX_STREAM_TX_SNAPSHOT_ABI_VERSION, finish_none),
-    KIND(CYRINX_DIAG_KIND_SESSION_STEP, "session_step", kStepFields, cyrinx_diag_session_step_record_t,
-         CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION, finish_none),
-    KIND(CYRINX_DIAG_KIND_SESSION_COMMIT, "session_commit", kCommitFields,
-         cyrinx_diag_session_commit_record_t, CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION, finish_commit),
-    KIND(CYRINX_DIAG_KIND_CONTROL, "control", kControlFields, cyrinx_diag_control_record_t,
-         CYRINX_DIAG_CONTROL_RECORD_ABI_VERSION, finish_none),
-    KIND(CYRINX_DIAG_KIND_ROUTE, "route", kRouteFields, cyrinx_diag_route_record_t,
-         CYRINX_DIAG_ROUTE_RECORD_ABI_VERSION, finish_route),
     KIND(CYRINX_DIAG_KIND_GAP, "gap", kGapFields, cyrinx_diag_gap_record_t,
          CYRINX_DIAG_GAP_RECORD_ABI_VERSION, finish_none),
     KIND(CYRINX_DIAG_KIND_NOTE, "note", kNoteFields, cyrinx_diag_note_record_t,
@@ -614,22 +379,6 @@ cyrinx_abi_status_t cyrinx_diag_next_record(const uint8_t *data, size_t length, 
     return CYRINX_STATUS_OK;
 }
 
-/* Union of every decoded structure, for decoding into scratch first so a
- * failed decode writes nothing to the caller. */
-typedef union {
-    cyrinx_diag_versions_t versions;
-    cyrinx_diag_profile_record_t profile;
-    cyrinx_diag_batch_record_t batch;
-    cyrinx_stream_tx_event_t tx_event;
-    cyrinx_stream_tx_snapshot_t tx_snapshot;
-    cyrinx_diag_session_step_record_t step;
-    cyrinx_diag_session_commit_record_t commit;
-    cyrinx_diag_control_record_t control;
-    cyrinx_diag_route_record_t route;
-    cyrinx_diag_gap_record_t gap;
-    cyrinx_diag_note_record_t note;
-} diag_any_record;
-
 cyrinx_abi_status_t cyrinx_diag_decode(const uint8_t *data, size_t length,
                                        const cyrinx_diag_record_view_t *view, uint32_t expected_kind,
                                        void *out_record) {
@@ -867,8 +616,8 @@ cyrinx_abi_status_t cyrinx_diag_recorder_drain(cyrinx_diag_recorder_t *recorder,
 }
 
 /* Producer: encode the staged structure into a record and store it. */
-static cyrinx_abi_status_t emit(cyrinx_diag_recorder_t *r, uint32_t kind_number, uint32_t time_domain,
-                                uint64_t time, const void *source) {
+cyrinx_abi_status_t cyrinx_diag_internal_emit(cyrinx_diag_recorder_t *r, uint32_t kind_number,
+                                              uint32_t time_domain, uint64_t time, const void *source) {
     const diag_kind *kind = cyrinx_diag_internal_kind(kind_number);
     bool ok = false;
     size_t payload = cyrinx_diag_internal_encode(kind, source, r->scratch + CYRINX_DIAG_RECORD_HEADER_BYTES,
@@ -912,39 +661,16 @@ static cyrinx_abi_status_t emit(cyrinx_diag_recorder_t *r, uint32_t kind_number,
     return CYRINX_STATUS_OK;
 }
 
-static bool time_ok(uint32_t time_domain, uint64_t time) {
+bool cyrinx_diag_internal_time_ok(uint32_t time_domain, uint64_t time) {
     if (time_domain == CYRINX_DIAG_TIME_NONE) {
         return time == 0u;
     }
     return time_domain == CYRINX_DIAG_TIME_SAMPLE_CLOCK || time_domain == CYRINX_DIAG_TIME_SESSION_TICK;
 }
 
-/* Length of a NUL-terminated string, scanning at most max + 1 bytes; returns
- * max + 1 when no NUL was found within max bytes. */
-static size_t bounded_length(const char *text, size_t max) {
-    size_t n = 0;
-    while (n <= max && text[n] != '\0') {
-        n += 1;
-    }
-    return n;
-}
-
-static void hash_payload(const uint8_t *payload, size_t payload_len, uint64_t *out_bytes, uint8_t *out_sha,
-                         uint32_t *out_hashed) {
-    if (payload == NULL) {
-        *out_bytes = 0;
-        memset(out_sha, 0, 32);
-        *out_hashed = 0;
-        return;
-    }
-    *out_bytes = payload_len;
-    cyrinx_sha256(payload, payload_len, out_sha);
-    *out_hashed = 1;
-}
-
 cyrinx_abi_status_t cyrinx_diag_record_versions(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
                                                 uint64_t time) {
-    if (recorder == NULL || !time_ok(time_domain, time)) {
+    if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     cyrinx_diag_versions_t *v = &recorder->staging.versions;
@@ -962,181 +688,12 @@ cyrinx_abi_status_t cyrinx_diag_record_versions(cyrinx_diag_recorder_t *recorder
     memcpy(v->library_version, CYRINX_VERSION_STR, sizeof(CYRINX_VERSION_STR));
     v->library_version_length = (uint32_t)(sizeof(CYRINX_VERSION_STR) - 1u);
     memcpy(v->registry_sha256, recorder->registry_sha256, 32);
-    return emit(recorder, CYRINX_DIAG_KIND_VERSIONS, time_domain, time, v);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_profile(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                               uint64_t time, uint32_t usage,
-                                               const cyrinx_profile_v2_t *profile) {
-    if (recorder == NULL || !time_ok(time_domain, time) || usage > CYRINX_DIAG_PROFILE_USAGE_SESSION_ACTIVE ||
-        !cyrinx_abi_accepts(profile, CYRINX_PROFILE_V2_SIZE, CYRINX_PROFILE_V2_ABI_VERSION)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    cyrinx_diag_profile_record_t *p = &recorder->staging.profile;
-    memset(p, 0, sizeof(*p));
-    p->usage = usage;
-    memcpy(&p->profile, profile, CYRINX_PROFILE_V2_SIZE);
-    return emit(recorder, CYRINX_DIAG_KIND_PROFILE, time_domain, time, p);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_batch(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                             uint64_t time, uint32_t operation, cyrinx_abi_status_t status,
-                                             const cyrinx_batch_result_t *result,
-                                             const uint8_t *block_validity, size_t block_validity_len,
-                                             const uint8_t *payload, size_t payload_len) {
-    if (recorder == NULL || !time_ok(time_domain, time) ||
-        (operation != CYRINX_DIAG_BATCH_DECODE && operation != CYRINX_DIAG_BATCH_ENCODE) ||
-        !cyrinx_abi_accepts(result, CYRINX_BATCH_RESULT_V1_SIZE, CYRINX_BATCH_RESULT_ABI_VERSION) ||
-        (block_validity == NULL && block_validity_len != 0u) || (payload == NULL && payload_len != 0u)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    cyrinx_diag_batch_record_t *b = &recorder->staging.batch;
-    memset(b, 0, sizeof(*b));
-    b->operation = operation;
-    b->status = status;
-    memcpy(&b->result, result, CYRINX_BATCH_RESULT_V1_SIZE);
-    hash_payload(payload, payload_len, &b->payload_bytes, b->payload_sha256, &b->payload_hashed);
-    size_t bits = block_validity_len;
-    if (bits > CYRINX_DIAG_MAX_MASK_BITS) {
-        bits = CYRINX_DIAG_MAX_MASK_BITS;
-        b->mask_truncated = 1;
-    }
-    b->mask_bits = (uint32_t)bits;
-    b->mask_length = (uint32_t)((bits + 7u) / 8u);
-    for (size_t i = 0; i < bits; ++i) {
-        if (block_validity[i] != 0u) {
-            b->block_mask[i / 8u] |= (uint8_t)(1u << (i % 8u));
-        }
-    }
-    return emit(recorder, CYRINX_DIAG_KIND_BATCH, time_domain, time, b);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_tx_event(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                                uint64_t time, const cyrinx_stream_tx_event_t *event) {
-    if (recorder == NULL || !time_ok(time_domain, time) ||
-        !cyrinx_abi_accepts(event, CYRINX_STREAM_TX_EVENT_V1_SIZE, CYRINX_STREAM_TX_EVENT_ABI_VERSION)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    return emit(recorder, CYRINX_DIAG_KIND_TX_EVENT, time_domain, time, event);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_tx_snapshot(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                                   uint64_t time,
-                                                   const cyrinx_stream_tx_snapshot_t *snapshot) {
-    if (recorder == NULL || !time_ok(time_domain, time) ||
-        !cyrinx_abi_accepts(snapshot, CYRINX_STREAM_TX_SNAPSHOT_V1_SIZE,
-                            CYRINX_STREAM_TX_SNAPSHOT_ABI_VERSION)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    return emit(recorder, CYRINX_DIAG_KIND_TX_SNAPSHOT, time_domain, time, snapshot);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                                    uint64_t time, const cyrinx_session_input_t *input,
-                                                    const cyrinx_session_step_result_t *result) {
-    if (recorder == NULL || !time_ok(time_domain, time) ||
-        !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V1_SIZE, CYRINX_SESSION_ABI_VERSION) ||
-        !cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V1_SIZE, CYRINX_SESSION_ABI_VERSION) ||
-        result->effect_count > CYRINX_SESSION_MAX_EFFECTS) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    cyrinx_diag_session_step_record_t *s = &recorder->staging.step;
-    memset(s, 0, sizeof(*s));
-    s->input_kind = input->kind;
-    s->input_status = input->status;
-    s->input_now = input->now;
-    s->input_epoch = input->epoch;
-    s->input_token = input->token;
-    s->input_handle = input->handle;
-    s->input_value = input->value;
-    s->input_arg0 = input->arg0;
-    s->input_arg1 = input->arg1;
-    s->status = result->status;
-    s->reason = result->reason;
-    s->disposition = result->disposition;
-    s->effect_count = result->effect_count;
-    s->first_generation = result->first_generation;
-    s->last_generation = result->last_generation;
-    s->result_handle = result->handle;
-    s->result_value = result->value;
-    s->commit_count = result->commit_count;
-    memcpy(s->effects, result->effects, sizeof(cyrinx_session_effect_t) * result->effect_count);
-    return emit(recorder, CYRINX_DIAG_KIND_SESSION_STEP, time_domain, time, s);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                                      uint64_t time, const cyrinx_session_event_t *event) {
-    if (recorder == NULL || !time_ok(time_domain, time) ||
-        !cyrinx_abi_accepts(event, CYRINX_SESSION_EVENT_V1_SIZE, CYRINX_SESSION_ABI_VERSION) ||
-        event->change_count > CYRINX_SESSION_MAX_CHANGES) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    cyrinx_diag_session_commit_record_t *c = &recorder->staging.commit;
-    memset(c, 0, sizeof(*c));
-    c->epoch = event->epoch;
-    c->generation = event->generation;
-    c->change_count = event->change_count;
-    c->changes_recorded = event->change_count < CYRINX_DIAG_MAX_SESSION_CHANGES
-                              ? event->change_count
-                              : CYRINX_DIAG_MAX_SESSION_CHANGES;
-    memcpy(c->changes, event->changes, sizeof(cyrinx_session_change_t) * c->changes_recorded);
-    return emit(recorder, CYRINX_DIAG_KIND_SESSION_COMMIT, time_domain, time, c);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_control(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                               uint64_t time, uint32_t direction, uint32_t geometry_id,
-                                               uint32_t message_class, uint32_t wire_version,
-                                               cyrinx_abi_status_t status, uint64_t frame_samples,
-                                               const uint8_t *payload, size_t payload_len) {
-    if (recorder == NULL || !time_ok(time_domain, time) ||
-        (direction != CYRINX_DIAG_DIRECTION_TRANSMIT && direction != CYRINX_DIAG_DIRECTION_RECEIVE) ||
-        (payload == NULL && payload_len != 0u)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    cyrinx_diag_control_record_t *c = &recorder->staging.control;
-    memset(c, 0, sizeof(*c));
-    c->direction = direction;
-    c->geometry_id = geometry_id;
-    c->message_class = message_class;
-    c->wire_version = wire_version;
-    c->status = status;
-    c->frame_samples = frame_samples;
-    hash_payload(payload, payload_len, &c->payload_bytes, c->payload_sha256, &c->payload_hashed);
-    return emit(recorder, CYRINX_DIAG_KIND_CONTROL, time_domain, time, c);
-}
-
-cyrinx_abi_status_t cyrinx_diag_record_route(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
-                                             uint64_t time, const cyrinx_diag_route_pair_t *pairs,
-                                             uint32_t pair_count) {
-    if (recorder == NULL || !time_ok(time_domain, time) || pair_count > CYRINX_DIAG_ROUTE_MAX_PAIRS ||
-        (pairs == NULL && pair_count != 0u)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
-    cyrinx_diag_route_record_t *route = &recorder->staging.route;
-    memset(route, 0, sizeof(*route));
-    route->pair_count = pair_count;
-    for (uint32_t i = 0; i < pair_count; ++i) {
-        if (pairs[i].key == NULL || pairs[i].value == NULL) {
-            return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-        }
-        size_t key = bounded_length(pairs[i].key, CYRINX_DIAG_ROUTE_MAX_KEY_BYTES);
-        size_t value = bounded_length(pairs[i].value, CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES);
-        if (key == 0u || key > CYRINX_DIAG_ROUTE_MAX_KEY_BYTES || value > CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES ||
-            !cyrinx_diag_internal_text_ok((const uint8_t *)pairs[i].key, key, DIAG_TEXT_KEY) ||
-            !cyrinx_diag_internal_text_ok((const uint8_t *)pairs[i].value, value, DIAG_TEXT_UTF8)) {
-            return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-        }
-        memcpy(route->pairs[i].key, pairs[i].key, key);
-        memcpy(route->pairs[i].value, pairs[i].value, value);
-        route->pairs[i].key_length = (uint32_t)key;
-        route->pairs[i].value_length = (uint32_t)value;
-    }
-    return emit(recorder, CYRINX_DIAG_KIND_ROUTE, time_domain, time, route);
+    return cyrinx_diag_internal_emit(recorder, CYRINX_DIAG_KIND_VERSIONS, time_domain, time, v);
 }
 
 cyrinx_abi_status_t cyrinx_diag_record_gap(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
                                            uint64_t time, uint32_t causes, uint64_t start, uint64_t length) {
-    if (recorder == NULL || !time_ok(time_domain, time) || causes == 0u ||
+    if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time) || causes == 0u ||
         (causes & ~CYRINX_DIAG_GAP_ALL_CAUSES) != 0u) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -1145,13 +702,13 @@ cyrinx_abi_status_t cyrinx_diag_record_gap(cyrinx_diag_recorder_t *recorder, uin
     gap->causes = causes;
     gap->start = start;
     gap->length = length;
-    return emit(recorder, CYRINX_DIAG_KIND_GAP, time_domain, time, gap);
+    return cyrinx_diag_internal_emit(recorder, CYRINX_DIAG_KIND_GAP, time_domain, time, gap);
 }
 
 cyrinx_abi_status_t cyrinx_diag_record_note(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,
                                             uint64_t time, uint32_t code, const char *text, size_t text_len) {
-    if (recorder == NULL || !time_ok(time_domain, time) || (text == NULL && text_len != 0u) ||
-        text_len > CYRINX_DIAG_NOTE_MAX_BYTES ||
+    if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time) ||
+        (text == NULL && text_len != 0u) || text_len > CYRINX_DIAG_NOTE_MAX_BYTES ||
         (text_len != 0u && !cyrinx_diag_internal_text_ok((const uint8_t *)text, text_len, DIAG_TEXT_UTF8))) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -1162,5 +719,5 @@ cyrinx_abi_status_t cyrinx_diag_record_note(cyrinx_diag_recorder_t *recorder, ui
     if (text_len != 0u) {
         memcpy(note->text, text, text_len);
     }
-    return emit(recorder, CYRINX_DIAG_KIND_NOTE, time_domain, time, note);
+    return cyrinx_diag_internal_emit(recorder, CYRINX_DIAG_KIND_NOTE, time_domain, time, note);
 }

@@ -11,34 +11,20 @@ import Testing
             MemoryLayout<cyrinx_diag_recorder_snapshot_t>.size == Int(CYRINX_DIAG_RECORDER_SNAPSHOT_V1_SIZE))
         #expect(MemoryLayout<cyrinx_diag_record_view_t>.size == Int(CYRINX_DIAG_RECORD_VIEW_V1_SIZE))
         #expect(MemoryLayout<cyrinx_diag_versions_t>.size == Int(CYRINX_DIAG_VERSIONS_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_profile_record_t>.size == Int(CYRINX_DIAG_PROFILE_RECORD_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_batch_record_t>.size == Int(CYRINX_DIAG_BATCH_RECORD_V1_SIZE))
-        #expect(
-            MemoryLayout<cyrinx_diag_session_step_record_t>.size
-                == Int(CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE))
-        #expect(
-            MemoryLayout<cyrinx_diag_session_commit_record_t>.size
-                == Int(CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_control_record_t>.size == Int(CYRINX_DIAG_CONTROL_RECORD_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_route_record_t>.size == Int(CYRINX_DIAG_ROUTE_RECORD_V1_SIZE))
         #expect(MemoryLayout<cyrinx_diag_gap_record_t>.size == Int(CYRINX_DIAG_GAP_RECORD_V1_SIZE))
         #expect(MemoryLayout<cyrinx_diag_note_record_t>.size == Int(CYRINX_DIAG_NOTE_RECORD_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_diag_batch_record_t>.offset(of: \.block_mask) == 208)
         #expect(MemoryLayout<cyrinx_diag_record_view_t>.offset(of: \.payload_offset) == 48)
         #expect(CYRINX_DIAG_STATUS_DROPPED == CYRINX_STATUS_ERR_BUSY)
     }
 
     @Test func kindNamesAndVersions() {
-        let names =
-            ["versions", "profile", "batch", "tx_event", "tx_snapshot", "session_step"]
-            + ["session_commit", "control", "route", "gap", "note"]
-        for (index, name) in names.enumerated() {
-            let kind = UInt32(index + 1)
+        let kinds = [CYRINX_DIAG_KIND_VERSIONS, CYRINX_DIAG_KIND_GAP, CYRINX_DIAG_KIND_NOTE]
+        for (kind, name) in zip(kinds, ["versions", "gap", "note"]) {
             #expect(cyrinx_diag_kind_name(kind).map { String(cString: $0) } == name)
             #expect(cyrinx_diag_kind_schema_version(kind) == 1)
         }
         let reserved = [CYRINX_DIAG_KIND_RESERVED_RX_EVENT, CYRINX_DIAG_KIND_RESERVED_RX_SNAPSHOT]
-        for kind in reserved + [0, 999] {
+        for kind in reserved + [0, 2, 9, 999] {
             #expect(cyrinx_diag_kind_name(kind) == nil)
             #expect(cyrinx_diag_kind_schema_version(kind) == 0)
         }
@@ -84,35 +70,6 @@ import Testing
             [11, 0, 1, 0, 9, 0, 0, 0] + u64(2) + u64(0) + [7, 0, 0, 0, 0, 0, 0, 0]
             + [2, 1, 0, 0, 3, 0, 0xC3, 0xA9, 0x21]
         #expect(bytes == gap + note)
-    }
-
-    @Test func batchMaskBeyondItsBoundIsMarkedTruncated() throws {
-        let recorder = try Diag.Recorder()
-        var result = DiagFixture.batchResult()
-        let mask = (0..<600).map { UInt8($0 % 3 == 0 ? 1 : 0) }
-        #expect(
-            cyrinx_diag_record_batch(
-                recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, CYRINX_DIAG_BATCH_DECODE, CYRINX_STATUS_OK,
-                &result,
-                mask, mask.count, nil, 0) == CYRINX_STATUS_OK)
-        let bytes = try recorder.drainAll()
-        let records = try Diag.records(bytes)
-        var decoded = Diag.prefixed(
-            cyrinx_diag_batch_record_t(), size: CYRINX_DIAG_BATCH_RECORD_V1_SIZE,
-            version: CYRINX_DIAG_BATCH_RECORD_ABI_VERSION)
-        try #require(Diag.decode(bytes, records[0], into: &decoded) == CYRINX_STATUS_OK)
-        #expect(decoded.mask_bits == CYRINX_DIAG_MAX_MASK_BITS)
-        #expect(decoded.mask_truncated == 1)
-        #expect(decoded.mask_length == 64)
-        #expect(decoded.payload_hashed == 0)
-        #expect(decoded.payload_bytes == 0)
-        let packed = Diag.bytes(decoded.block_mask)
-        var index = 0
-        while index < Int(CYRINX_DIAG_MAX_MASK_BITS) {
-            let bit = (packed[index / 8] >> UInt8(index % 8)) & 1
-            #expect(bit == mask[index], "bit \(index)")
-            index += 1
-        }
     }
 
     // MARK: - Forward compatibility

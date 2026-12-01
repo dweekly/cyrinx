@@ -189,54 +189,26 @@ import Testing
     /// Every producer call, including on the drop path, makes no allocator call.
     @Test func producerCallsDoNotAllocate() throws {
         let recorder = try Diag.Recorder(Diag.config(ring: CYRINX_DIAG_MIN_RING_BYTES))
-        let fixture = DiagFixture()
-        var profile = try #require(C3V2.registryProfile(id: 8))
-        var result = DiagFixture.batchResult()
-        var event = DiagFixture.txEvent()
-        var snapshot = DiagFixture.txSnapshot()
-        var input = DiagFixture.sessionInput()
-        var step = DiagFixture.sessionResult()
-        var commit = DiagFixture.sessionEvent()
-        let key = strdup("input.device")
-        let value = strdup("built-in mic")
-        let note = strdup("rt")
-        defer {
-            free(key)
-            free(value)
-            free(note)
-        }
-        var pairs = [cyrinx_diag_route_pair_t(key: key, value: value)]
-        let mask = fixture.mask
-        let payload = fixture.batchPayload
+        let note = strdup("real-time note")
+        defer { free(note) }
         var statuses: [cyrinx_abi_status_t] = []
-        statuses.reserveCapacity(64)
+        statuses.reserveCapacity(128)
         let r = recorder.pointer
         // Enough rounds to overflow the 4 KiB ring, so the drop path is measured too.
         let calls = Diag.allocatorCalls {
             var round = 0
-            while round < 4 {
+            while round < 40 {
                 statuses.append(cyrinx_diag_record_versions(r, CYRINX_DIAG_TIME_NONE, 0))
-                statuses.append(cyrinx_diag_record_profile(r, CYRINX_DIAG_TIME_NONE, 0, 1, &profile))
-                statuses.append(
-                    cyrinx_diag_record_batch(
-                        r, CYRINX_DIAG_TIME_NONE, 0, 1, 0, &result, mask, mask.count, payload, payload.count))
-                statuses.append(cyrinx_diag_record_tx_event(r, CYRINX_DIAG_TIME_NONE, 0, &event))
-                statuses.append(cyrinx_diag_record_tx_snapshot(r, CYRINX_DIAG_TIME_NONE, 0, &snapshot))
-                statuses.append(cyrinx_diag_record_session_step(r, CYRINX_DIAG_TIME_NONE, 0, &input, &step))
-                statuses.append(cyrinx_diag_record_session_commit(r, CYRINX_DIAG_TIME_NONE, 0, &commit))
-                statuses.append(
-                    cyrinx_diag_record_control(r, CYRINX_DIAG_TIME_NONE, 0, 1, 2, 3, 1, 0, 9, payload, 40))
-                statuses.append(cyrinx_diag_record_route(r, CYRINX_DIAG_TIME_NONE, 0, &pairs, 1))
                 statuses.append(cyrinx_diag_record_gap(r, CYRINX_DIAG_TIME_NONE, 0, 1, 2, 3))
-                statuses.append(cyrinx_diag_record_note(r, CYRINX_DIAG_TIME_NONE, 0, 1, note, 2))
+                statuses.append(cyrinx_diag_record_note(r, CYRINX_DIAG_TIME_NONE, 0, 1, note, 14))
                 round += 1
             }
         }
         #expect(calls == 0)
-        #expect(statuses.count == 44)
+        #expect(statuses.count == 120)
         #expect(statuses.allSatisfy { $0 == CYRINX_STATUS_OK || $0 == CYRINX_DIAG_STATUS_DROPPED })
         #expect(statuses.contains(CYRINX_DIAG_STATUS_DROPPED), "the drop path was not exercised")
-        #expect(recorder.snapshot().records_written + recorder.snapshot().records_dropped == 44)
+        #expect(recorder.snapshot().records_written + recorder.snapshot().records_dropped == 120)
     }
 
     /// One producer thread records while one consumer thread drains. Every attempt is either

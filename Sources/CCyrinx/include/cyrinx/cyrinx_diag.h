@@ -1,11 +1,11 @@
 /* Cyrinx 3.0 structured diagnostics (C3-26, C core part). Experimental.
  *
- * A recorder keeps a bounded ring of self-describing diagnostic records: the
- * versions in use, the profile in use, batch decode and encode results,
- * transmitter events and snapshots, session steps and commits, control
- * message summaries, route facts supplied by a platform adapter, gaps and
- * overflows, and short notes. docs/DIAGNOSTICS.md describes every kind, the
- * support bundle built from drained records and what is never recorded.
+ * A recorder keeps a bounded ring of self-describing diagnostic records. This
+ * header has the record format, the recorder, the reader and the general
+ * kinds: the versions in use, gaps and overflows, and short notes. The kinds
+ * that record modem, transmitter, session, control and route state are
+ * numbered here and added beside it. docs/DIAGNOSTICS.md describes every kind
+ * and what is never recorded.
  *
  * Record format (version CYRINX_DIAG_RECORD_FORMAT_VERSION). Every record is
  * a 32-byte little-endian header followed by its payload:
@@ -29,15 +29,14 @@
  *   - a reader skips a kind it does not know, using payload_bytes.
  * Records are never split, so a reader can always find the next one.
  *
- * Nothing recorded holds payload bytes: a batch or control record carries a
- * payload's length and SHA-256 only. The SHA-256 of a short or guessable
- * payload can be confirmed by anyone who guesses it (docs/DIAGNOSTICS.md).
+ * No record kind holds payload bytes; a kind that refers to a payload keeps
+ * its length and SHA-256 only (docs/DIAGNOSTICS.md).
  *
  * Threads. One producer and one consumer per recorder:
  *   - producer (real-time safe): the cyrinx_diag_record_* functions. They do
  *     not allocate, lock, wait, log or call back into the application; their
- *     work is bounded by the record's size and, for the batch and control
- *     records, a SHA-256 of the payload given. At most one thread may be
+ *     work is bounded by the record's size and, for a kind that refers to a
+ *     payload, a SHA-256 of the payload given. At most one thread may be
  *     inside a producer call at a time; give each producing thread its own
  *     recorder.
  *   - consumer: cyrinx_diag_recorder_drain and cyrinx_diag_recorder_snapshot.
@@ -56,17 +55,13 @@
  * numbers CYRINX_DIAG_KIND_RESERVED_RX_EVENT and _RX_SNAPSHOT are reserved
  * for its event and snapshot; when it lands they are added as new kinds with
  * their own record functions, decoding into cyrinx_stream_rx_event_t and
- * cyrinx_stream_rx_snapshot_t as the transmitter kinds decode into its
- * structures. A reader built before then skips them like any unknown kind.
+ * cyrinx_stream_rx_snapshot_t. A reader built before then skips them like
+ * any unknown kind.
  */
 #ifndef CYRINX_DIAG_H
 #define CYRINX_DIAG_H
 
 #include "cyrinx_base.h"
-#include "cyrinx_batch.h"
-#include "cyrinx_profiles.h"
-#include "cyrinx_session.h"
-#include "cyrinx_stream_tx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -80,18 +75,13 @@ extern "C" {
 /* The largest payload any reader accepts, for every version of the format. */
 #define CYRINX_DIAG_MAX_READ_PAYLOAD_BYTES 65535u
 
-/* Record kinds. Numbers are stable and never reused. */
-#define CYRINX_DIAG_KIND_VERSIONS 1u       /* cyrinx_diag_versions_t */
-#define CYRINX_DIAG_KIND_PROFILE 2u        /* cyrinx_diag_profile_record_t */
-#define CYRINX_DIAG_KIND_BATCH 3u          /* cyrinx_diag_batch_record_t */
-#define CYRINX_DIAG_KIND_TX_EVENT 4u       /* cyrinx_stream_tx_event_t */
-#define CYRINX_DIAG_KIND_TX_SNAPSHOT 5u    /* cyrinx_stream_tx_snapshot_t */
-#define CYRINX_DIAG_KIND_SESSION_STEP 6u   /* cyrinx_diag_session_step_record_t */
-#define CYRINX_DIAG_KIND_SESSION_COMMIT 7u /* cyrinx_diag_session_commit_record_t */
-#define CYRINX_DIAG_KIND_CONTROL 8u        /* cyrinx_diag_control_record_t */
-#define CYRINX_DIAG_KIND_ROUTE 9u          /* cyrinx_diag_route_record_t */
-#define CYRINX_DIAG_KIND_GAP 10u           /* cyrinx_diag_gap_record_t */
-#define CYRINX_DIAG_KIND_NOTE 11u          /* cyrinx_diag_note_record_t */
+/* Record kinds. Numbers are stable and never reused. Kinds 2 to 9 (profile,
+ * batch result, transmitter event and snapshot, session step and commit,
+ * control message, route) are reserved for the modem, session, control and
+ * route kinds, which are added in a following change. */
+#define CYRINX_DIAG_KIND_VERSIONS 1u /* cyrinx_diag_versions_t */
+#define CYRINX_DIAG_KIND_GAP 10u     /* cyrinx_diag_gap_record_t */
+#define CYRINX_DIAG_KIND_NOTE 11u    /* cyrinx_diag_note_record_t */
 #define CYRINX_DIAG_KIND_RESERVED_RX_EVENT 12u
 #define CYRINX_DIAG_KIND_RESERVED_RX_SNAPSHOT 13u
 
@@ -196,100 +186,6 @@ CYRINX_API cyrinx_abi_status_t cyrinx_diag_recorder_drain(cyrinx_diag_recorder_t
 /* The version axes this library implements (no further input). */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_versions(cyrinx_diag_recorder_t *recorder,
                                                            uint32_t time_domain, uint64_t time);
-
-/* What a recorded profile is being used for. */
-#define CYRINX_DIAG_PROFILE_USAGE_UNSPECIFIED 0u
-#define CYRINX_DIAG_PROFILE_USAGE_TRANSMIT 1u
-#define CYRINX_DIAG_PROFILE_USAGE_RECEIVE 2u
-#define CYRINX_DIAG_PROFILE_USAGE_SESSION_ACTIVE 3u
-
-/* A v2 profile (cyrinx_abi_accepts with CYRINX_PROFILE_V2_SIZE and version)
- * and its usage (CYRINX_DIAG_PROFILE_USAGE_*). The profile is recorded as
- * given: it is not validated against the registry, so a stale or altered
- * profile can be recorded and seen. */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_profile(cyrinx_diag_recorder_t *recorder,
-                                                          uint32_t time_domain, uint64_t time, uint32_t usage,
-                                                          const cyrinx_profile_v2_t *profile);
-
-#define CYRINX_DIAG_BATCH_DECODE 1u
-#define CYRINX_DIAG_BATCH_ENCODE 2u
-/* Validity-mask entries a batch record keeps; later blocks are counted in
- * blocks_total but marked by mask_truncated. */
-#define CYRINX_DIAG_MAX_MASK_BITS 512u
-
-/* One batch call: operation (CYRINX_DIAG_BATCH_*), the status it returned,
- * its result (accepted per its prefix), the ordered validity mask it wrote
- * (block_validity_len entries, each nonzero entry recorded as valid; NULL
- * only with 0), and the payload it produced or consumed. Of the payload only
- * the length and SHA-256 are recorded; pass NULL and 0 to record neither
- * (payload_hashed is then 0). */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_batch(
-    cyrinx_diag_recorder_t *recorder, uint32_t time_domain, uint64_t time, uint32_t operation,
-    cyrinx_abi_status_t status, const cyrinx_batch_result_t *result, const uint8_t *block_validity,
-    size_t block_validity_len, const uint8_t *payload, size_t payload_len);
-
-/* A transmitter event or snapshot, as the transmitter wrote it (prefix
- * accepted per its V1 size and ABI version). */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_tx_event(cyrinx_diag_recorder_t *recorder,
-                                                           uint32_t time_domain, uint64_t time,
-                                                           const cyrinx_stream_tx_event_t *event);
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_tx_snapshot(cyrinx_diag_recorder_t *recorder,
-                                                              uint32_t time_domain, uint64_t time,
-                                                              const cyrinx_stream_tx_snapshot_t *snapshot);
-
-/* One session step: the input given and the result returned. The input's
- * output pointer is not recorded. effect_count above
- * CYRINX_SESSION_MAX_EFFECTS is rejected. */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *recorder,
-                                                               uint32_t time_domain, uint64_t time,
-                                                               const cyrinx_session_input_t *input,
-                                                               const cyrinx_session_step_result_t *result);
-
-/* Changes kept per session commit record; the commit's full change_count is
- * recorded beside them. */
-#define CYRINX_DIAG_MAX_SESSION_CHANGES 16u
-
-/* One session commit (event envelope). change_count above
- * CYRINX_SESSION_MAX_CHANGES is rejected. */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *recorder,
-                                                                 uint32_t time_domain, uint64_t time,
-                                                                 const cyrinx_session_event_t *event);
-
-#define CYRINX_DIAG_DIRECTION_TRANSMIT 1u
-#define CYRINX_DIAG_DIRECTION_RECEIVE 2u
-
-/* One control-bearer message: direction (CYRINX_DIAG_DIRECTION_*), geometry,
- * message class and wire version as used, the status of the call, the
- * frame's length in samples, and the payload's length and SHA-256 (NULL and
- * 0 to record neither). */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_control(cyrinx_diag_recorder_t *recorder,
-                                                          uint32_t time_domain, uint64_t time,
-                                                          uint32_t direction, uint32_t geometry_id,
-                                                          uint32_t message_class, uint32_t wire_version,
-                                                          cyrinx_abi_status_t status, uint64_t frame_samples,
-                                                          const uint8_t *payload, size_t payload_len);
-
-/* Route facts from the platform adapter. */
-#define CYRINX_DIAG_ROUTE_MAX_PAIRS 16u
-#define CYRINX_DIAG_ROUTE_MAX_KEY_BYTES 31u
-#define CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES 63u
-
-/* One key-value pair, NUL-terminated. A key is 1..CYRINX_DIAG_ROUTE_MAX_KEY_BYTES
- * bytes of lowercase ASCII letters, digits, '_', '.' and '-'. A value is
- * 0..CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES bytes of UTF-8 with no control
- * characters. Values describe the local route (device, port, channel layout,
- * sample rate, processing mode); they must not carry anything a peer sent. */
-typedef struct cyrinx_diag_route_pair {
-    const char *key;
-    const char *value;
-} cyrinx_diag_route_pair_t;
-
-/* A route description: 0..CYRINX_DIAG_ROUTE_MAX_PAIRS pairs, in the order
- * given (pairs may be NULL only with a count of 0). */
-CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_route(cyrinx_diag_recorder_t *recorder,
-                                                        uint32_t time_domain, uint64_t time,
-                                                        const cyrinx_diag_route_pair_t *pairs,
-                                                        uint32_t pair_count);
 
 /* Gap causes, a bit set. */
 #define CYRINX_DIAG_GAP_CAPTURE_OVERFLOW 1u /* input samples lost to a full queue */
@@ -397,111 +293,6 @@ typedef struct cyrinx_diag_versions {
      * whole-registry order: one value that changes when any profile does. */
     uint8_t registry_sha256[32];
 } cyrinx_diag_versions_t;
-
-#define CYRINX_DIAG_PROFILE_RECORD_ABI_VERSION 1u
-#define CYRINX_DIAG_PROFILE_RECORD_V1_SIZE 152u
-
-typedef struct cyrinx_diag_profile_record {
-    uint32_t struct_size;
-    uint32_t abi_version;
-    uint32_t usage; /* CYRINX_DIAG_PROFILE_USAGE_* */
-    uint32_t reserved0;
-    cyrinx_profile_v2_t profile; /* prefix set to the v2 size and version */
-} cyrinx_diag_profile_record_t;
-
-#define CYRINX_DIAG_BATCH_RECORD_ABI_VERSION 1u
-#define CYRINX_DIAG_BATCH_RECORD_V1_SIZE 272u
-
-typedef struct cyrinx_diag_batch_record {
-    uint32_t struct_size;
-    uint32_t abi_version;
-    uint32_t operation; /* CYRINX_DIAG_BATCH_* */
-    int32_t status;     /* what the call returned */
-    cyrinx_batch_result_t result;
-    uint64_t payload_bytes;     /* length of the payload hashed */
-    uint8_t payload_sha256[32]; /* zero when payload_hashed is 0 */
-    uint32_t payload_hashed;    /* 1 when a payload was given */
-    uint32_t mask_bits;         /* validity entries recorded */
-    uint32_t mask_truncated;    /* 1 when more entries were given than recorded */
-    uint32_t mask_length;       /* bytes of block_mask used: (mask_bits + 7) / 8 */
-    uint8_t block_mask[64];     /* bit i (byte i / 8, bit i % 8) set when block i was valid */
-} cyrinx_diag_batch_record_t;
-
-#define CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION 1u
-#define CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE 632u
-
-typedef struct cyrinx_diag_session_step_record {
-    uint32_t struct_size;
-    uint32_t abi_version;
-    uint32_t input_kind; /* cyrinx_session_input_kind_t */
-    int32_t input_status;
-    uint64_t input_now;
-    uint64_t input_epoch;
-    uint64_t input_token;
-    uint64_t input_handle;
-    uint64_t input_value;
-    uint32_t input_arg0;
-    uint32_t input_arg1;
-    int32_t status;
-    uint32_t reason;
-    uint32_t disposition;
-    uint32_t effect_count;
-    uint64_t first_generation;
-    uint64_t last_generation;
-    uint64_t result_handle;
-    uint64_t result_value;
-    uint32_t commit_count;
-    uint32_t reserved0;
-    cyrinx_session_effect_t effects[CYRINX_SESSION_MAX_EFFECTS]; /* effect_count valid */
-} cyrinx_diag_session_step_record_t;
-
-#define CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION 1u
-#define CYRINX_DIAG_SESSION_COMMIT_RECORD_V1_SIZE 544u
-
-typedef struct cyrinx_diag_session_commit_record {
-    uint32_t struct_size;
-    uint32_t abi_version;
-    uint64_t epoch;
-    uint64_t generation;
-    uint32_t change_count;     /* changes in the commit */
-    uint32_t changes_recorded; /* min(change_count, CYRINX_DIAG_MAX_SESSION_CHANGES) */
-    cyrinx_session_change_t changes[CYRINX_DIAG_MAX_SESSION_CHANGES];
-} cyrinx_diag_session_commit_record_t;
-
-#define CYRINX_DIAG_CONTROL_RECORD_ABI_VERSION 1u
-#define CYRINX_DIAG_CONTROL_RECORD_V1_SIZE 80u
-
-typedef struct cyrinx_diag_control_record {
-    uint32_t struct_size;
-    uint32_t abi_version;
-    uint32_t direction; /* CYRINX_DIAG_DIRECTION_* */
-    uint32_t geometry_id;
-    uint32_t message_class;
-    uint32_t wire_version;
-    int32_t status;
-    uint32_t payload_hashed;
-    uint64_t payload_bytes;
-    uint64_t frame_samples;
-    uint8_t payload_sha256[32];
-} cyrinx_diag_control_record_t;
-
-typedef struct cyrinx_diag_route_entry {
-    uint32_t key_length;
-    uint32_t value_length;
-    char key[CYRINX_DIAG_ROUTE_MAX_KEY_BYTES + 1];     /* NUL-terminated */
-    char value[CYRINX_DIAG_ROUTE_MAX_VALUE_BYTES + 1]; /* NUL-terminated */
-} cyrinx_diag_route_entry_t;
-
-#define CYRINX_DIAG_ROUTE_RECORD_ABI_VERSION 1u
-#define CYRINX_DIAG_ROUTE_RECORD_V1_SIZE 1680u
-
-typedef struct cyrinx_diag_route_record {
-    uint32_t struct_size;
-    uint32_t abi_version;
-    uint32_t pair_count;
-    uint32_t reserved0;
-    cyrinx_diag_route_entry_t pairs[CYRINX_DIAG_ROUTE_MAX_PAIRS];
-} cyrinx_diag_route_record_t;
 
 #define CYRINX_DIAG_GAP_RECORD_ABI_VERSION 1u
 #define CYRINX_DIAG_GAP_RECORD_V1_SIZE 32u
