@@ -6,7 +6,7 @@ When a transfer fails on a phone, the people investigating need facts, not a des
 
 Records never hold message contents. A decode, control or session record keeps the length and SHA-256 hash of a payload or message, enough to tell whether two devices saw the same bytes, and nothing that recovers the bytes themselves.
 
-What exists is the record format, the recorder, the decoder, eleven record kinds and the support-bundle file that packs drained records for an issue report, with deterministic tests on this Mac. Nothing in the library calls the recorder yet: the session engine, the link layers and the platform audio adapters still have to be connected to it (see [Feeding the recorder](#feeding-the-recorder)). A JSON export follows in a later change. No measurement on hardware is part of this work.
+What exists is the record format, the recorder, the decoder, eleven record kinds, the support-bundle file that packs drained records for an issue report, and a JSON export of a bundle for people and tools, with deterministic tests on this Mac. Nothing in the library calls the recorder yet: the session engine, the link layers and the platform audio adapters still have to be connected to it (see [Feeding the recorder](#feeding-the-recorder)). No measurement on hardware is part of this work.
 
 ## Records
 
@@ -105,6 +105,19 @@ Limits: a bundle is at most 256 MiB, 16 sources, 64 sections, 8 raw sections of 
 
 **Reading.** `cyrinx_diag_bundle_open` validates the whole bundle before anything is used: size against the limit and the header, magic, major version (a later major is `UNSUPPORTED`), the trailer and every section hash, every section inside the bundle, the manifest first and decodable with a record format it reads (a later one is `UNSUPPORTED`), distinct source ids and a dropped total equal to the sources' sum, one records section per manifest source holding whole records of that source in increasing sequence below its next sequence and the stated count, raw sections only after every records section with valid metadata, size and a manifest source, the raw count and flag, and the content digest. An optional section of a type it does not know is skipped and counted; an unknown required section is `UNSUPPORTED`. Records of kinds or schema versions it does not know are accepted, to be skipped or decoded with `cyrinx_diag_decode`. Then `cyrinx_diag_bundle_manifest`, `cyrinx_diag_bundle_records` (the offset and length of a source's records, to walk with `cyrinx_diag_next_record`) and `cyrinx_diag_bundle_raw` give access, re-checking the structure but not the hashes. The same records always give the same bytes.
 
+## Reading a bundle as JSON
+
+```sh
+swift run cyrinx-diag-json path/to/bundle.cxdiag > bundle.json
+python3 -m json.tool bundle.json   # indented, for reading
+```
+
+`cyrinx-diag-json` (in `Examples/DiagJSON`) calls `cyrinx_diag_bundle_to_json`, which validates the bundle exactly as `cyrinx_diag_bundle_open` does and then writes one line of JSON. A bundle that does not validate prints the reason and exits 1. [`docs/schemas/diagnostic-bundle-v1.schema.json`](schemas/diagnostic-bundle-v1.schema.json) describes the output; every record field has the name in the kinds table above (fields of an embedded structure are prefixed, as `profile.id` or `result.evm_rms`).
+
+The export is in C rather than a Python script so that it is the same code on every platform, an app can produce it on a phone without Python, and it can only show what the validating reader accepted. It is deterministic: fixed key order, integers in decimal, doubles with 17 significant digits and a `.` whatever the C locale, `"NaN"`, `"Infinity"` and `"-Infinity"` for values JSON cannot hold, byte arrays as lowercase hex. A record of a kind the library does not know, or one that does not decode, has `"fields": null` and its payload's SHA-256, not its bytes. A raw section appears as its metadata, length and SHA-256, never its bytes, so even a bundle with opt-in raw content exports none of it.
+
+`Tests/Fixtures/diag/bundle-v1.cxdiag` and `bundle-v1.json` are a committed bundle and its export. `CyrinxDiagJSONTests` checks that the library still writes exactly those bytes and still reads the committed bundle; `Tests/ContractTools/test_diag_json_schema.py` validates the JSON against the schema (with a small validator for the schema's keywords, which refuses a schema using any other keyword) and requires twelve broken variants to fail. After a deliberate format or writer change, regenerate both files with `CYRINX_DIAG_WRITE_FIXTURES=1 swift test --filter CyrinxDiagJSONTests`; the fixture also changes if the library version or registered profile 8's classification does.
+
 ## Route facts
 
 A platform adapter describes its route with `cyrinx_diag_record_route`: up to 16 key-value pairs, keys of 1 to 31 bytes from `a-z 0-9 _ . -`, values of up to 63 bytes of UTF-8 with no control characters. Record a route when the stream starts and again whenever it changes (with a `gap` record carrying the route-change cause). Keys suggested by the desk investigation of 2026-11-30, as a starting vocabulary (a convention, not checked by the library):
@@ -146,5 +159,7 @@ All digital, on macOS arm64:
 - `CyrinxDiagRecorderTests`, `CyrinxDiagRecorderThreadTests`: configuration limits; memory from the injected allocator within its bound; overflow accounting checked against the missing sequence numbers; reset; no allocator call on the producer path, with a negative control; a producer thread and a consumer thread accounting for 20000 attempts.
 - `CyrinxDiagBundleTests`: round trip of records and manifest; determinism; the no-payload property with its positive control; the writer's refusals, each leaving the output untouched; raw-section checks.
 - `CyrinxDiagBundleReaderTests`: a later major version is refused, later minor additions are skipped, an unknown required section is refused; every truncation of a bundle is refused, also with its hashes recomputed; limits; 2000 seeded corruptions refused when unsigned, and with hashes recomputed (so the structural checks behind them are what runs) opened or refused and then read record by record.
+- `CyrinxDiagJSONTests`: the committed fixture; determinism and the size query (a refused call writes only the size); values JSON cannot hold; unknown kinds exported without their payload; no 8-byte run of any payload or message given to the recorder appears in the JSON as bytes or hex, and a bundle with an opt-in raw section exports only its length and digest; 600 seeded corruptions with recomputed hashes export JSON that Foundation parses, or nothing.
+- `test_diag_json_schema.py`: the committed export against the schema, and twelve broken variants refused.
 - `CyrinxDiagFuzzTests`: 3000 seeded mutations of a record stream holding every kind, read and decoded into structures of exactly their size, reaching every outcome.
 - `scripts/check-abi-layout.py` compiles the layout assertions for the four Android ABIs.

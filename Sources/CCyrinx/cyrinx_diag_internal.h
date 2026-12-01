@@ -99,6 +99,9 @@ extern const size_t cyrinx_diag_internal_subsystem_kind_count;
  * identity redaction leaves it (cyrinx_diag_kinds.h). */
 bool cyrinx_diag_internal_commit_redacted(const cyrinx_diag_session_commit_record_t *commit);
 
+/* The bundle manifest's field table (cyrinx_diag_bundle.c). */
+extern const diag_kind cyrinx_diag_internal_manifest;
+
 /* The recorder's producer-private staging structure, where a producer call
  * builds the record it is about to encode. */
 diag_any_record *cyrinx_diag_internal_staging(cyrinx_diag_recorder_t *recorder);
