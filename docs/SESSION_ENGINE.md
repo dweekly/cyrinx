@@ -180,13 +180,6 @@ delivered afterward.
 and no sleeps or wall clock:
 
 - every lifecycle edge and race listed in section 3, one test each;
-- seeded random walks (300 seeds at three queue capacities, 80 inputs each)
-  that check every committed lifecycle change against the contract's edge
-  list, that every rejected input left the snapshot byte-identical, and that
-  a facade rebuilt only from commits and rebases matches the final snapshot,
-  with every restart recovered through a rebase rather than a delta;
-  a deliberately broken edge (`failed -> stopped`) makes them fail;
-- byte-identical step traces for one seed and different traces for another;
 - cursor busy, lease expiry, acknowledgement bounds, sticky overflow, failed
   and successful rebase, release, and epoch change in the commit stream;
 - the injected allocator: no allocation after create, and destroy with an
