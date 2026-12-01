@@ -171,6 +171,7 @@ private struct LifecycleWalk {
                 let snapshot = engine.snapshot()
                 if snapshot.cursor_id == cursor && snapshot.cursor_overflow == 0 {
                     model.violations.append("gap reported for a live cursor without overflow")
+                    return
                 }
                 guard recover() else { return }
             case CYRINX_STATUS_OK:
