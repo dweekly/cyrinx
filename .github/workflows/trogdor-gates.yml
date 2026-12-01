@@ -1,45 +1,47 @@
 # The repository's deterministic gates that run on Linux, on the self-hosted runner on trogdor.
 #
-# Every tool is a pinned version installed without root by scripts/ci/toolchain.sh and cached on
-# the runner. Each job prints its tool versions first, keeps every gate's full log under
-# ci-logs/, and uploads those logs (and the gates' own reports) when it fails. A skipped test fails
-# its job. CONTRIBUTING.md lists the local command for each step and the gates that only run on
-# macOS, which this workflow does not cover.
+# Every tool is a pinned version from scripts/ci/toolchain.sh, installed once by the owner into a
+# cache the jobs can only read; each job verifies that cache against its manifests before using
+# it. Each job runs with a fresh HOME under the job's temporary directory, prints its tool
+# versions, keeps every gate's full log under ci-logs/, and uploads those logs (and the gates' own
+# reports) when it fails. A skipped test fails its job. CONTRIBUTING.md lists the local command
+# for each step and the gates that only run on macOS, which this workflow does not cover.
 #
-# Pull requests from forks do not run here: a self-hosted runner would execute their code on
-# trogdor. Their jobs are skipped, so a fork PR shows no result from this workflow.
+# Code from a fork must never reach the self-hosted runner, so this workflow has no
+# pull_request trigger. It runs on pushes to any branch of this repository, which only people
+# with write access can make, and by hand. A pull request from a branch here shows these checks
+# on its head commit; a pull request from a fork shows none.
 name: trogdor-gates
 
 on:
   push:
-    branches:
-      - main
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: trogdor-gates-${{ github.event.pull_request.number || github.ref }}
+  group: trogdor-gates-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  CYRINX_CI_LOGS: ci-logs
+  CYRINX_TOOLCHAIN_DIR: /mnt/data/cyrinx-tools/cache
+  PIP_NO_CACHE_DIR: "1"
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
   static:
     name: Claims, format, lint, API inventory, doc links
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install pinned tools
+      - name: Use a fresh HOME for this job
         run: |
-          CYRINX_TOOLCHAIN_DIR="$RUNNER_TOOL_CACHE/cyrinx" scripts/ci/toolchain.sh github swift static
-          echo "CYRINX_TOOLCHAIN_DIR=$RUNNER_TOOL_CACHE/cyrinx" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify the read-only pinned tools
+        run: scripts/ci/toolchain.sh github swift static
       - name: Create the Python environment
         run: |
           python3 -m venv .venv
@@ -79,15 +81,16 @@ jobs:
 
   c-core:
     name: C core replay (KISS FFT, ASan/UBSan), Swift and JNI bindings, Android ABI layout
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install pinned tools
+      - name: Use a fresh HOME for this job
         run: |
-          CYRINX_TOOLCHAIN_DIR="$RUNNER_TOOL_CACHE/cyrinx" scripts/ci/toolchain.sh github swift jdk kotlin android
-          echo "CYRINX_TOOLCHAIN_DIR=$RUNNER_TOOL_CACHE/cyrinx" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify the read-only pinned tools
+        run: scripts/ci/toolchain.sh github swift jdk kotlin android
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
@@ -123,15 +126,16 @@ jobs:
 
   android:
     name: Android chat and HIL apps (Gradle unit tests and debug builds)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install pinned tools
+      - name: Use a fresh HOME for this job
         run: |
-          CYRINX_TOOLCHAIN_DIR="$RUNNER_TOOL_CACHE/cyrinx" scripts/ci/toolchain.sh github jdk android
-          echo "CYRINX_TOOLCHAIN_DIR=$RUNNER_TOOL_CACHE/cyrinx" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify the read-only pinned tools
+        run: scripts/ci/toolchain.sh github jdk android
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
@@ -169,15 +173,16 @@ jobs:
 
   chatkit-swift:
     name: CyrinxChatKit on Linux (Swift Testing, strict concurrency)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install pinned tools
+      - name: Use a fresh HOME for this job
         run: |
-          CYRINX_TOOLCHAIN_DIR="$RUNNER_TOOL_CACHE/cyrinx" scripts/ci/toolchain.sh github swift
-          echo "CYRINX_TOOLCHAIN_DIR=$RUNNER_TOOL_CACHE/cyrinx" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify the read-only pinned tools
+        run: scripts/ci/toolchain.sh github swift
       - name: Report tool versions
         run: |
           uname -srm
