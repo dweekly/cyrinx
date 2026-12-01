@@ -48,7 +48,8 @@ import harness  # noqa: E402
 import retain  # noqa: E402
 
 CHAT_PKG = "com.dweekly.cyrinx.chat.app"
-CHAT_ACT = f"{CHAT_PKG}/.MainActivity"
+# The debug-only, shell-only alias: the one entry point that may start live mode.
+CHAT_ACT = f"{CHAT_PKG}/.LiveLaunch"
 CHAT_TAG = "CyrinxChat"
 LIVE_PROP = "debug.cyrinx.chat.live"
 LIVE_PACKAGE = ROOT / "Apps/Chat/apple/CyrinxChatLive"

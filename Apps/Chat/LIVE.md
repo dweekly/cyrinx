@@ -28,7 +28,7 @@ would show it.
 | Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | `-e chat.simulated false`, debuggable builds only |
 | Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
 | Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug manifest only, removed from the release manifest |
-| Trusted launch | the app's own launch arguments | debuggable build and `adb shell setprop debug.cyrinx.chat.live 1` |
+| Trusted launch | the app's own launch arguments | debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
 | Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | leaving the app ends the session |
 | Without a window | `chat-live-peer` (same model and adapter) | none |
 
@@ -126,8 +126,9 @@ At an acoustic bench only (plays and records):
 By hand: launch the Mac app with `-chat.simulated false` (it asks for the
 microphone first) and the phone app with
 `adb shell setprop debug.cyrinx.chat.live 1` then
-`adb shell am start -n com.dweekly.cyrinx.chat.app/.MainActivity --es chat.simulated false`
-(debuggable builds only; the property is the trusted-launch gate, so another
+`adb shell am start -n com.dweekly.cyrinx.chat.app/.LiveLaunch --es chat.simulated false`
+(debuggable builds only; the property and the shell-only `.LiveLaunch` alias
+(DUMP permission) are the trusted-launch gate, so another
 app's intent cannot start recording; API 28 or later); type on either side
 once both show connected.
 
