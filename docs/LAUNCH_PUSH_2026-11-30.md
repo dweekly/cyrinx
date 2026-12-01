@@ -197,21 +197,25 @@ seconds of airtime; no retransmission, so a lost frame or receipt is a failed
 message; and the message protocol is a stand-in inside the link layer, where
 the plan requires the session engine to own it.
 
-**Throughput, file-fed, on the parked branch of PR #173.** In the slowest of
-ten runs, streaming demodulation of profiles 3, 9, 12 and 14, mono and
-stereo, ran at 36.0 times real time or better on the Mac, 22.7 on the Pixel
-7a and 14.2 on the Moto G, against the gate's 4, with per-thread CPU and
-allocation counts kept. 1,000 frames of profile 12 replayed on each device
+**Throughput, on the parked branch of PR #173.** These are audio seconds
+divided by the decode worker's CPU time, not by elapsed time; the Mac's input
+was generated in memory and the phones' was a file fed through the JNI path.
+In the slowest of ten runs, streaming demodulation of profiles 3, 9, 12 and
+14, mono and stereo, ran at 36.0 or better on the Mac, 22.7 on the Pixel 7a
+and 14.2 on the Moto G, against the gate's 4. Per-thread CPU was kept for
+every run; allocation counts were read for 127 of the 160 phone runs. 1,000
+frames of profile 12 replayed on each device
 with no duplicate, missing or reordered delivery. The decoder allocates
 outside the receiver's configured allocator, and no live audio callback was
 timed, so neither C3-09's nor C3-10's gate is recorded as passed. That
 branch's own review escalated on how broadly its phone results may be stated.
 
-**Defects the over-the-air runs found, all fixed on their branches:** the
-phone's transmit command reported failure after playing every frame (#142);
-the streaming receiver delivered a reflection of a frame as a second frame
-on the Pixel 7a (#135); a silent primary microphone loses a frame the second
-microphone carries (issue #143, open).
+**Defects the over-the-air runs found, both fixed on their branches:** the
+phone's transmit command reported failure after playing every frame (#142),
+and the streaming receiver delivered a reflection of a frame as a second
+frame on the Pixel 7a (#135). **Found in digital loopback and still open:**
+with a silent primary channel the decoder recovers nothing from a frame the
+second channel carries (issue #143).
 
 **Process deviation.** Two review escalations, on PRs #139 and #154, were
 decided by the implementing agent and recorded with `codex-review --decided`,
