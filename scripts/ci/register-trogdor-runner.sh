@@ -1,43 +1,74 @@
 #!/usr/bin/env bash
-# Register this repository's self-hosted GitHub Actions runner on trogdor. Run once, as root:
+# Set up this repository's self-hosted GitHub Actions runner on trogdor. Run as root, from a
+# checkout of this repository that you trust (it is the source of the toolchain installer):
 #
-#   ssh -t trogdor sudo /bin/bash /path/to/register-trogdor-runner.sh
+#   ssh -t trogdor sudo /bin/bash <checkout>/scripts/ci/register-trogdor-runner.sh
 #
-# It follows the layout of trogdor's medcorder-ci runner: a dedicated system user with no login
-# shell and no extra groups (no sudo, no docker), its home under /mnt/data, and one systemd
-# service per runner. Everything else the CI jobs need is installed by that user, without root,
-# by scripts/ci/toolchain.sh.
+# Run it again after a change to the pins in scripts/ci/toolchain.sh; everything else it does is
+# left as it is once done.
 #
-# The script asks for a registration token and reads it without echoing it. Get one on a machine
-# where gh is signed in as a repository admin (it is valid for one hour):
+# Two system users, both with no login shell and no extra groups (no sudo, no docker), homes under
+# /mnt/data as for trogdor's medcorder-ci runner:
+#
+#   cyrinx-tools  owns the pinned toolchain cache, /mnt/data/cyrinx-tools/cache. Jobs only read
+#                 it, and scripts/ci/toolchain.sh refuses to run a job if they could write to it.
+#   cyrinx-ci     runs the runner and the jobs, in /mnt/data/cyrinx-ci/runner.
+#
+# Root runs nothing that either user can write. The runner archive is checked against its pinned
+# SHA-256 before it is unpacked; the runner's own config.sh runs as cyrinx-ci; the systemd unit is
+# written here, root-owned, and starts the runner as cyrinx-ci (the runner's svc.sh is not used).
+# The toolchain installer is copied from this checkout to a root-owned file and run as
+# cyrinx-tools.
+#
+# A new runner needs a registration token, which the script reads without echoing. Get one where
+# gh is signed in as a repository admin (it is valid for one hour):
 #
 #   gh api -X POST repos/dweekly/cyrinx/actions/runners/registration-token --jq .token
 #
-# The token is passed to config.sh on its command line, as GitHub documents, and is not written
-# to disk. Running the script again after a successful registration changes nothing.
+# The token goes to config.sh on its command line, as GitHub documents, and is not written to disk.
 set -euo pipefail
 
 readonly CI_USER="cyrinx-ci"
 readonly CI_HOME="/mnt/data/cyrinx-ci"
 readonly RUNNER_DIR="$CI_HOME/runner"
+readonly TOOLS_USER="cyrinx-tools"
+readonly TOOLS_HOME="/mnt/data/cyrinx-tools"
+readonly INSTALLER="$TOOLS_HOME/installer/toolchain.sh"
 readonly RUNNER_NAME="trogdor-cyrinx"
 readonly RUNNER_LABELS="trogdor,cyrinx"
 readonly REPO_URL="https://github.com/dweekly/cyrinx"
 readonly RUNNER_VERSION="2.338.2"
 readonly RUNNER_SHA256="baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"
 readonly RUNNER_URL="https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz"
+readonly UNIT="actions.runner.dweekly-cyrinx.$RUNNER_NAME.service"
+SOURCE_DIR="$(cd "$(dirname "$0")" && pwd)"
+readonly SOURCE_DIR
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "run as root: sudo /bin/bash $0" >&2
     exit 1
 fi
 
-if ! id "$CI_USER" >/dev/null 2>&1; then
-    /usr/sbin/useradd --system --create-home --home-dir "$CI_HOME" --shell /usr/sbin/nologin \
-        --comment "GitHub Actions runner for dweekly/cyrinx" "$CI_USER"
-fi
+for user_home in "$TOOLS_USER:$TOOLS_HOME" "$CI_USER:$CI_HOME"; do
+    user="${user_home%%:*}"
+    home="${user_home#*:}"
+    if ! /usr/bin/id "$user" >/dev/null 2>&1; then
+        /usr/sbin/useradd --system --create-home --home-dir "$home" --shell /usr/sbin/nologin \
+            --comment "dweekly/cyrinx CI ($user)" "$user"
+    fi
+done
+# The tools are readable by everyone; the runner's home is private to it.
+/usr/bin/chmod 755 "$TOOLS_HOME"
 /usr/bin/chmod 750 "$CI_HOME"
 
+# 1. Pinned toolchains, installed by cyrinx-tools from a root-owned copy of the installer.
+/usr/bin/install -d -o root -g root -m 755 "$TOOLS_HOME/installer"
+/usr/bin/install -o root -g root -m 755 "$SOURCE_DIR/toolchain.sh" "$INSTALLER"
+/usr/sbin/runuser -u "$TOOLS_USER" -- /usr/bin/env HOME="$TOOLS_HOME" \
+    CYRINX_TOOLCHAIN_DIR="$TOOLS_HOME/cache" /bin/bash "$INSTALLER" install swift static jdk kotlin android
+/usr/sbin/runuser -u "$TOOLS_USER" -- /usr/bin/chmod -R go-w,go+rX "$TOOLS_HOME/cache"
+
+# 2. The runner, unpacked and configured as cyrinx-ci.
 if [ -f "$RUNNER_DIR/.runner" ]; then
     echo "a runner is already configured in $RUNNER_DIR; leaving it as it is"
 else
@@ -45,24 +76,43 @@ else
     archive="$(/usr/bin/mktemp)"
     trap '/usr/bin/rm -f "$archive"' EXIT
     /usr/bin/curl --fail --location --silent --show-error --output "$archive" "$RUNNER_URL"
-    echo "$RUNNER_SHA256  $archive" | /usr/bin/sha256sum --check --status ||
-        { echo "runner archive does not match its pinned SHA-256" >&2; exit 1; }
+    if ! echo "$RUNNER_SHA256  $archive" | /usr/bin/sha256sum --check --status; then
+        echo "runner archive does not match its pinned SHA-256; nothing unpacked" >&2
+        exit 1
+    fi
     /usr/bin/chmod 644 "$archive"
     /usr/sbin/runuser -u "$CI_USER" -- /usr/bin/tar --extract --gzip --file "$archive" --directory "$RUNNER_DIR"
 
     read -r -s -p "Registration token for $REPO_URL: " token
     echo
     [ -n "$token" ] || { echo "no token given" >&2; exit 1; }
-    (cd "$RUNNER_DIR" && /usr/sbin/runuser -u "$CI_USER" -- ./config.sh --unattended \
-        --url "$REPO_URL" --token "$token" --name "$RUNNER_NAME" --labels "$RUNNER_LABELS" \
-        --work _work --replace)
+    # The arguments are expanded by the inner shell, so the token is never parsed as shell text.
+    # shellcheck disable=SC2016
+    /usr/sbin/runuser -u "$CI_USER" -- /bin/bash -c 'cd "$1" && ./config.sh --unattended --url "$2" \
+        --token "$3" --name "$4" --labels "$5" --work _work --replace' \
+        config "$RUNNER_DIR" "$REPO_URL" "$token" "$RUNNER_NAME" "$RUNNER_LABELS"
     unset token
 fi
 
-cd "$RUNNER_DIR"
-service="$(/usr/bin/cat .service 2>/dev/null || true)"
-if [ -z "$service" ] || ! /usr/bin/systemctl list-unit-files "$service" --no-legend | /usr/bin/grep -q .; then
-    ./svc.sh install "$CI_USER"
-fi
-./svc.sh start
-/usr/bin/systemctl is-active "$(/usr/bin/cat .service)"
+# 3. A root-owned unit that starts the runner as cyrinx-ci.
+/usr/bin/cat >"/etc/systemd/system/$UNIT" <<EOF
+[Unit]
+Description=GitHub Actions Runner (dweekly/cyrinx $RUNNER_NAME)
+After=network.target
+
+[Service]
+ExecStart=$RUNNER_DIR/bin/runsvc.sh
+User=$CI_USER
+WorkingDirectory=$RUNNER_DIR
+Environment=CYRINX_TOOLCHAIN_DIR=$TOOLS_HOME/cache
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+
+[Install]
+WantedBy=multi-user.target
+EOF
+/usr/bin/chmod 644 "/etc/systemd/system/$UNIT"
+/usr/bin/systemctl daemon-reload
+/usr/bin/systemctl enable --now "$UNIT"
+/usr/bin/systemctl is-active "$UNIT"

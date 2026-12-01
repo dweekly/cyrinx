@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Install the pinned Linux x86_64 toolchains the CI gates use, without root.
+# Install, verify and use the pinned Linux x86_64 toolchains the CI gates use, without root.
 #
-#   scripts/ci/toolchain.sh github <component>...  install, then add to $GITHUB_PATH/$GITHUB_ENV
-#   scripts/ci/toolchain.sh shell <component>...   install, then print `export` lines for eval
+#   scripts/ci/toolchain.sh install <component>...   install into $CYRINX_TOOLCHAIN_DIR
+#   scripts/ci/toolchain.sh github <component>...    verify only, then add to $GITHUB_PATH/$GITHUB_ENV
+#   scripts/ci/toolchain.sh shell <component>...     install, then print `export` lines for eval
 #   scripts/ci/toolchain.sh versions <component>...  print the version of each installed tool
 #
 # Components: swift, static, jdk, kotlin, android. `static` needs `swift`: swift-format is built
@@ -14,7 +15,14 @@
 # sdkmanager, which checks Google's own published digests; their versions are pinned by name.
 #
 # Installs go to $CYRINX_TOOLCHAIN_DIR (default ~/.cache/cyrinx-ci), one directory per tool and
-# version, and are reused once complete. A version change installs beside the old one.
+# version. Each finished directory gets a manifest beside it (<dir>.manifest): the SHA-256 of
+# every file and the target of every link in it.
+#
+# On the CI runner the cache belongs to a separate user (cyrinx-tools) and the job user can only
+# read it, so one job cannot change the tools the next job runs. `github` mode never installs. It
+# refuses a cache in which the job user can write anything, or whose contents differ from the
+# manifests, and says how a missing or changed pin is installed (the owner runs
+# scripts/ci/register-trogdor-runner.sh again).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -44,10 +52,12 @@ KOTLIN_SHA256="7cc140e76daf416a0424a5557f99afd7ca89ebd463ea1101261e3e01c33e75cd"
 ANDROID_TOOLS_BUILD="16111833"
 ANDROID_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_TOOLS_BUILD}_latest.zip"
 ANDROID_TOOLS_SHA256="0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
-# The NDK, CMake and build tools are the versions scripts/check-abi-layout.py and
-# Tests/BatchReplay/README.md name; android-37.0 is the apps' compileSdk.
-ANDROID_PACKAGES=("platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018"
-    "cmake;4.1.2")
+# The NDK, CMake and build tools 37.0.0 are the versions scripts/check-abi-layout.py and
+# Tests/BatchReplay/README.md name; android-37.0 is the apps' compileSdk; build tools 36.0.0 are
+# the Android Gradle plugin's default, which it would otherwise try to download into the
+# read-only SDK.
+ANDROID_PACKAGES=("platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0"
+    "ndk;27.2.12479018" "cmake;4.1.2")
 
 # fetch <url> <sha256> <destination file>
 fetch() {
@@ -79,6 +89,7 @@ install_archive() {
     rm -f "$archive"
     touch "$dir.tmp/.complete"
     mv "$dir.tmp" "$dir"
+    write_manifest "$dir"
 }
 
 swift_dir() { echo "$TOOLS/swift-$SWIFT_VERSION/swift-$SWIFT_VERSION-RELEASE-ubuntu24.04/usr/bin"; }
@@ -97,6 +108,7 @@ install_static() {
         echo "building swift-format $SWIFT_FORMAT_VERSION" >&2
         (cd "$format/swift-format-$SWIFT_FORMAT_VERSION" &&
             PATH="$(swift_dir):$PATH" swift build -c release --product swift-format >&2)
+        write_manifest "$format"
     fi
     install_archive "$TOOLS/swiftlint-$SWIFTLINT_VERSION" "$SWIFTLINT_URL" "$SWIFTLINT_SHA256"
     install_archive "$TOOLS/shellcheck-$SHELLCHECK_VERSION" "$SHELLCHECK_URL" "$SHELLCHECK_SHA256"
@@ -108,6 +120,7 @@ install_static() {
     ln -sfn "$TOOLS/swiftlint-$SWIFTLINT_VERSION/swiftlint" "$bin/swiftlint"
     ln -sfn "$TOOLS/shellcheck-$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION/shellcheck" "$bin/shellcheck"
     ln -sfn "$TOOLS/ripgrep-$RIPGREP_VERSION/ripgrep-$RIPGREP_VERSION-x86_64-unknown-linux-musl/rg" "$bin/rg"
+    write_manifest "$bin"
 }
 
 install_jdk() { install_archive "$TOOLS/jdk-$JDK_VERSION" "$JDK_URL" "$JDK_SHA256"; }
@@ -136,6 +149,66 @@ install_android() {
         fi
     done
     touch "$marker"
+    write_manifest "$sdk"
+}
+
+# manifest_of <directory>: one sorted line per file (its SHA-256) and per link (its target).
+manifest_of() {
+    (
+        cd "$1"
+        find . -type f -print0 | xargs -0 -r -n 256 -P "$(nproc)" sha256sum
+        find . -type l -printf 'link %p -> %l\n'
+    ) | LC_ALL=C sort -k 2
+}
+
+write_manifest() {
+    manifest_of "$1" >"$1.manifest.tmp"
+    mv "$1.manifest.tmp" "$1.manifest"
+}
+
+# component_dirs <component>: the cache directories a component uses.
+component_dirs() {
+    case "$1" in
+    swift) echo "$TOOLS/swift-$SWIFT_VERSION" ;;
+    static)
+        component_dirs swift
+        printf '%s\n' "$TOOLS/swift-format-$SWIFT_FORMAT_VERSION" "$TOOLS/swiftlint-$SWIFTLINT_VERSION" \
+            "$TOOLS/shellcheck-$SHELLCHECK_VERSION" "$TOOLS/ripgrep-$RIPGREP_VERSION" "$(static_dir)"
+        ;;
+    jdk) echo "$TOOLS/jdk-$JDK_VERSION" ;;
+    kotlin) echo "$TOOLS/kotlin-$KOTLIN_VERSION" ;;
+    android)
+        component_dirs jdk
+        android_dir
+        ;;
+    *)
+        echo "error: unknown component $1" >&2
+        exit 2
+        ;;
+    esac
+}
+
+# verify <component>...: the cache is read-only to this user and matches its manifests.
+verify() {
+    local writable dir
+    writable="$(find "$TOOLS" -writable -print -quit)"
+    if [ -n "$writable" ]; then
+        echo "error: $(id -un) can write $writable; the CI toolchain cache must be read-only to jobs" >&2
+        exit 1
+    fi
+    for dir in $(for component in "$@"; do component_dirs "$component"; done | sort -u); do
+        if [ ! -f "$dir.manifest" ]; then
+            echo "error: $dir is not installed (no manifest). The owner installs the pins with" >&2
+            echo "  ssh -t trogdor sudo /bin/bash <checkout>/scripts/ci/register-trogdor-runner.sh" >&2
+            exit 1
+        fi
+        if ! manifest_of "$dir" | cmp --silent - "$dir.manifest"; then
+            echo "error: $dir differs from $dir.manifest" >&2
+            manifest_of "$dir" | diff "$dir.manifest" - | head -n 20 >&2 || true
+            exit 1
+        fi
+        echo "verified $dir ($(wc -l <"$dir.manifest") entries)" >&2
+    done
 }
 
 # emit <mode> <kind> <value>: kind is "path" or NAME for an environment variable.
@@ -181,9 +254,9 @@ main() {
     local mode="${1:-}"
     shift || true
     case "$mode" in
-    github | shell | versions) ;;
+    install | github | shell | versions) ;;
     *)
-        echo "usage: $0 github|shell|versions <swift|static|jdk|kotlin|android>..." >&2
+        echo "usage: $0 install|github|shell|versions <swift|static|jdk|kotlin|android>..." >&2
         exit 2
         ;;
     esac
@@ -191,33 +264,40 @@ main() {
         echo "error: these pins are for Linux x86_64; on macOS use the tools CONTRIBUTING.md names" >&2
         exit 2
     fi
-    [ "$mode" = github ] && : "${GITHUB_PATH:?not running under GitHub Actions}"
-    mkdir -p "$TOOLS"
+    if [ "$mode" = github ]; then
+        : "${GITHUB_PATH:?not running under GitHub Actions}"
+        verify "$@"
+    else
+        mkdir -p "$TOOLS"
+    fi
+    # A directory added later comes first on PATH, under GitHub Actions and with `shell` alike, so
+    # name `static` after `swift`: its swift-format 604.0.0 must shadow the toolchain's own.
     for component in "$@"; do
         if [ "$mode" = versions ]; then
             versions "$component"
             continue
         fi
+        # github has verified the cache and only emits; install and shell install first.
+        if [ "$mode" != github ]; then
+            component_dirs "$component" >/dev/null
+            "install_$component"
+        fi
+        [ "$mode" = install ] && continue
         case "$component" in
         swift)
-            install_swift
             emit "$mode" path "$(swift_dir)"
             ;;
         static)
-            install_static
             emit "$mode" path "$(static_dir)"
             ;;
         jdk)
-            install_jdk
             emit "$mode" JAVA_HOME "$(jdk_dir)"
             emit "$mode" path "$(jdk_dir)/bin"
             ;;
         kotlin)
-            install_kotlin
             emit "$mode" KOTLINC "$(kotlin_dir)/bin/kotlinc"
             ;;
         android)
-            install_android
             emit "$mode" ANDROID_HOME "$(android_dir)"
             emit "$mode" ANDROID_SDK_ROOT "$(android_dir)"
             emit "$mode" ANDROID_NDK_HOME "$(android_dir)/ndk/27.2.12479018"
