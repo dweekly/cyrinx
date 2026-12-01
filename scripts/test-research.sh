@@ -67,4 +67,6 @@ run_suite() {
 CYRINX_BULK_CODEC_PATH="$CODEC_LIBRARY" run_suite scratch/hw20k
 # The garage tests load the research decoder as the codec, so its pilot-fit switch is reachable.
 CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LIBRARY" run_suite scratch/garage
+# The C3-11 bootstrap bearer spike needs no codec library; its tests use synthetic channels only.
+run_suite scratch/spikes/bootstrap_bearer_c3_11
 echo "Research suites passed with no test skipped."

@@ -1,0 +1,690 @@
+#!/usr/bin/env python3
+"""C3-11 bootstrap bearer spike: legacy D-CSS against the RS(15,11) MFSK floor.
+
+Offline only. Every result is simulated or retained replay (simulation through
+impulse responses deconvolved from retained recordings, with retained room
+tone); none is over-the-air evidence. The contract is preregistration.json,
+committed before this harness ran on the channel set.
+
+    spike.py smoke                # clean-channel round trip, no deciding data
+    spike.py run [--workers N]    # the frozen campaign -> results/
+    spike.py report               # re-derive decision.json and REPORT.md from results/
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import sys
+import time
+from multiprocessing import get_context
+
+import numpy as np
+from scipy import signal
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "scratch", "hw20k"))
+sys.path.insert(0, os.path.join(ROOT, "scratch", "garage"))
+
+import dcss  # noqa: E402
+import mfsk_stream as ms  # noqa: E402
+
+SR = 48000
+PEAK = 0.5
+GAP_S = 0.1
+PPM_SET = (-60, -30, -8, 0, 8, 30, 60)
+MASTER_SEED = 2026113011
+ARTIFACTS = os.environ.get("CYRINX_GARAGE_ARTIFACTS", os.path.expanduser("~/dev/cyrinx-artifacts/garage"))
+RESULTS = os.path.join(HERE, "results")
+CACHE = os.path.join("/tmp", "cyrinx-c3-11-channels.npz")
+IR_HORIZON_MS = 500.0
+
+CONFIGS = ("dcss-legacy-band", "dcss-in-band", "mfsk")
+BANDS = {"dcss-legacy-band": dcss.LEGACY_BAND, "dcss-in-band": (2000.0, 15000.0)}
+CLASSES = {"beacon": 16, "ack": 8, "capability": 64}
+TRIALS = {"beacon": 100, "ack": 40, "capability": 40}
+
+CROSSCAL = [
+    "crosscal-desk-2p5ft-after-level-drop-20261110T185549",
+    "crosscal-desk-2p5ft-run1-20261110T173516",
+    "crosscal-desk-2p5ft-run2-20261110T173626",
+    "crosscal-desk-evening-run1-20261110T214407",
+    "crosscal-desk-rotated-run1-20261111T102735",
+]
+SYNTH = {
+    "synth-desk-m2p": {"t10_ms": 68.7, "drr_db": -5.7, "bandlimit": False},
+    "synth-desk-p2m": {"t10_ms": 109.6, "drr_db": -3.9, "bandlimit": True},
+    "synth-near-m2p": {"t10_ms": 68.7, "drr_db": 6.0, "bandlimit": False},
+}
+
+_CFG = {}
+_CH = None
+
+
+# ------------------------------------------------------------------ seeds
+def trial_seed(cell, cls, i):
+    h = hashlib.sha256(f"cyrinx-c3-11-v1\0{MASTER_SEED}\0{cell}\0{cls}\0{i}".encode()).digest()
+    return int.from_bytes(h[:8], "big")
+
+
+# ------------------------------------------------------------------ candidates
+def cfg(name):
+    if name not in _CFG and name in BANDS:
+        _CFG[name] = dcss.DCSSConfig(BANDS[name])
+    return _CFG.get(name)
+
+
+def tx_frame(name, msg):
+    w = ms.modulate(msg) if name == "mfsk" else dcss.modulate(cfg(name), msg)
+    return w * (PEAK / np.max(np.abs(w)))
+
+
+def airtime_s(name, n):
+    s = ms.frame_samples(n) if name == "mfsk" else dcss.frame_samples(cfg(name), n)
+    return s / SR
+
+
+def receiver(name):
+    return ms.MFSKReceiver() if name == "mfsk" else dcss.DCSSReceiver(cfg(name))
+
+
+def genie(name, rx, start, n):
+    if name == "mfsk":
+        return ms.genie_decode(rx, start, n)
+    return dcss.genie_decode(cfg(name), rx, start)
+
+
+def acq_events(rcv):
+    return rcv.detections if isinstance(rcv, ms.MFSKReceiver) else rcv.locks
+
+
+# ------------------------------------------------------------------ channels
+def build_channel_cache(path=CACHE):
+    """Deconvolve the retained crosscal recordings once (measured responses + room tone)."""
+    import acquire
+    import freqresp as F
+    _, inv = F.make_ess(amp=F.AMP)
+    arrays, meta = {}, {}
+    for stem in CROSSCAL:
+        z = np.load(os.path.join(ARTIFACTS, stem + ".npz"))
+        short = stem.replace("crosscal-desk-", "").rsplit("-", 1)[0]
+        for link, cap, tone in [
+            ("m2p", z["mac_to_phone_capture_all_mics"][:, 0], z["mac_to_phone_tone_all_mics"][:, 0]),
+            ("p2m", z["phone_to_mac_capture"], z["phone_to_mac_tone"]),
+        ]:
+            cap = np.asarray(cap, float)
+            if not np.any(cap):
+                continue
+            acq = acquire.deconvolve(cap, inv, SR, horizon_ms=IR_HORIZON_MS)
+            key = f"{short}-{link}"
+            arrays[f"ir:{key}"] = acq.ir
+            arrays[f"tone:{key}"] = np.asarray(tone, float)
+            meta[key] = {"source": stem, "link": link, "main_tap": int(acq.peak_idx),
+                         "support": acq.support}
+    arrays["meta"] = np.array(json.dumps(meta))
+    np.savez(path, **arrays)
+    return path
+
+
+def channels():
+    global _CH
+    if _CH is None:
+        if not os.path.exists(CACHE):
+            build_channel_cache()
+        z = np.load(CACHE)
+        meta = json.loads(str(z["meta"]))
+        _CH = {k: {"ir": z[f"ir:{k}"], "tone": z[f"tone:{k}"], **v} for k, v in meta.items()}
+    return _CH
+
+
+def synth_ir(profile, rng):
+    p = SYNTH[profile]
+    n = int(IR_HORIZON_MS * SR / 1000)
+    h = np.zeros(n)
+    h[0] = 1.0
+    start = int(0.001 * SR)
+    t = np.arange(n - start) / SR
+    tau_e = (p["t10_ms"] / 1000.0) / math.log(10.0)
+    tail = rng.standard_normal(n - start) * np.exp(-t / (2 * tau_e))
+    tail *= math.sqrt((1.0 / 10 ** (p["drr_db"] / 10)) / np.sum(tail ** 2))
+    h[start:] = tail
+    if p["bandlimit"]:
+        sos = signal.butter(4, [300, 17000], btype="bandpass", fs=SR, output="sos")
+        h = signal.sosfilt(sos, h)
+    return h / math.sqrt(np.sum(h ** 2))
+
+
+def cell_list():
+    cells = []
+    links = sorted(channels().keys())
+    for att in (0, 10, 20):
+        for link in links:
+            cells.append({"id": f"measured-{link}-att{att}", "kind": "measured", "link": link,
+                          "att_db": att, "required": att < 20})
+    for prof in ("synth-desk-m2p", "synth-desk-p2m", "synth-near-m2p"):
+        for snr in (20, 10, 0):
+            cells.append({"id": f"{prof}-snr{snr}", "kind": "synth", "profile": prof,
+                          "snr_db": snr, "required": snr > 0})
+    for f in (7300, 20100):
+        cells.append({"id": f"interferer-{f}-synth-desk-m2p-snr20", "kind": "synth",
+                      "profile": "synth-desk-m2p", "snr_db": 20, "interferer_hz": f, "required": True})
+    for tag, ppm in (("m60", -60), ("p60", 60)):
+        cells.append({"id": f"clock-{tag}-synth-near-m2p-snr20", "kind": "synth",
+                      "profile": "synth-near-m2p", "snr_db": 20, "ppm": ppm, "required": True,
+                      "classes": ["beacon"]})
+    for link in ("2p5ft-run1-m2p", "2p5ft-run1-p2m"):
+        cells.append({"id": f"b2b-{link.replace('2p5ft-', '')}", "kind": "measured", "link": link,
+                      "att_db": 0, "b2b": True, "required": True, "classes": ["beacon"]})
+    for snr in (10, 0):
+        cells.append({"id": f"awgn-snr{snr}", "kind": "awgn", "snr_db": snr, "required": False})
+    return cells
+
+
+_BULK = None
+
+
+def bulk_frame():
+    global _BULK
+    if _BULK is None:
+        import modem
+        c = modem.Config(f_lo=1100.0, f_hi=17000.0, nfft=2048, cp=768, n_sym=8)
+        payload = np.random.default_rng(11).integers(0, 256, c.payload_bytes, dtype=np.uint8).tobytes()
+        w = np.asarray(modem.modulate_frame(c, payload), float)
+        _BULK = w * (PEAK / np.max(np.abs(w)))
+    return _BULK
+
+
+def make_stream(cell, name, msg, seed):
+    """Received stream for one configuration, plus the frame's position in it."""
+    rng = np.random.default_rng(seed)
+    lead = int(rng.integers(int(0.25 * SR), int(0.75 * SR)))
+    ppm = cell.get("ppm", int(rng.choice(PPM_SET)))
+    phase = float(rng.uniform(0, 2 * np.pi))
+    tail_rng = np.random.default_rng([seed, 1])
+    noise_rng = np.random.default_rng([seed, 2])
+    tx = tx_frame(name, msg)
+    pre = [np.zeros(lead)]
+    if cell.get("b2b"):
+        pre.append(bulk_frame())
+    s0 = sum(len(p) for p in pre)
+    post = [bulk_frame()] if cell.get("b2b") else []
+    x = np.concatenate(pre + [tx] + post + [np.zeros(SR)])
+    if cell["kind"] == "measured":
+        ch = channels()[cell["link"]]
+        h, tap = ch["ir"], ch["main_tap"]
+    elif cell["kind"] == "synth":
+        h, tap = synth_ir(cell["profile"], tail_rng), 0
+    else:
+        h, tap = np.array([1.0]), 0
+    y = signal.fftconvolve(x, h)[:len(x)]
+    eps = ppm * 1e-6
+    if ppm:
+        y = signal.resample(y, int(round(len(y) * (1 + eps))))
+    n_frame = len(tx) if name != "mfsk" else ms.frame_samples(len(msg))
+    t_start = (s0 + tap) * (1 + eps)
+    t_end = (s0 + n_frame + tap) * (1 + eps)
+    a, b = int(t_start), int(t_end)
+    if cell["kind"] == "measured":
+        y = y * 10 ** (-cell["att_db"] / 20)
+        tone = ch["tone"]
+        off = int(noise_rng.integers(len(tone)))
+        reps = -(-(len(y) + off) // len(tone))
+        noise = np.tile(tone, reps)[off:off + len(y)]
+    else:
+        sigma = math.sqrt(0.125 / 10 ** (cell["snr_db"] / 10))
+        noise = noise_rng.standard_normal(len(y)) * sigma
+    rx = y + noise
+    if cell.get("interferer_hz"):
+        p_sig = float(np.mean(y[a:b] ** 2))
+        t = np.arange(len(rx)) / SR
+        rx = rx + math.sqrt(2 * p_sig) * np.sin(2 * np.pi * cell["interferer_hz"] * t + phase)
+    return rx, t_start, t_end, ppm
+
+
+def chunk_sizes(n, seed, lo=256, hi=4096):
+    rng = np.random.default_rng([seed, 3])
+    out, total = [], 0
+    while total < n:
+        c = int(round(math.exp(rng.uniform(math.log(lo), math.log(hi)))))
+        c = max(1, min(c, n - total))
+        out.append(c)
+        total += c
+    return out
+
+
+def run_receiver(name, rx, sizes):
+    rcv = receiver(name)
+    pos = 0
+    for c in sizes:
+        rcv.ingest(rx[pos:pos + c])
+        pos += c
+    return rcv
+
+
+def run_trial(task):
+    cell, cls, i = task
+    n = CLASSES[cls]
+    seed = trial_seed(cell["id"], cls, i)
+    msg = np.random.default_rng([seed, 0]).integers(0, 256, n, dtype=np.uint8).tobytes()
+    rows = []
+    for name in CONFIGS:
+        t0 = time.perf_counter()
+        rx, t_start, t_end, ppm = make_stream(cell, name, msg, seed)
+        sizes = chunk_sizes(len(rx), seed)
+        rcv = run_receiver(name, rx, sizes)
+        good = [d for d in rcv.deliveries if d[0] == msg]
+        wrong = [d for d in rcv.deliveries if d[0] != msg]
+        ok = len(good) == 1 and not wrong
+        g = genie(name, rx, int(round(t_start)), n)
+        rows.append({
+            "cell": cell["id"], "class": cls, "trial": i, "seed": seed, "config": name,
+            "ppm": ppm, "ok": ok, "n_deliveries": len(rcv.deliveries), "wrong": len(wrong),
+            "start_err": (int(good[0][1] - round(t_start)) if good else None),
+            "latency_ms": (round(1000 * (good[0][2] - t_end) / SR, 2) if good else None),
+            "genie_ok": g == msg, "acq_events": acq_events(rcv),
+            "sec": round(time.perf_counter() - t0, 3),
+        })
+    return rows
+
+
+# ------------------------------------------------------------------ false acquisition
+FA_SEG_S = 360
+
+
+def fa_corpus_info():
+    tones, ladders = [], []
+    for stem in CROSSCAL:
+        z = np.load(os.path.join(ARTIFACTS, stem + ".npz"))
+        for k in ("mac_to_phone_tone_all_mics", "phone_to_mac_tone"):
+            a = np.asarray(z[k], float)
+            cols = [a] if a.ndim == 1 else [a[:, j] for j in range(a.shape[1])]
+            tones += [(stem, k, j) for j, c in enumerate(cols) if np.any(c)]
+    tones.append(("selfcal-retention-check-20261110T172114", "room_tone", 0))
+    for f in sorted(os.listdir(ARTIFACTS)):
+        if f.startswith("ladder-") and f.endswith(".npz"):
+            z = np.load(os.path.join(ARTIFACTS, f))
+            for k in z.files:
+                if z[k].ndim == 1:
+                    ladders.append((f[:-4], k))
+    return tones, ladders
+
+
+def _load_tone(entry):
+    stem, k, j = entry
+    a = np.asarray(np.load(os.path.join(ARTIFACTS, stem + ".npz"))[k], float)
+    return a if a.ndim == 1 else a[:, j]
+
+
+def fa_segment(corpus, seg):
+    """One FA_SEG_S-second segment of a corpus (deterministic)."""
+    n = FA_SEG_S * SR
+    rng = np.random.default_rng([MASTER_SEED, hash_str(corpus), seg])
+    if corpus == "synthesized-white":
+        return rng.standard_normal(n) * 0.01
+    if corpus == "synthesized-pink":
+        w = np.fft.rfft(rng.standard_normal(n))
+        f = np.fft.rfftfreq(n, 1 / SR)
+        w[1:] /= np.sqrt(f[1:])
+        w[0] = 0
+        x = np.fft.irfft(w, n)
+        return x * (0.01 / np.std(x))
+    tones, ladders = fa_corpus_info()
+    if corpus == "retained-room-tone":
+        uniq = np.concatenate([_load_tone(t) for t in tones])
+        parts, total = [], 0
+        while total < n:
+            off = int(rng.integers(len(uniq)))
+            parts.append(np.roll(uniq, -off))
+            total += len(uniq)
+        return np.concatenate(parts)[:n]
+    if corpus == "retained-bulk-ofdm":
+        allx = np.concatenate([np.asarray(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k], float)
+                               for f, k in ladders])
+        return allx[seg * n:(seg + 1) * n]
+    raise ValueError(corpus)
+
+
+def hash_str(s):
+    return int.from_bytes(hashlib.sha256(s.encode()).digest()[:4], "big")
+
+
+def fa_task(task):
+    corpus, seg, name = task
+    x = fa_segment(corpus, seg)
+    if len(x) == 0:
+        return None
+    t0 = time.perf_counter()
+    rcv = run_receiver(name, x, chunk_sizes(len(x), hash_str(f"{corpus}/{seg}/{name}")))
+    extra = {"header_ok": rcv.header_ok} if hasattr(rcv, "header_ok") else {}
+    return {"corpus": corpus, "segment": seg, "config": name, "seconds": len(x) / SR,
+            "deliveries": len(rcv.deliveries), "acq_events": acq_events(rcv),
+            "sec": round(time.perf_counter() - t0, 2), **extra}
+
+
+def fa_tasks():
+    tones, ladders = fa_corpus_info()
+    ladder_s = sum(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k].shape[0] for f, k in ladders) / SR
+    n_lad = int(math.ceil(ladder_s / FA_SEG_S))
+    segs = {"synthesized-white": 10, "synthesized-pink": 10, "retained-room-tone": 10,
+            "retained-bulk-ofdm": n_lad}
+    tasks = [(c, s, name) for c, k in segs.items() for s in range(k) for name in CONFIGS]
+    unique_tone_s = sum(len(_load_tone(t)) for t in tones) / SR
+    return tasks, {"retained_room_tone_unique_s": unique_tone_s, "retained_room_tone_arrays": len(tones),
+                   "retained_bulk_ofdm_s": ladder_s, "retained_bulk_ofdm_arrays": len(ladders)}
+
+
+# ------------------------------------------------------------------ chunk invariance
+def ci_task(task):
+    cell, i, name, mode = task
+    n = CLASSES["beacon"]
+    seed = trial_seed(cell["id"], "beacon", i)
+    msg = np.random.default_rng([seed, 0]).integers(0, 256, n, dtype=np.uint8).tobytes()
+    rx, *_ = make_stream(cell, name, msg, seed)
+    whole = run_receiver(name, rx, [len(rx)])
+    sizes = [1] * len(rx) if mode == "single" else chunk_sizes(len(rx), seed, 1, 64)
+    chunked = run_receiver(name, rx, sizes)
+    a = [(d[0].hex(), int(d[1])) for d in whole.deliveries]
+    b = [(d[0].hex(), int(d[1])) for d in chunked.deliveries]
+    return {"cell": cell["id"], "trial": i, "config": name, "mode": mode, "whole": a, "chunked": b,
+            "equal": a == b, "n_chunks": len(sizes)}
+
+
+def ci_tasks(cells):
+    by = {c["id"]: c for c in cells}
+    out = []
+    for cid in ("synth-desk-m2p-snr20", "synth-near-m2p-snr20"):
+        for name in CONFIGS:
+            for i in range(10):
+                out.append((by[cid], i, name, "small"))
+    # three one-sample-at-a-time trials per configuration (preregistered)
+    for name in CONFIGS:
+        for i in range(3):
+            out.append((by["synth-near-m2p-snr20"], i, name, "single"))
+    return out
+
+
+# ------------------------------------------------------------------ aggregation
+def wilson_lower(k, n, z=1.959963984540054):
+    if n == 0 or k == 0:
+        return 0.0
+    p = k / n
+    d = 1 + z * z / n
+    c = p + z * z / (2 * n)
+    r = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return max(0.0, (c - r) / d)
+
+
+def n99(p):
+    if p <= 0:
+        return math.inf
+    if p >= 1:
+        return 1
+    n = math.ceil(math.log(0.01) / math.log(1 - p))
+    return n if n <= 1000 else math.inf
+
+
+def aggregate(rows, cells):
+    req = {c["id"]: c["required"] for c in cells}
+    per = {}
+    for r in rows:
+        per.setdefault((r["config"], r["cell"], r["class"]), []).append(r)
+    table = {}
+    for (name, cell, cls), rs in per.items():
+        k = sum(r["ok"] for r in rs)
+        n = len(rs)
+        p_lo = wilson_lower(k, n)
+        nn = n99(p_lo)
+        t = airtime_s(name, CLASSES[cls]) + GAP_S
+        b99 = nn * t
+        table[(name, cell, cls)] = {
+            "config": name, "cell": cell, "class": cls, "required": req[cell], "k": k, "n": n,
+            "p_lo": round(p_lo, 4), "n99": nn, "frame_s": round(t - GAP_S, 4),
+            "b99_s": (round(b99, 3) if math.isfinite(b99) else None),
+            "g99_bps": (round(CLASSES[cls] * 8 / b99, 2) if math.isfinite(b99) else 0.0),
+            "genie_k": sum(r["genie_ok"] for r in rs),
+            "wrong": sum(r["wrong"] for r in rs),
+            "extra": sum(max(0, r["n_deliveries"] - 1) for r in rs if r["ok"] is False),
+        }
+    return table
+
+
+def worst_b99(table, name, cls="beacon"):
+    vals = [v for (n_, _c, c_), v in table.items() if n_ == name and c_ == cls and v["required"]]
+    if not vals:
+        return math.inf, None
+    worst = max(vals, key=lambda v: math.inf if v["b99_s"] is None else v["b99_s"])
+    return (math.inf if worst["b99_s"] is None else worst["b99_s"]), worst["cell"]
+
+
+def decide(table, rows, fa, ci, cells):
+    req = {c["id"] for c in cells if c["required"]}
+    summary = {}
+    for name in CONFIGS:
+        wb, wcell = worst_b99(table, name)
+        lats = sorted(r["latency_ms"] for r in rows
+                      if r["config"] == name and r["ok"] and r["cell"] in req)
+        p99 = lats[min(len(lats) - 1, int(math.ceil(0.99 * len(lats))) - 1)] if lats else None
+        fa_del = sum(f["deliveries"] for f in fa if f["config"] == name)
+        ci_ok = all(c["equal"] for c in ci if c["config"] == name)
+        wrong = sum(r["wrong"] for r in rows if r["config"] == name)
+        e = {
+            "E1_worst_b99_s": (None if not math.isfinite(wb) else wb), "E1_worst_cell": wcell,
+            "E1": math.isfinite(wb) and wb <= 5.0,
+            "E2_false_deliveries": fa_del, "E2": fa_del == 0,
+            "E3_p99_latency_ms": p99, "E3": p99 is not None and p99 <= 500.0,
+            "E4_chunk_invariant": ci_ok, "E4": ci_ok,
+            "E5_wrong_payload_deliveries": wrong, "E5": wrong == 0,
+        }
+        e["meets_bar"] = all(e[k] for k in ("E1", "E2", "E3", "E4", "E5"))
+        summary[name] = e
+    wl = summary["dcss-legacy-band"]["E1_worst_b99_s"]
+    wi = summary["dcss-in-band"]["E1_worst_b99_s"]
+    inf = math.inf
+    rep = "dcss-in-band" if (wi if wi is not None else inf) < (wl if wl is not None else inf) else "dcss-legacy-band"
+    ch, inc = summary[rep], summary["mfsk"]
+    if ch["meets_bar"] and inc["meets_bar"]:
+        choice = rep if ch["E1_worst_b99_s"] <= 0.8 * inc["E1_worst_b99_s"] else "mfsk"
+        step = "2"
+    elif ch["meets_bar"]:
+        choice, step = rep, "3"
+    elif inc["meets_bar"]:
+        choice, step = "mfsk", "3"
+    else:
+        choice, step = "mfsk", "4"
+    return {"challenger_representative": rep, "per_config": summary, "decision_step": step,
+            "selected": choice,
+            "selected_bearer": "RS(15,11) MFSK floor" if choice == "mfsk" else f"legacy D-CSS ({choice})"}
+
+
+# ------------------------------------------------------------------ commands
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for blk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def smoke():
+    """Clean identity channel, no noise: every configuration must deliver every class."""
+    cell = {"id": "smoke", "kind": "awgn", "snr_db": 60, "required": False}
+    bad = 0
+    for cls, n in CLASSES.items():
+        msg = bytes(range(n))
+        for name in CONFIGS:
+            rx, t_start, t_end, _ = make_stream(dict(cell, ppm=0), name, msg, 1)
+            rcv = run_receiver(name, rx, chunk_sizes(len(rx), 1))
+            ok = [d[0] for d in rcv.deliveries] == [msg]
+            bad += not ok
+            print(f"  {name:17s} {cls:10s} {n:3d} B  airtime {airtime_s(name, n)*1000:7.1f} ms  "
+                  f"{'OK' if ok else 'FAIL'}")
+    return 1 if bad else 0
+
+
+def run(workers):
+    os.makedirs(os.path.join(RESULTS, "failures"), exist_ok=True)
+    t0 = time.time()
+    build_channel_cache()
+    cells = cell_list()
+    tasks = [(c, cls, i) for c in cells for cls in c.get("classes", list(CLASSES))
+             for i in range(TRIALS[cls])]
+    ctx = get_context("spawn")
+    rows = []
+    with ctx.Pool(workers) as pool, open(os.path.join(RESULTS, "trials.jsonl"), "w") as fh:
+        for k, rs in enumerate(pool.imap_unordered(run_trial, tasks, chunksize=4), 1):
+            for r in rs:
+                fh.write(json.dumps(r) + "\n")
+            rows += rs
+            if k % 200 == 0 or k == len(tasks):
+                el = time.time() - t0
+                print(f"trials {k}/{len(tasks)}  {el:.0f}s  eta {el / k * (len(tasks) - k):.0f}s", flush=True)
+        ci = list(pool.imap_unordered(ci_task, ci_tasks(cells)))
+        print(f"chunk invariance: {sum(c['equal'] for c in ci)}/{len(ci)} equal", flush=True)
+        fat, fa_meta = fa_tasks()
+        fa = []
+        for k, f in enumerate(pool.imap_unordered(fa_task, fat), 1):
+            if f:
+                fa.append(f)
+            if k % 20 == 0 or k == len(fat):
+                print(f"false-acquisition segments {k}/{len(fat)}  {time.time() - t0:.0f}s", flush=True)
+    with open(os.path.join(RESULTS, "chunk_invariance.json"), "w") as fh:
+        json.dump(ci, fh, indent=1)
+    with open(os.path.join(RESULTS, "false_acquisition.json"), "w") as fh:
+        json.dump({"meta": fa_meta, "segments": sorted(fa, key=lambda f: (f["corpus"], f["segment"], f["config"]))},
+                  fh, indent=1)
+    inputs = {s + ".npz": sha256_file(os.path.join(ARTIFACTS, s + ".npz")) for s in CROSSCAL}
+    _, ladders = fa_corpus_info()
+    for f in sorted({f for f, _ in ladders}):
+        inputs[f + ".npz"] = sha256_file(os.path.join(ARTIFACTS, f + ".npz"))
+    inputs["selfcal-retention-check-20261110T172114.npz"] = sha256_file(
+        os.path.join(ARTIFACTS, "selfcal-retention-check-20261110T172114.npz"))
+    code = {p: sha256_file(os.path.join(ROOT, p)) for p in (
+        "scratch/spikes/bootstrap_bearer_c3_11/preregistration.json",
+        "scratch/spikes/bootstrap_bearer_c3_11/spike.py",
+        "scratch/spikes/bootstrap_bearer_c3_11/dcss.py",
+        "scratch/spikes/bootstrap_bearer_c3_11/mfsk_stream.py",
+        "scratch/hw20k/mfsk.py", "scratch/hw20k/rs16.py", "scratch/hw20k/modem.py",
+        "scratch/garage/acquire.py", "scratch/hw20k/freqresp.py")}
+    manifest = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "wall_s": round(time.time() - t0, 1),
+                "workers": workers, "python": sys.version.split()[0], "numpy": np.__version__,
+                "scipy": __import__("scipy").__version__, "platform": platform.platform(),
+                "evidence_label": "simulated and retained replay; not over-the-air evidence",
+                "master_seed": MASTER_SEED, "trials": len(tasks), "code_sha256": code,
+                "input_sha256": inputs, "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("ir", "tone")}
+                                                     for k, v in channels().items()}}
+    with open(os.path.join(RESULTS, "manifest.json"), "w") as fh:
+        json.dump(manifest, fh, indent=1)
+    report()
+
+
+def load_rows():
+    with open(os.path.join(RESULTS, "trials.jsonl")) as fh:
+        return [json.loads(line) for line in fh]
+
+
+def report():
+    cells = cell_list()
+    rows = load_rows()
+    with open(os.path.join(RESULTS, "chunk_invariance.json")) as fh:
+        ci = json.load(fh)
+    with open(os.path.join(RESULTS, "false_acquisition.json")) as fh:
+        fa_doc = json.load(fh)
+    fa = fa_doc["segments"]
+    table = aggregate(rows, cells)
+    decision = decide(table, rows, fa, ci, cells)
+    cells_out = sorted(table.values(), key=lambda v: (v["config"], v["class"], v["cell"]))
+    with open(os.path.join(RESULTS, "cells.json"), "w") as fh:
+        json.dump(cells_out, fh, indent=1)
+    for name in CONFIGS:
+        fails = [{k: r[k] for k in ("cell", "class", "trial", "seed", "ppm", "n_deliveries", "wrong", "genie_ok")}
+                 for r in rows if r["config"] == name and not r["ok"]]
+        with open(os.path.join(RESULTS, "failures", f"{name}.json"), "w") as fh:
+            json.dump(fails, fh, indent=0)
+    fa_sum = {}
+    for f in fa:
+        d = fa_sum.setdefault((f["corpus"], f["config"]), {"seconds": 0, "deliveries": 0, "acq_events": 0})
+        for k in ("seconds", "deliveries", "acq_events"):
+            d[k] += f[k]
+    decision["false_acquisition"] = [{"corpus": c, "config": n, "hours": round(d["seconds"] / 3600, 3),
+                                      "deliveries": d["deliveries"],
+                                      "acq_events_per_hour": round(d["acq_events"] / (d["seconds"] / 3600), 1)}
+                                     for (c, n), d in sorted(fa_sum.items())]
+    decision["false_acquisition_meta"] = fa_doc["meta"]
+    decision["evidence_label"] = "simulated and retained replay; not over-the-air evidence"
+    with open(os.path.join(RESULTS, "decision.json"), "w") as fh:
+        json.dump(decision, fh, indent=1)
+    write_report(table, decision, rows, cells)
+    print(json.dumps({k: decision[k] for k in ("selected", "decision_step", "challenger_representative")}))
+
+
+def write_report(table, decision, rows, cells):
+    L = ["# C3-11 bootstrap bearer spike: results", "",
+         "Simulated and retained-replay results only; none of this is over-the-air evidence.", "",
+         f"Selected: **{decision['selected_bearer']}** (decision step {decision['decision_step']}; "
+         f"challenger representative `{decision['challenger_representative']}`).", "",
+         "## Bar per configuration", "",
+         "| Config | worst B99 (s) | worst cell | false deliveries | p99 latency (ms) | chunk-invariant | wrong payloads | meets bar |",
+         "|---|---|---|---|---|---|---|---|"]
+    for name, e in decision["per_config"].items():
+        wb = e["E1_worst_b99_s"]
+        L.append(f"| {name} | {'inf' if wb is None else wb} | {e['E1_worst_cell']} | {e['E2_false_deliveries']} | "
+                 f"{e['E3_p99_latency_ms']} | {e['E4_chunk_invariant']} | {e['E5_wrong_payload_deliveries']} | "
+                 f"{e['meets_bar']} |")
+    L += ["", "## Beacon (16 B) delivery per cell", "",
+          "Delivered / trials, with the genie-timing decode count in brackets; B99 in seconds (inf = not reachable).", "",
+          "| Cell | req | " + " | ".join(CONFIGS) + " |", "|---|---|" + "---|" * len(CONFIGS)]
+    for c in cells:
+        if ("beacon" not in c.get("classes", list(CLASSES))):
+            continue
+        parts = []
+        for name in CONFIGS:
+            v = table.get((name, c["id"], "beacon"))
+            if v is None:
+                parts.append("-")
+                continue
+            b = "inf" if v["b99_s"] is None else f"{v['b99_s']:.2f}"
+            parts.append(f"{v['k']}/{v['n']} [{v['genie_k']}] B99 {b}")
+        L.append(f"| {c['id']} | {'yes' if c['required'] else 'no'} | " + " | ".join(parts) + " |")
+    L += ["", "## Net control goodput at 99% (G99, bit/s), required cells", "",
+          "| Config | class | frame airtime (ms) | worst G99 | median G99 | cells with G99 = 0 |", "|---|---|---|---|---|---|"]
+    for name in CONFIGS:
+        for cls in CLASSES:
+            vs = [v for (n_, _c, c_), v in table.items() if n_ == name and c_ == cls and v["required"]]
+            if not vs:
+                continue
+            g = sorted(v["g99_bps"] for v in vs)
+            L.append(f"| {name} | {cls} ({CLASSES[cls]} B) | {vs[0]['frame_s'] * 1000:.1f} | {g[0]:.1f} | "
+                     f"{g[len(g) // 2]:.1f} | {sum(x == 0 for x in g)}/{len(g)} |")
+    L += ["", "## False acquisition", "", "| Corpus | Config | hours | integrity-valid deliveries | acquisition events / h |",
+          "|---|---|---|---|---|"]
+    for f in decision["false_acquisition"]:
+        L.append(f"| {f['corpus']} | {f['config']} | {f['hours']} | {f['deliveries']} | {f['acq_events_per_hour']} |")
+    m = decision["false_acquisition_meta"]
+    L += ["", f"Retained room tone: {m['retained_room_tone_unique_s']:.0f} s unique from "
+          f"{m['retained_room_tone_arrays']} arrays, tiled to 1 h. Retained bulk OFDM recordings: "
+          f"{m['retained_bulk_ofdm_s'] / 60:.1f} min from {m['retained_bulk_ofdm_arrays']} arrays.", ""]
+    with open(os.path.join(RESULTS, "REPORT.md"), "w") as fh:
+        fh.write("\n".join(L) + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["smoke", "run", "report", "cache"])
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    a = ap.parse_args()
+    if a.cmd == "smoke":
+        sys.exit(smoke())
+    if a.cmd == "cache":
+        print(build_channel_cache())
+    elif a.cmd == "run":
+        run(a.workers)
+    else:
+        report()
+
+
+if __name__ == "__main__":
+    main()
