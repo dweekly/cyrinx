@@ -148,6 +148,21 @@ typedef enum {
     CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1 = 1
 } cyrinx_payload_scrambler_t;
 
+/* A receiver the batch decoder can use. The transmitted waveform does not
+ * depend on it. Every registered profile uses CYRINX_RECEIVER_RELEASED_V1;
+ * cyrinx_bulk_internal.h describes the second. */
+typedef enum {
+    /* The batch receiver as released: automatic two-input selection with the
+     * released pilot timing fit and no clock-offset correction. */
+    CYRINX_RECEIVER_RELEASED_V1 = 0,
+    /* Estimate the sample-clock offset between the two devices from the
+     * frame's two training symbols (two passes, searching +/-150 ppm), resample
+     * every channel by it, then run the released automatic two-input selection
+     * with a coherent pilot timing fit that searches for the per-symbol slope
+     * at which all pilots add in phase. */
+    CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1
+} cyrinx_receiver_t;
+
 /* The eight ASCII bytes "CYRXSCR1". */
 #define CYRINX_PAYLOAD_SCRAMBLER_V1_SEED 0x4359525853435231ull
 
