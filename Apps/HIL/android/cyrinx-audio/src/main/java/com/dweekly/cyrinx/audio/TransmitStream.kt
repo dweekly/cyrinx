@@ -1,0 +1,290 @@
+package com.dweekly.cyrinx.audio
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class TransmitOptions(
+    /** Frames per render and write (480 is 10 ms at 48 kHz). */
+    val writeFrames: Int = 480,
+    val eventQueueCapacity: Int = 256,
+    val commandQueueCapacity: Int = 64,
+    val discontinuityCapacity: Int = 256,
+    val discontinuityLogLimit: Int = 1000,
+    val controlIdleMillis: Long = 5,
+    val renderThreadPriority: Int? = -19, // THREAD_PRIORITY_URGENT_AUDIO
+    val threadCpuNanos: () -> Long = { android.os.Debug.threadCpuTimeNanos() },
+)
+
+/**
+ * A running transmit path: a control thread that owns every C control call (enqueue, prepare,
+ * poll_event, snapshot), and a writer thread that calls the C render and writes the samples to
+ * the sink. The waveform is the C transmitter's; this class moves samples and events.
+ *
+ * The writer loop, after start, allocates nothing and creates no JNI object.
+ */
+class TransmitStream(
+    val engine: TxEngine,
+    val render: PcmRender,
+    val options: TransmitOptions = TransmitOptions(),
+) {
+    enum class State { NEW, RUNNING, STOPPED, FAILED, CLOSED }
+
+    @Volatile
+    var state: State = State.NEW
+        private set
+
+    @Volatile
+    var failure: String? = null
+        private set
+
+    private val events = ArrayBlockingQueue<TxEvent>(options.eventQueueCapacity)
+    private val commands = ArrayBlockingQueue<Runnable>(options.commandQueueCapacity)
+    private val ring = DiscontinuityRing(options.discontinuityCapacity)
+    private val buffer: ByteBuffer =
+        ByteBuffer.allocateDirect(options.writeFrames * render.encoding.bytesPerSample).order(ByteOrder.nativeOrder())
+    private val running = AtomicBoolean(false)
+    private var writerThread: Thread? = null
+    private var controlThread: Thread? = null
+    private var controlDone = CountDownLatch(0)
+    private val discontinuityLog = ArrayList<Discontinuity>()
+
+    @Volatile var framesRendered = 0L
+        private set
+    @Volatile var framesWritten = 0L
+        private set
+    @Volatile var shortWrites = 0L
+        private set
+    @Volatile var writeErrors = 0L
+        private set
+    @Volatile var outputUnderruns = 0L
+        private set
+    @Volatile var routeChanges = 0L
+        private set
+    @Volatile var firstFramePosition = -1L
+        private set
+    @Volatile var lastFramePosition = -1L
+        private set
+    @Volatile var renderCpuNanos = 0L
+        private set
+    @Volatile var controlCpuNanos = 0L
+        private set
+    @Volatile var prepared = 0L
+        private set
+    @Volatile var lastSnapshot: TxSnapshot? = null
+        private set
+
+    init {
+        engine.bind(buffer, render.encoding, options.writeFrames)
+    }
+
+    @Synchronized
+    fun start() {
+        check(state == State.NEW) { "start from $state" }
+        running.set(true)
+        controlDone = CountDownLatch(1)
+        state = State.RUNNING
+        controlThread = Thread(::controlLoop, "cyrinx-tx-control").also { it.start() }
+        render.start()
+        writerThread = Thread(::writerLoop, "cyrinx-tx-writer").also { it.start() }
+    }
+
+    /**
+     * Queue one payload for [profileId] on the control thread and wait for the C answer.
+     * Returns the message handle; throws [CyrinxException] with BUSY when the C queue is full.
+     * Must not be called on the control thread.
+     */
+    fun send(profileId: Int, payload: ByteArray, timeoutMillis: Long = 5_000): Long {
+        check(state == State.RUNNING) { "send in $state" }
+        check(Thread.currentThread() !== controlThread) { "send from the control thread would deadlock" }
+        val result = CompletableFuture<Long>()
+        val command = Runnable {
+            try {
+                result.complete(engine.enqueue(profileId, payload.copyOf()))
+            } catch (t: Throwable) {
+                result.completeExceptionally(t)
+            }
+        }
+        if (!commands.offer(command, timeoutMillis, TimeUnit.MILLISECONDS)) {
+            throw CyrinxException(CyrinxStatus.BUSY, "transmit command queue full")
+        }
+        try {
+            return result.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /** Request cancellation of every unfinished message (cyrinx_stream_tx_flush). */
+    fun flush() {
+        commands.offer(Runnable { engine.flush() })
+    }
+
+    fun poll(timeoutMillis: Long): TxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
+
+    /** Stop the writer, then the control thread, and join both. */
+    @Synchronized
+    fun stop(joinMillis: Long = 10_000) {
+        if (state != State.RUNNING && state != State.FAILED) return
+        running.set(false)
+        writerThread?.join(joinMillis)
+        try {
+            render.stop()
+        } catch (t: Throwable) {
+            fail("render stop: ${t.javaClass.simpleName}: ${t.message}")
+        }
+        controlThread?.join(joinMillis)
+        if (writerThread?.isAlive == true || controlThread?.isAlive == true) {
+            fail("threads did not stop within $joinMillis ms")
+        } else if (state != State.FAILED) {
+            state = State.STOPPED
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        if (state == State.CLOSED) return
+        stop()
+        val stuck = writerThread?.isAlive == true || controlThread?.isAlive == true
+        if (!stuck) engine.destroy()
+        render.release()
+        state = State.CLOSED
+    }
+
+    fun discontinuities(): List<Discontinuity> = synchronized(discontinuityLog) { discontinuityLog.toList() }
+
+    private fun fail(reason: String) {
+        if (failure == null) failure = reason
+        state = State.FAILED
+        running.set(false)
+    }
+
+    private fun writerLoop() {
+        options.renderThreadPriority?.let {
+            try {
+                android.os.Process.setThreadPriority(it)
+            } catch (_: Throwable) {
+            }
+        }
+        val cpu = options.threadCpuNanos
+        val cpuStart = cpu()
+        val frames = options.writeFrames
+        var lastUnderruns = -1
+        try {
+            while (running.get()) {
+                if (render.consumeRouteChange()) {
+                    routeChanges += 1
+                    ring.record(DiscontinuityKind.ROUTE_CHANGE, framesRendered, 0, 0)
+                }
+                val status = engine.render(frames)
+                if (status != CyrinxStatus.OK) {
+                    fail("render returned ${CyrinxStatus.name(status)}")
+                    break
+                }
+                framesRendered += frames
+                val n = render.write(buffer, frames)
+                if (n < 0) {
+                    writeErrors += 1
+                    ring.record(DiscontinuityKind.WRITE_ERROR, framesRendered, frames.toLong(), n.toLong())
+                    if (n == ERROR_DEAD_OBJECT) {
+                        fail("render write error $n")
+                        break
+                    }
+                    continue
+                }
+                framesWritten += n
+                if (n < frames) {
+                    shortWrites += 1
+                    ring.record(DiscontinuityKind.SHORT_WRITE, framesRendered, (frames - n).toLong(), 0)
+                }
+                val position = render.framePosition()
+                if (position >= 0) {
+                    if (firstFramePosition < 0) firstFramePosition = position
+                    lastFramePosition = position
+                }
+                val underruns = render.underrunCount()
+                if (underruns >= 0) {
+                    if (lastUnderruns >= 0 && underruns > lastUnderruns) {
+                        outputUnderruns += (underruns - lastUnderruns)
+                        ring.record(DiscontinuityKind.OUTPUT_UNDERRUN, framesRendered, 0, (underruns - lastUnderruns).toLong())
+                    }
+                    lastUnderruns = underruns
+                }
+            }
+        } catch (t: Throwable) {
+            fail("writer thread: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            renderCpuNanos = cpu() - cpuStart
+        }
+    }
+
+    private fun controlLoop() {
+        val cpu = options.threadCpuNanos
+        val cpuStart = cpu()
+        try {
+            while (true) {
+                val writerRunning = writerThread?.isAlive == true || running.get()
+                val command = commands.poll(options.controlIdleMillis, TimeUnit.MILLISECONDS)
+                command?.run()
+                while (true) {
+                    engine.prepare() ?: break
+                    prepared += 1
+                }
+                while (events.remainingCapacity() > 0) {
+                    val event = engine.pollEvent() ?: break
+                    events.offer(event)
+                }
+                lastSnapshot = engine.snapshot()
+                synchronized(discontinuityLog) {
+                    val before = discontinuityLog.size
+                    ring.drainTo(discontinuityLog)
+                    if (discontinuityLog.size > options.discontinuityLogLimit) {
+                        discontinuityLog.subList(maxOf(before, options.discontinuityLogLimit), discontinuityLog.size)
+                            .clear()
+                    }
+                }
+                if (!writerRunning) break
+            }
+            // Commands that arrived after stop are refused, not left waiting.
+            while (true) {
+                val command = commands.poll() ?: break
+                command.run()
+            }
+        } catch (t: Throwable) {
+            fail("control thread: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            controlCpuNanos = cpu() - cpuStart
+            controlDone.countDown()
+        }
+    }
+
+    fun report(): Map<String, Any?> = linkedMapOf(
+        "state" to state.name,
+        "failure" to failure,
+        "render" to render.describe(),
+        "write_frames" to options.writeFrames,
+        "frames_rendered" to framesRendered,
+        "frames_written" to framesWritten,
+        "short_writes" to shortWrites,
+        "write_errors" to writeErrors,
+        "output_underruns" to outputUnderruns,
+        "route_changes" to routeChanges,
+        "first_frame_position" to firstFramePosition,
+        "last_frame_position" to lastFramePosition,
+        "prepared" to prepared,
+        "render_cpu_ns" to renderCpuNanos,
+        "control_cpu_ns" to controlCpuNanos,
+        "discontinuities_recorded" to ring.recorded,
+        "discontinuities_dropped_from_ring" to ring.dropped,
+        "snapshot" to lastSnapshot,
+    )
+
+    companion object {
+        const val ERROR_DEAD_OBJECT = -6
+    }
+}
