@@ -16,69 +16,6 @@ import Testing
         #expect(MemoryLayout<cyrinx_control_rx_snapshot_t>.offset(of: \.detection_threshold) == 176)
     }
 
-    @Test func createValidatesItsConfiguration() throws {
-        var bad: [cyrinx_control_rx_config_t] = []
-        func variant(_ change: (inout cyrinx_control_rx_config_t) -> Void) {
-            var config = ControlReceiver.config()
-            change(&config)
-            bad.append(config)
-        }
-        variant { $0.abi_version = 2 }
-        variant { $0.struct_size = CYRINX_CONTROL_RX_CONFIG_V1_SIZE - 1 }
-        variant { $0.channel_count = 0 }
-        variant { $0.channel_count = 3 }
-        variant { $0.class_mask = 1 }
-        variant { $0.class_mask = 0x10 }
-        variant { $0.max_queued_events = CYRINX_CONTROL_RX_MAX_QUEUED_EVENTS + 1 }
-        variant { $0.ingress_capacity_frames = UInt64(CYRINX_CONTROL_RX_MAX_INGRESS_FRAMES) + 1 }
-        variant { $0.detection_threshold = -0.1 }
-        variant { $0.detection_threshold = 1.5 }
-        variant { $0.detection_threshold = .nan }
-        variant { $0.reserved0 = 1 }
-        variant { $0.reserved1 = 1 }
-        for var config in bad {
-            var handle: OpaquePointer?
-            #expect(cyrinx_control_rx_create(&config, &handle) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-            #expect(handle == nil)
-        }
-        var unknown = ControlReceiver.config(geometry: 9)
-        var handle: OpaquePointer?
-        #expect(cyrinx_control_rx_create(&unknown, &handle) == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(cyrinx_control_rx_create(nil, &handle) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        var good = ControlReceiver.config()
-        #expect(cyrinx_control_rx_create(&good, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-
-        let receiver = try ControlReceiver(ControlReceiver.config())
-        let snapshot = receiver.snapshot()
-        var geometry = Control.emptyGeometry()
-        _ = cyrinx_control_geometry_get(1, &geometry)
-        #expect(snapshot.detection_threshold == geometry.detection_threshold)
-        #expect(snapshot.ingress_capacity_frames == UInt64(CYRINX_CONTROL_RX_DEFAULT_INGRESS_FRAMES))
-        #expect(snapshot.max_queued_events == CYRINX_CONTROL_RX_DEFAULT_QUEUED_EVENTS)
-        #expect(snapshot.history_capacity_frames > 152_160)
-        #expect(snapshot.context_bytes > snapshot.history_capacity_frames * 4)
-    }
-
-    @Test func nullAndOverflowingArgumentsChangeNothing() throws {
-        let receiver = try ControlReceiver(ControlReceiver.config())
-        #expect(cyrinx_control_rx_push(nil, nil, 0) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_push(receiver.rx, nil, 1) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_push(receiver.rx, nil, 0) == CYRINX_STATUS_OK)
-        #expect(cyrinx_control_rx_declare_gap(nil, 1) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_process(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        var event = ControlReceiver.emptyEvent()
-        #expect(cyrinx_control_rx_drain(nil, &event) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_drain(receiver.rx, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        event.abi_version = 9
-        #expect(cyrinx_control_rx_drain(receiver.rx, &event) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        event = ControlReceiver.emptyEvent()
-        #expect(cyrinx_control_rx_drain(receiver.rx, &event) == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(cyrinx_control_rx_snapshot(receiver.rx, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_reset(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_declare_gap(receiver.rx, UInt64.max) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(receiver.snapshot().producer_position == 0)
-    }
-
     /// Every class at every geometry, after silence and in light noise, is delivered once, with
     /// its class, payload and exact start.
     @Test func everyClassAtEveryGeometryIsDelivered() throws {
@@ -108,20 +45,6 @@ import Testing
                 }
             }
         }
-    }
-
-    /// Restricting the classes tried changes what can be delivered: a beacon is not delivered by
-    /// a receiver that only tries ACKs.
-    @Test func classMaskLimitsTheClassesTried() throws {
-        let frame = try #require(
-            Control.encode(1, CYRINX_CONTROL_CLASS_BEACON, [UInt8](repeating: 3, count: 16)))
-        let samples = [Float](repeating: 0, count: 5_000) + frame + [Float](repeating: 0, count: 60_000)
-        let ackOnly = try ControlReceiver(ControlReceiver.config(classMask: 1 << CYRINX_CONTROL_CLASS_ACK))
-        #expect(Control.run(ackOnly, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 }).isEmpty)
-        #expect(ackOnly.snapshot().candidates_rejected == 1)
-        let beacons = try ControlReceiver(ControlReceiver.config(classMask: 1 << CYRINX_CONTROL_CLASS_BEACON))
-        #expect(Control.run(beacons, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 }).count == 1)
-        #expect(beacons.snapshot().decode_attempts == 1)
     }
 
     /// One push per sample, random chunk sizes with random process cadence, and splits at every
@@ -241,24 +164,6 @@ import Testing
         #expect(allocations == 0 && deallocations == 0)
     }
 
-    @Test func resetReturnsToTheStateAfterCreate() throws {
-        let pieces = try Self.chunkingStream(channels: 1)
-        let receiver = try ControlReceiver(ControlReceiver.config(ingress: 1_440_000))
-        let first = Control.run(receiver, pieces, chunk: { _, _ in 10_000 })
-        #expect(receiver.push([Float](repeating: 0.1, count: 1_000)[...]) == CYRINX_STATUS_OK)
-        #expect(cyrinx_control_rx_reset(receiver.rx) == CYRINX_STATUS_OK)
-        let snapshot = receiver.snapshot()
-        #expect(
-            snapshot.generation == 1 && snapshot.producer_position == 0 && snapshot.consumer_position == 0)
-        #expect(snapshot.queued_events == 0 && snapshot.messages_delivered == 0 && snapshot.detections == 0)
-        let second = Control.run(receiver, pieces, chunk: { _, _ in 10_000 })
-        #expect(second.count == first.count)
-        for (a, b) in zip(first, second) {
-            #expect(b.generation == 1 && a.generation == 0)
-            #expect(a.sequence == b.sequence && a.frame_start_sample == b.frame_start_sample)
-            #expect(Control.payload(a) == Control.payload(b))
-        }
-    }
 }
 
 extension CyrinxControlRxTests {

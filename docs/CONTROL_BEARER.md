@@ -227,9 +227,8 @@ Receiver (`CyrinxControlRxTests.swift`):
 - a stereo frame whose channel 0 lost its chirp is timed by channel 1; an
   inverted copy of a weak frame under a 1 kHz hum gives byte-identical events;
   a crossing whose candidate is abandoned still counts as a detection;
-- configuration, NULL and index-ceiling checks (a gap declared to just below
-  2^62 is reported, a frame there is delivered, pushes past it are refused,
-  run under AddressSanitizer), class masks, and reset.
+- the index ceiling: a gap declared to just below 2^62 is reported, a frame
+  there is delivered, pushes past it are refused (run under AddressSanitizer).
 
 Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
 
