@@ -8,10 +8,14 @@ This is an Android HIL companion app for `cyrinx` with:
 - ADB-automatable controls for fully scripted test runs
 
 The portable C implementation is the canonical wideband bulk-PHY decoder.
-Android currently uses the C decoder on the host after tokenized PCM capture;
-it does not yet bind that decoder through JNI. `BulkDemod.kt` is retained as a
+The `cyrinx-audio` library module builds it with the NDK and connects it to
+`AudioRecord` and `AudioTrack` through JNI; the `stream_rx`, `stream_tx`,
+`stream_file` and `stream_selftest` commands (debug builds only) drive it on the
+phone. [docs/ANDROID_AUDIO.md](../../../docs/ANDROID_AUDIO.md) describes the
+library and the commands. The older campaigns below capture PCM on the phone
+and decode it with the C decoder on the host. `BulkDemod.kt` is retained as a
 legacy on-device control decoder for its one fixed profile, not as a co-equal
-source of PHY behavior.
+source of PHY behavior; the streaming path does not use it.
 
 ## Build + Install
 
