@@ -1,21 +1,50 @@
+import Foundation
 import Testing
 
 @testable import CyrinxChatApp
 
+/// Reads the fixture the Kotlin `ChatDisplayTextTest` also reads, so the two cannot drift.
 @Suite("ChatDisplayText: peer text shown, never interpreted")
 struct ChatDisplayTextTests {
-    @Test("ordinary text, line feeds, tabs and non-Latin scripts pass unchanged")
-    func passThrough() {
-        let text = "hello\n\tworld — привет 你好 مرحبا 👋 **not bold**"
-        #expect(ChatDisplayText.visible(text) == text)
+    struct Case {
+        let name: String
+        let input: String
+        let expected: String
     }
 
-    @Test("terminal escapes, C1 controls and bidi overrides become visible")
-    func escapes() {
-        #expect(ChatDisplayText.visible("\u{1B}[2J") == "\\u{001B}[2J")
-        #expect(ChatDisplayText.visible("a\rb\u{7F}") == "a\\u{000D}b\\u{007F}")
-        #expect(ChatDisplayText.visible("\u{9B}31m") == "\\u{009B}31m")
-        #expect(ChatDisplayText.visible("x\u{202E}gnp.exe") == "x\\u{202E}gnp.exe")
-        #expect(ChatDisplayText.visible("\u{2066}\u{200F}\u{061C}") == "\\u{2066}\\u{200F}\\u{061C}")
+    static func cases() throws -> [Case] {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/display-text.jsonl")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        return try text.split(separator: "\n").map { line in
+            let object = try #require(
+                try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: String])
+            func decode(_ key: String) throws -> String {
+                let hex = try #require(object[key])
+                var bytes: [UInt8] = []
+                var index = hex.startIndex
+                while index < hex.endIndex {
+                    let next = hex.index(index, offsetBy: 2)
+                    bytes.append(try #require(UInt8(hex[index..<next], radix: 16)))
+                    index = next
+                }
+                // Not String(bytes:encoding:), which drops a leading byte order mark.
+                return String(decoding: bytes, as: UTF8.self)
+            }
+            return Case(
+                name: object["name"] ?? "?", input: try decode("input_utf8_hex"),
+                expected: try decode("expected_utf8_hex"))
+        }
+    }
+
+    @Test("every shared fixture case")
+    func sharedFixture() throws {
+        let all = try Self.cases()
+        #expect(all.count >= 27)
+        for c in all {
+            #expect(ChatDisplayText.visible(c.input) == c.expected, "\(c.name)")
+        }
     }
 }

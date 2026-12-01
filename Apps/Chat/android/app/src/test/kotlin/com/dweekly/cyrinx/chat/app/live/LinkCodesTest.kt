@@ -2,6 +2,7 @@ package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -44,13 +45,21 @@ class LinkCodesTest {
         assertEquals("renderFailed", LinkCodes.reasonName(header.getValue("CYRINX_LINK_REASON_RENDER_FAILED")))
     }
 
+    /** The fixture the Swift ChatDisplayTextTests also reads, so the two cannot drift. */
     @Test
-    fun displayTextMakesControlsVisible() {
-        val plain = "hello\n\tworld — привет 你好 مرحبا 👋 **not bold**"
-        assertEquals(plain, ChatDisplayText.visible(plain))
-        assertEquals("\\u{001B}[2J", ChatDisplayText.visible("\u001B[2J"))
-        assertEquals("a\\u{000D}b\\u{007F}", ChatDisplayText.visible("a\rb\u007F"))
-        assertEquals("\\u{009B}31m", ChatDisplayText.visible("\u009B31m"))
-        assertEquals("x\\u{202E}gnp.exe", ChatDisplayText.visible("x‮gnp.exe"))
+    fun displayTextMatchesTheSharedFixture() {
+        fun utf8(hex: String) = String(ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }, Charsets.UTF_8)
+        val lines = File("../fixtures/display-text.jsonl").readLines().filter { it.isNotBlank() }
+        assertTrue(lines.size >= 27)
+        for (line in lines) {
+            fun field(name: String) = Regex("\"$name\": \"([^\"]*)\"").find(line)!!.groupValues[1]
+            assertEquals(field("name"), utf8(field("expected_utf8_hex")), ChatDisplayText.visible(utf8(field("input_utf8_hex"))))
+        }
+    }
+
+    /** Kotlin strings can hold a lone surrogate (Swift strings cannot, so it is not in the fixture). */
+    @Test
+    fun aLoneSurrogateIsEscaped() {
+        assertEquals("a\\u{D800}b", ChatDisplayText.visible("a\uD800b"))
     }
 }
