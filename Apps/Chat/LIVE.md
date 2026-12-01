@@ -27,7 +27,9 @@ would show it.
 | Profiles | transmit 12, receive 14 | transmit 14, receive 12, stereo unprocessed capture |
 | Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | `-e chat.simulated false`, debuggable builds only |
 | Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
-| Microphone | audio-input entitlement; macOS asks on first use | system permission dialog before any audio opens (`RECORD_AUDIO` in the debug manifest only) |
+| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug manifest only, removed from the release manifest |
+| Trusted launch | the app's own launch arguments | debuggable build and `adb shell setprop debug.cyrinx.chat.live 1` |
+| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | leaving the app ends the session |
 | Without a window | `chat-live-peer` (same model and adapter) | none |
 
 The simulated pair stays the default on both platforms, and its golden traces
@@ -121,9 +123,13 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
-By hand: launch the Mac app with `-chat.simulated false` and the phone app with
-`adb shell am start -n com.dweekly.cyrinx.chat.app/.MainActivity --es chat.simulated false`;
-type on either side once both show connected.
+By hand: launch the Mac app with `-chat.simulated false` (it asks for the
+microphone first) and the phone app with
+`adb shell setprop debug.cyrinx.chat.live 1` then
+`adb shell am start -n com.dweekly.cyrinx.chat.app/.MainActivity --es chat.simulated false`
+(debuggable builds only; the property is the trusted-launch gate, so another
+app's intent cannot start recording; API 28 or later); type on either side
+once both show connected.
 
 App-only launch arguments (not in `CONTRACT.md` 5's registry):
 `chat.speakers` (Mac), and for the bench `chat.live.sendText`,

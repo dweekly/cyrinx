@@ -18,7 +18,9 @@ same hash.
 
 It takes the bench audio lock, names every run uniquely, retains everything under
 scratch/garage/retain.py's directory (outside the checkout), grants the chat app the microphone
-permission with `pm grant` (there is nobody to tap the dialog), and never touches the HIL app. No
+permission with `pm grant` (there is nobody to tap the dialog), sets the shell-only property
+debug.cyrinx.chat.live to 1 for the run (the chat app's trusted-launch gate) and back to 0, and
+never touches the HIL app. No
 volume is changed unless --mac-volume is given; then the Mac's output is set, read back and
 restored.
 
@@ -48,6 +50,7 @@ import retain  # noqa: E402
 CHAT_PKG = "com.dweekly.cyrinx.chat.app"
 CHAT_ACT = f"{CHAT_PKG}/.MainActivity"
 CHAT_TAG = "CyrinxChat"
+LIVE_PROP = "debug.cyrinx.chat.live"
 LIVE_PACKAGE = ROOT / "Apps/Chat/apple/CyrinxChatLive"
 ANDROID_DIR = ROOT / "Apps/Chat/android"
 APPLE_DIR = ROOT / "Apps/Chat/apple"
@@ -183,6 +186,8 @@ def main():
             checked(["install", "-r", str(apk)], "chat app install")  # -r keeps data; HIL untouched
         facts["phone"] = harness.collect_android_target_provenance(package=CHAT_PKG)
         checked(["shell", "pm", "grant", CHAT_PKG, "android.permission.RECORD_AUDIO"], "microphone grant")
+        # Live mode needs this shell-only property (a trusted launch); cleared again below.
+        checked(["shell", "setprop", LIVE_PROP, "1"], "live-mode property")
         checked(["shell", "am", "force-stop", CHAT_PKG], "chat app stop")  # a fresh session, never HIL
         checked(["shell", "input", "keyevent", "KEYCODE_WAKEUP"], "wake")
         checked(["shell", "wm", "dismiss-keyguard"], "keyguard dismiss")
@@ -213,6 +218,7 @@ def main():
         if pulled.returncode == 0 and pulled.stdout:
             unique(folder, "phone.result.json").write_bytes(pulled.stdout)
         unique(folder, "phone.log.txt").write_text("\n".join(chat_log("chat live")) + "\n")
+        harness.adb(["shell", "setprop", LIVE_PROP, "0"])
     facts["mac_output_after"] = harness.mac_get_output_state()
 
     def load(name):
