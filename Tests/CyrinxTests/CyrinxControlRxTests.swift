@@ -161,6 +161,8 @@ import Testing
         let messages = reference.filter { $0[8] == UInt8(CYRINX_CONTROL_RX_EVENT_MESSAGE) }
         let gaps = reference.filter { $0[8] == UInt8(CYRINX_CONTROL_RX_EVENT_GAP) }
         #expect(messages.count == 4)  // ACK, beacon, capability, ACK; the cut capability is not
+        // The first ACK needed the RS decoder: rs_corrected (offset 32) is nonzero.
+        #expect(messages.first.map { $0[32] | $0[33] | $0[34] | $0[35] } ?? 0 != 0)
         #expect(gaps.count == 1)
         var chunkings = [Chunking(name: "one sample", chunk: { _, _ in 1 }, processNow: { true })]
         for seed in 0..<4 {
@@ -183,6 +185,28 @@ import Testing
             let receiver = try ControlReceiver(ControlReceiver.config(channels: channels, ingress: 1_440_000))
             let events = Control.run(receiver, pieces, chunk: chunking.chunk, processNow: chunking.processNow)
             #expect(events.map(Control.bytes) == reference, "\(chunking.name)")
+        }
+    }
+
+    /// A gap that cuts only the later channel's copy of a frame still delivers it from the earlier
+    /// channel, alone; the combined path needs both copies.
+    @Test func aGapCuttingOneChannelStillDecodesTheOther() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let early = ack + [Float](repeating: 0, count: 64)
+        let late = [Float](repeating: 0, count: 64) + ack
+        for (gapAt, delivered) in [(ack.count, true), (ack.count + 64, true), (ack.count - 1, false)] {
+            let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+            let samples = Control.interleave([early, late])
+            _ = receiver.push(samples[0..<(2 * gapAt)])
+            #expect(cyrinx_control_rx_declare_gap(receiver.rx, 0) == CYRINX_STATUS_OK)
+            let events = receiver.processAndDrain()
+            let messages = events.filter { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }
+            #expect(messages.count == (delivered ? 1 : 0), "gap at \(gapAt)")
+            #expect(events.last?.kind == CYRINX_CONTROL_RX_EVENT_GAP)
+            if delivered, let message = messages.first {
+                #expect(Control.payload(message) == [1, 2, 3, 4, 5, 6, 7, 8])
+                #expect(gapAt > ack.count || message.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL0)
+            }
         }
     }
 
@@ -210,9 +234,13 @@ import Testing
         }
         producer.start()
         var events: [[UInt8]] = []
+        var ahead = 0
         while !done.isSet {
             events += receiver.processAndDrain().map(Control.bytes)
+            let snapshot = receiver.snapshot()
+            if snapshot.consumer_position > snapshot.producer_position { ahead += 1 }
         }
+        #expect(ahead == 0, "the worker consumed past the published producer position")
         events += receiver.processAndDrain().map(Control.bytes)
         #expect(events == reference)
     }
@@ -295,7 +323,13 @@ extension CyrinxControlRxTests {
         let beacon = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_BEACON, random.bytes(16)))
         let capability = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_CAPABILITY, random.bytes(40)))
         let silence = [Float](repeating: 0, count: 7_777)
-        let first = silence + ack + beacon + silence + capability.prefix(60_000)
+        // A 2 kHz tone at 0.3 over the first ACK's first symbol forces at least one wrong tone
+        // decision, so the reference needs an RS correction (asserted in the chunking test).
+        var damaged = ack
+        for n in 8_160..<(8_160 + 5_760) {
+            damaged[n] += Float(0.3 * sin(2 * Double.pi * 2_000 * Double(n) / 48_000))
+        }
+        let first = silence + damaged + beacon + silence + capability.prefix(60_000)
         let second = silence + capability + silence + ack + silence
         func piece(_ mono: [Float], gap: UInt64?) -> Control.Piece {
             let lanes = (0..<channels).map { _ in noisy(mono) }
@@ -309,7 +343,8 @@ extension CyrinxControlRxTests {
         let (ack, beacon, capability) = (42_720, 54_240, 152_160)
         var edges = [7_777, 7_777 + 5_760, 7_777 + ack, 7_777 + ack + 5_760, 7_777 + ack + beacon]
         edges += [2 * 7_777 + ack + beacon, 2 * 7_777 + ack + beacon + 5_760]
-        edges += [7_777 + 5_760, 7_777 + capability, 2 * 7_777 + capability, 2 * 7_777 + capability + ack]
+        edges += [7_777 + 5_760, 7_777 + capability, 2 * 7_777 + capability, 2 * 7_777 + capability + 5_760]
+        edges.append(2 * 7_777 + capability + ack)
         return edges.sorted()
     }()
 

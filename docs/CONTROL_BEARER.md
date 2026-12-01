@@ -132,7 +132,9 @@ How it decides, all on absolute sample positions:
    below 1.3 marking an erasure (at most four per codeword, least confident
    first), RS errors-only then with erasures, then the CRC, length and padding
    checks. Two channels try channel 0, channel 1, then the sum of both energy
-   matrices each normalized to unit total, as `mfsk.demodulate` does.
+   matrices each normalized to unit total, as `mfsk.demodulate` does. If a
+   gap ends the segment first, a channel whose own frame lies wholly before
+   it is still decoded alone; the combined path needs both.
 4. **Resume.** After a delivery the search resumes 480 samples before the
    frame's end, so a frame sent back to back is not stepped over; after a
    detection that decodes as nothing, 2,400 samples after the detection.
@@ -204,7 +206,7 @@ Receiver (`CyrinxControlRxTests.swift`):
   light noise: delivered once, with its class, payload and exact start and
   end sample;
 - **chunk independence**: a stream of four deliverable frames (two back to
-  back), noise that forces RS corrections, a declared gap and a frame cut by
+  back), noise, a tone that forces an RS correction (asserted), a declared gap and a frame cut by
   it, mono and stereo, pushed as one sample at a time, as four seeded random
   chunk sequences (1 to 50,000 frames) with `process` called after a random
   third of the pushes, and with pushes ending one before, at and one after
@@ -216,6 +218,9 @@ Receiver (`CyrinxControlRxTests.swift`):
 - `push` and `declare_gap` make no allocator call, in 48,000+ calls of 1 to
   4,096 frames, counted by the `CRealtimeProbe` allocator hook, whose negative
   control (one malloc and free) is counted; `process` made none either;
+- a gap that cuts only the later channel's copy of a frame still delivers it
+  from the earlier channel;
+- the worker never consumes past the producer position a snapshot reports;
 - configuration, NULL and index-ceiling checks (a gap declared to just below
   2^62 is reported, a frame there is delivered, pushes past it are refused,
   run under AddressSanitizer), class masks, and reset.

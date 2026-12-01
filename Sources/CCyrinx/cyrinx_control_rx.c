@@ -421,15 +421,19 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
         (uint64_t)frames > CYRINX_CONTROL_RX_MAX_POSITION - rx->producer_position) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
+    /* Every frame of this call takes an index, stored or dropped. The new
+     * position is published before any release store makes its samples or gap
+     * visible, so a worker never consumes past the producer position a
+     * snapshot reports. */
+    rx->producer_position += frames;
+    publish_position(rx);
     if (rx->pending_gap && !try_publish_gap(rx)) {
         /* no gap record free: this input joins the waiting gap */
         if (frames != 0) {
             rx->pending_missing += frames;
             rx->pending_causes |= CYRINX_CONTROL_RX_GAP_OVERFLOW;
-            rx->producer_position += frames;
             add_counter(&rx->overflow_events, 1);
             add_counter(&rx->overflow_dropped, frames);
-            publish_position(rx);
         }
         return CYRINX_STATUS_ERR_BUSY;
     }
@@ -452,7 +456,6 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
         done += run;
     }
     atomic_store_explicit(&rx->ring_write, write + store, memory_order_release);
-    rx->producer_position += store;
     const uint64_t occupancy = write + store - read;
     if (occupancy > atomic_load_explicit(&rx->ingress_high_water, memory_order_relaxed)) {
         atomic_store_explicit(&rx->ingress_high_water, occupancy, memory_order_relaxed);
@@ -462,11 +465,9 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
         const uint64_t dropped = (uint64_t)frames - store;
         add_counter(&rx->overflow_events, 1);
         add_counter(&rx->overflow_dropped, dropped);
-        rx->producer_position += dropped;
         add_gap(rx, dropped, CYRINX_CONTROL_RX_GAP_OVERFLOW);
         status = CYRINX_STATUS_ERR_BUSY;
     }
-    publish_position(rx);
     return status;
 }
 
@@ -475,10 +476,10 @@ cyrinx_abi_status_t cyrinx_control_rx_declare_gap(cyrinx_control_rx_t *rx, uint6
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     rx->producer_position += missing_frames;
+    publish_position(rx); /* before the gap record's release store */
     add_counter(&rx->declared_gaps, 1);
     add_counter(&rx->declared_gap_samples, missing_frames);
     add_gap(rx, missing_frames, CYRINX_CONTROL_RX_GAP_DECLARED);
-    publish_position(rx);
     return rx->pending_gap ? CYRINX_STATUS_ERR_BUSY : CYRINX_STATUS_OK;
 }
 
@@ -836,19 +837,24 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
 }
 
 /* Try class k of the current candidate on each path. */
-static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k) {
+/* Try class k on the channels in `usable` (bit c: channel c's frame is
+ * wholly present), then on the combined energies when both channels are. */
+static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usable) {
     const layout_t *l = &rx->class_layout[k];
     const uint32_t cls = rx->class_id[k];
     const uint32_t slot = class_slot(cls);
     decode_result_t r;
     uint32_t path = 0;
     for (uint32_t c = 0; c < rx->channels && path == 0; ++c) {
+        if ((usable & (1u << c)) == 0) {
+            continue;
+        }
         symbol_energies(rx, c, l->symbols);
         if (decode_energies(rx->energy[c], l, slot, &r)) {
             path = c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
-    if (path == 0 && rx->channels == 2) {
+    if (path == 0 && rx->channels == 2 && usable == 3u) {
         const size_t n = (size_t)l->symbols * TONES;
         double sum[2] = {0.0, 0.0};
         for (uint32_t c = 0; c < 2; ++c) {
@@ -964,13 +970,24 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
         to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
         return STEP_PROGRESS;
     }
-    const uint64_t need = candidate_max_start(rx) + rx->class_frame[rx->class_index];
-    if (rx->seg_end_known && need > rx->seg_end) {
-        rx->abandoned++;
-        to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
-        return STEP_PROGRESS;
-    }
-    if (hist_end(rx) < need) {
+    /* Normally every channel's frame is awaited. When the segment has ended
+     * (a gap), a channel whose own frame lies wholly before the gap is still
+     * decoded alone; the combined path needs both. */
+    const uint64_t frame = rx->class_frame[rx->class_index];
+    uint32_t usable = rx->channels == 2 ? 3u : 1u;
+    if (rx->seg_end_known) {
+        usable = 0;
+        for (uint32_t c = 0; c < rx->channels; ++c) {
+            if (rx->start[c] + frame <= rx->seg_end) {
+                usable |= 1u << c;
+            }
+        }
+        if (usable == 0) {
+            rx->abandoned++;
+            to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
+            return STEP_PROGRESS;
+        }
+    } else if (hist_end(rx) < candidate_max_start(rx) + frame) {
         return STEP_WAIT;
     }
     if (candidate_min_start(rx) < rx->hist_base) {
@@ -982,7 +999,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
     }
     rx->decode_attempts++;
     const uint32_t k = rx->class_index;
-    if (decode_candidate(rx, k)) {
+    if (decode_candidate(rx, k, usable)) {
         rx->delivered++;
         to_search(rx, candidate_min_start(rx) + rx->class_frame[k] - CYRINX_CONTROL_RX_RESUME_BEFORE_END);
     } else {
