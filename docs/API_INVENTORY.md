@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1010 classified identities comprise the complete surface emitted by the
+The 1099 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 300 | 126 | 570 |
-| **Total** | **98** | **225** | **446** | **241** | **1010** |
+| C | 45 | 99 | 389 | 126 | 659 |
+| **Total** | **98** | **225** | **535** | **241** | **1099** |
 
 The Swift total includes 433 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -56,6 +56,7 @@ The C total includes all declarations from every header in
 | `cyrinx_profiles.h` | 0 | 0 | 87 | 0 | 87 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_measure.h` | 0 | 0 | 89 | 0 | 89 |
 
 ## Reviewed Swift decisions
 
@@ -170,6 +171,10 @@ legacy signature/key/security inputs to explicit `SecurityStatus`.
 The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
 transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
 experimental until C3-10 promotes.
+
+The entries of `cyrinx_measure.h`, the C3-20a canonical link measurements
+([MEASUREMENTS.md](MEASUREMENTS.md)), are new surface classified experimental
+until C3-20a promotes.
 
 ### Replace
 

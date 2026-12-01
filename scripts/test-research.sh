@@ -42,6 +42,12 @@ clang -std=c11 -O2 -dynamiclib -Dkiss_fft_scalar=double \
 CODEC_LIBRARY="$ROOT_DIR/scratch/hw20k/libcyrinxbulk.dylib"
 RESEARCH_LIBRARY="$ROOT_DIR/scratch/garage/libcyrinxclock.dylib"
 scratch/garage/build_clock_dylib.sh "$RESEARCH_LIBRARY" >/dev/null
+# The measurement core (cyrinx_measure*.c), for the garage parity tests.
+MEASURE_LIBRARY="$ROOT_DIR/scratch/garage/libcyrinxmeasure.dylib"
+clang -std=c11 -O2 -dynamiclib -Dkiss_fft_scalar=double \
+    -I"$CORE/include" -I"$CORE/kissfft" -I"$CORE" \
+    "$CORE"/cyrinx_measure*.c "$CORE/kissfft/kiss_fft.c" "$CORE/kissfft/kiss_fftr.c" \
+    -o "$MEASURE_LIBRARY" -lm
 
 # Run one suite; print pytest's output; fail on a failure or on any skip.
 run_suite() {
@@ -66,5 +72,6 @@ run_suite() {
 # would otherwise point the tests at some other build than the one just made.
 CYRINX_BULK_CODEC_PATH="$CODEC_LIBRARY" run_suite scratch/hw20k
 # The garage tests load the research decoder as the codec, so its pilot-fit switch is reachable.
-CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LIBRARY" run_suite scratch/garage
+CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LIBRARY" \
+    CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" run_suite scratch/garage
 echo "Research suites passed with no test skipped."
