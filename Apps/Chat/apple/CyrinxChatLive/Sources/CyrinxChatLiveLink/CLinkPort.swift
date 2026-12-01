@@ -62,7 +62,7 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         return .refused(status: status)
     }
 
-    public func cancel(transfer: UInt64) { _ = cyrinx_link_cancel(link, transfer, nil) }
+    public func cancel(transfer: UInt64) -> Bool { cyrinx_link_cancel(link, transfer, nil) == CYRINX_STATUS_OK }
 
     public func service() { _ = cyrinx_link_service(link) }
 
@@ -88,6 +88,8 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         out.command = e.command
         out.transfer = e.transfer
         out.bytes = e.bytes
+        out.connection = e.connection
+        out.value = e.value
         let digest = withUnsafeBytes(of: e.sha256) { Array($0) }
         out.sha256 = digest.allSatisfy { $0 == 0 } ? nil : digest
         return out
