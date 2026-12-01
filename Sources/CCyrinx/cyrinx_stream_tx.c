@@ -547,13 +547,16 @@ static void finish_active(cyrinx_stream_tx_t *tx, uint64_t at, bool completed) {
     }
     slot->end_index = at;
     slot->outcome = completed ? CYRINX_STREAM_TX_EVENT_COMPLETED : CYRINX_STREAM_TX_EVENT_CANCELLED;
+    /* Read everything needed from the slot first: once head passes it, control may reclaim and
+     * reuse it. */
+    uint32_t profile_id = slot->profile_id;
     atomic_store_explicit(&slot->state, SLOT_DONE, memory_order_release);
     tx->r_head++;
     atomic_store_explicit(&tx->head, tx->r_head, memory_order_release);
     tx->active = NULL;
     atomic_store_explicit(&tx->active_message, 0, memory_order_relaxed);
     if (completed) {
-        tx->prev_profile_id = slot->profile_id;
+        tx->prev_profile_id = profile_id;
         tx->has_prev = true;
     } else {
         /* A cut frame restarts the stream: the next message gets its lead-in. */
@@ -567,6 +570,9 @@ cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, 
     }
     atomic_store_explicit(&tx->in_render, 1, memory_order_seq_cst);
     const uint64_t clock = tx->clock;
+    /* One snapshot of the queue per call: a message accepted during the call waits for the next
+     * call, so the number of cancelled slots skipped here is bounded by the queue capacity. */
+    const uint64_t tail = atomic_load_explicit(&tx->tail, memory_order_acquire);
     size_t i = 0;
     /* Only render writes render_state; a call that renders nothing leaves it as it was. */
     uint32_t state = atomic_load_explicit(&tx->render_state, memory_order_relaxed);
@@ -575,7 +581,6 @@ cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, 
             if (i >= sample_count) {
                 break;
             }
-            uint64_t tail = atomic_load_explicit(&tx->tail, memory_order_acquire);
             if (tx->r_head == tail) {
                 size_t k = sample_count - i;
                 memset(out + i, 0, k * sizeof(float));
@@ -639,7 +644,9 @@ cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, 
             state = CYRINX_STREAM_TX_RENDER_PRE;
             uint64_t left = tx->pre_len - tx->pos;
             size_t k = left < room ? (size_t)left : room;
-            memset(out + i, 0, k * sizeof(float));
+            if (k != 0) { /* out may be NULL when sample_count is 0 */
+                memset(out + i, 0, k * sizeof(float));
+            }
             i += k;
             tx->pos += k;
             if (tx->pos == tx->pre_len) {
@@ -673,7 +680,9 @@ cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, 
             state = CYRINX_STREAM_TX_RENDER_TAIL;
             uint64_t left = tx->config.tail_samples - tx->pos;
             size_t k = left < room ? (size_t)left : room;
-            memset(out + i, 0, k * sizeof(float));
+            if (k != 0) {
+                memset(out + i, 0, k * sizeof(float));
+            }
             i += k;
             tx->pos += k;
             if (tx->pos == tx->config.tail_samples) {

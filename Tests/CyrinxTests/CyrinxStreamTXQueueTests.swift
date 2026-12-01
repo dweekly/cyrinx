@@ -175,6 +175,25 @@ import Testing
         #expect(cyrinx_stream_tx_reset(context.tx) == CYRINX_STATUS_OK)
     }
 
+    /// A zero-length call with no buffer is allowed in every render phase and changes nothing.
+    @Test func zeroLengthRenderWithoutBufferInEveryPhase() throws {
+        let message = try Self.message()
+        let frame = try StreamTX.FrameCache().frame(message).count
+        let context = try StreamTX.Context(StreamTX.config())
+        _ = try context.enqueueOrThrow(message)
+        var rendered = 0
+        for target in [1, Self.pads.lead + 10, Self.pads.lead + frame + 10] {
+            _ = try context.render(target - rendered) { 4_096 }
+            rendered = target
+            let before = context.snapshot()
+            #expect(cyrinx_stream_tx_render(context.tx, nil, 0) == CYRINX_STATUS_OK)
+            let after = context.snapshot()
+            #expect(after.samples_rendered == UInt64(target))
+            #expect(after.render_state == before.render_state)
+        }
+        #expect(context.snapshot().render_state == CYRINX_STREAM_TX_RENDER_TAIL)
+    }
+
     /// The comparison the waveform tests rely on notices a one-sample shift and a one-bit change.
     @Test func referenceComparisonDetectsShiftAndBitChange() throws {
         let cache = StreamTX.FrameCache()
