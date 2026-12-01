@@ -117,15 +117,17 @@ class BatchSession(val profile: BatchProfile) : AutoCloseable {
     /** Decode from direct buffers of native-order floats, read in place for the length of the call.
      *  With `interleaved` the primary buffer holds both channels and `secondary` must be null.
      *  The whole capacity of each buffer is read; position and limit are not consulted. */
-    fun decode(primary: ByteBuffer, secondary: ByteBuffer? = null, interleaved: Boolean = false): BatchResult {
-        require(!(interleaved && secondary != null)) { "interleaved channels share one buffer" }
-        for (buffer in listOfNotNull(primary, secondary)) {
-            require(buffer.isDirect) { "a heap buffer cannot be read in place; pass a FloatArray" }
-            require(buffer.order() == ByteOrder.nativeOrder()) { "samples must be in native byte order" }
-            require(buffer.capacity() % 4 == 0) { "a buffer of floats holds whole floats" }
+    fun decode(primary: ByteBuffer, secondary: ByteBuffer? = null, interleaved: Boolean = false): BatchResult =
+        // A closed session is reported before the arguments are judged, as by every other call.
+        using { handle ->
+            require(!(interleaved && secondary != null)) { "interleaved channels share one buffer" }
+            for (buffer in listOfNotNull(primary, secondary)) {
+                require(buffer.isDirect) { "a heap buffer cannot be read in place; pass a FloatArray" }
+                require(buffer.order() == ByteOrder.nativeOrder()) { "samples must be in native byte order" }
+                require(buffer.capacity() % 4 == 0) { "a buffer of floats holds whole floats" }
+            }
+            finish(Native.decode(handle, primary, null, secondary, null, interleaved))
         }
-        return using { finish(Native.decode(it, primary, null, secondary, null, interleaved)) }
-    }
 
     private fun finish(result: BatchResult): BatchResult {
         if (result.status == BatchResult.DECODE_FAILED) throw DecodeFailedException(result)

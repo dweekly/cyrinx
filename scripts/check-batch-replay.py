@@ -456,7 +456,7 @@ def check_schema(schema, value, root=None, where="report"):
             check_schema(schema["items"], item, root, f"{where}[{index}]")
 
 
-REPORT_SCHEMA = "cyrinx-batch-replay-report/3"
+REPORT_SCHEMA = "cyrinx-batch-replay-report/4"
 MANIFEST_VERSION = 2
 IDENTITY_FIELDS = {"name", "pcm_sha256", "origin"}  # and exactly one of PROFILE_FIELDS
 PROFILE_FIELDS = {"profile", "registered_profile"}

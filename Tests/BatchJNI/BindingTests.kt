@@ -110,6 +110,8 @@ object BindingTests {
             session.close()
             fails<IllegalStateException>("decode after close") { session.decode(frame) }
             fails<IllegalStateException>("encode after close") { session.encode(ByteArray(0)) }
+            // Closed is reported before the arguments are judged, even arguments that are wrong.
+            fails<IllegalStateException>("buffer decode after close") { session.decode(ByteBuffer.allocate(4)) }
             session.close()
         }
         tests["allocation failure throws OutOfMemoryError and leaves nothing half made"] = {
@@ -125,7 +127,13 @@ object BindingTests {
                     val frame = session.encode(ByteArray(0))
                     Native.setTestHooks(-1, 0)
                     fails<OutOfMemoryError>("decode input copy") { session.decode(frame) }
-                    fails<OutOfMemoryError>("encode") { session.encode(ByteArray(0)) }
+                    fails<OutOfMemoryError>("encode payload copy") { session.encode(ByteArray(0)) }
+                    // The second allocation of each call: the encode's sample storage and the
+                    // secondary channel's copy, each after the first has succeeded.
+                    Native.setTestHooks(-1, 1)
+                    fails<OutOfMemoryError>("encode samples") { session.encode(ByteArray(0)) }
+                    Native.setTestHooks(-1, 1)
+                    fails<OutOfMemoryError>("decode secondary copy") { session.decode(frame, frame) }
                     Native.setTestHooks(-1, -1)
                     // The session survives a failed call.
                     check(session.decode(frame).blockValidity.all { it == 1.toByte() })

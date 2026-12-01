@@ -13,7 +13,7 @@ The full run requires NumPy in the virtual environment and the original local re
 
 ## The report and the committed corpus
 
-Every report the runner writes, passing or failed, is checked against the versioned JSON schema `Tests/Fixtures/conformance/report.schema.json` (`cyrinx-batch-replay-report/3`) before it is written. The validator is in the runner and needs no package; it implements the schema keywords the file uses and refuses any other, so the schema cannot ask for a check that is silently skipped. A report that fails its schema is written as failed, naming the fault.
+Every report the runner writes, passing or failed, is checked against the versioned JSON schema `Tests/Fixtures/conformance/report.schema.json` (`cyrinx-batch-replay-report/4`) before it is written. The validator is in the runner and needs no package; it implements the schema keywords the file uses and refuses any other, so the schema cannot ask for a check that is silently skipped. A report that fails its schema is written as failed, naming the fault.
 
 `Tests/Fixtures/conformance/digital-corpus.json` is the committed result of the digital run on macOS arm64: one line per backend, binding and fixture, holding what that binding observed. On macOS, `--digital-only` with no device lanes holds its own results to it, decisions and counts exactly and metrics within each fixture's tolerance, and fails on any difference or on a result present in one and not the other. CI runs that command on a clean checkout, so the corpus is reproduced from a clean checkout on every change to the replay's inputs. After a deliberate change to the list or the decoder, regenerate it with:
 

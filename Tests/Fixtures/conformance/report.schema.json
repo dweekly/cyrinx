@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "cyrinx-batch-replay-report/3",
+  "$id": "cyrinx-batch-replay-report/4",
   "title": "Batch replay report",
   "description": "What scripts/check-batch-replay.py writes. The runner validates every report it writes, passing or failed, against this file with a validator that refuses any keyword it does not implement.",
   "type": "object",
   "required": ["schema", "status", "command", "host", "arch", "results"],
   "additionalProperties": false,
   "properties": {
-    "schema": {"const": "cyrinx-batch-replay-report/3"},
+    "schema": {"const": "cyrinx-batch-replay-report/4"},
     "status": {"enum": ["passed", "failed", "observed"]},
     "command": {"type": "string"},
     "host": {"type": "string"},
