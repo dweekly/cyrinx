@@ -56,7 +56,7 @@ def replay(serial, dex, library, cases, windows, expected, report, judge, probe_
             report["checking"] = f"KISS/Android Kotlin/JNI {serial}/{name}"
             output([*adb, "push", windows[name], paths[2]])
             packet = output([*art, probe_profile(case), paths[2],
-                             "2" if "secondary_path" in case else "1"])
+                             str(2 if "secondary_path" in case else case.get("channels", 1))])
             # A different C library and math library: decisions must match host C exactly, and
             # metrics stay within each fixture's tolerance.
             judge("KISS", f"Android Kotlin/JNI {serial}", case, packet, expected[name])
