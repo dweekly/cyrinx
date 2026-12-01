@@ -66,6 +66,8 @@ typedef struct session_messages {
     uint64_t sent[SESSION_SEGMENT_WORDS];   /* rendered at least once */
     uint64_t plan[SESSION_SEGMENT_WORDS];   /* still to send in this turn */
     uint64_t flight[SESSION_SEGMENT_WORDS]; /* carried by the frame on the air */
+    uint64_t acked[SESSION_SEGMENT_WORDS];  /* reliable: segments the receiver acknowledged */
+    bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool planned;                           /* the head's plan for this turn is made */
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
@@ -83,6 +85,15 @@ typedef struct session_messages {
     uint64_t rx_last_at;  /* its announcement or newest block */
     bool rx_seen;         /* a message was announced on this connection */
     uint16_t rx_last_message;
+    /* Receiver of a reliable message (C3-22): an acknowledgement is owed, and
+     * the last reliable message that ended here, so its receipt (or refusal)
+     * can be repeated for a sender that did not hear it. */
+    bool ack_due;
+    uint32_t ack_sent; /* fragments of this turn's acknowledgement already sent */
+    bool done_valid;
+    bool done_refused;
+    uint16_t done_message;
+    uint8_t done_digest[4];
     /* Diagnostics. */
     uint64_t messages_rejected;
     uint64_t blocks_duplicate;
