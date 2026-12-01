@@ -129,6 +129,10 @@ def load():
                                                     ctypes.POINTER(ctypes.c_double), ctypes.c_size_t,
                                                     ctypes.POINTER(IRResult)]
     lib.cyrinx_measure_impulse_response.restype = ctypes.c_int32
+    lib.cyrinx_measure_impulse_response_band.argtypes = [ctypes.c_void_p, ctypes.POINTER(IRInput),
+                                                         ctypes.POINTER(Band), ctypes.POINTER(ctypes.c_double),
+                                                         ctypes.c_size_t, ctypes.POINTER(IRResult)]
+    lib.cyrinx_measure_impulse_response_band.restype = ctypes.c_int32
     _lib = lib
     return lib
 
@@ -191,7 +195,8 @@ class Sounder:
             self.handle = ctypes.c_void_p()
 
     def impulse_response(self, capture, room_tone=None, horizon_samples=24000, pre_tap_samples=240,
-                         clip_threshold=0.99):
+                         clip_threshold=0.99, band=None):
+        """The impulse response, limited to band=(lo_hz, hi_hz) when given."""
         inp = IRInput()
         inp.struct_size, inp.abi_version = ctypes.sizeof(IRInput), 1
         inp.horizon_samples, inp.pre_tap_samples, inp.clip_threshold = (horizon_samples, pre_tap_samples,
@@ -203,10 +208,117 @@ class Sounder:
         ir = np.zeros(horizon_samples + pre_tap_samples, dtype=np.float64)
         out = IRResult()
         out.struct_size, out.abi_version = ctypes.sizeof(IRResult), 1
-        status = self.lib.cyrinx_measure_impulse_response(
-            self.handle, ctypes.byref(inp), ir.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(ir),
-            ctypes.byref(out))
+        buf = ir.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+        if band is None:
+            status = self.lib.cyrinx_measure_impulse_response(self.handle, ctypes.byref(inp), buf, len(ir),
+                                                              ctypes.byref(out))
+        else:
+            b = Band(*band)
+            status = self.lib.cyrinx_measure_impulse_response_band(self.handle, ctypes.byref(inp), ctypes.byref(b),
+                                                                   buf, len(ir), ctypes.byref(out))
         del cap_arr, tone_arr
         if status != 0:
             raise ValueError(f"cyrinx_measure_impulse_response returned {status}")
         return out, ir[: out.ir_length]
+
+
+# --- Delay spread, guard energy and the guard policy ---------------------------------------
+
+class DecayReading(ctypes.Structure):
+    _fields_ = [("validity", ctypes.c_uint32), ("truncated", ctypes.c_uint32), ("threshold_db", ctypes.c_double),
+                ("ms", ctypes.c_double), ("ms_low", ctypes.c_double), ("ms_high", ctypes.c_double)]
+
+
+class DecayResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("validity", ctypes.c_uint32), ("support", ctypes.c_uint32), ("truncated", ctypes.c_uint32),
+                ("reserved0", ctypes.c_uint32), ("tail_samples", ctypes.c_uint64), ("horizon_ms", ctypes.c_double),
+                ("noise_power", ctypes.c_double), ("noise_fraction", ctypes.c_double),
+                ("truncation_ms", ctypes.c_double), ("fit_slope_db_per_ms", ctypes.c_double),
+                ("fit_start_ms", ctypes.c_double), ("fit_end_ms", ctypes.c_double),
+                ("readings", DecayReading * 3)]
+
+
+class GuardEnergy(ctypes.Structure):
+    _fields_ = [("guard_samples", ctypes.c_uint32), ("validity", ctypes.c_uint32),
+                ("ser_validity", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("late_fraction", ctypes.c_double), ("late_fraction_raw", ctypes.c_double),
+                ("signal_to_echo_db", ctypes.c_double)]
+
+
+class GuardPolicyInput(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("policy_version", ctypes.c_uint32), ("guard_count", ctypes.c_uint32),
+                ("support", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("max_late_fraction", ctypes.c_double), ("guards", GuardEnergy * 8)]
+
+
+class GuardPolicyResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("policy_version", ctypes.c_uint32), ("decision", ctypes.c_uint32),
+                ("guard_samples", ctypes.c_uint32), ("candidates_valid", ctypes.c_uint32),
+                ("candidates_skipped", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("late_fraction", ctypes.c_double), ("max_late_fraction", ctypes.c_double)]
+
+
+GUARD_RECOMMENDED = 0
+GUARD_NONE_MEETS_THRESHOLD = 1
+GUARD_INSUFFICIENT_EVIDENCE = 2
+DEFAULT_GUARDS = (240, 768, 2048, 4096, 8192)
+
+
+def _decay_lib():
+    lib = load()
+    if not getattr(lib, "_decay_ready", False):
+        dp = ctypes.POINTER(ctypes.c_double)
+        lib.cyrinx_measure_delay_spread.argtypes = [dp, ctypes.c_size_t, ctypes.c_double, ctypes.c_uint32,
+                                                    ctypes.c_double, ctypes.POINTER(DecayResult)]
+        lib.cyrinx_measure_delay_spread.restype = ctypes.c_int32
+        lib.cyrinx_measure_guard_energy.argtypes = [dp, ctypes.c_size_t, ctypes.c_double,
+                                                    ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32,
+                                                    ctypes.POINTER(GuardEnergy)]
+        lib.cyrinx_measure_guard_energy.restype = ctypes.c_int32
+        lib.cyrinx_measure_guard_policy.argtypes = [ctypes.POINTER(GuardPolicyInput),
+                                                    ctypes.POINTER(GuardPolicyResult)]
+        lib.cyrinx_measure_guard_policy.restype = ctypes.c_int32
+        lib._decay_ready = True
+    return lib
+
+
+def delay_spread(tail, noise_power, support, horizon_ms):
+    lib = _decay_lib()
+    arr = np.ascontiguousarray(tail, dtype=np.float64)
+    out = DecayResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(DecayResult), 1
+    status = lib.cyrinx_measure_delay_spread(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),
+                                             noise_power, support, horizon_ms, ctypes.byref(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_delay_spread returned {status}")
+    return out
+
+
+def guard_energy(tail, noise_power, guards=DEFAULT_GUARDS):
+    lib = _decay_lib()
+    arr = np.ascontiguousarray(tail, dtype=np.float64)
+    g = (ctypes.c_uint32 * len(guards))(*guards)
+    out = (GuardEnergy * len(guards))()
+    status = lib.cyrinx_measure_guard_energy(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),
+                                             noise_power, g, len(guards), out)
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_guard_energy returned {status}")
+    return list(out)
+
+
+def guard_policy(energies, support, max_late_fraction):
+    lib = _decay_lib()
+    inp = GuardPolicyInput()
+    inp.struct_size, inp.abi_version, inp.policy_version = ctypes.sizeof(GuardPolicyInput), 1, 1
+    inp.guard_count, inp.support, inp.max_late_fraction = len(energies), support, max_late_fraction
+    for i, e in enumerate(energies):
+        inp.guards[i] = e
+    out = GuardPolicyResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(GuardPolicyResult), 1
+    status = lib.cyrinx_measure_guard_policy(ctypes.byref(inp), ctypes.byref(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_guard_policy returned {status}")
+    return out

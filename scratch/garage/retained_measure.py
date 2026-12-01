@@ -28,6 +28,7 @@ sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "hw20k"))
 
 import acquire  # noqa: E402
+import band_spread as B  # noqa: E402
 import delay_spread as ds  # noqa: E402
 import freqresp as F  # noqa: E402
 import measure_c as M  # noqa: E402
@@ -243,6 +244,135 @@ def test_retained_phone_channels_are_classified():
         assert row["differing_samples"] == row["numpy_differing_samples"]
 
 
+STATUS = {ds.OK: M.VALID, ds.NOISE_LIMITED: M.NOISE_LIMITED, ds.WINDOW_LIMITED: M.WINDOW_LIMITED,
+          ds.UNRESOLVED_AT_HORIZON: M.UNRESOLVED_AT_HORIZON, ds.UNSUPPORTED_FIT: M.UNSUPPORTED_FIT}
+# band_spread.py's guards in ms, as the sample counts its guard_ratio_db truncates them to.
+BAND_SPREAD_GUARDS = [int(g * 1e-3 * F.SR) for g in B.GUARDS_MS]
+BAND_LINKS = 3  # band_spread on every link takes about a minute each; the first of each kind is compared
+POLICY_THRESHOLDS = (0.01, 0.1)
+
+
+def _c_response(sounder, cap, ton, band=None):
+    out, ir = sounder.impulse_response(cap, ton, horizon_samples=int(HORIZON_MS * 48), pre_tap_samples=240,
+                                       band=band)
+    support = out.support
+    return out, ir[out.peak_offset:], support
+
+
+def decay_rows():
+    """Delay spread, guard energy and the guard policy on every measurable link, C against Python."""
+    rows, sounders = [], {}
+    for name, capture, tone, amp in sweep_links():
+        if amp not in sounders:
+            sounders[amp] = (M.Sounder(amp), F.make_ess(amp=amp)[1])
+        sounder, inv = sounders[amp]
+        cap = np.asarray(capture, np.float32).astype(np.float64)
+        ton = np.asarray(tone, np.float32).astype(np.float64)
+        if not np.any(cap):
+            continue
+        out, tail, support = _c_response(sounder, cap, ton)
+        c = M.delay_spread(tail, out.noise_power, support, out.horizon_ms)
+        ref = ds.measure(acquire.deconvolve(cap, inv, F.SR, horizon_ms=HORIZON_MS),
+                         ds.NoiseReference.from_pcm(ton, inv, F.SR))
+        row = {"link": name, "status_c": c.validity, "status_py": STATUS.get(ref.status, ref.status),
+               "truncated_c": bool(c.truncated), "truncated_py": ref.truncated}
+        worst = 0.0
+        for i, db in enumerate(ds.THRESHOLDS_DB):
+            r, cr = ref.at(db), c.readings[i]
+            row[f"{int(db)}dB_c"] = round(cr.ms, 3) if cr.validity == M.VALID else f"state {cr.validity}"
+            row[f"{int(db)}dB_py"] = round(r.ms, 3) if r.usable else r.status
+            row[f"{int(db)}dB_state_match"] = cr.validity == STATUS.get(r.status)
+            if r.usable and cr.validity == M.VALID:
+                worst = max(worst, abs(cr.ms - r.ms), abs(cr.ms_low - r.ms_interval[0]),
+                            abs(cr.ms_high - r.ms_interval[1]))
+        row["max_ms_diff"] = worst
+        energies = M.guard_energy(tail, out.noise_power, BAND_SPREAD_GUARDS)
+        ser_diff = 0.0
+        for g_ms, e in zip(B.GUARDS_MS, energies):
+            want = B.guard_ratio_db(tail, out.noise_power, g_ms, F.SR)
+            row[f"ser_{g_ms:g}ms"] = round(e.signal_to_echo_db, 2) if e.ser_validity == M.VALID else None
+            if want is not None and e.ser_validity == M.VALID:
+                ser_diff = max(ser_diff, abs(e.signal_to_echo_db - want))
+            elif (want is None) != (e.ser_validity != M.VALID):
+                ser_diff = float("inf")
+        row["ser_max_db_diff"] = ser_diff
+        default = M.guard_energy(tail, out.noise_power, M.DEFAULT_GUARDS)
+        for g, e in zip(M.DEFAULT_GUARDS, default):
+            row[f"late_{g}"] = round(e.late_fraction, 4) if e.validity == M.VALID else f"state {e.validity}"
+        for t in POLICY_THRESHOLDS:
+            p = M.guard_policy(default, support, t)
+            row[f"guard@{t:g}"] = p.guard_samples if p.decision == M.GUARD_RECOMMENDED else f"decision {p.decision}"
+        rows.append(row)
+    return rows
+
+
+def band_rows():
+    """Per-band signal-to-noise, delay spread and signal-to-echo, C against band_spread.analyse."""
+    rows, seen, sounders = [], set(), {}
+    for name, capture, tone, amp in sweep_links():
+        if amp not in sounders:
+            sounders[amp] = (M.Sounder(amp), F.make_ess(amp=amp)[1])
+        sounder, inv = sounders[amp]
+        kind = name.split(" ", 1)[1].split(" mic")[0]
+        cap = np.asarray(capture, np.float32).astype(np.float64)
+        ton = np.asarray(tone, np.float32).astype(np.float64)
+        if kind in seen or not np.any(cap) or len(seen) >= BAND_LINKS:
+            continue
+        seen.add(kind)
+        for ref in B.analyse(cap, ton, inv, F.SR):
+            lo, hi = ref["band_hz"]
+            out, tail, support = _c_response(sounder, cap, ton, band=(lo, hi))
+            c = M.delay_spread(tail, out.noise_power, support, out.horizon_ms)
+            energies = M.guard_energy(tail, out.noise_power, BAND_SPREAD_GUARDS)
+            row = {"link": name, "band_hz": f"{lo}-{hi}", "snr_db_c": round(out.peak_to_noise_db, 2),
+                   "snr_db_py": round(ref["ir_peak_to_noise_db"], 2),
+                   "snr_diff_db": abs(out.peak_to_noise_db - ref["ir_peak_to_noise_db"])}
+            spread_diff, ser_diff, states_match = 0.0, 0.0, True
+            for i, db in enumerate(ds.THRESHOLDS_DB):
+                want = ref["spread_ms"][f"{int(db)}dB"]
+                got = c.readings[i]
+                if (want is None) != (got.validity != M.VALID):
+                    states_match = False
+                elif want is not None:
+                    spread_diff = max(spread_diff, abs(got.ms - want))
+            for g_ms, e in zip(B.GUARDS_MS, energies):
+                want = ref["guard_ratio_db"][f"{g_ms:g}ms"]
+                if (want is None) != (e.ser_validity != M.VALID):
+                    states_match = False
+                elif want is not None:
+                    ser_diff = max(ser_diff, abs(e.signal_to_echo_db - want))
+            row.update(spread_max_ms_diff=spread_diff, ser_max_db_diff=ser_diff, states_match=states_match,
+                       spread_20db_c=round(c.readings[2].ms, 1) if c.readings[2].validity == M.VALID else None,
+                       ser_16ms_c=round(energies[0].signal_to_echo_db, 2) if energies[0].ser_validity == M.VALID
+                       else None)
+            rows.append(row)
+    return rows
+
+
+def test_retained_delay_spread_matches_the_python_readout():
+    rows = decay_rows()
+    assert len(rows) >= 15
+    for row in rows:
+        assert row["status_c"] == row["status_py"], row
+        assert row["truncated_c"] == row["truncated_py"], row
+        for db in (-10, -15, -20):
+            assert row[f"{db}dB_state_match"], row
+        assert row["max_ms_diff"] < 1e-6, row
+        assert row["ser_max_db_diff"] < 1e-6, row
+
+
+def test_retained_bands_match_band_spread():
+    rows = band_rows()
+    assert len(rows) == BAND_LINKS * len(B.BANDS_HZ)
+    for row in rows:
+        # The C core masks in the deconvolution's frequency domain, band_spread at the recording's
+        # own length; measured on these links the difference is at most a few hundredths.
+        assert row["states_match"], row
+        assert row["snr_diff_db"] < 0.1, row
+        assert row["spread_max_ms_diff"] < 0.5, row
+        assert row["ser_max_db_diff"] < 0.1, row
+
+
 def _show(title, rows):
     print(f"\n## {title}\n")
     if not rows:
@@ -260,6 +390,8 @@ def _show(title, rows):
 
 
 if __name__ == "__main__":
+    _show("Delay spread, guard energy and policy, C against delay_spread / band_spread", decay_rows())
+    _show("Bands, C against band_spread.analyse", band_rows())
     _show("Impulse response and noise floor, C against acquire.deconvolve / NoiseReference", ir_rows())
     _show("Room tone, C against freqresp._welch", passive_rows())
     _show("Channel comparison", pair_rows())

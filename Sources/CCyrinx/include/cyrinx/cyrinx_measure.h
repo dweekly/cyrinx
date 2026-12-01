@@ -289,6 +289,167 @@ CYRINX_API cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_meas
                                                                double *ir_out, size_t ir_cap,
                                                                cyrinx_measure_ir_result_t *out_result);
 
+/* As cyrinx_measure_impulse_response, with the capture and the room tone both
+ * limited to `band` (lo_hz <= f <= hi_hz, as for the passive bands) by a
+ * zero-phase mask applied in the deconvolution's frequency domain, and the
+ * main tap found anew within the band. scratch/garage/band_spread.py masks the
+ * raw recordings at their own length instead; on three retained links (Mac
+ * self path, Mac to Pixel, Pixel to Mac) the two agree in every band of
+ * band_spread.py to within 0.07 ms of delay spread, 0.06 dB of signal-to-echo
+ * ratio and 0.004 dB of peak-to-noise (docs/MEASUREMENTS.md). Its peak-to-noise
+ * figure is the band's signal-to-noise ratio. A band too narrow to hold any
+ * bin of the deconvolution leaves nothing, which is INVALID_SILENT. */
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_impulse_response_band(const cyrinx_measure_sounder_t *sounder,
+                                                                    const cyrinx_measure_ir_input_t *input,
+                                                                    const cyrinx_measure_band_t *band,
+                                                                    double *ir_out, size_t ir_cap,
+                                                                    cyrinx_measure_ir_result_t *out_result);
+
+/* ---------------- Active: delay spread and guard energy ---------------- */
+
+/* The delay-spread readout of scratch/garage/delay_spread.py, version 1: the
+ * times at which the remaining backward-integrated (Schroeder) energy of an
+ * impulse response, measured from its main tap, falls below -10, -15 and
+ * -20 dB, with Lundeby truncation at the noise floor when the noise is not
+ * negligible, and an explicit state wherever the recording cannot support a
+ * figure. Its constants, with the reasons for each, are in that file. */
+#define CYRINX_MEASURE_DECAY_THRESHOLDS 3u /* -10, -15, -20 dB, in that order */
+#define CYRINX_MEASURE_DECAY_NOISE_MARGIN_DB 10.0
+#define CYRINX_MEASURE_DECAY_NEGLIGIBLE_NOISE_FRACTION 1e-3
+#define CYRINX_MEASURE_DECAY_SMOOTHING_SAMPLES 240u /* 5 ms */
+#define CYRINX_MEASURE_DECAY_MIN_REGRESSION_BLOCKS 8u
+#define CYRINX_MEASURE_DECAY_THRESHOLD_SENSITIVITY_DB 1.0
+#define CYRINX_MEASURE_DECAY_MIN_SLOPE_DB_PER_MS 0.01
+
+typedef struct cyrinx_measure_decay_reading {
+    uint32_t validity;  /* VALID, WINDOW_LIMITED, UNRESOLVED_AT_HORIZON, or the readout's state */
+    uint32_t truncated; /* 1 when the tail was cut at the noise floor first */
+    double threshold_db;
+    double ms;      /* crossing time after the main tap */
+    double ms_low;  /* the range of crossings under perturbations the measurement */
+    double ms_high; /* cannot resolve; not a statistical confidence interval */
+} cyrinx_measure_decay_reading_t;
+
+#define CYRINX_MEASURE_DECAY_RESULT_ABI_VERSION 1u
+#define CYRINX_MEASURE_DECAY_RESULT_V1_SIZE 208u
+
+typedef struct cyrinx_measure_decay_result {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t validity;  /* VALID when at least one threshold has a figure */
+    uint32_t support;   /* CYRINX_MEASURE_SUPPORT_* as given */
+    uint32_t truncated; /* 1 when Lundeby truncation was applied */
+    uint32_t reserved0;
+    uint64_t tail_samples;
+    double horizon_ms;
+    double noise_power;
+    double noise_fraction;      /* integrated noise over the window's energy */
+    double truncation_ms;       /* where the tail was cut; 0 when not truncated */
+    double fit_slope_db_per_ms; /* the decay regression; 0 when none was made */
+    double fit_start_ms;
+    double fit_end_ms;
+    cyrinx_measure_decay_reading_t readings[CYRINX_MEASURE_DECAY_THRESHOLDS];
+} cyrinx_measure_decay_result_t;
+
+/* Delay spread of `tail`, an impulse response from its main tap onward (the
+ * main tap is tail[0]), against `noise_power`, the room tone's power after the
+ * same processing (0 for a generated response with no noise). `support` and
+ * `horizon_ms` describe the window as cyrinx_measure_impulse_response
+ * reported it: a crossing that would fall past the window is
+ * UNRESOLVED_AT_HORIZON when the recording covered the horizon and
+ * WINDOW_LIMITED when it did not or the tail was truncated. */
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_samples,
+                                                           double noise_power, uint32_t support,
+                                                           double horizon_ms,
+                                                           cyrinx_measure_decay_result_t *out_result);
+
+/* The guards the sounding reports by default, in samples at 48 kHz: 5, 16,
+ * 42.7, 85.3 and 170.7 ms. 768 is the registered profiles' cyclic prefix. */
+#define CYRINX_MEASURE_MAX_GUARDS 8u
+#define CYRINX_MEASURE_DEFAULT_GUARD_COUNT 5u
+#define CYRINX_MEASURE_DEFAULT_GUARDS {240u, 768u, 2048u, 4096u, 8192u}
+
+typedef struct cyrinx_measure_guard_energy {
+    uint32_t guard_samples;
+    uint32_t validity;     /* of late_fraction: VALID, WINDOW_LIMITED, NOISE_LIMITED */
+    uint32_t ser_validity; /* of signal_to_echo_db: VALID, WINDOW_LIMITED, NOISE_LIMITED */
+    uint32_t reserved0;
+    /* Energy arriving guard_samples or more after the main tap, as a fraction
+     * of the window's energy, with the room tone's expected energy removed from
+     * both. 0 means none above the noise. */
+    double late_fraction;
+    double late_fraction_raw; /* the same without the noise removed */
+    /* Energy in the best guard-long window over the energy outside it, both
+     * noise-corrected, in dB (band_spread.guard_ratio_db): the signal-to-echo
+     * ratio an OFDM symbol with this guard would see if everything outside the
+     * guard interfered. An estimate from the response, not a decode. */
+    double signal_to_echo_db;
+} cyrinx_measure_guard_energy_t;
+
+/* Late energy and signal-to-echo ratio of `tail` (as for
+ * cyrinx_measure_delay_spread) for each of `guard_count` guards (1 to
+ * CYRINX_MEASURE_MAX_GUARDS, each >= 1 sample), written to out[0 ..
+ * guard_count - 1]. A non-finite tail, or one whose energy overflows, is
+ * misuse. */
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_guard_energy(const double *tail, size_t tail_samples,
+                                                           double noise_power, const uint32_t *guards,
+                                                           uint32_t guard_count,
+                                                           cyrinx_measure_guard_energy_t *out);
+
+/* ---------------- Policy: guard recommendation ---------------- */
+
+/* A policy decision, not a measurement: which guard to use, given the late
+ * energy measured for each candidate. Versioned separately from the
+ * measurements so a change of rule is visible as a new version.
+ *
+ * Version 1: consider the candidates in ascending guard length, skip any whose
+ * late_fraction is not VALID, and recommend the first whose late_fraction is at
+ * or below max_late_fraction. A recording that did not cover its horizon
+ * (support other than OK) gives INSUFFICIENT_EVIDENCE, because energy past the
+ * window was not observed; so does a set with no valid candidate. Valid
+ * candidates that all exceed the threshold give NONE_MEETS_THRESHOLD, with the
+ * smallest late fraction seen. The threshold is the caller's: nothing here
+ * chooses it. For a receiver that uses several microphones, apply the policy
+ * to each and take the longest recommended guard. */
+#define CYRINX_MEASURE_GUARD_POLICY_V1 1u
+
+#define CYRINX_MEASURE_GUARD_RECOMMENDED 0u
+#define CYRINX_MEASURE_GUARD_NONE_MEETS_THRESHOLD 1u
+#define CYRINX_MEASURE_GUARD_INSUFFICIENT_EVIDENCE 2u
+
+#define CYRINX_MEASURE_GUARD_POLICY_INPUT_ABI_VERSION 1u
+#define CYRINX_MEASURE_GUARD_POLICY_INPUT_V1_SIZE 352u
+
+typedef struct cyrinx_measure_guard_policy_input {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t policy_version;  /* CYRINX_MEASURE_GUARD_POLICY_V1 */
+    uint32_t guard_count;     /* 1..CYRINX_MEASURE_MAX_GUARDS */
+    uint32_t support;         /* the impulse response's CYRINX_MEASURE_SUPPORT_* */
+    uint32_t reserved0;       /* must be zero */
+    double max_late_fraction; /* finite, 0 <= x < 1 */
+    cyrinx_measure_guard_energy_t guards[CYRINX_MEASURE_MAX_GUARDS];
+} cyrinx_measure_guard_policy_input_t;
+
+#define CYRINX_MEASURE_GUARD_POLICY_RESULT_ABI_VERSION 1u
+#define CYRINX_MEASURE_GUARD_POLICY_RESULT_V1_SIZE 48u
+
+typedef struct cyrinx_measure_guard_policy_result {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t policy_version;
+    uint32_t decision;           /* CYRINX_MEASURE_GUARD_* */
+    uint32_t guard_samples;      /* the recommendation; 0 unless RECOMMENDED */
+    uint32_t candidates_valid;   /* candidates with a VALID late fraction */
+    uint32_t candidates_skipped; /* candidates without one */
+    uint32_t reserved0;
+    double late_fraction;     /* of the recommended guard, or the smallest seen */
+    double max_late_fraction; /* the threshold applied */
+} cyrinx_measure_guard_policy_result_t;
+
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_guard_policy(const cyrinx_measure_guard_policy_input_t *input,
+                                                           cyrinx_measure_guard_policy_result_t *out_result);
+
 #ifdef __cplusplus
 }
 #endif

@@ -55,11 +55,14 @@ const double *cyrinx_measure_sounder_inverse(const cyrinx_measure_sounder_t *s, 
     return s->inverse;
 }
 
-/* Full linear convolution of a (na) with b (nb) through one FFT. *out is a new
- * buffer of the FFT size whose first na + nb - 1 samples are the result.
- * Returns false on allocation failure. */
 bool cyrinx_measure_convolve(const cyrinx_measure_mem *mem, const double *a, uint64_t na, const double *b,
                              uint64_t nb, double **out, int *out_nfft) {
+    return cyrinx_measure_convolve_band(mem, a, na, b, nb, NULL, out, out_nfft);
+}
+
+bool cyrinx_measure_convolve_band(const cyrinx_measure_mem *mem, const double *a, uint64_t na,
+                                  const double *b, uint64_t nb, const cyrinx_measure_band_t *band,
+                                  double **out, int *out_nfft) {
     int nfft = cyrinx_measure_pow2_at_least(na + nb - 1);
     cyrinx_measure_fft fft;
     double *time = cyrinx_measure_alloc(mem, (size_t)nfft, sizeof(double));
@@ -81,6 +84,11 @@ bool cyrinx_measure_convolve(const cyrinx_measure_mem *mem, const double *a, uin
     for (int k = 0; k <= nfft / 2; ++k) {
         double re = sa[k].r * sb[k].r - sa[k].i * sb[k].i;
         double im = sa[k].r * sb[k].i + sa[k].i * sb[k].r;
+        if (band != NULL) {
+            const double f = (double)k * CYRINX_MEASURE_SAMPLE_RATE / (double)nfft;
+            if (f < band->lo_hz || f > band->hi_hz)
+                re = im = 0.0;
+        }
         sa[k].r = re;
         sa[k].i = im;
     }
@@ -206,9 +214,10 @@ static bool ir_input_ok(const cyrinx_measure_ir_input_t *in, uint64_t *n_capture
     return true;
 }
 
-cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder_t *sounder,
-                                                    const cyrinx_measure_ir_input_t *input, double *ir_out,
-                                                    size_t ir_cap, cyrinx_measure_ir_result_t *out_result) {
+static cyrinx_abi_status_t impulse_response(const cyrinx_measure_sounder_t *sounder,
+                                            const cyrinx_measure_ir_input_t *input,
+                                            const cyrinx_measure_band_t *band, double *ir_out, size_t ir_cap,
+                                            cyrinx_measure_ir_result_t *out_result) {
     uint64_t n_capture = 0, n_tone = 0;
     bool has_tone = false;
     if (sounder == NULL || input == NULL || out_result == NULL ||
@@ -245,7 +254,7 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
         if (v == CYRINX_MEASURE_VALID && n_tone <= n_inv)
             v = CYRINX_MEASURE_INVALID_TOO_SHORT;
         if (v == CYRINX_MEASURE_VALID) {
-            if (!cyrinx_measure_convolve(mem, t, n_tone, inv, n_inv, &full, &nfft)) {
+            if (!cyrinx_measure_convolve_band(mem, t, n_tone, inv, n_inv, band, &full, &nfft)) {
                 cyrinx_measure_free(mem, t);
                 return CYRINX_STATUS_ERR_INTERNAL;
             }
@@ -277,7 +286,7 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
     if (r.validity == CYRINX_MEASURE_VALID && n_capture < n_inv)
         r.validity = CYRINX_MEASURE_INVALID_TOO_SHORT;
     if (r.validity == CYRINX_MEASURE_VALID) {
-        if (!cyrinx_measure_convolve(mem, x, n_capture, inv, n_inv, &full, &nfft)) {
+        if (!cyrinx_measure_convolve_band(mem, x, n_capture, inv, n_inv, band, &full, &nfft)) {
             cyrinx_measure_free(mem, x);
             return CYRINX_STATUS_ERR_INTERNAL;
         }
@@ -290,7 +299,10 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
                 peak = i;
             }
         }
-        if (peak >= n_capture || peak + 1 < n_inv) {
+        if (!(best > 0.0)) {
+            /* Nothing survived the band mask. */
+            r.validity = CYRINX_MEASURE_INVALID_SILENT;
+        } else if (peak >= n_capture || peak + 1 < n_inv) {
             /* Fully overlapped output runs from index n_inv - 1 to n_capture - 1
              * (acquire.deconvolve keeps the end). A main tap past it lies in the
              * filter's ramp-down; one before it means the recording began after
@@ -318,4 +330,20 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
         r.peak_to_noise_db = cyrinx_measure_db(r.peak_value * r.peak_value / r.noise_power);
     memcpy(out_result, &r, sizeof(r));
     return CYRINX_STATUS_OK;
+}
+
+cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder_t *sounder,
+                                                    const cyrinx_measure_ir_input_t *input, double *ir_out,
+                                                    size_t ir_cap, cyrinx_measure_ir_result_t *out_result) {
+    return impulse_response(sounder, input, NULL, ir_out, ir_cap, out_result);
+}
+
+cyrinx_abi_status_t cyrinx_measure_impulse_response_band(const cyrinx_measure_sounder_t *sounder,
+                                                         const cyrinx_measure_ir_input_t *input,
+                                                         const cyrinx_measure_band_t *band, double *ir_out,
+                                                         size_t ir_cap,
+                                                         cyrinx_measure_ir_result_t *out_result) {
+    if (band == NULL || !cyrinx_measure_band_ok(band))
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    return impulse_response(sounder, input, band, ir_out, ir_cap, out_result);
 }
