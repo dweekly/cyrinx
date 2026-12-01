@@ -11,12 +11,15 @@ research modem, as the stronger of two candidates that both fell short of the
 bar set in advance. This document describes the C implementation of that
 signal in the shipping C core.
 
-It is being built in parts. Built so far: the error-correcting code, which lets
-the receiver repair a few wrong tone decisions in each group of 15, and the
-transmitter, which turns a message into audio that matches the Python
-reference sample for sample. The streaming receiver is the next part. Every
-check here is digital, against the Python reference or in simulation; nothing
-in this document is an over-the-air result.
+Built so far: the error-correcting code, which lets the receiver repair a few
+wrong tone decisions in each group of 15; the transmitter, which turns a
+message into audio that matches the Python reference sample for sample; and a
+streaming receiver that takes microphone audio in pieces of any size and
+reports each message it finds, with the exact sample positions of where it
+started and ended. Its answers are the same however the audio is cut into
+pieces, which the older chirp-based receiver could not promise. Every check here
+is digital, against the Python reference or in simulation; nothing in this
+document is an over-the-air result.
 
 The signal is audible: it sweeps and steps through tones between 2 and 15 kHz.
 A 16-byte beacon takes 1.13 s at the shortest symbol length and 3.05 s at the
@@ -93,6 +96,70 @@ a full slot's payload bits over that airtime. Why these three: the spike ran
 responses with the true frame start supplied. Which geometry to use by default
 is open; it needs a preregistered comparison.
 
+## Streaming receiver
+
+`cyrinx_control_rx_create` makes a receiver for one geometry, mono or two
+interleaved channels. Its calls fall in three roles:
+
+- **producer**, real-time safe: `cyrinx_control_rx_push` copies PCM into a
+  bounded ring and `cyrinx_control_rx_declare_gap` records samples the
+  platform lost. Neither allocates, locks, waits, logs, runs an FFT or a
+  correlation, or calls back; the work is a copy proportional to the samples
+  given. A push the ring cannot hold keeps its prefix and records the rest as
+  an overflow gap with its exact range.
+- **worker**: `cyrinx_control_rx_process` moves samples into history, detects
+  preambles, decodes and queues events; `cyrinx_control_rx_drain` hands out
+  one event (a MESSAGE with class, payload and sample range, or a GAP);
+  `cyrinx_control_rx_snapshot` reports state and counters. A worker call may
+  run while a producer call runs.
+- **exclusive**: create, reset (back to the state after create, with the
+  generation incremented) and destroy.
+
+How it decides, all on absolute sample positions:
+
+1. **Detect.** The normalized correlation of the input with the unit chirp is
+   computed in blocks of 10,625 lags (one 16,384-point FFT each) on a grid
+   anchored at the start of the current continuous segment. A block is
+   computed only when all of its samples have arrived. The first lag where
+   either channel reaches the threshold is the detection. A window far
+   quieter (90 dB) than the loudest in its block is floored so FFT rounding
+   cannot fake a correlation.
+2. **Refine.** Each channel's frame start is the lag of its largest
+   |correlation| from 480 lags before to 2,400 after the detection.
+3. **Decode.** Once every sample of a class's frame has arrived, each class
+   is tried, shortest frame first: tone energies by Goertzel over each symbol
+   after the skip, the strongest of 16 tones per block, the best/second ratio
+   below 1.3 marking an erasure (at most four per codeword, least confident
+   first), RS errors-only then with erasures, then the CRC, length and padding
+   checks. Two channels try channel 0, channel 1, then the sum of both energy
+   matrices each normalized to unit total, as `mfsk.demodulate` does.
+4. **Resume.** After a delivery the search resumes 480 samples before the
+   frame's end, so a frame sent back to back is not stepped over; after a
+   detection that decodes as nothing, 2,400 samples after the detection.
+
+Since no value depends on when samples arrived or how they were divided, the
+decisions are a function of the samples, their indices and the positions of
+discontinuities only. A frame whose samples span a gap is abandoned (counted)
+and a GAP event reports the gap; the next segment starts a new grid.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Channels | 1, or 2 interleaved |
+| Ingress ring | default 2 s (96,000 frames), at most 30 s |
+| Gap records | 16; beyond that, input joins one waiting gap |
+| Event queue | default 16, at most 64; `process` returns BUSY when full, nothing lost |
+| History | longest enabled frame + 29,889 frames per channel, fixed at create |
+| Memory (`context_bytes`) | 2.0 MB (`S120_K45`, mono, default ring) to 16.4 MB (`S360_K285`, stereo, 30 s ring), plus two FFT plans |
+| Detection threshold | default 0.12, any value in (0, 1] at create |
+
+**Threshold.** The default, 0.12, sits below the lowest true-chirp correlation
+the C3-11 spike measured in its rooms (0.15; the spike's own 0.20 missed real
+frames there). It is provisional: it rests on one desk's rooms, and a held-out
+comparison should set it. A false detection costs worker time and delays the
+search, never a false message: the CRC, length and padding checks still apply.
+
 ## Error-correcting code
 
 `cyrinx/cyrinx_rs16.h` declares an RS(15,11) Reed-Solomon code over GF(16),
@@ -130,6 +197,26 @@ Transmitter (`Tests/CyrinxTests/CyrinxControlEncodeTests.swift`):
 - the geometry table, frame lengths and argument checks (unknown class or
   geometry, payload longer than its slot, short buffer, size query).
 
+Receiver (`CyrinxControlRxTests.swift`):
+
+- every class at every geometry, full and short payloads, after silence in
+  light noise: delivered once, with its class, payload and exact start and
+  end sample;
+- **chunk independence**: a stream of four deliverable frames (two back to
+  back), noise that forces RS corrections, a declared gap and a frame cut by
+  it, mono and stereo, pushed as one sample at a time, as four seeded random
+  chunk sequences (1 to 50,000 frames) with `process` called after a random
+  third of the pushes, and with pushes ending one before, at and one after
+  every chirp start, chirp end and frame end: every event is byte-identical to
+  a single-push run;
+- a producer thread pushing random chunks while the test thread processes and
+  drains gives the single-threaded events (run under ThreadSanitizer by
+  `./scripts/test-sanitizers.sh`);
+- `push` and `declare_gap` make no allocator call, in 48,000+ calls of 1 to
+  4,096 frames, counted by the `CRealtimeProbe` allocator hook, whose negative
+  control (one malloc and free) is counted; `process` made none either;
+- configuration, NULL and index-overflow checks, class masks, and reset.
+
 Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
 
 - agreement with `rs16.py` on 220 encodings (every length 5..15) and 910
@@ -148,10 +235,25 @@ Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
 ## What is and is not established
 
 - Established, digitally: the C transmitter reproduces the Python reference's
-  frames; the C code reproduces the Python code's encodings and decodes.
+  frames; the C code reproduces the Python code's encodings and decodes; the
+  streaming receiver's decisions do not depend on chunking or threading, and
+  its producer path does not allocate.
 - Not established: anything about this C implementation over the air. The
   only acoustic evidence for this waveform is the Python floor's earlier
   decodes and the spike's simulated and measured-room results, which used the
-  Python code.
-- Not built yet: the streaming receiver, and integration with the queued
-  transmitter (`cyrinx_stream_tx.h`), which today renders bulk frames only.
+  Python code. Which geometry and threshold should be the defaults is open.
+- Not built: integration with the queued transmitter (`cyrinx_stream_tx.h`,
+  which today renders bulk frames only) and with the session engine; Swift
+  and JNI bindings; the C3-12 merge gate's cross-binding interoperation.
+
+## What a session engine calls
+
+Transmit: `cyrinx_control_frame_samples` to size a buffer, then
+`cyrinx_control_encode(geometry, class, payload, ...)`; the PCM is mono 48 kHz
+and needs whatever lead-in and tail silence the output path wants. Receive:
+create one receiver per input route with the same geometry; the audio callback
+calls `push` (and `declare_gap` on a route glitch); a worker loop calls
+`process`, then `drain` until NOT_FOUND, handling BUSY by draining and calling
+`process` again. A MESSAGE event's `frame_end_sample` is the first sample
+after the control frame on the receiver's index, which is where a bulk
+receiver fed the same stream can start looking.
