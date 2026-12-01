@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 2225 classified identities comprise the complete surface emitted by the
+The 2230 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 452 | 115 | 746 |
-| C | 45 | 99 | 1209 | 126 | 1479 |
-| **Total** | **98** | **225** | **1661** | **241** | **2225** |
+| C | 45 | 99 | 1214 | 126 | 1484 |
+| **Total** | **98** | **225** | **1666** | **241** | **2230** |
 
 The Swift total includes 737 source-declared entries and nine source-less
 protocol-witness initializers emitted even with
@@ -61,7 +61,7 @@ The C total includes all declarations from every header in
 | `cyrinx_control.h` | 0 | 0 | 144 | 0 | 144 |
 | `cyrinx_session.h` | 0 | 0 | 369 | 0 | 369 |
 | `cyrinx_stream_rx.h` | 0 | 0 | 118 | 0 | 118 |
-| `cyrinx_link.h` | 0 | 0 | 178 | 0 | 178 |
+| `cyrinx_link.h` | 0 | 0 | 183 | 0 | 183 |
 | `cyrinx_measure.h` | 0 | 0 | 90 | 0 | 90 |
 
 ## Reviewed Swift decisions
@@ -279,7 +279,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 2225 entries. File, line, and declaration spelling
+paths are unique across all 2230 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while

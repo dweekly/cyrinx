@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1209,
+   "experimental": 1214,
    "replace": 126,
    "retain": 45
   },
@@ -5490,7 +5490,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5514,7 +5514,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5538,7 +5538,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5562,7 +5562,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5586,7 +5586,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5610,7 +5610,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5658,7 +5658,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5682,7 +5682,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5706,7 +5706,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5730,7 +5730,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5754,7 +5754,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5778,7 +5778,31 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_link_set_rx_filter",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_link_set_rx_filter",
+   "declaration": "cyrinx_abi_status_t cyrinx_link_set_rx_filter(cyrinx_link_t *link, cyrinx_link_rx_filter_t filter, void *context);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "b796a88a92aee3b3047e83e00d88a7f1e03a9bfcdf58685a8d9fa4042f3adb25",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version. Test hook: lets tests damage blocks after the real decoder; not for production use.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5802,7 +5826,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5826,7 +5850,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -5850,7 +5874,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9548,7 +9572,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9570,7 +9594,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9592,7 +9616,29 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_BLOCK_BYTES",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_BLOCK_BYTES",
+   "declaration": "#define CYRINX_LINK_BLOCK_BYTES 256u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "714cfeb9a18f5f2a0855e078f2ef54ac68d156c91b6b86d9bb5d2071ebc74d27",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9614,7 +9660,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9636,7 +9682,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9658,7 +9704,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9680,7 +9726,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9702,7 +9748,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9724,7 +9770,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9743,15 +9789,16 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "83dc2234b8ba0993a53b9d96fb1b074edebf011684205452ef27cc26475658d5",
-   "present": true,
+   "present": false,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
    ],
-   "replacement": "plan:C3-19"
+   "replacement": "plan:C3-19",
+   "removalTarget": "plan:C3-19"
   },
   {
    "id": "c:CCyrinx:c.macro:CYRINX_LINK_DIRECTION_INBOUND",
@@ -9768,7 +9815,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9790,7 +9837,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9812,7 +9859,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9834,7 +9881,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9856,7 +9903,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9878,7 +9925,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9900,7 +9947,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9922,7 +9969,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9944,7 +9991,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9966,7 +10013,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -9985,15 +10032,16 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "e5f9c63111dec6c66eb7e5bad198df49c5e960d322468a65324c61b34a6c74d8",
-   "present": true,
+   "present": false,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
    ],
-   "replacement": "plan:C3-19"
+   "replacement": "plan:C3-19",
+   "removalTarget": "plan:C3-19"
   },
   {
    "id": "c:CCyrinx:c.macro:CYRINX_LINK_MAX_COMMANDS",
@@ -10010,7 +10058,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10032,7 +10080,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10051,15 +10099,16 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "fbab598523412d3864e7b9cedaead8f8e192a1f3c9f4f7ecbcf7005e645f8742",
-   "present": true,
+   "present": false,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
    ],
-   "replacement": "plan:C3-19"
+   "replacement": "plan:C3-19",
+   "removalTarget": "plan:C3-19"
   },
   {
    "id": "c:CCyrinx:c.macro:CYRINX_LINK_MAX_MAILBOX",
@@ -10076,7 +10125,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10098,7 +10147,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10120,7 +10169,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10142,7 +10191,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10164,7 +10213,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10186,7 +10235,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10208,7 +10257,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10230,7 +10279,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10252,7 +10301,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10274,7 +10323,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10296,7 +10345,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10318,7 +10367,29 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_REASON_BLOCK_CONFLICT",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_REASON_BLOCK_CONFLICT",
+   "declaration": "#define CYRINX_LINK_REASON_BLOCK_CONFLICT 21u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c46691b8bbe5867ad877edf3acf1cb1227b514783f370aca5f5c12486c939f4d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10340,7 +10411,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10362,7 +10433,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10384,7 +10455,51 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_REASON_CONNECTION_ENDED",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_REASON_CONNECTION_ENDED",
+   "declaration": "#define CYRINX_LINK_REASON_CONNECTION_ENDED 20u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b93e4a00b4e0761c52046a7c0dbf9aea01a26aa3d0df2a3aacc9b92d602afbde",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_REASON_ENGINE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_REASON_ENGINE",
+   "declaration": "#define CYRINX_LINK_REASON_ENGINE 23u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "910fba9d0c8a689016b74d04ce3d9205b203afcafc5d16db46b7b01a15b06d94",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10406,7 +10521,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10428,7 +10543,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10450,7 +10565,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10472,7 +10587,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10494,7 +10609,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10516,7 +10631,29 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_REASON_REMOTE_CLOSE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_REASON_REMOTE_CLOSE",
+   "declaration": "#define CYRINX_LINK_REASON_REMOTE_CLOSE 22u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4ee00cab419ea231c4cee28c57f4615ae17369caf80dae44e8cb34d4d647791e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10538,7 +10675,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10560,7 +10697,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10582,7 +10719,29 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_REASON_RETRIES_EXHAUSTED",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_REASON_RETRIES_EXHAUSTED",
+   "declaration": "#define CYRINX_LINK_REASON_RETRIES_EXHAUSTED 19u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8cb139b4eafaf06ade5df83d5ab873ce968439e430695282ba1c8c744c05ecba",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10604,7 +10763,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10626,7 +10785,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10648,7 +10807,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10670,7 +10829,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10692,7 +10851,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10714,7 +10873,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10736,7 +10895,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10758,7 +10917,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10780,7 +10939,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10802,7 +10961,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10824,7 +10983,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10846,7 +11005,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10868,7 +11027,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10890,7 +11049,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10912,7 +11071,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10934,7 +11093,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10956,7 +11115,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -10978,7 +11137,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -11000,7 +11159,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -11022,7 +11181,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19656,7 +19815,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19679,7 +19838,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19702,7 +19861,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19725,7 +19884,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19748,7 +19907,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19771,7 +19930,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19794,7 +19953,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19817,7 +19976,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19840,7 +19999,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19863,7 +20022,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19886,7 +20045,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19909,7 +20068,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19932,7 +20091,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19955,7 +20114,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -19978,7 +20137,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20001,7 +20160,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20024,7 +20183,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20047,7 +20206,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20070,7 +20229,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20093,7 +20252,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20116,7 +20275,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20139,7 +20298,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20162,7 +20321,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20185,7 +20344,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20210,7 +20369,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20233,7 +20392,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20256,7 +20415,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20279,7 +20438,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20302,7 +20461,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20325,7 +20484,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20348,7 +20507,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20371,7 +20530,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20394,7 +20553,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20417,7 +20576,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20440,7 +20599,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20463,7 +20622,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20486,7 +20645,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20509,7 +20668,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20532,7 +20691,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20555,7 +20714,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20578,7 +20737,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20601,7 +20760,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20624,7 +20783,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20647,7 +20806,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20670,7 +20829,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20693,7 +20852,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20716,7 +20875,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20739,7 +20898,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20762,7 +20921,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20785,7 +20944,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20808,7 +20967,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20831,7 +20990,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20854,7 +21013,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20877,7 +21036,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20900,7 +21059,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20923,7 +21082,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20946,7 +21105,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20969,7 +21128,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -20992,7 +21151,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21015,7 +21174,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21038,7 +21197,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21061,7 +21220,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21084,7 +21243,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21107,7 +21266,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21130,7 +21289,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21153,7 +21312,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21176,7 +21335,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21199,7 +21358,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21222,7 +21381,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21245,7 +21404,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21268,7 +21427,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21291,7 +21450,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21314,7 +21473,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21337,7 +21496,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21360,7 +21519,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21383,7 +21542,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21406,7 +21565,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21429,7 +21588,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21452,7 +21611,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21475,7 +21634,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21498,7 +21657,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21521,7 +21680,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21544,7 +21703,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21567,7 +21726,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -21590,7 +21749,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -32018,7 +32177,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -32040,7 +32199,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -32062,7 +32221,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -32084,7 +32243,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -32106,7 +32265,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -33117,7 +33276,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -33139,7 +33298,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -33161,7 +33320,29 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.typealias:cyrinx_link_rx_filter_t",
+   "language": "c",
+   "kind": "c.typealias",
+   "path": "cyrinx_link_rx_filter_t",
+   "declaration": "typedef void (*)(void *, unsigned char *, unsigned char *, unsigned int, unsigned int) cyrinx_link_rx_filter_t;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "9cb35b4db8f44c0781bb33683c62596290232a294d420447a6c1862c34c5ca2f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version. Test hook: lets tests damage blocks after the real decoder; not for production use.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -33183,7 +33364,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
@@ -33205,7 +33386,7 @@
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link (docs/LIVE_LINK.md): one context joining the session engine, the streaming transmitter and receivers and a bearer mapping, with a stand-in for role election, association and transfers until the engine has them. Experimental: simulated only, nothing qualified, its wire format is not a promise.",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
    "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
    "platforms": [
     "all"
