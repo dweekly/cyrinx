@@ -1,0 +1,114 @@
+import CCyrinx
+import Foundation
+import Testing
+
+extension Tag {
+    /// Runs over hundreds or thousands of seeds. `CYRINX_TEST_SEED_LIMIT`
+    /// caps their seed count (scripts/test-sanitizers.sh sets it).
+    @Tag static var manySeeds: Self
+}
+
+/// The seeds a many-seed test runs: 1...full, or fewer when the environment
+/// caps them (the sanitizer script does, and says so).
+func testSeeds(_ full: UInt64) -> ClosedRange<UInt64> {
+    let limit = ProcessInfo.processInfo.environment["CYRINX_TEST_SEED_LIMIT"].flatMap(UInt64.init) ?? full
+    return 1...max(1, min(full, limit))
+}
+
+/// How one election run ended.
+struct ElectionOutcome {
+    /// Ticks from both endpoints having asked to connect (or the one asking)
+    /// until both connections were active, or nil if they never were.
+    var convergedAfter: UInt64?
+    /// The tick the initiator's connection became active.
+    var electedAt: UInt64?
+    var roles: [UInt32] = []
+    var states: [UInt32] = []
+    var reasons: [UInt32] = []
+    /// Frames from the two that overlapped after the election.
+    var overlaps = 0
+    var reclaimed: UInt64 = 0
+    var air: VirtualAir?
+}
+
+enum Election {
+    static let lossy = AirFaults(lossPerMille: 100, duplicatePerMille: 50, corruptPerMille: 50, maxDelay: 50)
+
+    /// Two endpoints start `offset` ticks apart, discover each other and ask
+    /// to connect (both, or only endpoint 0 with endpoint 1 accepting). The
+    /// run continues `settle` ticks after both are active so the turn rule is
+    /// exercised; every frame after the election is checked for overlap.
+    static func run(
+        seed: UInt64, faults: AirFaults = lossy, symmetric: Bool = true, offset: UInt64? = nil,
+        limit: UInt64 = 400_000, settle: UInt64 = 120_000,
+        configure: @escaping (Int, inout cyrinx_session_config_t) -> Void = { _, _ in }
+    ) throws -> ElectionOutcome {
+        let air = try VirtualAir(count: 2, seed: seed, faults: faults, configure: configure)
+        air.start(0, at: 0)
+        air.start(1, at: offset ?? (seed % 4 == 0 ? 0 : (seed &* 2_654_435_761) % 5000))
+        var asked: [UInt64?] = [nil, nil]
+        var outcome = ElectionOutcome()
+        var tick: UInt64 = 0
+        var settleUntil: UInt64?
+        while tick < (settleUntil ?? limit) {
+            tick += 250
+            air.run(until: tick)
+            for node in 0..<2 where asked[node] == nil && (symmetric || node == 0) {
+                let snapshot = air.nodes[node].snapshot()
+                guard snapshot.connection.id == 0 || snapshot.connection.state >= 6,
+                    let peer = air.nodes[node].peers().first
+                else { continue }
+                asked[node] = tick
+                air.command(node, CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
+            }
+            let connections = air.nodes.map { $0.snapshot().connection }
+            let active = connections.allSatisfy { $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue }
+            if active && settleUntil == nil, let first = asked.compactMap({ $0 }).max() {
+                outcome.convergedAfter = tick - min(first, tick)
+                settleUntil = tick + settle
+            }
+            let terminal = connections.allSatisfy { $0.id != 0 && $0.state >= 6 }
+            if terminal && settleUntil == nil && asked.allSatisfy({ $0 != nil || !symmetric }) { break }
+        }
+        let connections = air.nodes.map { $0.snapshot().connection }
+        outcome.roles = connections.map(\.role)
+        outcome.states = connections.map(\.state)
+        outcome.reasons = connections.map(\.reason)
+        outcome.reclaimed = air.nodes.map { $0.snapshot().turns_reclaimed }.reduce(0, +)
+        outcome.electedAt =
+            air.connectionLog.first {
+                $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
+                    && $0.role == CYRINX_SESSION_ROLE_INITIATOR
+            }?.tick
+        if let elected = outcome.electedAt {
+            // The rule holds while the connection lasts: up to the first tick
+            // at which either side's connection ended.
+            let ended = air.connectionLog.first { $0.tick >= elected && $0.state >= 6 }?.tick ?? .max
+            outcome.overlaps = air.overlappingFrames(from: elected, until: ended).count
+        }
+        outcome.air = air
+        return outcome
+    }
+}
+
+/// A hand-built version-1 association message (independent of the engine's encoder).
+func makeAssociation(request: Bool, sender: UInt32, target: UInt32, tag: UInt16, security: UInt8 = 0)
+    -> [UInt8]
+{
+    var bytes: [UInt8] = [request ? 0x12 : 0x13, security, 0, 0]
+    for value in [sender, target] {
+        bytes += [UInt8(value >> 24), UInt8((value >> 16) & 0xFF)]
+        bytes += [UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
+    }
+    bytes += [UInt8(tag >> 8), UInt8(tag & 0xFF)]
+    let crc = sessionCRC16(bytes)
+    return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
+}
+
+/// A hand-built turn grant (lease > 0), return (lease 0) or close.
+func makeTurn(tag: UInt16, sequence: UInt16, lease: UInt8, close: Bool = false) -> [UInt8] {
+    var bytes: [UInt8] = [close ? 0x15 : 0x14, lease, UInt8(tag >> 8), UInt8(tag & 0xFF)]
+    bytes += [UInt8(sequence >> 8), UInt8(sequence & 0xFF)]
+    let crc = sessionCRC16(bytes)
+    return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
+}

@@ -5,6 +5,7 @@ add_library(replay SHARED jni.c
     ${core}/cyrinx_batch.c ${core}/cyrinx_profiles.c ${core}/cyrinx_sha256.c ${core}/cyrinx_stream_tx.c
     ${core}/cyrinx_rs16.c ${core}/cyrinx_control.c
     ${core}/cyrinx_bulk.c ${core}/cyrinx_fft.c ${core}/cyrinx_session.c ${core}/cyrinx_session_wire.c
+    ${core}/cyrinx_session_connection.c
     ${core}/kissfft/kiss_fft.c ${core}/kissfft/kiss_fftr.c)
 target_compile_features(replay PRIVATE c_std_11)
 target_compile_definitions(replay PRIVATE kiss_fft_scalar=double)

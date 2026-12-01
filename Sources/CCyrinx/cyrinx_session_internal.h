@@ -21,6 +21,41 @@ typedef struct session_peer {
     uint64_t last_heard;          /* tick of the last beacon: liveness, not published */
 } session_peer_t;
 
+/* What the single transmission in flight carries. */
+#define SESSION_TX_NONE 0u
+#define SESSION_TX_BEACON 1u
+#define SESSION_TX_CONNECTION 2u
+
+/* The connection of this epoch (C3-18): at most one at a time, kept after it
+ * becomes terminal until a new one replaces it. cyrinx_session_connection.c. */
+typedef struct session_connection {
+    uint64_t id; /* 0 when none this epoch */
+    uint32_t state;
+    uint32_t reason;
+    uint32_t role;
+    uint32_t turn;
+    uint64_t peer_handle;
+    uint32_t peer_wire_id;
+    uint16_t tag;
+    uint16_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
+    bool requesting;        /* this endpoint sends association requests */
+    bool accept_pending;    /* responder: an acceptance is owed */
+    bool close_pending;     /* closing: CLOSE not yet sent */
+    bool peer_pending;      /* initiator: the responder's last return said it has more to send */
+    uint8_t tx_message;     /* wire type of this connection's transmission in flight */
+    uint32_t attempts;      /* association requests sent */
+    uint32_t deferrals;     /* consecutive listen-before-talk deferrals of a request */
+    uint64_t next_request_at;
+    uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
+    uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
+    uint64_t hold_until;        /* initiator: no turn transmission before this tick */
+    uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
+    uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
+    uint64_t granted_lease;     /* initiator: the lease of the grant in force */
+    uint64_t lease_end;         /* responder: the granted turn ends here */
+    uint64_t last_heard;        /* last valid message from the peer under this association */
+} session_connection_t;
+
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
 
@@ -63,6 +98,7 @@ struct cyrinx_session_engine {
     uint64_t busy_until;       /* listen before talk: the channel was heard busy until here */
     uint32_t deferrals;        /* consecutive beacon deferrals */
     uint64_t tx_token;         /* the transmission in flight; ordinary, 0 when none */
+    uint32_t tx_kind;          /* SESSION_TX_*: what tx_token carries */
     uint32_t previous_wire_id; /* identity before the last renewal, to drop its echoes */
     uint16_t previous_nonce;
     uint32_t sent_wire_id[2]; /* identities of the last two beacons requested, newest first */
@@ -79,6 +115,14 @@ struct cyrinx_session_engine {
     uint64_t peers_evicted;
     uint64_t identity_suppressed;
     uint64_t last_now;
+
+    /* Connections and turns (C3-18). */
+    session_connection_t conn;
+    uint64_t next_connection_id; /* unique within an epoch */
+    uint64_t inbound_window_end; /* no new inbound association before this tick */
+    uint64_t associations_ignored;
+    uint64_t turns_reclaimed;
+    uint64_t turn_rejected;
 
     /* Lifecycle and ordering. */
     uint64_t epoch_counter; /* last epoch issued; epochs are never reused */
@@ -147,5 +191,28 @@ session_peer_t *session_find_peer(cyrinx_session_engine_t *session, uint32_t wir
 struct session_beacon;
 /* Admit a newcomer (PEER_FOUND) under the admission limit; NULL when refused. */
 session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const struct session_beacon *beacon);
+
+/* Connections and turns, defined in cyrinx_session_connection.c. */
+cyrinx_abi_status_t session_handle_connect(cyrinx_session_engine_t *session,
+                                           const cyrinx_session_input_t *input);
+cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
+                                              const cyrinx_session_input_t *input);
+/* A received control message that is not a beacon: true when it was a
+ * well-formed connection message (acted on or counted), false otherwise. */
+bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
+void session_connection_tx_done(cyrinx_session_engine_t *session);
+void session_connection_timer(cyrinx_session_engine_t *session);
+void session_connection_pump(cyrinx_session_engine_t *session);
+uint64_t session_connection_deadline(const cyrinx_session_engine_t *session);
+/* A connection exists and is not terminal (identity renewal waits). */
+bool session_connection_live(const cyrinx_session_engine_t *session);
+/* Discovery beacons pause while a connection is live: requests already tell
+ * the target this endpoint exists, and a beacon could cover an acceptance. */
+bool session_connection_quiet(const cyrinx_session_engine_t *session);
+/* The run is ending: a nonterminal connection becomes `state` for `reason`. */
+void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason);
+/* A known peer's beacon changed its advertised security. */
+void session_connection_peer_security(cyrinx_session_engine_t *session, const session_peer_t *peer);
+void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 
 #endif /* CYRINX_SESSION_INTERNAL_H */

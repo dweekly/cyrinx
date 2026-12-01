@@ -24,7 +24,16 @@ final class VirtualAir {
     enum Event {
         case input(cyrinx_session_input_t)
         case frameEnd(Int)
-        case deliver([UInt8], epoch: UInt64)
+        case deliver([UInt8], epoch: UInt64, airtime: UInt64)
+    }
+
+    /// A node's connection as of one tick, logged whenever it changed.
+    struct ConnectionRecord: Equatable {
+        let tick: UInt64
+        let node: Int
+        let id: UInt64
+        let state: UInt32
+        let role: UInt32
     }
 
     struct Frame {
@@ -53,6 +62,7 @@ final class VirtualAir {
     private var order: UInt64 = 0
     private(set) var frames: [Frame] = []
     private(set) var now: UInt64 = 0
+    private(set) var connectionLog: [ConnectionRecord] = []
 
     init(
         count: Int, seed: UInt64, faults: AirFaults,
@@ -106,9 +116,56 @@ final class VirtualAir {
             execute(node, engine.step(input))
         case .frameEnd(let index):
             endFrame(index)
-        case .deliver(let bytes, let epoch):
-            execute(node, engine.receive(bytes, airtime: faults.airtime, epoch: epoch))
+        case .deliver(let bytes, let epoch, let airtime):
+            execute(node, engine.receive(bytes, airtime: airtime, epoch: epoch))
         }
+        logConnection(node)
+    }
+
+    /// Give a node one input now, as its application would, and run what it asks for.
+    @discardableResult
+    func command(
+        _ node: Int, _ kind: cyrinx_session_input_kind_t, _ edit: (inout cyrinx_session_input_t) -> Void
+    )
+        -> SessionStep
+    {
+        let engine = nodes[node]
+        engine.now = max(engine.now, now)
+        var input = SessionEngine.emptyInput(kind)
+        input.now = engine.now
+        edit(&input)
+        let outcome = engine.step(input)
+        execute(node, outcome)
+        logConnection(node)
+        return outcome
+    }
+
+    private func logConnection(_ node: Int) {
+        let connection = nodes[node].snapshot().connection
+        let last = connectionLog.last { $0.node == node }
+        if (last?.id ?? 0) != connection.id || (last?.state ?? 0) != connection.state
+            || (last?.role ?? 0) != connection.role
+        {
+            connectionLog.append(
+                ConnectionRecord(
+                    tick: now, node: node, id: connection.id, state: connection.state, role: connection.role))
+        }
+    }
+
+    /// Frames from different senders that shared air, both begun before
+    /// `end` and at least one at or after `tick`. Empty: the two never
+    /// transmitted at once in that window.
+    func overlappingFrames(from tick: UInt64, until end: UInt64 = .max) -> [(Frame, Frame)] {
+        var found: [(Frame, Frame)] = []
+        for (index, first) in frames.enumerated() where first.start < end {
+            for second in frames[(index + 1)...]
+            where second.sender != first.sender && second.start < end
+                && (first.start >= tick || second.start >= tick) && Self.overlap(first, second)
+            {
+                found.append((first, second))
+            }
+        }
+        return found
     }
 
     /// Run the effects one step requested, as a host would.
@@ -169,13 +226,15 @@ final class VirtualAir {
                 listeners[index] = snapshot.epoch
             }
         }
-        frames.append(
-            Frame(sender: node, start: now, end: now + faults.airtime, bytes: bytes, listeners: listeners))
-        schedule(at: now + faults.airtime, node: node, event: .frameEnd(frames.count - 1))
+        let airtime =
+            effect.control_class == CYRINX_CONTROL_CLASS_BEACON
+            ? faults.airtime : controlAirtimeTicks(effect.control_class)
+        frames.append(Frame(sender: node, start: now, end: now + airtime, bytes: bytes, listeners: listeners))
+        schedule(at: now + airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
         done.token = effect.token
-        schedule(at: now + faults.airtime, node: node, event: .input(done))
+        schedule(at: now + airtime, node: node, event: .input(done))
     }
 
     private func endFrame(_ index: Int) {
@@ -202,19 +261,23 @@ final class VirtualAir {
                     bytes[bit / 8] ^= UInt8(1 << (bit % 8))
                 }
                 let at = frame.end + random.below(faults.maxDelay + 1)
-                schedule(at: at, node: receiver, event: .deliver(bytes, epoch: epoch))
+                schedule(
+                    at: at, node: receiver,
+                    event: .deliver(bytes, epoch: epoch, airtime: frame.end - frame.start))
             }
         }
     }
 }
 
-/// Milliseconds one beacon-class control frame occupies at the shortest
-/// geometry (CYRINX_CONTROL_GEOMETRY_S120_K45), rounded up.
-let beaconAirtimeTicks: UInt64 = {
+/// Milliseconds one control frame of a message class occupies at the
+/// shortest geometry (CYRINX_CONTROL_GEOMETRY_S120_K45), rounded up.
+func controlAirtimeTicks(_ messageClass: UInt32) -> UInt64 {
     var samples: UInt64 = 0
-    _ = cyrinx_control_frame_samples(CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_CLASS_BEACON, &samples)
+    _ = cyrinx_control_frame_samples(CYRINX_CONTROL_GEOMETRY_S120_K45, messageClass, &samples)
     return (samples + 47) / 48
-}()
+}
+
+let beaconAirtimeTicks: UInt64 = controlAirtimeTicks(CYRINX_CONTROL_CLASS_BEACON)
 
 /// CRC-16/CCITT-FALSE, an independent implementation of the session wire CRC.
 func sessionCRC16(_ bytes: [UInt8]) -> UInt16 {
