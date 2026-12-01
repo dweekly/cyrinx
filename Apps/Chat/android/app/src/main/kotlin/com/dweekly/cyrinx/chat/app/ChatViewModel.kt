@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import com.dweekly.cyrinx.chat.ChatConnectionState
 import com.dweekly.cyrinx.chat.ChatEvent
+import com.dweekly.cyrinx.chat.ChatMessage
+import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.SimulatedChatPair
@@ -209,6 +211,12 @@ class ChatViewModel(
             next
         }
         modelTraceRecorder?.record(requireNotNull(committed), event.eventSeq)
+        // The live link elects its peer itself (no Connect tap): record it for peer-loss guidance.
+        if (event is ChatEvent.ConnectionChanged && event.state == ChatConnectionState.Connected) {
+            liveClient?.diagnostics()?.connectionPeerIdHex?.let { peer ->
+                _uiState.update { it.copy(connectedPeerIdHex = peer) }
+            }
+        }
     }
 
     /**
@@ -229,9 +237,15 @@ class ChatViewModel(
      * ever violated).
      */
     fun sendMessage(body: String) {
-        val client = transportClient ?: return
         if (body.isEmpty()) return
-        ownedScope.launch {
+        ownedScope.launch { send(body) }
+    }
+
+    /** The composer's send; returns the accepted message id, or null when refused. */
+    internal suspend fun send(body: String): String? {
+        val client = transportClient ?: return null
+        if (body.isEmpty()) return null
+        run {
             try {
                 val idHex = client.send(body)
                 // Only advances after client.send() has already returned
@@ -250,8 +264,26 @@ class ChatViewModel(
                         }
                     withMessage.copy(transientError = null)
                 }
+                // A status that arrived before the row existed was dropped by the reducer: take the
+                // adapter's current one.
+                liveClient?.diagnostics()?.outbound?.firstOrNull { it.messageIdHex == idHex }?.let { record ->
+                    val status =
+                        when (record.status) {
+                            "transmitting" -> ChatMessageDisplayStatus.Transmitting
+                            "delivered" -> ChatMessageDisplayStatus.Delivered
+                            "failed" -> ChatMessageDisplayStatus.Failed(record.failureReason ?: "failed")
+                            else -> null
+                        }
+                    if (status != null) {
+                        _uiState.update { s ->
+                            s.copy(messages = s.messages.map { m -> if (m.id.toHexString() == idHex) m.withStatus(status) else m })
+                        }
+                    }
+                }
+                return idHex
             } catch (e: ChatTransportError) {
                 _uiState.update { it.copy(transientError = e.message ?: "Send failed") }
+                return null
             }
         }
     }
@@ -323,7 +355,7 @@ class ChatViewModel(
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
             }
-            liveBench?.run(uiState, client, ::sendMessage, { client.disconnect() }, liveResultWriter, liveLog)
+            liveBench?.run(uiState, client, { text -> send(text) }, { client.disconnect() }, liveResultWriter, liveLog)
         }
     }
 
@@ -333,6 +365,8 @@ class ChatViewModel(
             it.copy(connection = ChatConnectionState.Disconnected(reason), banner = ChatBanner.mapReason(reason))
         }
         liveLog("chat live unavailable: $reason")
+        // A requested bench run ends here too, with a failed result.
+        liveBench?.fail(reason, liveResultWriter, liveLog)
     }
 
     /** The app left the foreground (not a rotation): a live session ends, releasing the microphone
@@ -363,6 +397,6 @@ class ChatViewModel(
          * [ChatBanner.mapReason]'s "unknown reason -> raw string verbatim"
          * fallback to surface it as-is. */
         const val LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON: String =
-            "Live transport is available only in debug builds."
+            "Live transport is not enabled on this device."
     }
 }

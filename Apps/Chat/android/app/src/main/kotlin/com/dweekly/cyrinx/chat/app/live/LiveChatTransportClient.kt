@@ -398,6 +398,8 @@ class LiveChatTransportClient(
         if (peer == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
         val idHex = envelope.messageId.toHexString()
         if (idHex in seenIdSet) return drop("duplicate")
+        // An id already used by one of our own messages would make two rows with one key.
+        if (outgoing.any { it.idHex == idHex }) return drop("idCollision")
         remember(idHex)
         val sender = envelope.senderId.toHexString()
         val last = lastDelivered[sender] ?: 0L

@@ -98,6 +98,8 @@ class LiveLinkPort(
          * could not open. Everything opened is released if a later step fails.
          */
         fun open(context: Context, channels: Int = 2): LiveLinkPort {
+            // cyrinx-audio describes the capture route with AudioDeviceInfo.getAddress (API 28).
+            check(android.os.Build.VERSION.SDK_INT >= 28) { "live audio needs API 28" }
             val capture =
                 AudioRecordCapture.open(context, CaptureRequest(48_000, channels, CaptureSource.UNPROCESSED, true))
             try {

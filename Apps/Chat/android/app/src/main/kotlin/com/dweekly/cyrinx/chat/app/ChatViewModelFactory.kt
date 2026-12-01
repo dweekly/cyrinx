@@ -29,16 +29,18 @@ class ChatViewModelFactory(
     private val config: ChatLaunchConfig,
     private val context: Context? = null,
     private val liveBench: LiveChatBench? = null,
+    /** A trusted launch (see MainActivity.live); without it live mode only shows why it is off. */
+    private val liveTrusted: Boolean = false,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
         val app = context?.applicationContext
-        val liveAllowed = app != null && isDebuggable(app)
+        val liveAllowed = app != null && isDebuggable(app) && liveTrusted
         @Suppress("UNCHECKED_CAST")
         return ChatViewModel(
             config,
             liveTransportFactory =
                 if (liveAllowed && !config.simulated) {
-                    { scope -> LiveChatTransportClient(LiveLinkPort.open(app!!), scope) }
+                    { scope -> LiveChatTransportClient(LiveLinkPort.open(app), scope) }
                 } else {
                     null
                 },

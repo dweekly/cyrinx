@@ -33,7 +33,8 @@ class MainActivity : ComponentActivity() {
         ChatViewModelFactory(
             launchConfig,
             this,
-            LiveChatBench.fromExtras { key -> intent?.extras?.getString(key) },
+            if (live) LiveChatBench.fromExtras { key -> intent?.extras?.getString(key) } else null,
+            liveTrusted = live,
         )
     }
 
@@ -46,8 +47,29 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    /** Live mode and its bench run start only from a trusted launch: a debuggable build AND the
+     * shell-only property `debug.cyrinx.chat.live` set to 1 (`adb shell setprop`). The exported
+     * launcher cannot be driven into recording or sending by another app's intent. */
     private val live: Boolean
-        get() = !launchConfig.simulated && ChatViewModelFactory.isDebuggable(this)
+        get() = !launchConfig.simulated && ChatViewModelFactory.isDebuggable(this) && trustedLiveLaunch()
+
+    private fun trustedLiveLaunch(): Boolean =
+        try {
+            val process = ProcessBuilder("getprop", "debug.cyrinx.chat.live").start()
+            process.inputStream.bufferedReader().readText().trim() == "1"
+        } catch (e: java.io.IOException) {
+            false
+        }
+
+    /** singleTask: a later launch with chat arguments replaces this session with a fresh one. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        val keys = intent.extras?.keySet().orEmpty()
+        if (keys.any { it.startsWith("chat.") }) {
+            finish()
+            startActivity(intent)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

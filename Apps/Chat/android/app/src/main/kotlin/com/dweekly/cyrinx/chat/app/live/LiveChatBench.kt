@@ -27,7 +27,7 @@ class LiveChatBench(
     suspend fun run(
         state: StateFlow<ChatUiState>,
         client: LiveChatTransportClient,
-        send: (String) -> Unit,
+        send: suspend (String) -> String?,
         end: suspend () -> Unit,
         write: (name: String, json: String) -> Boolean,
         log: (String) -> Unit,
@@ -35,6 +35,7 @@ class LiveChatBench(
         val started = System.nanoTime()
         fun elapsed() = (System.nanoTime() - started) / 1e9
         var sent = false
+        var sentId: String? = null
         var discoveredAt: Double? = null
         var connectedAt: Double? = null
         var peer: String? = null
@@ -46,16 +47,17 @@ class LiveChatBench(
             if (connectedAt == null && s.connection == ChatConnectionState.Connected) connectedAt = elapsed()
             if (!sent && s.connection == ChatConnectionState.Connected && sendText != null) {
                 sent = true
-                send(sendText)
+                sentId = send(sendText)
             }
-            if (doneAt == null && finished(s, sent)) doneAt = System.nanoTime()
+            if (doneAt == null && finished(s, sent, sentId)) doneAt = System.nanoTime()
             if (doneAt != null && System.nanoTime() - doneAt >= lingerMs * 1_000_000) break
             delay(100)
         }
+        end()
+        // After the session ended: the transport's terminal records, not a frozen UI row.
         val diagnostics = client.diagnostics()
         val finalState = state.value
-        end()
-        val succeeded = succeeded(finalState)
+        val succeeded = succeeded(finalState, diagnostics, sentId)
         val messages = JSONArray()
         for (m in finalState.messages) messages.put(row(m, diagnostics))
         val result =
@@ -79,16 +81,24 @@ class LiveChatBench(
         log("chat live done: result=${resultName ?: "none"} pass=${succeeded && written} written=$written")
     }
 
-    private fun finished(s: ChatUiState, sent: Boolean): Boolean {
-        val outgoing = s.messages.filter { it.direction == ChatMessage.Direction.OUTGOING }
-        val sendDone = sendText == null || (sent && outgoing.isNotEmpty() && outgoing.all { terminal(it.status) })
+    private fun finished(s: ChatUiState, sent: Boolean, sentId: String?): Boolean {
+        val mine = s.messages.firstOrNull { it.id.toHexString() == sentId }
+        // A refused send (no id) is finished, and failed.
+        val sendDone = sendText == null || (sent && (sentId == null || (mine != null && terminal(mine.status))))
         return sendDone && s.messages.any { it.direction == ChatMessage.Direction.INCOMING }
     }
 
-    private fun succeeded(s: ChatUiState): Boolean {
-        val sendOk = sendText == null ||
-            s.messages.any { it.direction == ChatMessage.Direction.OUTGOING && it.status == ChatMessageDisplayStatus.Delivered }
+    /** Only the message the bench sent counts, by id, from the transport's own record. */
+    private fun succeeded(s: ChatUiState, d: LiveChatTransportClient.Diagnostics, sentId: String?): Boolean {
+        val sendOk = sendText == null || d.outbound.any { it.messageIdHex == sentId && it.status == "delivered" }
         return sendOk && s.messages.any { it.direction == ChatMessage.Direction.INCOMING }
+    }
+
+    /** Live mode could not start: a requested result records the failure. */
+    fun fail(reason: String, write: (String, String) -> Boolean, log: (String) -> Unit) {
+        val result = JSONObject().put("end", "android").put("pass", false).put("error", reason).put("messages", JSONArray())
+        val written = resultName?.let { write(it, result.toString(1)) } ?: true
+        log("chat live done: result=${resultName ?: "none"} pass=false written=$written error=$reason")
     }
 
     private fun terminal(status: ChatMessageDisplayStatus) =
@@ -96,12 +106,14 @@ class LiveChatBench(
 
     private fun row(m: ChatMessage, d: LiveChatTransportClient.Diagnostics): JSONObject {
         val idHex = m.id.toHexString()
-        val (status, reason) = LiveChatTransportClient.statusName(m.status)
+        // The transport's final record wins over the UI row, which stops updating at teardown.
+        val record = d.outbound.firstOrNull { it.messageIdHex == idHex }
+        val (status, reason) = record?.let { it.status to it.failureReason } ?: LiveChatTransportClient.statusName(m.status)
         val out =
             JSONObject()
                 .put("direction", if (m.direction == ChatMessage.Direction.OUTGOING) "outgoing" else "incoming")
                 .put("message_id", idHex)
-                .put("sequence", m.sequence)
+                .put("sequence", record?.sequence ?: m.sequence)
                 .put("status", status)
                 .put("failure_reason", reason ?: JSONObject.NULL)
         d.outbound.firstOrNull { it.messageIdHex == idHex }?.let {
@@ -128,7 +140,8 @@ class LiveChatBench(
             val result = get(RESULT)?.takeIf { SAFE_NAME.matches(it) && it != "." && it != ".." }
             if (text == null && result == null) return null
             val seconds = get(SECONDS)?.toIntOrNull()?.coerceIn(10, 3600) ?: 150
-            return LiveChatBench(text?.take(2048), result, seconds)
+            // Unchanged: the envelope encoder enforces the 2,048-byte body limit.
+            return LiveChatBench(text, result, seconds)
         }
     }
 }

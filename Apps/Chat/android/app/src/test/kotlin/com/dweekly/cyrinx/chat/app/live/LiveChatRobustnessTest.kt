@@ -3,6 +3,7 @@ package com.dweekly.cyrinx.chat.app.live
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import com.dweekly.cyrinx.chat.hexToByteArray
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -74,5 +75,22 @@ class LiveChatRobustnessTest {
         val failed = allEvents(client).filterIsInstance<ChatEvent.MessageStatusChanged>()
             .any { it.messageIdHex == id && it.status == ChatMessageDisplayStatus.Failed("linkEventsLost") }
         assertTrue(failed)
+    }
+
+    @Test
+    fun aReceivedIdEqualToOneOfOurOwnIsDropped() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val id = client.send("mine")
+        val forged = ChatEnvelopeCodec.encode(
+            com.dweekly.cyrinx.chat.ChatEnvelope(
+                ChatEnvelopeCodec.VERSION, com.dweekly.cyrinx.chat.ChatEnvelopeKind.TEXT,
+                id.hexToByteArray(), null, LiveChatTransportClient.wireBytes(Script.PEER), 1, "x",
+            ),
+        )
+        port.mailbox += 1L to forged
+        client.pumpOnce()
+        assertEquals(mapOf("idCollision" to 1), client.diagnostics().droppedEnvelopes)
+        client.stop()
     }
 }
