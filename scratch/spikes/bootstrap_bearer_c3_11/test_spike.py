@@ -127,3 +127,27 @@ def test_preregistration_constants_match_harness():
     assert {k: v["trials_per_cell"] for k, v in pre["message_classes"].items()} == spike.TRIALS
     assert pre["challenger"]["waveform"]["band_configurations"]["dcss-legacy-band"] == list(dcss.LEGACY_BAND)
     assert ms.THRESHOLD == 0.20 and dcss.SYNC_THRESHOLD == 0.52
+
+
+def test_resumed_coarse_scan_matches_the_legacy_full_rescan():
+    """The port resumes its coarse scan; the Swift receiver rescans from sample 0 on
+    every call. Both must deliver the same frames at the same indices."""
+    orig = dcss.DCSSReceiver._find_lock
+
+    def full_rescan(self):
+        self.resume = 0
+        return orig(self)
+
+    noisy = {"id": "test-resume", "kind": "synth", "profile": "synth-near-m2p", "snr_db": 20, "required": False}
+    for name in ("dcss-legacy-band", "dcss-in-band"):
+        for seed in (1, 2, 3, 4):
+            msg = bytes(range(16))
+            rx, *_ = spike.make_stream(noisy, name, msg, seed)
+            sizes = spike.chunk_sizes(len(rx), seed, 1, 512)
+            a = [(d[0], d[1]) for d in spike.run_receiver(name, rx, sizes).deliveries]
+            dcss.DCSSReceiver._find_lock = full_rescan
+            try:
+                b = [(d[0], d[1]) for d in spike.run_receiver(name, rx, sizes).deliveries]
+            finally:
+                dcss.DCSSReceiver._find_lock = orig
+            assert a == b, (name, seed)

@@ -12,6 +12,7 @@ committed before this harness ran on the channel set.
 """
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -526,7 +527,7 @@ def smoke():
 
 
 def run(workers):
-    os.makedirs(os.path.join(RESULTS, "failures"), exist_ok=True)
+    os.makedirs(RESULTS, exist_ok=True)
     t0 = time.time()
     build_channel_cache()
     cells = cell_list()
@@ -534,7 +535,7 @@ def run(workers):
              for i in range(TRIALS[cls])]
     ctx = get_context("spawn")
     rows = []
-    with ctx.Pool(workers) as pool, open(os.path.join(RESULTS, "trials.jsonl"), "w") as fh:
+    with ctx.Pool(workers) as pool, gzip.open(os.path.join(RESULTS, "trials.jsonl.gz"), "wt") as fh:
         for k, rs in enumerate(pool.imap_unordered(run_trial, tasks, chunksize=4), 1):
             for r in rs:
                 fh.write(json.dumps(r) + "\n")
@@ -582,11 +583,12 @@ def run(workers):
 
 
 def load_rows():
-    with open(os.path.join(RESULTS, "trials.jsonl")) as fh:
+    with gzip.open(os.path.join(RESULTS, "trials.jsonl.gz"), "rt") as fh:
         return [json.loads(line) for line in fh]
 
 
 def report():
+    os.makedirs(os.path.join(RESULTS, "failures"), exist_ok=True)
     cells = cell_list()
     rows = load_rows()
     with open(os.path.join(RESULTS, "chunk_invariance.json")) as fh:
@@ -602,8 +604,8 @@ def report():
     for name in CONFIGS:
         fails = [{k: r[k] for k in ("cell", "class", "trial", "seed", "ppm", "n_deliveries", "wrong", "genie_ok")}
                  for r in rows if r["config"] == name and not r["ok"]]
-        with open(os.path.join(RESULTS, "failures", f"{name}.json"), "w") as fh:
-            json.dump(fails, fh, indent=0)
+        with gzip.open(os.path.join(RESULTS, "failures", f"{name}.jsonl.gz"), "wt") as fh:
+            fh.writelines(json.dumps(f) + "\n" for f in fails)
     fa_sum = {}
     for f in fa:
         d = fa_sum.setdefault((f["corpus"], f["config"]), {"seconds": 0, "deliveries": 0, "acq_events": 0})
