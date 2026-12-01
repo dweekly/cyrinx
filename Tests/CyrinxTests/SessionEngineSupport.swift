@@ -33,7 +33,8 @@ final class SessionEngine {
 
     init(configure: (inout cyrinx_session_config_t) -> Void = { _ in }) throws {
         var config = cyrinx_session_config_t()
-        cyrinx_session_config_init(&config)
+        cyrinx_session_config_init_v2(&config)
+        config.random_seed = 0x5EED_0001
         configure(&config)
         var context: OpaquePointer?
         let status = cyrinx_session_create(&config, &context)
@@ -198,11 +199,13 @@ enum SessionEngineError: Error {
 struct SessionCommit {
     var epoch: UInt64
     var generation: UInt64
+    var tick: UInt64
     var changes: [cyrinx_session_change_t]
 
     init(_ event: cyrinx_session_event_t) {
         epoch = event.epoch
         generation = event.generation
+        tick = event.tick
         changes = withUnsafeBytes(of: event.changes) { raw in
             Array(raw.bindMemory(to: cyrinx_session_change_t.self).prefix(Int(event.change_count)))
         }
