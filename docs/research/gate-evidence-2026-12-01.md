@@ -216,7 +216,11 @@ first run of each configuration matched the host's batch decode field by field. 
 "runs with allocation counts read" is short of ten because the first version of the host
 script found the counter's log lines by position in the phone's 256 KiB log ring, which other
 apps' logging rotated; the counts of those runs were not lost on the phone but were not read.
-Commit `065e4e7` reads them by time instead, and the repeated soak and render runs use it.
+Commit `065e4e7` reads them by time instead, and the repeated soak and render runs use it. All
+of these retained counts, matrix, soaks and renders, were read before `d9ee68c` added a row
+count to the counter's closing line, so a report whose thread lines were lost but whose
+closing line survived could not be told from a complete one. They are observed counts, not
+verified ones; the short run at `d9ee68c` is the only one read under the stricter check.
 
 The 1,000-frame soaks, profile 12 mono, one continuous file of 4,069 s of audio (frames 4,800
 samples apart), from `check-065e4e7-soak-render.json`:
@@ -315,7 +319,9 @@ it is silence substituted while the 20x-paced sink waited, not a render cost.
 The table is the second run on each phone. All runs of 1,000 profile-12 messages, worst
 writer pass of any buffer, silent or not: Pixel 7a 2.95 ms (run 1, `check-a5fe7dc.json`) and
 2.73 ms (run 2); Moto G 3.78 ms (run 1), 23.64 ms (run 2) and 20.66 ms (run 3,
-`android/repeat/check-065e4e7-render-moto.json`). No pass went unrecorded in any run. The
+`android/repeat/check-065e4e7-render-moto.json`). The sink times a pass from the end of the
+previous write, so the first write of each run (one of 472,886) is not timed; the maxima above
+exclude it. The
 p99.9 stayed under 0.13 ms in every run, so these are isolated passes. The sink records percentiles, not each pass, so how many passes
 exceeded 10 ms is not known, nor whether the writer thread was descheduled, paused by the
 runtime, or slowed by a frequency change. In run 1 the allocation counter's lines were not
@@ -401,10 +407,11 @@ has one; then run `desk_air_replay_fixtures.py verify` and the replay.
   `new_unclassified`. The steps before it (claims, format, lint, the inventory's own tests)
   passed, and `swift test` run alone passed. The classification belongs to the PRs that add
   those symbols.
-- **The phones' peak resident size rose about 1 MiB per run** across the 160 receiver runs in
-  one app process (217 to 267 MiB `VmHWM`), while within each soak it was flat. Each run creates
-  and destroys a receiver and three threads; the rise has not been traced to native or Java
-  memory.
+- **The app's peak resident size rose early in the receiver matrix and then stopped.** Each
+  phone ran 80 receiver runs in one app process. The Pixel 7a's `VmHWM` went from 216.9 to
+  262.0 MiB and reached that value on run 39; the Moto G's from 222.4 to 267.3 MiB, reached on
+  run 34. Neither rose over the remaining runs, and within each soak resident size was flat. The
+  early rise has not been traced to native or Java memory.
 - **The desk profiles decode faster than profiles 3 and 9** on every device (profile 14 mono at
   80.9x on the Pixel 7a, 162x on the Mac), although they use the more expensive
   clock-corrected receiver: they carry fewer, longer symbols per second of audio.
