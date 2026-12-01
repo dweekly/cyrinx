@@ -54,6 +54,7 @@ struct cyrinx_audio_bridge {
     /* Exclusive configuration, published by arm. */
     cyrinx_stream_rx_t *rx;
     cyrinx_stream_tx_t *tx;
+    cyrinx_link_t *link; /* when set, used instead of rx and tx */
     uint32_t input_map[CYRINX_AUDIO_BRIDGE_MAX_CAPTURE_CHANNELS];
 
     _Atomic uint32_t armed;
@@ -121,6 +122,25 @@ void cyrinx_audio_bridge_attach_rx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_
     bridge->capture_started = 0;
     bridge->has_expected_time = 0;
     bridge->missing_frames = 0;
+}
+
+void cyrinx_audio_bridge_attach_link(cyrinx_audio_bridge_t *bridge, cyrinx_link_t *link) {
+    bridge->link = link;
+    bridge->capture_started = 0;
+    bridge->has_expected_time = 0;
+    bridge->missing_frames = 0;
+}
+
+/* The capture sink: the link when one is attached, else the receiver. */
+static int sink_declare_gap(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx, uint64_t frames) {
+    return bridge->link != NULL ? cyrinx_link_declare_gap(bridge->link, frames)
+                                : cyrinx_stream_rx_declare_gap(rx, frames);
+}
+
+static int sink_push(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx, const float *samples,
+                     size_t frames) {
+    return bridge->link != NULL ? cyrinx_link_push_capture(bridge->link, samples, frames)
+                                : cyrinx_stream_rx_push(rx, samples, frames);
 }
 
 void cyrinx_audio_bridge_attach_tx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_tx_t *tx) {
@@ -238,8 +258,9 @@ int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *cons
     uint64_t jumped = advance_time(bridge, frames, sample_time, has_sample_time, &backstep);
     int armed = atomic_load_explicit(&bridge->armed, memory_order_acquire) != 0;
     cyrinx_stream_rx_t *rx = armed ? bridge->rx : NULL;
+    int has_sink = armed && (bridge->link != NULL || rx != NULL);
 
-    if (rx == NULL) {
+    if (!has_sink) {
         if (bridge->capture_started) {
             bridge->missing_frames += jumped + frames;
             bump(bridge, C_CAPTURE_DISARMED_FRAMES, frames);
@@ -260,7 +281,7 @@ int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *cons
         if (requested)
             bump(bridge, C_CAPTURE_BREAKS, 1);
         if (missing > 0 || backstep || requested)
-            (void)cyrinx_stream_rx_declare_gap(rx, missing);
+            (void)sink_declare_gap(bridge, rx, missing);
         bridge->missing_frames = 0;
     } else {
         /* Index 0 of the receiver is the first armed sample; a break requested
@@ -278,7 +299,7 @@ int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *cons
         (stereo && (secondary >= channel_count || channels[secondary] == NULL))) {
         /* The layout the receiver was built for is not here: say the samples
          * are missing rather than invent a channel. */
-        (void)cyrinx_stream_rx_declare_gap(rx, frames);
+        (void)sink_declare_gap(bridge, rx, frames);
         bump(bridge, C_CAPTURE_DROPPED_CALLS, 1);
         result = 1;
         goto done;
@@ -315,7 +336,7 @@ int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *cons
             }
             source = first + offset;
         }
-        if (cyrinx_stream_rx_push(rx, source, piece) == CYRINX_STATUS_ERR_BUSY)
+        if (sink_push(bridge, rx, source, piece) == CYRINX_STATUS_ERR_BUSY)
             result = 1;
         offset += piece;
     }
@@ -356,7 +377,8 @@ int cyrinx_audio_bridge_render(cyrinx_audio_bridge_t *bridge, float *const *chan
         goto done;
     int armed = atomic_load_explicit(&bridge->armed, memory_order_acquire) != 0;
     cyrinx_stream_tx_t *tx = armed ? bridge->tx : NULL;
-    if (tx == NULL) {
+    cyrinx_link_t *link = armed ? bridge->link : NULL;
+    if (tx == NULL && link == NULL) {
         write_silence(channels, channel_count, 0, frames);
         bump(bridge, C_RENDER_SILENT_FRAMES, frames);
         result = 1;
@@ -370,7 +392,9 @@ int cyrinx_audio_bridge_render(cyrinx_audio_bridge_t *bridge, float *const *chan
         if (piece > bridge->scratch_frames)
             piece = bridge->scratch_frames;
         float *mono = bridge->render_scratch;
-        if (cyrinx_stream_tx_render(tx, mono, piece) != CYRINX_STATUS_OK) {
+        cyrinx_abi_status_t rendered =
+            link != NULL ? cyrinx_link_render(link, mono, piece) : cyrinx_stream_tx_render(tx, mono, piece);
+        if (rendered != CYRINX_STATUS_OK) {
             write_silence(channels, channel_count, offset, frames - offset);
             bump(bridge, C_RENDER_ERRORS, 1);
             bump(bridge, C_RENDER_SILENT_FRAMES, frames - offset);
