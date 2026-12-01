@@ -16,9 +16,11 @@ static inline bool replay_names_registered(const char *argument) {
     return strncmp(argument, REPLAY_REGISTERED_PREFIX, strlen(REPLAY_REGISTERED_PREFIX)) == 0;
 }
 
-// Look up the registered profile a "registered:<id>" argument names. False for a malformed ID
-// or one that is not registered.
-static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *out) {
+// Look up the registered profile a "registered:<id>" argument names. False for a malformed ID.
+// A well-formed ID is looked up and the registry's status lands in `status`: CYRINX_STATUS_OK, or
+// CYRINX_STATUS_ERR_NOT_FOUND for an ID that is not registered, which every binding reports as a
+// result rather than refusing the argument.
+static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *out, int32_t *status) {
     const char *digits = argument + strlen(REPLAY_REGISTERED_PREFIX);
     char *end = NULL;
     unsigned long id = strtoul(digits, &end, 10);
@@ -27,7 +29,53 @@ static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *
     }
     *out = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                  .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    return cyrinx_profile_v2_get_by_id((uint32_t)id, out) == CYRINX_STATUS_OK;
+    *status = cyrinx_profile_v2_get_by_id((uint32_t)id, out);
+    return true;
+}
+
+// Faults a probe applies to its own call, so that every binding is asked the same wrong question
+// and must report the same answer. The runner names them; see scripts/check-batch-replay.py.
+enum {
+    REPLAY_FAULT_NONE = 0,
+    REPLAY_FAULT_STALE_HASH = 1,        // one identity byte changed after the lookup
+    REPLAY_FAULT_WRONG_ABI = 2,         // a profile ABI version the library does not implement
+    REPLAY_FAULT_UNDERSIZED_PREFIX = 3, // a profile struct_size one byte short of the version's size
+    REPLAY_FAULT_SHORT_CAPACITY = 4,    // a payload buffer one byte short of the profile's frame
+};
+
+// The fault an argument names. False for anything that names none.
+static inline bool replay_fault(const char *argument, int *out) {
+    static const char *const names[] = {"none", "stale-hash", "wrong-abi", "undersized-prefix",
+                                        "short-capacity"};
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++) {
+        if (strcmp(argument, names[i]) == 0) {
+            *out = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Apply a profile fault to the prefix and identity every Cyrinx 3 profile begins with. The v1 and
+// v2 layouts share those fields at the same offsets; `size` is the version's own size constant.
+static inline void replay_damage_profile(int fault, uint32_t *struct_size, uint32_t *abi_version,
+                                         uint8_t identity[32], uint32_t size) {
+    if (fault == REPLAY_FAULT_STALE_HASH)
+        identity[0] ^= 1;
+    else if (fault == REPLAY_FAULT_WRONG_ABI)
+        *abi_version += 1;
+    else if (fault == REPLAY_FAULT_UNDERSIZED_PREFIX)
+        *struct_size = size - 1;
+}
+
+// Byte written into output buffers before a call, so a probe can tell whether the call wrote them.
+enum { REPLAY_SENTINEL = 0xa5 };
+
+static inline bool replay_untouched(const uint8_t *bytes, size_t count) {
+    for (size_t i = 0; i < count; i++)
+        if (bytes[i] != REPLAY_SENTINEL)
+            return false;
+    return true;
 }
 
 // The key of a test geometry: decimal digits and nothing else. False for anything that is not,

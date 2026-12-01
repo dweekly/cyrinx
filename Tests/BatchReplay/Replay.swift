@@ -29,24 +29,57 @@ func header(status: Int32, metrics: BatchPHY.Metrics?) -> Data {
 
 /// The profile a probe argument names: "registered:<id>" for one in the library's registry, or
 /// the key of one of the runner's own test geometries (Tests/BatchReplay/Profiles.h).
-func profile(named argument: String) throws -> BatchPHY.Profile {
+///
+/// A fault is applied to the C profile before the Swift value is made from it, so Swift meets
+/// the damaged profile where it meets every profile: when it validates one.
+func profile(named argument: String, fault: Int32) throws -> BatchPHY.Profile {
     let prefix = "registered:"
     if argument.hasPrefix(prefix) {
         guard let id = UInt32(argument.dropFirst(prefix.count)) else { throw ReplayError.input }
-        return try BatchPHY.Profile(id: id)
+        if fault == Int32(REPLAY_FAULT_NONE) { return try BatchPHY.Profile(id: id) }
+        var raw = cyrinx_profile_v2_t()
+        raw.struct_size = CYRINX_PROFILE_V2_SIZE
+        raw.abi_version = CYRINX_PROFILE_V2_ABI_VERSION
+        try BatchPHY.check(cyrinx_profile_v2_get_by_id(id, &raw))
+        withUnsafeMutableBytes(of: &raw.identity_sha256) { identity in
+            replay_damage_profile(
+                fault, &raw.struct_size, &raw.abi_version,
+                identity.baseAddress!.assumingMemoryBound(to: UInt8.self), CYRINX_PROFILE_V2_SIZE)
+        }
+        return try BatchPHY.Profile(validating: raw)
     }
     var raw = cyrinx_profile_t()
     guard let key = Int32(argument), replay_profile(key, &raw) else { throw ReplayError.input }
+    withUnsafeMutableBytes(of: &raw.identity_sha256) { identity in
+        replay_damage_profile(
+            fault, &raw.struct_size, &raw.abi_version,
+            identity.baseAddress!.assumingMemoryBound(to: UInt8.self), CYRINX_PROFILE_V1_SIZE)
+    }
     return try BatchPHY.Profile(validating: raw)
 }
 
-func replay(_ argument: String, samples: [Float], channels: UInt32) throws -> Data {
-    guard (1...2).contains(channels), samples.count.isMultiple(of: Int(channels))
-    else { throw ReplayError.input }
-    let profile = try profile(named: argument)
-    let primary = BatchPHY.Channel(samples, stride: channels)
-    let secondary = channels == 2 ? BatchPHY.Channel(samples, firstSample: 1, stride: 2) : nil
+/// `layout` is "1" (mono), "2" (interleaved) or "planar" (the first half, then the second).
+func channels(_ samples: [Float], layout: String) throws -> (BatchPHY.Channel, BatchPHY.Channel?) {
+    switch layout {
+    case "1":
+        return (BatchPHY.Channel(samples), nil)
+    case "2":
+        // An interleaved capture may end inside a frame: the C decoder aligns the channels.
+        return (BatchPHY.Channel(samples, stride: 2), BatchPHY.Channel(samples, firstSample: 1, stride: 2))
+    case "planar" where samples.count.isMultiple(of: 2):
+        let half = samples.count / 2
+        return (BatchPHY.Channel(Array(samples[..<half])), BatchPHY.Channel(Array(samples[half...])))
+    default:
+        throw ReplayError.input
+    }
+}
+
+func replay(_ argument: String, samples: [Float], layout: String, fault: Int32) throws -> Data {
+    let (primary, secondary) = try channels(samples, layout: layout)
+    // BatchPHY sizes its own output buffers, so a short-capacity fault cannot be expressed here.
+    guard fault != Int32(REPLAY_FAULT_SHORT_CAPACITY) else { throw ReplayError.input }
     do {
+        let profile = try profile(named: argument, fault: fault)
         let decoded = try BatchPHY.decode(primary: primary, secondary: secondary, profile: profile)
         return header(status: CYRINX_STATUS_OK, metrics: decoded.metrics) + decoded.blockValidity
             + decoded.payload
@@ -62,10 +95,11 @@ func replay(_ argument: String, samples: [Float], channels: UInt32) throws -> Da
     }
 }
 
-guard CommandLine.arguments.count == 4, let channels = UInt32(CommandLine.arguments[3]) else {
-    throw ReplayError.input
-}
-let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+let arguments = CommandLine.arguments
+guard arguments.count == 4 || arguments.count == 5 else { throw ReplayError.input }
+var fault: Int32 = 0
+guard replay_fault(arguments.count == 5 ? arguments[4] : "none", &fault) else { throw ReplayError.input }
+let data = try Data(contentsOf: URL(fileURLWithPath: arguments[2]))
 guard data.count.isMultiple(of: 4) else { throw ReplayError.input }
 let samples = data.withUnsafeBytes { bytes in
     stride(from: 0, to: bytes.count, by: 4).map {
@@ -73,4 +107,4 @@ let samples = data.withUnsafeBytes { bytes in
     }
 }
 FileHandle.standardOutput.write(
-    try replay(CommandLine.arguments[1], samples: samples, channels: channels))
+    try replay(arguments[1], samples: samples, layout: arguments[3], fault: fault))
