@@ -17,9 +17,12 @@
  *   offset 28  u16 time_domain     CYRINX_DIAG_TIME_*
  *   offset 30  u16 flags           zero; readers ignore bits they do not know
  * Payload fields are little-endian, in the order of the decoded structure's
- * fields (reserved fields and length fields omitted): integers at their
- * width; a fixed-size byte array (a SHA-256 digest) as exactly its bytes,
- * with no length; a variable-length string as a u16 length then its bytes.
+ * fields, leaving out its struct_size and abi_version prefix, its reserved
+ * fields, and the u32 that holds a string's length (the string carries its
+ * own): integers at their width; a fixed-size byte array (a SHA-256 digest)
+ * as exactly its bytes, with no length; a string as a u16 length then its
+ * bytes. So a gap payload is u32 causes, u64 start, u64 length (20 bytes),
+ * and a note payload is u32 code, u16 length, the text.
  *
  * Compatibility rules, which let an older reader skip what it does not know:
  *   - a kind's schema version grows only by appending payload fields, so a
