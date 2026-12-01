@@ -182,6 +182,15 @@ import Testing
                 unobserved.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
         }
         #expect(runRecords(unobserved.snapshot()).map(\.epoch) == [2])
+        let lagging = try SessionEngine { $0.cursor_lease_ticks = 10 }
+        _ = lagging.subscribe()
+        for _ in 0..<2 {
+            lagging.startRunning()
+            lagging.complete(
+                lagging.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
+        }
+        lagging.now = 10
+        #expect(runRecords(lagging.subscribe().1).map(\.epoch) == [2], "records go with the expired cursor")
     }
 
     @Test func startWaitsWhileUnseenRunRecordsAreFull() throws {

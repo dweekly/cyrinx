@@ -173,6 +173,25 @@ private let failed = CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
         #expect(cascade.commitCount == 1 && cascade.firstGeneration == 4)
         engine.complete(cascade.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0])
         #expect(engine.snapshot().lifecycle == stopped && engine.snapshot().generation == 5)
+        #expect(engine.snapshot().lifecycle_reason == CYRINX_SESSION_REASON_TRANSPORT_FATAL.rawValue)
+    }
+
+    @Test func repeatedStartJoinsOrIsIdempotentAndRepeatedStopJoins() throws {
+        let engine = try SessionEngine()
+        #expect(
+            engine.step(CYRINX_SESSION_INPUT_STOP).disposition
+                == CYRINX_SESSION_DISPOSITION_NO_CHANGE.rawValue)
+        let open = engine.step(CYRINX_SESSION_INPUT_START).effects[0]
+        let join = engine.step(CYRINX_SESSION_INPUT_START)
+        #expect(join.disposition == CYRINX_SESSION_DISPOSITION_JOINED.rawValue && join.effects.isEmpty)
+        engine.complete(open)
+        #expect(
+            engine.step(CYRINX_SESSION_INPUT_START).disposition
+                == CYRINX_SESSION_DISPOSITION_NO_CHANGE.rawValue)
+        engine.step(CYRINX_SESSION_INPUT_STOP)
+        let stopJoin = engine.step(CYRINX_SESSION_INPUT_STOP)
+        #expect(
+            stopJoin.disposition == CYRINX_SESSION_DISPOSITION_JOINED.rawValue && stopJoin.effects.isEmpty)
     }
 
     @Test func teardownFailureAtTheReserveIsStillRetained() throws {

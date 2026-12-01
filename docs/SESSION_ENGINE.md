@@ -15,20 +15,9 @@ session would, with a fake clock, and get the same bytes out every time.
 
 This is built and tested in simulation only. Nothing here has been run over
 the air; the audio side and the robust control bearer it will drive are
-being built separately.
-
-## Status and scope
-
-Plan step C3-17 (core); every symbol is experimental. Written against an
-abstract bearer, not yet wired to the streaming contexts, C3-12 or C3-13.
+being built separately. Plan step C3-17; every symbol is experimental.
 
 ## The reducer
-
-```text
-input event + current state  --cyrinx_session_step-->  new state
-                                                     + commits (generation-tagged)
-                                                     + effects (at most 16)
-```
 
 - **Time** is the `now` field of every input, an injected monotonic tick. An
   input earlier than a previous accepted one is rejected. The engine does not
@@ -165,13 +154,9 @@ results must not be delivered afterward.
 
 ## Tests
 
-`Tests/CyrinxTests/CyrinxSession*.swift` (Swift Testing). They run under
-`swift test` and `./scripts/test-sanitizers.sh`, use a virtual tick counter
-and no sleeps or wall clock:
-
-- every lifecycle edge and race listed in section 3, one test each;
-- cursor busy, lease expiry, acknowledgement bounds, sticky overflow, failed
-  and successful rebase, release, epoch change and completed-run records.
+`Tests/CyrinxTests/CyrinxSession*.swift` (Swift Testing, virtual ticks, no
+sleeps) cover each lifecycle edge and race of section 3 and each cursor rule
+above; they also run under `./scripts/test-sanitizers.sh`.
 
 ## Not yet built
 

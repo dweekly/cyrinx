@@ -23,10 +23,7 @@ extern "C" {
 
 #define CYRINX_SESSION_ABI_VERSION 1u
 
-/* ---------------- Compile-time ceilings ----------------
- * Fixed upper bounds on every per-step and per-commit list, so that every
- * output structure has a fixed size. Configuration may only lower the
- * capacities that it exposes. */
+/* Compile-time ceilings: every output structure has a fixed size. */
 #define CYRINX_SESSION_MAX_EFFECTS 16u     /* effects one step can request */
 #define CYRINX_SESSION_MAX_CHANGES 64u     /* typed changes in one commit */
 #define CYRINX_SESSION_MAX_EVENT_QUEUE 64u /* retained commits per cursor */

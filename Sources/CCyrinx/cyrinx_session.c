@@ -98,6 +98,7 @@ struct cyrinx_session_engine {
 
 static bool cursor_expired(const cyrinx_session_engine_t *session, uint64_t now);
 static bool cursor_lagging(const cyrinx_session_engine_t *session);
+static void prune_runs(cyrinx_session_engine_t *session);
 
 static void *default_allocate(void *context, size_t size) {
     (void)context;
@@ -307,6 +308,7 @@ static void invalidate_cursor(cyrinx_session_engine_t *session) {
     session->queue_head = 0;
     session->queue_count = 0;
     session->cursor_overflow = false;
+    prune_runs(session); /* records kept only for this cursor go with it */
 }
 
 /* A completed run whose stopped commit the live cursor has not acknowledged. */
@@ -377,7 +379,7 @@ static void exhaust_generation(cyrinx_session_engine_t *session) {
         commit(session);
     }
     if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_FAILED) {
-        enter_stopping(session, reason);
+        enter_stopping(session, session->lifecycle_reason); /* keep an earlier failure's cause */
         commit(session);
     }
 }
@@ -662,10 +664,8 @@ void cyrinx_session_config_init(cyrinx_session_config_t *config) {
     memset(config, 0, sizeof(*config));
     config->struct_size = CYRINX_SESSION_CONFIG_V1_SIZE;
     config->abi_version = CYRINX_SESSION_ABI_VERSION;
-    config->random_seed = 0;
     config->startup_timeout_ticks = DEFAULT_STARTUP_TIMEOUT_TICKS;
     config->cursor_lease_ticks = DEFAULT_CURSOR_LEASE_TICKS;
-    config->generation_limit = 0;
     config->event_queue_capacity = DEFAULT_EVENT_QUEUE_CAPACITY;
 }
 
