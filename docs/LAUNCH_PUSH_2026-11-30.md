@@ -152,4 +152,40 @@ None block the session. Recorded here for his return:
 
 ## Progress
 
-Nothing landed yet.
+As of 2026-12-01 00:45 PST. "Held" means built and passing its gates on a
+branch, not merged.
+
+- **Stream Out:** the transmitter's C code is merged (PR #127). Its remaining
+  tests are held (PR #134).
+- **Stream In:** held (PRs #135, #136). Measured on the Mac at 36 to 64 times
+  real time; not yet measured on a phone.
+- **Machine Gates:** held (PR #129). No runner is registered.
+- **Air Link, Conformance Close, Control Bearer:** in review (PRs #132, #125,
+  #133, #130, #131). **Session Engine, Device Audio:** being built.
+- **Bench, 2026-11-30:** long-guard settings decoded in both directions at the
+  phones' placements; which Mac speaker plays, and combining the Pixel 7a's
+  two microphones, each decide whether a frame is recovered. Captures are in
+  the local archive under `ladder-*-20261130-*`; the write-up follows the Air
+  Link merge.
+
+### Decisions waiting on David
+
+The review tool escalated these and will not review the branch again until a
+decision is recorded with `codex-review --decided`.
+
+1. **PR #134, transmitter tests.** The second review round found seven defects
+   in the tests, none in the transmitter, and recommended keeping the tests.
+   All seven are fixed on the branch. Keep them?
+2. **PR #135, streaming receiver.** How a restarted transmission is told from
+   a room echo. The reviewer reproduced a missed restart and an echo counted
+   as a frame. Its recommendation, which the branch now implements as an
+   agent's choice not yet confirmed: accept a second frame only on independent
+   sync or decode evidence. The alternative is an explicit restart signal from
+   the transmitter.
+3. **PR #129, CI on trogdor.** The repository is public, and a self-hosted
+   runner registered to it serves any workflow that names its labels,
+   including one added by a fork's pull request. Options: register it and
+   require approval for outside collaborators' pull requests; use GitHub's
+   hosted runners; or register the runner to a private repository that checks
+   out this one's branches. Registration also needs `sudo` on trogdor, which a
+   session does not have; the commands are in the PR body.
