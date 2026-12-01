@@ -29,7 +29,7 @@ class LiveChatBench(
         client: LiveChatTransportClient,
         send: (String) -> Unit,
         end: suspend () -> Unit,
-        write: (name: String, json: String) -> Unit,
+        write: (name: String, json: String) -> Boolean,
         log: (String) -> Unit,
     ) {
         val started = System.nanoTime()
@@ -37,9 +37,11 @@ class LiveChatBench(
         var sent = false
         var discoveredAt: Double? = null
         var connectedAt: Double? = null
+        var peer: String? = null
         var doneAt: Long? = null
         while (elapsed() < seconds) {
             val s = state.value
+            client.diagnostics().connectionPeerIdHex?.let { peer = it }
             if (discoveredAt == null && s.peers.isNotEmpty()) discoveredAt = elapsed()
             if (connectedAt == null && s.connection == ChatConnectionState.Connected) connectedAt = elapsed()
             if (!sent && s.connection == ChatConnectionState.Connected && sendText != null) {
@@ -53,26 +55,28 @@ class LiveChatBench(
         val diagnostics = client.diagnostics()
         val finalState = state.value
         end()
-        val pass = succeeded(finalState)
+        val succeeded = succeeded(finalState)
         val messages = JSONArray()
         for (m in finalState.messages) messages.put(row(m, diagnostics))
         val result =
             JSONObject()
                 .put("end", "android")
-                .put("pass", pass)
+                .put("pass", succeeded)
                 .put("sent_requested", sendText != null)
                 .put("elapsed_s", elapsed())
                 .put("discovered_s", discoveredAt ?: JSONObject.NULL)
                 .put("connected_s", connectedAt ?: JSONObject.NULL)
                 .put("local_wire_id", diagnostics.localWireIdHex ?: JSONObject.NULL)
-                .put("connection_peer", diagnostics.connectionPeerIdHex ?: JSONObject.NULL)
+                .put("connection_peer", peer ?: JSONObject.NULL)
                 .put("messages", messages)
                 .put("message_gaps", finalState.messageGaps)
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
                 .put("link_events_lost", diagnostics.linkEventsLost)
-        resultName?.let { write(it, result.toString(1)) }
-        log("chat live done: result=${resultName ?: "none"} pass=$pass")
+        // A run whose requested result could not be written does not pass: the file of that
+        // name, if any, is an earlier run's.
+        val written = resultName?.let { write(it, result.toString(1)) } ?: true
+        log("chat live done: result=${resultName ?: "none"} pass=${succeeded && written} written=$written")
     }
 
     private fun finished(s: ChatUiState, sent: Boolean): Boolean {

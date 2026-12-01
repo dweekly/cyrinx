@@ -42,9 +42,7 @@ class LiveLinkPort(
             if (e.status == CyrinxStatus.BUSY) LinkSendResult.Busy else LinkSendResult.Refused(e.status)
         }
 
-    override fun cancel(transfer: Long) {
-        link.cancel(transfer)
-    }
+    override fun cancel(transfer: Long): Boolean = link.cancel(transfer) == LinkCodes.STATUS_OK
 
     override fun service() {
         link.service()

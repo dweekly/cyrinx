@@ -94,7 +94,7 @@ class ChatViewModel(
     private val liveTransportFactory: ((CoroutineScope) -> LiveChatTransportClient)? = null,
     /** Bench automation for live mode, from intent extras; see [LiveChatBench]. */
     private val liveBench: LiveChatBench? = null,
-    private val liveResultWriter: (name: String, json: String) -> Unit = { _, _ -> },
+    private val liveResultWriter: (name: String, json: String) -> Boolean = { _, _ -> false },
     private val liveLog: (String) -> Unit = {},
 ) : ViewModel() {
     private val ownedScope: CoroutineScope = scope

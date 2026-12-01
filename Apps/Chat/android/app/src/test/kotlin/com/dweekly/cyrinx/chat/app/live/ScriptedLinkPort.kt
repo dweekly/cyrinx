@@ -24,7 +24,14 @@ class ScriptedLinkPort : LinkPort {
 
     override fun start() = true
 
+    /** How many stop and cancel commands to refuse as a full queue would, before accepting. */
+    var refuseCommands = 0
+
     override fun stop(): Boolean {
+        if (refuseCommands > 0) {
+            refuseCommands -= 1
+            return false
+        }
         stopCount += 1
         lifecycleValue = LinkCodes.LIFECYCLE_STOPPED
         return true
@@ -37,8 +44,13 @@ class ScriptedLinkPort : LinkPort {
         return LinkSendResult.Accepted(nextCommand)
     }
 
-    override fun cancel(transfer: Long) {
+    override fun cancel(transfer: Long): Boolean {
+        if (refuseCommands > 0) {
+            refuseCommands -= 1
+            return false
+        }
         cancels += transfer
+        return true
     }
 
     override fun service() {}
@@ -76,17 +88,19 @@ object Script {
         command: Long = 0,
         transfer: Long = 0,
         sha256: String? = null,
+        connection: Long = 0,
+        value: Long = 0,
     ) = LinkEvent(
-        kind, 0, state, reason, outcome, direction, 0, peer, local, 0, 0, 0, 0, tick, command, transfer, 0, 0, 0, 0, 0, 0,
-        sha256,
+        kind, 0, state, reason, outcome, direction, 0, peer, local, 0, 0, 0, 0, tick, command, transfer, connection, 0, 0, 0, 0,
+        value, sha256,
     )
 
     fun peerFound(wire: Long = PEER) = event(LinkCodes.EVENT_PEER_FOUND, peer = wire, local = LOCAL, tick = 50)
 
     fun peerLost(wire: Long = PEER) = event(LinkCodes.EVENT_PEER_LOST, peer = wire, reason = 15)
 
-    fun connection(state: Int, peer: Long = PEER, reason: Int = 0) =
-        event(LinkCodes.EVENT_CONNECTION, state = state, peer = peer, local = LOCAL, reason = reason)
+    fun connection(state: Int, peer: Long = PEER, reason: Int = 0, id: Long = 1) =
+        event(LinkCodes.EVENT_CONNECTION, state = state, peer = peer, local = LOCAL, reason = reason, connection = id)
 
     fun outbound(command: Long, state: Int, transfer: Long = 1, outcome: Int = 0, reason: Int = 0, sha256: String? = null) =
         event(

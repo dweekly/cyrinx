@@ -43,7 +43,7 @@ class ChatViewModelFactory(
                     null
                 },
             liveBench = if (liveAllowed) liveBench else null,
-            liveResultWriter = { name, json -> if (app != null) writeResult(app, name, json) },
+            liveResultWriter = { name, json -> app != null && writeResult(app, name, json) },
             liveLog = { line -> Log.i(LOG_TAG, line) },
         ) as T
     }
@@ -55,13 +55,19 @@ class ChatViewModelFactory(
             context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
         /** Never overwrites: a result from an earlier run must not pass for this one. */
-        private fun writeResult(context: Context, name: String, json: String) {
+        private fun writeResult(context: Context, name: String, json: String): Boolean {
             val file = File(context.filesDir, name)
             if (file.canonicalFile.parentFile != context.filesDir.canonicalFile || file.exists()) {
                 Log.w(LOG_TAG, "chat live result refused: $name")
-                return
+                return false
             }
-            file.writeText(json)
+            return try {
+                file.writeText(json)
+                true
+            } catch (e: java.io.IOException) {
+                Log.w(LOG_TAG, "chat live result not written: $name")
+                false
+            }
         }
     }
 }

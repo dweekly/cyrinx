@@ -1,0 +1,78 @@
+package com.dweekly.cyrinx.chat.app.live
+
+import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
+import com.dweekly.cyrinx.chat.ChatEvent
+import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Reconnection scopes, full link queues and lost link events (twin of the Swift suite). */
+class LiveChatRobustnessTest {
+    @Test
+    fun aNewLinkConnectionStartsANewSequenceScope() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        port.mailbox += listOf(1L to Script.envelope(1, "a1", id = 1), 2L to Script.envelope(2, "a2", id = 2))
+        client.pumpOnce()
+        client.send("first")
+        port.events += listOf(
+            Script.connection(LinkCodes.CONNECTION_FAILED, reason = 1),
+            Script.connection(LinkCodes.CONNECTION_ESTABLISHING, id = 2),
+            Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2),
+        )
+        client.pumpOnce()
+        port.events += Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2) // repeated: no reset
+        port.mailbox += 3L to Script.envelope(1, "b1", id = 3)
+        client.pumpOnce()
+        client.send("second")
+        assertEquals(listOf(1L, 1L), port.sent.map { ChatEnvelopeCodec.decode(it.second).sequence })
+        client.stop()
+        val received = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }
+        assertEquals(listOf("a1", "a2", "b1"), received)
+    }
+
+    @Test
+    fun aStopRefusedByAFullQueueIsAskedAgain() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        port.refuseCommands = 2
+        client.disconnect()
+        assertEquals(1, port.stopCount)
+        assertEquals(1, port.shutDownCount)
+        client.stop()
+    }
+
+    @Test
+    fun aCancelRefusedByAFullQueueIsRetried() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val id = client.send("cancel me")
+        val command = port.sent.single().first
+        port.events += Script.outbound(command, LinkCodes.TRANSFER_ACCEPTED, transfer = 9)
+        client.pumpOnce()
+        port.refuseCommands = 1
+        client.cancelSend(id)
+        assertTrue(port.cancels.isEmpty())
+        client.pumpOnce()
+        assertEquals(listOf(9L), port.cancels)
+        client.pumpOnce()
+        assertEquals(listOf(9L), port.cancels)
+        client.stop()
+    }
+
+    @Test
+    fun lostLinkEventsFailEveryOpenMessage() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val id = client.send("x")
+        port.events += Script.event(LinkCodes.EVENT_EVENTS_LOST, value = 3)
+        client.pumpOnce()
+        assertEquals(3L, client.diagnostics().linkEventsLost)
+        client.stop()
+        val failed = allEvents(client).filterIsInstance<ChatEvent.MessageStatusChanged>()
+            .any { it.messageIdHex == id && it.status == ChatMessageDisplayStatus.Failed("linkEventsLost") }
+        assertTrue(failed)
+    }
+}
