@@ -164,6 +164,12 @@ final class LinkVirtualChannel {
     /// Spans of a sender's render clock replaced by silence before they reach the other end.
     var lostSpansFromA: [Range<Int>] = []
     var lostSpansFromB: [Range<Int>] = []
+    /// Samples added to B's capture from the next step on (a forged sender), consumed in order.
+    var injectIntoB: [Float] = [] {
+        didSet { injectedB = 0 }
+    }
+    private var injectedB = 0
+    var injectionPending: Bool { injectedB < injectIntoB.count }
 
     init(a: LinkEndpoint, b: LinkEndpoint, options: Options = .init()) {
         self.a = a
@@ -225,12 +231,7 @@ final class LinkVirtualChannel {
         return out
     }
 
-    nonisolated(unsafe) static var harnessTime = Duration.zero
-    nonisolated(unsafe) static var serviceTime = Duration.zero
-
     func step() {
-        let clock = ContinuousClock()
-        let t0 = clock.now
         let count = options.chunk
         a.render(count)
         b.render(count)
@@ -250,13 +251,17 @@ final class LinkVirtualChannel {
                            noiseOffset: 40503)
             }
         }
+        var mixedB = captureB
+        if injectedB < injectIntoB.count {
+            for k in 0..<count where injectedB < injectIntoB.count {
+                mixedB[k] += injectIntoB[injectedB]
+                injectedB += 1
+            }
+        }
         a.capture(captureA)
-        b.capture(captureB)
-        let t1 = clock.now
+        b.capture(mixedB)
         a.service()
         b.service()
-        Self.harnessTime += t1 - t0
-        Self.serviceTime += clock.now - t1
     }
 
     /// Run until `done` holds or `seconds` of audio have passed. Returns whether `done` held.

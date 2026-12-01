@@ -372,6 +372,7 @@ struct cyrinx_link {
     uint32_t rx_payload_cap;
     uint32_t rx_blocks;
     uint32_t fragment_cap;
+    uint32_t rx_fragment_cap; /* the peer's fragment size: our receive profile's capacity */
     uint64_t control_frame_samples; /* MFSK: one beacon-class frame */
 
     cyrinx_session_engine_t *engine;
@@ -965,7 +966,13 @@ static void outbound_terminal(cyrinx_link_t *link, outbound_t *o, uint32_t outco
     o->state = OUT_FREE;
 }
 
+/* Ends the reassembly and wipes its buffer, so no byte of one message can
+ * reach a later one, whatever a peer sends next. */
 static void inbound_clear(cyrinx_link_t *link) {
+    uint32_t used = link->reasm.message_length <= link->cfg.max_message_bytes ? link->reasm.message_length
+                                                                             : link->cfg.max_message_bytes;
+    memset(link->reasm.data, 0, used);
+    link->reasm.message_length = 0;
     link->reasm.active = 0;
     link->reasm.transfer = 0;
     link->reasm.mask_valid = 0;
@@ -1267,8 +1274,21 @@ static void handle_fragment(cyrinx_link_t *link, const fragment_t *f, const uint
         link->stats.frames_ignored++;
         return;
     }
-    if (f->message_length > link->cfg.max_message_bytes || f->offset > f->message_length ||
-        f->length > f->message_length - f->offset ||
+    /* Geometry before anything is stored: the sender cut the message into
+     * fragments of the capacity of its transmit profile, which is our receive
+     * profile, so every fragment's place is fixed by its index and the
+     * accepted fragments cover exactly [0, message_length). */
+    uint32_t cap = link->rx_fragment_cap;
+    uint32_t expected_count =
+        f->message_length == 0 ? 1u : (uint32_t)(((uint64_t)f->message_length + cap - 1u) / cap);
+    uint64_t expected_offset = (uint64_t)f->index * cap;
+    uint64_t expected_length = 0;
+    if (expected_offset <= f->message_length) {
+        expected_length = f->index + 1u < f->count ? cap : f->message_length - expected_offset;
+    }
+    if (f->message_length > link->cfg.max_message_bytes || f->count != expected_count ||
+        f->count > CYRINX_LINK_MAX_FRAGMENTS || f->offset != expected_offset || expected_offset > f->message_length ||
+        f->length != expected_length ||
         (uint64_t)FRAGMENT_HEADER + f->length + 4u > payload_bytes) {
         link->stats.frames_ignored++;
         return;
@@ -1287,6 +1307,7 @@ static void handle_fragment(cyrinx_link_t *link, const fragment_t *f, const uint
         inbound_verdict(link, CYRINX_LINK_REASON_SUPERSEDED);
     }
     if (!r->active) {
+        memset(r->data, 0, link->cfg.max_message_bytes);
         r->active = 1;
         r->wire_no = f->transfer;
         r->peer = f->sender;
@@ -1310,6 +1331,14 @@ static void handle_fragment(cyrinx_link_t *link, const fragment_t *f, const uint
     if (intact) {
         intact = get32(payload + FRAGMENT_HEADER + f->length) ==
                  cyrinx_bulk_crc32(payload + FRAGMENT_HEADER, f->length);
+    }
+    if (intact && (r->mask_valid & (1u << f->index)) != 0) {
+        /* A repeat of a stored fragment: never overwrites it. One that differs
+         * is refused and counted. */
+        if (memcmp(r->data + f->offset, payload + FRAGMENT_HEADER, f->length) != 0) {
+            link->stats.frames_ignored++;
+        }
+        return;
     }
     if (intact) {
         memcpy(r->data + f->offset, payload + FRAGMENT_HEADER, f->length);
@@ -2371,6 +2400,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrin
     link->rx_payload_cap = (uint32_t)rx_payload;
     link->rx_blocks = (uint32_t)(rx_payload / BLOCK_BYTES);
     link->fragment_cap = (uint32_t)fragment_cap;
+    link->rx_fragment_cap = (uint32_t)(rx_payload - CYRINX_LINK_FRAGMENT_OVERHEAD > 0xFFFFu
+                                           ? 0xFFFFu
+                                           : rx_payload - CYRINX_LINK_FRAGMENT_OVERHEAD);
     link->control_frame_samples = control_samples;
     link->rng = config->random_seed ^ 0x4C494E4B4C494E4Bull; /* "LINKLINK" */
     atomic_init(&link->captured, 0);
