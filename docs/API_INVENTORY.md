@@ -23,14 +23,14 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1549 classified identities comprise the complete surface emitted by the
+The 1657 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 149 | 115 | 443 |
-| C | 45 | 99 | 836 | 126 | 1106 |
-| **Total** | **98** | **225** | **985** | **241** | **1549** |
+| C | 45 | 99 | 944 | 126 | 1214 |
+| **Total** | **98** | **225** | **1093** | **241** | **1657** |
 
 The Swift total includes 436 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
@@ -60,6 +60,7 @@ The C total includes all declarations from every header in
 | `cyrinx_control.h` | 0 | 0 | 42 | 0 | 42 |
 | `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
 | `cyrinx_diag_kinds.h` | 0 | 0 | 138 | 0 | 138 |
+| `cyrinx_diag_bundle.h` | 0 | 0 | 108 | 0 | 108 |
 
 ## Reviewed Swift decisions
 
@@ -180,8 +181,8 @@ over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
 ([CONTROL_BEARER.md](CONTROL_BEARER.md)), are new surface classified
 experimental until C3-12 promotes.
 
-The entries of `cyrinx_diag.h` and `cyrinx_diag_kinds.h`, the C core part of
-C3-26 structured diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new
+The entries of `cyrinx_diag.h`, `cyrinx_diag_kinds.h` and `cyrinx_diag_bundle.h`,
+the C core part of C3-26 structured diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new
 surface classified experimental until C3-26 promotes.
 
 ### Replace
