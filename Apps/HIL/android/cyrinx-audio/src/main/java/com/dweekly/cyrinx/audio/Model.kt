@@ -280,6 +280,8 @@ data class RxSnapshot(
     val detectionThreshold: Double,
     /** Chirps inside a just-delivered frame whose trial decode had no valid block (echoes). */
     val suppressedCandidates: Long,
+    /** Chirps inside a just-delivered frame whose valid blocks all repeat it (decodable echoes). */
+    val suppressedDuplicates: Long,
 ) {
     companion object {
         fun fromNative(v: LongArray): RxSnapshot {
@@ -295,6 +297,7 @@ data class RxSnapshot(
                 historyCapacityFrames = v[20], historyHighWaterFrames = v[21], eventQueueHighWater = v[22],
                 contextBytes = v[23], detectionBlocks = v[24], processBlocked = v[25],
                 detectionThreshold = v[26] / 1e9, suppressedCandidates = v[27],
+                suppressedDuplicates = v[28],
             )
         }
     }
