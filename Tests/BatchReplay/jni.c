@@ -9,26 +9,33 @@ static jbyteArray copy_bytes(JNIEnv *env, const uint8_t *data, jsize count) {
     return array;
 }
 
-// Registered profiles are looked up through the v2 type, so the scrambled ones are reachable.
+// Registered profiles are looked up through the v2 type in the whole registry, so the scrambled
+// and desk profiles are reachable.
 // Returns the registry's status. The ID is the registry's unsigned key, carried in a jint as its
 // bit pattern, so every registry key can be asked for.
 static int32_t lookup_registered(jint id, cyrinx_profile_v2_t *profile) {
-    *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
-                                     .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    return cyrinx_profile_v2_get_by_id((uint32_t)id, profile);
+    // The body starts as a sentinel, so a rejected lookup that cleared it is caught too.
+    replay_sentinel_profile(profile);
+    const cyrinx_profile_v2_t before = *profile;
+    int32_t status = cyrinx_profile_v2_get_by_id_all((uint32_t)id, profile);
+    // A rejected lookup leaves its output unchanged (cyrinx_profiles.h). One that wrote it is
+    // reported as INT32_MIN, which no case expects, rather than as a clean refusal.
+    return status == CYRINX_STATUS_OK || memcmp(&before, profile, sizeof before) == 0 ? status : INT32_MIN;
 }
 
-// Every registered ID, scrambled profiles included. profileIDs below keeps the v1 view.
-JNIEXPORT jintArray JNICALL Java_Replay_allProfileIDs(JNIEnv *env, jobject self) {
-    (void)self;
-    jsize count = (jsize)cyrinx_profile_v2_get_count();
+// The IDs of one view of the registry: the v2 view (scrambled profiles included) or, with
+// `all`, the whole registry (desk profiles included). profileIDs below keeps the v1 view.
+static jintArray registered_ids(JNIEnv *env, bool all) {
+    jsize count = (jsize)(all ? cyrinx_profile_v2_get_count_all() : cyrinx_profile_v2_get_count());
     jintArray ids = (*env)->NewIntArray(env, count);
     if (!ids)
         return NULL;
     for (jsize i = 0; i < count; i++) {
         cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                        .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-        if (cyrinx_profile_v2_get_by_index((size_t)i, &profile) != CYRINX_STATUS_OK) {
+        cyrinx_abi_status_t status = all ? cyrinx_profile_v2_get_by_index_all((size_t)i, &profile)
+                                         : cyrinx_profile_v2_get_by_index((size_t)i, &profile);
+        if (status != CYRINX_STATUS_OK) {
             (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"),
                              "registry lookup");
             return NULL;
@@ -39,6 +46,16 @@ JNIEXPORT jintArray JNICALL Java_Replay_allProfileIDs(JNIEnv *env, jobject self)
             return NULL;
     }
     return ids;
+}
+
+JNIEXPORT jintArray JNICALL Java_Replay_allProfileIDs(JNIEnv *env, jobject self) {
+    (void)self;
+    return registered_ids(env, false);
+}
+
+JNIEXPORT jintArray JNICALL Java_Replay_everyProfileID(JNIEnv *env, jobject self) {
+    (void)self;
+    return registered_ids(env, true);
 }
 
 JNIEXPORT jintArray JNICALL Java_Replay_profileIDs(JNIEnv *env, jobject self) {
@@ -158,6 +175,12 @@ JNIEXPORT jobject JNICALL Java_Replay_decode(JNIEnv *env, jobject self, jint key
     }
     cyrinx_batch_result_t result = {.struct_size = sizeof(result),
                                     .abi_version = CYRINX_BATCH_RESULT_ABI_VERSION};
+    bool rejects = status == CYRINX_STATUS_OK && replay_rejects_profile(fault);
+    cyrinx_batch_result_t before;
+    if (rejects) {
+        replay_sentinel_result(&result);
+        before = result;
+    }
     if (status == CYRINX_STATUS_OK) {
         jfloat *data = (*env)->GetFloatArrayElements(env, primary, NULL);
         jfloat *other = data && secondary ? (*env)->GetFloatArrayElements(env, secondary, NULL) : NULL;
@@ -191,6 +214,18 @@ JNIEXPORT jobject JNICALL Java_Replay_decode(JNIEnv *env, jobject self, jint key
         (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"),
                          "a refused decode wrote its output buffers");
         return NULL;
+    }
+    if (rejects) {
+        // A rejected profile writes no result field either; the record then carries the status alone.
+        if (memcmp(&before, &result, sizeof result) != 0) {
+            free(mask);
+            free(payload);
+            (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"),
+                             "a refused decode wrote its result");
+            return NULL;
+        }
+        result = (cyrinx_batch_result_t){.struct_size = sizeof(result),
+                                         .abi_version = CYRINX_BATCH_RESULT_ABI_VERSION};
     }
     // The status is part of the result: a rejected capture returns it with empty arrays, so the
     // caller sees which rejection it was. Only a failure of the binding itself throws.

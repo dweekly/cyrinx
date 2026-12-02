@@ -52,6 +52,26 @@
     "10": {
       "identity": "4bc7586e0073ccd322979b19bcaa521bf276f7e8eaaa4e7f15cb055fc257d9d9",
       "frame_samples": 147648
+    },
+    "11": {
+      "identity": "c9148c47d73b46357338bba57b325eeb92fdc0e3d2f5f1b66a9b6f0e88606a2d",
+      "frame_samples": 190464
+    },
+    "12": {
+      "identity": "fb309d699a97fec7d067e0c4c120bc561f6cfa9fafa530cbb354f425ff47cf3b",
+      "frame_samples": 190464
+    },
+    "13": {
+      "identity": "a20642f8197535459c78bcd955f38773cb01c7c9a13297d48c600cd2f1decf8f",
+      "frame_samples": 202752
+    },
+    "14": {
+      "identity": "b4f52cbf55098a31d0322080f2ed9dd32b2c1e6d01ebb702f95861ca5e5538c3",
+      "frame_samples": 202752
+    },
+    "15": {
+      "identity": "e372bc74088c032296cd8c465b6a97a379cdd246bd8bf32e8e001cb203de235e",
+      "frame_samples": 202752
     }
   },
   "cases": [
@@ -543,7 +563,7 @@
     },
     {
       "name": "unknown-registered-profile",
-      "registered_profile": 11,
+      "registered_profile": 16,
       "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
       "origin": "generated",
       "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
@@ -982,6 +1002,179 @@
       "metrics": {
         "evm_rms": {
           "value": 0.028787995567544328,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-11",
+      "registered_profile": 11,
+      "path": "Tests/Fixtures/conformance/generated/registered-11.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "64039cf6803116ef624a508c80212275ee3b46195dc4a3c6f9006013897f8c26",
+      "mask": "111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "953093f8dde61e8b194ca204cecbe1034f2d4364670000b06b6656afa725d301",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.02802233471521899,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-12",
+      "registered_profile": 12,
+      "path": "Tests/Fixtures/conformance/generated/registered-12.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "22a97ce327b3cdbcc5b6aa29e082abdc16dac7f6e3de1223446538c15da75e99",
+      "mask": "111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "1ab8fc7be9b74f1a9ce5bbd3ea95725a22db375260e9a813bac8964ae067a4e9",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.028214258354500945,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-13",
+      "registered_profile": 13,
+      "path": "Tests/Fixtures/conformance/generated/registered-13.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "b86a8e3af5ffdd59b4342a7dc5243fdedb9f0546fe8494ff021e51ebf9ad2f5f",
+      "mask": "11111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "10d7068380526f30a61d9eef459845ef1780cdc3a951a00115c120daeeeeebae",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.028329056633490484,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-14",
+      "registered_profile": 14,
+      "path": "Tests/Fixtures/conformance/generated/registered-14.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "f0d9a15de1588b275132b9885e3643570668688140ca0489d36acefa569e12f6",
+      "mask": "11111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "1b13ec9655edeef5387137e462e603cf2e470c2b1d5ecfb6a1351de2b0d67940",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.024278751331278253,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-15",
+      "registered_profile": 15,
+      "path": "Tests/Fixtures/conformance/generated/registered-15.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "7ebe4c110c6b3ee4b3a26dc58d010d5cfb40ae38e69662750a81ef2f6c611ab2",
+      "mask": "11111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "e23b5349bf4b6abb982cd9e5e45c242af5cabfc9f27361e785379ec0617b4077",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.023936783767770815,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "registered-desk-clock-offset",
+      "registered_profile": 13,
+      "path": "Tests/Fixtures/conformance/registered-13-clock-offset.f32",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/desk_replay_capture.py emit",
+      "pcm_sha256": "4ed040b307ae402dc137a1bfd5b9bc7ddf67c01142605087075a0299d2b07940",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "1508f4cabb79d73cb5c88baa977ae08418015ca8175e5c708df5c819486daf79",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.10256399983291742,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {

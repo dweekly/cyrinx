@@ -62,7 +62,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run concurrent BatchPHY calls under ThreadSanitizer
+        # `swift test` builds every target, examples included, and the image's default Xcode 16.4
+        # (Swift 6.1) refuses one example's concurrency; the newest Xcode on the image builds them.
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
         run: |
+          swift --version
           set -o pipefail
           TSAN_OPTIONS=halt_on_error=1 swift test --sanitize=thread --filter BatchPHYConcurrencyTests 2>&1 | tee tsan.log
           if grep -q "ThreadSanitizer" tsan.log; then echo "ThreadSanitizer reported a defect" >&2; exit 1; fi

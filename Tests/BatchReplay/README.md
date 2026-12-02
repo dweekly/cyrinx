@@ -57,7 +57,7 @@ Some faults are not in the audio but in the call. A probe takes an optional four
 
 | Case | Fault | Every binding must report |
 |---|---|---|
-| `unknown-registered-profile`, `unknown-registered-profile-max` | profile ID 11, and the largest registry key, 4294967295; neither is registered | not found (-11), nothing else |
+| `unknown-registered-profile`, `unknown-registered-profile-max` | profile ID 16, and the largest registry key, 4294967295; neither is registered | not found (-11), nothing else |
 | `stale-profile-hash` | one byte of the looked-up profile's identity changed | invalid argument (-1), nothing else |
 | `wrong-profile-abi` | the profile's ABI version one past the one the library implements | invalid argument (-1), nothing else |
 | `undersized-profile-prefix` | the profile's `struct_size` one byte short, on the v1 test-geometry path | invalid argument (-1), nothing else |
@@ -73,7 +73,7 @@ Before any case runs, each probe on each host backend is given five malformed pr
 
 ## A replay of every registered profile
 
-`generated-registered-1` to `generated-registered-10` give each registered profile its own replay, in `Tests/Fixtures/conformance/generated/`. Each is one frame encoded by the C batch encoder from a payload seeded by the profile's ID, passed through a fixed synthetic channel (two echoes of 11 and 29 samples, a gain of 0.7, noise 35 dB below the frame) and rounded to 16-bit PCM. They are generated inputs, made with no loudspeaker, microphone or room, and say nothing about how a profile behaves over the air. Every block of every frame must decode, and the valid-byte hash each case names is the hash of the transmitted payload, written by the generator, not of any decoder's output. The command that makes them also checks them:
+`generated-registered-1` to `generated-registered-15` give each registered profile, desk profiles 11 to 15 included, its own replay, in `Tests/Fixtures/conformance/generated/`. Each is one frame encoded by the C batch encoder from a payload seeded by the profile's ID, passed through a fixed synthetic channel (two echoes of 11 and 29 samples, a gain of 0.7, noise 35 dB below the frame) and rounded to 16-bit PCM. They are generated inputs, made with no loudspeaker, microphone or room, and say nothing about how a profile behaves over the air. Every block of every frame must decode, and the valid-byte hash each case names is the hash of the transmitted payload, written by the generator, not of any decoder's output. The command that makes them also checks them:
 
 ```sh
 .venv/bin/python scripts/generate-conformance-replays.py verify   # regenerate and compare, byte for byte
@@ -88,6 +88,12 @@ Two cases use registered profile 8, the scrambled twin of profile 3. Their captu
 .venv/bin/python scratch/hw20k/scrambled_replay_capture.py verify
 ```
 
+One case uses registered profile 13, a desk profile (docs/DESK_PROFILES.md) whose receiver estimates and removes the two devices' clock offset. Its capture, `Tests/Fixtures/conformance/registered-13-clock-offset.f32`, is one frame made by the Python reference modem with a random payload and passed through a channel written in the generator: an echo tail reaching 30 ms, a 45 ppm clock offset and noise 25 dB down. Each binding looks profile 13 up by ID, so it decodes with the profile's own receiver, and must recover all 32 blocks; the valid-byte hash is the transmitted payload's. The released receiver recovers 23 of the 32 from the same capture (package test `replayFixtureNeedsTheClockCorrectedReceiver`). Regenerate or check it with:
+
+```sh
+.venv/bin/python scratch/hw20k/desk_replay_capture.py verify
+```
+
 ## Negative controls
 
 `check-negative-controls.py` builds and runs the probes once, then changes one field of one stored record at a time and judges that record again. The first six change the Swift record of the dropout fixture: a payload byte, a mask position, a count, a required capacity, an identity byte, and the EVM by more than its tolerance. The rest cover each kind of case added since, each in some binding: the status of each refused call, a field of a refused call that must be zero, the capacity a short buffer reports, the logical sample count of the odd tail, the planar mask, a spliced payload byte, and the identity and mask of a generated replay. Each must fail and name the backend, binding, fixture and field, and the failed metric comparison must appear in the report. A control aimed at a record the run does not produce, or at a cell the list sets aside, is refused instead of passing untested. One changed line in a copy of the committed corpus must fail its comparison too. `check-mask-order.py` reverses the mask inside the Kotlin source instead, and `check-manifest-validation.py` covers malformed lists and damaged reports.
@@ -98,7 +104,7 @@ Two cases use registered profile 8, the scrambled twin of profile 3. Their captu
 
 ## Swift concurrency
 
-The replay probes are single-threaded. `Tests/CyrinxTests/BatchPHYConcurrencyTests.swift` shares one profile and one interleaved capture between eight concurrent decodes, and encodes all ten registered profiles concurrently; `./scripts/test-sanitizers.sh` runs it, with the rest of the package tests, under ThreadSanitizer.
+The replay probes are single-threaded. `Tests/CyrinxTests/BatchPHYConcurrencyTests.swift` shares one profile and one interleaved capture between eight concurrent decodes, and encodes every registered profile concurrently; `./scripts/test-sanitizers.sh` runs it, with the rest of the package tests, under ThreadSanitizer.
 
 ## Reading the results
 

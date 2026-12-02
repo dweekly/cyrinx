@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func concurrentEncodesAndLookupsAgree() async throws {
-        let ids: [UInt32] = Array(1...10)
+        let ids = try BatchPHY.Profile.allRegistered().map(\.id)
         let frames = try await withThrowingTaskGroup(of: (UInt32, [Float]).self) { group in
             for id in ids {
                 group.addTask {

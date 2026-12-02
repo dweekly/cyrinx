@@ -40,7 +40,7 @@ func profile(named argument: String, fault: Int32) throws -> BatchPHY.Profile {
         var raw = cyrinx_profile_v2_t()
         raw.struct_size = CYRINX_PROFILE_V2_SIZE
         raw.abi_version = CYRINX_PROFILE_V2_ABI_VERSION
-        try BatchPHY.check(cyrinx_profile_v2_get_by_id(id, &raw))
+        try BatchPHY.check(cyrinx_profile_v2_get_by_id_all(id, &raw))
         withUnsafeMutableBytes(of: &raw.identity_sha256) { identity in
             replay_damage_profile(
                 fault, &raw.struct_size, &raw.abi_version,
