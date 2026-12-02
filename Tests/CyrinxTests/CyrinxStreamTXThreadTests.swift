@@ -89,11 +89,6 @@ import Testing
         }
     }
 
-    final class ContextBox: @unchecked Sendable {
-        let tx: OpaquePointer
-        init(_ tx: OpaquePointer) { self.tx = tx }
-    }
-
     /// The render thread: irregular buffer sizes, each call inside a probe window, keeping only
     /// chunks that are not entirely silent.
     static func renderLoop(_ box: ContextBox, _ state: RenderThreadState, seed: UInt64) {
@@ -299,8 +294,8 @@ import Testing
         let targetHandle = try #require(run.handles.first { $0.value == Self.target }?.key)
         let targetEnd = try #require(
             run.events.first { $0.message == targetHandle && Self.isTerminal($0.kind) })
-        #expect(run.targetCancelStatus == CYRINX_STATUS_OK)
-        #expect(targetEnd.kind == CYRINX_STREAM_TX_EVENT_CANCELLED)
+        #expect(
+            run.targetCancelStatus == CYRINX_STATUS_OK && targetEnd.kind == CYRINX_STREAM_TX_EVENT_CANCELLED)
         #expect(targetEnd.rendered_count > 0 && targetEnd.rendered_count < targetEnd.frame_samples)
         #expect(targetEnd.rendered_count <= 1_024)
         print(
@@ -313,5 +308,13 @@ import Testing
             let acceptance = try #require(accepted.first { $0.message == event.message })
             #expect(acceptance.sample_index < event.sample_index)
         }
+    }
+}
+
+extension CyrinxStreamTXThreadTests {
+    /// The transmitter handle, passed to the render thread.
+    final class ContextBox: @unchecked Sendable {
+        let tx: OpaquePointer
+        init(_ tx: OpaquePointer) { self.tx = tx }
     }
 }
