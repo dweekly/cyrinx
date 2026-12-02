@@ -160,7 +160,7 @@ the price of using the signal that is known to work.
 | `turn_lease_ticks`, `control_airtime_ticks`, `bulk_airtime_ticks` | computed as above |
 | `turn_latency_ticks` | 3,000 |
 | `idle_poll_ticks` | `responder_holdoff_ticks` (default now 8,000) |
-| `link_timeout_ticks` | `establish_timeout_ticks` (default now 90,000) |
+| `link_timeout_ticks` | `establish_timeout_ticks` (default now 150,000: the engine refuses a link timeout that does not exceed three turn leases plus latency and a control airtime, 123,231 ticks for profiles 12 and 14 on the frame bearer) |
 | `establish_retry_ticks` | `connect_timeout_ticks` (16,000) |
 | `establish_attempts` | `connect_attempts` (default now 8) |
 | `reassembly_timeout_ticks` | passed through (default now 60,000) |
