@@ -222,10 +222,16 @@ def test_clock_offset_is_exact_for_both_candidates():
         assert abs((t_end - t_start) / n_frame - 1.00006) < 1e-12, name
 
 
-def test_completeness_flags_a_frozen_link_with_no_cells():
-    cells = [c for c in spike.cell_list() if c.get("link") != "evening-run1-p2m"]
-    missing = spike.completeness([], [], [], cells)
-    assert any("evening-run1-p2m" in m for m in missing)
+def test_completeness_flags_a_frozen_link_with_no_cells(monkeypatch):
+    """Needs no recordings: the channel map is stubbed with every frozen link but the ones
+    removed, as a capture that is absent or silent would leave it."""
+    for gone in ("evening-run1-p2m", "2p5ft-run1-m2p"):
+        present = {link: {} for link in spike.FROZEN_LINKS if link != gone}
+        monkeypatch.setattr(spike, "channels", lambda present=present: present)
+        cells = spike.cell_list()
+        assert all(c.get("link") != gone for c in cells)  # nothing scheduled on the absent link
+        missing = spike.completeness([], [], [], cells)
+        assert sum(gone in m for m in missing) == 3, gone
 
 
 def test_an_observed_violation_is_not_reported_as_untested():

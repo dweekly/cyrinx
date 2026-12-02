@@ -185,7 +185,7 @@ def cell_list():
         cells.append({"id": f"clock-{tag}-synth-near-m2p-snr20", "kind": "synth",
                       "profile": "synth-near-m2p", "snr_db": 20, "ppm": ppm, "required": True,
                       "classes": ["beacon"]})
-    for link in ("2p5ft-run1-m2p", "2p5ft-run1-p2m"):
+    for link in [lk for lk in ("2p5ft-run1-m2p", "2p5ft-run1-p2m") if lk in links]:
         cells.append({"id": f"b2b-{link.replace('2p5ft-', '')}", "kind": "measured", "link": link,
                       "att_db": 0, "b2b": True, "required": True, "classes": ["beacon"]})
     for snr in (10, 0):
@@ -494,9 +494,9 @@ def completeness(rows, fa, ci, cells):
     missing = []
     # The measured links are frozen independently of which captures loaded: a capture that is
     # absent or silent drops its cells from the schedule, and must not drop them from this check.
-    scheduled_links = {c["link"] for c in cells if c["kind"] == "measured"}
-    missing += [f"measured link {link}: no cells scheduled (capture absent or silent)"
-                for link in FROZEN_LINKS if link not in scheduled_links]
+    ids = {c["id"] for c in cells}
+    missing += [f"measured link {link}: attenuation cell {att} dB not scheduled (capture absent or silent)"
+                for link in FROZEN_LINKS for att in (0, 10, 20) if f"measured-{link}-att{att}" not in ids]
     have = {(r["cell"], r["class"], r["trial"], r["config"]) for r in rows}
     for c in cells:
         for cls in c.get("classes", list(CLASSES)):
@@ -529,6 +529,9 @@ def coverage(rows, fa, ci, cells, name):
 
 
 def decide(table, rows, fa, ci, cells, stop_reason=None):
+    """The preregistered decision. Only a complete run decides anything: an incomplete one selects
+    the incumbent with a stop reason, and its per-check labels are a progress note, not results
+    (a check can read `untested` although the completed trials already settle it; see #208)."""
     req = {c["id"] for c in cells if c["required"]}
     missing = completeness(rows, fa, ci, cells)
     summary = {}
