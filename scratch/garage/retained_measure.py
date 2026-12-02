@@ -16,16 +16,20 @@ $CYRINX_GARAGE_ARCHIVE, else $CYRINX_GARAGE_ARTIFACTS (where retain.py writes), 
 """
 
 import glob
+import json
 import os
 import sys
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "hw20k"))
 
+import acquire  # noqa: E402
+import delay_spread as ds  # noqa: E402
 import freqresp as F  # noqa: E402
 import measure_c as M  # noqa: E402
 import retain  # noqa: E402
@@ -35,6 +39,9 @@ ARCHIVE = os.path.expanduser(os.environ.get("CYRINX_GARAGE_ARCHIVE") or os.envir
 BANDS = [(300, 23000), (300, 1000), (1000, 2000), (2000, 4000), (4000, 8000), (8000, 12000),
          (12000, 16000), (16000, 20000), (20000, 23000)]
 CLIP = 0.99
+HORIZON_MS = 500.0
+SUPPORT = {M.SUPPORT_OK: acquire.SUPPORT_OK,
+           M.SUPPORT_RECORDING_ENDED_EARLY: acquire.SUPPORT_RECORDING_ENDED_EARLY}
 
 
 def _files(pattern):
@@ -61,31 +68,110 @@ def _expected_validity(x):
     return M.VALID
 
 
+def _sweep_amp(path):
+    """The sweep amplitude the recording was made at, from its companion JSON."""
+    with open(path[:-4] + ".json") as fh:
+        return float(json.load(fh)["sweep_amp"])
+
+
 def sweep_links():
-    """(name, capture, room tone) for every retained sweep recording with a room tone."""
+    """(name, capture, room tone, sweep amplitude) for every retained sweep recording with a room tone."""
     for path in _files("selfcal-*.npz"):
         z = np.load(path)
-        yield os.path.basename(path)[:-4] + " mac self", z["capture"], z["room_tone"]
+        yield os.path.basename(path)[:-4] + " mac self", z["capture"], z["room_tone"], _sweep_amp(path)
     for path in _files("crosscal-*.npz"):
         z = np.load(path)
-        base = os.path.basename(path)[:-4]
+        base, amp = os.path.basename(path)[:-4], _sweep_amp(path)
         if "mac_to_phone_capture_all_mics" in z.files:
             for mic in range(z["mac_to_phone_capture_all_mics"].shape[1]):
                 yield (f"{base} mac->phone mic{mic}", z["mac_to_phone_capture_all_mics"][:, mic],
-                       z["mac_to_phone_tone_all_mics"][:, mic])
+                       z["mac_to_phone_tone_all_mics"][:, mic], amp)
         else:
-            yield f"{base} mac->phone", z["mac_to_phone_capture"], z["mac_to_phone_tone"]
-        yield f"{base} phone->mac", z["phone_to_mac_capture"], z["phone_to_mac_tone"]
+            yield f"{base} mac->phone", z["mac_to_phone_capture"], z["mac_to_phone_tone"], amp
+        yield f"{base} phone->mac", z["phone_to_mac_capture"], z["phone_to_mac_tone"], amp
 
 
 def _rel(a, b):
     return abs(a - b) / max(abs(b), 1e-300)
 
 
+def _expected_sweep_validity(x, min_len, inverse=None):
+    """The state a sweep recording or room tone calls for, from its own samples. For a sweep
+    recording (`inverse` given), the main tap of the full convolution must also fall where the
+    whole sweep overlaps the recording, from len(inverse) - 1 to len(x) - 1."""
+    if not np.all(np.isfinite(x)):
+        return M.INVALID_NONFINITE
+    if not np.any(x):
+        return M.INVALID_SILENT
+    if np.all(x == x[0]):
+        return M.INVALID_NO_VARIATION
+    if np.any(np.abs(x) >= CLIP):
+        return M.INVALID_CLIPPED
+    if len(x) < min_len:
+        return M.INVALID_TOO_SHORT
+    if inverse is not None:
+        # C and acquire.deconvolve remove the mean first.
+        peak = _main_tap(x, inverse)
+        if not len(inverse) - 1 <= peak < len(x):
+            return M.INVALID_TOO_SHORT
+    return M.VALID
+
+
+def _main_tap(x, inverse):
+    """The absolute main-tap index of the full convolution, mean removed as C and acquire do."""
+    return int(np.argmax(np.abs(fftconvolve(x - x.mean(), inverse))))
+
+
+def _expected_noise_validity(tone, inverse):
+    """A room tone's expected state: as a recording, then NO_VARIATION when its processed interior
+    is no more than FFT roundoff (C's CYRINX_MEASURE_FFT_ROUNDOFF bound)."""
+    v = _expected_sweep_validity(tone, len(inverse) + 1)
+    if v != M.VALID:
+        return v
+    t = tone - tone.mean()
+    interior = fftconvolve(t, inverse, mode="valid")
+    bound = M.FFT_ROUNDOFF ** 2 * float(np.dot(t, t)) * float(np.dot(inverse, inverse))
+    return M.VALID if float(np.mean(interior ** 2)) > bound else M.INVALID_NO_VARIATION
+
+
+def ir_rows():
+    """One row per link: the C impulse response and noise floor against acquire/delay_spread."""
+    rows, sounders, inverses = [], {}, {}
+    for name, capture, tone, amp in sweep_links():
+        if amp not in sounders:
+            sounders[amp], inverses[amp] = M.Sounder(amp), F.make_ess(amp=amp)[1]
+        sounder, inv = sounders[amp], inverses[amp]
+        cap = np.asarray(capture, np.float32).astype(np.float64)
+        ton = np.asarray(tone, np.float32).astype(np.float64)
+        out, ir = sounder.impulse_response(cap, ton, horizon_samples=int(HORIZON_MS * 48), pre_tap_samples=240)
+        row = {"link": name, "sweep_amp": amp, "c_validity": out.validity,
+               "c_noise_validity": out.noise_validity,
+               "expected_validity": _expected_sweep_validity(cap, len(inv), inv),
+               "expected_noise_validity": _expected_noise_validity(ton, inv)}
+        if row["expected_noise_validity"] == M.VALID:
+            noise = ds.NoiseReference.from_pcm(ton, inv, F.SR)
+            row.update(noise_power_c=out.noise_power, noise_power_py=noise.power,
+                       noise_power_rel=_rel(out.noise_power, noise.power))
+        if row["expected_validity"] != M.VALID:
+            rows.append(row)
+            continue
+        ref = acquire.deconvolve(cap, inv, F.SR, horizon_ms=HORIZON_MS)
+        row.update(
+            peak_offset_c=int(out.peak_offset), peak_offset_py=int(ref.peak_idx),
+            peak_index_c=int(out.peak_index), peak_index_py=_main_tap(cap, inv),
+            ir_length_c=int(out.ir_length), ir_length_py=len(ref.ir),
+            support_c=SUPPORT[out.support], support_py=ref.support,
+            ir_max_abs_diff_rel=float(np.max(np.abs(ir - ref.ir)) / np.max(np.abs(ref.ir)))
+            if len(ir) == len(ref.ir) else None,
+            peak_to_noise_db_c=out.peak_to_noise_db)
+        rows.append(row)
+    return rows
+
+
 def passive_rows():
     """Passive measurement of every retained room tone against freqresp._welch."""
     rows = []
-    for name, _, tone in sweep_links():
+    for name, _, tone, _ in sweep_links():
         x = np.asarray(tone, np.float32).astype(np.float64)
         out = M.passive([x], BANDS, clip_threshold=CLIP)
         c = out.channels[0]
@@ -136,6 +222,29 @@ def pair_rows():
     return rows
 
 
+def test_retained_impulse_responses_match_the_python_reference():
+    rows = ir_rows()
+    assert len(rows) >= 16
+    # The Mac's own path must be among them, not only the cross-calibration links.
+    assert any(r["link"] == "selfcal-retention-check-20261110T172114 mac self" for r in rows)
+    for row in rows:
+        # Each validity follows from its own recording's samples, never from the C result.
+        assert row["c_validity"] == row["expected_validity"], row
+        assert row["c_noise_validity"] == row["expected_noise_validity"], row
+        if row["expected_noise_validity"] == M.VALID:
+            assert row["noise_power_rel"] < 1e-9, row
+        if row["expected_validity"] == M.VALID:
+            assert row["peak_offset_c"] == row["peak_offset_py"], row
+            assert row["peak_index_c"] == row["peak_index_py"], row
+            assert row["ir_length_c"] == row["ir_length_py"], row
+            assert row["support_c"] == row["support_py"], row
+            assert row["ir_max_abs_diff_rel"] < 1e-9, row
+    # The 2026-11-10 after-level-drop phone->Mac link recorded all zeros, capture and room tone.
+    # Other links are judged only by the per-recording comparisons above.
+    silent = [r for r in rows if r["link"] == "crosscal-desk-2p5ft-after-level-drop-20261110T185549 phone->mac"]
+    assert len(silent) == 1 and silent[0]["c_validity"] == M.INVALID_SILENT, silent
+
+
 def test_retained_room_tones_match_the_python_spectrum():
     rows = passive_rows()
     assert len(rows) >= 15
@@ -180,5 +289,6 @@ def _show(title, rows):
 
 
 if __name__ == "__main__":
+    _show("Impulse response and noise floor, C against acquire.deconvolve / NoiseReference", ir_rows())
     _show("Room tone, C against freqresp._welch", passive_rows())
     _show("Channel comparison", pair_rows())
