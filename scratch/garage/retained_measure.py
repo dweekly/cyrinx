@@ -92,6 +92,13 @@ def sweep_links():
         yield f"{base} phone->mac", z["phone_to_mac_capture"], z["phone_to_mac_tone"], amp
 
 
+def _worst(*values):
+    """The largest difference, or infinity if any is not finite: max() keeps its first argument
+    when compared with NaN, which would report a missing number as agreement."""
+    values = [float(v) for v in values]
+    return max(values) if all(np.isfinite(v) for v in values) else float("inf")
+
+
 def _rel(a, b):
     return abs(a - b) / max(abs(b), 1e-300)
 
@@ -185,7 +192,7 @@ def passive_rows():
             want = [float((m[(f >= lo) & (f <= hi)] * psd[(f >= lo) & (f <= hi)]).sum() / (8192 * (w ** 2).sum()))
                     for lo, hi in BANDS]
             row.update(rms_dbfs=c.rms_dbfs, rms_rel=_rel(c.rms, float(np.sqrt(np.mean(x ** 2)))),
-                       band_power_max_rel=max(_rel(c.band_power[i], want[i]) for i in range(len(BANDS))),
+                       band_power_max_rel=_worst(*(_rel(c.band_power[i], want[i]) for i in range(len(BANDS)))),
                        band_power_db=[round(c.band_power_db[i], 2) for i in range(len(BANDS))])
         rows.append(row)
     return rows
@@ -316,8 +323,8 @@ def decay_rows():
             row[f"{int(db)}dB_py"] = round(r.ms, 3) if r.usable else r.status
             row[f"{int(db)}dB_state_match"] = cr.validity == STATUS.get(r.status)
             if r.usable and cr.validity == M.VALID:
-                worst = max(worst, abs(cr.ms - r.ms), abs(cr.ms_low - r.ms_interval[0]),
-                            abs(cr.ms_high - r.ms_interval[1]))
+                worst = _worst(worst, abs(cr.ms - r.ms), abs(cr.ms_low - r.ms_interval[0]),
+                               abs(cr.ms_high - r.ms_interval[1]))
         row["max_ms_diff"] = worst
         energies = M.guard_energy(tail, out.noise_power, BAND_SPREAD_GUARDS)
         ser_diff = 0.0
@@ -325,7 +332,7 @@ def decay_rows():
             want = B.guard_ratio_db(tail, out.noise_power, g_ms, F.SR)
             row[f"ser_{g_ms:g}ms"] = round(e.signal_to_echo_db, 2) if e.ser_validity == M.VALID else None
             if want is not None and e.ser_validity == M.VALID:
-                ser_diff = max(ser_diff, abs(e.signal_to_echo_db - want))
+                ser_diff = _worst(ser_diff, abs(e.signal_to_echo_db - want))
             elif (want is None) != (e.ser_validity != M.VALID):
                 ser_diff = float("inf")
         row["ser_max_db_diff"] = ser_diff
@@ -368,13 +375,13 @@ def band_rows():
                 if (want is None) != (got.validity != M.VALID):
                     states_match = False
                 elif want is not None:
-                    spread_diff = max(spread_diff, abs(got.ms - want))
+                    spread_diff = _worst(spread_diff, abs(got.ms - want))
             for g_ms, e in zip(B.GUARDS_MS, energies):
                 want = ref["guard_ratio_db"][f"{g_ms:g}ms"]
                 if (want is None) != (e.ser_validity != M.VALID):
                     states_match = False
                 elif want is not None:
-                    ser_diff = max(ser_diff, abs(e.signal_to_echo_db - want))
+                    ser_diff = _worst(ser_diff, abs(e.signal_to_echo_db - want))
             row.update(spread_max_ms_diff=spread_diff, ser_max_db_diff=ser_diff, states_match=states_match,
                        spread_20db_c=round(c.readings[2].ms, 1) if c.readings[2].validity == M.VALID else None,
                        ser_16ms_c=round(energies[0].signal_to_echo_db, 2) if energies[0].ser_validity == M.VALID
