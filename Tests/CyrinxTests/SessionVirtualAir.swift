@@ -24,7 +24,27 @@ final class VirtualAir {
     enum Event {
         case input(cyrinx_session_input_t)
         case frameEnd(Int)
-        case deliver([UInt8], epoch: UInt64)
+        case deliver([UInt8], epoch: UInt64, airtime: UInt64)
+        case deliverBulk(BulkDelivery)
+    }
+
+    /// One received bulk frame: its bytes and one validity byte per block.
+    struct BulkDelivery {
+        var bytes: [UInt8]
+        var valid: [UInt8]
+        var blockBytes: UInt32
+        var profile: UInt32
+        var epoch: UInt64
+        var airtime: UInt64
+    }
+
+    /// A node's connection as of one tick, logged whenever it changed.
+    struct ConnectionRecord: Equatable {
+        let tick: UInt64
+        let node: Int
+        let id: UInt64
+        let state: UInt32
+        let role: UInt32
     }
 
     struct Frame {
@@ -34,6 +54,8 @@ final class VirtualAir {
         /// The sender's bearer closed before the frame was finished.
         var cut = false
         let bytes: [UInt8]
+        /// Bulk frames: block size and profile; nil for a control frame.
+        var bulk: (blockBytes: UInt32, profile: UInt32)?
         /// Nodes running when the frame began, with their epoch: only they
         /// can hear it, and only if still in that run when it ends.
         let listeners: [Int: UInt64]
@@ -53,6 +75,23 @@ final class VirtualAir {
     private var order: UInt64 = 0
     private(set) var frames: [Frame] = []
     private(set) var now: UInt64 = 0
+    private(set) var connectionLog: [ConnectionRecord] = []
+    /// Airtime of one bulk frame in ticks: a desk-profile frame is about 4 s.
+    var bulkAirtime: UInt64 = 4000
+    /// Which blocks of a delivered bulk frame pass their CRC (true) at one
+    /// receiver, drawn from the air's seeded generator. Default: all.
+    var blockFaults: (inout TestRandom, Int) -> [Bool] = { _, count in Array(repeating: true, count: count) }
+    /// Edits a delivered frame's bytes and validity before the receiver sees
+    /// them (a hostile or faulty bearer); default: none.
+    var tamper: (inout TestRandom, inout BulkDelivery) -> Void = { _, _ in }
+    /// Frames removed before delivery, by content (a lost announcement, a lost
+    /// turn handover); applied after the seeded loss.
+    var dropFrame: (_ sender: Int, _ bytes: [UInt8], _ bulk: Bool) -> Bool = { _, _, _ in false }
+    /// The sink refuses a frame (bulk, or a control message when `bulk` is
+    /// false): TX_DONE reports a failure and nothing is sent.
+    var sinkRefuses: (_ sender: Int, _ bulk: Bool) -> Bool = { _, _ in false }
+    /// Every bulk frame delivered, with its receiver, in delivery order.
+    private(set) var bulkLog: [(node: Int, delivery: BulkDelivery)] = []
 
     init(
         count: Int, seed: UInt64, faults: AirFaults,
@@ -106,8 +145,42 @@ final class VirtualAir {
             execute(node, engine.step(input))
         case .frameEnd(let index):
             endFrame(index)
-        case .deliver(let bytes, let epoch):
-            execute(node, engine.receive(bytes, airtime: faults.airtime, epoch: epoch))
+        case .deliver(let bytes, let epoch, let airtime):
+            execute(node, engine.receive(bytes, airtime: airtime, epoch: epoch))
+        case .deliverBulk(let delivery):
+            bulkLog.append((node, delivery))
+            execute(node, engine.receiveBulk(delivery))
+        }
+        logConnection(node)
+    }
+
+    /// Give a node one input now, as its application would, and run what it asks for.
+    @discardableResult
+    func command(
+        _ node: Int, _ kind: cyrinx_session_input_kind_t, _ edit: (inout cyrinx_session_input_t) -> Void
+    )
+        -> SessionStep
+    {
+        let engine = nodes[node]
+        engine.now = max(engine.now, now)
+        var input = SessionEngine.emptyInput(kind)
+        input.now = engine.now
+        edit(&input)
+        let outcome = engine.step(input)
+        execute(node, outcome)
+        logConnection(node)
+        return outcome
+    }
+
+    private func logConnection(_ node: Int) {
+        let connection = nodes[node].snapshot().connection
+        let last = connectionLog.last { $0.node == node }
+        if (last?.id ?? 0) != connection.id || (last?.state ?? 0) != connection.state
+            || (last?.role ?? 0) != connection.role
+        {
+            connectionLog.append(
+                ConnectionRecord(
+                    tick: now, node: node, id: connection.id, state: connection.state, role: connection.role))
         }
     }
 
@@ -133,6 +206,8 @@ final class VirtualAir {
                 cancelTimer(node)
             case CYRINX_SESSION_EFFECT_TX_CONTROL.rawValue:
                 transmit(node, effect)
+            case CYRINX_SESSION_EFFECT_TX_BULK.rawValue:
+                transmitBulk(node, effect)
             default:
                 break
             }
@@ -162,6 +237,10 @@ final class VirtualAir {
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
         let bytes = withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
+        if sinkRefuses(node, false) {
+            refuse(node, effect)
+            return
+        }
         var listeners: [Int: UInt64] = [:]
         for (index, engine) in nodes.enumerated() where index != node {
             let snapshot = engine.snapshot()
@@ -169,13 +248,15 @@ final class VirtualAir {
                 listeners[index] = snapshot.epoch
             }
         }
-        frames.append(
-            Frame(sender: node, start: now, end: now + faults.airtime, bytes: bytes, listeners: listeners))
-        schedule(at: now + faults.airtime, node: node, event: .frameEnd(frames.count - 1))
+        let airtime =
+            effect.control_class == CYRINX_CONTROL_CLASS_BEACON
+            ? faults.airtime : controlAirtimeTicks(effect.control_class)
+        frames.append(Frame(sender: node, start: now, end: now + airtime, bytes: bytes, listeners: listeners))
+        schedule(at: now + airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
         done.token = effect.token
-        schedule(at: now + faults.airtime, node: node, event: .input(done))
+        schedule(at: now + airtime, node: node, event: .input(done))
     }
 
     private func endFrame(_ index: Int) {
@@ -194,6 +275,21 @@ final class VirtualAir {
                 $0.sender == receiver && Self.overlap($0, frame)
             }
             if collided || deafened || random.below(1000) < faults.lossPerMille { continue }
+            if dropFrame(frame.sender, frame.bytes, frame.bulk != nil) { continue }
+            if let bulk = frame.bulk {
+                let count = frame.bytes.count / Int(bulk.blockBytes)
+                var delivery = BulkDelivery(
+                    bytes: frame.bytes, valid: blockFaults(&random, count).map { $0 ? 1 : 0 },
+                    blockBytes: bulk.blockBytes, profile: bulk.profile, epoch: epoch,
+                    airtime: frame.end - frame.start)
+                tamper(&random, &delivery)
+                let copies = random.below(1000) < faults.duplicatePerMille ? 2 : 1
+                for _ in 0..<copies {
+                    let at = frame.end + random.below(faults.maxDelay + 1)
+                    schedule(at: at, node: receiver, event: .deliverBulk(delivery))
+                }
+                continue
+            }
             let copies = random.below(1000) < faults.duplicatePerMille ? 2 : 1
             for _ in 0..<copies {
                 var bytes = frame.bytes
@@ -202,19 +298,80 @@ final class VirtualAir {
                     bytes[bit / 8] ^= UInt8(1 << (bit % 8))
                 }
                 let at = frame.end + random.below(faults.maxDelay + 1)
-                schedule(at: at, node: receiver, event: .deliver(bytes, epoch: epoch))
+                schedule(
+                    at: at, node: receiver,
+                    event: .deliver(bytes, epoch: epoch, airtime: frame.end - frame.start))
             }
         }
     }
 }
 
-/// Milliseconds one beacon-class control frame occupies at the shortest
-/// geometry (CYRINX_CONTROL_GEOMETRY_S120_K45), rounded up.
-let beaconAirtimeTicks: UInt64 = {
+extension VirtualAir {
+    /// Frames from different senders that shared air, both begun before
+    /// `end` and at least one at or after `tick`. Empty: the two never
+    /// transmitted at once in that window.
+    func overlappingFrames(from tick: UInt64, until end: UInt64 = .max) -> [(Frame, Frame)] {
+        var found: [(Frame, Frame)] = []
+        for (index, first) in frames.enumerated() where first.start < end {
+            for second in frames[(index + 1)...]
+            where second.sender != first.sender && second.start < end
+                && (first.start >= tick || second.start >= tick) && Self.overlap(first, second)
+            {
+                found.append((first, second))
+            }
+        }
+        return found
+    }
+
+    /// The sink refused the frame: TX_DONE with a failure, nothing on the air.
+    fileprivate func refuse(_ node: Int, _ effect: cyrinx_session_effect_t) {
+        var refused = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
+        refused.epoch = effect.epoch
+        refused.token = effect.token
+        refused.status = CYRINX_STATUS_ERR_INTERNAL
+        schedule(at: now, node: node, event: .input(refused))
+    }
+
+    fileprivate func transmitBulk(_ node: Int, _ effect: cyrinx_session_effect_t) {
+        var bytes = [UInt8](repeating: 0, count: Int(effect.length))
+        var length: UInt64 = 0
+        let status = bytes.withUnsafeMutableBytes {
+            cyrinx_session_read_tx(
+                nodes[node].context, effect.epoch, effect.token, $0.baseAddress, UInt64($0.count), &length)
+        }
+        precondition(status == CYRINX_STATUS_OK && length == UInt64(effect.length), "read_tx failed")
+        if sinkRefuses(node, true) {
+            refuse(node, effect)
+            return
+        }
+        var listeners: [Int: UInt64] = [:]
+        for (index, engine) in nodes.enumerated() where index != node {
+            let snapshot = engine.snapshot()
+            if snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue {
+                listeners[index] = snapshot.epoch
+            }
+        }
+        frames.append(
+            Frame(
+                sender: node, start: now, end: now + bulkAirtime, bytes: bytes,
+                bulk: (effect.block_bytes, effect.profile_id), listeners: listeners))
+        schedule(at: now + bulkAirtime, node: node, event: .frameEnd(frames.count - 1))
+        var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
+        done.epoch = effect.epoch
+        done.token = effect.token
+        schedule(at: now + bulkAirtime, node: node, event: .input(done))
+    }
+}
+
+/// Milliseconds one control frame of a message class occupies at the
+/// shortest geometry (CYRINX_CONTROL_GEOMETRY_S120_K45), rounded up.
+func controlAirtimeTicks(_ messageClass: UInt32) -> UInt64 {
     var samples: UInt64 = 0
-    _ = cyrinx_control_frame_samples(CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_CLASS_BEACON, &samples)
+    _ = cyrinx_control_frame_samples(CYRINX_CONTROL_GEOMETRY_S120_K45, messageClass, &samples)
     return (samples + 47) / 48
-}()
+}
+
+let beaconAirtimeTicks: UInt64 = controlAirtimeTicks(CYRINX_CONTROL_CLASS_BEACON)
 
 /// CRC-16/CCITT-FALSE, an independent implementation of the session wire CRC.
 func sessionCRC16(_ bytes: [UInt8]) -> UInt16 {
@@ -250,6 +407,33 @@ extension SessionEngine {
                 $0.data_len = UInt64(raw.count)
                 $0.arg0 = UInt32(truncatingIfNeeded: airtime)
             }
+        }
+    }
+
+    /// Deliver one bulk frame as BULK_RECEIVED.
+    @discardableResult
+    func receiveBulk(_ delivery: VirtualAir.BulkDelivery) -> SessionStep {
+        delivery.bytes.withUnsafeBytes { data in
+            delivery.valid.withUnsafeBytes { valid in
+                step(CYRINX_SESSION_INPUT_BULK_RECEIVED) {
+                    $0.epoch = delivery.epoch
+                    $0.data = data.baseAddress
+                    $0.data_len = UInt64(data.count)
+                    $0.aux = valid.baseAddress
+                    $0.aux_len = UInt64(valid.count)
+                    $0.arg0 = UInt32(truncatingIfNeeded: delivery.airtime)
+                    $0.arg1 = delivery.blockBytes
+                    $0.value = UInt64(delivery.profile)
+                }
+            }
+        }
+    }
+
+    func transfers() -> [cyrinx_session_transfer_view_t] {
+        let snapshot = snapshot()
+        return withUnsafeBytes(of: snapshot.transfers) { raw in
+            Array(
+                raw.bindMemory(to: cyrinx_session_transfer_view_t.self).prefix(Int(snapshot.transfer_count)))
         }
     }
 
