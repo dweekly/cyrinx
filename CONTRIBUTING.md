@@ -63,7 +63,7 @@ Each CI step and its local equivalent, from the repository root:
 | CI job | Step | Local command |
 | --- | --- | --- |
 | static | Claims gate | `./scripts/check-claims.sh --self-test && ./scripts/check-claims.sh` |
-| static | Format and KISS FFT integrity | `./scripts/format-check.sh` |
+| static | Format and KISS FFT integrity | `PATH="$PWD/.venv/bin:$PATH" ./scripts/format-check.sh` (clang-format from `scripts/ci/requirements.txt`) |
 | static | SwiftLint baseline, ShellCheck | `./scripts/lint.sh` |
 | static | API inventory checker | `./scripts/check-api-inventory.sh --test && ./scripts/check-api-inventory.sh --structural-only` |
 | static | Documentation links | `.venv/bin/python scripts/check-doc-links.py --self-test && .venv/bin/python scripts/check-doc-links.py` |
@@ -77,9 +77,19 @@ Each CI step and its local equivalent, from the repository root:
 | android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 
-On Linux x86_64, `eval "$(scripts/ci/toolchain.sh shell swift static jdk kotlin android)"` installs
-the same pinned tools under `~/.cache/cyrinx-ci` and puts them on `PATH`; `.venv/bin/pip install
--r scripts/ci/requirements.txt` adds the pinned clang-format. On macOS use the tools named above.
+On Linux x86_64, to reproduce CI exactly:
+
+```sh
+exports="$(scripts/ci/toolchain.sh shell swift static jdk kotlin android)" && eval "$exports"
+.venv/bin/pip install -r scripts/ci/requirements.txt   # the pinned clang-format
+export PATH="$PWD/.venv/bin:$PATH"                     # so format-check.sh uses it
+export GRADLE_USER_HOME="$HOME/.cache/cyrinx-ci/gradle"   # Gradle sees only the pinned JDKs
+mkdir -p "$GRADLE_USER_HOME" && printf '%s\n' org.gradle.java.installations.auto-download=false \
+    org.gradle.java.installations.auto-detect=false \
+    "org.gradle.java.installations.paths=$CYRINX_GRADLE_JDKS" >"$GRADLE_USER_HOME/gradle.properties"
+```
+
+The tools go under `~/.cache/cyrinx-ci`. On macOS use the tools named above.
 
 Two other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
 macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` runs a
