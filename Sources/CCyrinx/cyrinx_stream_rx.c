@@ -938,8 +938,22 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     memset(validity, 0, rx->n_blocks);
     cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
         &rx->profile, &input, payload, (size_t)rx->payload_bytes, validity, rx->n_blocks, &result);
+    if ((atomic_load_explicit(&rx->fault_flags, memory_order_relaxed) &
+         CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE) != 0) {
+        atomic_fetch_and_explicit(&rx->fault_flags, ~CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE,
+                                  memory_order_relaxed);
+        status = CYRINX_STATUS_ERR_DECODE;
+        result.selection_reason = CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE;
+    }
     if (status != CYRINX_STATUS_OK && status != CYRINX_STATUS_ERR_DECODE) {
         return status;
+    }
+    if (status == CYRINX_STATUS_ERR_DECODE &&
+        result.selection_reason == CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE) {
+        /* The decoder could not get its work buffers: that says nothing about
+         * the frame. Nothing is queued and the candidate stays pending, so the
+         * next process call decodes it again. */
+        return CYRINX_STATUS_ERR_INTERNAL;
     }
     /* The scan resumes just past this chirp's peak search, not at the frame's
      * nominal end: a transmission can stop early and the next frame start
