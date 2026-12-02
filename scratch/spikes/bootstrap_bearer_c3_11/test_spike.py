@@ -204,6 +204,47 @@ def test_drain_stops_at_an_expired_deadline_and_records_survive_a_torn_line(tmp_
     assert late is True and got == []
     (tmp_path / "records.jsonl").write_text('{"kind": "fa", "key": ["c", "n"], "out": 1}\n{"kind": "tr')
     assert spike.read_records(str(tmp_path)) == {("fa", '["c", "n"]'): 1}
+    with spike.open_journal(str(tmp_path)) as fh:          # resume appends after cutting the torn line
+        fh.write('{"kind": "fa", "key": ["d", "n"], "out": 2}\n')
+    assert spike.read_records(str(tmp_path)) == {("fa", '["c", "n"]'): 1, ("fa", '["d", "n"]'): 2}
+
+
+def test_resume_refuses_a_directory_that_is_not_a_matching_stage(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path / "none"))
+    (tmp_path / "keep.txt").write_text("x")
+    with pytest.raises(SystemExit):
+        spike.run(1, resume=str(tmp_path), results=str(tmp_path / "out"))
+    fp = spike.fingerprint()
+    fp["input_sha256"]["extra.npz"] = "0"                  # inputs changed since the stage began
+    (tmp_path / spike.STAGE_MARK).write_text(json.dumps(fp))
+    with pytest.raises(SystemExit):
+        spike.run(1, resume=str(tmp_path), results=str(tmp_path / "out"))
+    assert (tmp_path / "keep.txt").exists()
+
+
+def test_publish_archives_the_previous_run_and_removes_only_stage_files(tmp_path):
+    import pytest
+    res, stage = tmp_path / "results", tmp_path / "results" / "staging-x"
+    for d, utc in ((res, "2026-01-01T00:00:00Z"), (stage, "2026-02-02T00:00:00Z")):
+        (d / "failures").mkdir(parents=True)
+        for name in spike.PUBLISHED[1:-1]:
+            (d / name).write_text(utc)
+        (d / "manifest.json").write_text(json.dumps({"utc": utc}))
+    (stage / "records.jsonl").write_text("")
+    (stage / "keep.txt").write_text("x")
+    with pytest.raises(OSError):                           # the stage holds a file the harness did not write
+        spike.publish(str(stage), str(res))
+    assert (stage / "keep.txt").exists() and not (stage / "records.jsonl").exists()
+    assert (res / "superseded" / "20260101T000000Z" / "REPORT.md").read_text() == "2026-01-01T00:00:00Z"
+    assert (res / "REPORT.md").read_text() == "2026-02-02T00:00:00Z"
+
+
+def test_report_inputs_come_from_the_run_not_this_machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path / "none"))
+    assert not any("input file" in m for m in spike.completeness([], [], [], [], None, []))
+    tasks, meta = spike.fa_tasks()                         # no archive at all: no crash, no room-tone task
+    assert meta["retained_room_tone_arrays"] == 0 and all(c != "retained-room-tone" for c, _ in tasks)
 
 
 def test_mfsk_ignores_roundoff_in_silent_windows():

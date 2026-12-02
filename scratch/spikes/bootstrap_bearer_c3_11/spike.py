@@ -335,7 +335,7 @@ def fa_corpus_info():
             tones += [(stem, k, j) for j, c in enumerate(cols) if c.size]   # an all-zero array is an input too
     if os.path.exists(npz(SELFCAL)):
         tones.append((SELFCAL, "room_tone", 0))
-    for f in sorted(os.listdir(ARTIFACTS)):
+    for f in sorted(os.listdir(ARTIFACTS)) if os.path.isdir(ARTIFACTS) else []:
         if f.startswith("ladder-") and f.endswith(".npz"):
             z = np.load(os.path.join(ARTIFACTS, f))
             for k in z.files:
@@ -414,7 +414,8 @@ FA_HOURS_SYNTH = 1
 def fa_tasks():
     tones, ladders = fa_corpus_info()
     ladder_s = sum(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k].shape[0] for f, k in ladders) / SR
-    tasks = [(c, name) for c in FA_CORPORA for name in CONFIGS]
+    tasks = [(c, name) for c in FA_CORPORA for name in CONFIGS
+             if c != "retained-room-tone" or tones]      # no tones: the corpus stays missing evidence
     unique_tone_s = sum(len(_load_tone(t)) for t in tones) / SR
     return tasks, {"retained_room_tone_unique_s": unique_tone_s, "retained_room_tone_arrays": len(tones),
                    "retained_bulk_ofdm_s": ladder_s, "retained_bulk_ofdm_arrays": len(ladders)}
@@ -505,9 +506,11 @@ def worst_b99(table, name, cls="beacon"):
     return (math.inf if worst["b99_s"] is None else worst["b99_s"]), worst["cell"]
 
 
-def completeness(rows, fa, ci, cells, fa_meta=None):
-    """What the frozen campaign requires but the evidence lacks (empty list = complete)."""
-    missing = [f"input file {f} absent" for f in missing_inputs()] + fa_inventory_gaps(fa_meta)
+def completeness(rows, fa, ci, cells, fa_meta=None, missing_files=None):
+    """What the frozen campaign requires but the evidence lacks (empty list = complete). A published
+    run passes the absent inputs its manifest recorded, so a report does not depend on this machine."""
+    files = missing_inputs() if missing_files is None else missing_files
+    missing = [f"input file {f} absent" for f in files] + fa_inventory_gaps(fa_meta)
     # The measured links are frozen independently of which captures loaded: a capture that is
     # absent or silent drops its cells from the schedule, and must not drop them from this check.
     ids = {c["id"] for c in cells}
@@ -552,12 +555,12 @@ def coverage(rows, fa, ci, cells, name, fa_meta=None):
     return {"E1": rows_ok, "E2": fa_ok, "E3": rows_ok, "E4": ci_ok, "E5": rows_ok}
 
 
-def decide(table, rows, fa, ci, cells, stop_reason=None, fa_meta=None):
+def decide(table, rows, fa, ci, cells, stop_reason=None, fa_meta=None, missing_files=None):
     """The preregistered decision. Only a complete run decides anything: an incomplete one selects
     the incumbent with a stop reason, and its per-check labels are a progress note, not results
     (a check can read `untested` although the completed trials already settle it; see #208)."""
     req = {c["id"] for c in cells if c["required"]}
-    missing = completeness(rows, fa, ci, cells, fa_meta)
+    missing = completeness(rows, fa, ci, cells, fa_meta, missing_files)
     summary = {}
     for name in CONFIGS:
         wb, wcell = worst_b99(table, name)
@@ -634,21 +637,45 @@ def smoke():
 DEADLINE_S = 6 * 3600
 PUBLISHED = ("manifest.json", "cell_list.json", "trials.jsonl.gz", "chunk_invariance.json",
              "false_acquisition.json", "cells.json", "decision.json", "REPORT.md", "failures")
+STAGE_MARK = "fingerprint.json"          # marks a staging directory and pins its code and inputs
+STAGE_FILES = (STAGE_MARK, "records.jsonl", "progress.json", "progress.json.tmp", "channels.npz") + PUBLISHED
+
+
+def fingerprint():
+    """Code and input hashes the staged records depend on; a resume must match them."""
+    _, ladders = fa_corpus_info()
+    paths = [npz(s) for s in CROSSCAL + [SELFCAL]] + [npz(f) for f in sorted({f for f, _ in ladders})]
+    code = ("preregistration.json", "spike.py", "dcss.py", "mfsk_stream.py")
+    code = [f"scratch/spikes/bootstrap_bearer_c3_11/{p}" for p in code] + [
+        "scratch/hw20k/mfsk.py", "scratch/hw20k/rs16.py", "scratch/hw20k/modem.py",
+        "scratch/garage/acquire.py", "scratch/hw20k/freqresp.py"]
+    return {"code_sha256": {p: sha256_file(os.path.join(ROOT, p)) for p in code},
+            "input_sha256": {os.path.basename(p): sha256_file(p) for p in paths if os.path.exists(p)},
+            "missing_inputs": missing_inputs()}
 
 
 def read_records(stage):
-    """Finished task records of a staged run: {(kind, key): result}; a torn last line is dropped."""
+    """Finished task records of a staged run: {(kind, key): result}."""
     out = {}
     path = os.path.join(stage, "records.jsonl")
     if os.path.exists(path):
         with open(path) as fh:
             for line in fh:
-                try:
-                    r = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+                if not line.endswith("\n"):   # a torn last line from an interruption
+                    break
+                r = json.loads(line)
                 out[(r["kind"], json.dumps(r["key"]))] = r["out"]
     return out
+
+
+def open_journal(stage):
+    """Open the record journal for appending, first cutting a torn last line left by an interruption."""
+    path = os.path.join(stage, "records.jsonl")
+    if os.path.exists(path):
+        with open(path, "rb+") as fh:
+            data = fh.read()
+            fh.truncate(data.rfind(b"\n") + 1)
+    return open(path, "a")
 
 
 def _drain(pool, jobs, deadline, on_done):
@@ -669,9 +696,20 @@ def run(workers, deadline_s=DEADLINE_S, resume=None, results=RESULTS):
     """Run the campaign into a staging directory, one record per finished task (so a run can be
     watched, inspected and resumed with --resume); publish it only when it has finished. Every task
     is fixed by its seed, so results do not depend on the worker count or on resuming."""
-    import shutil
-    stage = resume or os.path.join(results, "staging-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
-    os.makedirs(stage, exist_ok=True)
+    fp = fingerprint()
+    if resume:
+        mark = os.path.join(resume, STAGE_MARK)
+        if not os.path.exists(mark):
+            sys.exit(f"{resume} is not a staging directory (no {STAGE_MARK})")
+        with open(mark) as fh:
+            if json.load(fh) != fp:
+                sys.exit("code or inputs changed since the staged run started; start a new run")
+        stage = resume
+    else:
+        stage = os.path.join(results, "staging-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+        os.makedirs(stage)
+        _dump(os.path.join(stage, STAGE_MARK), fp)
+    os.makedirs(results, exist_ok=True)
     global CACHE
     CACHE = os.environ["CYRINX_C3_11_CACHE"] = os.path.join(stage, "channels.npz")
     progress = os.path.join(stage, "progress.json")
@@ -681,7 +719,6 @@ def run(workers, deadline_s=DEADLINE_S, resume=None, results=RESULTS):
             prior = json.load(fh)
     t0 = time.time()
     deadline = t0 + deadline_s - prior["elapsed_s"]   # the six hours are wall time across sessions
-    missing = missing_inputs()
     build_channel_cache()
     cells = cell_list()
     _dump(os.path.join(stage, "cell_list.json"), cells)
@@ -692,19 +729,31 @@ def run(workers, deadline_s=DEADLINE_S, resume=None, results=RESULTS):
              for cls in c.get("classes", list(CLASSES)) for i in range(TRIALS[cls])]
     done = read_records(stage)
     todo = [j for j in jobs if (j[0], json.dumps(j[1])) not in done]
-    left, beacons, state = {}, {}, {"n": 0}       # unfinished trial tasks per cell; beacon outcomes so far
+    left, beacons, state = {}, {}, {"n": 0}       # unfinished trial tasks per cell; beacon outcomes
     for kind, key, *_ in todo:
         if kind == "trial":
             left[key[0]] = left.get(key[0], 0) + 1
+    for (kind, key), out in done.items():
+        if kind == "trial" and json.loads(key)[1] == "beacon":
+            for r in out:
+                beacons.setdefault(r["cell"], {}).setdefault(r["config"], []).append(r["ok"])
     print(f"{len(jobs)} tasks, {len(jobs) - len(todo)} already done, {len(todo)} to run on {workers} workers"
-          + (f"; missing inputs {missing}" if missing else ""), flush=True)
-    with open(os.path.join(stage, "records.jsonl"), "a") as fh:
+          + (f"; missing inputs {fp['missing_inputs']}" if fp["missing_inputs"] else ""), flush=True)
+
+    def checkpoint(eta=0):
+        _dump(progress + ".tmp", {"elapsed_s": prior["elapsed_s"] + time.time() - t0,
+                                  "sessions": prior["sessions"] + 1, "done": len(jobs) - len(todo) + state["n"],
+                                  "total": len(jobs), "eta_s": round(eta)})
+        os.replace(progress + ".tmp", progress)
+
+    with open_journal(stage) as fh:
         def on_done(kind, key, out):
             fh.write(json.dumps({"kind": kind, "key": key, "out": out}) + "\n")
             fh.flush()
             state["n"] += 1
             el = time.time() - t0
             eta = el / state["n"] * (len(todo) - state["n"])
+            checkpoint(eta)
             msg = f"{kind} {key} done" if kind != "trial" else None
             if kind == "trial":
                 if key[1] == "beacon":
@@ -716,19 +765,16 @@ def run(workers, deadline_s=DEADLINE_S, resume=None, results=RESULTS):
                     msg = f"cell {key[0]} done; beacons " + " ".join(f"{n}={sum(v)}/{len(v)}" for n, v in b.items())
             if msg:
                 print(f"[{el:7.0f}s] {state['n']}/{len(todo)} tasks, ETA {eta:6.0f}s  {msg}", flush=True)
-                _dump(progress, {"elapsed_s": prior["elapsed_s"] + el, "sessions": prior["sessions"] + 1,
-                                 "done": len(jobs) - len(todo) + state["n"], "total": len(jobs), "eta_s": round(eta)})
         pool = get_context("spawn").Pool(workers)
         try:
             late = _drain(pool, todo, deadline, on_done)
         finally:
             pool.terminate()
             pool.join()
+            checkpoint()
     elapsed = prior["elapsed_s"] + time.time() - t0
     rec = read_records(stage)
-    _dump(progress, {"elapsed_s": elapsed, "sessions": prior["sessions"] + 1, "done": len(rec),
-                     "total": len(jobs), "eta_s": 0})
-    stop = "incomplete" if late or missing or elapsed > deadline_s else None
+    stop = "incomplete" if late or fp["missing_inputs"] or elapsed > deadline_s else None
     rows = sorted((r for (k, _), out in rec.items() if k == "trial" for r in out),
                   key=lambda r: (r["cell"], r["class"], r["trial"], CONFIGS.index(r["config"])))
     with gzip.open(os.path.join(stage, "trials.jsonl.gz"), "wt") as fh:
@@ -739,42 +785,52 @@ def run(workers, deadline_s=DEADLINE_S, resume=None, results=RESULTS):
     _dump(os.path.join(stage, "false_acquisition.json"),
           {"meta": fa_meta, "segments": sorted((out for (k, _), out in rec.items() if k == "fa"),
                                                key=lambda f: (f["corpus"], f["config"]))})
-    _, ladders = fa_corpus_info()
-    inputs = {os.path.basename(p): sha256_file(p) for p in
-              [npz(s) for s in CROSSCAL + [SELFCAL]] + [npz(f) for f in sorted({f for f, _ in ladders})]
-              if os.path.exists(p)}
-    code = {p: sha256_file(os.path.join(ROOT, p)) for p in (
-        "scratch/spikes/bootstrap_bearer_c3_11/preregistration.json",
-        "scratch/spikes/bootstrap_bearer_c3_11/spike.py",
-        "scratch/spikes/bootstrap_bearer_c3_11/dcss.py",
-        "scratch/spikes/bootstrap_bearer_c3_11/mfsk_stream.py",
-        "scratch/hw20k/mfsk.py", "scratch/hw20k/rs16.py", "scratch/hw20k/modem.py",
-        "scratch/garage/acquire.py", "scratch/hw20k/freqresp.py")}
     manifest = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "wall_s": round(elapsed, 1),
                 "sessions": prior["sessions"] + 1, "workers": workers, "python": sys.version.split()[0],
                 "numpy": np.__version__, "scipy": __import__("scipy").__version__,
                 "platform": platform.platform(), "host": platform.node(),
                 "evidence_label": "simulated and retained replay; not over-the-air evidence",
-                "master_seed": MASTER_SEED, "trials": sum(1 for j in jobs if j[0] == "trial"), "stop_reason": stop,
-                "missing_inputs": missing, "code_sha256": code, "input_sha256": inputs,
+                "master_seed": MASTER_SEED, "trials": sum(1 for k, _ in rec if k == "trial"),
+                "scheduled_trials": sum(1 for j in jobs if j[0] == "trial"), "stop_reason": stop, **fp,
                 "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("ir", "tone")}
                              for k, v in channels().items()}}
     _dump(os.path.join(stage, "manifest.json"), manifest)
     report(stage)
-    # publish: move the previously published run aside, then the staged run into place
+    publish(stage, results)
+
+
+def publish(stage, results):
+    """Archive the previously published run whole (copy, then rename into place, so an interruption
+    leaves it intact and a rerun repeats the step), then move the staged run in and remove the stage."""
+    import shutil
     old_manifest = os.path.join(results, "manifest.json")
     if os.path.exists(old_manifest):
         with open(old_manifest) as fh:
-            old_stamp = json.load(fh)["utc"].replace(":", "").replace("-", "")
-        dest = os.path.join(results, "superseded", old_stamp)
-        os.makedirs(dest, exist_ok=True)
+            dest = os.path.join(results, "superseded", json.load(fh)["utc"].replace(":", "").replace("-", ""))
+        if not os.path.exists(dest):
+            tmp = dest + ".partial"
+            if os.path.exists(tmp):
+                shutil.rmtree(tmp)
+            os.makedirs(tmp)
+            for name in PUBLISHED + ("post_hoc_exploration.json",):
+                src = os.path.join(results, name)
+                if os.path.isdir(src):
+                    shutil.copytree(src, os.path.join(tmp, name))
+                elif os.path.exists(src):
+                    shutil.copy2(src, os.path.join(tmp, name))
+            os.replace(tmp, dest)
         for name in PUBLISHED + ("post_hoc_exploration.json",):
             src = os.path.join(results, name)
-            if os.path.exists(src):
-                shutil.move(src, os.path.join(dest, name))
-    for name in PUBLISHED:
-        shutil.move(os.path.join(stage, name), os.path.join(results, name))
-    shutil.rmtree(stage)
+            if os.path.isdir(src):
+                shutil.rmtree(src)
+            elif os.path.exists(src) and name != "manifest.json":
+                os.remove(src)
+    for name in [n for n in PUBLISHED if n != "manifest.json"] + ["manifest.json"]:   # manifest last
+        os.replace(os.path.join(stage, name), os.path.join(results, name))
+    for name in STAGE_FILES:
+        if os.path.isfile(os.path.join(stage, name)):
+            os.remove(os.path.join(stage, name))
+    os.rmdir(stage)                       # fails, keeping it, if anything else is in there
 
 
 def _dump(path, obj):
@@ -793,7 +849,8 @@ def report(where=RESULTS):
     with open(os.path.join(where, "cell_list.json")) as fh:
         cells = json.load(fh)
     with open(os.path.join(where, "manifest.json")) as fh:
-        stop_reason = json.load(fh).get("stop_reason")
+        man = json.load(fh)
+    stop_reason = man.get("stop_reason")
     rows = load_rows(where)
     with open(os.path.join(where, "chunk_invariance.json")) as fh:
         ci = json.load(fh)
@@ -801,7 +858,7 @@ def report(where=RESULTS):
         fa_doc = json.load(fh)
     fa = fa_doc["segments"]
     table = aggregate(rows, cells)
-    decision = decide(table, rows, fa, ci, cells, stop_reason, fa_doc["meta"])
+    decision = decide(table, rows, fa, ci, cells, stop_reason, fa_doc["meta"], man.get("missing_inputs"))
     cells_out = sorted(table.values(), key=lambda v: (v["config"], v["class"], v["cell"]))
     _dump(os.path.join(where, "cells.json"), cells_out)
     for name in CONFIGS:
@@ -897,7 +954,7 @@ def main():
     elif a.cmd == "run":
         run(a.workers, resume=a.resume, results=a.results)
     else:
-        report()
+        report(a.results)
 
 
 if __name__ == "__main__":
