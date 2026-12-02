@@ -61,9 +61,10 @@ typedef struct session_connection {
 
 /* Inbound attempts that ended here, so a late retry of one never reopens it
  * after another connection has come and gone. Each is kept until its
- * requester's retries are over; while every entry is still in use, no new
- * inbound attempt is admitted, so none is forgotten early. */
+ * requester's retries are over, at most SESSION_RETIRED_PER_PEER per sender;
+ * a full table replaces its oldest entry. */
 #define SESSION_RETIRED_ATTEMPTS 16u
+#define SESSION_RETIRED_PER_PEER 4u
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u

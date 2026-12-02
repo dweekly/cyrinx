@@ -180,14 +180,34 @@ import Testing
 
     @Test func endedAttemptsAreRememberedThroughTheirRetries() throws {
         let pair = try HandPair(heard: false)
-        for tag: UInt32 in 0x700...0x704 {
+        for tag: UInt32 in 0x700...0x703 {  // a sender's last four (SESSION_RETIRED_PER_PEER)
             pair.hear(request(pair, tag))
             pair.done()
             pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
             pair.engine.now += 4000
         }
         pair.hear(request(pair, 0x700))
-        #expect(pair.connection.id == 5, "the first ended attempt is still remembered")
+        #expect(pair.connection.id == 4, "the first ended attempt is still remembered")
+    }
+
+    /// Security review, 2026-12-02: one sender that burns through attempts
+    /// evicts only its own entries and never locks another peer out.
+    @Test func aSenderExhaustingItsAttemptsDoesNotLockOthersOut() throws {
+        let pair = try HandPair(heard: false)
+        for tag: UInt32 in 0x800..<0x814 {
+            pair.hear(request(pair, tag))
+            while pair.inFlight != nil { pair.done() }  // the acceptance, and any beacon queued with it
+            pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
+            pair.engine.now += 3000
+        }
+        #expect(pair.connection.id == 20)
+        pair.hear(request(pair, 0x813))  // its latest ended attempt, replayed
+        #expect(
+            pair.connection.id == 20 && pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+        pair.hear(makeBeacon(sender: 0x99, nonce: 1))
+        pair.hear(makeAssociation(request: true, sender: 0x99, target: pair.local, tag: 0x900))
+        #expect(pair.connection.id == 21 && pair.connection.peer_wire_id == 0x99)
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
     }
 
     @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {

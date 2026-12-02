@@ -49,16 +49,26 @@ static uint64_t retry_span(const cyrinx_session_engine_t *session) {
     return (uint64_t)session->establish_attempts * one;
 }
 
-/* Remember an inbound attempt that ended here: a free (expired) entry, else
- * the one that frees soonest. Admission keeps one free for every new
- * inbound attempt, so only a crossed attempt can force the latter. */
+/* Remember an inbound attempt that ended here. A sender keeps at most
+ * SESSION_RETIRED_PER_PEER entries (its oldest is replaced): an honest
+ * requester has one attempt at a time, so that covers its retries, and no
+ * sender can fill the table to lock others out. Otherwise a free (expired)
+ * entry, else the oldest in the table. */
 static void retire(cyrinx_session_engine_t *session, uint32_t peer, uint32_t association) {
-    uint32_t slot = 0;
-    for (uint32_t i = 1; i < SESSION_RETIRED_ATTEMPTS; i++) {
-        if (session->retired_until[i] < session->retired_until[slot]) {
-            slot = i;
+    uint32_t own = 0;
+    uint32_t own_oldest = 0;
+    uint32_t oldest = 0;
+    for (uint32_t i = 0; i < SESSION_RETIRED_ATTEMPTS; i++) {
+        if (session->retired_until[i] < session->retired_until[oldest]) {
+            oldest = i;
+        }
+        if (session->retired_peer[i] == peer && session->now < session->retired_until[i]) {
+            own_oldest =
+                own == 0 || session->retired_until[i] < session->retired_until[own_oldest] ? i : own_oldest;
+            own++;
         }
     }
+    uint32_t slot = own >= SESSION_RETIRED_PER_PEER ? own_oldest : oldest;
     session->retired_peer[slot] = peer;
     session->retired_association[slot] = association;
     session->retired_until[slot] = session_add_ticks(session->now, retry_span(session));
@@ -75,15 +85,6 @@ static bool retired(const cyrinx_session_engine_t *session, const session_assoc_
     return false;
 }
 
-static bool retired_full(const cyrinx_session_engine_t *session) {
-    for (uint32_t i = 0; i < SESSION_RETIRED_ATTEMPTS; i++) {
-        if (session->now >= session->retired_until[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason) {
     session_connection_t *conn = &session->conn;
     conn->state = state;
@@ -93,7 +94,13 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
         conn->requesting = false;
         conn->accept_pending = false;
         conn->close_pending = false;
-        if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
+        /* An attempt refused for security, version or timing is refused
+         * again if retried; only one that was or could have been accepted
+         * needs remembering. */
+        if (conn->role == CYRINX_SESSION_ROLE_RESPONDER &&
+            reason != CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY &&
+            reason != CYRINX_SESSION_REASON_VERSION_MISMATCH &&
+            reason != CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE) {
             retire(session, conn->peer_wire_id, conn->association);
         }
     }
@@ -299,8 +306,8 @@ static bool inbound_admitted(cyrinx_session_engine_t *session, const session_ass
         return false;
     }
     if ((session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) == 0 ||
-        session->now < session->inbound_window_end || retired_full(session)) {
-        /* not accepting, rate-limited, or every ended attempt is still remembered */
+        session->now < session->inbound_window_end) {
+        /* not accepting, or rate-limited */
         session->associations_ignored++;
         return false;
     }
