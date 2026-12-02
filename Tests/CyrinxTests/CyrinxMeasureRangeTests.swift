@@ -61,7 +61,6 @@ import Testing
         #expect(
             MemoryLayout<cyrinx_measure_beepbeep_input_t>.size == Int(CYRINX_MEASURE_BEEPBEEP_INPUT_V1_SIZE))
         #expect(MemoryLayout<cyrinx_measure_beepbeep_input_t>.offset(of: \.a_own) == 80)
-        #expect(MemoryLayout<cyrinx_measure_clock_result_t>.size == Int(CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE))
     }
 
     /// Chirps placed at known samples in noise are found there, to within half a sample, once the

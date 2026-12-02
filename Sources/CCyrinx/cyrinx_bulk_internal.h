@@ -73,20 +73,6 @@ long cyrinx_internal_clock_resample(const float *in, size_t in_len, double ppm, 
 int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
                                           double max_abs_ppm, double *ppm_out, double *coherence_out);
 
-/* How much of the frame's band the estimate rests on. */
-typedef struct {
-    int used_bins;         /* bins the training symbols occupy */
-    double effective_bins; /* (sum |c_k|)^2 / sum |c_k|^2 over the cross-symbol products */
-} cyrinx_internal_clock_evidence;
-
-/* As cyrinx_internal_estimate_clock_offset, distinguishing a resource failure
- * (-2) from no fitting frame (-1), and reporting the evidence when
- * evidence_out is non-NULL. */
-int cyrinx_internal_estimate_clock_offset_evidence(const cyrinx_bulk_config *cfg, const float *rx,
-                                                   size_t rx_len, double max_abs_ppm, double *ppm_out,
-                                                   double *coherence_out,
-                                                   cyrinx_internal_clock_evidence *evidence_out);
-
 /* Up to `passes` estimates, each on the capture as corrected so far and summed;
  * every correction is resampled from the original `rx` into `work` (rx_len
  * samples). Returns 1 with the total in *ppm_out when `work` holds the

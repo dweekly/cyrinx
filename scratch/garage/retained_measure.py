@@ -408,40 +408,6 @@ def range_rows():
     return rows
 
 
-# The two 2026-11-30 downlink ladder recordings, Mac to each phone, and their six cells.
-CLOCK_RECORDINGS = ("ladder-moto-20cm-20261130-down-20261130T230508", "ladder-pixel-63cm-20261130-down-20261130T230901")
-CLOCK_CELLS = ("qpsk-full-g85", "16qam-full-g85", "16qam-full-g171", "64qam-full-g171", "qpsk-full-g43",
-               "qpsk-full-g64")
-
-
-def clock_rows():
-    """Clock offset of each 2026-11-30 ladder capture, C against the research decoder's estimate."""
-    import clib
-    import clock_offset
-
-    rows = []
-    for stem in CLOCK_RECORDINGS:
-        path = os.path.join(ARCHIVE, stem + ".npz")
-        z = np.load(path)
-        with open(path[:-4] + ".jsonl") as fh:
-            cells = [json.loads(line) for line in fh if line.strip()]
-        assert sorted(row["name"] for row in cells) == sorted(CLOCK_CELLS), stem
-        for row in cells:
-            assert row["name"] in z.files, (stem, row["name"])
-            cfg = clib.make_cfg(bits_per_bin=row["bits_per_bin"], rate=row["rate"], n_sym=row["n_sym"],
-                                f_lo=row["f_lo"], f_hi=row["f_hi"], nfft=row["nfft"], cp=row["cp"], amp=row["amp"],
-                                pilot_every=row["pilot_every"])
-            rx = np.asarray(z[row["name"]], np.float32)
-            got = M.clock_offset_config(cfg, rx)
-            research = clock_offset.decode(cfg, rx)
-            rows.append({"recording": f"{os.path.basename(path)[:-4]} {row['name']}", "validity": got.validity,
-                         "ppm_c": round(got.ppm, 4), "coherence_c": round(got.coherence, 3),
-                         "effective_bin_fraction_c": round(got.effective_bin_fraction, 3),
-                         "ppm_research": None if research is None else round(research["ppm"], 4),
-                         "ppm_ladder_frames": (row.get("blind") or {}).get("ppm")})
-    return rows
-
-
 def test_retained_ranges_match_rangefind():
     rows = range_rows()
     assert len(rows) >= 24
@@ -452,17 +418,6 @@ def test_retained_ranges_match_rangefind():
         assert row["arrival_lists_max_diff"] < 1e-6, row
         assert row["pairs_c"] == row["pairs_py"], row
         assert row["distance_m_c"] == pytest.approx(row["distance_m_py"], abs=1e-9), row
-
-
-def test_retained_clock_offsets_match_the_research_decoder():
-    rows = clock_rows()
-    assert len(rows) == len(CLOCK_RECORDINGS) * len(CLOCK_CELLS)
-    for row in rows:
-        if row["ppm_research"] is None:
-            assert row["validity"] == M.NOT_APPLICABLE, row
-            continue
-        assert row["validity"] == M.VALID, row
-        assert row["ppm_c"] == pytest.approx(row["ppm_research"], abs=1e-3), row
 
 
 def _show(title, rows):
@@ -483,7 +438,6 @@ def _show(title, rows):
 
 if __name__ == "__main__":
     _show("Two-way range, C against rangefind.estimate", range_rows())
-    _show("Clock offset, C against the research decoder", clock_rows())
     _show("Delay spread, guard energy and policy, C against delay_spread / band_spread", decay_rows())
     _show("Bands, C against band_spread.analyse", band_rows())
     _show("Impulse response and noise floor, C against acquire.deconvolve / NoiseReference", ir_rows())
