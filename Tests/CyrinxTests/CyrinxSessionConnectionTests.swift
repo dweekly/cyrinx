@@ -441,7 +441,7 @@ final class HandPair {
     /// following a newer attempt, and the crossed-request answer) refuses a
     /// nonzero security field, and a peer advertising security, alike.
     @Test func noPathAdoptsARequestThatRequiresSecurity() throws {
-        enum Path: CaseIterable { case inbound, repeated, newerAttempt, crossed }
+        enum Path: CaseIterable { case inbound, repeated, newerAttempt, crossed, supersedingCrossed }
         for path in Path.allCases {
             for viaPeer in [false, true] {
                 // The crossed case needs our wire id below the peer's.
@@ -467,6 +467,18 @@ final class HandPair {
                     #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
                     pair.engine.now += 3000  // a newer attempt comes a retry later
                     pair.hear(request(path == .repeated ? 0x10_0001 : 0x10_0002, security: security))
+                    #expect(pair.connection.id == (path == .repeated ? 1 : 2), "a newer attempt supersedes")
+                case .supersedingCrossed:
+                    // Our own request was answered as a crossed one; a newer attempt supersedes it.
+                    if viaPeer { continue }
+                    _ = pair.connect()
+                    pair.done()
+                    pair.hear(request(0x10_0003, security: 0))
+                    if pair.inFlight != nil { pair.done() }
+                    #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
+                    pair.engine.now += 3000
+                    pair.hear(request(0x10_0004, security: security))
+                    #expect(pair.connection.id == 2 && pair.tag == 0x10_0004)
                 case .crossed:
                     if viaPeer { continue }  // CONNECT itself refuses a peer advertising security
                     _ = pair.connect()

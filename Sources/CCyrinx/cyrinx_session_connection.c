@@ -237,6 +237,27 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
 static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t *request,
                          const session_peer_t *peer);
 
+/* Admission for every path that opens an inbound connection, fresh or
+ * replacing an abandoned attempt: never a retry of an attempt that ended
+ * here, only while accepting inbound, and at most one per retry interval.
+ * Counts the request as ignored when it is refused. */
+static bool inbound_admitted(cyrinx_session_engine_t *session, const session_assoc_t *request) {
+    for (uint32_t i = 0; i < SESSION_RETIRED_ATTEMPTS; i++) {
+        if (session->retired_peer[i] == request->sender &&
+            session->retired_association[i] == request->association) {
+            session->associations_ignored++; /* a retry of an attempt that already ended here */
+            return false;
+        }
+    }
+    if ((session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) == 0 ||
+        session->now < session->inbound_window_end) {
+        session->associations_ignored++; /* not accepting, or rate-limited */
+        return false;
+    }
+    session->inbound_window_end = session_add_ticks(session->now, session->establish_retry_ticks);
+    return true;
+}
+
 static void receive_request(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     session_connection_t *conn = &session->conn;
     if (request->target != session->local_wire_id) {
@@ -292,27 +313,18 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
              * abandoned. A different association within the latency bound of
              * the last adoption may be an older request delivered late, so it
              * never displaces the newer one. */
-            set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_SUPERSEDED);
-            open_inbound(session, request, peer);
+            if (inbound_admitted(session, request)) {
+                set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_SUPERSEDED);
+                open_inbound(session, request, peer);
+            }
         } else {
             session->associations_ignored++;
         }
         return;
     }
-    for (uint32_t i = 0; i < SESSION_RETIRED_ATTEMPTS; i++) {
-        if (session->retired_peer[i] == request->sender &&
-            session->retired_association[i] == request->association) {
-            session->associations_ignored++; /* a retry of an attempt that already ended here */
-            return;
-        }
+    if (inbound_admitted(session, request)) {
+        open_inbound(session, request, peer);
     }
-    if ((session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) == 0 ||
-        session->now < session->inbound_window_end) {
-        session->associations_ignored++; /* not accepting, or rate-limited */
-        return;
-    }
-    session->inbound_window_end = session_add_ticks(session->now, session->establish_retry_ticks);
-    open_inbound(session, request, peer);
 }
 
 /* A new inbound connection, answered as its responder. */

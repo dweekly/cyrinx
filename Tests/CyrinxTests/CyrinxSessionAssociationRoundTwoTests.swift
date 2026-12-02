@@ -30,7 +30,8 @@ import Testing
         initiator.done()
         initiator.hear(
             makeAssociation(
-                request: false, sender: initiator.peerId, target: initiator.local, tag: initiator.tag, timing: 97))
+                request: false, sender: initiator.peerId, target: initiator.local, tag: initiator.tag,
+                timing: 97))
         #expect(initiator.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
         #expect(initiator.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
         #expect(initiator.inFlight == nil, "no grant")
@@ -80,11 +81,46 @@ import Testing
         pair.engine.now += 3000
         pair.hear(request(pair, 456))
         #expect(pair.connection.id == 2 && pair.tag == 456)
-        let ended = connectionChanges(pair.engine, cursor).filter { $0.handle == 1 }.last
+        let ended = connectionChanges(pair.engine, cursor).last { $0.handle == 1 }
         #expect(ended?.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
         #expect(ended?.reason == CYRINX_SESSION_REASON_SUPERSEDED.rawValue)
         let stale = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = 1 }
         #expect(stale.reason == CYRINX_SESSION_REASON_CONNECTION_UNKNOWN.rawValue)
+    }
+
+    /// Supersession opens an inbound connection, so it passes the same
+    /// admission as a fresh one (security review, 2026-12-02).
+    @Test func aSupersedingAttemptPassesInboundAdmission() throws {
+        // Inbound disabled: our own request, answered crossed, is not replaced.
+        let closed = try HandPair(peerId: 0xFFFF_FFF0) { $0.association_flags = 0 }
+        _ = closed.connect()
+        closed.done()
+        closed.hear(request(closed, 0x700))
+        #expect(closed.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
+        closed.engine.now += 3000
+        closed.hear(request(closed, 0x701))
+        #expect(closed.connection.id == 1 && closed.tag == 0x700, "inbound disabled")
+        // Rate-limited: past the latency bound but inside the retry interval.
+        let limited = try HandPair(heard: false)
+        limited.hear(request(limited, 0x800))
+        limited.done()
+        limited.engine.now += 2500
+        limited.hear(request(limited, 0x801))
+        #expect(limited.connection.id == 1 && limited.tag == 0x800, "window not yet over")
+        limited.engine.now += 500
+        limited.hear(request(limited, 0x801))
+        #expect(limited.connection.id == 2 && limited.tag == 0x801)
+        // A retired attempt replayed never supersedes the current one.
+        let replay = try HandPair(heard: false)
+        replay.hear(request(replay, 0x300))
+        replay.done()
+        replay.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = replay.connection.id }
+        replay.engine.now += 3000
+        replay.hear(request(replay, 0x301))
+        if replay.inFlight != nil { replay.done() }
+        replay.engine.now += 3000
+        replay.hear(request(replay, 0x300))
+        #expect(replay.connection.id == 2 && replay.tag == 0x301, "retired attempt replayed")
     }
 
     @Test func connectRefusesAnExpiredObservationAndAClosingConnection() throws {
