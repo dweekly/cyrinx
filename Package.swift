@@ -18,7 +18,8 @@ let package = Package(
         .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
         .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
         .executable(name: "cyrinx-air-send", targets: ["AirSend"]),
-        .executable(name: "cyrinx-air-receive", targets: ["AirReceive"])
+        .executable(name: "cyrinx-air-receive", targets: ["AirReceive"]),
+        .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
         .target(
@@ -94,6 +95,12 @@ let package = Package(
             name: "AirReceive",
             dependencies: ["Cyrinx"],
             path: "Examples/AirReceive"
+        ),
+        // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
+        .executableTarget(
+            name: "DiagJSON",
+            dependencies: ["CCyrinx"],
+            path: "Examples/DiagJSON"
         ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove
