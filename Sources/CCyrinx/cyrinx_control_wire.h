@@ -38,7 +38,9 @@ enum {
 #define AMPLITUDE 0.6
 #define CHIRP_SECONDS 0.12
 #define ERASURE_RATIO 1.3
-#define DEFAULT_THRESHOLD 0.14
+/* Below the lowest true-chirp correlation the C3-11 spike measured in its
+ * rooms (0.15); provisional until a held-out comparison (docs/CONTROL_BEARER.md). */
+#define DEFAULT_THRESHOLD 0.12
 #define CONTROL_TWO_PI 6.283185307179586 /* numpy's 2 * np.pi */
 #define CONTROL_PI 3.141592653589793     /* numpy's np.pi */
 
