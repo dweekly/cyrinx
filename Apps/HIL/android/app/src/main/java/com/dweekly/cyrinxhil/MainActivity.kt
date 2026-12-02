@@ -1,5 +1,6 @@
 package com.dweekly.cyrinxhil
 
+import androidx.annotation.RequiresApi
 import android.Manifest
 import android.content.Context
 import android.media.AudioManager
@@ -630,7 +631,9 @@ class MainActivity : ComponentActivity() {
                 ?.joinToString(",") { "0x${it.toString(16)}" } ?: "unspecified"
             val indexMasks = device.channelIndexMasks.takeIf { it.isNotEmpty() }
                 ?.joinToString(",") { "0x${it.toString(16)}" } ?: "unspecified"
-            "type=${device.type} id=${device.id} address=${device.address} " +
+            // AudioDeviceInfo.getAddress is API 28; minSdk is 26.
+            val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) device.address else "unavailable"
+            "type=${device.type} id=${device.id} address=$address " +
                 "product=${device.productName} rates=$rates counts=$counts " +
                 "masks=$masks indexMasks=$indexMasks"
         }
@@ -659,6 +662,7 @@ class MainActivity : ComponentActivity() {
         val waitedMs: Long,
     )
 
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun hasDistinctDirectChannelMappings(
         microphones: List<MicrophoneInfo>,
         channels: Int,
