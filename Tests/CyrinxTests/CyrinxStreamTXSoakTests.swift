@@ -8,10 +8,10 @@ import Testing
 @Suite struct CyrinxStreamTXSoakTests {
     static let pads = StreamTX.Pads()
 
-    /// 1,000 messages drawn from three payloads on each of the ten profiles.
+    /// 1,000 messages drawn from three payloads on each profile of the full registry.
     static func soakMessages() throws -> [StreamTX.Message] {
         var variants: [StreamTX.Message] = []
-        for id in UInt32(1)...10 {
+        for id in StreamTX.registryIDs {
             let profile = try StreamTX.profile(id)
             let full = try StreamTX.capacity(profile)
             let lengths = id <= 5 ? [full, full, full] : [1, 256, full]
@@ -32,10 +32,10 @@ import Testing
         let messages = try Self.soakMessages()
         let config = StreamTX.config(messages: 8, prepared: 3, bytes: 1 << 20)
         let context = try StreamTX.Context(config)
-        let baseline = context.snapshot()
+        var control = ControlAllocations()
+        let baseline = control.measure { context.snapshot() }
         var checker = StreamChecker(messages: messages, pads: Self.pads, cache: cache)
         var pending = messages[...]
-        var control = ControlAllocations()
         let sizes = StreamTX.randomSizes(seed: 0x50AC, maximum: 4_096)
         var buffer = [Float](repeating: 0, count: 4_096)
         var completed: UInt64 = 0
@@ -68,8 +68,8 @@ import Testing
         }
         #expect(withinBounds)
         #expect(completed == UInt64(messages.count), "completion events read")
+        let snapshot = control.measure { context.snapshot() }
         #expect(control.probeFailures == 0)
-        let snapshot = context.snapshot()
         #expect(snapshot.messages_completed == 1_000 && snapshot.messages_cancelled == 0)
         #expect(snapshot.underrun_samples == 0)
         #expect(snapshot.queued_messages == 0 && snapshot.prepared_in_use == 0 && snapshot.queued_bytes == 0)

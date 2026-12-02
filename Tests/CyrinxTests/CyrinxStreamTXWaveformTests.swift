@@ -2,7 +2,7 @@ import CCyrinx
 import Testing
 
 /// The streaming transmitter's rendered PCM against the batch reference (C3-10, gate spec
-/// "Waveform equivalence"): every registered profile and payload boundary, one-sample buffers,
+/// "Waveform equivalence"): every profile in the full registry and payload boundary, one-sample buffers,
 /// cuts around every structural boundary, seeded random buffer sizes, and runs of messages
 /// crossing every ordered pair of profiles. Digital comparison only; nothing here is acoustic.
 @Suite struct CyrinxStreamTXWaveformTests {
@@ -24,8 +24,8 @@ import Testing
 
     static let cases: [PayloadCase] = {
         var cases: [PayloadCase] = []
-        for id in UInt32(1)...10 {
-            guard let profile = C3V2.registryProfile(id: id), let sizes = C3V2.sizes(profile) else {
+        for id in StreamTX.registryIDs {
+            guard let profile = try? StreamTX.profile(id), let sizes = C3V2.sizes(profile) else {
                 continue
             }
             let lengths = [0, 1, 255, 256, 257, sizes.payloadBytes]
@@ -34,66 +34,14 @@ import Testing
         return cases
     }()
 
-    /// Every profile the transmitter accepts (`cyrinx_profile_v2_get_by_id_all`) is covered: 1 to
-    /// 10 by the payload cases and the transition run, 11 to 15 by `deskProfilesMatchBatch`. A
-    /// newly registered profile fails here until it is added to one of them.
+    /// Every profile the transmitter accepts (the full registry, desk profiles 11 to 15
+    /// included) has all six payload cases, so a newly registered profile joins every test here.
     @Test func everyRegisteredProfileAndBoundaryIsCovered() {
-        #expect(Self.cases.count == 60)
-        #expect(Self.cases.filter { $0.length == 0 }.count == 10)
-        #expect(Set(Self.cases.map(\.id)) == Set(UInt32(1)...10))
-        let accepted = (UInt32(1)...64).filter { CyrinxDeskProfileTests.deskProfile($0) != nil }
-        #expect(Set(accepted) == Set(Self.cases.map(\.id)).union(Self.deskIDs))
-    }
-
-    /// The desk profiles, 11 to 15: the transmitter takes them from the full registry, so each
-    /// is rendered against the batch reference with an empty, a one-block and a full payload,
-    /// under seeded random call sizes, in one stream entered from profile 10 and left to
-    /// profile 1, so the run also crosses 10 to 11, each desk profile to itself and to the next,
-    /// and 15 to 1. Ordered pairs between desk profiles and profiles 1 to 9 are not run.
-    static let deskIDs = CyrinxDeskProfileTests.deskIDs
-
-    @Test func deskProfilesMatchBatch() throws {
-        let pads = StreamTX.Pads()
-        var messages = [
-            StreamTX.Message(profile: try StreamTX.profile(10), payload: C3V2.varied(257, seed: 10))
-        ]
-        for id in Self.deskIDs {
-            let profile = try #require(CyrinxDeskProfileTests.deskProfile(id))
-            let full = try #require(C3V2.sizes(profile)).payloadBytes
-            for length in [0, 256, full] {
-                messages.append(
-                    StreamTX.Message(
-                        profile: profile, payload: C3V2.varied(length, seed: id &* 31 &+ UInt32(length))))
-            }
-        }
-        messages.append(StreamTX.Message(profile: try StreamTX.profile(1), payload: C3V2.varied(1, seed: 1)))
-        let cache = StreamTX.FrameCache()
-        let expected = try StreamTX.reference(messages, pads: pads, cache: cache)
-        let context = try StreamTX.Context(
-            StreamTX.config(messages: 4, prepared: 2, bytes: 1 << 20, pads: pads))
-        var pending = messages[...]
-        var output: [Float] = []
-        output.reserveCapacity(expected.count)
-        let sizes = StreamTX.randomSizes(seed: 0xDE_5C, maximum: 4_096)
-        var events: [cyrinx_stream_tx_event_t] = []
-        while output.count < expected.count {
-            while let next = pending.first, context.enqueue(next).status == CYRINX_STATUS_OK {
-                pending = pending.dropFirst()
-            }
-            try context.prepareAvailable()
-            let size = min(sizes(), expected.count - output.count)
-            output += try context.render(size) { size }
-            events += context.events()
-        }
-        events += context.events()
-        #expect(pending.isEmpty)
-        #expect(StreamTX.firstDifference(output, expected) == nil)
-        let completed = events.filter { $0.kind == CYRINX_STREAM_TX_EVENT_COMPLETED }
-        #expect(completed.map(\.profile_id) == messages.map(\.id))
-        #expect(completed.map { Int($0.pre_samples) } == StreamTX.preSilence(messages, pads: pads))
-        #expect(context.snapshot().underrun_samples == 0)
-        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
-        #expect(context.probeFailures == 0)
+        let ids = StreamTX.registryIDs
+        #expect(ids.count == cyrinx_profile_v2_get_count_all() && ids.count >= 15)
+        #expect(Self.cases.count == 6 * ids.count)
+        #expect(Self.cases.filter { $0.length == 0 }.count == ids.count)
+        #expect(Set(Self.cases.map(\.id)) == Set(ids))
     }
 
     /// One message rendered one sample per call, then idle silence.
@@ -160,9 +108,8 @@ import Testing
         #expect(kinds == [CYRINX_STREAM_TX_PRE_LEAD_IN, CYRINX_STREAM_TX_PRE_GAP])
     }
 
-    /// 32 seeded random buffer-size sequences, distributed round-robin over the 60 profile and
-    /// payload pairs (so no pair repeats), taking every second pair to spread them over all
-    /// profiles.
+    /// 32 seeded random buffer-size sequences over the profile and payload pairs (no pair
+    /// repeats), taking every second pair to spread them over the profiles.
     @Test(arguments: 0..<32)
     func randomBufferSizesMatchBatch(seed: Int) throws {
         let payloadCase = Self.cases[(seed * 2 + seed / 30) % Self.cases.count]
@@ -182,10 +129,12 @@ import Testing
         #expect(context.probeFailures == 0)
     }
 
-    /// A de Bruijn order of the ten profiles: 101 messages in which every ordered pair of
-    /// profiles, a profile followed by itself included, occurs once as consecutive messages.
+    /// A de Bruijn order of every registered profile: n * n + 1 messages in which every ordered
+    /// pair of profiles, a profile followed by itself included, occurs once as consecutive
+    /// messages.
     static func everyTransition() -> [UInt32] {
-        let symbols = 10
+        let ids = StreamTX.registryIDs
+        let symbols = ids.count
         var sequence: [Int] = []
         var word = [Int](repeating: 0, count: 3)
         func generate(_ t: Int, _ p: Int) {
@@ -201,14 +150,15 @@ import Testing
             }
         }
         generate(1, 1)
-        return (sequence + [sequence[0]]).map { UInt32($0 + 1) }
+        return (sequence + [sequence[0]]).map { ids[$0] }
     }
 
     @Test func transitionOrderCoversEveryOrderedPair() {
         let order = Self.everyTransition()
-        #expect(order.count == 101)
+        let count = StreamTX.registryIDs.count
+        #expect(order.count == count * count + 1)
         let pairs = Set(zip(order, order.dropFirst()).map { "\($0)>\($1)" })
-        #expect(pairs.count == 100)
+        #expect(pairs.count == count * count)
     }
 
     @Test func consecutiveMessagesCrossingEveryProfileTransitionMatchBatch() throws {
@@ -245,10 +195,11 @@ import Testing
         #expect(completed.map { Int($0.pre_samples) } == StreamTX.preSilence(messages, pads: pads))
         let transitions = completed.dropFirst().filter { $0.pre_kind == CYRINX_STREAM_TX_PRE_TRANSITION }
             .count
-        #expect(transitions == 90)
+        let count = StreamTX.registryIDs.count
+        #expect(transitions == count * (count - 1))
         let snapshot = context.snapshot()
         #expect(snapshot.underrun_samples == 0)
-        #expect(snapshot.messages_completed == 101)
+        #expect(snapshot.messages_completed == UInt64(count * count + 1))
         #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
         #expect(context.probeFailures == 0)
     }

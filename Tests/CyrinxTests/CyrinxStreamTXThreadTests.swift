@@ -155,6 +155,8 @@ import Testing
         var targetCancelled = false
         /// Handles the producer asked to cancel.
         var cancelRequested: Set<UInt64> = []
+        /// The status the target's cancellation request returned.
+        var targetCancelStatus: cyrinx_abi_status_t?
     }
 
     /// The message cancelled part-way through its frame on purpose.
@@ -200,9 +202,11 @@ import Testing
                 run.events.append(event)
                 let index = run.handles[event.message] ?? 0
                 if event.kind == CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE, index % 6 == 5 {
-                    _ = cyrinx_stream_tx_cancel(context.tx, event.message)
-                    run.cancelRequested.insert(event.message)
+                    // Only an accepted request may account for a cancellation.
+                    let status = cyrinx_stream_tx_cancel(context.tx, event.message)
+                    if status == CYRINX_STATUS_OK { run.cancelRequested.insert(event.message) }
                     if index == target {
+                        run.targetCancelStatus = status
                         run.targetCancelled = true
                         state.setBudget(nil)
                     }
@@ -295,6 +299,7 @@ import Testing
         let targetHandle = try #require(run.handles.first { $0.value == Self.target }?.key)
         let targetEnd = try #require(
             run.events.first { $0.message == targetHandle && Self.isTerminal($0.kind) })
+        #expect(run.targetCancelStatus == CYRINX_STATUS_OK)
         #expect(targetEnd.kind == CYRINX_STREAM_TX_EVENT_CANCELLED)
         #expect(targetEnd.rendered_count > 0 && targetEnd.rendered_count < targetEnd.frame_samples)
         #expect(targetEnd.rendered_count <= 1_024)
