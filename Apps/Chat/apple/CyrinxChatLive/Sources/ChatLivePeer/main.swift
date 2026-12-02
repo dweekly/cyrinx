@@ -105,7 +105,7 @@ func runLive(_ args: Arguments) async -> Bool {
             model: model, client: client,
             options: .init(
                 sendText: args.sendText, resultPath: args.result, seconds: args.seconds,
-                lingerSeconds: args.linger ?? 15),
+                lingerSeconds: args.linger ?? 45),
             label: "mac")
         return await driver.run()
     #else

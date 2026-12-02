@@ -21,7 +21,8 @@ class LiveChatBench(
     val sendText: String?,
     val resultName: String?,
     val seconds: Int,
-    private val lingerMs: Long = 15_000,
+    /** Kept running past one turn so this end acknowledges the peer's message before it stops (#205). */
+    private val lingerMs: Long = 45_000,
     /** A result name was given but refused (not a plain file name): the run cannot pass. */
     val resultRejected: Boolean = false,
 ) {

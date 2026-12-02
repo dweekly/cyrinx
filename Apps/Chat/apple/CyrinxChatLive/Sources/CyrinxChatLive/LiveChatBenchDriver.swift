@@ -13,11 +13,15 @@ public final class LiveChatBenchDriver {
         public var sendText: String?
         public var resultPath: String?
         public var seconds: Double
+        /// How long to keep the link running after this end is done. The session engine
+        /// acknowledges a received message in this end's next turn, so stopping sooner makes the
+        /// peer report a delivered message as failed (issue #205); 45 s covers one turn lease plus
+        /// latency for profiles 12 and 14.
         public var lingerSeconds: Double
         /// How long the link may take to be running with audio flowing before the run fails.
         public var startupSeconds: Double = 15
 
-        public init(sendText: String?, resultPath: String?, seconds: Double = 150, lingerSeconds: Double = 15)
+        public init(sendText: String?, resultPath: String?, seconds: Double = 150, lingerSeconds: Double = 45)
         {
             self.sendText = sendText
             self.resultPath = resultPath

@@ -28,12 +28,14 @@ struct BenchPathTests {
         pair.start { usleep(2000) }  // about ten times real time; the adapters pump on their own
         let pathA = dir.appendingPathComponent("a.json").path
         let pathB = dir.appendingPathComponent("b.json").path
+        // Each end lingers past one turn (about 39 s simulated, so about 4 s here) so it can
+        // acknowledge the peer's message before it stops (issue #205).
         let driverA = LiveChatBenchDriver(
             model: modelA, client: clientA,
-            options: .init(sendText: "from A", resultPath: pathA, seconds: 120, lingerSeconds: 3), label: "a")
+            options: .init(sendText: "from A", resultPath: pathA, seconds: 120, lingerSeconds: 10), label: "a")
         let driverB = LiveChatBenchDriver(
             model: modelB, client: clientB,
-            options: .init(sendText: "from B", resultPath: pathB, seconds: 120, lingerSeconds: 3), label: "b")
+            options: .init(sendText: "from B", resultPath: pathB, seconds: 120, lingerSeconds: 10), label: "b")
         async let okA = driverA.run()
         async let okB = driverB.run()
         let (passA, passB) = await (okA, okB)
