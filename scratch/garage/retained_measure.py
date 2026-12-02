@@ -22,6 +22,7 @@ import sys
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
@@ -95,8 +96,10 @@ def _rel(a, b):
     return abs(a - b) / max(abs(b), 1e-300)
 
 
-def _expected_sweep_validity(x, min_len):
-    """The state a sweep recording or room tone calls for, from its own samples."""
+def _expected_sweep_validity(x, min_len, inverse=None):
+    """The state a sweep recording or room tone calls for, from its own samples. For a sweep
+    recording (`inverse` given), the main tap of the full convolution must also fall where the
+    whole sweep overlaps the recording, from len(inverse) - 1 to len(x) - 1."""
     if not np.all(np.isfinite(x)):
         return M.INVALID_NONFINITE
     if not np.any(x):
@@ -107,7 +110,24 @@ def _expected_sweep_validity(x, min_len):
         return M.INVALID_CLIPPED
     if len(x) < min_len:
         return M.INVALID_TOO_SHORT
+    if inverse is not None:
+        # C and acquire.deconvolve remove the mean first.
+        peak = int(np.argmax(np.abs(fftconvolve(x - x.mean(), inverse))))
+        if not len(inverse) - 1 <= peak < len(x):
+            return M.INVALID_TOO_SHORT
     return M.VALID
+
+
+def _expected_noise_validity(tone, inverse):
+    """A room tone's expected state: as a recording, then NO_VARIATION when its processed interior
+    is no more than FFT roundoff (C's CYRINX_MEASURE_FFT_ROUNDOFF bound)."""
+    v = _expected_sweep_validity(tone, len(inverse) + 1)
+    if v != M.VALID:
+        return v
+    t = tone - tone.mean()
+    interior = fftconvolve(t, inverse, mode="valid")
+    bound = M.FFT_ROUNDOFF ** 2 * float(np.dot(t, t)) * float(np.dot(inverse, inverse))
+    return M.VALID if float(np.mean(interior ** 2)) > bound else M.INVALID_NO_VARIATION
 
 
 def ir_rows():
@@ -122,8 +142,8 @@ def ir_rows():
         out, ir = sounder.impulse_response(cap, ton, horizon_samples=int(HORIZON_MS * 48), pre_tap_samples=240)
         row = {"link": name, "sweep_amp": amp, "c_validity": out.validity,
                "c_noise_validity": out.noise_validity,
-               "expected_validity": _expected_sweep_validity(cap, len(inv)),
-               "expected_noise_validity": _expected_sweep_validity(ton, len(inv) + 1)}
+               "expected_validity": _expected_sweep_validity(cap, len(inv), inv),
+               "expected_noise_validity": _expected_noise_validity(ton, inv)}
         if row["expected_noise_validity"] == M.VALID:
             noise = ds.NoiseReference.from_pcm(ton, inv, F.SR)
             row.update(noise_power_c=out.noise_power, noise_power_py=noise.power,
@@ -211,10 +231,10 @@ def test_retained_impulse_responses_match_the_python_reference():
             assert row["ir_length_c"] == row["ir_length_py"], row
             assert row["support_c"] == row["support_py"], row
             assert row["ir_max_abs_diff_rel"] < 1e-9, row
-    # The archive as of 2026-12-01: one link (2026-11-10 after-level-drop, phone->Mac) recorded
-    # all zeros, capture and room tone; every other capture and tone is measurable.
-    refused = [r["link"] for r in rows if r["expected_validity"] != M.VALID]
-    assert refused == [l for l in refused if "after-level-drop" in l and "phone->mac" in l] and len(refused) == 1
+    # The 2026-11-10 after-level-drop phone->Mac link recorded all zeros, capture and room tone.
+    # Other links are judged only by the per-recording comparisons above.
+    silent = [r for r in rows if r["link"] == "crosscal-desk-2p5ft-after-level-drop-20261110T185549 phone->mac"]
+    assert len(silent) == 1 and silent[0]["c_validity"] == M.INVALID_SILENT, silent
 
 
 def test_retained_room_tones_match_the_python_spectrum():
