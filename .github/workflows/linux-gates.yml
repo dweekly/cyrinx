@@ -170,10 +170,10 @@ jobs:
         run: scripts/ci/step.sh envelope-oracle .venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test
       - name: Chat (chatkit check, JVM-17 consumer, app unit tests, debug build)
         working-directory: Apps/Chat/android
-        run: ../../../scripts/ci/step.sh chat-gradle ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug
+        run: ../../../scripts/ci/gradle-retry.sh chat-gradle ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug
       - name: HIL (unit tests, debug build)
         working-directory: Apps/HIL/android
-        run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        run: ../../../scripts/ci/gradle-retry.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - name: No skipped or missing tests (the three suites above, and any other module with tests)
         run: |
           # The Gradle test tasks this job runs, each by its own results directory, so results from
