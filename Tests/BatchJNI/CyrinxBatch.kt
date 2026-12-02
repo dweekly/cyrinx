@@ -25,6 +25,9 @@ class BatchProfile internal constructor(ints: IntArray, doubles: DoubleArray, id
     val symbolCount = ints[8]
     val blockCount = ints[9]
     val payloadScrambler = ints[10]
+    /** The C receiver code the profile names: 0 for the released receiver, or the clock-corrected one
+     *  for desk profiles 11 to 15. */
+    val receiver = ints[11]
     val lowFrequencyHz = doubles[0]
     val highFrequencyHz = doubles[1]
     val amplitude = doubles[2]

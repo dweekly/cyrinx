@@ -51,8 +51,8 @@ static void throw_status(JNIEnv *env, int32_t status, const char *message) {
 }
 
 // ---- Profiles ---------------------------------------------------------------------------------
-// A profile crosses JNI as its fields: ten ints, six doubles and the 32-byte identity, in the
-// order of BatchProfile's constructor (CyrinxBatch.kt).
+// A profile crosses JNI as its fields: ten ints, then the scrambler and receiver codes, six doubles
+// and the 32-byte identity, in the order of BatchProfile's constructor (CyrinxBatch.kt).
 enum { PROFILE_INTS = 10, PROFILE_DOUBLES = 6 };
 
 static jobject profile_object(JNIEnv *env, const cyrinx_profile_v2_t *p, uint64_t frame, uint64_t payload) {
@@ -66,14 +66,16 @@ static jobject profile_object(JNIEnv *env, const cyrinx_profile_v2_t *p, uint64_
                                (jint)p->block_count};
     jdouble doubles[PROFILE_DOUBLES] = {p->low_frequency_hz, p->high_frequency_hz, p->amplitude,
                                         p->clip_sigma,       p->chirp_f0,          p->chirp_f1};
-    jintArray int_array = (*env)->NewIntArray(env, PROFILE_INTS + 1);
+    jintArray int_array = (*env)->NewIntArray(env, PROFILE_INTS + 2);
     jdoubleArray double_array = int_array ? (*env)->NewDoubleArray(env, PROFILE_DOUBLES) : NULL;
     jbyteArray identity = double_array ? (*env)->NewByteArray(env, 32) : NULL;
     if (!identity)
         return NULL;
     jint scrambler = (jint)p->payload_scrambler;
     (*env)->SetIntArrayRegion(env, int_array, 0, PROFILE_INTS, ints);
+    jint receiver = (jint)p->receiver;
     (*env)->SetIntArrayRegion(env, int_array, PROFILE_INTS, 1, &scrambler);
+    (*env)->SetIntArrayRegion(env, int_array, PROFILE_INTS + 1, 1, &receiver);
     (*env)->SetDoubleArrayRegion(env, double_array, 0, PROFILE_DOUBLES, doubles);
     (*env)->SetByteArrayRegion(env, identity, 0, 32, (const jbyte *)p->identity_sha256);
     return (*env)->NewObject(env, cls, ctor, int_array, double_array, identity, (jlong)frame, (jlong)payload);
@@ -108,14 +110,14 @@ static jobject lookup(JNIEnv *env, int32_t status, cyrinx_profile_v2_t *profile)
 JNIEXPORT jint JNICALL Java_cyrinx_batch_Native_profileCount(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
-    return (jint)cyrinx_profile_v2_get_count();
+    return (jint)cyrinx_profile_v2_get_count_all();
 }
 
 JNIEXPORT jobject JNICALL Java_cyrinx_batch_Native_profileAt(JNIEnv *env, jclass cls, jint index) {
     (void)cls;
     cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                    .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    int32_t status = index < 0 ? CYRINX_STATUS_ERR_NOT_FOUND : cyrinx_profile_v2_get_by_index((size_t)index, &profile);
+    int32_t status = index < 0 ? CYRINX_STATUS_ERR_NOT_FOUND : cyrinx_profile_v2_get_by_index_all((size_t)index, &profile);
     return lookup(env, status, &profile);
 }
 
@@ -124,7 +126,7 @@ JNIEXPORT jobject JNICALL Java_cyrinx_batch_Native_profileById(JNIEnv *env, jcla
     cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                    .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
     // The registry key is unsigned; a jint carries its bit pattern, so every key can be asked for.
-    int32_t status = cyrinx_profile_v2_get_by_id((uint32_t)id, &profile);
+    int32_t status = cyrinx_profile_v2_get_by_id_all((uint32_t)id, &profile);
     return lookup(env, status, &profile);
 }
 
@@ -165,14 +167,14 @@ JNIEXPORT jobject JNICALL Java_cyrinx_batch_Native_testGeometry(JNIEnv *env, jcl
 // Kotlin caller can describe a profile but never mis-state its layout.
 static bool profile_from(JNIEnv *env, jintArray ints, jdoubleArray doubles, jbyteArray identity,
                          cyrinx_profile_v2_t *out) {
-    if (!ints || !doubles || !identity || (*env)->GetArrayLength(env, ints) != PROFILE_INTS + 1 ||
+    if (!ints || !doubles || !identity || (*env)->GetArrayLength(env, ints) != PROFILE_INTS + 2 ||
         (*env)->GetArrayLength(env, doubles) != PROFILE_DOUBLES || (*env)->GetArrayLength(env, identity) != 32) {
         throw_named(env, "java/lang/IllegalArgumentException", "profile fields");
         return false;
     }
-    jint i[PROFILE_INTS + 1];
+    jint i[PROFILE_INTS + 2];
     jdouble d[PROFILE_DOUBLES];
-    (*env)->GetIntArrayRegion(env, ints, 0, PROFILE_INTS + 1, i);
+    (*env)->GetIntArrayRegion(env, ints, 0, PROFILE_INTS + 2, i);
     (*env)->GetDoubleArrayRegion(env, doubles, 0, PROFILE_DOUBLES, d);
     *out = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                  .abi_version = CYRINX_PROFILE_V2_ABI_VERSION,
@@ -192,7 +194,8 @@ static bool profile_from(JNIEnv *env, jintArray ints, jdoubleArray doubles, jbyt
                                  .clip_sigma = d[3],
                                  .chirp_f0 = d[4],
                                  .chirp_f1 = d[5],
-                                 .payload_scrambler = (uint32_t)i[10]};
+                                 .payload_scrambler = (uint32_t)i[10],
+                                 .receiver = (uint32_t)i[11]};
     (*env)->GetByteArrayRegion(env, identity, 0, 32, (jbyte *)out->identity_sha256);
     return !(*env)->ExceptionCheck(env);
 }

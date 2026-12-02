@@ -29,9 +29,9 @@ object BindingTests {
     private lateinit var scratch: java.io.File
 
     init {
-        tests["registry lists ten profiles and finds each by ID"] = {
+        tests["registry lists every profile, desk profiles included, and finds each by ID"] = {
             val all = BatchProfile.registered()
-            check(all.map { it.id } == (1..10).toList())
+            check(all.map { it.id } == (1..15).toList())
             for (profile in all) {
                 val found = BatchProfile.byId(profile.id)
                 check(found.identitySha256.contentEquals(profile.identitySha256))
@@ -40,7 +40,7 @@ object BindingTests {
             }
         }
         tests["an unregistered ID is the not-found status"] = {
-            for (id in listOf(0, 11, -1, Int.MAX_VALUE)) {
+            for (id in listOf(0, 16, -1, Int.MAX_VALUE)) {
                 check(fails<CyrinxStatusException>("ID $id") { BatchProfile.byId(id) }.status == -11)
             }
         }

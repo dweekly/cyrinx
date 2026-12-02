@@ -8,7 +8,7 @@ This is a small Kotlin library that lets Kotlin code, on a desktop Java runtime 
 
 `CyrinxBatch.kt` (package `cyrinx.batch`) over `binding.c`:
 
-- `BatchProfile.registered()` lists the ten registered profiles; `BatchProfile.byId(id)` finds one. Each carries every field of the C profile, its identity digest, frame length and payload capacity. Integer codes are the C values, unchanged.
+- `BatchProfile.registered()` lists every registered profile, desk profiles 11 to 15 included (the whole registry, `cyrinx_profile_v2_get_count_all`); `BatchProfile.byId(id)` finds one. Each carries every field of the C profile, its identity digest, frame length and payload capacity. Integer codes are the C values, unchanged.
 - `BatchSession(profile)` opens a profile for use. It validates the profile through the C core, so a stale identity digest is refused here (`profile.withIdentity(...)` makes one for that test).
 - `session.encode(payload)` makes one frame; a short payload is followed by zero bytes, as in C.
 - `session.decode(...)` decodes one channel or two, from float arrays or from direct buffers, interleaved or planar, and returns a `BatchResult` holding every field of the C result, the ordered block-validity bytes and the payload.
