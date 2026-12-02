@@ -4,8 +4,8 @@
 # fresh directory from archives checked against their pinned SHA-256; actions/cache keeps the
 # downloaded archives between runs only to save download time, and the script checks every
 # cached archive against its pin again before unpacking it (a cache hit is never trusted). Each
-# job prints its tool versions, keeps every gate's full log under ci-logs/, and uploads those logs
-# (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
+# job prints its tool versions, keeps every gate's full log under artifacts/ci-logs/, and uploads
+# those logs (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
 # its job. CONTRIBUTING.md lists the local command for each step and the gates that only run
 # locally on macOS, which this workflow does not cover.
 #
@@ -71,7 +71,7 @@ jobs:
         run: |
           scripts/ci/step.sh api-inventory-tests ./scripts/check-api-inventory.sh --test
           scripts/ci/step.sh api-inventory-test-results .venv/bin/python scripts/ci/check-test-results.py \
-            unittest-log ci-logs/api-inventory-tests.log
+            unittest-log artifacts/ci-logs/api-inventory-tests.log
           scripts/ci/step.sh api-inventory-structure ./scripts/check-api-inventory.sh --structural-only
       - name: Documentation links
         run: |
@@ -84,7 +84,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: static-logs
-          path: ci-logs/
+          path: artifacts/ci-logs/
           retention-days: 14
 
   c-core:
@@ -132,7 +132,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: c-core-logs
-          path: ci-logs/
+          path: artifacts/ci-logs/
           retention-days: 14
 
   android:
@@ -192,7 +192,7 @@ jobs:
         with:
           name: android-logs
           path: |
-            ci-logs/
+            artifacts/ci-logs/
             Apps/Chat/android/*/build/reports/
             Apps/HIL/android/app/build/reports/
           if-no-files-found: ignore
@@ -221,15 +221,23 @@ jobs:
           scripts/ci/toolchain.sh versions swift
           .venv/bin/python --version
       - name: swift test
+        # swift test writes the xunit report only into a directory that already exists.
         run: >-
+          mkdir -p artifacts/ci-logs/chatkit-xunit &&
           scripts/ci/step.sh chatkit-swift-test swift test --package-path Apps/Chat/CyrinxChatKit
           -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
+          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml
+      # Read outcomes from Swift's own report (an explicit <skipped> element), not from how the
+      # console happens to print test names.
       - name: No skipped or missing tests
-        run: scripts/ci/step.sh chatkit-test-results .venv/bin/python scripts/ci/check-test-results.py swift-log ci-logs/chatkit-swift-test.log
+        run: |
+          ls -l artifacts/ci-logs/chatkit-xunit/
+          scripts/ci/step.sh chatkit-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
+            artifacts/ci-logs/chatkit-xunit
       - name: Keep logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chatkit-swift-logs
-          path: ci-logs/
+          path: artifacts/ci-logs/
           retention-days: 14
