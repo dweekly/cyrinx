@@ -3,6 +3,7 @@
 #endif
 
 #include "include/cyrinx/cyrinx.h"
+#include "cyrinx_version_internal.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -19,7 +20,6 @@
 
 #define CYRINX_MAGIC0 0xC7u
 #define CYRINX_MAGIC1 0x58u
-#define CYRINX_VERSION_STR "2.0.0"
 
 #define CYRINX_MAX_FRAME_PAYLOAD 1024u
 #define CYRINX_MAX_LOGICAL_MESSAGE 4096u
