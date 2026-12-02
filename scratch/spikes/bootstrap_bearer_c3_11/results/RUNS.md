@@ -60,7 +60,7 @@ identity channel and white noise, none of which is a preregistered cell.
     legacy grid realignment after buffer drops and trims, not the port's
     resumed scan. A test now checks resumed against full rescan.
 
-## Run 2 (superseded, kept under `superseded/20261201T075522Z/`)
+## Run 2 (superseded, kept in `superseded/20261201T075522Z.tar.gz`)
 
 - Code at `888f563`, which compresses `trials.jsonl` and the failure lists with
   gzip and adds the rescan-equivalence test; no change to any decision path.
@@ -177,11 +177,12 @@ the manifest hashes):
 - `explore_post_hoc.py results/run-20261202T135525Z` rerun; output byte-identical
   to run 3's (it applies no clock offset).
 
-### Checks run alongside run 4 (`checks/`, non-deciding)
+### Checks run alongside run 4 (`checks-20261202.tar.gz`, non-deciding)
 
 All on trogdor, same inputs and environment unless noted; each is a full
-campaign. Kept so that the attributions below can be re-derived with
-`compare_runs.py`.
+campaign. Kept, packed as `checks/<directory>/` in the tarball (`tar -xzf
+checks-20261202.tar.gz`), so that the attributions below can be re-derived
+with `compare_runs.py`.
 
 | Directory | Harness | Purpose | Result |
 |---|---|---|---|

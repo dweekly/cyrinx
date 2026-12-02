@@ -31,7 +31,7 @@ same; what changed between them is in the run log.
 
 - [Run 4 results tables](results/run-20261202T135525Z/REPORT.md): generated per-cell delivery, genie-timing counts, airtime to 99% delivery, net control goodput and false-acquisition tables for the deciding run, made on the harness as merged. (updated 2026-12-02; update when: never; a rerun publishes its own directory)
 - [Run 3 results tables (superseded)](results/superseded/20261201T084038Z/REPORT.md): the same generated tables for run 3, made before the clock, interferer, room-tone and corpus defects listed in the run log were fixed; kept as history. (updated 2026-12-01; update when: never; kept as the record of run 3)
-- [Run 2 results tables (superseded)](results/superseded/20261201T075522Z/REPORT.md): the same generated tables for run 2, before the harness defects listed in the run log were fixed. (updated 2026-11-30; update when: never; kept as the record of run 2)
+- Run 2 results (superseded), packed in `results/superseded/20261201T075522Z.tar.gz`: the same generated tables for run 2, before the harness defects listed in the run log were fixed. (updated 2026-11-30; update when: never; kept as the record of run 2)
 - [Run log](results/RUNS.md): every campaign run and control run, what changed between runs and why, deviations from the preregistration, and observations made during harness development before the first run. (updated 2026-12-02; update when: the campaign is rerun or a harness defect is found)
 
 ## Results directory
@@ -39,7 +39,9 @@ same; what changed between them is in the run log.
 Each run is published as its own directory, `results/run-<stamp>/`; runs 2 and 3,
 made before that layout, are under `results/superseded/<utc>/`, and the control
 runs made alongside run 4 (platform, worker count, attribution) under
-`results/checks/<commit>-<machine>-<workers>/`. Each run directory holds:
+`<commit>-<machine>-<workers>/` directories packed in `results/checks-20261202.tar.gz`. Runs 2 and
+the control runs are packed to keep this PR reviewable; `tar -xzf` restores them
+unchanged. Each run directory holds:
 
 - `manifest.json`: code and input SHA-256s, absent inputs, environment, wall time, stop reason.
 - `cell_list.json`: the exact cells the run scheduled, so `spike.py report` needs no raw captures.

@@ -74,8 +74,8 @@ stream length, the interfering tone and the retained room tone were not on the
 receiver's clock, and the room-tone corpus left out one all-zero array. With
 those and the reporting defects fixed, the whole campaign was rerun as run 4
 on the harness as merged; run 4 is the result. Runs 2 and 3 are kept under
-`results/superseded/`, and the control runs made alongside run 4 under
-`results/checks/`. Run log:
+`results/superseded/` (run 2 packed as a tarball), and the control runs made
+alongside run 4 in `results/checks-20261202.tar.gz`. Run log:
 [results/RUNS.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/RUNS.md).
 
 **Candidates as built.**
