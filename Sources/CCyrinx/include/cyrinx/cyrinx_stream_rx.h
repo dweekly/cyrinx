@@ -3,11 +3,18 @@
  * An opaque receiver context accepts PCM in chunks of any size, finds frames
  * of one configured v2 profile in the retained history, decodes each one with
  * the batch decoder (cyrinx_batch_decode_v2), and queues the results. It is a
- * streaming front end to the batch decoder, not a second demodulator: for an
- * unmodified capture, every frame it delivers carries the payload, ordered
- * block validity, selected receiver and selection reason that
- * cyrinx_batch_decode_v2 returns for the same frame. docs/STREAM_RX.md has the
- * full contract and the measured limits.
+ * streaming front end to the batch decoder, not a second demodulator. The
+ * decoder runs on a window cropped around the detected frame (a lead before
+ * the chirp, a tail after the frame), not on the frame alone, so a frame it
+ * delivers carries the payload, ordered block validity, selected receiver and
+ * selection reason that cyrinx_batch_decode_v2 returns for that window. That
+ * equals the decode of the frame alone when the frame's chirp is the strongest
+ * chirp correlation in both and the profile's clock correction is not used;
+ * known exceptions, where the streamed decode recovers fewer blocks, are a
+ * strong transient in the tail margin that wins the decoder's coarse search,
+ * and a clock-corrected profile at very low signal-to-noise ratio, whose
+ * resampling grid starts at the window rather than the recording (issue #192).
+ * docs/STREAM_RX.md has the full contract and the measured limits.
  *
  * Threads. The context has one producer side and one worker side.
  *   - Producer (real-time safe): cyrinx_stream_rx_push and
