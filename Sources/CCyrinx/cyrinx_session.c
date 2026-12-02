@@ -849,6 +849,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(&session->conn, 0, sizeof(session->conn));
             memset(session->retired_peer, 0, sizeof(session->retired_peer));
             memset(session->retired_association, 0, sizeof(session->retired_association));
+            memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
             session->deferrals = 0;

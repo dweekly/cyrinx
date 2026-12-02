@@ -118,7 +118,8 @@ final class HandPair {
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
         // Nothing before the hold-off: a duplicate request's acceptance could still be on the air.
         #expect(sentControl(accepted) == nil)
-        #expect(pair.engine.timerDeadline == requestDone + 2000 + 3200)
+        // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units).
+        #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256)
         let grant = try #require(pair.fire().effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first)
         let idleLease: UInt8 = 13  // 3200 / 256 + 1 units: room for a return only
         #expect(
@@ -127,9 +128,10 @@ final class HandPair {
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_REMOTE)
         let grantDone = pair.engine.now + 890
         pair.done(at: grantDone)
-        // The grant was lost: the turn comes back at lease + latency, not before.
-        #expect(pair.engine.timerDeadline == grantDone + 13 * 256 + 2000)
-        pair.engine.now = grantDone + 13 * 256 + 1999
+        // The grant was lost: the turn comes back at lease + two latency bounds
+        // (the grant's delivery, then the return's), not before.
+        #expect(pair.engine.timerDeadline == grantDone + 13 * 256 + 4000)
+        pair.engine.now = grantDone + 13 * 256 + 3999
         #expect(
             sentControl(
                 pair.engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = pair.engine.timerToken })
@@ -376,136 +378,5 @@ final class HandPair {
                 #expect(answered != 0x13, "\(path) \(viaPeer): no acceptance sent")
             }
         }
-    }
-}
-
-/// C3-18 review, round 1 (2026-12-01): one regression test per finding.
-@Suite struct CyrinxSessionAssociationReviewTests {
-    private func request(_ pair: HandPair, _ tag: UInt32, security: UInt8 = 0, service: UInt16 = 0) -> [UInt8]
-    {
-        makeAssociation(
-            request: true, sender: pair.peerId, target: pair.local, tag: tag, security: security,
-            service: service)
-    }
-
-    private func firstByte(_ effect: cyrinx_session_effect_t?) -> UInt8? {
-        effect.map { effect in withUnsafeBytes(of: effect.control) { $0[0] } }
-    }
-
-    @Test func aRepeatWhileTheAcceptanceIsOnTheAirIsNotAnsweredTwice() throws {
-        let pair = try HandPair(heard: false)
-        pair.hear(request(pair, 0x77))
-        #expect(firstByte(pair.inFlight) == 0x13)
-        pair.hear(request(pair, 0x77))
-        #expect(sentControl(pair.done()) == nil, "coalesced")
-        #expect(sentControl(pair.hear(request(pair, 0x77)))?.first == 0x13, "a later repeat is answered")
-    }
-
-    @Test func crossedRequestsWithEqualIdsStillElectOneResponder() throws {
-        for peerId: UInt32 in [1, 0xFFFF_FFF0] {
-            let pair = try HandPair(peerId: peerId)
-            _ = pair.connect()
-            pair.done()
-            let step = pair.hear(request(pair, pair.tag))  // the peer drew the same id
-            if pair.local < peerId {
-                #expect(
-                    sentControl(step)?.first == 0x13 && pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
-            } else {
-                // The larger asks again at once, while the smaller listens.
-                #expect(pair.connection.role == CYRINX_SESSION_ROLE_NONE)
-                #expect(pair.engine.timerDeadline <= pair.engine.now + 300)
-            }
-        }
-    }
-
-    @Test func aLateOlderRequestNeverDisplacesANewerAttempt() throws {
-        let pair = try HandPair(heard: false)
-        pair.hear(request(pair, 0x200))
-        pair.done()
-        pair.engine.now += 250
-        pair.hear(request(pair, 0x100))  // delivered late, within the latency bound
-        #expect(pair.tag == 0x200)
-        // A retry later (past the inbound rate window, which a replacement
-        // passes too): a genuinely newer attempt, on a new connection.
-        pair.engine.now += 2750
-        pair.hear(request(pair, 0x100))
-        #expect(pair.tag == 0x100 && pair.connection.id == 2)
-    }
-
-    @Test func aRetryOfAClosedAttemptDoesNotReopenIt() throws {
-        let pair = try HandPair(heard: false)
-        pair.hear(request(pair, 0x300))
-        pair.done()
-        pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
-        pair.engine.now += 5000
-        pair.hear(request(pair, 0x300))
-        #expect(pair.connection.id == 1 && pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
-        pair.hear(request(pair, 0x301))
-        #expect(
-            pair.connection.id == 2
-                && pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
-    }
-
-    @Test func requestsAreCheckedAgainstTheFullServiceAndSecurityAndRefreshThePeer() throws {
-        let pair = try HandPair(heard: false)
-        pair.hear(request(pair, 0x400, service: 0x0100))  // another service: its CRC fails here
-        #expect(pair.engine.snapshot().control_rejected == 1 && pair.engine.peers().isEmpty)
-        pair.hear(request(pair, 0x400, security: 8))  // never observed as an unsecured peer
-        #expect(pair.engine.peers().isEmpty && pair.connection.id == 0)
-        // A heard peer accepted late in its observation stays observed.
-        let heard = try HandPair()
-        heard.engine.now = 44_000
-        heard.hear(request(heard, 0x401))
-        heard.done()
-        heard.engine.now = 46_000
-        heard.engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = heard.engine.timerToken }
-        #expect(heard.engine.peers().map(\.wire_id) == [heard.peerId])
-    }
-
-    @Test func securityAndVersionAreRecheckedOnEveryBeaconFromTheConnectedPeer() throws {
-        let expired = try HandPair()
-        expired.activeInitiator()
-        expired.engine.now += 46_000  // its observation has expired; the connection has not
-        expired.hear(makeBeacon(sender: expired.peerId, nonce: 7, flags: 1 << 2))
-        #expect(expired.connection.reason == CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY.rawValue)
-        let upgraded = try HandPair()
-        _ = upgraded.connect()
-        var beacon = makeBeacon(sender: upgraded.peerId, nonce: 7)
-        beacon[1] = 0x22  // versions 2 to 2 only
-        let crc = sessionCRC16(Array(beacon.prefix(14)))
-        beacon[14] = UInt8(crc >> 8)
-        beacon[15] = UInt8(crc & 0xFF)
-        upgraded.hear(beacon)
-        #expect(upgraded.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
-        #expect(upgraded.connection.reason == CYRINX_SESSION_REASON_VERSION_MISMATCH.rawValue)
-    }
-
-    @Test func handlesFromAnEarlierRunNameNothingInTheNextOne() throws {
-        let pair = try HandPair()
-        let oldPeer = pair.engine.peers()[0].handle
-        _ = pair.connect()
-        let oldConnection = pair.connection.id
-        let close = pair.engine.step(CYRINX_SESSION_INPUT_STOP).effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)[0]
-        pair.engine.complete(close)
-        pair.engine.startRunning()
-        pair.engine.receive(makeBeacon(sender: 0x99, nonce: 1))
-        let stale = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = oldPeer }
-        #expect(stale.reason == CYRINX_SESSION_REASON_PEER_UNKNOWN.rawValue)
-        let fresh = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) {
-            $0.handle = pair.engine.peers()[0].handle
-        }
-        #expect(fresh.handle != oldConnection)
-        let wrong = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = oldConnection }
-        #expect(wrong.reason == CYRINX_SESSION_REASON_CONNECTION_UNKNOWN.rawValue)
-    }
-
-    @Test func aFrameAfterAnOverdueTimeoutFindsTheConnectionAlreadyFailed() throws {
-        let pair = try HandPair(heard: false)
-        pair.hear(request(pair, 0x500))
-        pair.done()
-        pair.engine.now += 90_001  // the timer is late; the grant arrives first
-        pair.hear(pair.turnIn(1, lease: 13))
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
-        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
     }
 }

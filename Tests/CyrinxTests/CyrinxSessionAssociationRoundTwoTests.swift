@@ -149,3 +149,55 @@ import Testing
         #expect(pair.connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
     }
 }
+
+/// Review of the landing head (2026-12-02): one regression test per finding
+/// not covered by an updated expectation in the association tests.
+@Suite struct CyrinxSessionAssociationLandingTests {
+    private func request(_ pair: HandPair, _ tag: UInt32, timing: UInt8? = nil) -> [UInt8] {
+        makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: tag, timing: timing)
+    }
+
+    @Test func aTimingRefusedResponderNeverTakesAGrant() throws {
+        let pair = try HandPair(heard: false)
+        pair.hear(request(pair, 0x610, timing: 12))
+        pair.hear(pair.turnIn(1, lease: 13))  // a grant before the acceptance's TX_DONE
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+        pair.done()
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
+    }
+
+    @Test func aCrossedRetryOfAnEndedAttemptIsNotAdopted() throws {
+        let pair = try HandPair(peerId: 0xFFFF_FFF0)  // our id is the smaller: we answer crossed requests
+        try #require(pair.local < pair.peerId)
+        pair.hear(request(pair, 0x64))
+        pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
+        if pair.inFlight != nil { pair.done() }
+        _ = pair.connect()
+        pair.done()
+        pair.hear(request(pair, 0x64))
+        #expect(pair.connection.role == CYRINX_SESSION_ROLE_NONE && pair.tag != 0x64)
+    }
+
+    @Test func endedAttemptsAreRememberedThroughTheirRetries() throws {
+        let pair = try HandPair(heard: false)
+        for tag: UInt32 in 0x700...0x704 {
+            pair.hear(request(pair, tag))
+            pair.done()
+            pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
+            pair.engine.now += 4000
+        }
+        pair.hear(request(pair, 0x700))
+        #expect(pair.connection.id == 5, "the first ended attempt is still remembered")
+    }
+
+    @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {
+        let pair = try HandPair { $0.establish_attempts = 1 }
+        _ = pair.connect()
+        pair.done()
+        let deadline = pair.engine.now + 2 * 2000 + 24_576 + 1
+        #expect(pair.engine.timerDeadline == deadline)
+        pair.engine.now = deadline - 1
+        pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+    }
+}

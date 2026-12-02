@@ -60,8 +60,10 @@ typedef struct session_connection {
 } session_connection_t;
 
 /* Inbound attempts that ended here, so a late retry of one never reopens it
- * after another connection has come and gone. Kept for the run. */
-#define SESSION_RETIRED_ATTEMPTS 4u
+ * after another connection has come and gone. Each is kept until its
+ * requester's retries are over; while every entry is still in use, no new
+ * inbound attempt is admitted, so none is forgotten early. */
+#define SESSION_RETIRED_ATTEMPTS 16u
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
@@ -125,11 +127,11 @@ struct cyrinx_session_engine {
 
     /* Connections and turns (C3-18). */
     session_connection_t conn;
-    uint32_t retired_peer[SESSION_RETIRED_ATTEMPTS]; /* with retired_association: a ring, 0 = empty */
+    uint32_t retired_peer[SESSION_RETIRED_ATTEMPTS]; /* with retired_association; 0 = empty */
     uint32_t retired_association[SESSION_RETIRED_ATTEMPTS];
-    uint32_t retired_next;
-    uint64_t next_connection_id; /* unique within an epoch */
-    uint64_t inbound_window_end; /* no new inbound association before this tick */
+    uint64_t retired_until[SESSION_RETIRED_ATTEMPTS]; /* the entry is free from this tick */
+    uint64_t next_connection_id;                      /* unique within an epoch */
+    uint64_t inbound_window_end;                      /* no new inbound association before this tick */
     uint64_t associations_ignored;
     uint64_t turns_reclaimed;
     uint64_t turn_rejected;
