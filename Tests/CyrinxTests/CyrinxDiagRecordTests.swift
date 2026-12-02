@@ -50,13 +50,15 @@ import Testing
         #expect(
             cyrinx_diag_record_note(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, 0x0102, "\u{E9}!", 3) == 0)
         let bytes = try recorder.drainAll()
-        let u64 = { (value: UInt64) in (0..<8).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
-        let gap: [UInt8] =
-            [10, 0, 1, 0, 20, 0, 0, 0] + u64(1) + u64(0x1122) + [7, 0, 0, 0, 1, 0, 0, 0]
-            + [3, 0, 0, 0] + u64(40) + u64(12)
-        let note: [UInt8] =
-            [11, 0, 1, 0, 9, 0, 0, 0] + u64(2) + u64(0) + [7, 0, 0, 0, 0, 0, 0, 0]
-            + [2, 1, 0, 0, 3, 0, 0xC3, 0xA9, 0x21]
+        func u64(_ value: UInt64) -> [UInt8] { (0..<8).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
+        // Built step by step: one long literal sum is too slow to type-check on some compilers.
+        var gap: [UInt8] = [10, 0, 1, 0, 20, 0, 0, 0]
+        gap += u64(1) + u64(0x1122)
+        gap += [7, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]
+        gap += u64(40) + u64(12)
+        var note: [UInt8] = [11, 0, 1, 0, 9, 0, 0, 0]
+        note += u64(2) + u64(0)
+        note += [7, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 3, 0, 0xC3, 0xA9, 0x21]
         #expect(bytes == gap + note)
     }
 

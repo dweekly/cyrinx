@@ -34,7 +34,7 @@ def build(work, adapters, jar):
     return dex, native / "libreplay.so", (ndk / "source.properties").read_text().strip()
 
 
-def replay(serial, dex, library, cases, windows, expected, report, judge, probe_profile):
+def replay(serial, dex, library, cases, windows, expected, report, judge, probe_args):
     adb = ["adb", "-s", serial]
     remote = "/data/local/tmp/cyrinx-replay-" + secrets.token_hex(8)
     report.setdefault("android", {})[serial] = {
@@ -53,10 +53,15 @@ def replay(serial, dex, library, cases, windows, expected, report, judge, probe_
         report["android"][serial]["registry_round_trip"] = True
         for case in cases:
             name = case["name"]
+            reason = case.get("not_applicable", {}).get("Kotlin/JNI")
+            if reason:
+                report["not_applicable"].append(dict(backend="KISS", binding=f"Android Kotlin/JNI {serial}",
+                                                     fixture=name, reason=reason))
+                continue
             report["checking"] = f"KISS/Android Kotlin/JNI {serial}/{name}"
             output([*adb, "push", windows[name], paths[2]])
-            packet = output([*art, probe_profile(case), paths[2],
-                             "2" if "secondary_path" in case else "1"])
+            # The probe's arguments are the host probes': profile, capture, layout and any fault.
+            packet = output([*art, *probe_args(case, paths[2])])
             # A different C library and math library: decisions must match host C exactly, and
             # metrics stay within each fixture's tolerance.
             judge("KISS", f"Android Kotlin/JNI {serial}", case, packet, expected[name])
