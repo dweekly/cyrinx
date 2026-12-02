@@ -42,12 +42,13 @@ typedef struct tx_handle {
     float *scratch;
 } tx_handle_t;
 
+/* The whole registry, so desk profiles 11 to 15 (outside the v2 view) are reachable. */
 static int lookup_profile(jint id, cyrinx_profile_v2_t *profile) {
     *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
     if (id < 0)
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    return cyrinx_profile_v2_get_by_id((uint32_t)id, profile);
+    return cyrinx_profile_v2_get_by_id_all((uint32_t)id, profile);
 }
 
 static void set_longs(JNIEnv *env, jlongArray array, const jlong *values, jsize count) {
@@ -59,7 +60,7 @@ static void set_longs(JNIEnv *env, jlongArray array, const jlong *values, jsize 
 
 JNIEXPORT jintArray JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_profileIds(JNIEnv *env, jclass cls) {
     (void)cls;
-    jsize count = (jsize)cyrinx_profile_v2_get_count();
+    jsize count = (jsize)cyrinx_profile_v2_get_count_all();
     jintArray ids = (*env)->NewIntArray(env, count);
     if (!ids)
         return NULL;
@@ -67,7 +68,7 @@ JNIEXPORT jintArray JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_profileId
         cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                        .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
         jint id = -1;
-        if (cyrinx_profile_v2_get_by_index((size_t)i, &profile) == CYRINX_STATUS_OK)
+        if (cyrinx_profile_v2_get_by_index_all((size_t)i, &profile) == CYRINX_STATUS_OK)
             id = (jint)profile.id;
         (*env)->SetIntArrayRegion(env, ids, i, 1, &id);
     }

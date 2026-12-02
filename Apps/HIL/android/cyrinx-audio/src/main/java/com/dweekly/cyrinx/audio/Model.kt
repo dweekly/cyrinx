@@ -83,7 +83,7 @@ data class CyrinxProfile(
 }
 
 object CyrinxProfiles {
-    /** Every registered v2 profile ID. */
+    /** Every registered profile ID: the v2 view, then the desk profiles (11 to 15). */
     fun ids(): IntArray {
         CyrinxNative.load()
         return CyrinxNative.profileIds()
