@@ -107,6 +107,13 @@ import Testing
     /// the link timeout, or a healthy connection could only time out.
     @Test func anIdlePollLongerThanTheLinkTimeoutIsRefused() throws {
         #expect(throws: (any Error).self) { try SessionEngine { $0.idle_poll_ticks = 100_000 } }
+        // Round 5: the first grant waits out the hold-off; it and its return must fit too.
+        #expect(throws: (any Error).self) {
+            try SessionEngine {
+                ($0.turn_lease_ticks, $0.control_airtime_ticks, $0.idle_poll_ticks) = (1280, 1130, 100)
+                $0.link_timeout_ticks = 6800
+            }
+        }
     }
 
     @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {
@@ -271,5 +278,30 @@ import Testing
         pair.engine.now += 46_000  // before the delayed timer
         let joined = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = handle }
         #expect(joined.reason == CYRINX_SESSION_REASON_CONNECTION_BUSY.rawValue)
+    }
+
+    /// Round 5: a crossed request after the last request the lifetime allows
+    /// keeps that request's reply window.
+    @Test func aCrossedRequestAfterTheLifetimesLastRequestKeepsItsReplyWindow() throws {
+        let pair = try HandPair(peerId: 1) {  // our id is the larger: we wait for our own answer
+            $0.establish_attempts = 64
+            $0.peer_expiry_ticks = 400_000
+        }
+        _ = pair.connect()
+        var deadline: UInt64 = 0
+        while deadline == 0 {
+            if pair.inFlight != nil {
+                pair.done(at: pair.engine.now + 3200)
+                if pair.engine.timerDeadline >= pair.engine.now + 2 * (2000 + 24_576) {
+                    deadline = pair.engine.timerDeadline
+                }
+            } else {
+                pair.engine.now = max(pair.engine.now, pair.engine.timerDeadline)
+                pair.fire()
+            }
+        }
+        #expect(pair.engine.now > 290_000, "the last request by lifetime, not by count")
+        pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x680))
+        #expect(pair.engine.timerDeadline == deadline)
     }
 }

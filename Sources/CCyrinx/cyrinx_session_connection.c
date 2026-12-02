@@ -429,7 +429,10 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
                 session->associations_ignored++;
                 uint64_t soon =
                     session_add_ticks(session->now, session_jitter(session, session->lbt_guard_ticks));
-                if (conn->attempts < session->establish_attempts && soon < conn->next_request_at) {
+                uint64_t lands =
+                    session_add_ticks(soon, session->control_airtime_ticks + session->turn_latency_ticks);
+                if (conn->attempts < session->establish_attempts && soon < conn->next_request_at &&
+                    lands <= session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
                     conn->next_request_at = soon;
                 }
             }
