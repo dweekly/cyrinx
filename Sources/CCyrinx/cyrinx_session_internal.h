@@ -4,6 +4,7 @@
 #define CYRINX_SESSION_INTERNAL_H
 
 #include "cyrinx/cyrinx_session.h"
+#include "cyrinx_session_wire.h"
 
 typedef struct session_peer {
     bool used;
@@ -20,6 +21,146 @@ typedef struct session_peer {
     uint64_t observed_generation; /* generation of that publication */
     uint64_t last_heard;          /* tick of the last beacon: liveness, not published */
 } session_peer_t;
+
+/* What the single transmission in flight carries. */
+#define SESSION_TX_NONE 0u
+#define SESSION_TX_BEACON 1u
+#define SESSION_TX_CONNECTION 2u
+#define SESSION_TX_TRANSFER 3u /* an announcement or a bulk frame (C3-19) */
+
+/* Segment bitmaps: one bit per segment of a message (SESSION_MAX_SEGMENTS). */
+#define SESSION_SEGMENT_WORDS 16u
+
+/* One transfer record (C3-19). cyrinx_session_transfer.c. */
+typedef struct session_transfer {
+    uint64_t id; /* 0: free; unique for the engine's lifetime */
+    uint64_t connection;
+    uint32_t direction;
+    uint32_t state;
+    uint32_t outcome;
+    uint32_t reason;
+    uint32_t flags; /* CYRINX_SESSION_SEND_* and CYRINX_SESSION_TRANSFER_IN_MAILBOX */
+    uint32_t length;
+    uint32_t segment_bytes;
+    uint32_t segments;
+    uint32_t done; /* outbound: segments rendered; inbound: segments held */
+    uint32_t rounds;
+    uint32_t starved; /* responder turns too short to send in after asking for a full one */
+    uint32_t profile_id;
+    uint32_t block_bytes;
+    uint32_t blocks_per_frame;
+    uint32_t slot;       /* outbound or mailbox slot of its bytes */
+    uint16_t message_id; /* 0 until the message is first planned for a turn */
+    uint8_t digest[4];
+    uint64_t end_epoch;      /* the commit of its last published change: the record is */
+    uint64_t end_generation; /* not reused before the live cursor acknowledged it */
+    uint64_t exhaust_at;     /* rounds spent: it ends here unless a receipt comes first (C3-22) */
+} session_transfer_t;
+
+/* Message state: outbound progress of the head of the queue, the one inbound
+ * message being reassembled, and their counters. */
+typedef struct session_messages {
+    session_transfer_t transfers[CYRINX_SESSION_MAX_TRANSFERS];
+    uint64_t next_transfer_id;
+    uint16_t next_message_id; /* last message id used on this connection */
+    bool outbound_used[CYRINX_SESSION_MAX_OUTBOUND];
+    bool mailbox_used[CYRINX_SESSION_MAX_OUTBOUND];
+    /* Outbound: the head message and this turn's plan for it. */
+    uint64_t head;                          /* transfer id the bitmaps below describe */
+    uint64_t sent[SESSION_SEGMENT_WORDS];   /* rendered at least once */
+    uint64_t plan[SESSION_SEGMENT_WORDS];   /* still to send in this turn */
+    uint64_t flight[SESSION_SEGMENT_WORDS]; /* carried by the frame on the air */
+    uint64_t acked[SESSION_SEGMENT_WORDS];  /* reliable: segments the receiver acknowledged */
+    bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
+    bool planned;                           /* the head's plan for this turn is made */
+    bool announce_due;                      /* announce before this turn's frames */
+    uint32_t turn_frames;                   /* frames sent in this turn */
+    bool asked_full;                        /* responder: the last turn was returned too short to send in */
+    bool turn_traffic;                      /* anything sent for a transfer in this turn */
+    uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
+    /* The transmission in flight. */
+    uint64_t tx_transfer;
+    uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE or SESSION_WIRE_DATA */
+    uint32_t tx_frame_length;
+    /* Inbound: the announced message being reassembled. */
+    bool rx_valid;
+    session_announce_t rx;
+    uint32_t rx_segments;
+    uint64_t rx_held[SESSION_SEGMENT_WORDS];
+    uint64_t rx_transfer; /* its record, 0 until a block was admitted */
+    uint64_t rx_last_at;  /* its announcement or newest block */
+    bool rx_seen;         /* a message was announced on this connection */
+    uint16_t rx_last_message;
+    /* Receiver of a reliable message (C3-22): an acknowledgement is owed, and
+     * the last reliable message that ended here, so its receipt (or refusal)
+     * can be repeated for a sender that did not hear it. */
+    bool ack_due;
+    uint32_t ack_sent; /* fragments of this turn's acknowledgement already sent */
+    bool done_valid;
+    bool done_refused;
+    uint16_t done_message;
+    uint8_t done_digest[4];
+    /* Diagnostics. */
+    uint64_t messages_rejected;
+    uint64_t blocks_duplicate;
+    uint64_t acks_conflicting;
+    uint64_t acks_rejected;
+} session_messages_t;
+
+/* The connection of this epoch (C3-18): at most one at a time, kept after it
+ * becomes terminal until a new one replaces it. cyrinx_session_connection.c. */
+typedef struct session_connection {
+    uint64_t id; /* 0 when none this epoch */
+    uint32_t state;
+    uint32_t reason;
+    uint32_t role;
+    uint32_t turn;
+    uint64_t peer_handle;
+    uint32_t peer_wire_id;
+    uint32_t association;  /* 24-bit association id */
+    uint8_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
+    bool requesting;       /* this endpoint sends association requests */
+    bool accept_pending;   /* responder: an acceptance is owed */
+    bool close_pending;    /* closing: CLOSE not yet sent */
+    bool peer_pending;     /* initiator: the responder's last return said it has more to send */
+    uint8_t tx_message;    /* wire type of this connection's transmission in flight */
+    uint32_t attempts;     /* association requests sent */
+    uint32_t deferrals;    /* consecutive listen-before-talk deferrals of a request */
+    uint64_t next_request_at;
+    uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
+    uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
+    uint64_t hold_until;        /* initiator: no turn transmission before this tick */
+    uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
+    uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
+    uint64_t granted_lease;     /* initiator: the lease of the grant in force */
+    uint64_t lease_end;         /* responder: the granted turn ends here */
+    uint64_t last_heard;        /* last valid message from the peer under this association */
+    uint64_t adopted_at;        /* responder: when it took on the current association */
+    uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
+    uint64_t reply_by;          /* requester: the last request sent can be answered until here */
+    uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
+    bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
+    uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
+    bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
+    bool confirmed;             /* initiator: a return proved the responder active; messages may go */
+} session_connection_t;
+
+/* An association attempt's lifetime, the same for every endpoint: a
+ * requester sends no request whose delivery could end later than this after
+ * its CONNECT, and a responder remembers an attempt that ended here for this
+ * long plus one latency bound, so no retry of it can arrive once forgotten. */
+#define SESSION_ASSOCIATION_LIFETIME_TICKS 300000u
+
+/* Inbound attempts that ended here, so a late retry of one never reopens it
+ * after another connection has come and gone. A sender holds at most
+ * SESSION_RETIRED_PER_PEER live entries (its own oldest gives way) and never
+ * takes another sender's. Entries are added at most once per inbound
+ * admission window (establish_retry_ticks), so the configuration is refused
+ * unless ceil((lifetime + latency) / window) + SESSION_RETIRED_PER_PEER + 1
+ * <= SESSION_RETIRED_ATTEMPTS: the table then never fills, whoever sends.
+ * The defaults need 106. */
+#define SESSION_RETIRED_PER_PEER 4u
+#define SESSION_RETIRED_ATTEMPTS 128u
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
@@ -63,6 +204,7 @@ struct cyrinx_session_engine {
     uint64_t busy_until;       /* listen before talk: the channel was heard busy until here */
     uint32_t deferrals;        /* consecutive beacon deferrals */
     uint64_t tx_token;         /* the transmission in flight; ordinary, 0 when none */
+    uint32_t tx_kind;          /* SESSION_TX_*: what tx_token carries */
     uint32_t previous_wire_id; /* identity before the last renewal, to drop its echoes */
     uint16_t previous_nonce;
     uint32_t sent_wire_id[2]; /* identities of the last two beacons requested, newest first */
@@ -79,6 +221,27 @@ struct cyrinx_session_engine {
     uint64_t peers_evicted;
     uint64_t identity_suppressed;
     uint64_t last_now;
+
+    /* Connections and turns (C3-18). */
+    session_connection_t conn;
+    uint32_t retired_peer[SESSION_RETIRED_ATTEMPTS]; /* with retired_association; 0 = empty */
+    uint32_t retired_association[SESSION_RETIRED_ATTEMPTS];
+    uint64_t retired_until[SESSION_RETIRED_ATTEMPTS]; /* the entry is free from this tick */
+    uint64_t next_connection_id;                      /* unique within an epoch */
+    uint64_t inbound_window_end;                      /* no new inbound association before this tick */
+    uint64_t associations_ignored;
+    uint64_t retired_table_full; /* inbound attempts refused for want of room to remember them */
+    uint64_t turns_reclaimed;
+    uint64_t turn_rejected;
+
+    /* Messages (C3-19). The arena holds, in order: the reassembly buffer
+     * (max_message_bytes), the frame on the air (SESSION_MAX_FRAME_BYTES),
+     * outbound_capacity outbound slots and mailbox_capacity mailbox slots.
+     * The shutdown-reserve probe copies it with the rest of the state. */
+    session_messages_t msg;
+    uint8_t *arena;
+    uint8_t *shadow_arena;
+    size_t arena_bytes;
 
     /* Lifecycle and ordering. */
     uint64_t epoch_counter; /* last epoch issued; epochs are never reused */
@@ -147,5 +310,76 @@ session_peer_t *session_find_peer(cyrinx_session_engine_t *session, uint32_t wir
 struct session_beacon;
 /* Admit a newcomer (PEER_FOUND) under the admission limit; NULL when refused. */
 session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const struct session_beacon *beacon);
+
+/* Connections and turns, defined in cyrinx_session_connection.c. */
+cyrinx_abi_status_t session_handle_connect(cyrinx_session_engine_t *session,
+                                           const cyrinx_session_input_t *input);
+cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
+                                              const cyrinx_session_input_t *input);
+/* A received control message that is not a beacon: true when it was a
+ * well-formed connection message (acted on or counted), false otherwise. */
+bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
+void session_connection_tx_done(cyrinx_session_engine_t *session);
+void session_connection_timer(cyrinx_session_engine_t *session);
+void session_connection_pump(cyrinx_session_engine_t *session);
+uint64_t session_connection_deadline(const cyrinx_session_engine_t *session);
+/* A connection exists and is not terminal (identity renewal waits). */
+bool session_connection_live(const cyrinx_session_engine_t *session);
+/* Discovery beacons pause while a connection is live: requests already tell
+ * the target this endpoint exists, and a beacon could cover an acceptance. */
+bool session_connection_quiet(const cyrinx_session_engine_t *session);
+/* The run is ending: a nonterminal connection becomes `state` for `reason`. */
+void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason);
+/* A beacon was heard from `wire_id` with this security mechanism and version
+ * range: checked against a live connection to it whether or not discovery
+ * admitted or updated an observation. */
+void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
+                              uint8_t version_min, uint8_t version_max);
+/* The live cursor's lease has run out at the current input's `now`. */
+bool session_cursor_expired(const cyrinx_session_engine_t *session);
+/* An ended connection whose outcome the live cursor has not acknowledged. */
+bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session);
+void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
+/* A valid message under the current association arrived: the peer is alive. */
+void session_connection_heard(cyrinx_session_engine_t *session);
+
+/* Messages, defined in cyrinx_session_transfer.c. */
+#define SESSION_MAX_FRAME_BYTES ((size_t)CYRINX_SESSION_MAX_BLOCKS * SESSION_MAX_BLOCK_BYTES)
+size_t session_arena_bytes(uint32_t max_message_bytes, uint32_t outbound_capacity, uint32_t mailbox_capacity);
+cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
+                                        const cyrinx_session_input_t *input);
+cyrinx_abi_status_t session_handle_cancel(cyrinx_session_engine_t *session,
+                                          const cyrinx_session_input_t *input);
+cyrinx_abi_status_t session_handle_claim(cyrinx_session_engine_t *session,
+                                         const cyrinx_session_input_t *input);
+/* A received control message that is neither a beacon nor a connection
+ * message: true when it was a well-formed message announcement. */
+bool session_transfer_receive_control(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
+/* One bulk frame whose geometry the caller has already bounded. */
+void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8_t *data,
+                                   const uint8_t *valid, uint32_t blocks, uint32_t block_bytes,
+                                   uint32_t profile);
+/* A turn began for this endpoint. */
+void session_transfer_turn_started(cyrinx_session_engine_t *session);
+/* Request this endpoint's next transfer transmission if one fits in `budget`
+ * ticks of airtime; true when one was requested. */
+bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
+/* Something is queued for the peer: the next turn should be a full one. */
+bool session_transfer_pending(const cyrinx_session_engine_t *session);
+void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);
+void session_transfer_timer(cyrinx_session_engine_t *session);
+/* Overdue reassembly only (applied before a received frame is decoded). */
+void session_transfer_expire(cyrinx_session_engine_t *session);
+uint64_t session_transfer_deadline(const cyrinx_session_engine_t *session);
+/* The connection became terminal (its change is in the pending commit). */
+void session_transfer_connection_ended(cyrinx_session_engine_t *session);
+/* A local DISCONNECT or STOP was accepted: every nonterminal transfer is
+ * cancelled now (inbound ones with `inbound_reason`). */
+void session_transfer_cancel_all(cyrinx_session_engine_t *session, uint32_t inbound_reason);
+/* The run is stopping: unclaimed mailbox entries are discarded and zeroed. */
+void session_transfer_run_stopping(cyrinx_session_engine_t *session);
+/* A new run: every record, slot and buffer is dropped and zeroed. */
+void session_transfer_reset(cyrinx_session_engine_t *session);
+void session_transfer_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 
 #endif /* CYRINX_SESSION_INTERNAL_H */
