@@ -114,13 +114,19 @@ func streamOnce(
             guard pushed == CYRINX_STATUS_OK else { fail("push dropped audio (status \(pushed))") }
             pushTime += threadSeconds() - pushBegin
             position += count
-            _ = cyrinx_stream_rx_process(rx)
-            while cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
-                == CYRINX_STATUS_OK
-            {
-                if event.kind == CYRINX_STREAM_RX_EVENT_FRAME && event.blocks_ok == event.blocks_total {
-                    complete += 1
+            // Process until the worker has consumed everything pushed, draining whenever the
+            // event queue fills (process then returns ERR_BUSY).
+            while true {
+                let processed = cyrinx_stream_rx_process(rx)
+                while cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
+                    == CYRINX_STATUS_OK
+                {
+                    if event.kind == CYRINX_STREAM_RX_EVENT_FRAME && event.blocks_ok == event.blocks_total {
+                        complete += 1
+                    }
                 }
+                if processed == CYRINX_STATUS_OK { break }
+                guard processed == CYRINX_STATUS_ERR_BUSY else { fail("process failed (status \(processed))") }
             }
         }
     }
