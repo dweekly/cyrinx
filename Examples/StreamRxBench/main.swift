@@ -24,16 +24,26 @@ struct Options {
 
     init(_ arguments: [String]) {
         var index = 1
-        while index + 1 < arguments.count {
+        while index < arguments.count {
+            let flag = arguments[index]
+            guard index + 1 < arguments.count else { fail("missing value for \(flag)") }
             let value = arguments[index + 1]
-            switch arguments[index] {
-            case "--profile": profile = UInt32(value) ?? profile
-            case "--frames": frames = Int(value) ?? frames
-            case "--channels": channels = Int(value) ?? channels
-            case "--chunk": chunk = Int(value) ?? chunk
-            case "--repeats": repeats = Int(value) ?? repeats
+            func positive(_ limit: Int = Int.max) -> Int {
+                guard let parsed = Int(value), parsed > 0, parsed <= limit else {
+                    fail("\(flag) needs a positive integer, got \(value)")
+                }
+                return parsed
+            }
+            switch flag {
+            case "--profile":
+                guard let parsed = UInt32(value) else { fail("--profile needs a profile ID, got \(value)") }
+                profile = parsed
+            case "--frames": frames = positive()
+            case "--channels": channels = positive(2)
+            case "--chunk": chunk = positive(Int(CYRINX_STREAM_RX_MAX_CHUNK_FRAMES))
+            case "--repeats": repeats = positive()
             case "--json": json = value
-            default: break
+            default: fail("unknown option \(flag)")
             }
             index += 2
         }
@@ -126,6 +136,9 @@ func streamOnce(
     config.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE
     config.abi_version = CYRINX_STREAM_RX_CONFIG_ABI_VERSION
     config.channel_count = UInt32(options.channels)
+    // Room for two chunks, so a chunk is never dropped while the worker catches up after it.
+    config.ingress_capacity_frames = UInt64(
+        min(max(2 * options.chunk, 96_000), Int(CYRINX_STREAM_RX_MAX_INGRESS_FRAMES)))
     var handle: OpaquePointer?
     guard cyrinx_stream_rx_create(&profile, &config, nil, &handle) == CYRINX_STATUS_OK, let rx = handle else {
         fail("create failed")
@@ -159,24 +172,31 @@ func streamOnce(
             let pushBegin = threadSeconds()
             let chunk = buffer.baseAddress! + position * options.channels
             _ = cyrinx_rt_probe_begin()
-            _ = cyrinx_stream_rx_push(rx, chunk, count)
+            let pushed = cyrinx_stream_rx_push(rx, chunk, count)
             var allocations: UInt64 = 0
             var deallocations: UInt64 = 0
             var bytes: UInt64 = 0
             _ = cyrinx_rt_probe_end_bytes(&allocations, &deallocations, &bytes)
             pushAllocations += allocations + deallocations
             pushTime += threadSeconds() - pushBegin
+            guard pushed == CYRINX_STATUS_OK else { fail("push dropped audio (status \(pushed))") }
             position += count
             _ = cyrinx_rt_probe_begin()
-            _ = cyrinx_stream_rx_process(rx)
-            while cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
-                == CYRINX_STATUS_OK
-            {
-                if event.kind == CYRINX_STREAM_RX_EVENT_FRAME {
-                    delivered += 1
-                    if event.blocks_ok == event.blocks_total { complete += 1 }
-                    if let sent = index[payload] { deliveredOrder.append(sent) } else { unknown += 1 }
+            // Process until the worker has consumed everything pushed, draining whenever the
+            // event queue fills (process then returns ERR_BUSY).
+            while true {
+                let processed = cyrinx_stream_rx_process(rx)
+                while cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
+                    == CYRINX_STATUS_OK
+                {
+                    if event.kind == CYRINX_STREAM_RX_EVENT_FRAME {
+                        delivered += 1
+                        if event.blocks_ok == event.blocks_total { complete += 1 }
+                        if let sent = index[payload] { deliveredOrder.append(sent) } else { unknown += 1 }
+                    }
                 }
+                if processed == CYRINX_STATUS_OK { break }
+                guard processed == CYRINX_STATUS_ERR_BUSY else { fail("process failed (status \(processed))") }
             }
             _ = cyrinx_rt_probe_end_bytes(&allocations, &deallocations, &bytes)
             workerAllocations += allocations
