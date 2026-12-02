@@ -258,6 +258,19 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
     return left > session->control_airtime_ticks ? left - session->control_airtime_ticks : 0;
 }
 
+/* Frames one full turn of this endpoint carries: frames_per_turn, and for a
+ * responder no more than its own lease holds after an announcement and a
+ * return. Admission and the partial-turn deferral both count rounds at it. */
+static uint64_t frames_per_round(const cyrinx_session_engine_t *session) {
+    uint64_t per_round = session->frames_per_turn;
+    if (session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
+        uint64_t fit =
+            (session->turn_lease_ticks - 2u * session->control_airtime_ticks) / session->bulk_airtime_ticks;
+        per_round = fit < per_round ? fit : per_round;
+    }
+    return per_round;
+}
+
 /* ---------------- Planning a turn ---------------- */
 
 /* Choose what the head message sends in this turn: an announcement, then
@@ -306,8 +319,9 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
          * or a fresh turn could not either. */
         uint64_t unsent = transfer->segments - bit_count(msg->sent);
         uint64_t needed = (unsent + transfer->blocks_per_frame - 1u) / transfer->blocks_per_frame;
-        uint64_t later = (uint64_t)(session->max_rounds - transfer->rounds - 1u) * session->frames_per_turn;
-        if (msg->turn_frames > 0 && frames + later < needed && later + session->frames_per_turn >= needed) {
+        uint64_t per_round = frames_per_round(session);
+        uint64_t later = (uint64_t)(session->max_rounds - transfer->rounds - 1u) * per_round;
+        if (msg->turn_frames > 0 && frames + later < needed && later + per_round >= needed) {
             return;
         }
         uint64_t room = frames * transfer->blocks_per_frame;
@@ -418,13 +432,7 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     /* A message that cannot fit in max_rounds full turns is refused rather
      * than accepted and cut short. A responder's full turn is its own lease
      * less an announcement and a return. */
-    uint64_t per_round = session->frames_per_turn;
-    if (session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
-        uint64_t fit =
-            (session->turn_lease_ticks - 2u * session->control_airtime_ticks) / session->bulk_airtime_ticks;
-        per_round = fit < per_round ? fit : per_round;
-    }
-    if (segments > SESSION_MAX_SEGMENTS || frames > per_round * session->max_rounds) {
+    if (segments > SESSION_MAX_SEGMENTS || frames > frames_per_round(session) * session->max_rounds) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_TOO_LARGE);
     }
     uint32_t slot = 0;
