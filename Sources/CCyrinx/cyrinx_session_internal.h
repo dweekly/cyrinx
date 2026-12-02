@@ -56,6 +56,7 @@ typedef struct session_connection {
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
+    uint64_t reply_by;          /* requester: the last request sent can be answered until here */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
     bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */

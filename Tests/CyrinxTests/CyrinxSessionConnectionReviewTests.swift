@@ -430,3 +430,95 @@ import Testing
         #expect(pair.connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
     }
 }
+
+/// Landing review of #166, round 6 (2026-12-02): the five local items, fixed
+/// here because #166 was at its size limit.
+@Suite struct CyrinxSessionLandingRoundSixTests {
+    /// Drive a requester until it fails; returns the last request's TX_DONE
+    /// tick and the failure tick. `crossed`: the peer's own request follows
+    /// each of ours, so retries are moved earlier (and may be deferred).
+    private func runOut(crossed: Bool, configure: @escaping (inout cyrinx_session_config_t) -> Void) throws
+        -> (lastDone: UInt64, failedAt: UInt64)
+    {
+        let pair = try HandPair(peerId: 1) {  // our id is the larger: we never answer
+            $0.establish_attempts = 64
+            $0.peer_expiry_ticks = 900_000
+            configure(&$0)
+        }
+        _ = pair.connect()
+        var lastDone: UInt64 = 0
+        var busied = false
+        while pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+            if let effect = pair.inFlight {
+                let request = withUnsafeBytes(of: effect.control) { $0[0] } == 0x12
+                pair.done(at: pair.engine.now + 3200)
+                if request {
+                    lastDone = pair.engine.now
+                    if crossed && pair.engine.now > 250_000 {  // earlier, retries keep their backoff
+                        pair.engine.now += 10
+                        pair.hear(
+                            makeAssociation(
+                                request: true, sender: pair.peerId, target: pair.local, tag: 0x690))
+                        if (285_000...291_000).contains(pair.engine.now) && !busied {
+                            // The channel stays busy past the last tick a request could still
+                            // be sent (294,800), so the moved retry is deferred past it.
+                            busied = true
+                            let busy = 295_000 - pair.engine.now
+                            pair.note(pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1), airtime: busy))
+                        }
+                    }
+                }
+                continue
+            }
+            if crossed && pair.engine.now > 270_000 && pair.engine.timerDeadline > pair.engine.now + 500 {
+                // Other traffic every 500 ticks: each frame applies overdue timeouts first.
+                pair.engine.now += 500
+                pair.note(pair.engine.receive(makeBeacon(sender: 0x56, nonce: 1)))
+                continue
+            }
+            pair.engine.now = max(pair.engine.now, pair.engine.timerDeadline)
+            pair.fire()
+        }
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+        return (lastDone, pair.engine.now)
+    }
+
+    @Test func failureComesExactlyAtTheLastRequestsReplyWindow() throws {
+        let window: UInt64 = 2 * (2000 + 24_576) + 1
+        // A deferred retry never cuts the window of the request already sent.
+        let crossed = try runOut(crossed: true) { _ in }
+        #expect(
+            crossed.failedAt >= crossed.lastDone + window
+                && crossed.failedAt < crossed.lastDone + window + 500)
+        // With no retry left, an unused backoff does not keep the attempt alive.
+        let slow = try runOut(crossed: false) { $0.establish_retry_ticks = 40_000 }
+        #expect(slow.failedAt == slow.lastDone + window)
+    }
+
+    @Test func theFirstGrantBoundIncludesARetrysAirtime() throws {
+        func make(_ link: UInt64) throws -> SessionEngine {
+            try SessionEngine {
+                ($0.turn_lease_ticks, $0.control_airtime_ticks, $0.idle_poll_ticks) = (1280, 1130, 100)
+                $0.link_timeout_ticks = link
+            }
+        }
+        #expect(throws: (any Error).self) { try make(9841) }
+        #expect(throws: Never.self) { try make(11_000) }
+    }
+
+    @Test func stopPassesAnActiveConnectionThroughClosing() throws {
+        let pair = try HandPair()
+        let cursor = pair.engine.subscribe().0.handle
+        pair.activeInitiator()
+        pair.engine.step(CYRINX_SESSION_INPUT_STOP)
+        var states: [UInt32] = []
+        while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+            states += commit.changes.filter { $0.kind == CYRINX_SESSION_CHANGE_CONNECTION.rawValue }.map(
+                \.state)
+            pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        #expect(
+            states.suffix(2)
+                == [CYRINX_SESSION_CONNECTION_CLOSING.rawValue, CYRINX_SESSION_CONNECTION_CLOSED.rawValue])
+    }
+}

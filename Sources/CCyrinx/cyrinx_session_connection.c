@@ -189,7 +189,7 @@ static bool overdue(const cyrinx_session_engine_t *session) {
                now >= session_add_ticks(conn->last_heard, session->link_timeout_ticks);
     case CYRINX_SESSION_CONNECTION_ESTABLISHING:
         return (conn->requesting && requests_spent(session) && session->tx_token == 0 &&
-                now >= conn->next_request_at) ||
+                now >= conn->next_request_at && now >= conn->reply_by) ||
                (conn->role == CYRINX_SESSION_ROLE_RESPONDER && now >= conn->deadline);
     default:
         return now >= session_add_ticks(conn->last_heard, session->link_timeout_ticks);
@@ -777,6 +777,13 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
                 conn->next_poll_at > conn->hold_until ? conn->next_poll_at : conn->hold_until;
             return;
         }
+        /* Each request can be answered until the first tick after its
+         * decode, one transmission the responder may already have on the
+         * air, the acceptance (each shorter than our longest lease for a
+         * compatible responder) and its decode. A deferred retry never moves
+         * this. */
+        conn->reply_by = session_add_ticks(
+            session->now, 2u * (session->turn_latency_ticks + session->turn_lease_ticks) + 1u);
         conn->next_request_at =
             session_add_ticks(session_add_ticks(session->now, session->establish_retry_ticks),
                               session_jitter(session, backoff(session)));
@@ -784,13 +791,9 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
             session_add_ticks(conn->next_request_at,
                               session->control_airtime_ticks + session->turn_latency_ticks) >
                 session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
-            /* The last request (by count or by lifetime): its failure deadline is the first tick after
-             * the request's decode, one transmission the responder may
-             * already have on the air, the acceptance (each shorter than our
-             * longest lease for a compatible responder) and its decode. */
-            uint64_t reply = session_add_ticks(
-                session->now, 2u * (session->turn_latency_ticks + session->turn_lease_ticks) + 1u);
-            conn->next_request_at = reply > conn->next_request_at ? reply : conn->next_request_at;
+            /* The last request (by count or by lifetime): no retry follows,
+             * so only its reply window is armed, not an unused backoff. */
+            conn->next_request_at = conn->reply_by;
         }
     } else if (message == SESSION_WIRE_ASSOC_ACCEPT && conn->timing_refused) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE);
@@ -858,7 +861,9 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     switch (conn->state) {
     case CYRINX_SESSION_CONNECTION_ESTABLISHING:
         if (conn->requesting && idle) {
-            deadline = conn->next_request_at;
+            deadline = requests_spent(session) && conn->reply_by > conn->next_request_at
+                           ? conn->reply_by
+                           : conn->next_request_at;
         }
         if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
             deadline = earliest(deadline, conn->deadline);
@@ -889,6 +894,10 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
 void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason) {
     if (session_connection_live(session)) {
         session->conn.tx_message = 0;
+        if (state == CYRINX_SESSION_CONNECTION_CLOSED &&
+            session->conn.state != CYRINX_SESSION_CONNECTION_CLOSING) {
+            set_state(session, CYRINX_SESSION_CONNECTION_CLOSING, reason); /* contract section 5 */
+        }
         set_state(session, state, reason);
     }
 }

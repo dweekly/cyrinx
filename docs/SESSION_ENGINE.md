@@ -145,7 +145,7 @@ Beacon, 16 bytes, sent in the bearer's beacon class:
 | 4 | 4 | Sender's ephemeral wire id |
 | 8 | 2 | Role nonce |
 | 10 | 2 | Capability hash: CRC-16 of the two bytes (version range, security mechanism) |
-| 12 | 1 | Flags: bit 0 accepting associations, bit 1 seeking a peer, bits 2-4 security mechanism (0 = none) |
+| 12 | 1 | Flags: bit 0 accepting associations (set while `CYRINX_SESSION_ACCEPT_INBOUND` is on), bit 1 seeking a peer, bits 2-4 security mechanism (0 = none) |
 | 13 | 1 | Seek target: low byte of the sought peer's wire id (0 when not seeking) |
 | 14 | 2 | CRC-16 of bytes 0 to 13 |
 
@@ -241,9 +241,11 @@ zero). Connection ids are unique within an epoch.
   our acceptance is still on the air is not answered twice. When both
   endpoints requested, the smaller wire id answers even if the two drew the
   same association id, and the larger asks again at once if it has a
-  request left; the last request's failure deadline is the first tick after
-  two `turn_latency_ticks` plus `turn_lease_ticks` from its end, time for any
-  compatible responder's acceptance. No transmission starts once a deadline the timer would act on has
+  request left. Every request can be answered until the first tick after
+  twice `turn_latency_ticks` plus `turn_lease_ticks` from its end (one
+  transmission the responder may already have on the air, then a compatible
+  responder's acceptance); a retry that listen-before-talk defers never
+  shortens that, and after the last request only that window is armed. No transmission starts once a deadline the timer would act on has
   passed, whatever input runs first. An idle grant that
   went unanswered is followed by one with the full lease, in case the
   responder's airtime bound needed more.
@@ -258,7 +260,7 @@ zero). Connection ids are unique within an epoch.
   control airtime, it commits `closed` without telling the peer. A received
   `CLOSE` from the peer, to us, with the association id commits `closed`
   (`REMOTE_CLOSE`).
-  `STOP` commits the connection `closed` (`TRANSPORT_STOPPED`) in the
+  `STOP` commits the connection `closing`, then `closed` (`TRANSPORT_STOPPED`), in the
   stopping commit, before the lifecycle change; a transport-fatal failure
   commits it `failed` (`TRANSPORT_FATAL`) in the failing commit, before the
   lifecycle change.
@@ -413,7 +415,7 @@ single cursor:
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
 | Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored (a retry opens them later) |
-| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return cannot fit inside `link_timeout_ticks`. Should it fill, the attempt is refused and counted in `retired_table_full` |
+| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`. Should it fill, the attempt is refused and counted in `retired_table_full` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,

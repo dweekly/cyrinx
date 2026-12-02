@@ -572,6 +572,9 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     beacon.sender = session->local_wire_id;
     beacon.nonce = session->local_nonce;
     beacon.caps_hash = local_caps_hash();
+    beacon.flags = (session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) != 0
+                       ? SESSION_BEACON_FLAG_ACCEPTING
+                       : 0u;
     session->sent_wire_id[1] = session->sent_wire_id[0];
     session->sent_nonce[1] = session->sent_nonce[0];
     session->sent_wire_id[0] = beacon.sender;
@@ -1144,13 +1147,15 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
     /* Ended inbound attempts are remembered for the association lifetime and
      * added at most once per admission window: the table must outlast that
      * rate. An idle poll and its return, and the first grant after the
-     * hold-off and its return, must fit before the link times out. */
+     * hold-off (which may start after a retry's airtime) and its return, must
+     * fit before the link times out. */
     uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
     uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
     if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||
         config->idle_poll_ticks + 2u * (config->turn_lease_ticks + config->turn_latency_ticks) >=
             config->link_timeout_ticks ||
-        3u * (config->turn_lease_ticks + config->turn_latency_ticks) >= config->link_timeout_ticks) {
+        3u * (config->turn_lease_ticks + config->turn_latency_ticks) + config->control_airtime_ticks >=
+            config->link_timeout_ticks) {
         return false;
     }
     /* A lease travels in whole units and must leave room for a return. */
