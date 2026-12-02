@@ -448,11 +448,12 @@ def test_retained_ranges_match_rangefind():
     rows = range_rows()
     assert len(rows) >= 24
     for row in rows:
+        # The arrival lists and pair counts are compared for every case, ranged or not.
+        assert row["arrival_lists_max_diff"] < 1e-6, row
+        assert row["pairs_c"] == row["pairs_py"], row
         if row["distance_m_py"] is None:
             assert row["distance_m_c"] is None, row
             continue
-        assert row["arrival_lists_max_diff"] < 1e-6, row
-        assert row["pairs_c"] == row["pairs_py"], row
         assert row["distance_m_c"] == pytest.approx(row["distance_m_py"], abs=1e-9), row
 
 

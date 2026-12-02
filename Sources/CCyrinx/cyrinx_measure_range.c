@@ -113,7 +113,8 @@ static bool arrivals_input_ok(const cyrinx_measure_arrivals_input_t *in, uint64_
                             CYRINX_MEASURE_ARRIVALS_INPUT_ABI_VERSION))
         return false;
     if ((in->shape != CYRINX_MEASURE_CHIRP_RISING && in->shape != CYRINX_MEASURE_CHIRP_FALLING) ||
-        in->max_count < 1 || in->max_count > CYRINX_MEASURE_MAX_CHIRPS || in->period_samples < 1 ||
+        in->max_count < 1 || in->max_count > CYRINX_MEASURE_MAX_CHIRPS ||
+        in->period_samples < 3 || /* 0.4 of it must blank at least one sample */
         in->period_samples > CYRINX_MEASURE_MAX_CAPTURE_SAMPLES ||
         in->mask_count > CYRINX_MEASURE_MAX_CHIRPS || (in->mask_count > 0 && in->mask_arrivals == NULL))
         return false;

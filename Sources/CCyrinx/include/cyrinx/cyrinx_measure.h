@@ -523,7 +523,7 @@ typedef struct cyrinx_measure_arrivals_input {
     uint32_t abi_version;
     uint32_t shape;          /* CYRINX_MEASURE_CHIRP_RISING or _FALLING */
     uint32_t max_count;      /* 1..CYRINX_MEASURE_MAX_CHIRPS */
-    uint32_t period_samples; /* the shape's repeat period; blanks 0.4 of it */
+    uint32_t period_samples; /* the shape's repeat period, at least 3; blanks 0.4 of it */
     uint32_t mask_count;     /* 0..CYRINX_MEASURE_MAX_CHIRPS */
     /* Arrivals of the other, louder shape to blank before searching (a
      * device's own chirps, when looking for the other device's). */

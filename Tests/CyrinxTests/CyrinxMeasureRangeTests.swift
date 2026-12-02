@@ -115,11 +115,23 @@ import Testing
         let quiet = Self.arrivals(noise.gaussian(48000, sigma: 1e-3), shape: 1, maxCount: 4, period: 17760)
         #expect(quiet.result.validity == CYRINX_MEASURE_VALID && quiet.arrivals.isEmpty)
         #expect(
-            Self.arrivals([0, 1], shape: 7, maxCount: 4, period: 1).status
+            Self.arrivals([0, 1], shape: 7, maxCount: 4, period: 17760).status
                 == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(
-            Self.arrivals([0, 1], shape: 1, maxCount: 0, period: 1).status
+            Self.arrivals([0, 1], shape: 1, maxCount: 0, period: 17760).status
                 == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        // A period under 3 blanks nothing around a find, so one chirp was reported three times
+        // (review finding): such periods are refused.
+        let one =
+            [Float](repeating: 0, count: 5000) + Self.chirp(CYRINX_MEASURE_CHIRP_RISING)
+            + [Float](repeating: 0, count: 5000)
+        for period in [UInt32(1), 2] {
+            #expect(
+                Self.arrivals(one, shape: CYRINX_MEASURE_CHIRP_RISING, maxCount: 3, period: period).status
+                    == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        }
+        let found = Self.arrivals(one, shape: CYRINX_MEASURE_CHIRP_RISING, maxCount: 3, period: 17760)
+        #expect(found.arrivals.count == 1 && abs(found.arrivals[0] - 5000) < 0.5)
     }
 
     static func assumptions(ppm: Double = 50) -> cyrinx_measure_range_assumptions_t {
