@@ -60,13 +60,23 @@ typedef struct session_connection {
 } session_connection_t;
 
 /* Inbound attempts that ended here, so a late retry of one never reopens it
- * after another connection has come and gone. Each entry lives until its
- * requester's retries are over; a sender holds at most
- * SESSION_RETIRED_PER_PEER live entries (its own oldest gives way) and never
- * takes another sender's live entry, so a new attempt with no room is refused.
- * The table holds every observable peer at its limit. */
+ * after another connection has come and gone. Each entry lives for
+ * session_retry_span(); a sender holds at most SESSION_RETIRED_PER_PEER live
+ * entries (its own oldest gives way) and never takes another sender's.
+ * Entries are added at most once per inbound admission window
+ * (establish_retry_ticks), so the configuration is refused unless
+ * ceil(span / window) + SESSION_RETIRED_PER_PEER + 1 <= SESSION_RETIRED_ATTEMPTS:
+ * the table then never fills, whoever sends. The defaults need 91. */
 #define SESSION_RETIRED_PER_PEER 4u
-#define SESSION_RETIRED_ATTEMPTS (CYRINX_SESSION_MAX_PEERS * SESSION_RETIRED_PER_PEER)
+#define SESSION_RETIRED_ATTEMPTS 128u
+
+/* How long a requester can keep retrying one attempt, judged by this
+ * endpoint's own schedule: every attempt at the widest backoff, plus its
+ * airtime and delivery. */
+static inline uint64_t session_retry_span(uint64_t attempts, uint64_t retry, uint64_t airtime,
+                                          uint64_t latency) {
+    return attempts * (9u * retry + airtime + latency);
+}
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
@@ -136,6 +146,7 @@ struct cyrinx_session_engine {
     uint64_t next_connection_id;                      /* unique within an epoch */
     uint64_t inbound_window_end;                      /* no new inbound association before this tick */
     uint64_t associations_ignored;
+    uint64_t retired_table_full; /* inbound attempts refused for want of room to remember them */
     uint64_t turns_reclaimed;
     uint64_t turn_rejected;
 

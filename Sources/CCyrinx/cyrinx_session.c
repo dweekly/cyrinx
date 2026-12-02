@@ -267,6 +267,7 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
         view->observed_generation = peer->observed_generation;
     }
     out->associations_ignored = session->associations_ignored;
+    out->retired_table_full = session->retired_table_full;
     out->turns_reclaimed = session->turns_reclaimed;
     out->turn_rejected = session->turn_rejected;
     session_connection_view(session, out);
@@ -951,6 +952,7 @@ static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
     session->peers_evicted = 0;
     session->identity_suppressed = 0;
     session->associations_ignored = 0;
+    session->retired_table_full = 0;
     session->turns_reclaimed = 0;
     session->turn_rejected = 0;
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
@@ -1131,6 +1133,15 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
         !duration_valid(config->idle_poll_ticks) || !duration_valid(config->link_timeout_ticks) ||
         !duration_valid(config->establish_retry_ticks) || !duration_valid(config->control_airtime_ticks) ||
         !duration_valid(config->bulk_airtime_ticks) || !duration_valid(config->reassembly_timeout_ticks)) {
+        return false;
+    }
+    /* Ended inbound attempts are remembered for the retry span and added at
+     * most once per admission window: the table must outlast that rate. */
+    uint64_t span = session_retry_span(config->establish_attempts, config->establish_retry_ticks,
+                                       config->control_airtime_ticks, config->turn_latency_ticks);
+    uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
+    if (config->establish_attempts > 64 ||
+        needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS) {
         return false;
     }
     /* A lease travels in whole units and must leave room for a return. */

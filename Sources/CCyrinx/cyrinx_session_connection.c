@@ -40,13 +40,9 @@ bool session_connection_quiet(const cyrinx_session_engine_t *session) {
     return session_connection_live(session);
 }
 
-/* How long a requester can keep retrying one attempt, judged by this
- * endpoint's own schedule: every attempt at the widest backoff, plus its
- * airtime and delivery. */
 static uint64_t retry_span(const cyrinx_session_engine_t *session) {
-    uint64_t one =
-        9u * session->establish_retry_ticks + session->control_airtime_ticks + session->turn_latency_ticks;
-    return (uint64_t)session->establish_attempts * one;
+    return session_retry_span(session->establish_attempts, session->establish_retry_ticks,
+                              session->control_airtime_ticks, session->turn_latency_ticks);
 }
 
 /* Entries `peer` holds that are still live, and the oldest of them. */
@@ -324,9 +320,9 @@ static bool inbound_admitted(cyrinx_session_engine_t *session, const session_ass
         return false;
     }
     if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
-        /* Fail closed: no room to remember this attempt once it ends (every
-         * entry is another sender's, still live). */
-        session->associations_ignored++;
+        /* Fail closed: no room to remember this attempt once it ends.
+         * Defensive: the configuration check keeps the table from filling. */
+        session->retired_table_full++;
         return false;
     }
     session->inbound_window_end = session_add_ticks(session->now, session->establish_retry_ticks);
@@ -367,10 +363,10 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         } else if (conn->requesting) {
             /* Both requested (even with equal association ids): the smaller
              * wire id answers, the larger waits for its own answer. */
-            if (retired(session, request) ||
-                retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
-                /* the peer's retry of an attempt that ended here, or no room to remember this one */
-                session->associations_ignored++;
+            if (retired(session, request)) {
+                session->associations_ignored++; /* the peer's retry of an attempt that ended here */
+            } else if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
+                session->retired_table_full++; /* defensive, as for an inbound attempt */
             } else if (session->local_wire_id < request->sender) {
                 adopt_request(session, request, peer);
             } else {
@@ -395,7 +391,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
             if (inbound_admitted(session, request)) {
                 set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_SUPERSEDED);
                 if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
-                    session->associations_ignored++; /* the abandoned attempt took the last room */
+                    session->retired_table_full++; /* defensive: the configuration check keeps room */
                 } else {
                     open_inbound(session, request, peer);
                 }

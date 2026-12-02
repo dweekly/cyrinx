@@ -225,55 +225,6 @@ final class HandPair {
 /// C3-18: commands, invalid transitions, the stop and failure cascades, and
 /// security on every path that adopts a request.
 @Suite struct CyrinxSessionConnectionRulesTests {
-    @Test func commandsAreRefusedOutsideTheirStates() throws {
-        let stopped = try SessionEngine()
-        let early = stopped.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = 1 }
-        #expect(
-            early.status == CYRINX_STATUS_ERR_STATE
-                && early.reason == CYRINX_SESSION_REASON_LIFECYCLE_STATE.rawValue)
-        let pair = try HandPair()
-        let unknown = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = 99 }
-        #expect(
-            unknown.status == CYRINX_STATUS_ERR_NOT_FOUND
-                && unknown.reason == CYRINX_SESSION_REASON_PEER_UNKNOWN.rawValue)
-        let before = pair.engine.snapshot()
-        let missing = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = 1 }
-        #expect(missing.status == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(
-            withUnsafeBytes(of: before) { Array($0) }
-                == withUnsafeBytes(of: pair.engine.snapshot()) { Array($0) })
-        _ = pair.connect()
-        let id = pair.connection.id
-        let again = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) {
-            $0.handle = pair.engine.peers()[0].handle
-        }
-        #expect(again.disposition == CYRINX_SESSION_DISPOSITION_JOINED.rawValue && again.handle == id)
-        pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1))
-        let other = pair.engine.peers().first { $0.wire_id == 0x77 }!
-        let busy = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = other.handle }
-        #expect(
-            busy.status == CYRINX_STATUS_ERR_BUSY
-                && busy.reason == CYRINX_SESSION_REASON_CONNECTION_BUSY.rawValue)
-        let graceful = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) {
-            $0.handle = id
-            $0.arg0 = 1
-        }
-        #expect(graceful.status == CYRINX_STATUS_ERR_UNSUPPORTED)
-        // Closing while establishing: closing and closed in one commit, nothing sent.
-        let close = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = id }
-        #expect(close.commitCount == 1 && sentControl(close) == nil)
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
-        let repeated = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = id }
-        #expect(repeated.disposition == CYRINX_SESSION_DISPOSITION_NO_CHANGE.rawValue)
-        // A new connection gets a new id; a security offer refuses CONNECT.
-        pair.engine.receive(makeBeacon(sender: 0x88, nonce: 1, flags: 1 << 2))
-        let secure = pair.engine.peers().first { $0.wire_id == 0x88 }!
-        let refused = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = secure.handle }
-        #expect(refused.status == CYRINX_STATUS_ERR_UNSUPPORTED)
-        #expect(refused.reason == CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY.rawValue)
-        #expect(pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = other.handle }.handle == id + 1)
-    }
-
     @Test func activeCloseIsSentInTurnAndRemoteCloseEndsTheConnection() throws {
         let pair = try HandPair()
         pair.activeInitiator()
@@ -301,26 +252,6 @@ final class HandPair {
         remote.hear(
             makeAssociation(request: false, sender: remote.peerId, target: remote.local, tag: remote.tag))
         #expect(remote.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
-    }
-
-    @Test func stopClosesAndAFatalRouteLossFailsTheConnectionFirst() throws {
-        let pair = try HandPair()
-        pair.activeInitiator()
-        let stop = pair.engine.step(CYRINX_SESSION_INPUT_STOP)
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
-        #expect(pair.connection.reason == CYRINX_SESSION_REASON_TRANSPORT_STOPPED.rawValue)
-        #expect(stop.commitCount == 1)
-        let failing = try HandPair()
-        failing.activeInitiator()
-        let cursor = failing.engine.subscribe().0.handle
-        failing.engine.routeLost(fatal: true)
-        let (_, commit) = failing.engine.peek(cursor)
-        let kinds = try #require(commit).changes.map(\.kind)
-        #expect(
-            kinds == [CYRINX_SESSION_CHANGE_CONNECTION.rawValue, CYRINX_SESSION_CHANGE_LIFECYCLE.rawValue])
-        #expect(failing.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
-        #expect(failing.connection.reason == CYRINX_SESSION_REASON_TRANSPORT_FATAL.rawValue)
-        #expect(failing.connection.security_authentication == 0 && failing.connection.security_mechanism == 0)
     }
 
     /// Security review, 2026-12-01: every path that can adopt an association

@@ -541,13 +541,14 @@ typedef struct cyrinx_session_snapshot {
     uint32_t transfer_count;       /* entries of transfers that are valid */
     uint32_t mailbox_count;        /* received messages not yet claimed */
     uint64_t associations_ignored; /* association messages not acted on */
-    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus latency */
+    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus twice the latency */
     uint64_t turn_rejected;        /* turn messages for another association, or stale grants */
     uint64_t messages_rejected;    /* announcements or blocks that failed validation */
     uint64_t blocks_duplicate;     /* valid blocks already held */
     uint64_t acks_conflicting;     /* acknowledgements that withdrew an earlier positive claim */
     uint64_t acks_rejected;        /* acknowledgements with a wrong identity or impossible content */
-    uint64_t reserved2;
+    uint64_t retired_table_full;   /* inbound attempts refused for want of room to remember them; the
+                                      configuration check keeps this 0 */
     cyrinx_session_transfer_view_t transfers[CYRINX_SESSION_MAX_TRANSFERS];
 } cyrinx_session_snapshot_t;
 

@@ -220,30 +220,35 @@ import Testing
         #expect(pair.connection.id == 1 && pair.inFlight == nil)
     }
 
-    /// Forged senders can fill the table for one lifetime: a new sender is
-    /// then refused, a sender that already holds entries is not, and entries
-    /// free up when their lifetime ends.
-    @Test func aTableFilledByForgedSendersFailsClosedForNewSendersOnly() throws {
+    /// Security review, 2026-12-02: forged senders admitted at the highest
+    /// rate admission allows (one per establish_retry_ticks) for three entry
+    /// lifetimes never fill the table, and an honest newcomer is admitted in
+    /// its window.
+    @Test func forgedSendersAtTheAdmittedRateNeverFillTheTable() throws {
         let pair = try HandPair(heard: false)
-        func attempt(_ sender: UInt32, _ tag: UInt32) {
-            pair.hear(makeAssociation(request: true, sender: sender, target: pair.local, tag: tag))
+        let lifetime: UInt64 = 8 * (9 * 3000 + 3200 + 2000)
+        var opened: UInt64 = 0
+        for forged in UInt32(0x1000)..<UInt32(0x1000 + 3 * lifetime / 3000) {
+            pair.hear(makeAssociation(request: true, sender: forged, target: pair.local, tag: 0x10))
             while pair.inFlight != nil { pair.done() }
             if pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+                opened += 1
                 pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
             }
             pair.engine.now += 3000
         }
-        for round: UInt32 in 0..<4 {
-            for sender: UInt32 in 0x1000..<0x1008 { attempt(sender, round << 8 | (sender & 0xFF) + 1) }
-        }
-        #expect(pair.connection.id == 32, "every entry is live")
-        attempt(0x2000, 0x50)
-        #expect(pair.connection.id == 32, "a new sender is refused")
-        attempt(0x1000, 0x60)
-        #expect(pair.connection.id == 33, "a sender with entries gives up its own oldest")
-        pair.engine.now += 8 * (9 * 3000 + 3200 + 2000)  // one lifetime
-        attempt(0x2000, 0x51)
-        #expect(pair.connection.id == 34 && pair.connection.peer_wire_id == 0x2000)
+        #expect(opened == 3 * lifetime / 3000, "every forged attempt was admitted and remembered")
+        #expect(pair.engine.snapshot().retired_table_full == 0)
+        pair.hear(makeAssociation(request: true, sender: 0x2000, target: pair.local, tag: 0x50))
+        #expect(pair.connection.peer_wire_id == 0x2000)
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+    }
+
+    /// The table is sized from the configuration: a retry span the table
+    /// cannot outlast at the admission rate is refused at create.
+    @Test func aRetrySpanTheTableCannotOutlastIsRefused() throws {
+        #expect(throws: (any Error).self) { try SessionEngine { $0.establish_attempts = 64 } }
+        #expect(throws: Never.self) { try SessionEngine { $0.establish_attempts = 11 } }
     }
 
     @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {
