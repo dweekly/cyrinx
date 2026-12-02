@@ -111,10 +111,15 @@ def _expected_sweep_validity(x, min_len, inverse=None):
         return M.INVALID_TOO_SHORT
     if inverse is not None:
         # C and acquire.deconvolve remove the mean first.
-        peak = int(np.argmax(np.abs(fftconvolve(x - x.mean(), inverse))))
+        peak = _main_tap(x, inverse)
         if not len(inverse) - 1 <= peak < len(x):
             return M.INVALID_TOO_SHORT
     return M.VALID
+
+
+def _main_tap(x, inverse):
+    """The absolute main-tap index of the full convolution, mean removed as C and acquire do."""
+    return int(np.argmax(np.abs(fftconvolve(x - x.mean(), inverse))))
 
 
 def _expected_noise_validity(tone, inverse):
@@ -153,6 +158,7 @@ def ir_rows():
         ref = acquire.deconvolve(cap, inv, F.SR, horizon_ms=HORIZON_MS)
         row.update(
             peak_offset_c=int(out.peak_offset), peak_offset_py=int(ref.peak_idx),
+            peak_index_c=int(out.peak_index), peak_index_py=_main_tap(cap, inv),
             ir_length_c=int(out.ir_length), ir_length_py=len(ref.ir),
             support_c=SUPPORT[out.support], support_py=ref.support,
             ir_max_abs_diff_rel=float(np.max(np.abs(ir - ref.ir)) / np.max(np.abs(ref.ir)))
@@ -218,7 +224,9 @@ def pair_rows():
 
 def test_retained_impulse_responses_match_the_python_reference():
     rows = ir_rows()
-    assert len(rows) >= 15
+    assert len(rows) >= 16
+    # The Mac's own path must be among them, not only the cross-calibration links.
+    assert any(r["link"] == "selfcal-retention-check-20261110T172114 mac self" for r in rows)
     for row in rows:
         # Each validity follows from its own recording's samples, never from the C result.
         assert row["c_validity"] == row["expected_validity"], row
@@ -227,6 +235,7 @@ def test_retained_impulse_responses_match_the_python_reference():
             assert row["noise_power_rel"] < 1e-9, row
         if row["expected_validity"] == M.VALID:
             assert row["peak_offset_c"] == row["peak_offset_py"], row
+            assert row["peak_index_c"] == row["peak_index_py"], row
             assert row["ir_length_c"] == row["ir_length_py"], row
             assert row["support_c"] == row["support_py"], row
             assert row["ir_max_abs_diff_rel"] < 1e-9, row

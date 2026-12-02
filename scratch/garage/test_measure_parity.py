@@ -74,7 +74,7 @@ def test_noise_reference_matches_python(sounder):
     out, _ = sounder.impulse_response(cap, tone)
     assert out.noise_validity == M.VALID
     assert out.noise_samples_used == ref.samples_used
-    assert out.noise_power == pytest.approx(ref.power, rel=1e-9)
+    assert out.noise_power == pytest.approx(ref.power, rel=1e-9, abs=0.0)  # power is ~7e-12
 
 
 def test_short_room_tone_is_refused_where_python_raises(sounder):

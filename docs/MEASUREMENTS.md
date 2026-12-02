@@ -100,8 +100,8 @@ check that each failure returns an error, writes nothing and leaks nothing.
   `scratch/garage/test_measure_parity.py`.
 - Retained-replay parity, `scratch/garage/retained_measure.py`, run by
   `./scripts/test-research.sh --retained` (it fails if the archive is absent).
-  It covers every retained sweep recording and its room tone in `selfcal-*` and `crosscal-*` (15, one
-  per microphone and direction) and every two-channel phone recording in
+  It covers every retained sweep recording and its room tone in `selfcal-*` and `crosscal-*` (16: the
+  Mac's own path, and one per phone microphone and direction) and every two-channel phone recording in
   `rangefind-*`, `speakermatrix-*` and `crosscal-*` (25), in the local archive
   as of 2026-12-01. This is replay of recordings made in earlier sessions, not
   new over-the-air evidence. Each room tone's validity matches the one its
