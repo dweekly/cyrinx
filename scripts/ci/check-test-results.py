@@ -2,9 +2,9 @@
 
 A skipped test has not passed, and a suite that found no tests proves nothing, yet both exit 0.
 
-    check-test-results.py junit DIR...         JUnit XML under each DIR (Gradle's build/test-results);
-                                               every DIR must hold at least one test
-    check-test-results.py swift-log FILE       the saved output of `swift test`
+    check-test-results.py junit DIR...         JUnit XML under each DIR (Gradle's build/test-results,
+                                               or `swift test --xunit-output`); every DIR must hold
+                                               at least one test
     check-test-results.py unittest-log FILE    the saved output of `python -m unittest`
     check-test-results.py --self-test      run the negative controls below
 
@@ -16,15 +16,6 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
-# Swift Testing: "Test name() skipped" / "Suite "Display name" skipped"; XCTest:
-# "Test Case '-[A b]' skipped" and the summary "Executed 5 tests, with 1 test skipped and 0 failures".
-# The outcome is the word right after the test's name (an identifier, or a quoted display name), so a
-# passing test whose display name contains "skipped" does not match.
-SWIFT_NAME = r'(?:"(?:[^"\\]|\\.)*"|\S+)'
-SWIFT_SKIP = re.compile(r"(\b(?:Test|Suite) " + SWIFT_NAME + r" skipped\b|\bTest Case '[^']*' skipped\b"
-                        r"|with [1-9][0-9]* tests? skipped)")
-SWIFT_TESTING_RAN = re.compile(r"Test run with ([0-9]+) tests?\b.* passed")
-XCTEST_RAN = re.compile(r"Executed ([0-9]+) tests?, with 0 failures")
 UNITTEST_RAN = re.compile(r"^Ran ([0-9]+) tests? in ")
 UNITTEST_RESULT = re.compile(r"^(OK|FAILED)\b(.*)$")
 
@@ -66,43 +57,19 @@ def check_unittest_log(path):
     return problems, total
 
 
-def check_swift_log(path):
-    problems, total = [], 0
-    for line in Path(path).read_text(errors="replace").splitlines():
-        if SWIFT_SKIP.search(line):
-            problems.append(f"{path}: {line.strip()}")
-        for pattern in (SWIFT_TESTING_RAN, XCTEST_RAN):
-            found = pattern.search(line)
-            if found:
-                total = max(total, int(found.group(1))) if pattern is XCTEST_RAN else total + int(found.group(1))
-    if total == 0:
-        problems.append(f"{path}: no Swift Testing or XCTest test ran")
-    return problems, total
-
-
 def self_test():
     """Each control must be refused; the clean inputs must pass."""
     junit_ok = '<testsuite><testcase classname="A" name="b"/></testsuite>'
     junit_skip = '<testsuite><testcase classname="A" name="b"><skipped/></testcase></testsuite>'
     junit_fail = '<testsuite><testcase classname="A" name="b"><failure/></testcase></testsuite>'
-    swift_ok = "✔ Test run with 75 tests in 13 suites passed after 1.195 seconds.\n"
-    swift_skip = swift_ok + "􀙟 Test disabledOne() skipped.\n"
-    swift_named_skip = swift_ok + '􀙟 Test "a display name" skipped: "not on Linux"\n'
-    xctest_case_skip = swift_ok + "Test Case '-[CyrinxTests.A testB]' skipped (0.001 seconds).\n"
-    # A passing test whose display name says "skipped" (a real title in this repository).
-    swift_name_says_skipped = (
-        '✔ Test "unrelated launch arguments (e.g. Xcode/XCTest injected flags) are skipped harmlessly" '
-        "passed after 0.001 seconds.\n" + swift_ok)
-    xctest_skip = "Executed 4 tests, with 1 test skipped and 0 failures (0 unexpected)\n"
-    empty = "Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds\n"
+    # Swift Testing's xunit report marks a disabled test with <skipped>, whatever its display name.
+    swift_xunit_skip = ('<testsuites><testsuite name="TestResults"><testcase classname="DemoTests" name="ok()"/>'
+                        '<testcase classname="DemoTests" name="off()"><skipped/></testcase></testsuite></testsuites>')
     unittest_ok = "Ran 53 tests in 0.011s\n\nOK\n"
     unittest_skip = "Ran 53 tests in 0.011s\n\nOK (skipped=1)\n"
     unittest_none = "Ran 0 tests in 0.000s\n\nOK\n"
     cases = [("junit", junit_ok, True), ("junit", junit_skip, False), ("junit", junit_fail, False),
-             ("junit", None, False), ("junit-pair", junit_ok, False), ("swift", swift_ok, True),
-             ("swift", swift_skip, False), ("swift", swift_named_skip, False),
-             ("swift", xctest_case_skip, False), ("swift", swift_name_says_skipped, True),
-             ("swift", xctest_skip, False), ("swift", empty, False),
+             ("junit", None, False), ("junit-pair", junit_ok, False), ("junit", swift_xunit_skip, False),
              ("unittest", unittest_ok, True), ("unittest", unittest_skip, False),
              ("unittest", unittest_none, False)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -117,12 +84,9 @@ def self_test():
                 # One task with results and one that produced none must not pool into a pass.
                 (directory / "TEST-x.xml").write_text(text)
                 problems, _ = check_junit([directory, directory / "absent"])
-            elif kind == "unittest":
-                (directory / "log").write_text(text)
-                problems, _ = check_unittest_log(directory / "log")
             else:
                 (directory / "log").write_text(text)
-                problems, _ = check_swift_log(directory / "log")
+                problems, _ = check_unittest_log(directory / "log")
             if (not problems) != should_pass:
                 print(f"self-test failed on control {index} ({kind}): {problems}", file=sys.stderr)
                 return 1
@@ -135,8 +99,6 @@ def main(argv):
         return self_test()
     if len(argv) >= 3 and argv[1] == "junit":
         problems, total = check_junit(argv[2:])
-    elif len(argv) == 3 and argv[1] == "swift-log":
-        problems, total = check_swift_log(argv[2])
     elif len(argv) == 3 and argv[1] == "unittest-log":
         problems, total = check_unittest_log(argv[2])
     else:
