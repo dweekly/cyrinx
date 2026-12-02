@@ -33,6 +33,12 @@ def run(args):
     return subprocess.run([str(arg) for arg in args], check=True, stdout=subprocess.PIPE).stdout
 
 
+def fft_backends(platform=None):
+    """The FFT backends this host builds the C core with: Accelerate exists only on Apple."""
+    platform = sys.platform if platform is None else platform
+    return ["KISS", "Accelerate"] if platform == "darwin" else ["KISS"]
+
+
 def compile_probes(build, backend, java_home, jar):
     apple = sys.platform == "darwin"
     suffix = ".dylib" if apple else ".so"
@@ -801,7 +807,7 @@ def execute(args, report, controls=()):
             results.append({**outcome, **row, "status": record["status"]})
             return packet
 
-        for backend in (["KISS", "Accelerate"] if sys.platform == "darwin" else ["KISS"]):
+        for backend in fft_backends():
             lane = build / backend
             lane.mkdir()
             probes = compile_probes(lane, backend, java_home, jar)
@@ -904,8 +910,9 @@ def run_replay(argv, controls=()):
     Returns the report written and the control outcomes (see execute).
     """
     args = parser().parse_args(argv)
-    if args.corpus is None and args.digital_only and sys.platform == "darwin" and not args.android \
-            and args.write_corpus is None and args.manifest.resolve() == MANIFEST.resolve():
+    # The committed corpus holds both backends' results, so it is compared where both are built.
+    if args.corpus is None and args.digital_only and set(fft_backends()) == {"KISS", "Accelerate"} \
+            and not args.android and args.write_corpus is None and args.manifest.resolve() == MANIFEST.resolve():
         args.corpus = CORPUS
     # Everything that can fail runs inside the try, so a failure replaces an earlier passing report.
     report = {"schema": REPORT_SCHEMA, "status": "failed", "command": shlex.join([sys.argv[0], *argv]),

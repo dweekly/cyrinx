@@ -116,6 +116,7 @@ jobs:
         run: |
           scripts/ci/step.sh mask-order .venv/bin/python Tests/BatchReplay/check-mask-order.py
           scripts/ci/step.sh manifest-validation .venv/bin/python Tests/BatchReplay/check-manifest-validation.py
+          scripts/ci/step.sh negative-controls-self-test .venv/bin/python Tests/BatchReplay/check-negative-controls.py --self-test
           scripts/ci/step.sh negative-controls .venv/bin/python Tests/BatchReplay/check-negative-controls.py
       - name: C structure layout on the four Android ABIs (NDK)
         run: scripts/ci/step.sh abi-layout .venv/bin/python scripts/check-abi-layout.py
