@@ -355,7 +355,7 @@ extension CyrinxStreamRXEquivalenceTests {
         let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 62)))
         let lead = 2_000
         let delay = 320
-        let total = lead + delay + frame.count + 1_000
+        let total = lead + delay + frame.count + 2_000
         var primary = [Float](repeating: 0, count: total)
         var secondary = [Float](repeating: 0, count: total)
         primary.replaceSubrange(lead..<(lead + frame.count), with: frame)
@@ -482,6 +482,104 @@ extension CyrinxStreamRXEquivalenceTests {
             }
         }
         #expect(lastCandidates <= 16, "\(lastCandidates) candidates for two frames")
+    }
+
+    /// A stereo profile-3 frame whose primary chirp is at 0.1 gain under a 1 kHz tone of amplitude
+    /// 0.2 (data unchanged), the other channel offset by `skew` samples (positive: secondary
+    /// later; negative: secondary earlier), optionally with `guardDelay` zero samples inserted
+    /// into both channels' guard intervals, starting `lead` samples into the capture.
+    static func weakPrimaryCapture(
+        profile: cyrinx_profile_v2_t, payloadSeed: UInt32, lead: Int, skew: Int, guardDelay: Int = 0
+    ) throws -> (primary: [Float], secondary: [Float]) {
+        let sizes = try #require(C3V2.sizes(profile))
+        var frame = try #require(
+            C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: payloadSeed)))
+        if guardDelay > 0 {
+            frame.insert(
+                contentsOf: [Float](repeating: 0, count: guardDelay), at: Int(CYRINX_BULK_CHIRP_LEN) + 1_024)
+        }
+        let total = lead + abs(skew) + frame.count + 2_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        let primaryStart = skew >= 0 ? lead : lead - skew
+        let secondaryStart = skew >= 0 ? lead + skew : lead
+        primary.replaceSubrange(primaryStart..<(primaryStart + frame.count), with: frame)
+        for index in 0..<Int(CYRINX_BULK_CHIRP_LEN) {
+            let tone = 0.2 * Float(sin(2 * Double.pi * 1_000 * Double(index) / 48_000))
+            primary[primaryStart + index] = 0.1 * frame[index] + tone
+        }
+        secondary.replaceSubrange(secondaryStart..<(secondaryStart + frame.count), with: frame)
+        return (primary, secondary)
+    }
+
+    /// The weak-primary case in both arrival orders, in 480-sample pushes, with the frame
+    /// starting at several offsets including one just past a history compaction boundary (the
+    /// review's 165,045, and 165,517 and 165,554, which lost every block before the fix in 480-sample
+    /// pushes from sample 0): every arrangement the batch decoder recovers is recovered streaming,
+    /// with the batch decision and one frame.
+    @Test(arguments: [320, -320])
+    func weakPrimaryMatchesBatchAcrossCompactionBoundaries(skew: Int) throws {
+        let profile = try #require(SRX.profile(3))
+        let sizes = try #require(C3V2.sizes(profile))
+        for lead in [2_000, 165_045, 165_517, 165_554] {
+            let (primary, secondary) = try Self.weakPrimaryCapture(
+                profile: profile, payloadSeed: 65, lead: lead, skew: skew)
+            let reference = try #require(SRX.batch(profile, primary: primary, secondary: secondary))
+            #expect(reference.blocksOk == UInt32(sizes.blocks), "lead \(lead) skew \(skew): batch")
+            let capture = SRX.Capture(
+                channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [],
+                frameSamples: 0,
+                payloads: [])
+            let rx = try #require(SRX.receiver(profile, for: capture))
+            let chunks = [Int](repeating: 480, count: primary.count / 480 + 1)
+            let frames = SRX.feed(rx, capture, chunks: chunks).compactMap(\.frame)
+            let summary = frames.map { ($0.frameStart, $0.decision.blocksOk) }
+            #expect(frames.count == 1, "lead \(lead) skew \(skew): \(summary)")
+            #expect(frames.first?.decision == reference, "lead \(lead) skew \(skew): \(summary)")
+        }
+    }
+
+    /// The review's late-primary case: the clean secondary's chirp first, the weak primary 320
+    /// samples later, and 320 samples inserted into both guard intervals. The peak comes from the
+    /// secondary alone, so the tail must cover the primary's later end as well as fine sync.
+    @Test func latePrimaryWithLateTrainingMatchesBatch() throws {
+        let profile = try #require(SRX.profile(3))
+        let sizes = try #require(C3V2.sizes(profile))
+        let (primary, secondary) = try Self.weakPrimaryCapture(
+            profile: profile, payloadSeed: 66, lead: 2_000, skew: -320, guardDelay: 320)
+        let reference = try #require(SRX.batch(profile, primary: primary, secondary: secondary))
+        #expect(reference.blocksOk == UInt32(sizes.blocks))
+        let capture = SRX.Capture(
+            channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: [Int](repeating: 480, count: primary.count / 480 + 1))
+            .compactMap(\.frame)
+        #expect(frames.count == 1, "\(frames.map { ($0.frameStart, $0.decision.blocksOk) })")
+        #expect(frames.first?.decision == reference)
+    }
+
+    /// The review's same-start case: a clean profile-8 frame on the primary and the same frame
+    /// 600 samples later on the secondary, in 480-sample pushes. The secondary's later chirp
+    /// re-anchors on the delivered frame's own start; it is a duplicate, so one frame is delivered.
+    @Test func secondaryCopyReanchoredOnTheDeliveredStartIsADuplicate() throws {
+        let profile = try #require(SRX.profile(8))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 67)))
+        let lead = 2_000
+        let total = lead + 600 + frame.count + 2_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        primary.replaceSubrange(lead..<(lead + frame.count), with: frame)
+        secondary.replaceSubrange((lead + 600)..<(lead + 600 + frame.count), with: frame)
+        let capture = SRX.Capture(
+            channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: [Int](repeating: 480, count: total / 480 + 1))
+            .compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(lead)])
+        #expect(frames.first?.decision.blocksOk == UInt32(sizes.blocks))
     }
 
     /// A gap that ends at the largest absolute index: the worker reports it and then idles,
@@ -681,7 +779,7 @@ extension CyrinxStreamRXEquivalenceTests {
         let sizes = try #require(C3V2.sizes(profile))
         let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 77)))
         let lead = 3_000
-        let total = lead + frame.count + 1_000
+        let total = lead + frame.count + 2_000
         var rng = SRX.Rng(state: 404)
         var interleaved = [Float](repeating: 0, count: total * 2)
         for index in 0..<total {
