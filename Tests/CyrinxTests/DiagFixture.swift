@@ -90,7 +90,7 @@ struct DiagFixture {
 
     static func sessionInput() -> cyrinx_session_input_t {
         var input = cyrinx_session_input_t()
-        input.struct_size = CYRINX_SESSION_INPUT_V2_SIZE
+        input.struct_size = CYRINX_SESSION_INPUT_V3_SIZE
         input.abi_version = CYRINX_SESSION_ABI_VERSION
         input.kind = CYRINX_SESSION_INPUT_CONTROL_RECEIVED.rawValue
         input.status = CYRINX_STATUS_ERR_TIMEOUT
@@ -114,7 +114,7 @@ struct DiagFixture {
 
     static func sessionResult() -> cyrinx_session_step_result_t {
         var result = cyrinx_session_step_result_t()
-        result.struct_size = CYRINX_SESSION_STEP_RESULT_V2_SIZE
+        result.struct_size = CYRINX_SESSION_STEP_RESULT_V3_SIZE
         result.abi_version = CYRINX_SESSION_ABI_VERSION
         result.status = CYRINX_STATUS_OK
         result.reason = CYRINX_SESSION_REASON_STARTUP_FAILED.rawValue
