@@ -323,8 +323,9 @@ final class HandPair {
 
     /// Security review, 2026-12-01: every path that can adopt an association
     /// request (a new inbound connection, a repeated request, a responder
-    /// following a newer attempt, and the crossed-request answer) refuses a
-    /// nonzero security field, and a peer advertising security, alike.
+    /// following a newer attempt, the crossed-request answer, and a newer
+    /// attempt superseding that answer) refuses a nonzero security field, and a
+    /// peer advertising security, alike.
     @Test func noPathAdoptsARequestThatRequiresSecurity() throws {
         enum Path: CaseIterable { case inbound, repeated, newerAttempt, crossed, supersedingCrossed }
         for path in Path.allCases {
@@ -342,33 +343,31 @@ final class HandPair {
                     makeAssociation(
                         request: true, sender: pair.peerId, target: me, tag: tag, security: security)
                 }
+                // Only a new inbound request can meet a peer advertising security: a
+                // beacon change fails a live connection first, and CONNECT refuses it.
+                if viaPeer && path != .inbound { continue }
                 switch path {
                 case .inbound:
                     pair.hear(request(0x10_0001, security: security))
                 case .repeated, .newerAttempt:
-                    if viaPeer { continue }  // a beacon change fails a live connection before any request
                     pair.hear(request(0x10_0001, security: 0))
                     if pair.inFlight != nil { pair.done() }
                     #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
                     pair.engine.now += 3000  // a newer attempt comes a retry later
                     pair.hear(request(path == .repeated ? 0x10_0001 : 0x10_0002, security: security))
                     #expect(pair.connection.id == (path == .repeated ? 1 : 2), "a newer attempt supersedes")
-                case .supersedingCrossed:
-                    // Our own request was answered as a crossed one; a newer attempt supersedes it.
-                    if viaPeer { continue }
+                case .crossed, .supersedingCrossed:
                     _ = pair.connect()
                     pair.done()
-                    pair.hear(request(0x10_0003, security: 0))
-                    if pair.inFlight != nil { pair.done() }
-                    #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
-                    pair.engine.now += 3000
-                    pair.hear(request(0x10_0004, security: security))
-                    #expect(pair.connection.id == 2 && pair.tag == 0x10_0004)
-                case .crossed:
-                    if viaPeer { continue }  // CONNECT itself refuses a peer advertising security
-                    _ = pair.connect()
-                    pair.done()
-                    pair.hear(request(0x10_0003, security: security))
+                    // Superseding: our request was answered crossed, then a newer attempt replaces it.
+                    let superseding = path == .supersedingCrossed
+                    pair.hear(request(0x10_0003, security: superseding ? 0 : security))
+                    if superseding {
+                        pair.done()  // our acceptance of the crossed request
+                        pair.engine.now += 3000
+                        pair.hear(request(0x10_0004, security: security))
+                        #expect(pair.connection.id == 2 && pair.tag == 0x10_0004)
+                    }
                 }
                 #expect(
                     pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue, "\(path) \(viaPeer)")
@@ -426,9 +425,11 @@ final class HandPair {
         pair.engine.now += 250
         pair.hear(request(pair, 0x100))  // delivered late, within the latency bound
         #expect(pair.tag == 0x200)
-        pair.engine.now += 2500
-        pair.hear(request(pair, 0x100))  // a retry later: a genuinely newer attempt
-        #expect(pair.tag == 0x100)
+        // A retry later (past the inbound rate window, which a replacement
+        // passes too): a genuinely newer attempt, on a new connection.
+        pair.engine.now += 2750
+        pair.hear(request(pair, 0x100))
+        #expect(pair.tag == 0x100 && pair.connection.id == 2)
     }
 
     @Test func aRetryOfAClosedAttemptDoesNotReopenIt() throws {
