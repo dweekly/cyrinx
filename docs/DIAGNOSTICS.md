@@ -6,7 +6,7 @@ When a transfer fails on a phone, the people investigating need facts, not a des
 
 Records never hold message contents. A decode, control or session record keeps the length and SHA-256 hash of a payload or message, enough to tell whether two devices saw the same bytes, and nothing that recovers the bytes themselves.
 
-What exists is the record format, the recorder, the decoder and eleven record kinds, with deterministic tests on this Mac. Nothing in the library calls the recorder yet: the session engine, the link layers and the platform audio adapters still have to be connected to it (see [Feeding the recorder](#feeding-the-recorder)). A support-bundle file and a JSON export follow in later changes. No measurement on hardware is part of this work.
+What exists is the record format, the recorder, the decoder, eleven record kinds and the support-bundle file that packs drained records for an issue report, with deterministic tests on this Mac. Nothing in the library calls the recorder yet: the session engine, the link layers and the platform audio adapters still have to be connected to it (see [Feeding the recorder](#feeding-the-recorder)). A JSON export follows in a later change. No measurement on hardware is part of this work.
 
 ## Records
 
@@ -55,7 +55,7 @@ Notes on particular fields:
 
 - `versions` records the independent version axes of [ADR 0001](adr/0001-canonical-ownership-and-versioning.md) that exist in this library today. `registry_sha256` is a chained digest of every registered profile's identity in whole-registry order: start with 32 zero bytes; for each profile, hash the previous 32 bytes followed by its identity digest. One value changes whenever any registered profile does.
 - `batch` keeps the ordered block-validity mask the batch call wrote, one bit per block (block i is bit i % 8 of byte i / 8), for up to 512 blocks; the largest registered profile has 169. A longer mask sets `mask_truncated`. The payload is represented by `payload_bytes` and `payload_sha256` only; `payload_hashed` is 0 when no payload was given.
-- `session_step` records the session engine's input and result. A received control message (the input's `data`) and each transmitted control message (a `TX_CONTROL` effect's `control` bytes) appear as their length and SHA-256 only.
+- `session_step` records the session engine's input and result. A received control message (the input's `data`) and each transmitted control message (a `TX_CONTROL` effect's `control` bytes) appear as their length and SHA-256 only. A payload or message that was not hashed has length 0 and an all-zero digest; decoding refuses a record that says otherwise, so a bundle cannot carry a digest the producer chose not to record.
 - `session_commit` leaves out the identities that travel in beacons, since an ephemeral wire id and role nonce are enough to rebuild a beacon: each change keeps its kind, state, reason and handle; lifecycle changes are kept whole; a peer found or updated change keeps its advertised flags (`detail`) and update bits (`value` bits 48 and up) but not the peer's wire id or nonce; the local identity, a lost peer and any change kind added later keep `value` and `detail` zero. Decoding refuses a `change_count` above 64 and, in `session_step`, a message length above 64.
 - `gap` causes are a bit set: 1 capture overflow, 2 declared by the adapter, 4 render underrun, 8 route change, 16 interruption, 32 events not observed. A length of 0 marks a break in continuity with nothing missing.
 - `route` values describe the local audio route, supplied by the platform adapter; see [Route facts](#route-facts).
@@ -86,6 +86,24 @@ A call with a bad argument (a NULL pointer, an unaccepted structure prefix, a ti
 No record kind has a field for payload bytes, message contents, session identities or keys. `batch`, `control` and `session_step` keep a payload's or message's length and SHA-256 only. `route` and `note` carry text written by the adapter or application; they must not carry anything a peer sent, which the C core cannot check, so connecting a layer to the recorder includes reviewing what it puts there.
 
 A SHA-256 of a payload is not secret: anyone who can guess a short or predictable payload can confirm the guess against the hash. The hash is kept unsalted on purpose, so that the transmitting and the receiving device's records can be compared. A layer handling payloads that must not be confirmable should record them with no payload (`NULL`, 0), which records neither length nor hash.
+
+## Support bundles
+
+`cyrinx_diag_bundle.h` packs the records drained from one or more recorders, with a manifest, into one portable byte stream: the file to attach to an issue. Everything is little-endian and every section carries its own SHA-256.
+
+| Part | Layout |
+|---|---|
+| Header, 32 bytes | `bytes[8]` magic `CYRXDIAG`; `u16` format major (1), `u16` format minor (0); `u32` header bytes (32); `u64` total bytes; `u32` section count; `u32` flags (1: contains raw content) |
+| Each section | `u32` type; `u32` flags (1: required); `u64` body length; `bytes[32]` SHA-256 of the body; the body |
+| Trailer, 32 bytes | SHA-256 of every byte before it |
+
+Sections, in order: one manifest (type 1, required); one records section per source (type 2, required: `u32` source index, `u32` record count, then whole records); then any raw sections (type 3). The manifest holds the record format version, the library version, a caller-supplied source revision (up to 128 bytes of UTF-8, such as a commit identifier), the record and dropped-record totals, a content digest (SHA-256 over the records sections' body digests, in order), and for each source its id and the recorder's counters: written, dropped, bytes dropped, drained, discarded, first and last dropped sequence, high-water mark, and the first and last sequence in the bundle. The sequence range shows which records are present, and the cumulative counters report drops and discards; they do not identify the cause of every gap.
+
+Limits: a bundle is at most 256 MiB, 16 sources, 64 sections, 8 raw sections of at most 64 MiB each.
+
+**What a default bundle never contains.** `cyrinx_diag_bundle_write` takes no raw data at all. It decodes and re-encodes every record it is given and refuses one whose bytes differ from that encoding, a kind or schema version it does not write, a record of another source, out-of-order sequence numbers, unknown flags, or a session commit still carrying an identity the recorder removes. So its bundles hold only the documented record fields, in which payloads and messages appear as a length and SHA-256. Raw PCM or payload bytes can only be added through the separately named `cyrinx_diag_bundle_write_with_raw`, and such a bundle carries the contains-raw flag in its header, which the reader checks against the sections present. A test builds a default bundle from records that were given payloads and session messages and finds no 8-byte run of any of them in it, while each one's digest is there; the same search finds the payload in a bundle written with a raw section.
+
+**Reading.** `cyrinx_diag_bundle_open` validates the whole bundle before anything is used: size against the limit and the header, magic, major version (a later major is `UNSUPPORTED`), the trailer and every section hash, every section inside the bundle, the manifest first and decodable with a record format it reads (a later one is `UNSUPPORTED`), distinct source ids and a dropped total equal to the sources' sum, one records section per manifest source holding whole records of that source in increasing sequence below its next sequence and the stated count, raw sections only after every records section with valid metadata, size and a manifest source, the raw count and flag, and the content digest. An optional section of a type it does not know is skipped and counted; an unknown required section is `UNSUPPORTED`. Records of kinds or schema versions it does not know are accepted, to be skipped or decoded with `cyrinx_diag_decode`. Then `cyrinx_diag_bundle_manifest`, `cyrinx_diag_bundle_records` (the offset and length of a source's records, to walk with `cyrinx_diag_next_record`) and `cyrinx_diag_bundle_raw` give access, re-checking the structure but not the hashes. The same records always give the same bytes.
 
 ## Route facts
 
@@ -126,4 +144,7 @@ All digital, on macOS arm64:
 - `CyrinxDiagKindsTests`: names; the batch mask bound; argument and route text rules; no allocator call on any producer path of these kinds; and no 8-byte run of any payload or message given to the batch, control or session records appears in the drained records, while each digest does.
 - `CyrinxDiagRecordInputTests`: argument and text rules of the general kinds.
 - `CyrinxDiagRecorderTests`, `CyrinxDiagRecorderThreadTests`: configuration limits; memory from the injected allocator within its bound; overflow accounting checked against the missing sequence numbers; reset; no allocator call on the producer path, with a negative control; a producer thread and a consumer thread accounting for 20000 attempts.
+- `CyrinxDiagBundleTests`: round trip of records and manifest; determinism; the no-payload property with its positive control; the writer's refusals, each leaving the output untouched; raw-section checks.
+- `CyrinxDiagBundleReaderTests`: a later major version is refused, later minor additions are skipped, an unknown required section is refused; every truncation of a bundle is refused, also with its hashes recomputed; limits; 2000 seeded corruptions refused when unsigned, and with hashes recomputed (so the structural checks behind them are what runs) opened or refused and then read record by record.
+- `CyrinxDiagFuzzTests`: 3000 seeded mutations of a record stream holding every kind, read and decoded into structures of exactly their size, reaching every outcome.
 - `scripts/check-abi-layout.py` compiles the layout assertions for the four Android ABIs.
