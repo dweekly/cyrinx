@@ -17,6 +17,16 @@ static inline bool replay_names_registered(const char *argument) {
     return strncmp(argument, REPLAY_REGISTERED_PREFIX, strlen(REPLAY_REGISTERED_PREFIX)) == 0;
 }
 
+// Byte written into output buffers before a call, so a probe can tell whether the call wrote them.
+enum { REPLAY_SENTINEL = 0xa5 };
+
+// A v2 profile filled with the sentinel apart from its version header.
+static inline void replay_sentinel_profile(cyrinx_profile_v2_t *profile) {
+    memset(profile, REPLAY_SENTINEL, sizeof *profile);
+    profile->struct_size = CYRINX_PROFILE_V2_SIZE;
+    profile->abi_version = CYRINX_PROFILE_V2_ABI_VERSION;
+}
+
 // Look up the registered profile a "registered:<id>" argument names. False for a malformed ID,
 // and for a rejected lookup that wrote its output.
 // A well-formed ID is looked up and the registry's status lands in `status`: CYRINX_STATUS_OK, or
@@ -32,8 +42,8 @@ static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *
     if (*digits < '0' || *digits > '9' || *end != '\0' || errno == ERANGE || id > UINT32_MAX) {
         return false;
     }
-    *out = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
-                                 .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
+    // The body starts as a sentinel, so a rejected lookup that cleared it is caught too.
+    replay_sentinel_profile(out);
     const cyrinx_profile_v2_t before = *out;
     *status = cyrinx_profile_v2_get_by_id_all((uint32_t)id, out);
     // A rejected lookup leaves its output unchanged (cyrinx_profiles.h); one that wrote it fails
@@ -76,8 +86,6 @@ static inline void replay_damage_profile(int fault, uint32_t *struct_size, uint3
         *struct_size = size - 1;
 }
 
-// Byte written into output buffers before a call, so a probe can tell whether the call wrote them.
-enum { REPLAY_SENTINEL = 0xa5 };
 
 static inline bool replay_untouched(const uint8_t *bytes, size_t count) {
     for (size_t i = 0; i < count; i++)

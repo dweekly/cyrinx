@@ -14,8 +14,8 @@ static jbyteArray copy_bytes(JNIEnv *env, const uint8_t *data, jsize count) {
 // Returns the registry's status. The ID is the registry's unsigned key, carried in a jint as its
 // bit pattern, so every registry key can be asked for.
 static int32_t lookup_registered(jint id, cyrinx_profile_v2_t *profile) {
-    *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
-                                     .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
+    // The body starts as a sentinel, so a rejected lookup that cleared it is caught too.
+    replay_sentinel_profile(profile);
     const cyrinx_profile_v2_t before = *profile;
     int32_t status = cyrinx_profile_v2_get_by_id_all((uint32_t)id, profile);
     // A rejected lookup leaves its output unchanged (cyrinx_profiles.h). One that wrote it is
