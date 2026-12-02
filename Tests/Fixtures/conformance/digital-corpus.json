@@ -1,6 +1,6 @@
 {
  "schema": "cyrinx-batch-replay-corpus/1",
- "manifest_sha256": "250436aed176d35eb46204c788eb9c6b51edaff8cb80c3110bed6354b738a381",
+ "manifest_sha256": "7dee80a11a1544dd9f2c914af681ffbcca12c20e92bccf53844a844cf573da85",
  "note": "Observed by scripts/check-batch-replay.py --digital-only --write-corpus on macOS arm64. Generated and digital inputs only; no recording is among them.",
  "rows": [
   {"backend": "Accelerate", "binding": "C", "fixture": "clipped-capture", "status": 0, "identity": "4857a2cbe838b523e4a992fdc51bdfa516737bd8485bfebfe75cafa85c71dd5a", "profile_id": 61443, "receiver": 0, "reason": 6, "blocks_total": 4, "blocks_ok": 0, "validity_required": 4, "clipping": 11188, "nonfinite": 0, "payload_required": 1024, "frame_samples": 23040, "logical_samples": 28300, "payload_bytes": 1024, "mask": "0000", "valid_payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "evm_rms": 1.0326615291969279, "primary_holdout_pilot_rms": "inf", "mrc_holdout_pilot_rms": "inf"},

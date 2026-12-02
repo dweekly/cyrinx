@@ -766,7 +766,6 @@ def execute(args, report, controls=()):
         # Said aloud, so a digital run is never read as covering the recordings.
         print(f"--digital-only: skipping {len(skipped)} retained recordings not in the checkout: "
               + ", ".join(skipped), flush=True)
-        report["skipped"] = {"reason": "--digital-only: recording not in the checkout", "fixtures": skipped}
     # The tier names the evidence this run reads, whichever flags selected it.
     report["tier"] = "retained" if any("archive" in case for case in cases) else "digital"
     if not cases:
