@@ -56,6 +56,27 @@ def file_sha(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+def manifest_provenance(record):
+    """The replay list's provenance fields (check-batch-replay.py PROVENANCE_FIELDS) for one case,
+    from the same facts as its record in the separate provenance file."""
+    tx, rx = record["transmitter"], record["receiver"]
+    return {
+        "acquisition_date": record["acquired"],
+        "devices": f"{tx['device']} transmitting; {rx['model']} ({rx['serial']}) receiving",
+        "os_build": f"phone {rx['build']}; Mac not recorded",
+        "route": f"Mac speakers to {rx['model']} through desk air; {rx['route']}",
+        "sample_format": record["format"],
+        "sample_rate": 48000,
+        "channel_order": record["channel_order"],
+        "gain_volume": f"Mac output volume {tx['volume_percent']}%, muted {str(tx['muted']).lower()}; "
+                       f"phone gain {rx['gain']}",
+        "pose": record["pose"],
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, "
+                          "not a route qualification",
+        "custodian": record["custodian"],
+    }
+
+
 def cases(codec):
     rows, provenance = [], []
     for profile_id in PROFILES:
@@ -132,6 +153,7 @@ def cases(codec):
                     "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
                     "file_sha256": case["source_sha256"], "window_float32_sha256": case["pcm_sha256"],
                     "blocks_valid_verified_against_transmitter": f"{mask.count('1')}/{len(mask)}"})
+                case.update(origin="recorded", provenance=manifest_provenance(provenance[-1]))
     return rows, provenance
 
 
