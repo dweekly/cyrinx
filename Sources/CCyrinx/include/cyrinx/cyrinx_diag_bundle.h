@@ -274,8 +274,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_raw(const uint8_t *data, size_
  *
  * Size query: out NULL with out_capacity 0, or a capacity below the export's
  * length, returns CYRINX_STATUS_ERR_BUFFER_TOO_SMALL and writes only the length
- * to *out_bytes. INVALID_ARGUMENT for NULL data or out_bytes, or NULL out with
- * a nonzero capacity. The export is written only into the caller's buffer;
+ * to *out_bytes. INVALID_ARGUMENT for NULL data or out_bytes, NULL out with
+ * a nonzero capacity, or an output buffer that overlaps the bundle (the
+ * bundle is reread while the export is written), before anything is written.
+ * The export is written only into the caller's buffer;
  * the C library's number formatting may allocate internally (on macOS it does
  * on first use). Not real-time safe. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_to_json(const uint8_t *data, size_t length, uint8_t *out,

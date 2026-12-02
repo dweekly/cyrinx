@@ -370,9 +370,24 @@ static void write_bundle_json(json_writer *w, const uint8_t *data, size_t length
     put(w, "]}\n", 3);
 }
 
+/* True when [a, a + a_len) and [b, b + b_len) share a byte; ends saturate
+ * instead of wrapping. */
+static bool ranges_overlap(const void *a, size_t a_len, const void *b, size_t b_len) {
+    const uintptr_t a0 = (uintptr_t)a;
+    const uintptr_t b0 = (uintptr_t)b;
+    const uintptr_t a1 = a_len > UINTPTR_MAX - a0 ? UINTPTR_MAX : a0 + a_len;
+    const uintptr_t b1 = b_len > UINTPTR_MAX - b0 ? UINTPTR_MAX : b0 + b_len;
+    return a_len != 0u && b_len != 0u && a0 < b1 && b0 < a1;
+}
+
 cyrinx_abi_status_t cyrinx_diag_bundle_to_json(const uint8_t *data, size_t length, uint8_t *out,
                                                size_t out_capacity, size_t *out_bytes) {
     if (data == NULL || out_bytes == NULL || (out == NULL && out_capacity != 0u)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    /* The bundle is reread while the export is written, so the output may not
+     * share a byte with it. */
+    if (out != NULL && ranges_overlap(data, length, out, out_capacity)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     cyrinx_diag_bundle_info_t info;

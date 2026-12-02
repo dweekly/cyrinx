@@ -76,6 +76,37 @@ import Testing
         #expect(cyrinx_diag_bundle_to_json(nil, 0, nil, 0, &written) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
+    /// The export rereads the bundle while writing, so an output buffer that shares any byte with
+    /// the bundle is refused before anything is written: the fixture in a buffer large enough for
+    /// its export, passed as both input and output, once at the same address and once shifted by
+    /// one byte. A buffer that only touches the bundle's end is accepted.
+    @Test func overlappingInputAndOutputAreRefused() throws {
+        let bundle = try Self.fixtureBundle()
+        let (_, expected) = Self.json(bundle)
+        let capacity = bundle.count + expected.count + 1
+        var shared = bundle + [UInt8](repeating: 0x5A, count: capacity - bundle.count)
+        let before = shared
+        for shift in [0, 1] {
+            var written = 0
+            let status = shared.withUnsafeMutableBufferPointer { buffer -> cyrinx_abi_status_t in
+                let base = buffer.baseAddress!
+                return cyrinx_diag_bundle_to_json(
+                    base, bundle.count, base + shift, buffer.count - shift, &written)
+            }
+            #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT, "shift \(shift)")
+            #expect(written == 0)
+            #expect(shared == before)
+        }
+        var written = 0
+        let status = shared.withUnsafeMutableBufferPointer { buffer -> cyrinx_abi_status_t in
+            let base = buffer.baseAddress!
+            return cyrinx_diag_bundle_to_json(
+                base, bundle.count, base + bundle.count, buffer.count - bundle.count, &written)
+        }
+        #expect(status == CYRINX_STATUS_OK)
+        #expect(Array(shared[bundle.count..<(bundle.count + written)]) == expected)
+    }
+
     @Test func valuesJSONCannotHoldAreStrings() throws {
         let text = (String(bytes: Self.json(try Self.fixtureBundle()).1, encoding: .utf8) ?? "")
         // The fixture batch result has evm 0.125, a primary pilot RMS of -0.0 and an MRC RMS of
