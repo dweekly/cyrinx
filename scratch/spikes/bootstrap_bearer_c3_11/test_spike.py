@@ -282,7 +282,9 @@ def test_a_missing_capture_file_is_an_incomplete_run_not_a_crash(tmp_path, monke
     for stem in spike.CROSSCAL[1:]:
         _crosscal(tmp_path / (stem + ".npz"), np.ones(10))
     monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path))
-    spike.build_channel_cache(str(tmp_path / "ch.npz"))
+    monkeypatch.setattr(spike, "CACHE", str(tmp_path / "ch.npz"))   # as run() sets it
+    spike.build_channel_cache()
+    assert (tmp_path / "ch.npz").exists()
     tones, _ = spike.fa_corpus_info()
     assert len(tones) == 12
     missing = spike.completeness([], [], [], [], {"retained_room_tone_arrays": len(tones)})

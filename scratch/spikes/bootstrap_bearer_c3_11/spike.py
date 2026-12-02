@@ -118,8 +118,9 @@ def acq_events(rcv):
 
 
 # ------------------------------------------------------------------ channels
-def build_channel_cache(path=CACHE):
+def build_channel_cache(path=None):
     """Deconvolve the retained crosscal recordings once (measured responses + room tone)."""
+    path = path or CACHE                      # run() moves CACHE into its staging directory
     import acquire
     import freqresp as F
     _, inv = F.make_ess(amp=F.AMP)
