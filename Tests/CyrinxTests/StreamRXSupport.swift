@@ -88,7 +88,7 @@ enum SRX {
     }
 
     /// Frames of `profile` separated by the given silences: `silences[k]` precedes frame k and
-    /// the last entry follows the final frame. Every sample carries low-level noise when
+    /// the last entry (at least the receiver's tail margin) follows the final frame. Every sample carries low-level noise when
     /// `noise` is nonzero. The second channel, when present, is a scaled copy with its own noise.
     static func capture(
         _ profile: cyrinx_profile_v2_t, channels: Int, silences: [Int], seed: UInt64, noise: Float = 0
@@ -106,7 +106,10 @@ enum SRX {
             payloads.append(payload)
             primary += frame
         }
-        primary += [Float](repeating: 0, count: silences[silences.count - 1])
+        // The receiver decodes a frame once its tail margin has arrived; a capture that ends
+        // sooner holds back its last frame, so the trailing silence is at least that margin.
+        primary += [Float](
+            repeating: 0, count: max(silences[silences.count - 1], Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES)))
         var interleaved = [Float](repeating: 0, count: primary.count * channels)
         for i in primary.indices {
             interleaved[i * channels] = primary[i] + noise * rng.unit()
@@ -332,8 +335,10 @@ extension SRX {
         capture.interleaved.withUnsafeBufferPointer { buffer in
             var position = 0
             for chunk in chunks {
-                rx.push(buffer, from: position, to: position + chunk)
-                position += chunk
+                // A schedule may sum past the capture's end; never push past it.
+                let end = min(position + chunk, capture.sampleFrames)
+                rx.push(buffer, from: position, to: end)
+                position = end
                 let action = rng.below(8)
                 if action < 6 {
                     rx.process()

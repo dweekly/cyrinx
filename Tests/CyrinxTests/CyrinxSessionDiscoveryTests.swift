@@ -27,20 +27,23 @@ import Testing
         return nil
     }
 
-    @Test func twoPeersFindEachOtherAcrossAThousandSeedsIncludingSimultaneousStarts() throws {
+    @Test(.tags(.manySeeds)) func twoPeersFindEachOtherAcrossAThousandSeedsIncludingSimultaneousStarts()
+        throws
+    {
         var times: [UInt64] = []
-        for seed in UInt64(1)...1000 {
+        for seed in testSeeds(1000) {
             let when = try #require(try Self.mutualDiscovery(seed: seed, limit: 120_000), "seed \(seed)")
             times.append(when)
         }
         times.sort()
         // Measured with the defaults on 2026-12-01: median 14750, 90th
         // percentile 34750, slowest 93750 ticks. The bounds leave some margin.
-        #expect(times[899] <= 40_000 && times[999] <= 120_000)
+        // The percentile bound was measured over 1000 seeds; a capped run checks the deadline only.
+        #expect(times.count < 1000 || times[899] <= 40_000)
     }
 
-    @Test func fiveAdvertisersAllFindOneAnother() throws {
-        for seed in UInt64(1)...100 {
+    @Test(.tags(.manySeeds)) func fiveAdvertisersAllFindOneAnother() throws {
+        for seed in testSeeds(100) {
             let air = try VirtualAir(count: 5, seed: seed, faults: Self.lossy)
             for node in 0..<5 { air.start(node, at: 0) }
             // Five beaconing nodes collide often, so an observation can expire
@@ -106,6 +109,33 @@ import Testing
         #expect(lost == [CYRINX_SESSION_REASON_PEER_EXPIRED.rawValue])
     }
 
+    @Test func aBeaconCutOffByStopIsNotHeard() throws {
+        let air = try VirtualAir(count: 2, seed: 1, faults: AirFaults())
+        air.start(0, at: 0)
+        air.start(1, at: 0)
+        var tick: UInt64 = 0
+        while !air.frames.contains(where: { $0.sender == 1 && $0.end > tick }) && tick < 60_000 {
+            tick += 1
+            air.run(until: tick)
+        }
+        try #require(air.nodes[0].peers().isEmpty, "node 0 must not have heard node 1 yet")
+        air.schedule(
+            at: tick + 1, node: 1, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_STOP)))
+        air.run(until: tick + 5000)
+        #expect(air.nodes[0].peers().isEmpty)
+        #expect(
+            air.nodes[0].snapshot().stale_results == 0, "the virtual host replaced and disarmed its timers")
+    }
+
+    @Test func aFrameCutToNothingDoesNotCollide() {
+        let heard = VirtualAir.Frame(sender: 0, start: 2243, end: 3373, bytes: [], listeners: [:])
+        let cut = VirtualAir.Frame(sender: 1, start: 3192, end: 3192, cut: true, bytes: [], listeners: [:])
+        #expect(!VirtualAir.overlap(heard, cut))
+        #expect(
+            VirtualAir.overlap(
+                heard, VirtualAir.Frame(sender: 1, start: 3192, end: 3200, bytes: [], listeners: [:])))
+    }
+
     @Test func aGivenSeedGivesByteIdenticalTraces() throws {
         func trace(_ seed: UInt64) throws -> [[UInt8]] {
             let air = try VirtualAir(count: 3, seed: seed, faults: Self.lossy)
@@ -152,9 +182,18 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
         var expected: [UInt8] = [0x11, 0x11, 0xBE, 0xEF, UInt8(id >> 24), UInt8((id >> 16) & 0xFF)]
         expected += [UInt8((id >> 8) & 0xFF), UInt8(id & 0xFF), UInt8(nonce >> 8), UInt8(nonce & 0xFF)]
         #expect(Array(bytes.prefix(10)) == expected)
-        #expect(bytes[12] == 0 && bytes[13] == 0, "not accepting, not seeking, no security")
+        #expect(
+            bytes[12] == 0x01 && bytes[13] == 0, "accepting inbound (the default), not seeking, no security")
         let crc = sessionCRC16(Array(bytes.prefix(14)))
         #expect(bytes[14] == UInt8(crc >> 8) && bytes[15] == UInt8(crc & 0xFF))
+        // Not accepting inbound: the flag is clear (landing review of #166, round 6).
+        let closed = try SessionEngine {
+            $0.beacon_interval_ticks = 1
+            $0.beacon_jitter_ticks = 250
+            $0.association_flags = 0
+        }
+        let quiet = try #require(firstBeacon(closed))
+        #expect(withUnsafeBytes(of: quiet.control) { $0[12] } == 0)
     }
 
     @Test func foundUpdatedEchoForeignServiceAndCorruptFrames() throws {
@@ -317,6 +356,25 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
         #expect(stale.stale && stale.effects.isEmpty, "a stale callback starts no transmission")
         let otherRun = engine.receive(makeBeacon(sender: 0x77, nonce: 1), epoch: 99)
         #expect(otherRun.stale && engine.peers().isEmpty)
+    }
+
+    @Test func aRenewedIdentityStartsItsOwnCollisionWindow() throws {
+        let engine = try engine { $0.peer_expiry_ticks = 45_000 }
+        let first = engine.snapshot()
+        let clash = makeBeacon(
+            sender: first.local_wire_id, nonce: UInt16(truncatingIfNeeded: first.local_nonce &+ 1))
+        engine.now = 100
+        engine.receive(clash)
+        engine.now = 8100
+        engine.receive(clash)
+        let second = engine.snapshot()
+        let next = makeBeacon(
+            sender: second.local_wire_id, nonce: UInt16(truncatingIfNeeded: second.local_nonce &+ 1))
+        engine.now = 40_100
+        engine.receive(next)
+        engine.now = 49_100
+        engine.receive(next)
+        #expect(engine.snapshot().local_wire_id != second.local_wire_id)
     }
 
     @Test func collisionEvidenceSpansAFullTransmitCycle() throws {

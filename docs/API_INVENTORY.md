@@ -23,45 +23,56 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 1986 classified identities comprise the complete surface emitted by the
+<!-- inventory:generated:begin totals -->
+The 2496 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 452 | 115 | 746 |
-| C | 45 | 99 | 970 | 126 | 1240 |
-| **Total** | **98** | **225** | **1422** | **241** | **1986** |
+| C | 45 | 99 | 1480 | 126 | 1750 |
+| **Total** | **98** | **225** | **1932** | **241** | **2496** |
+<!-- inventory:generated:end totals -->
 
-The Swift total includes 737 source-declared entries and nine source-less
-protocol-witness initializers emitted even with
-`--skip-synthesized-members`. Those nine are classified with their owning
-types. Public conformance relationships are recorded on their owner entries.
-Sixty-seven entries are marked macOS-only: the raw macOS link/diagnostic surface,
-four system-volume methods, the 41 entries of the C3-14 device-backed
-`StreamAudioLink`, and the 7 entries of `LiveLinkAudioIO`. The remaining 679 form
-the current portable Swift extraction surface.
+<!-- inventory:generated:begin swift-surface -->
+The Swift total includes 737 source-declared entries and 9 source-less
+entries. Of the Swift entries, 67 are marked macOS-only and 679 form the
+current portable Swift extraction surface.
+<!-- inventory:generated:end swift-surface -->
+
+The source-less entries are protocol-witness initializers emitted even with
+`--skip-synthesized-members`; they are classified with their owning types.
+Public conformance relationships are recorded on their owner entries. The
+macOS-only entries are the raw macOS link/diagnostic surface, four system-volume
+methods, the 41 entries of the C3-14 device-backed `StreamAudioLink`, and the 7
+entries of `LiveLinkAudioIO`.
 
 The C total includes all declarations from every header in
 `Sources/CCyrinx/include/cyrinx`, whether or not the declaration currently uses
 `CYRINX_API`.
 
+<!-- inventory:generated:begin c-headers -->
 | C header | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | `cyrinx.h` | 19 | 36 | 1 | 87 | 143 |
+| `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
+| `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_bulk.h` | 26 | 63 | 15 | 0 | 104 |
+| `cyrinx_control.h` | 0 | 0 | 144 | 0 | 144 |
+| `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
+| `cyrinx_diag_kinds.h` | 0 | 0 | 138 | 0 | 138 |
 | `cyrinx_fft.h` | 0 | 0 | 10 | 0 | 10 |
 | `cyrinx_guidance.h` | 0 | 0 | 0 | 21 | 21 |
+| `cyrinx_link.h` | 0 | 0 | 184 | 0 | 184 |
+| `cyrinx_measure.h` | 0 | 0 | 90 | 0 | 90 |
 | `cyrinx_phy.h` | 0 | 0 | 28 | 0 | 28 |
-| `cyrinx_sounder.h` | 0 | 0 | 1 | 18 | 19 |
-| `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
 | `cyrinx_profiles.h` | 0 | 0 | 92 | 0 | 92 |
-| `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
-| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
 | `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
-| `cyrinx_control.h` | 0 | 0 | 144 | 0 | 144 |
-| `cyrinx_session.h` | 0 | 0 | 220 | 0 | 220 |
+| `cyrinx_session.h` | 0 | 0 | 370 | 0 | 370 |
+| `cyrinx_sounder.h` | 0 | 0 | 1 | 18 | 19 |
 | `cyrinx_stream_rx.h` | 0 | 0 | 118 | 0 | 118 |
-| `cyrinx_link.h` | 0 | 0 | 178 | 0 | 178 |
+| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
+<!-- inventory:generated:end c-headers -->
 
 ## Reviewed Swift decisions
 
@@ -177,10 +188,21 @@ The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
 transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
 experimental until C3-10 promotes.
 
+The 118 entries of `cyrinx_stream_rx.h`, the C3-09 bounded streaming
+receiver, are new surface classified experimental until C3-09 promotes.
+
+The entries of `cyrinx_measure.h`, the C3-20a canonical link measurements
+([MEASUREMENTS.md](MEASUREMENTS.md)), are new surface classified experimental
+until C3-20a promotes.
+
 The entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11) codec
 over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
 ([CONTROL_BEARER.md](CONTROL_BEARER.md)), are new surface classified
 experimental until C3-12 promotes.
+
+The entries of `cyrinx_diag.h` and `cyrinx_diag_kinds.h`, the C core part of
+C3-26 structured diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new
+surface classified experimental until C3-26 promotes.
 
 ### Replace
 
@@ -273,13 +295,17 @@ preprocessor branches. Conditional macro definitions remain allowed because
 their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
-Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1986 entries. File, line, and declaration spelling
-are not identity. A separate SHA-256 fingerprint covers normalized declaration,
-availability, conformances, enum value/order, field order, and source
-attributes. A signature change therefore preserves the classification while
-requiring explicit review. A future same-path overload collision must add a
-reviewed discriminator based on external labels and canonical parameter types.
+Stable IDs use language, module, declaration kind, and public path. File, line,
+and declaration spelling are not identity. A separate SHA-256 fingerprint covers
+normalized declaration, availability, conformances, enum value/order, field
+order, and source attributes. A signature change therefore preserves the
+classification while requiring explicit review. A future same-path overload
+collision must add a reviewed discriminator based on external labels and
+canonical parameter types.
+
+<!-- inventory:generated:begin paths -->
+Current stable IDs are unique across all 2496 entries.
+<!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow
 

@@ -121,18 +121,25 @@ How it decides, all on absolute sample positions:
    computed in blocks of 10,625 lags (one 16,384-point FFT each) on a grid
    anchored at the start of the current continuous segment. A block is
    computed only when all of its samples have arrived. The first lag where
-   either channel reaches the threshold is the detection. A window far
+   either channel's |correlation| reaches the threshold is the detection, so
+   an inverted polarity detects alike. A window far
    quieter (90 dB) than the loudest in its block is floored so FFT rounding
    cannot fake a correlation.
 2. **Refine.** Each channel's frame start is the lag of its largest
-   |correlation| from 480 lags before to 2,400 after the detection.
-3. **Decode.** Once every sample of a class's frame has arrived, each class
+   |correlation| from 480 lags before to 2,400 after the detection among lags
+   that pass the threshold; a channel with none is untimed (not decoded, not
+   awaited, and reporting the timed channel's start).
+3. **Decode.** Once every sample of a timed channel's frame has arrived, each class
    is tried, shortest frame first: tone energies by Goertzel over each symbol
    after the skip, the strongest of 16 tones per block, the best/second ratio
    below 1.3 marking an erasure (at most four per codeword, least confident
    first), RS errors-only then with erasures, then the CRC, length and padding
    checks. Two channels try channel 0, channel 1, then the sum of both energy
-   matrices each normalized to unit total, as `mfsk.demodulate` does.
+   matrices each normalized to unit total, as `mfsk.demodulate` does. If a
+   gap ends the segment first, a channel whose own frame lies wholly before
+   it is still decoded alone; the combined path needs both. Only a channel
+   whose own correlation reaches the threshold near the detection is decoded
+   (alone or combined), so a reported start is always a located chirp.
 4. **Resume.** After a delivery the search resumes 480 samples before the
    frame's end, so a frame sent back to back is not stepped over; after a
    detection that decodes as nothing, 2,400 samples after the detection.
@@ -157,9 +164,12 @@ and a GAP event reports the gap; the next segment starts a new grid.
 
 **Threshold.** The default, 0.12, sits below the lowest true-chirp correlation
 the C3-11 spike measured in its rooms (0.15; the spike's own 0.20 missed real
-frames there). It is provisional: it rests on one desk's rooms, and a held-out
-comparison should set it. A false detection costs worker time and delays the
-search, never a false message: the CRC, length and padding checks still apply.
+frames there). In this receiver's tests it produced no detection at all in
+five minutes each of white and pink noise and in 71 s of every bulk OFDM
+profile's frames. It is provisional: it rests on one desk's rooms and
+synthetic noise, and a held-out comparison should set it. A false detection
+costs worker time and delays the search, never a false message: the CRC, length
+and padding checks still apply.
 
 ## Error-correcting code
 
@@ -198,13 +208,13 @@ Transmitter (`Tests/CyrinxTests/CyrinxControlEncodeTests.swift`):
 - the geometry table, frame lengths and argument checks (unknown class or
   geometry, payload longer than its slot, short buffer, size query).
 
-Receiver (`CyrinxControlRxTests.swift`):
+Receiver (`CyrinxControlRxTests.swift`, `CyrinxControlRxGapTests.swift`):
 
 - every class at every geometry, full and short payloads, after silence in
   light noise: delivered once, with its class, payload and exact start and
   end sample;
 - **chunk independence**: a stream of four deliverable frames (two back to
-  back), noise that forces RS corrections, a declared gap and a frame cut by
+  back), noise, a tone that forces an RS correction (asserted), a declared gap and a frame cut by
   it, mono and stereo, pushed as one sample at a time, as four seeded random
   chunk sequences (1 to 50,000 frames) with `process` called after a random
   third of the pushes, and with pushes ending one before, at and one after
@@ -216,9 +226,24 @@ Receiver (`CyrinxControlRxTests.swift`):
 - `push` and `declare_gap` make no allocator call, in 48,000+ calls of 1 to
   4,096 frames, counted by the `CRealtimeProbe` allocator hook, whose negative
   control (one malloc and free) is counted; `process` made none either;
+- a gap that cuts only the later channel's copy of a frame still delivers it
+  from the earlier channel;
+- the worker never consumes past the producer position a snapshot reports;
+- a start comes only from a lag passing the threshold (a tone in a weak frame's
+  gap does not move it 564 samples late), and a channel with no chirp does not
+  hold up a complete frame on the other;
+- a stereo frame whose channel 0 lost its chirp is timed by channel 1; an
+  inverted copy of a weak frame under a 1 kHz hum gives byte-identical events;
+  a crossing whose candidate is abandoned still counts as a detection;
 - configuration, NULL and index-ceiling checks (a gap declared to just below
   2^62 is reported, a frame there is delivered, pushes past it are refused,
-  run under AddressSanitizer), class masks, and reset.
+  run under AddressSanitizer), class masks, and reset;
+- overflow keeps the prefix and reports the dropped range exactly; a frame cut
+  by it is abandoned and the next frame is delivered at its true index;
+  exhausted gap records merge input into one waiting gap without losing any of
+  the range; declared and zero-length gaps; a full event queue makes `process`
+  return BUSY and lose nothing; NaN and infinite samples are zeroed and
+  counted.
 
 Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
 
@@ -235,16 +260,86 @@ Error-correcting code (`Tests/CyrinxTests/CyrinxRS16Tests.swift`):
   out-of-range erasures, more than four erasures; no output is written on
   refusal.
 
+## Simulated channels
+
+`CyrinxControlChannelTests` and `CyrinxControlCoexistenceTests` print these
+counts (`control-channel:` and `control-false:` lines in `swift test`
+output); seeds are fixed, so the default FFT backend reproduces them. Each
+trial is one 16-byte beacon at a random offset in silence, streamed in
+4,800-sample pushes through the receiver. "Delivered" means exactly one
+message, the right class and payload, starting within the stated tolerance;
+"detected" counts trials where a preamble was found at all. All channels are
+synthetic.
+
+**White noise** (Gaussian, full band; SNR against the symbols' RMS), 12
+trials per cell:
+
+| SNR | `S120_K45` | `S240_K165` | `S360_K285` |
+|---|---:|---:|---:|
+| 0 dB | 12 | 12 | 12 |
+| -6 dB | 12 | 12 | 12 |
+| -10 dB | 12 | 12 | 12 |
+| -14 dB | 11 | 9 | 10 |
+
+Every geometry integrates the same 75 ms window per symbol (symbol minus
+skip), so white noise affects them alike; the -14 dB differences are trial
+noise, not a geometry effect. Every failure at -14 dB was detected and failed
+to decode.
+
+**Clock offset** (windowed-sinc resampling by 1 + ppm/10^6, 20 dB SNR), 4
+trials per cell: 0, ±8, ±30 and ±60 ppm all delivered 4 of 4 at every
+geometry, starts within 2 samples of the resampled position. At 60 ppm a
+9.17 s frame drifts 26 samples and the tones move under 1 Hz against a
+102 Hz spacing, so this was expected.
+
+**Exponential echo** (a unit direct path plus a Gaussian tail whose energy
+decays 10 dB in T10, scaled to a direct-to-reverberant ratio, cut at -26 dB;
+20 dB SNR; a start within 2,400 samples of the direct path counts), 8 trials
+per cell:
+
+| T10 | DRR | `S120_K45` | `S240_K165` | `S360_K285` |
+|---|---|---:|---:|---:|
+| 45 ms | -6 dB | 8 | 8 | 8 |
+| 80 ms | -6 dB | 8 | 8 | 8 |
+| 123 ms | -6 dB | 5 | 8 | 8 |
+| 123 ms | -12 dB | 3 | 8 | 8 |
+| 250 ms | -12 dB | 0 | 4 | 8 |
+
+Every trial was detected. As the tail lengthens, the previous symbol's echo
+reaches each geometry's 75 ms window after its skip: the 120 ms geometry
+degrades at 123 ms and decodes nothing at 250 ms, the 240 ms geometry loses
+half at 250 ms, and the 360 ms geometry decodes every trial. That is the
+direction the spike's post hoc exploration pointed. The spike's measured
+rooms were harsher still for the 120 ms geometry, which decoded no
+phone-to-Mac beacon there (-10 dB spreads 99 to 123 ms) even with the true
+frame start supplied: the measured responses are not exponential Gaussian
+tails, and they carry room tone.
+
+**False detections** at the default threshold (0.12):
+
+| Input | Geometry | Detections | Messages delivered |
+|---|---|---:|---:|
+| White noise, 5 min | `S120_K45`, `S360_K285` | 0, 0 | 0, 0 |
+| Pink noise, 5 min | `S120_K45`, `S360_K285` | 0, 0 | 0, 0 |
+| Every bulk OFDM profile's frames back to back, 71 s | all three | 0, 0, 0 | 0, 0, 0 |
+
+**Back to back with bulk frames.** ACK, a bulk frame (profile 8), beacon,
+bulk frame, with no silence between them, at every geometry: both control
+messages are delivered; the ACK's `frame_end_sample` and the beacon's
+`frame_start_sample` bracket exactly the bulk frame's samples (compared
+sample for sample), which the batch decoder decodes.
+
 ## What is and is not established
 
 - Established, digitally: the C transmitter reproduces the Python reference's
   frames; the C code reproduces the Python code's encodings and decodes; the
   streaming receiver's decisions do not depend on chunking or threading, and
-  its producer path does not allocate.
+  its producer path does not allocate; the delivery and false-detection counts
+  above, on synthetic channels only.
 - Not established: anything about this C implementation over the air. The
   only acoustic evidence for this waveform is the Python floor's earlier
   decodes and the spike's simulated and measured-room results, which used the
-  Python code. Which geometry and threshold should be the defaults is open.
+  Python code. Which geometry and threshold should be the defaults is open (issue #152 asks for the polarity check in that comparison).
 - Not built: integration with the queued transmitter (`cyrinx_stream_tx.h`,
   which today renders bulk frames only) and with the session engine; Swift
   and JNI bindings; the C3-12 merge gate's cross-binding interoperation.

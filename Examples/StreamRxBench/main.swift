@@ -17,15 +17,25 @@ struct Options {
 
     init(_ arguments: [String]) {
         var index = 1
-        while index + 1 < arguments.count {
+        while index < arguments.count {
+            let flag = arguments[index]
+            guard index + 1 < arguments.count else { fail("missing value for \(flag)") }
             let value = arguments[index + 1]
-            switch arguments[index] {
-            case "--profile": profile = UInt32(value) ?? profile
-            case "--frames": frames = Int(value) ?? frames
-            case "--channels": channels = Int(value) ?? channels
-            case "--chunk": chunk = Int(value) ?? chunk
-            case "--repeats": repeats = Int(value) ?? repeats
-            default: break
+            func positive(_ limit: Int = Int.max) -> Int {
+                guard let parsed = Int(value), parsed > 0, parsed <= limit else {
+                    fail("\(flag) needs a positive integer, got \(value)")
+                }
+                return parsed
+            }
+            switch flag {
+            case "--profile":
+                guard let parsed = UInt32(value) else { fail("--profile needs a profile ID, got \(value)") }
+                profile = parsed
+            case "--frames": frames = positive()
+            case "--channels": channels = positive(2)
+            case "--chunk": chunk = positive(Int(CYRINX_STREAM_RX_MAX_CHUNK_FRAMES))
+            case "--repeats": repeats = positive()
+            default: fail("unknown option \(flag)")
             }
             index += 2
         }
@@ -78,6 +88,9 @@ func streamOnce(
     config.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE
     config.abi_version = CYRINX_STREAM_RX_CONFIG_ABI_VERSION
     config.channel_count = UInt32(options.channels)
+    // Room for two chunks, so a chunk is never dropped while the worker catches up after it.
+    config.ingress_capacity_frames = UInt64(
+        min(max(2 * options.chunk, 96_000), Int(CYRINX_STREAM_RX_MAX_INGRESS_FRAMES)))
     var handle: OpaquePointer?
     guard cyrinx_stream_rx_create(&profile, &config, nil, &handle) == CYRINX_STATUS_OK, let rx = handle else {
         fail("create failed")
@@ -97,16 +110,23 @@ func streamOnce(
         while position < sampleFrames {
             let count = min(options.chunk, sampleFrames - position)
             let pushBegin = threadSeconds()
-            _ = cyrinx_stream_rx_push(rx, buffer.baseAddress! + position * options.channels, count)
+            let pushed = cyrinx_stream_rx_push(rx, buffer.baseAddress! + position * options.channels, count)
+            guard pushed == CYRINX_STATUS_OK else { fail("push dropped audio (status \(pushed))") }
             pushTime += threadSeconds() - pushBegin
             position += count
-            _ = cyrinx_stream_rx_process(rx)
-            while cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
-                == CYRINX_STATUS_OK
-            {
-                if event.kind == CYRINX_STREAM_RX_EVENT_FRAME && event.blocks_ok == event.blocks_total {
-                    complete += 1
+            // Process until the worker has consumed everything pushed, draining whenever the
+            // event queue fills (process then returns ERR_BUSY).
+            while true {
+                let processed = cyrinx_stream_rx_process(rx)
+                while cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
+                    == CYRINX_STATUS_OK
+                {
+                    if event.kind == CYRINX_STREAM_RX_EVENT_FRAME && event.blocks_ok == event.blocks_total {
+                        complete += 1
+                    }
                 }
+                if processed == CYRINX_STATUS_OK { break }
+                guard processed == CYRINX_STATUS_ERR_BUSY else { fail("process failed (status \(processed))") }
             }
         }
     }
@@ -120,7 +140,7 @@ let options = Options(CommandLine.arguments)
 var profile = cyrinx_profile_v2_t()
 profile.struct_size = CYRINX_PROFILE_V2_SIZE
 profile.abi_version = CYRINX_PROFILE_V2_ABI_VERSION
-guard cyrinx_profile_v2_get_by_id(options.profile, &profile) == CYRINX_STATUS_OK else { fail("unknown profile") }
+guard cyrinx_profile_v2_get_by_id_all(options.profile, &profile) == CYRINX_STATUS_OK else { fail("unknown profile") }
 var sizing = cyrinx_batch_result_t()
 sizing.struct_size = CYRINX_BATCH_RESULT_V1_SIZE
 sizing.abi_version = CYRINX_BATCH_RESULT_ABI_VERSION
@@ -141,7 +161,9 @@ let audioSeconds = Double(mono.count) / Double(profile.sample_rate)
 let runs = (0..<options.repeats).map { _ in
     streamOnce(&profile, options, interleaved, payloadBytes: payloadBytes, blocks: Int(sizing.blocks_total))
 }.sorted { $0.factor < $1.factor }
-let median = runs[runs.count / 2]
+// The middle run; for an even count, the slower of the two middle runs, so every reported
+// metric comes from one actual run and the factor is never overstated.
+let median = runs[(runs.count - 1) / 2]
 print("profile \(options.profile), \(options.channels) channel(s), \(options.frames) frames, chunk \(options.chunk)")
 print(String(format: "audio %.2f s per run, %d runs", audioSeconds, options.repeats))
 print(
