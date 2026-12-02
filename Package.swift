@@ -15,7 +15,9 @@ let package = Package(
         .executable(name: "cyrinx-example-large-payload", targets: ["ExampleLargePayload"]),
         .executable(name: "cyrinx-example-android-hil", targets: ["ExampleAndroidHIL"]),
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
-        .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"])
+        .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
+        .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
+        .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
         .target(
@@ -65,6 +67,17 @@ let package = Package(
             dependencies: ["Cyrinx"],
             path: "Examples/SimulationBench"
         ),
+        .executableTarget(
+            name: "StreamRxBench",
+            dependencies: ["CCyrinx"],
+            path: "Examples/StreamRxBench"
+        ),
+        // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
+        .executableTarget(
+            name: "DiagJSON",
+            dependencies: ["CCyrinx"],
+            path: "Examples/DiagJSON"
+        ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove
         // the portable-C side can read/size the golden artifacts.
@@ -107,11 +120,23 @@ let package = Package(
             path: "Tests/CRealtimeProbe",
             publicHeadersPath: "include"
         ),
+        // Test-support C target: fault injection for the streaming receiver's
+        // real-time-path negative controls, through its internal header. Not a
+        // product.
+        .target(
+            name: "CStreamRxDiagnostics",
+            dependencies: ["CCyrinx"],
+            path: "Tests/CStreamRxDiagnostics",
+            publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath(".")
+            ]
+        ),
         .testTarget(
             name: "CyrinxTests",
             dependencies: [
                 "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics",
-                "CRealtimeProbe"
+                "CRealtimeProbe", "CStreamRxDiagnostics"
             ],
             path: "Tests/CyrinxTests"
         )

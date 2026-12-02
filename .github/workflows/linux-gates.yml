@@ -1,0 +1,248 @@
+# The repository's deterministic gates that run on Linux, on GitHub-hosted ubuntu-24.04 runners.
+#
+# Every tool is a pinned version from scripts/ci/toolchain.sh. Each job unpacks its tools into a
+# fresh directory from archives checked against their pinned SHA-256; actions/cache keeps the
+# downloaded archives between runs only to save download time, and the script checks every
+# cached archive against its pin again before unpacking it (a cache hit is never trusted). Each
+# job prints its tool versions, keeps every gate's full log under artifacts/ci-logs/, and uploads
+# those logs (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
+# its job. CONTRIBUTING.md lists the local command for each step and the gates that only run
+# locally on macOS, which this workflow does not cover.
+#
+# Pull requests from forks run here too. That is safe because these jobs run on GitHub's
+# disposable hosted machines, use no secrets, and get a read-only token (permissions below);
+# there is deliberately no pull_request_target trigger.
+name: linux-gates
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_NO_CACHE_DIR: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  static:
+    name: Claims, format, lint, API inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift static
+      - name: Create the Python environment
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements.txt
+      - name: Report tool versions
+        run: |
+          uname -srm
+          scripts/ci/toolchain.sh versions swift static
+          .venv/bin/python --version
+          .venv/bin/clang-format --version
+          echo "PATH=$PATH"
+      - name: Claims gate negative fixtures
+        run: scripts/ci/step.sh claims-self-test ./scripts/check-claims.sh --self-test
+      - name: Claims gate
+        run: scripts/ci/step.sh claims ./scripts/check-claims.sh
+      - name: Format and vendored-source integrity
+        run: PATH="$PWD/.venv/bin:$PATH" scripts/ci/step.sh format ./scripts/format-check.sh
+      - name: SwiftLint baseline and ShellCheck
+        run: scripts/ci/step.sh lint ./scripts/lint.sh
+      - name: API inventory checker tests and structure
+        run: |
+          scripts/ci/step.sh api-inventory-tests ./scripts/check-api-inventory.sh --test
+          scripts/ci/step.sh api-inventory-test-results .venv/bin/python scripts/ci/check-test-results.py \
+            unittest-log artifacts/ci-logs/api-inventory-tests.log
+          scripts/ci/step.sh api-inventory-structure ./scripts/check-api-inventory.sh --structural-only
+      - name: Skipped-test detector negative controls
+        run: scripts/ci/step.sh test-results-self-test .venv/bin/python scripts/ci/check-test-results.py --self-test
+      - name: Keep logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
+
+  c-core:
+    name: C core replay (KISS FFT, ASan/UBSan), Swift and JNI bindings, Android ABI layout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-c-core-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift jdk kotlin android
+      - name: Create the Python environment
+        run: python3 -m venv .venv
+      - name: Report tool versions
+        run: |
+          uname -srm
+          scripts/ci/toolchain.sh versions swift jdk kotlin android
+          .venv/bin/python --version
+          ld --version | head -n 1
+      - name: Batch replay of the checkout fixtures (C direct and sanitized, Swift, Kotlin/JNI)
+        run: scripts/ci/step.sh batch-replay .venv/bin/python scripts/check-batch-replay.py --digital-only
+      - name: Replay negative controls
+        run: |
+          scripts/ci/step.sh mask-order .venv/bin/python Tests/BatchReplay/check-mask-order.py
+          scripts/ci/step.sh manifest-validation .venv/bin/python Tests/BatchReplay/check-manifest-validation.py
+          scripts/ci/step.sh negative-controls-self-test .venv/bin/python Tests/BatchReplay/check-negative-controls.py --self-test
+          scripts/ci/step.sh negative-controls .venv/bin/python Tests/BatchReplay/check-negative-controls.py
+      - name: C structure layout on the four Android ABIs (NDK)
+        run: scripts/ci/step.sh abi-layout .venv/bin/python scripts/check-abi-layout.py
+      - name: Keep reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c-core-reports
+          path: artifacts/conformance/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c-core-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
+
+  android:
+    name: Android chat and HIL apps (Gradle unit tests and debug builds)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-android-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github jdk android
+      - name: Let Gradle use only the pinned JDKs
+        run: |
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          {
+            echo "org.gradle.java.installations.auto-download=false"
+            echo "org.gradle.java.installations.auto-detect=false"
+            echo "org.gradle.java.installations.paths=$CYRINX_GRADLE_JDKS"
+          } >"$gradle_home/gradle.properties"
+          cat "$gradle_home/gradle.properties"
+          # Ask Google's repository and its Maven Central mirror before Central, which rate-limits
+          # (HTTP 429) some hosted runners; the script explains why.
+          mkdir -p "$gradle_home/init.d"
+          cp scripts/ci/gradle-repositories.init.gradle.kts "$gradle_home/init.d/"
+      - name: Create the Python environment
+        run: python3 -m venv .venv
+      - name: Report tool versions
+        run: |
+          uname -srm
+          scripts/ci/toolchain.sh versions jdk android
+          .venv/bin/python --version
+          (cd Apps/Chat/android && ./gradlew --no-daemon --version)
+          (cd Apps/HIL/android && ./gradlew --no-daemon --version)
+      - name: Chat envelope oracle self-test
+        run: scripts/ci/step.sh envelope-oracle .venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test
+      - name: Chat (chatkit check, JVM-17 consumer, app unit tests, debug build)
+        working-directory: Apps/Chat/android
+        run: ../../../scripts/ci/step.sh chat-gradle ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug
+      - name: HIL (unit tests, debug build)
+        working-directory: Apps/HIL/android
+        run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: No skipped or missing tests (the three suites above, and any other module with tests)
+        run: |
+          # The Gradle test tasks this job runs, each by its own results directory, so results from
+          # another task (a release variant, say) cannot stand in for a missing one.
+          required=(Apps/Chat/android/chatkit/build/test-results/test
+            Apps/Chat/android/app/build/test-results/testDebugUnitTest
+            Apps/HIL/android/app/build/test-results/testDebugUnitTest)
+          # Any other module with tests must have produced some too.
+          mapfile -t others < <(find Apps/Chat/android Apps/HIL/android -mindepth 3 -maxdepth 3 \
+            -path '*/src/test' -type d | sed 's|/src/test$||' | grep -v -x -e Apps/Chat/android/chatkit \
+            -e Apps/Chat/android/app -e Apps/HIL/android/app || true)
+          scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
+            "${required[@]}" "${others[@]/%//build/test-results}"
+      - name: Keep logs and Gradle reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-logs
+          path: |
+            artifacts/ci-logs/
+            Apps/Chat/android/*/build/reports/
+            Apps/HIL/android/app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  chatkit-swift:
+    name: CyrinxChatKit on Linux (Swift Testing, strict concurrency)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-chatkit-swift-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift
+      - name: Create the Python environment
+        run: python3 -m venv .venv
+      - name: Report tool versions
+        run: |
+          uname -srm
+          scripts/ci/toolchain.sh versions swift
+          .venv/bin/python --version
+      - name: swift test
+        # swift test writes the xunit report only into a directory that already exists.
+        run: >-
+          mkdir -p artifacts/ci-logs/chatkit-xunit &&
+          scripts/ci/step.sh chatkit-swift-test swift test --package-path Apps/Chat/CyrinxChatKit
+          -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
+          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml
+      # Read outcomes from Swift's own report (an explicit <skipped> element), not from how the
+      # console happens to print test names.
+      - name: No skipped or missing tests
+        run: |
+          ls -l artifacts/ci-logs/chatkit-xunit/
+          scripts/ci/step.sh chatkit-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
+            artifacts/ci-logs/chatkit-xunit
+      - name: Keep logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chatkit-swift-logs
+          path: artifacts/ci-logs/
+          retention-days: 14

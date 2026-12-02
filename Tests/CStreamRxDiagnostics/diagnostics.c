@@ -1,0 +1,14 @@
+/* Fault injection for the streaming receiver, through the library's internal
+ * header, which is read by relative path because it is not installed. Only a
+ * test in this repository can reach it. */
+#include "stream_rx_diagnostics.h"
+
+#include "../../Sources/CCyrinx/cyrinx_stream_rx_internal.h"
+
+_Static_assert(CYRINX_TEST_STREAM_RX_FAULT_ALLOCATE == CYRINX_STREAM_RX_FAULT_ALLOCATE_IN_PUSH, "fault flag");
+_Static_assert(CYRINX_TEST_STREAM_RX_FAULT_CORRELATE == CYRINX_STREAM_RX_FAULT_CORRELATE_IN_PUSH, "fault flag");
+_Static_assert(CYRINX_TEST_STREAM_RX_FAULT_FFT == CYRINX_STREAM_RX_FAULT_FFT_IN_PUSH, "fault flag");
+
+void cyrinx_test_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags) {
+    cyrinx_internal_stream_rx_set_faults(rx, flags);
+}
