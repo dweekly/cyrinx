@@ -193,7 +193,11 @@ block although the frame alone decodes all of them; and on a clock-corrected
 profile the resampling grid starts at the decode window rather than the
 recording, which at very low signal-to-noise ratio changed 9 recovered blocks
 of 32 into 8. The guarantee is therefore the narrower one in the header: the
-delivered frame carries what the batch decoder returns for the decode window.
+delivered frame carries what the batch decoder returns for the decode window. The event's frame start is the chirp the worker
+detected; when the decoder synchronized on a stronger chirp later in the same
+window (a transmission cut off after part of its chirp and restarted at once),
+the payload is the restart's but the start sample is the cut-off chirp's
+(issue #192).
 
 ## Discontinuities and reacquisition
 
