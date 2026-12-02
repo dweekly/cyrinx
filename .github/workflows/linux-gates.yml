@@ -177,11 +177,13 @@ jobs:
       - name: HIL (unit tests, debug build)
         working-directory: Apps/HIL/android
         run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
-      - name: No skipped or missing tests (every module with a src/test directory)
+      - name: No skipped or missing tests (the three suites above, and any other module with tests)
         run: |
-          mapfile -t modules < <(find Apps/Chat/android Apps/HIL/android -mindepth 3 -maxdepth 3 \
-            -path '*/src/test' -type d | sed 's|/src/test$||' | sort)
-          [ "${#modules[@]}" -gt 0 ] || { echo "error: no Android test modules found" >&2; exit 1; }
+          # The suites this job promises always count, even if their test sources disappear.
+          required=(Apps/Chat/android/chatkit Apps/Chat/android/app Apps/HIL/android/app)
+          mapfile -t found < <(find Apps/Chat/android Apps/HIL/android -mindepth 3 -maxdepth 3 \
+            -path '*/src/test' -type d | sed 's|/src/test$||')
+          mapfile -t modules < <(printf '%s\n' "${required[@]}" "${found[@]}" | sort -u)
           scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
             "${modules[@]/%//build/test-results}"
       - name: Keep logs and Gradle reports
