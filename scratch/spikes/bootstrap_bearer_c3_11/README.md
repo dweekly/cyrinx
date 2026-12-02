@@ -41,7 +41,9 @@ made before that layout, are under `results/superseded/<utc>/`, and the control
 runs made alongside run 4 (platform, worker count, attribution) under
 `<commit>-<machine>-<workers>/` directories packed in `results/checks-20261202.tar.gz`. Runs 2 and
 the control runs are packed to keep this PR reviewable; `tar -xzf` restores them
-unchanged. Each run directory holds:
+unchanged. Each run directory holds the files below, except that run 2 predates
+`cell_list.json` (use its archived `REPORT.md`; `spike.py report` cannot
+re-derive it) and the control runs have no post hoc output:
 
 - `manifest.json`: code and input SHA-256s, absent inputs, environment, wall time, stop reason.
 - `cell_list.json`: the exact cells the run scheduled, so `spike.py report` needs no raw captures.

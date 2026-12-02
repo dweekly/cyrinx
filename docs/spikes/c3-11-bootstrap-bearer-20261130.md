@@ -20,9 +20,11 @@ results.
 Neither waveform met the bar set in advance. The chirp signal decoded almost
 nothing in the recorded rooms, even when the receiver was told exactly where
 the message started, because each of its symbols lasts 5 ms while the desk
-room echoes for 45 to 123 ms. The multi-tone signal decoded between a third and
-four fifths of Mac-to-phone messages in three of the five recorded rooms and
-none in the phone-to-Mac direction, where the room echoes longest. Neither ever accepted a corrupted or
+room echoes for 45 to 123 ms. The multi-tone signal delivered 32 to 78 of 100
+beacons (16-byte messages) on three of the five recorded Mac-to-phone links at
+0 or 10 dB of extra attenuation, fewer of the longer messages, and nothing on
+the other two links or in the phone-to-Mac direction, where the room echoes
+longest. Neither ever accepted a corrupted or
 invented message in 4.8 hours per configuration of noise, room tone and recorded data signals.
 
 Following the rule written before the run, the multi-tone MFSK floor is the
@@ -175,12 +177,15 @@ OFDM recordings (371 arrays from the ladder sessions). The OFDM preamble chirp
   5.33 ms symbol inside a 45–123 ms echo is mostly interference from earlier
   symbols, and there is no error correction to absorb it.
 - **The legacy D-CSS acquisition misses most preambles even in a clean
-  channel.** The preamble's correlation is at or above the 0.26 coarse gate
-  only within about ±1–2 samples of the true start, but the coarse scan steps
-  by 8 samples, so a frame is found only when a grid point happens to land in
-  that window, or later, after a buffer trim shifts the grid. That later
-  rescue is the 0.7–0.9 s latency tail, and the grid's dependence on buffer
-  drops is why the same audio cut into different chunk sizes yields different
+  channel.** The main peak of the preamble's correlation is at or above the
+  0.26 coarse gate only within about ±1–2 samples of the true start, but the
+  coarse scan steps by 8 samples, so a frame is found at once only when a grid
+  point lands in that window. Otherwise the grid can still move onto it: the
+  preamble is one block sent twice, and a lock 508 samples early on the first
+  block fails its header check and drops samples past that lock, which can put
+  the true start on the new grid; a buffer trim shifts the grid too. Later
+  acquisitions of this kind are consistent with the 0.7–0.9 s latency tail
+  (not traced trial by trial), and the grid's dependence on drops is why the same audio cut into different chunk sizes yields different
   deliveries (in run 4, 1 of the 23 legacy-band invariance trials differed and
   none of the 23 in 2–15 kHz; in run 3, 4 of 46, three of them in 2–15 kHz; the
   Swift-style full rescan reproduces the same differences, so this is the
@@ -223,7 +228,8 @@ differences come from applying the clock offset exactly (run 3
 rounded it to whole samples, off by up to about 7 ppm and differently for the
 two candidates) and from the MFSK detector no longer reading roundoff in
 silent windows. Putting the interfering tone on the receiver clock changed 9
-MFSK delivery outcomes, all in the 7.3 kHz cell (73 → 69 delivered).
+MFSK delivery outcomes, all in the 7.3 kHz cell (beacons 73 → 69 of 100;
+all three classes 130 → 127 of 180).
 Resampling the room tone with the frame changed 31 MFSK delivery outcomes in
 measured Mac→phone and back-to-back cells (required-cell beacons 1300 → 1305),
 and 100 MFSK trial rows in some field. The sixteenth

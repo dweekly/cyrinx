@@ -31,7 +31,9 @@ identity channel and white noise, none of which is a preregistered cell.
 - The legacy D-CSS receiver, ported with the Swift constants, found the
   preamble in only some clean-channel streams. Cause: the preamble's normalized
   correlation is at or above the 0.26 coarse gate only within about ±1–2
-  samples of the true start, and the coarse scan steps by 8. This is the Swift
+  samples of the true start (the main peak; the repeated preamble block gives a
+  second crossing 508 samples early, whose failed header moves the grid), and
+  the coarse scan steps by 8. This is the Swift
   and Kotlin logic (`coarseStart += 8`, `syncThreshold * 0.5`). The receiver was
   not changed; the preregistered genie-timing diagnostic separates this from
   demodulation. The tests now build their clean D-CSS streams on the coarse
@@ -172,8 +174,9 @@ the manifest hashes):
   p99 latency 900 → 697 ms (still fails E3); MFSK p99 latency 72.9 → 73.9 ms;
   MFSK required cells with beacon B99 ≤ 5 s unchanged at 8 of 30; room tone
   128 s unique from 16 arrays (was 120 s from 15); every false-acquisition
-  count still zero. Trial rows changed in some field: 538, 277 and 876 of
-  7,600 per configuration; delivery outcomes changed: 179, 43 and 96; four
+  count still zero. Trial rows changed in some field (legacy band, 2–15 kHz,
+  MFSK): 277, 538 and 876 of 7,600; delivery outcomes changed: 43, 179 and
+  96; four
   chunk-invariance records changed their deliveries, three of them their
   pass flag. Compare with
   `compare_runs.py results/superseded/20261201T084038Z results/run-20261202T135525Z`.
@@ -191,7 +194,7 @@ with `compare_runs.py`.
 |---|---|---|---|
 | `412f717-trogdor-22w` | run 3's code | platform | trial rows, chunk checks and false acquisition identical to run 3 (macOS arm64): no platform effect |
 | `58f21b8-trogdor-22w` | before this landing's last four measurement fixes | attribution | against run 3: every D-CSS delivery-outcome change (179 in 2–15 kHz, 43 legacy band), 60 MFSK delivery-outcome changes (795 MFSK rows changed in some field, mostly latency and start error), E4 and both E3 changes; so these come from the `eed203b` fixes (exact clock offset, silent-window detection) |
-| `aacf30e-trogdor-22w` | interferer clock and 16 arrays fixed | attribution; default BLAS threads | against `58f21b8`: 9 MFSK delivery outcomes change, all in the 7.3 kHz interferer cell (73 → 69 delivered), and 19 D-CSS 2–15 kHz genie-timing results; the 16th room-tone array changes no false-acquisition total |
+| `aacf30e-trogdor-22w` | interferer clock and 16 arrays fixed | attribution; default BLAS threads | against `58f21b8`: 9 MFSK delivery outcomes change, all in the 7.3 kHz interferer cell (beacons 73 → 69 of 100; all three classes 130 → 127 of 180), and 19 D-CSS 2–15 kHz genie-timing results; the 16th room-tone array changes no false-acquisition total |
 | `8d8ee66-trogdor-22w`, `ae0b891-trogdor-22w`, `fb15ba0-trogdor-22w` | intermediate run-machinery commits | thread count, publication changes | identical rows to `aacf30e` (1 BLAS thread against the default) |
 | `fb15ba0-trogdor-6w`, `891a662-trogdor-6w` | as their 22-worker runs | worker count | identical rows, chunk checks and false acquisition to the 22-worker run of the same commit |
 | (run 4 itself) | room tone resampled with the frame | attribution | against `fb15ba0`: 31 MFSK delivery outcomes change, all in measured Mac-to-phone and back-to-back cells (required-cell MFSK beacons 1300 → 1305); 100 MFSK rows change in some field, 74 of them in genie timing; no D-CSS row changes |
