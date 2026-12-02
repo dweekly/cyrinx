@@ -38,9 +38,16 @@
  * CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES before its end is delivered only when its
  * own decode yields at least one CRC-valid block (a transmission restarted
  * before the previous one ended); otherwise it is counted in the snapshot's
- * suppressed_candidates (an echo) and not delivered. A chirp outside such a
- * span is delivered whatever its decode yields, including zero valid blocks. The queue is bounded; when it is
- * full, process stops and returns CYRINX_STATUS_ERR_BUSY, and the caller drains before calling it again.
+ * suppressed_candidates (an echo) and not delivered. A candidate with valid
+ * blocks is still not delivered when it is a duplicate of the delivered frame:
+ * every one of its valid blocks was also valid in that frame and carries the
+ * same bytes. It is counted in suppressed_duplicates. A candidate with any
+ * valid block the delivered frame lacked is delivered, so no recovered data is
+ * discarded, at the cost that a reflection of a partly decoded frame can be
+ * reported as a second frame. A chirp outside such a span is delivered whatever
+ * its decode yields, including zero valid blocks. The queue is bounded; when it
+ * is full, process stops and returns CYRINX_STATUS_ERR_BUSY, and the caller
+ * drains before calling it again.
  */
 #ifndef CYRINX_STREAM_RX_H
 #define CYRINX_STREAM_RX_H
@@ -79,9 +86,14 @@ extern "C" {
 
 /* Samples of context handed to the decoder before the detected chirp start
  * and after the frame's last sample. A frame is decoded once its last sample
- * plus the tail margin has arrived. */
+ * plus the tail margin has arrived. The tail covers the batch decoder's fine
+ * synchronization, which finds the training symbol up to 400 samples from
+ * where the chirp places it. When a frame is detected on a secondary channel
+ * and the primary does not confirm it, the lead is extended by
+ * CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, so a primary chirp up to that much earlier
+ * is inside the window the decoder synchronizes on. */
 #define CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES 256u
-#define CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES 256u
+#define CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES 512u
 /* Lags after the first detection-threshold crossing searched for the chirp's
  * correlation peak. */
 #define CYRINX_STREAM_RX_PEAK_SEARCH_LAGS 512u
@@ -175,7 +187,7 @@ typedef struct cyrinx_stream_rx_event {
 #define CYRINX_STREAM_RX_RT_SITE_DECODE 5u
 
 #define CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION 1u
-#define CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE 200u
+#define CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE 208u
 
 typedef struct cyrinx_stream_rx_snapshot {
     uint32_t struct_size;
@@ -212,6 +224,12 @@ typedef struct cyrinx_stream_rx_snapshot {
     /* Chirps found inside the span of a delivered frame whose trial decode gave
      * no CRC-valid block: taken as echoes and not delivered. */
     uint64_t suppressed_candidates;
+    /* Chirps found inside the span of a delivered frame whose trial decode gave
+     * CRC-valid blocks, every one of which was also valid in the delivered frame
+     * and carries the same bytes: a decodable reflection of that frame (or a
+     * retransmission of the same payload) that recovers nothing new, not
+     * delivered. Not included in suppressed_candidates. */
+    uint64_t suppressed_duplicates;
 } cyrinx_stream_rx_snapshot_t;
 
 typedef struct cyrinx_stream_rx cyrinx_stream_rx_t;

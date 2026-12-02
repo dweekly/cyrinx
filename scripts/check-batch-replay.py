@@ -140,7 +140,7 @@ EXACT = ("status", "identity", "profile_id", "receiver", "reason", "blocks_total
 FIXTURE_ID_BASE = 0xF000  # Tests/BatchReplay/Profiles.h
 # Profile arguments no probe may accept: an unregistered ID, an ID that is not a number, an
 # unknown test geometry, and text that is not a key.
-UNKNOWN_PROFILES = ("registered:11", "registered:", "registered:8x", "99", "seven")
+UNKNOWN_PROFILES = ("registered:16", "registered:", "registered:8x", "99", "seven")
 INVALID_ARGUMENT = -1  # CYRINX_STATUS_ERR_INVALID_ARGUMENT
 DECODE_FAILURE = -10  # CYRINX_STATUS_ERR_DECODE
 METRICS = ("evm_rms", "primary_holdout_pilot_rms", "mrc_holdout_pilot_rms")

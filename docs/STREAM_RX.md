@@ -56,7 +56,7 @@ indices, so an index always names the same instant of the input.
 | Channels (`CYRINX_STREAM_RX_MAX_CHANNELS`) | 2 | create rejects more |
 | Ingress ring (`CYRINX_STREAM_RX_MAX_INGRESS_FRAMES`) | 4,194,304 sample frames; default 2 s at the profile rate | a push stores what fits and drops the rest as one overflow gap with an exact range; returns `ERR_BUSY` |
 | Chunk per push (`CYRINX_STREAM_RX_MAX_CHUNK_FRAMES`) | equal to the ingress limit without loss | any size accepted; frames beyond free space are an overflow gap |
-| History (`CYRINX_STREAM_RX_MAX_HISTORY_FRAMES`) | 4,194,304 per channel; minimum frame + 5,120; default minimum + 16,384 | create rejects a smaller explicit capacity; a profile whose minimum exceeds the limit is unsupported |
+| History (`CYRINX_STREAM_RX_MAX_HISTORY_FRAMES`) | 4,194,304 per channel; minimum frame + 6,400; default minimum + 16,384 | create rejects a smaller explicit capacity; a profile whose minimum exceeds the limit is unsupported |
 | Queued events (`CYRINX_STREAM_RX_MAX_QUEUED_EVENTS`) | 256; default 16 | `process` stops and returns `ERR_BUSY` until the caller drains |
 | Gap records (`CYRINX_STREAM_RX_GAP_RECORDS`) | 32 | further losses merge into one pending gap, published when a record frees; ranges stay exact |
 | Context bytes (`CYRINX_STREAM_RX_MAX_CONTEXT_BYTES`) | 134,217,728 (128 MiB) | create rejects a config that needs more |
@@ -68,7 +68,10 @@ the snapshot. Two kinds of memory are outside that figure: the two FFT plans of
 the detector (16,384-point, created by the FFT backend at create and freed at
 destroy) and the decoder's transient buffers, which `cyrinx_batch_decode_v2`
 takes from the system allocator for the duration of one frame decode and frees
-before it returns. Both are on the worker side only.
+before it returns: 65 to 169 allocations and 28 to 54 MiB per frame on a Mac
+(gate evidence of 2026-12-01, PR #173), against a declared context of 1.8 to
+3.8 MiB. Both are on the worker side only. This does not meet the C3-09 rule
+that the worker allocates only through the configured allocator (issue #186).
 
 ## How a frame is found and decoded
 
@@ -88,19 +91,34 @@ before it returns. Both are on the worker side only.
    of the absolute direct correlation, the same definition and summation order
    as the batch decoder's matched filter. That lag is the frame start. When the
    crossing was on the second channel, the worker repeats the search on the
-   primary over the same span (from 256 samples before the crossing to 512
-   after the secondary's peak); if the primary's chirp correlation there
-   reaches the threshold, its peak becomes the frame start, because the batch
-   decoder synchronizes on the primary. Without this, a primary arriving 320
-   samples after the secondary fell outside the decode window.
-3. **Decode.** When the frame's last sample plus 256 samples of tail margin has
+   primary from 768 samples before the crossing to 512 after the secondary's
+   peak; if the primary's chirp correlation there reaches the threshold, its
+   peak becomes the frame start, because the batch decoder synchronizes on the
+   primary. Without this, a primary arriving 320 samples after the secondary
+   fell outside the decode window. If the primary does not confirm the chirp,
+   the frame keeps the secondary's peak and is decoded with 512 more samples of
+   lead, so a weak primary chirp that came earlier is still in the window, and
+   with 512 more samples of tail, since the primary's frame can also end later
+   than the secondary peak predicts. In stereo the worker keeps the extra 512
+   samples of history while it is still searching, so compaction cannot drop
+   the start of a primary chirp the secondary has not yet triggered on.
+3. **Decode.** When the frame's last sample plus 512 samples of tail margin has
    arrived, the worker calls `cyrinx_batch_decode_v2` on the window from 256
-   samples before the frame start to the end of the tail margin. The decoder
-   repeats its own synchronization inside that window. The scan resumes 512
-   samples after the peak, not at the frame's nominal end, because a
-   transmission can stop early and the next frame begin inside that span. A
-   decoder status other than OK or `ERR_DECODE` (it could not run) is returned
-   by `process` without queuing an event, and the frame is retried.
+   samples (768 for an unconfirmed secondary peak) before the frame start to
+   the end of the tail margin. The tail covers the decoder's fine
+   synchronization, which finds the training symbol up to 400 samples from
+   where the chirp places it. The decoder repeats its own synchronization
+   inside that window. The scan resumes 512 samples after the peak (64 after a
+   decode with no valid block, just past the chirp's main correlation lobe),
+   not at the frame's nominal end, because a transmission can stop early and
+   the next frame begin inside that span. It never resumes at or before the
+   lag that triggered the candidate (64 past it when the peak lies behind it),
+   so the scan position strictly increases with every candidate and the worker
+   cannot re-trigger on the same audio. A candidate anchored at a delivered
+   frame's own start goes through the duplicate check like any other candidate
+   inside that frame. A decoder status other than OK or
+   `ERR_DECODE` (it could not run) is returned by `process` without queuing an
+   event, and the frame is retried.
 
 **Restart or echo.** A chirp found after a delivered frame's start and more
 than 256 samples before that frame's nominal end is either a transmission that
@@ -109,21 +127,52 @@ Correlation strength cannot tell them apart: a restart can have a damaged
 preamble and an echo can be nearly as strong as the direct path. So such a
 chirp is decoded on trial and delivered only if its own decode yields at least
 one CRC-valid block. Otherwise nothing is queued and the snapshot's
-`suppressed_candidates` counts it. A reflection rarely decodes, because the
-stronger direct path then arrives before the decoder's synchronization point
-and spills across symbol boundaries. A chirp outside every delivered frame's
+`suppressed_candidates` counts it. A chirp outside every delivered frame's
 span is delivered whatever its decode yields, including zero valid blocks, so
-a frame the channel destroyed is still reported. This rule is the
-coordinator's choice of the second automated review's recommended option,
-pending David's confirmation. Its known limit: a reflection stronger than the
-direct path, inside the span, whose decode succeeds would be delivered as a
-second frame; no test covers that case.
+a frame the channel destroyed is still reported. This rule is the second
+automated review's recommended option; David delegated judgement on reviewer
+comments on 2026-12-01, and the landing agent recorded it as the decision.
+Known limit (issue #192): when a reflection is stronger than the direct path
+and the direct-path decode fails, the failed frame is reported before the
+stronger chirp is considered, so one transmission gives a failed FRAME event
+and then a valid one.
+
+**Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
+Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
+prefix and the clock-corrected receiver, on an integration branch) delivered
+four frames for three sent: the fourth started 735 samples after the third, a
+reflection, and 15 of its 42 blocks were CRC-valid. Those blocks necessarily
+carried the third frame's bytes. So a candidate inside a delivered frame's
+span is a duplicate when every one of its valid blocks (at least one) was also
+valid in that frame and carries the same 256 bytes: nothing is queued and the
+snapshot's `suppressed_duplicates` counts it. The bytes compared are the
+decoder's output, after descrambling on a scrambled profile. A candidate with
+any valid block the delivered frame lacked is delivered, so no recovered data
+is discarded; the cost is that a reflection of a partly decoded frame can be
+reported as a second frame. (An earlier form of this rule compared only the
+blocks valid in both, and the landing review showed it discarding a restart
+whose last byte had changed: 15 of 75 blocks kept, 75 recoverable.) A restart
+carrying a different payload is delivered. A retransmission of the same
+payload that recovers nothing new is a duplicate. Merging a candidate's new
+blocks into the delivered frame instead of delivering it is not implemented.
 
 Tests: a frame cut 512 samples short followed at once by one whose first 3,072
 chirp samples are zero (delivered, all 107 blocks, batch decision); one frame
 plus a 0.8-gain reflection 600 samples late on profiles 1 (cyclic prefix 768)
-and 8 (96) (one frame, batch decision, at least one suppressed candidate). With
-the suppression disabled, the reflection test fails on both profiles.
+and 8 (96) (one frame, batch decision, at least one suppressed candidate); a
+0.9-gain reflection 735 samples late with the direct path blocked after the
+preamble, on profiles 1 and 6 (unscrambled and scrambled) cut to an 8,192-point
+FFT with a 4,096-sample prefix, where both the frame and the reflection decode
+(one frame, one suppressed duplicate); a frame cut off and the same payload
+sent again at once on profiles 3 and 8 (the cut-off frame still decodes every
+block, so the payload is delivered once, every delivered valid block correct);
+a restart with a different payload (delivered); and the review's reproduction,
+a profile 1 frame cut at 162,000 samples and then sent in full at lower gain
+with its last byte changed (both delivered, the second with the batch
+decision; it fails on the earlier form of the rule). With the duplicate check disabled, the 735-sample test delivers a
+second frame on both profiles and the retransmission test fails on profile 8.
+With the suppression disabled, the 600-sample reflection test fails on both
+profiles.
 
 The decode window holds the whole frame and no complete second chirp, and the
 decoder's fine synchronization, channel estimate and demodulation read only
@@ -208,7 +257,11 @@ Four Swift Testing suites, all digital and deterministic:
   chirp before a frame; a frame cut short and followed at once by another; a
   NaN inside a chirp; a restart with a weakened preamble; a 0.8-gain reflection
   600 samples late on profiles 1 and 8; the primary microphone 320 samples
-  behind the secondary; and producer and worker index limits.
+  behind the secondary; the primary's chirp weak under a tone with the
+  secondary 320 samples later; training 320 samples late; a cut-off chirp then
+  a quiet frame 450 samples later; a secondary carrying a delivered frame 520
+  to 700 samples late (the scan must still advance); scan progress over 12
+  seeded stereo delays; and producer and worker index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
@@ -216,7 +269,10 @@ Four Swift Testing suites, all digital and deterministic:
   reordered delivery, exactly one allocation of the declared size for the whole
   run, high-water marks within capacity; reset from every worker state.
 - `CyrinxStreamRXRealtimeTests`: the real-time proof above, a producer thread
-  running concurrently with the worker, and argument validation.
+  running concurrently with the worker, a producer declaring gaps and pushing
+  for one second while the worker processes and takes snapshots (no snapshot
+  may show the worker past the producer; before the producer position was
+  published ahead of the data, about 1 in 20,000 did), and argument validation.
 
 The default soak uses profile 8 cut to two data symbols and restamped (14,720
 samples per frame) so it runs in seconds under the sanitizers. Setting
@@ -258,7 +314,7 @@ made.
   correction with no change here. The receiver's own parts are skew-tolerant
   by margin rather than by design: at the decoder's +/-150 ppm search bound, a
   147,648-sample frame (profile 3) stretches or shrinks by about 22 samples,
-  inside the 256-sample tail margin, and the 4,096-sample chirp drifts by under
+  inside the 512-sample tail margin, and the 4,096-sample chirp drifts by under
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
@@ -268,16 +324,14 @@ made.
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08
   conformance manifest and report; the pull-request tier's 32 schedules run.
-- The decoder's transient allocations are not routed through the caller's
-  allocator; the worker does not return to a hooked baseline for them because
-  they never pass through the hook.
+- The decoder's transient allocations (28 to 54 MiB per frame on a Mac) and
+  the detector's FFT plans are not routed through the caller's allocator; the
+  worker does not return to a hooked baseline for them because they never pass
+  through the hook (issue #186).
 - Reacquisition after a discontinuity is tested on generated audio, not on
   captures with a real route glitch.
-- David's confirmation of the restart-or-echo rule above. The second automated
-  review (2026-12-01) asked for that decision; the rule implemented is its
-  recommended option, chosen by the coordinator. Its other two findings (the
-  stereo peak with a delayed primary, and index arithmetic after a gap ending
-  at the largest index) are fixed and tested. No automated review has run on
-  these fixes.
-- Echoes measured in a real room: the reflection tests are synthetic.
+- A failed frame reported ahead of a stronger reflection that decodes (issue
+  #192).
+- An over-the-air rerun with the current duplicate rule: the one observed
+  duplicate (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.

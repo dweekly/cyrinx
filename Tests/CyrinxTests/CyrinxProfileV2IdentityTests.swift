@@ -115,10 +115,10 @@ import Testing
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/profiles/cyrinx_profiles_v2.json")
         let fixture = try JSONDecoder().decode(RegistryV2Fixture.self, from: Data(contentsOf: url))
-        #expect(fixture.profiles.count == Int(cyrinx_profile_v2_get_count()))
+        #expect(fixture.profiles.count == Int(cyrinx_profile_v2_get_count_all()))
         for (index, row) in fixture.profiles.enumerated() {
             var profile = C3V2.emptyProfile()
-            #expect(cyrinx_profile_v2_get_by_index(index, &profile) == CYRINX_STATUS_OK)
+            #expect(cyrinx_profile_v2_get_by_index_all(index, &profile) == CYRINX_STATUS_OK)
             #expect(profile.id == row.id, "order of row \(index)")
             #expect(profile.classification == row.classification)
             #expect(profile.modulation == row.modulation)
@@ -136,12 +136,13 @@ import Testing
             #expect(profile.chirp_f0 == row.chirpF0)
             #expect(profile.chirp_f1 == row.chirpF1)
             #expect(profile.payload_scrambler == row.payloadScrambler)
+            #expect(profile.receiver == row.receiver ?? 0, "receiver of profile \(row.id)")
             // The digest in the file was computed outside the C library.
             #expect(C3V2.identityHex(profile) == row.identitySha256, "digest of profile \(row.id)")
-            let scheme = row.payloadScrambler == 0 ? "v1" : "v2"
+            let scheme = (row.receiver ?? 0) != 0 ? "v3" : row.payloadScrambler == 0 ? "v1" : "v2"
             #expect(row.identityScheme == "sha256/cyrinx-profile-identity-\(scheme)", "scheme of \(row.id)")
             if let expectedHex = row.identitySerializedHex {
-                var stream = [UInt8](repeating: 0, count: Int(CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE))
+                var stream = [UInt8](repeating: 0, count: Int(CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE))
                 var length = 0
                 #expect(
                     cyrinx_profile_v2_serialize_identity(&profile, &stream, stream.count, &length)
@@ -150,7 +151,12 @@ import Testing
                 #expect(C3Support.sha256Hex(Array(stream[..<length])) == row.identitySha256)
             }
         }
-        #expect(fixture.profiles.contains { $0.identitySerializedHex != nil }, "no pinned v2 byte string")
+        #expect(
+            fixture.profiles.contains { $0.identitySerializedHex != nil && $0.receiver == nil },
+            "no pinned v2 byte string")
+        #expect(
+            fixture.profiles.contains { $0.identitySerializedHex != nil && $0.receiver != nil },
+            "no pinned v3 byte string")
     }
 }
 
@@ -176,6 +182,8 @@ struct RegistryV2FixtureRow: Decodable {
     var chirpF0: Double
     var chirpF1: Double
     var payloadScrambler: UInt32
+    /// Absent for a profile with the released receiver.
+    var receiver: UInt32?
     var identityScheme: String
     var identitySha256: String
     var identitySerializedHex: String?
