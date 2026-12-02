@@ -65,6 +65,12 @@ _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_duplicates) == 2
 #define SRX_LEAD ((uint64_t)CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES)
 #define SRX_TAIL ((uint64_t)CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES)
 #define SRX_PEAK_LAGS ((uint64_t)CYRINX_STREAM_RX_PEAK_SEARCH_LAGS)
+/* Extra lead before a secondary-channel peak the primary did not confirm. */
+#define SRX_PREROLL SRX_PEAK_LAGS
+/* After a decode with no CRC-valid block, the scan resumes this far past the
+ * peak, beyond the chirp's main correlation lobe, so a transmission that
+ * restarted within the peak search span is still found. */
+#define SRX_LOBE_SKIP 64u
 #define SRX_HISTORY_SLACK 16384u
 #define SRX_DEFAULT_EVENTS 16u
 #define SRX_GAPS CYRINX_STREAM_RX_GAP_RECORDS
@@ -140,6 +146,7 @@ struct cyrinx_stream_rx {
     uint32_t trigger_channel;
     uint64_t peak;
     int secondary_peak; /* PEAK_PENDING: peak found on a secondary channel, primary check due */
+    uint64_t preroll;   /* FRAME_PENDING: extra decode lead, SRX_PREROLL when the primary did not confirm */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
     uint64_t suppressed_candidates;
@@ -289,7 +296,10 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *profile,
     plan->chirp_f0 = cfg.chirp_f0 > 0 ? cfg.chirp_f0 : CYRINX_BULK_CHIRP_F0;
     plan->chirp_f1 = cfg.chirp_f1 > 0 ? cfg.chirp_f1 : CYRINX_BULK_CHIRP_F1;
 
-    uint64_t min_history = plan->frame_samples + SRX_LEAD + SRX_TAIL + SRX_PEAK_LAGS + SRX_CHIRP_LEN;
+    /* Lead (plus the secondary-trigger pre-roll), the peak search span, the
+     * frame and its tail, and one chirp of correlation context. */
+    uint64_t min_history =
+        plan->frame_samples + SRX_LEAD + SRX_PREROLL + SRX_TAIL + SRX_PEAK_LAGS + SRX_CHIRP_LEN;
     if (min_history > CYRINX_STREAM_RX_MAX_HISTORY_FRAMES) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
     }
@@ -380,6 +390,7 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->trigger_channel = 0;
     rx->peak = 0;
     rx->secondary_peak = 0;
+    rx->preroll = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
     rx->suppressed_candidates = 0;
@@ -724,12 +735,15 @@ static uint64_t srx_hist_end(const cyrinx_stream_rx_t *rx) {
 /* Oldest absolute index the worker still needs. */
 static uint64_t srx_keep_from(const cyrinx_stream_rx_t *rx) {
     uint64_t anchor = rx->search_pos;
+    uint64_t lead = SRX_LEAD;
     if (rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING) {
         anchor = rx->trigger_lag;
+        lead += rx->channels > 1 ? SRX_PREROLL : 0;
     } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
         anchor = rx->peak;
+        lead += rx->preroll;
     }
-    uint64_t keep = anchor > SRX_LEAD ? anchor - SRX_LEAD : 0;
+    uint64_t keep = anchor > lead ? anchor - lead : 0;
     if (keep < rx->hist_start) {
         keep = rx->hist_start;
     }
@@ -877,7 +891,8 @@ static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, const uint8_t *payl
  * the caller can retry the same frame. */
 static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
     srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
-    uint64_t start = rx->peak > SRX_LEAD ? rx->peak - SRX_LEAD : 0;
+    uint64_t lead = SRX_LEAD + rx->preroll;
+    uint64_t start = rx->peak > lead ? rx->peak - lead : 0;
     if (start < rx->hist_start) {
         start = rx->hist_start;
     }
@@ -911,9 +926,10 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     /* The scan resumes just past this chirp's peak search, not at the frame's
      * nominal end: a transmission can stop early and the next frame start
      * inside the nominal span. */
-    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
-    rx->search_pos = rx->peak + SRX_PEAK_LAGS;
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
+    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
+    rx->search_pos = rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP);
+    rx->preroll = 0;
     if (rx->frames_delivered > 0 && rx->peak > rx->last_frame_start &&
         rx->peak + SRX_LEAD < rx->last_frame_end) {
         if (valid == 0) {
@@ -979,13 +995,15 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         double score = 0.0;
         rx->peak = rx->trigger_lag + srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score);
         if (rx->trigger_channel == 0) {
+            rx->preroll = 0;
             rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
         } else {
             rx->secondary_peak = 1;
         }
         return 1;
     }
-    uint64_t lo = rx->trigger_lag > SRX_LEAD ? rx->trigger_lag - SRX_LEAD : 0;
+    uint64_t back = SRX_LEAD + SRX_PREROLL;
+    uint64_t lo = rx->trigger_lag > back ? rx->trigger_lag - back : 0;
     if (lo < rx->hist_start) {
         lo = rx->hist_start;
     }
@@ -997,6 +1015,11 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
     uint64_t primary = lo + srx_direct_peak(rx, rx->hist[0] + (lo - rx->hist_start), count, &score);
     if (score >= rx->threshold) {
         rx->peak = primary;
+        rx->preroll = 0;
+    } else {
+        /* The primary does not confirm the chirp: decode from further back, so a
+         * weak primary chirp earlier than the secondary's is still in the window. */
+        rx->preroll = SRX_PREROLL;
     }
     rx->secondary_peak = 0;
     rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
@@ -1010,6 +1033,7 @@ static void srx_abandon_pending(cyrinx_stream_rx_t *rx) {
     }
     uint64_t anchor = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
     rx->secondary_peak = 0;
+    rx->preroll = 0;
     rx->frames_abandoned += 1;
     rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
     rx->search_pos = anchor + 1;
