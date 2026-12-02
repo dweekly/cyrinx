@@ -39,6 +39,37 @@ swift test            # Swift + C unit tests
   swift-format`) are different binaries and can disagree; make sure the one
   on `PATH` is the pinned one (`which swift-format`).
 
+### Resolving API inventory conflicts
+
+Branches that add public symbols all edit `docs/api-inventory.json` and the
+counts in `docs/API_INVENTORY.md`, so merging `main` into one usually
+conflicts in both. Resolve any other conflicts (sources first), then:
+
+```bash
+./scripts/resolve-api-inventory.sh   # merges both sides, regenerates, checks, stages
+git commit
+```
+
+It unions the two inventories by stable ID, keeps reviewed entries and
+reviewed removals from either side, re-extracts technical fields from the
+working tree, merges the document's prose, re-renders its counts, runs
+`./scripts/check-api-inventory.sh`, and stages both files only if that passes.
+It stops and names the IDs when both sides reviewed the same entry differently;
+settle those by hand. With no merge in progress it re-resolves a merge commit
+at `HEAD`; `--ours REF --theirs REF` works on any two refs.
+
+Optionally, let `git merge` do this itself (local to your clone):
+
+```bash
+./scripts/install-inventory-merge-driver.sh
+# same as: git config merge.api-inventory.driver './scripts/resolve-api-inventory.sh --merge-driver %O %A %B %P'
+```
+
+The driver merges the data during the merge but cannot re-extract the sources
+or run the check, so run `./scripts/check-api-inventory.sh` after the merge; if
+it fails, `./scripts/resolve-api-inventory.sh` (no arguments) re-resolves the
+merge commit. Without the setting, git merges the two files as plain text.
+
 ## Pull requests
 
 - Branch from `main`; open a PR early as a tracking PR.
