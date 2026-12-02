@@ -130,7 +130,7 @@ let options = Options(CommandLine.arguments)
 var profile = cyrinx_profile_v2_t()
 profile.struct_size = CYRINX_PROFILE_V2_SIZE
 profile.abi_version = CYRINX_PROFILE_V2_ABI_VERSION
-guard cyrinx_profile_v2_get_by_id(options.profile, &profile) == CYRINX_STATUS_OK else { fail("unknown profile") }
+guard cyrinx_profile_v2_get_by_id_all(options.profile, &profile) == CYRINX_STATUS_OK else { fail("unknown profile") }
 var sizing = cyrinx_batch_result_t()
 sizing.struct_size = CYRINX_BATCH_RESULT_V1_SIZE
 sizing.abi_version = CYRINX_BATCH_RESULT_ABI_VERSION
@@ -151,7 +151,9 @@ let audioSeconds = Double(mono.count) / Double(profile.sample_rate)
 let runs = (0..<options.repeats).map { _ in
     streamOnce(&profile, options, interleaved, payloadBytes: payloadBytes, blocks: Int(sizing.blocks_total))
 }.sorted { $0.factor < $1.factor }
-let median = runs[runs.count / 2]
+// The middle run; for an even count, the slower of the two middle runs, so every reported
+// metric comes from one actual run and the factor is never overstated.
+let median = runs[(runs.count - 1) / 2]
 print("profile \(options.profile), \(options.channels) channel(s), \(options.frames) frames, chunk \(options.chunk)")
 print(String(format: "audio %.2f s per run, %d runs", audioSeconds, options.repeats))
 print(
