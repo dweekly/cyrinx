@@ -24,6 +24,12 @@
  * holds those five, unchanged, and their scrambled twins; its canonical source
  * is Tests/Fixtures/profiles/cyrinx_profiles_v2.json, proved against the C
  * table by CyrinxProfileV2IdentityTests.
+ *
+ * A v2 profile also names the receiver its frames are decoded with
+ * (cyrinx_receiver_t). Desk profiles 11 to 15 (docs/DESK_PROFILES.md) name the
+ * clock-corrected receiver. They are in neither the v1 nor the v2 view, which
+ * keep their counts, but in a third, whole-registry view
+ * (cyrinx_profile_v2_get_count_all and its lookups), and the same JSON file.
  */
 #ifndef CYRINX_PROFILES_H
 #define CYRINX_PROFILES_H
@@ -148,9 +154,10 @@ typedef enum {
     CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1 = 1
 } cyrinx_payload_scrambler_t;
 
-/* A receiver the batch decoder can use. The transmitted waveform does not
- * depend on it. Every registered profile uses CYRINX_RECEIVER_RELEASED_V1;
- * cyrinx_bulk_internal.h describes the second. */
+/* The receiver a v2 profile's frames are decoded with. The transmitted
+ * waveform does not depend on it. docs/DESK_PROFILES.md describes the second.
+ * The field that holds it was reserved and required to be zero before it was
+ * named, so every profile made before then has the released receiver. */
 typedef enum {
     /* The batch receiver as released: automatic two-input selection with the
      * released pilot timing fit and no clock-offset correction. */
@@ -171,8 +178,8 @@ typedef enum {
  * cyrinx_profiles.c pin every field offset. */
 #define CYRINX_PROFILE_V2_SIZE 136u
 
-/* The v1 fields at their v1 offsets, then the scrambler mode. A v1 function
- * given this structure rejects it, because its abi_version is 2. */
+/* The v1 fields at their v1 offsets, then the scrambler mode and the receiver.
+ * A v1 function given this structure rejects it, because its abi_version is 2. */
 typedef struct cyrinx_profile_v2 {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -201,32 +208,60 @@ typedef struct cyrinx_profile_v2 {
     uint8_t identity_sha256[32];
 
     uint32_t payload_scrambler; /* cyrinx_payload_scrambler_t; in the identity when not NONE */
-    uint32_t reserved0;         /* must be zero */
+    /* cyrinx_receiver_t; in the identity when not RELEASED_V1. Named `reserved0`
+     * and required to be zero before receivers existed; offset and size are
+     * unchanged. */
+    uint32_t receiver;
 } cyrinx_profile_v2_t;
 
-/* Identity of a v2 profile. An unscrambled profile keeps the v1 serialization
- * and so the digest it has in the v1 view. A scrambled profile uses the v2
- * serialization: its own domain prefix, the v1 identity fields, then the
- * scrambler mode as a big-endian 32-bit value. 26 domain bytes + 80 field
- * bytes. */
+/* Identity of a v2 profile, by the first rule that applies:
+ *
+ * - receiver not CYRINX_RECEIVER_RELEASED_V1: the v3 serialization, its own
+ *   domain prefix, the v1 identity fields, then the scrambler mode and the
+ *   receiver, each as a big-endian 32-bit value. 26 domain bytes + 84 field
+ *   bytes.
+ * - scrambled: the v2 serialization, its own domain prefix, the v1 identity
+ *   fields, then the scrambler mode as a big-endian 32-bit value. 26 domain
+ *   bytes + 80 field bytes.
+ * - otherwise: the v1 serialization, and so the digest the profile has in the
+ *   v1 view.
+ *
+ * So every profile made before receivers existed keeps its stream and digest,
+ * and no two of the three streams can be equal: their domains differ. */
 #define CYRINX_PROFILE_IDENTITY_V2_DOMAIN "cyrinx-profile-identity-v2"
 #define CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE 106u
+#define CYRINX_PROFILE_IDENTITY_V3_DOMAIN "cyrinx-profile-identity-v3"
+#define CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE 110u
 
-/* Number of profiles in the v2 view: the v1 profiles and their scrambled twins. */
+/* Number of profiles in the v2 view: the v1 profiles and their scrambled twins.
+ * This view does not grow when profiles with another receiver are registered;
+ * cyrinx_profile_v2_get_count_all counts those too. */
 CYRINX_API size_t cyrinx_profile_v2_get_count(void);
 
 /* As cyrinx_profile_get_by_index and cyrinx_profile_get_by_id, over the v2
  * view. The caller pre-sets struct_size (at least CYRINX_PROFILE_V2_SIZE) and
  * abi_version (CYRINX_PROFILE_V2_ABI_VERSION). The first
- * cyrinx_profile_get_count() indices are the v1 profiles in the v1 order. */
+ * cyrinx_profile_get_count() indices are the v1 profiles in the v1 order. A
+ * profile outside the v2 view, such as desk profiles 11 to 15, is not found
+ * here. */
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_index(size_t index, cyrinx_profile_v2_t *out_profile);
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_id(uint32_t id, cyrinx_profile_v2_t *out_profile);
 
-/* Write the identity byte stream of a v2 profile and its length: the v1 stream
- * (CYRINX_PROFILE_IDENTITY_V1_SERIALIZED_SIZE bytes) for an unscrambled
- * profile, the v2 stream (CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE bytes)
- * for a scrambled one. Rejects a bad ABI prefix, an unsupported scrambler
- * mode and non-finite identity doubles, writing nothing. */
+/* The whole registry: the v2 view in its order, then every profile registered
+ * with a receiver other than CYRINX_RECEIVER_RELEASED_V1 (desk profiles 11 to
+ * 15, docs/DESK_PROFILES.md). Lookup contracts as for the v2 view. */
+CYRINX_API size_t cyrinx_profile_v2_get_count_all(void);
+CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_index_all(size_t index,
+                                                                  cyrinx_profile_v2_t *out_profile);
+CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_id_all(uint32_t id, cyrinx_profile_v2_t *out_profile);
+
+/* Write the identity byte stream of a v2 profile, chosen as described above,
+ * and its length: CYRINX_PROFILE_IDENTITY_V1_SERIALIZED_SIZE,
+ * CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE or
+ * CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE bytes. Rejects a bad ABI prefix,
+ * an unsupported scrambler mode or receiver and non-finite identity doubles,
+ * writing nothing; a buffer too small for the profile's stream returns
+ * CYRINX_STATUS_ERR_BUFFER_TOO_SMALL, writing nothing. */
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_serialize_identity(const cyrinx_profile_v2_t *profile,
                                                                     uint8_t *out, size_t out_cap,
                                                                     size_t *out_len);
@@ -236,7 +271,7 @@ CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_compute_identity(const cyrinx_p
                                                                   uint8_t *out_digest32);
 
 /* As cyrinx_profile_validate, for the v2 layout. Also rejects a scrambler mode
- * this library does not implement and a nonzero reserved field. */
+ * or a receiver this library does not implement. */
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_validate(const cyrinx_profile_v2_t *profile);
 
 #ifdef __cplusplus

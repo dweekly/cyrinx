@@ -11,6 +11,8 @@
 #define CYRINX_TEST_STREAM_RX_FAULT_ALLOCATE 1u
 #define CYRINX_TEST_STREAM_RX_FAULT_CORRELATE 2u
 #define CYRINX_TEST_STREAM_RX_FAULT_FFT 4u
+/* Make the next frame decode report a decoder resource failure, once. */
+#define CYRINX_TEST_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE 8u
 
 void cyrinx_test_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
 
