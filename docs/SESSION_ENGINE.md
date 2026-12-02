@@ -62,6 +62,7 @@ wake at the earliest one; each new arming replaces the previous token.
 | `SUBSCRIBE`, `ACKNOWLEDGE`, `REBASE`, `RELEASE_CURSOR` | any | Observation only; see below. Never advance the generation. |
 | `CONTROL_RECEIVED` | any | One control message the bearer decoded (`data`, `data_len`). Used only while `running`; see Discovery. |
 | `TX_DONE` | any | Ends the transmission with that epoch and token; anything else is stale. |
+| `CONNECT`, `DISCONNECT`, `SEND`, `CANCEL`, `CLAIM`, `BULK_RECEIVED` | — | Declared by version 3 for connections (C3-18) and messages (C3-19); refused with `ERR_UNSUPPORTED` until they are built. |
 
 ## Discovery
 
@@ -148,12 +149,24 @@ mechanism; they are reserved for role election and association.
 
 ## Versions
 
-`CYRINX_SESSION_ABI_VERSION` is 2: adding discovery enlarged the
-configuration, input, effect, step-result and snapshot layouts. Every
-structure carries version 2 and its `_V2_SIZE`. A version-1 caller's
-`cyrinx_session_config_init` still writes only its 64-byte layout, which
-`cyrinx_session_create` then rejects; new callers use
-`cyrinx_session_config_init_v2`.
+`CYRINX_SESSION_ABI_VERSION` is 3. Version 2 added discovery; version 3
+appends the fields connections, turns and messages need (C3-18, C3-19,
+C3-22) to the configuration (200 bytes), input (120: `aux`, `aux_len`,
+`reserved1`), effect (120: `profile_id`, `block_bytes`, `block_count`),
+step-result (1984) and snapshot (1816: `connection`, transfer and mailbox
+counts, seven counters, `transfers[16]`) layouts, and declares the new
+input, effect, change and reason values. Every version-2 field keeps its
+name and offset, so version-2 source recompiles unchanged; binaries built
+against version 2 are rejected (`abi_version` must equal 3). The commit
+event and change layouts are unchanged. `cyrinx_session_config_init_v3`
+fills the defaults; `cyrinx_session_config_init_v2` and
+`cyrinx_session_config_init` still write only their own, now rejected,
+layouts. Until connections and messages are built, their snapshot fields
+stay zero and their inputs are refused.
+
+The engine context lives in `cyrinx_session_internal.h` so that later
+modules (connections, messages) can share it; the helpers they need
+(`session_emit`, `session_commit` and the rest) are declared there.
 
 ## Observation
 
@@ -216,7 +229,16 @@ single cursor:
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
 beacon interval 6000 ticks plus up to 6000 of jitter, peer expiry 45000 ticks,
-listen-before-talk guard 300 ticks, service id 0. The beacon schedule was set
+listen-before-talk guard 300 ticks, service id 0. Version 3 fields, validated
+now and used once connections and messages are built: turn lease 24064 ticks
+(94 units of 256: an announcement, four 4.5 s frames and a return; a whole
+number of units, at most 255, above the control airtime), turn latency 2000,
+idle poll 8000, link timeout 90000, request spacing 3000, control airtime
+bound 3200 (the 64-byte class at the shortest geometry is 3.17 s), bulk
+airtime bound 4500, reassembly timeout 60000, eight association attempts
+(1 to 64), inbound associations accepted, messages up to 16384 bytes (1 to
+65536), four outbound and four mailbox slots (1 to 8), four frames per turn
+(1 to 16), sixteen reliable rounds (1 to 64). The beacon schedule was set
 for the control bearer's real beacon airtime (about 1.1 s); see Tests for the
 discovery times it gives in simulation.
 
@@ -295,6 +317,11 @@ engine, not measured over the air;
 with every delivered frame corrupted, no peer is ever found or updated. A
 hand-built beacon (independent encoder and CRC in Swift) checks the layout,
 the receive rules and each abuse limit above.
+
+Tests tagged `manySeeds` read `CYRINX_TEST_SEED_LIMIT`;
+`./scripts/test-sanitizers.sh` sets it to 100 (and says so), so the
+sanitizer pass runs their first 100 seeds while `swift test` and
+`./scripts/check.sh` run all of them.
 
 ## Not yet built
 
