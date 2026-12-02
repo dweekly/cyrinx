@@ -86,9 +86,14 @@ extern "C" {
 
 /* Samples of context handed to the decoder before the detected chirp start
  * and after the frame's last sample. A frame is decoded once its last sample
- * plus the tail margin has arrived. */
+ * plus the tail margin has arrived. The tail covers the batch decoder's fine
+ * synchronization, which finds the training symbol up to 400 samples from
+ * where the chirp places it. When a frame is detected on a secondary channel
+ * and the primary does not confirm it, the lead is extended by
+ * CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, so a primary chirp up to that much earlier
+ * is inside the window the decoder synchronizes on. */
 #define CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES 256u
-#define CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES 256u
+#define CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES 512u
 /* Lags after the first detection-threshold crossing searched for the chirp's
  * correlation peak. */
 #define CYRINX_STREAM_RX_PEAK_SEARCH_LAGS 512u
