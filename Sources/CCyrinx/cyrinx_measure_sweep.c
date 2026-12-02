@@ -256,7 +256,17 @@ cyrinx_abi_status_t cyrinx_measure_impulse_response(const cyrinx_measure_sounder
                 power += full[i] * full[i];
             cyrinx_measure_free(mem, full);
             full = NULL;
-            if (power > 0.0) {
+            /* FFT convolution leaves roundoff where the exact interior is zero
+             * (a tone whose only samples meet the filter's zero endpoints).
+             * Power within CYRINX_MEASURE_FFT_ROUNDOFF of the inputs' energy
+             * bound is not a measurable noise floor. */
+            double e_tone = 0.0, e_inv = 0.0;
+            for (uint64_t i = 0; i < n_tone; ++i)
+                e_tone += t[i] * t[i];
+            for (size_t i = 0; i < n_inv; ++i)
+                e_inv += inv[i] * inv[i];
+            const double floor = CYRINX_MEASURE_FFT_ROUNDOFF * CYRINX_MEASURE_FFT_ROUNDOFF * e_tone * e_inv;
+            if (power / (double)used > floor) {
                 r.noise_power = power / (double)used;
                 r.noise_samples_used = used;
             } else {

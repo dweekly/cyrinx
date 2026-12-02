@@ -77,4 +77,19 @@ import Testing
         #expect(whole.result.validity == CYRINX_MEASURE_VALID)
         #expect(whole.result.peak_index == UInt64(Self.sweepLength - 1))
     }
+
+    /// Review finding (round 4): an eight-second room tone holding only +0.125 at its first sample
+    /// and -0.125 at its last has an exactly zero processed interior; FFT roundoff (about 1e-42)
+    /// must not become a noise floor and a 420 dB peak-to-noise ratio.
+    @Test func roundoffIsNotANoiseFloor() {
+        var tone = [Float](repeating: 0, count: 384_000)
+        tone[0] = 0.125
+        tone[tone.count - 1] = -0.125
+        let sweep = Measure.sweep(amplitude: 0.5)
+        let call = Measure.impulseResponse(
+            capture: sweep + [Float](repeating: 0, count: 30_000), roomTone: tone)
+        #expect(call.result.validity == CYRINX_MEASURE_VALID)
+        #expect(call.result.noise_validity == CYRINX_MEASURE_INVALID_NO_VARIATION)
+        #expect(call.result.noise_power == 0 && call.result.peak_to_noise_db == 0)
+    }
 }

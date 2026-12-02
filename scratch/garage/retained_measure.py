@@ -110,10 +110,23 @@ def _expected_sweep_validity(x, min_len, inverse=None):
     if len(x) < min_len:
         return M.INVALID_TOO_SHORT
     if inverse is not None:
-        peak = int(np.argmax(np.abs(fftconvolve(x, inverse))))
+        # C and acquire.deconvolve remove the mean first.
+        peak = int(np.argmax(np.abs(fftconvolve(x - x.mean(), inverse))))
         if not len(inverse) - 1 <= peak < len(x):
             return M.INVALID_TOO_SHORT
     return M.VALID
+
+
+def _expected_noise_validity(tone, inverse):
+    """A room tone's expected state: as a recording, then NO_VARIATION when its processed interior
+    is no more than FFT roundoff (C's CYRINX_MEASURE_FFT_ROUNDOFF bound)."""
+    v = _expected_sweep_validity(tone, len(inverse) + 1)
+    if v != M.VALID:
+        return v
+    t = tone - tone.mean()
+    interior = fftconvolve(t, inverse, mode="valid")
+    bound = M.FFT_ROUNDOFF ** 2 * float(np.dot(t, t)) * float(np.dot(inverse, inverse))
+    return M.VALID if float(np.mean(interior ** 2)) > bound else M.INVALID_NO_VARIATION
 
 
 def ir_rows():
@@ -129,7 +142,7 @@ def ir_rows():
         row = {"link": name, "sweep_amp": amp, "c_validity": out.validity,
                "c_noise_validity": out.noise_validity,
                "expected_validity": _expected_sweep_validity(cap, len(inv), inv),
-               "expected_noise_validity": _expected_sweep_validity(ton, len(inv) + 1)}
+               "expected_noise_validity": _expected_noise_validity(ton, inv)}
         if row["expected_noise_validity"] == M.VALID:
             noise = ds.NoiseReference.from_pcm(ton, inv, F.SR)
             row.update(noise_power_c=out.noise_power, noise_power_py=noise.power,
@@ -219,8 +232,8 @@ def test_retained_impulse_responses_match_the_python_reference():
             assert row["ir_max_abs_diff_rel"] < 1e-9, row
     # The 2026-11-10 after-level-drop phone->Mac link recorded all zeros, capture and room tone.
     # Other links are judged only by the per-recording comparisons above.
-    silent = [r for r in rows if "after-level-drop" in r["link"] and "phone->mac" in r["link"]]
-    assert silent and all(r["c_validity"] == M.INVALID_SILENT for r in silent), silent
+    silent = [r for r in rows if r["link"] == "crosscal-desk-2p5ft-after-level-drop-20261110T185549 phone->mac"]
+    assert len(silent) == 1 and silent[0]["c_validity"] == M.INVALID_SILENT, silent
 
 
 def test_retained_room_tones_match_the_python_spectrum():

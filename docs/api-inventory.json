@@ -42,7 +42,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1119,
+   "experimental": 1120,
    "replace": 126,
    "retain": 45
   },
@@ -10379,6 +10379,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "1cb788d6d196714cca4d795d335bc69c79a6234c4ffce5c62e35116bcc784939",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_FFT_ROUNDOFF",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_FFT_ROUNDOFF",
+   "declaration": "#define CYRINX_MEASURE_FFT_ROUNDOFF 1e-12",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "dda7895c7286c2b06dc8684178b0d866088979ad9e7e28f351dd11c6a365805d",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

@@ -87,6 +87,9 @@ extern "C" {
 #define CYRINX_MEASURE_UNSUPPORTED_FIT 8u       /* no diffuse decay to regress */
 #define CYRINX_MEASURE_NOT_APPLICABLE 9u        /* the input needed for it was not supplied */
 #define CYRINX_MEASURE_INVALID_NO_VARIATION 10u /* constant over the samples compared */
+/* Relative bound on FFT-convolution roundoff: well above double rounding over
+ * a 2^20-point transform (about 20 * 2.2e-16), far below any recorded noise. */
+#define CYRINX_MEASURE_FFT_ROUNDOFF 1e-12
 
 /* ---------------- Shared types ---------------- */
 
@@ -275,7 +278,10 @@ typedef struct cyrinx_measure_ir_result {
  * A capture shorter than the sweep is INVALID_TOO_SHORT, and so is one whose
  * main tap falls past its last sample (the sweep was cut off) or before the
  * sweep's length into it (the recording began after the sweep did); a constant
- * capture or room tone is INVALID_NO_VARIATION; a room tone no longer
+ * capture or room tone is INVALID_NO_VARIATION, and so is a room tone whose
+ * processed interior power per sample is at most CYRINX_MEASURE_FFT_ROUNDOFF^2
+ * times the product of the tone's and the inverse filter's energies, which FFT
+ * roundoff alone can produce from an exactly zero interior; a room tone no longer
  * than the sweep has no fully overlapped interior and its noise is
  * INVALID_TOO_SHORT. A clipped capture or room tone is INVALID_CLIPPED: a
  * clipped sweep spreads distortion products that the deconvolution reads as
