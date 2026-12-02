@@ -947,6 +947,8 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
         if (last == NULL) {
             return STEP_WAIT;
         }
+        /* A channel's start is its largest |correlation| among lags whose own
+         * normalized correlation passes the threshold; with none it is untimed. */
         rx->timed = 0;
         for (uint32_t c = 0; c < rx->channels; ++c) {
             double best = -1.0;
@@ -954,24 +956,26 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
             for (uint64_t lag = lo; lag <= hi; ++lag) {
                 const corr_slot_t *b = lag < last->start ? first : last;
                 const double v = fabs(b->dot[c][lag - b->start]);
-                if (v > best) {
+                if (b->rho[c][lag - b->start] >= rx->threshold && v > best) {
                     best = v;
                     at = lag;
                 }
             }
-            rx->start[c] = at;
-            /* a channel whose own correlation never reaches the threshold in
-             * the window has no chirp to time it: its start is arbitrary */
-            double own = 0.0;
-            for (uint64_t lag = lo; lag <= hi; ++lag) {
-                const corr_slot_t *b = lag < last->start ? first : last;
-                if (b->rho[c][lag - b->start] > own) {
-                    own = b->rho[c][lag - b->start];
-                }
-            }
-            if (own >= rx->threshold) {
+            if (best >= 0.0) {
+                rx->start[c] = at;
                 rx->timed |= 1u << c;
             }
+        }
+        /* An untimed channel takes the timed one's start, so neither readiness
+         * nor a reported position rests on an unvalidated lag. */
+        if (rx->timed == 0u) {
+            rx->rejected++; /* unreachable: the detection lag is in the window */
+            to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
+            return STEP_PROGRESS;
+        }
+        if (rx->channels == 2 && rx->timed != 3u) {
+            const uint32_t t = rx->timed == 1u ? 0u : 1u;
+            rx->start[1u - t] = rx->start[t];
         }
         double peak = 0.0;
         for (uint64_t lag = lo; lag <= hi; ++lag) {

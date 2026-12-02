@@ -21,9 +21,11 @@
 extern "C" {
 #endif
 
-/* Version 2 added discovery and enlarged the configuration, input, effect,
- * step-result and snapshot layouts. Version 1 structures are rejected. */
-#define CYRINX_SESSION_ABI_VERSION 2u
+/* Version 2 added discovery. Version 3 adds connections, turns, messages and
+ * reliable delivery: it appends fields to the configuration, input, effect,
+ * step-result and snapshot layouts (every version-2 field keeps its name and
+ * offset). Structures of an earlier version are rejected. */
+#define CYRINX_SESSION_ABI_VERSION 3u
 
 /* Compile-time ceilings: every output structure has a fixed size. */
 #define CYRINX_SESSION_MAX_EFFECTS 16u     /* effects one step can request */
@@ -32,6 +34,10 @@ extern "C" {
 #define CYRINX_SESSION_MAX_RUN_RECORDS 4u  /* completed runs retained for the cursor */
 #define CYRINX_SESSION_MAX_PEERS 8u        /* peer observations held at once */
 #define CYRINX_SESSION_CONTROL_MAX 64u     /* bytes in one control message */
+#define CYRINX_SESSION_MAX_TRANSFERS 16u   /* transfer records held at once (C3-19) */
+#define CYRINX_SESSION_MAX_MESSAGE 65536u  /* ceiling of max_message_bytes (C3-19) */
+#define CYRINX_SESSION_MAX_OUTBOUND 8u     /* ceiling of outbound_capacity and mailbox_capacity */
+#define CYRINX_SESSION_MAX_BLOCKS 64u      /* blocks in one bulk frame (C3-19) */
 
 /* ---------------- Lifecycle ---------------- */
 typedef enum {
@@ -62,7 +68,36 @@ typedef enum {
     CYRINX_SESSION_REASON_STARTUP_CANCELLED = 14,   /* the start's owner cancelled it before running */
     CYRINX_SESSION_REASON_PEER_EXPIRED = 15,        /* no beacon within peer_expiry_ticks */
     CYRINX_SESSION_REASON_RUN_ENDED = 16,           /* the run stopped; its observations end */
-    CYRINX_SESSION_REASON_PEER_EVICTED = 17         /* table full: the longest-silent peer made room */
+    CYRINX_SESSION_REASON_PEER_EVICTED = 17,        /* table full: the longest-silent peer made room */
+    /* Connections (C3-18). */
+    CYRINX_SESSION_REASON_CONNECTION_BUSY = 18,      /* another connection is not yet terminal */
+    CYRINX_SESSION_REASON_PEER_UNKNOWN = 19,         /* no such peer observation in this epoch */
+    CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY = 20, /* a nonzero or changed security mechanism */
+    CYRINX_SESSION_REASON_VERSION_MISMATCH = 21,     /* no common wire version */
+    CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT = 22,  /* every association request went unanswered */
+    CYRINX_SESSION_REASON_LINK_TIMEOUT = 23,         /* nothing valid heard from the peer in time */
+    CYRINX_SESSION_REASON_LOCAL_CLOSE = 24,          /* DISCONNECT */
+    CYRINX_SESSION_REASON_REMOTE_CLOSE = 25,         /* the peer sent CLOSE */
+    CYRINX_SESSION_REASON_TRANSPORT_STOPPED = 26,    /* the transport stopped */
+    CYRINX_SESSION_REASON_CONNECTION_UNKNOWN = 27,   /* no such connection, or not the current one */
+    CYRINX_SESSION_REASON_UNSUPPORTED = 28,          /* a mode this version does not implement */
+    /* Transfers (C3-19, C3-22). */
+    CYRINX_SESSION_REASON_NOT_ACTIVE = 29,       /* the connection is not active */
+    CYRINX_SESSION_REASON_TOO_LARGE = 30,        /* longer than max_message_bytes, or empty */
+    CYRINX_SESSION_REASON_QUEUE_FULL = 31,       /* outbound_capacity or the transfer table is full */
+    CYRINX_SESSION_REASON_TRANSFER_UNKNOWN = 32, /* no such transfer */
+    CYRINX_SESSION_REASON_CANCEL_BEFORE_RENDER = 33,
+    CYRINX_SESSION_REASON_CANCEL_DURING_RENDER = 34,
+    CYRINX_SESSION_REASON_CANCEL_AFTER_RENDER = 35,
+    CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT = 36, /* inbound: no new block in time */
+    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* inbound: the peer started another message */
+    CYRINX_SESSION_REASON_MAILBOX_FULL = 38,       /* inbound: complete but no mailbox slot */
+    CYRINX_SESSION_REASON_INTEGRITY = 39,          /* inbound: every block arrived, digest wrong */
+    CYRINX_SESSION_REASON_CONNECTION_ENDED = 40,   /* the connection closed or failed first */
+    CYRINX_SESSION_REASON_RETRIES_EXHAUSTED = 41,  /* reliable: max_rounds without a receipt */
+    CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,     /* reliable: the peer's mailbox was full */
+    CYRINX_SESSION_REASON_PROFILE_INVALID = 43,    /* block size or frame capacity out of range */
+    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44    /* CLAIM: the output cannot hold the message */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -77,7 +112,11 @@ typedef struct cyrinx_session_allocator {
 } cyrinx_session_allocator_t;
 
 #define CYRINX_SESSION_CONFIG_V1_SIZE 64u /* the rejected version-1 layout */
-#define CYRINX_SESSION_CONFIG_V2_SIZE 96u
+#define CYRINX_SESSION_CONFIG_V2_SIZE 96u /* the rejected version-2 layout */
+#define CYRINX_SESSION_CONFIG_V3_SIZE 200u
+
+/* association_flags */
+#define CYRINX_SESSION_ACCEPT_INBOUND 1u /* answer association requests from discovered peers */
 
 typedef struct cyrinx_session_config {
     uint32_t struct_size;
@@ -112,13 +151,36 @@ typedef struct cyrinx_session_config {
     uint32_t service_id;
     const cyrinx_session_allocator_t *allocator;
     CYRINX_ALIGN8 uint64_t reserved1; /* must be zero */
+    /* ---- Version 3: connections, turns and messages (docs/SESSION_ENGINE.md).
+     * Durations are ticks, each 1 to CYRINX_SESSION_MAX_DURATION_TICKS. */
+    uint64_t turn_lease_ticks;         /* a granted turn's length: a multiple of 256, at most 65280 */
+    uint64_t turn_latency_ticks;       /* bound on frame end to delivery, added before reclaiming */
+    uint64_t idle_poll_ticks;          /* initiator: an idle turn is offered this often */
+    uint64_t link_timeout_ticks;       /* nothing valid from the peer this long fails the connection */
+    uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter */
+    uint64_t control_airtime_ticks;    /* upper bound on one control message's airtime */
+    uint64_t bulk_airtime_ticks;       /* upper bound on one bulk frame's airtime (C3-19) */
+    uint64_t reassembly_timeout_ticks; /* inbound: no new block this long ends the transfer (C3-19) */
+    uint32_t establish_attempts;       /* association requests before ASSOCIATION_TIMEOUT: 1 to 64 */
+    uint32_t association_flags;        /* CYRINX_SESSION_ACCEPT_INBOUND */
+    uint32_t max_message_bytes;        /* 1 to CYRINX_SESSION_MAX_MESSAGE (C3-19) */
+    uint32_t outbound_capacity;        /* accepted, nonterminal outbound messages: 1 to MAX_OUTBOUND */
+    uint32_t mailbox_capacity;         /* received, unclaimed messages: 1 to MAX_OUTBOUND */
+    uint32_t frames_per_turn;          /* bulk frames sent per turn, so per acknowledgement: 1 to 16 */
+    uint32_t max_rounds;               /* reliable: turns spent on one message before failing: 1 to 64 */
+    uint32_t reserved2;                /* must be zero */
+    uint64_t reserved3;                /* must be zero */
 } cyrinx_session_config_t;
 
 #define CYRINX_SESSION_MAX_DURATION_TICKS (1ull << 40)
 
-/* Fill a version-2 configuration with the documented defaults
+/* Fill a version-3 configuration with the documented defaults
  * (docs/SESSION_ENGINE.md), including the ABI prefix; random_seed is left 0
- * and must be set. Writes CYRINX_SESSION_CONFIG_V2_SIZE bytes. */
+ * and must be set. Writes CYRINX_SESSION_CONFIG_V3_SIZE bytes. */
+CYRINX_API void cyrinx_session_config_init_v3(cyrinx_session_config_t *config);
+
+/* The version-2 initializer: writes only CYRINX_SESSION_CONFIG_V2_SIZE bytes
+ * with abi_version 2, which cyrinx_session_create now rejects. */
 CYRINX_API void cyrinx_session_config_init_v2(cyrinx_session_config_t *config);
 
 /* The version-1 initializer: writes only CYRINX_SESSION_CONFIG_V1_SIZE bytes
@@ -143,11 +205,35 @@ typedef enum {
      * decoded message (0 bytes: an empty frame that only marks the channel
      * busy); arg0: its airtime in ticks, 0 if unknown. */
     CYRINX_SESSION_INPUT_CONTROL_RECEIVED = 11,
-    /* TX_DONE: epoch + token of a TX_CONTROL; status. */
-    CYRINX_SESSION_INPUT_TX_DONE = 12
+    /* TX_DONE: epoch + token of a TX_CONTROL or TX_BULK; status. */
+    CYRINX_SESSION_INPUT_TX_DONE = 12,
+    /* CONNECT: handle = peer handle. Result handle: the connection id. */
+    CYRINX_SESSION_INPUT_CONNECT = 13,
+    /* DISCONNECT: handle = connection id; arg0 = 0 (immediate, the only mode). */
+    CYRINX_SESSION_INPUT_DISCONNECT = 14,
+    /* SEND (C3-19): handle = connection id; data, data_len = the message,
+     * copied at acceptance; arg0 = profile id; arg1 = CYRINX_SESSION_SEND_*;
+     * value = block_bytes << 32 | blocks per frame of that profile. Result
+     * handle: the transfer id. */
+    CYRINX_SESSION_INPUT_SEND = 15,
+    /* CANCEL (C3-19): handle = outbound transfer id. */
+    CYRINX_SESSION_INPUT_CANCEL = 16,
+    /* CLAIM (C3-19): handle = inbound transfer id; output = a buffer of
+     * `value` bytes. Copies the message out and removes it from the mailbox;
+     * result value = its length. */
+    CYRINX_SESSION_INPUT_CLAIM = 17,
+    /* BULK_RECEIVED (C3-19): epoch of the bearer; data, data_len = the frame
+     * payload; aux, aux_len = one validity byte per block (nonzero: that
+     * block's CRC was valid); arg0 = airtime in ticks; arg1 = block_bytes;
+     * value = profile id. */
+    CYRINX_SESSION_INPUT_BULK_RECEIVED = 18
 } cyrinx_session_input_kind_t;
 
-#define CYRINX_SESSION_INPUT_V2_SIZE 96u
+/* SEND flags. */
+#define CYRINX_SESSION_SEND_RELIABLE 1u /* receipt required: selective ARQ (C3-22) */
+
+#define CYRINX_SESSION_INPUT_V2_SIZE 96u /* the rejected version-2 layout */
+#define CYRINX_SESSION_INPUT_V3_SIZE 120u
 
 /* One input event. Fields a kind does not use must be zero. Pointers are
  * borrowed only for the duration of the step call. */
@@ -167,6 +253,10 @@ typedef struct cyrinx_session_input {
     CYRINX_ALIGN8 const void *data; /* CONTROL_RECEIVED: the message bytes */
     CYRINX_ALIGN8 uint64_t data_len; /* CONTROL_RECEIVED: 0 to CYRINX_SESSION_CONTROL_MAX */
     uint64_t reserved0;              /* must be zero */
+    /* ---- Version 3 ---- */
+    CYRINX_ALIGN8 const void *aux;  /* BULK_RECEIVED: block validity bytes */
+    CYRINX_ALIGN8 uint64_t aux_len; /* BULK_RECEIVED: number of blocks */
+    uint64_t reserved1;             /* must be zero */
 } cyrinx_session_input_t;
 
 /* ---------------- Effects ---------------- */
@@ -187,7 +277,12 @@ typedef enum {
      * control_class (a CYRINX_CONTROL_CLASS_* value). Report TX_DONE with this
      * epoch and token once the last sample is handed to the sink, or with a
      * failure status. The engine requests at most one transmission at a time. */
-    CYRINX_SESSION_EFFECT_TX_CONTROL = 5
+    CYRINX_SESSION_EFFECT_TX_CONTROL = 5,
+    /* Transmit one bulk frame of registered profile profile_id: block_count
+     * blocks of block_bytes each (length bytes in all). Read the bytes with
+     * cyrinx_session_read_tx while it is in flight. Report TX_DONE as for
+     * TX_CONTROL. (C3-19) */
+    CYRINX_SESSION_EFFECT_TX_BULK = 6
 } cyrinx_session_effect_kind_t;
 
 typedef struct cyrinx_session_effect {
@@ -199,6 +294,11 @@ typedef struct cyrinx_session_effect {
     uint32_t length;        /* TX_CONTROL: bytes of control[] to send */
     uint32_t control_class; /* TX_CONTROL: control bearer message class */
     uint8_t control[CYRINX_SESSION_CONTROL_MAX];
+    /* ---- Version 3 ---- */
+    uint32_t profile_id;  /* TX_BULK */
+    uint32_t block_bytes; /* TX_BULK */
+    uint32_t block_count; /* TX_BULK */
+    uint32_t reserved0;
 } cyrinx_session_effect_t;
 
 typedef enum {
@@ -210,7 +310,8 @@ typedef enum {
     CYRINX_SESSION_DISPOSITION_EXHAUSTED = 5        /* superseded by the generation-reserve shutdown */
 } cyrinx_session_disposition_t;
 
-#define CYRINX_SESSION_STEP_RESULT_V2_SIZE 1728u /* 64 + 104 * CYRINX_SESSION_MAX_EFFECTS */
+#define CYRINX_SESSION_STEP_RESULT_V2_SIZE 1728u /* the rejected version-2 layout */
+#define CYRINX_SESSION_STEP_RESULT_V3_SIZE 1984u /* 64 + 120 * CYRINX_SESSION_MAX_EFFECTS */
 
 typedef struct cyrinx_session_step_result {
     uint32_t struct_size;
@@ -246,8 +347,59 @@ typedef enum {
      * PEER_EVICTED or RUN_ENDED. */
     CYRINX_SESSION_CHANGE_PEER_FOUND = 3,
     CYRINX_SESSION_CHANGE_PEER_UPDATED = 4,
-    CYRINX_SESSION_CHANGE_PEER_LOST = 5
+    CYRINX_SESSION_CHANGE_PEER_LOST = 5,
+    /* A connection's state: handle = connection id; state =
+     * cyrinx_session_connection_state_t; reason; detail = role; value = the
+     * peer handle. */
+    CYRINX_SESSION_CHANGE_CONNECTION = 6,
+    /* A transfer's state (C3-19): handle = transfer id; state =
+     * cyrinx_session_transfer_state_t; reason; detail = direction | outcome
+     * << 8; value = segments done | segments total << 32. */
+    CYRINX_SESSION_CHANGE_TRANSFER = 7
 } cyrinx_session_change_kind_t;
+
+/* Connection states (contract section 5). This version never enters
+ * degraded or recovering. */
+typedef enum {
+    CYRINX_SESSION_CONNECTION_NONE = 0,
+    CYRINX_SESSION_CONNECTION_ESTABLISHING = 1,
+    CYRINX_SESSION_CONNECTION_ACTIVE = 2,
+    CYRINX_SESSION_CONNECTION_DEGRADED = 3,
+    CYRINX_SESSION_CONNECTION_RECOVERING = 4,
+    CYRINX_SESSION_CONNECTION_CLOSING = 5,
+    CYRINX_SESSION_CONNECTION_CLOSED = 6,
+    CYRINX_SESSION_CONNECTION_FAILED = 7
+} cyrinx_session_connection_state_t;
+
+#define CYRINX_SESSION_ROLE_NONE 0u
+#define CYRINX_SESSION_ROLE_INITIATOR 1u /* holds the turn first; alone may reclaim it */
+#define CYRINX_SESSION_ROLE_RESPONDER 2u
+
+#define CYRINX_SESSION_TURN_NONE 0u
+#define CYRINX_SESSION_TURN_LOCAL 1u  /* this endpoint may transmit */
+#define CYRINX_SESSION_TURN_REMOTE 2u /* the peer may transmit */
+
+/* Transfer states (contract section 6). */
+typedef enum {
+    CYRINX_SESSION_TRANSFER_ACCEPTED = 1,
+    CYRINX_SESSION_TRANSFER_RENDERING = 2,
+    CYRINX_SESSION_TRANSFER_RENDERED = 3,
+    CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT = 4,
+    CYRINX_SESSION_TRANSFER_RECEIVING = 5,
+    CYRINX_SESSION_TRANSFER_TERMINAL = 6
+} cyrinx_session_transfer_state_t;
+
+#define CYRINX_SESSION_DIRECTION_OUTBOUND 1u
+#define CYRINX_SESSION_DIRECTION_INBOUND 2u
+
+/* Terminal outcomes (contract section 6.1). */
+#define CYRINX_SESSION_OUTCOME_NONE 0u
+#define CYRINX_SESSION_OUTCOME_BEST_EFFORT_COMPLETE 1u
+#define CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED 2u
+#define CYRINX_SESSION_OUTCOME_RECEIVED 3u
+#define CYRINX_SESSION_OUTCOME_PARTIAL 4u
+#define CYRINX_SESSION_OUTCOME_FAILED 5u
+#define CYRINX_SESSION_OUTCOME_CANCELLED 6u
 
 #define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u /* the advertised security mechanism changed */
 #define CYRINX_SESSION_PEER_LIVENESS 2u         /* nothing advertised changed; heard again */
@@ -300,7 +452,46 @@ typedef struct cyrinx_session_peer_view {
     uint64_t observed_generation; /* generation of the commit that published it */
 } cyrinx_session_peer_view_t;
 
-#define CYRINX_SESSION_SNAPSHOT_V2_SIZE 656u
+/* The newest connection of this epoch, terminal or not. */
+typedef struct cyrinx_session_connection_view {
+    uint64_t id;          /* 0 when there has been none this epoch */
+    uint64_t peer_handle; /* the peer observation it was made with */
+    uint32_t state;       /* cyrinx_session_connection_state_t */
+    uint32_t reason;      /* cyrinx_session_reason_t of the last change */
+    uint32_t role;        /* CYRINX_SESSION_ROLE_* */
+    uint32_t turn;        /* CYRINX_SESSION_TURN_*: scheduling, not published as a change */
+    uint32_t peer_wire_id;
+    uint32_t tag; /* association tag */
+    /* SecurityStatus: Cyrinx 3.0 has only the unsecured baseline, all zero. */
+    uint32_t security_authentication;
+    uint32_t security_confidentiality;
+    uint32_t security_peer_identity;
+    uint32_t security_mechanism;
+    uint32_t turn_sequence; /* last grant sent (initiator) or accepted (responder) */
+    uint32_t reserved0;
+} cyrinx_session_connection_view_t;
+
+/* One transfer record (C3-19). */
+typedef struct cyrinx_session_transfer_view {
+    uint64_t id;
+    uint64_t connection;
+    uint32_t direction; /* CYRINX_SESSION_DIRECTION_* */
+    uint32_t state;     /* cyrinx_session_transfer_state_t */
+    uint32_t outcome;   /* CYRINX_SESSION_OUTCOME_* once terminal */
+    uint32_t reason;    /* cyrinx_session_reason_t */
+    uint32_t message_id;
+    uint32_t flags; /* CYRINX_SESSION_SEND_*, and CYRINX_SESSION_TRANSFER_IN_MAILBOX */
+    uint64_t bytes; /* message length, 0 while unknown */
+    uint32_t segments_total;
+    uint32_t segments_done; /* outbound: sent, or acknowledged when reliable; inbound: held */
+    uint32_t rounds;        /* outbound: turns spent sending it */
+    uint32_t profile_id;
+} cyrinx_session_transfer_view_t;
+
+#define CYRINX_SESSION_TRANSFER_IN_MAILBOX 0x80000000u /* inbound, received and not yet claimed */
+
+#define CYRINX_SESSION_SNAPSHOT_V2_SIZE 656u /* the rejected version-2 layout */
+#define CYRINX_SESSION_SNAPSHOT_V3_SIZE 1816u
 
 /* An atomic view of the state after the last commit. */
 typedef struct cyrinx_session_snapshot {
@@ -342,6 +533,19 @@ typedef struct cyrinx_session_snapshot {
     uint64_t peers_evicted;       /* peers removed to make room for a newcomer */
     uint64_t identity_suppressed; /* collision reports that did not change our identity */
     cyrinx_session_peer_view_t peers[CYRINX_SESSION_MAX_PEERS];
+    /* ---- Version 3 ---- */
+    cyrinx_session_connection_view_t connection;
+    uint32_t transfer_count;       /* entries of transfers that are valid */
+    uint32_t mailbox_count;        /* received messages not yet claimed */
+    uint64_t associations_ignored; /* association messages not acted on */
+    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus latency */
+    uint64_t turn_rejected;        /* turn messages for another association, or stale grants */
+    uint64_t messages_rejected;    /* announcements or blocks that failed validation */
+    uint64_t blocks_duplicate;     /* valid blocks already held */
+    uint64_t acks_conflicting;     /* acknowledgements that withdrew an earlier positive claim */
+    uint64_t acks_rejected;        /* acknowledgements with a wrong identity or impossible content */
+    uint64_t reserved2;
+    cyrinx_session_transfer_view_t transfers[CYRINX_SESSION_MAX_TRANSFERS];
 } cyrinx_session_snapshot_t;
 
 /* ---------------- Entry points ---------------- */

@@ -126,8 +126,10 @@ How it decides, all on absolute sample positions:
    quieter (90 dB) than the loudest in its block is floored so FFT rounding
    cannot fake a correlation.
 2. **Refine.** Each channel's frame start is the lag of its largest
-   |correlation| from 480 lags before to 2,400 after the detection.
-3. **Decode.** Once every sample of a class's frame has arrived, each class
+   |correlation| from 480 lags before to 2,400 after the detection among lags
+   that pass the threshold; a channel with none is untimed (not decoded, not
+   awaited, and reporting the timed channel's start).
+3. **Decode.** Once every sample of a timed channel's frame has arrived, each class
    is tried, shortest frame first: tone energies by Goertzel over each symbol
    after the skip, the strongest of 16 tones per block, the best/second ratio
    below 1.3 marking an erasure (at most four per codeword, least confident
@@ -227,6 +229,9 @@ Receiver (`CyrinxControlRxTests.swift`, `CyrinxControlRxGapTests.swift`):
 - a gap that cuts only the later channel's copy of a frame still delivers it
   from the earlier channel;
 - the worker never consumes past the producer position a snapshot reports;
+- a start comes only from a lag passing the threshold (a tone in a weak frame's
+  gap does not move it 564 samples late), and a channel with no chirp does not
+  hold up a complete frame on the other;
 - a stereo frame whose channel 0 lost its chirp is timed by channel 1; an
   inverted copy of a weak frame under a 1 kHz hum gives byte-identical events;
   a crossing whose candidate is abandoned still counts as a detection;
