@@ -41,22 +41,22 @@ swift test            # Swift + C unit tests
 
 ## Continuous integration
 
-`.github/workflows/trogdor-gates.yml` runs the Linux gates on a self-hosted runner on the
-maintainer's Linux server (labels `self-hosted, Linux, X64, trogdor, cyrinx`). It runs on every
-push to a branch of this repository and on demand; it has no `pull_request` trigger. A pull
-request from a branch here shows the checks of its head commit; a pull request from a fork shows
-none, and a maintainer runs the gates on a branch of their own before merging it.
+`.github/workflows/linux-gates.yml` runs the Linux gates on GitHub-hosted `ubuntu-24.04`
+runners, on every pull request (forks included) and every push to `main`, and on demand. The
+jobs use no secrets and get a read-only token.
 
-That trigger choice alone does not keep fork code off the runner. A runner registered to this
-public repository serves any workflow that asks for its labels, and a pull request's workflows,
-including ones the pull request itself adds or edits, run from the pull request. The admission
-control is GitHub's approval of workflow runs for pull requests from outside collaborators
-(Settings, Actions, General). Whether that is enough to register the runner at all is the
-owner's decision; until the runner is registered, these jobs wait in the queue.
+The jobs run on hosted runners rather than on a maintainer's own machine because this repository
+is public: a runner registered to it serves any workflow that asks for its labels, including one
+a fork's pull request adds, and a personal-account repository cannot restrict that. The owner
+chose hosted runners on 2026-12-01. Moving the jobs back to a self-hosted machine would need a
+separate private dispatcher repository that runs only commits already on this repository's
+branches.
 
-Every tool version is pinned in `scripts/ci/toolchain.sh`, which checks each download against a
-SHA-256. On the runner the tools are installed once by a separate user and the jobs can only read
-them; each job checks that, and that the files match the manifests written at install time.
+Every tool version is pinned in `scripts/ci/toolchain.sh`, which checks each downloaded archive
+against a SHA-256 before unpacking it. Each job unpacks its tools into a fresh directory; the
+downloaded archives are kept between runs with `actions/cache` only to save time, and a cached
+archive is checked against its pin on every run like a fresh download. Android SDK packages are
+installed by `sdkmanager` on every run and their revisions checked.
 
 Each CI step and its local equivalent, from the repository root:
 
@@ -74,35 +74,31 @@ Each CI step and its local equivalent, from the repository root:
 | android | Chat envelope oracle | `.venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test` |
 | android | Chat Gradle | `cd Apps/Chat/android && ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug` |
 | android | HIL Gradle | `cd Apps/HIL/android && ./gradlew --no-daemon testDebugUnitTest assembleDebug` |
-| android | No skipped tests | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results` |
+| android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 
 On Linux x86_64, `eval "$(scripts/ci/toolchain.sh shell swift static jdk kotlin android)"` installs
 the same pinned tools under `~/.cache/cyrinx-ci` and puts them on `PATH`; `.venv/bin/pip install
 -r scripts/ci/requirements.txt` adds the pinned clang-format. On macOS use the tools named above.
 
-Two older workflows still use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
-macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` covers
-the chat apps, including a Swift 6.0 compatibility lane and the macOS chat app suites.
+Two other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
+macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` runs a
+Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change.
 
-**Not run by any CI; run these locally on macOS before merging a change they cover:**
+**Not run by any CI; run these locally on macOS before merging a change they cover** (a hosted
+macOS job for the first two is proposed in [#188](https://github.com/dweekly/cyrinx/issues/188)):
 
 - `./scripts/check.sh` as a whole, in particular `swift test` for the root package. The library
   imports CryptoKit and Accelerate, which do not exist on Linux, so the Swift and XCTest suites
   and the Accelerate FFT backend run only on macOS.
-- `./scripts/check-api-inventory.sh` without `--structural-only`: it compares the inventory with
-  the surface extracted by the pinned Apple toolchain.
 - `./scripts/test-sanitizers.sh` (ASan and TSan over the Swift and C test suite).
 - `./scripts/test-accelerate.sh`.
+- `./scripts/check-api-inventory.sh` without `--structural-only`: it compares the inventory with
+  the surface extracted by the pinned Apple toolchain.
 - `./scripts/test-research.sh`: the research suites build macOS dynamic libraries.
-- `.venv/bin/python scripts/check-x86-32.py --host <linux host>`: needs Docker on the Linux host,
-  which the CI user is not given.
+- `.venv/bin/python scripts/check-x86-32.py --host <linux host>`: runs the decoder in a 32-bit x86
+  container on a Linux machine with Docker reached over ssh; not yet wired into CI.
 - Anything that needs a phone, a microphone or a speaker.
-
-The runner is set up by the repository owner with
-`ssh -t trogdor sudo /bin/bash <checkout>/scripts/ci/register-trogdor-runner.sh`. After a pin in
-`scripts/ci/toolchain.sh` changes, jobs fail at their tool-verification step, naming that
-command, until the owner runs it again.
 
 ## Pull requests
 
