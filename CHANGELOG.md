@@ -7,6 +7,30 @@ date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
 commands or content hashes.
 
+## Unreleased — landing, 2026-12-01 to 2026-12-02
+
+Pull requests from the launch push that merged afterwards. All of it is
+experimental; none of this C code has been sent over the air from `main`.
+
+- **Streaming control-bearer receiver** (PRs #148, #165):
+  `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
+  false-detection suites. Simulation only.
+- **Active measurements** (PRs #150, #153, #163): sine-sweep impulse response
+  and noise floor, delay spread and a versioned guard policy, and two-way
+  ranging. The clock-offset measurement is held in draft PR #189.
+- **Diagnostic bundles** (PRs #167, #180): a support-bundle writer and
+  validating reader, and a JSON export with a schema and `cyrinx-diag-json`.
+- **Transmitter and conformance tests** (PRs #134, #125, #133): the streaming
+  transmitter against the batch reference, the open replay conformance
+  items, and a test JNI binding of the batch PHY.
+- **Bootstrap bearer comparison** (PRs #131, #130), offline: neither the
+  legacy D-CSS chirp bearer nor the RS(15,11) MFSK floor met the
+  preregistered bar; the MFSK floor is selected by the fallback rule, from
+  run 4 on the harness as merged
+  ([write-up](docs/spikes/c3-11-bootstrap-bearer-20261130.md)).
+- **Linux gates on GitHub-hosted runners** (PR #129), and the desk profile
+  doc and screen script (PR #147).
+
 ## Unreleased — launch push, 2026-11-30 to 2026-12-01
 
 What merged to `main` in the session recorded in

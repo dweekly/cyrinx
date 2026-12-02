@@ -319,7 +319,9 @@ internal fun describeDevice(device: AudioDeviceInfo?): String {
     if (device == null) return "none"
     val rates = device.sampleRates.joinToString(",").ifEmpty { "any" }
     val counts = device.channelCounts.joinToString(",").ifEmpty { "any" }
-    return "type=${device.type} id=${device.id} product=${device.productName} address=${device.address} " +
+    // AudioDeviceInfo.getAddress is API 28; minSdk is 26, so older phones report it as unavailable.
+    val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) device.address else "unavailable"
+    return "type=${device.type} id=${device.id} product=${device.productName} address=$address " +
         "rates=$rates counts=$counts"
 }
 

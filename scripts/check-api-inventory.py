@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -615,43 +616,267 @@ def validate_manifest(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return symbols
 
 
-def validate_documented_counts(manifest: dict[str, Any]) -> None:
-    documentation_path = ROOT / "docs" / "API_INVENTORY.md"
-    try:
-        documentation = documentation_path.read_text(encoding="utf-8")
-    except FileNotFoundError as error:
-        raise InventoryError("missing docs/API_INVENTORY.md") from error
-    counts = manifest["classificationCounts"]
-    rows: list[tuple[str, str]] = []
-    for language, label in (("swift", "Swift"), ("c", "C")):
-        values = counts[language]
-        total = sum(values.values())
-        rows.append(
-            (
-                label,
-                f"| {label} | {values['retain']} | {values['deprecate']} | "
-                f"{values['experimental']} | {values['replace']} | {total} |",
-            )
-        )
-    overall = {
-        disposition: sum(
-            counts[language][disposition] for language in sorted(ALLOWED_LANGUAGES)
-        )
-        for disposition in sorted(ALLOWED_DISPOSITIONS)
-    }
-    rows.append(
+SUMMARY_PATH = ROOT / "docs" / "API_INVENTORY.md"
+# Every derived number in docs/API_INVENTORY.md lives between a pair of
+# markers and is rendered from the JSON, so prose and numbers never share a
+# line (which is what made every merge of main conflict) and the check can
+# compare the whole block instead of searching for individual rows.
+SUMMARY_BLOCK_NAMES = ("totals", "swift-surface", "c-headers", "paths")
+SUMMARY_BLOCK_PATTERN = re.compile(
+    r"<!-- inventory:generated:begin (?P<name>[a-z-]+) -->\n"
+    r"(?P<body>(?:.*?\n)??)"
+    r"<!-- inventory:generated:end (?P=name) -->",
+    re.DOTALL,
+)
+SUMMARY_MARKER_PREFIX = "<!-- inventory:generated:"
+SUMMARY_REFRESH_HINT = "run ./scripts/check-api-inventory.sh --write-summary"
+SUMMARY_DISPOSITIONS = ("retain", "deprecate", "experimental", "replace")
+
+
+def summary_block(name: str, body: str) -> str:
+    return (
+        f"<!-- inventory:generated:begin {name} -->\n"
+        + (f"{body}\n" if body else "")
+        + f"<!-- inventory:generated:end {name} -->"
+    )
+
+
+def render_summary_blocks(manifest: dict[str, Any]) -> dict[str, str]:
+    """Render the body of every generated block of docs/API_INVENTORY.md."""
+    present = [
+        symbol
+        for symbol in manifest.get("symbols", [])
+        if isinstance(symbol, dict) and symbol.get("present") is True
+    ]
+
+    def tally(symbols: list[dict[str, Any]]) -> list[int]:
+        return [
+            sum(1 for symbol in symbols if symbol.get("disposition") == disposition)
+            for disposition in SUMMARY_DISPOSITIONS
+        ]
+
+    def row(label: str, values: list[int]) -> str:
+        cells = " | ".join(str(value) for value in values)
+        return f"| {label} | {cells} | {sum(values)} |"
+
+    swift = [symbol for symbol in present if symbol.get("language") == "swift"]
+    c_symbols = [symbol for symbol in present if symbol.get("language") == "c"]
+    swift_counts, c_counts = tally(swift), tally(c_symbols)
+    overall = [left + right for left, right in zip(swift_counts, c_counts)]
+    classified = sum(overall)
+    pending = len(present) - classified
+    # An entry --write just added is present but not yet classified; the
+    # sentence and the table count classified entries only, and say so.
+    pending_note = (
+        [f"{pending} further present entries await classification.", ""]
+        if pending
+        else [""]
+    )
+    totals = "\n".join(
         (
-            "Total",
-            f"| **Total** | **{overall['retain']}** | **{overall['deprecate']}** | "
-            f"**{overall['experimental']}** | **{overall['replace']}** | "
-            f"**{sum(overall.values())}** |",
+            f"The {classified} classified identities comprise the complete "
+            "surface emitted by the",
+            "defined extraction policy.",
+            *pending_note,
+            "| Language | Retain | Deprecate | Experimental | Replace | Total |",
+            "|---|---:|---:|---:|---:|---:|",
+            row("Swift", swift_counts),
+            row("C", c_counts),
+            "| **Total** | "
+            + " | ".join(f"**{value}**" for value in overall)
+            + f" | **{sum(overall)}** |",
         )
     )
-    missing = [label for label, row in rows if row not in documentation]
+
+    source_declared = sum(1 for symbol in swift if symbol.get("origin") == "source")
+    macos_only = sum(1 for symbol in swift if symbol.get("platforms") == ["macosx"])
+    portable = sum(1 for symbol in swift if symbol.get("platforms") == ["all"])
+    swift_surface = "\n".join(
+        (
+            f"The Swift total includes {source_declared} source-declared entries "
+            f"and {len(swift) - source_declared} source-less",
+            f"entries. Of the Swift entries, {macos_only} are marked macOS-only "
+            f"and {portable} form the",
+            "current portable Swift extraction surface.",
+        )
+    )
+
+    headers: dict[str, list[dict[str, Any]]] = {}
+    for symbol in c_symbols:
+        header = str(symbol.get("source", "")).rsplit("/", 1)[-1]
+        headers.setdefault(header, []).append(symbol)
+    c_headers = "\n".join(
+        (
+            "| C header | Retain | Deprecate | Experimental | Replace | Total |",
+            "|---|---:|---:|---:|---:|---:|",
+            *(row(f"`{name}`", tally(headers[name])) for name in sorted(headers)),
+        )
+    )
+
+    return {
+        "totals": totals,
+        "swift-surface": swift_surface,
+        "c-headers": c_headers,
+        # Paths alone repeat across declaration kinds (a function and a struct
+        # tag may share one); the stable ID adds the kind and is what
+        # validate_manifest proves unique.
+        "paths": f"Current stable IDs are unique across all {len(present)} entries.",
+    }
+
+
+# The pre-marker layout of the same facts, so a branch cut before the markers
+# existed can be merged with (and upgraded to) the marked layout.
+LEGACY_SUMMARY_PATTERNS = {
+    "totals": re.compile(
+        r"The \d+ classified identities comprise the complete surface emitted by the"
+        r"\s+defined extraction policy\.\n\n\| Language \|[^\n]*(?:\n\|[^\n]*)*?"
+        r"\n\| \*\*Total\*\*[^\n]*"
+    ),
+    # Matched as a whole paragraph: branches word and wrap it differently.
+    "swift-surface": re.compile(
+        r"^The Swift total includes \d+ source-declared(?:[^\n]|\n(?!\n))*", re.MULTILINE
+    ),
+    "c-headers": re.compile(r"\| C header \|[^\n]*(?:\n\|[^\n]*)+"),
+    "paths": re.compile(
+        r"(?P<before>Stable IDs use language, module, declaration kind, and public"
+        r"\s+path\.)\s+Current\s+paths are unique across all \d+ entries\."
+        r"(?P<after>\s+File, line, and declaration spelling(?:[^\n]|\n(?!\n))*)"
+    ),
+}
+SWIFT_SURFACE_PROSE = (
+    "The source-less entries are protocol-witness initializers emitted even with "
+    "`--skip-synthesized-members`; they are classified with their owning types. "
+    "Public conformance relationships are recorded on their owner entries. The "
+    "macOS-only entries are {macos}."
+)
+
+
+def _wrap(paragraph: str) -> str:
+    return textwrap.fill(
+        " ".join(paragraph.split()), width=80, break_long_words=False, break_on_hyphens=False
+    )
+
+
+LEGACY_MACOS_ONLY = re.compile(
+    r"marked macOS-only: (?P<macos>.+?)\. The remaining \d+ form the current "
+    r"portable Swift extraction surface\.$"
+)
+
+
+def legacy_swift_surface(match: re.Match[str]) -> str:
+    """Replace the old Swift-count paragraph, keeping its macOS-only description."""
+    paragraph = " ".join(match.group(0).split())
+    found = LEGACY_MACOS_ONLY.search(paragraph)
+    if found is None:
+        raise InventoryError(
+            "cannot place the swift-surface block: the paragraph beginning "
+            f"{paragraph[:60]!r} does not end with the expected macOS-only and "
+            "portable counts; move its numbers into the generated block by hand"
+        )
+    return (
+        summary_block("swift-surface", "")
+        + "\n\n"
+        + _wrap(SWIFT_SURFACE_PROSE.format(macos=found["macos"]))
+    )
+
+
+def upgrade_legacy_summary(text: str) -> str:
+    """Move the derived numbers of a pre-marker API_INVENTORY.md into blocks.
+
+    The prose is kept; the block bodies are left empty for apply_summary (or a
+    merge) to fill. A document that already has markers is returned unchanged.
+    """
+    if SUMMARY_MARKER_PREFIX in text:
+        return text
+    missing = [
+        name for name, pattern in LEGACY_SUMMARY_PATTERNS.items() if not pattern.search(text)
+    ]
     if missing:
         raise InventoryError(
-            "docs/API_INVENTORY.md classification totals are stale for: "
-            + ", ".join(missing)
+            "docs/API_INVENTORY.md has no generated blocks and its pre-marker "
+            "summary could not be located for: " + ", ".join(missing)
+        )
+
+    def paths(match: re.Match[str]) -> str:
+        return _wrap(match["before"] + match["after"]) + "\n\n" + summary_block("paths", "")
+
+    replacements = {
+        "totals": lambda _: summary_block("totals", ""),
+        "swift-surface": legacy_swift_surface,
+        "c-headers": lambda _: summary_block("c-headers", ""),
+        "paths": paths,
+    }
+    for name, replacement in replacements.items():
+        text = LEGACY_SUMMARY_PATTERNS[name].sub(replacement, text, count=1)
+    return text
+
+
+def summary_blocks_in(text: str) -> dict[str, str]:
+    """Return the body of every generated block, rejecting malformed markers."""
+    blocks: dict[str, str] = {}
+    for match in SUMMARY_BLOCK_PATTERN.finditer(text):
+        name = match["name"]
+        if name in blocks:
+            raise InventoryError(f"docs/API_INVENTORY.md repeats generated block {name!r}")
+        blocks[name] = match["body"].removesuffix("\n")
+    if text.count(SUMMARY_MARKER_PREFIX) != 2 * len(blocks):
+        raise InventoryError(
+            "docs/API_INVENTORY.md has an unmatched or malformed "
+            "inventory:generated marker"
+        )
+    return blocks
+
+
+def apply_summary(text: str, manifest: dict[str, Any]) -> str:
+    """Rewrite every generated block of the document from the inventory."""
+    text = upgrade_legacy_summary(text)
+    blocks = summary_blocks_in(text)
+    missing = [name for name in SUMMARY_BLOCK_NAMES if name not in blocks]
+    unknown = sorted(set(blocks) - set(SUMMARY_BLOCK_NAMES))
+    if missing or unknown:
+        raise InventoryError(
+            "docs/API_INVENTORY.md generated blocks do not match "
+            f"{list(SUMMARY_BLOCK_NAMES)}: missing {missing}, unknown {unknown}"
+        )
+    rendered = render_summary_blocks(manifest)
+    return SUMMARY_BLOCK_PATTERN.sub(
+        lambda match: summary_block(match["name"], rendered[match["name"]]), text
+    )
+
+
+def write_summary(manifest: dict[str, Any], path: Path | None = None) -> bool:
+    """Refresh the generated blocks in place; return whether the file changed."""
+    path = path or SUMMARY_PATH
+    current = path.read_text(encoding="utf-8")
+    updated = apply_summary(current, manifest)
+    if updated != current:
+        path.write_text(updated, encoding="utf-8")
+    return updated != current
+
+
+def validate_documented_summary(manifest: dict[str, Any], text: str | None = None) -> None:
+    """Require every generated block to equal its rendering from the JSON."""
+    if text is None:
+        try:
+            text = SUMMARY_PATH.read_text(encoding="utf-8")
+        except FileNotFoundError as error:
+            raise InventoryError("missing docs/API_INVENTORY.md") from error
+    blocks = summary_blocks_in(text)
+    missing = [name for name in SUMMARY_BLOCK_NAMES if name not in blocks]
+    unknown = sorted(set(blocks) - set(SUMMARY_BLOCK_NAMES))
+    if missing or unknown:
+        raise InventoryError(
+            "docs/API_INVENTORY.md generated blocks do not match "
+            f"{list(SUMMARY_BLOCK_NAMES)}: missing {missing}, unknown {unknown}; "
+            + SUMMARY_REFRESH_HINT
+        )
+    rendered = render_summary_blocks(manifest)
+    stale = [name for name in SUMMARY_BLOCK_NAMES if blocks[name] != rendered[name]]
+    if stale:
+        raise InventoryError(
+            "docs/API_INVENTORY.md generated blocks are stale for: "
+            + ", ".join(stale)
+            + f"; {SUMMARY_REFRESH_HINT}"
         )
 
 
@@ -2440,12 +2665,13 @@ def compare_surface(
         )
 
 
-def write_surface(
+def refreshed_manifest(
     manifest: dict[str, Any] | None,
     live_symbols: list[dict[str, Any]],
     swift_platform: str,
     toolchain: dict[str, str],
-) -> None:
+) -> dict[str, Any]:
+    """Return the inventory that --write would produce, without writing it."""
     if swift_platform != "macosx":
         raise InventoryError(
             "--write requires the macOS reference platform; "
@@ -2483,12 +2709,15 @@ def write_surface(
             != live_symbol.get(field)
             for field in TECHNICAL_FIELDS
         )
+        # A recorded removal that reappears in the live surface is a change
+        # to review, even when its declaration is byte-identical.
+        resurrected = old.get("present") is False
         review_state = (
             "new_unclassified"
             if not old
             else (
                 "changed_unreviewed"
-                if changed
+                if changed or resurrected
                 else (
                     REVIEWED
                     if legacy_migration
@@ -2521,6 +2750,12 @@ def write_surface(
     for identifier, old in existing.items():
         if identifier in live_identifiers:
             continue
+        if old.get("present") is False:
+            # Already a removal record: keep it, including its review state.
+            # Re-tombstoning it would reset a reviewed removal to
+            # removal_unreviewed on every refresh.
+            merged.append(old)
+            continue
         platforms = old.get("platforms", [])
         active_on_reference = (
             old.get("language") == "c"
@@ -2546,7 +2781,14 @@ def write_surface(
         else:
             merged.append(old)
 
-    merged.sort(key=lambda item: item["id"])
+    return build_manifest(merged, toolchain)
+
+
+def build_manifest(
+    symbols: list[dict[str, Any]], toolchain: dict[str, str]
+) -> dict[str, Any]:
+    """Assemble an inventory from its symbols, deriving every summary field."""
+    merged = sorted(symbols, key=lambda item: item["id"])
     replacement_targets = sorted(
         {
             value
@@ -2569,7 +2811,7 @@ def write_surface(
         ):
             counts[language][disposition] += 1
 
-    output = {
+    return {
         "schemaVersion": EXPECTED_SCHEMA_VERSION,
         "toolchain": {
             "swift": toolchain["swift"],
@@ -2602,15 +2844,26 @@ def write_surface(
         "classificationCounts": counts,
         "symbols": merged,
     }
-    INVENTORY_PATH.write_text(
-        json.dumps(output, indent=1, sort_keys=False) + "\n",
-        encoding="utf-8",
-    )
+
+
+def manifest_text(manifest: dict[str, Any]) -> str:
+    """Serialize an inventory exactly as --write does."""
+    return json.dumps(manifest, indent=1, sort_keys=False) + "\n"
+
+
+def write_surface(
+    manifest: dict[str, Any] | None,
+    live_symbols: list[dict[str, Any]],
+    swift_platform: str,
+    toolchain: dict[str, str],
+) -> None:
+    output = refreshed_manifest(manifest, live_symbols, swift_platform, toolchain)
+    INVENTORY_PATH.write_text(manifest_text(output), encoding="utf-8")
     try:
         display_path: Path | str = INVENTORY_PATH.relative_to(ROOT)
     except ValueError:
         display_path = INVENTORY_PATH
-    print(f"wrote {len(merged)} symbols to {display_path}")
+    print(f"wrote {len(output['symbols'])} symbols to {display_path}")
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -2623,7 +2876,18 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--write",
         action="store_true",
-        help="refresh technical fields; new symbols remain UNCLASSIFIED",
+        help=(
+            "refresh technical fields and the generated blocks of "
+            "docs/API_INVENTORY.md; new symbols remain UNCLASSIFIED"
+        ),
+    )
+    parser.add_argument(
+        "--write-summary",
+        action="store_true",
+        help=(
+            "rewrite only the generated blocks of docs/API_INVENTORY.md from "
+            "docs/api-inventory.json (no compiler extraction)"
+        ),
     )
     return parser.parse_args()
 
@@ -2637,12 +2901,22 @@ def main() -> int:
     if arguments.write:
         live_symbols, swift_platform = extract_live_surface()
         write_surface(manifest, live_symbols, swift_platform, active_toolchain_identity())
+        if write_summary(load_json(INVENTORY_PATH)):
+            print(f"refreshed generated blocks in {SUMMARY_PATH.relative_to(ROOT)}")
+        return EXIT_OK
+
+    if arguments.write_summary:
+        if manifest is None:
+            raise InventoryError(f"missing inventory: {INVENTORY_PATH.relative_to(ROOT)}")
+        changed = write_summary(manifest)
+        state = "refreshed" if changed else "already current:"
+        print(f"{state} generated blocks in {SUMMARY_PATH.relative_to(ROOT)}")
         return EXIT_OK
 
     if manifest is None:
         raise InventoryError(f"missing inventory: {INVENTORY_PATH.relative_to(ROOT)}")
     recorded_symbols = validate_manifest(manifest)
-    validate_documented_counts(manifest)
+    validate_documented_summary(manifest)
     if not arguments.structural_only:
         drift = toolchain_drift_diagnostic(manifest["toolchain"], active_toolchain_identity())
         if drift is not None:

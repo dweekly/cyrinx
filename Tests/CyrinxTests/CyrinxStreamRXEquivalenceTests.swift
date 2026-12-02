@@ -312,6 +312,30 @@ extension CyrinxStreamRXEquivalenceTests {
         #expect(frames.first?.decision == reference)
     }
 
+    /// The landing review's boundary case (#216): the primary trails the secondary by exactly
+    /// CYRINX_STREAM_RX_PEAK_SEARCH_LAGS samples, the last lag the primary search covers. The
+    /// frame is anchored on the primary's chirp in one push and in 480-sample pushes.
+    @Test func primaryTrailingByTheWholePeakSearchSpanIsAnchoredOnThePrimary() throws {
+        let profile = try #require(SRX.profile(8))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 33)))
+        let lead = 900
+        let delay = Int(CYRINX_STREAM_RX_PEAK_SEARCH_LAGS)
+        let total = lead + delay + frame.count + 1_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        primary.replaceSubrange((lead + delay)..<(lead + delay + frame.count), with: frame)
+        secondary.replaceSubrange(lead..<(lead + frame.count), with: frame)
+        let capture = SRX.Capture(
+            channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        for chunks in [[total], [Int](repeating: 480, count: total / 480 + 1)] {
+            let rx = try #require(SRX.receiver(profile, for: capture))
+            let frames = SRX.feed(rx, capture, chunks: chunks).compactMap(\.frame)
+            #expect(frames.map(\.frameStart) == [UInt64(lead + delay)])
+        }
+    }
+
     /// Interleave two planar channels of equal length.
     static func interleave(_ primary: [Float], _ secondary: [Float]) -> [Float] {
         var interleaved = [Float](repeating: 0, count: primary.count * 2)

@@ -42,6 +42,7 @@ typedef struct tx_handle {
     float *scratch;
 } tx_handle_t;
 
+/* The whole registry, so desk profiles 11 to 15 (outside the v2 view) are reachable. */
 static int lookup_profile(jint id, cyrinx_profile_v2_t *profile) {
     *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
@@ -59,7 +60,7 @@ static void set_longs(JNIEnv *env, jlongArray array, const jlong *values, jsize 
 
 JNIEXPORT jintArray JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_profileIds(JNIEnv *env, jclass cls) {
     (void)cls;
-    jsize count = (jsize)cyrinx_profile_v2_get_count();
+    jsize count = (jsize)cyrinx_profile_v2_get_count_all();
     jintArray ids = (*env)->NewIntArray(env, count);
     if (!ids)
         return NULL;
@@ -67,7 +68,7 @@ JNIEXPORT jintArray JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_profileId
         cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                        .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
         jint id = -1;
-        if (cyrinx_profile_v2_get_by_index((size_t)i, &profile) == CYRINX_STATUS_OK)
+        if (cyrinx_profile_v2_get_by_index_all((size_t)i, &profile) == CYRINX_STATUS_OK)
             id = (jint)profile.id;
         (*env)->SetIntArrayRegion(env, ids, i, 1, &id);
     }
@@ -269,13 +270,14 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxDrain(JNIEnv
     return status;
 }
 
-/* Worker. out (28 longs) in the order of cyrinx_stream_rx_snapshot_t's integer fields:
+/* Worker. out (29 longs) in the order of cyrinx_stream_rx_snapshot_t's integer fields:
  * acquisition state, reacquiring, channels, generation, queued events, max queued events,
  * realtime violations, realtime violation site, producer position, consumer position, search
  * position, reacquire from, overflow events, overflow dropped samples, declared gaps, declared
  * gap samples, frames delivered, frames abandoned, ingress capacity, ingress high water, history
  * capacity, history high water, event queue high water, context bytes, detection blocks,
- * process blocked; then the detection threshold in parts per billion; then suppressed candidates. */
+ * process blocked; then the detection threshold in parts per billion; then suppressed candidates
+ * and suppressed duplicates. */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxSnapshot(JNIEnv *env, jclass cls,
                                                                             jlong ptr, jlongArray out) {
     (void)cls;
@@ -287,7 +289,7 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxSnapshot(JNI
     int status = cyrinx_stream_rx_snapshot(handle->rx, &s);
     if (status != CYRINX_STATUS_OK)
         return status;
-    jlong values[28] = {s.acquisition_state,
+    jlong values[29] = {s.acquisition_state,
                         s.reacquiring,
                         s.channel_count,
                         s.generation,
@@ -314,8 +316,9 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxSnapshot(JNI
                         (jlong)s.detection_blocks,
                         (jlong)s.process_blocked,
                         (jlong)(s.detection_threshold * 1e9 + 0.5),
-                        (jlong)s.suppressed_candidates};
-    set_longs(env, out, values, 28);
+                        (jlong)s.suppressed_candidates,
+                        (jlong)s.suppressed_duplicates};
+    set_longs(env, out, values, 29);
     return CYRINX_STATUS_OK;
 }
 

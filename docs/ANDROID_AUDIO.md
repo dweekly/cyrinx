@@ -191,8 +191,9 @@ included. One run each.
 | Moto G (2026) | 9 | 2 | 48.3 s | 3.23 s | 14.9x | 13.7x |
 
 These are digital-input figures for the receive path. They exceed the 4x the plan asks of the
-Pixel 7a for a registered profile; the desk profiles (11 to 15) are not registered yet and were
-not measured, and the clock-corrected receiver some of them select costs more per frame.
+Pixel 7a for a registered profile; the desk profiles (11 to 15) were not registered when these
+figures were taken and their throughput has not been measured, and the clock-corrected receiver
+some of them select costs more per frame. The parity check now includes desk profile 12.
 
 Lifecycle (`stream_selftest`, both phones, 7 of 7): decode to the end; a one-slot event queue
 with a slow consumer loses nothing; a short read every fifth read declares zero-length breaks
@@ -212,5 +213,5 @@ receive it back gives the same payloads.
 - The overrun estimate has not been observed to fire: it needs a real capture stall.
 - Allocation on the capture and writer loops is argued from the code, not measured with an
   allocation tracker.
-- Profile ID is a parameter everywhere; the defaults are registered profile 8 until the desk
-  profiles 11 to 15 are registered.
+- Profile ID is a parameter everywhere, and IDs are looked up in the whole registry, so desk
+  profiles 11 to 15 are accepted; the defaults are still profile 8.

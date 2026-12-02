@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APK = ROOT / "Apps/HIL/android/app/build/outputs/apk/debug/app-debug.apk"
 FIXTURE = ROOT / "Tests/Fixtures/conformance/registered-8-sparse.f32"
 METRIC_TOLERANCE = 1e-9
+DESK_PROFILE = 12
 
 
 class Phone:
@@ -214,6 +215,9 @@ def part_parity(codec, phones, args, workdir, report):
     ]
     if args.profile != 3:
         cases.append(generated_case(codec, "p3-mono", 3, 2, 1, 103))
+    # A desk profile, outside the v2 view: the phone and host look profiles up in the whole registry.
+    if args.profile != DESK_PROFILE:
+        cases.append(generated_case(codec, f"p{DESK_PROFILE}-mono", DESK_PROFILE, 2, 1, 104))
     rows = []
     for phone in phones:
         for case in cases:

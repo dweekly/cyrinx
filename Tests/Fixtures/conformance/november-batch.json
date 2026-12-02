@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "profile_identities": [
     "f7859015c017a426050c1c6e83b20d4f6afa009351a72187885e1c6c6e37a056",
     "8ab86430214a2e77ab04baf1909471a334028604c412b9f32666b6c6e912c38b",
@@ -13,12 +13,64 @@
     23040
   ],
   "registered_profiles": {
+    "1": {
+      "identity": "64f476d612a9fbc865e7e821ab255669ecbe9bbc718e04d8d497bdc2676c1615",
+      "frame_samples": 192000
+    },
+    "2": {
+      "identity": "cae77bd2fdfd572262202804bb766040e99909ba48065967bc9b46f74b5d23ee",
+      "frame_samples": 157152
+    },
+    "3": {
+      "identity": "e1ea97032c7ff19e3948ac65385270517daf6c3aaab1ab9cc7270d233cbcbc3b",
+      "frame_samples": 147648
+    },
+    "4": {
+      "identity": "149935db4b4bc7da0647d263349c8c5a8df41af967bc7cdb20eb04ea5c04c42b",
+      "frame_samples": 216256
+    },
+    "5": {
+      "identity": "6def0f44d74f3366bd8993d082a6a2e3913cdad0c1373eeb475eb95d0638bd8c",
+      "frame_samples": 147648
+    },
+    "6": {
+      "identity": "d226614f91efca76e4485ca3221a9f2d95a4844750eb1d9f6f0852594d38202d",
+      "frame_samples": 192000
+    },
+    "7": {
+      "identity": "22f6e22e10eb8fb52f8546d8ba2d7838388b380f27bc60b0b344807feec89def",
+      "frame_samples": 157152
+    },
     "8": {
       "identity": "3bbb03687700acee7255567fa1e4a0d1b89be515885cb63fcaee71abf9f486b4",
       "frame_samples": 147648
     },
+    "9": {
+      "identity": "3e7a4594d6e3eec40f65d621acd85af82d8a67d55eb14db799fc4297d847676b",
+      "frame_samples": 216256
+    },
+    "10": {
+      "identity": "4bc7586e0073ccd322979b19bcaa521bf276f7e8eaaa4e7f15cb055fc257d9d9",
+      "frame_samples": 147648
+    },
+    "11": {
+      "identity": "c9148c47d73b46357338bba57b325eeb92fdc0e3d2f5f1b66a9b6f0e88606a2d",
+      "frame_samples": 190464
+    },
+    "12": {
+      "identity": "fb309d699a97fec7d067e0c4c120bc561f6cfa9fafa530cbb354f425ff47cf3b",
+      "frame_samples": 190464
+    },
     "13": {
       "identity": "a20642f8197535459c78bcd955f38773cb01c7c9a13297d48c600cd2f1decf8f",
+      "frame_samples": 202752
+    },
+    "14": {
+      "identity": "b4f52cbf55098a31d0322080f2ed9dd32b2c1e6d01ebb702f95861ca5e5538c3",
+      "frame_samples": 202752
+    },
+    "15": {
+      "identity": "e372bc74088c032296cd8c465b6a97a379cdd246bd8bf32e8e001cb203de235e",
       "frame_samples": 202752
     }
   },
@@ -47,7 +99,9 @@
           "value": "inf",
           "tolerance": 0
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "pixel-desk-frame-1",
@@ -77,6 +131,20 @@
           "value": "inf",
           "tolerance": 0
         }
+      },
+      "origin": "recorded",
+      "provenance": {
+        "acquisition_date": "2026-11-10, file stamped 17:42:46 local",
+        "devices": "MacBook Pro M4 transmitting through its built-in speakers; Pixel 7a receiving on its microphone",
+        "os_build": "not recorded",
+        "route": "Mac speaker to Pixel 7a microphone through about 2.5 ft (76 cm) of air (docs/research/range-ladder-2026-11-10.md)",
+        "sample_format": "float32 NumPy array, member qpsk-hi12-23-g43 of the NPZ; the window is converted to little-endian float32",
+        "sample_rate": 48000,
+        "channel_order": "one channel as stored by the capture tool; which phone microphone it came from is not recorded",
+        "gain_volume": "Mac output volume 56%, phone media volume 25/25, transmit amplitude 0.5",
+        "pose": "both devices stationary on a desk about 2.5 ft (76 cm) apart",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "repository owner; local archive ~/dev/cyrinx-artifacts/garage, not public"
       }
     },
     {
@@ -107,6 +175,20 @@
           "value": "inf",
           "tolerance": 0
         }
+      },
+      "origin": "recorded",
+      "provenance": {
+        "acquisition_date": "2026-11-10, file stamped 17:42:46 local",
+        "devices": "MacBook Pro M4 transmitting through its built-in speakers; Pixel 7a receiving on its microphone",
+        "os_build": "not recorded",
+        "route": "Mac speaker to Pixel 7a microphone through about 2.5 ft (76 cm) of air (docs/research/range-ladder-2026-11-10.md)",
+        "sample_format": "float32 NumPy array, member qpsk-hi12-23-g43 of the NPZ; the window is converted to little-endian float32",
+        "sample_rate": 48000,
+        "channel_order": "one channel as stored by the capture tool; which phone microphone it came from is not recorded",
+        "gain_volume": "Mac output volume 56%, phone media volume 25/25, transmit amplitude 0.5",
+        "pose": "both devices stationary on a desk about 2.5 ft (76 cm) apart",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "repository owner; local archive ~/dev/cyrinx-artifacts/garage, not public"
       }
     },
     {
@@ -140,6 +222,20 @@
           "value": "inf",
           "tolerance": 0
         }
+      },
+      "origin": "recorded",
+      "provenance": {
+        "acquisition_date": "2026-11-22, time of day not recorded",
+        "devices": "Pixel 7a transmitting through its loudspeaker; the Mac's built-in microphone receiving",
+        "os_build": "not recorded",
+        "route": "Pixel 7a speaker to Mac built-in microphone (docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md, Reverse link)",
+        "sample_format": "float32 NumPy array; the window is converted to little-endian float32",
+        "sample_rate": 48000,
+        "channel_order": "one channel as stored by the capture tool",
+        "gain_volume": "phone media volume 25/25; Mac input gain not recorded",
+        "pose": "phone behind the monitor, the placement of the November 17 sessions; distance and orientation not remeasured on November 22",
+        "expected_scope": "retained replay; the shipped decoder recovers none of the four control blocks and a separate research decoder recovers all four",
+        "custodian": "repository owner; local archive ~/dev/cyrinx-artifacts/garage, not public"
       }
     },
     {
@@ -173,6 +269,20 @@
           "value": "inf",
           "tolerance": 0
         }
+      },
+      "origin": "recorded",
+      "provenance": {
+        "acquisition_date": "2026-11-22, time of day not recorded",
+        "devices": "Moto G (2026) transmitting through its loudspeaker; the Mac's built-in microphone receiving",
+        "os_build": "not recorded",
+        "route": "Moto G (2026) speaker to Mac built-in microphone (docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md, Reverse link)",
+        "sample_format": "float32 NumPy array; the window is converted to little-endian float32",
+        "sample_rate": 48000,
+        "channel_order": "one channel as stored by the capture tool",
+        "gain_volume": "phone media volume 15/15; Mac input gain not recorded",
+        "pose": "phone behind the monitor, the placement of the November 17 sessions; distance and orientation not remeasured on November 22",
+        "expected_scope": "retained replay; the shipped decoder recovers none of the four control blocks and a separate research decoder recovers all four",
+        "custodian": "repository owner; local archive ~/dev/cyrinx-artifacts/garage, not public"
       }
     },
     {
@@ -203,7 +313,9 @@
           "value": "inf",
           "tolerance": 0
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "two-mic-recovery",
@@ -230,7 +342,9 @@
           "value": 0.04287529919061497,
           "tolerance": 1e-09
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "two-mic-reversed",
@@ -257,7 +371,9 @@
           "value": 0.04287529919061499,
           "tolerance": 1e-09
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "two-mic-duplicated",
@@ -284,7 +400,9 @@
           "value": 3.2599311724644324,
           "tolerance": 1e-09
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "truncated-capture",
@@ -292,7 +410,9 @@
       "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
       "truncate": 4096,
       "status": -1,
-      "pcm_sha256": "dd331027463852aacb502b87129d35f952c076b6e754560c4389684b930caf5f"
+      "pcm_sha256": "dd331027463852aacb502b87129d35f952c076b6e754560c4389684b930caf5f",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "nonfinite-sample",
@@ -319,7 +439,9 @@
           "tolerance": 0
         }
       },
-      "pcm_sha256": "17446ae08fc7a2876633575e3e341b41d6372dc09d9ae5f1ccfec65e0414edcc"
+      "pcm_sha256": "17446ae08fc7a2876633575e3e341b41d6372dc09d9ae5f1ccfec65e0414edcc",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "clipped-capture",
@@ -346,7 +468,9 @@
           "tolerance": 0
         }
       },
-      "pcm_sha256": "9be00eb524634b940e238623a59b94fe6cfa2a35fdf1df5ede673ec11a7c4785"
+      "pcm_sha256": "9be00eb524634b940e238623a59b94fe6cfa2a35fdf1df5ede673ec11a7c4785",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "late-chirp",
@@ -373,7 +497,9 @@
           "value": "inf",
           "tolerance": 0
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names"
     },
     {
       "name": "registered-scrambled-sparse",
@@ -399,7 +525,9 @@
           "value": "inf",
           "tolerance": 0
         }
-      }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/scrambled_replay_capture.py emit, then the transform this case names"
     },
     {
       "name": "registered-scrambled-dropout",
@@ -429,12 +557,614 @@
           "value": "inf",
           "tolerance": 0
         }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/scrambled_replay_capture.py emit, then the transform this case names"
+    },
+    {
+      "name": "unknown-registered-profile",
+      "registered_profile": 16,
+      "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
+      "status": -11,
+      "pcm_sha256": "84ddd4d2a1f5dfa4b9a590553d8ef2be0cc6769337ecc5f53e609b18bee71a95"
+    },
+    {
+      "name": "unknown-registered-profile-max",
+      "registered_profile": 4294967295,
+      "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
+      "status": -11,
+      "pcm_sha256": "84ddd4d2a1f5dfa4b9a590553d8ef2be0cc6769337ecc5f53e609b18bee71a95"
+    },
+    {
+      "name": "stale-profile-hash",
+      "registered_profile": 8,
+      "path": "Tests/Fixtures/conformance/registered-8-sparse.f32",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/scrambled_replay_capture.py emit, then the transform this case names",
+      "fault": "stale-hash",
+      "status": -1,
+      "pcm_sha256": "90aa8e19a15c90e44013ed0b06441d968512a1d65fd4c7e67812eb4c2404ec25"
+    },
+    {
+      "name": "wrong-profile-abi",
+      "registered_profile": 3,
+      "path": "Tests/Fixtures/conformance/generated/registered-3.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "fault": "wrong-abi",
+      "status": -1,
+      "pcm_sha256": "ee2566a9bd2ca9f97fe8bffb3678454ee8bf1d9a1e285bce1977c3a0f2074f3c",
+      "not_applicable": {
+        "Kotlin binding": "The test binding sets each C structure's size and version itself, so a caller cannot give it a profile with a wrong ABI version or an undersized prefix"
+      }
+    },
+    {
+      "name": "undersized-profile-prefix",
+      "profile": 0,
+      "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
+      "fault": "undersized-prefix",
+      "status": -1,
+      "pcm_sha256": "84ddd4d2a1f5dfa4b9a590553d8ef2be0cc6769337ecc5f53e609b18bee71a95",
+      "not_applicable": {
+        "Kotlin binding": "The test binding sets each C structure's size and version itself, so a caller cannot give it a profile with a wrong ABI version or an undersized prefix"
+      }
+    },
+    {
+      "name": "short-payload-capacity",
+      "registered_profile": 6,
+      "path": "Tests/Fixtures/conformance/generated/registered-6.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "fault": "short-capacity",
+      "status": -3,
+      "blocks": 75,
+      "not_applicable": {
+        "Swift": "BatchPHY allocates its output buffers from the profile's own capacity query, so a caller cannot offer it a short buffer",
+        "Kotlin binding": "The test binding sizes its output storage from the profile's own capacity query when a session opens, so a caller cannot offer it a short buffer"
+      },
+      "pcm_sha256": "1d20bc1d38378ab0df86188d5fb6ffe5b3641cbd6d3d359fc2498444f7c83c3e"
+    },
+    {
+      "name": "odd-interleaved-tail",
+      "profile": 3,
+      "path": "Tests/Fixtures/golden/qam16_r34_mrc/rx_wave.bin",
+      "secondary_path": "Tests/Fixtures/golden/qam16_r34_mrc/rx_wave2.bin",
+      "pcm_sha256": "9ed7def08f3571de818fbe1a5ab075baafc6718616a74b82c68b84f486082f1c",
+      "mask": "1111",
+      "valid_payload_sha256": "c136cbc89b46c8a0cabc7c9007e90ced34d2861e9cda4fab4e185f2e06fc57b5",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.038928067166863985,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 3.259930710113849,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.04287529919061497,
+          "tolerance": 1e-09
+        }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
+      "tail_samples": 1
+    },
+    {
+      "name": "two-mic-planar",
+      "profile": 3,
+      "path": "Tests/Fixtures/golden/qam16_r34_mrc/rx_wave.bin",
+      "secondary_path": "Tests/Fixtures/golden/qam16_r34_mrc/rx_wave2.bin",
+      "pcm_sha256": "b1b906ea801472a52f7aafeed8cc5d12d0b180e4017b9c42772c3203609051bd",
+      "mask": "1111",
+      "valid_payload_sha256": "c136cbc89b46c8a0cabc7c9007e90ced34d2861e9cda4fab4e185f2e06fc57b5",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.038928067166863985,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 3.259930710113849,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.04287529919061497,
+          "tolerance": 1e-09
+        }
+      },
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
+      "layout": "planar"
+    },
+    {
+      "name": "spliced-capture",
+      "profile": 3,
+      "path": "Tests/Fixtures/golden/qam16_r34/rx_wave.bin",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
+      "splice": {
+        "at": 20000,
+        "drop": 1
+      },
+      "pcm_sha256": "728232830d0b94f858dd532a22acb42ba754929150a4827a41254c563eb38628",
+      "mask": "0110",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "cb14d42d3f2d8d21639b9588f08264fa0d3826d94d343088f7cb32799f8647d5",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.19875459886211333,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-1",
+      "registered_profile": 1,
+      "path": "Tests/Fixtures/conformance/generated/registered-1.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "6d108e1f329cd2d4603cde34c297f197f7d983a9fddbb3fac2ecd7d032f38285",
+      "mask": "111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "2296d8a120fab4688681e665198e16522c14bc810f1ed60e5bce0f84be71bff7",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.03029288486817142,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-2",
+      "registered_profile": 2,
+      "path": "Tests/Fixtures/conformance/generated/registered-2.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "774e139e88bbed15c5aac616998dcefaf61adad78d022f05d0787930dc3f1555",
+      "mask": "111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "3a2e1e054a4d69e559ad4dd95b82b5ed2dff885209b2fc23488dc5e6618f5417",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.03078022413534554,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-3",
+      "registered_profile": 3,
+      "path": "Tests/Fixtures/conformance/generated/registered-3.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "ee2566a9bd2ca9f97fe8bffb3678454ee8bf1d9a1e285bce1977c3a0f2074f3c",
+      "mask": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "c3b59d0e2ff1bd93f0cfc824ff8d9841560c02963d98fbdf8366a0bf111522cc",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.030594228057617988,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-4",
+      "registered_profile": 4,
+      "path": "Tests/Fixtures/conformance/generated/registered-4.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "12330503bf1d5a9ec4e09c5eb6a2822e6036ef3162a4159db419a6ac0bece4c9",
+      "mask": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "dda160c1f872810ac1ff2401d7edeec4c19c974ef567e9d6e5cda86e5f7398fa",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.02753829461558616,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-5",
+      "registered_profile": 5,
+      "path": "Tests/Fixtures/conformance/generated/registered-5.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "e00a9c5d66069d68299f9c26bf10538d8902ae147e744093375e687e50804a33",
+      "mask": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "d76214eba7739b7edf7353e1cf20023c284a036a7dadba383abb643895c40b9c",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.028796158129989813,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-6",
+      "registered_profile": 6,
+      "path": "Tests/Fixtures/conformance/generated/registered-6.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "1d20bc1d38378ab0df86188d5fb6ffe5b3641cbd6d3d359fc2498444f7c83c3e",
+      "mask": "111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "fbd6e7976eea7f8b65eda3fc59796260ac285e53010e9ee257e9a21d1ad77cab",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.030946978795732476,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-7",
+      "registered_profile": 7,
+      "path": "Tests/Fixtures/conformance/generated/registered-7.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "121065c52ee5c93185674250f32527b040335186868417c373d7e3757c99cea4",
+      "mask": "111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "067267956ee4957a13a707c2946b3d5a39256283a7f010ce08d9e85b2fae628d",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.03131601115348634,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-8",
+      "registered_profile": 8,
+      "path": "Tests/Fixtures/conformance/generated/registered-8.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "c252420bd97285580d2e88c68dc7a9376227cb5e68dbd70558feaf6509f306c7",
+      "mask": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "27fb5989de35658c77c8286aa5636959ac6d38738d840713a2e35df0cebcb130",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.03371301744316921,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-9",
+      "registered_profile": 9,
+      "path": "Tests/Fixtures/conformance/generated/registered-9.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "302c94bdcf548f519a856f7d2d52ea50f3fa3d0291039a67482b669eae291e4c",
+      "mask": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "ce6e0b6878ab5a7728c527dec60e012cd4a03764c90ba97b33d70e9f9cfbac57",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.025670169205194382,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-10",
+      "registered_profile": 10,
+      "path": "Tests/Fixtures/conformance/generated/registered-10.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "3d465e1fe6d1958bfddd6854b70b65f8d246c3baa0bd1766dccc9fa81bef734a",
+      "mask": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "2ebe7d029a373184447095b6acafe581487a3a18f84373a94ae5c85dd0748f0f",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.028787995567544328,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-11",
+      "registered_profile": 11,
+      "path": "Tests/Fixtures/conformance/generated/registered-11.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "64039cf6803116ef624a508c80212275ee3b46195dc4a3c6f9006013897f8c26",
+      "mask": "111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "953093f8dde61e8b194ca204cecbe1034f2d4364670000b06b6656afa725d301",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.02802233471521899,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-12",
+      "registered_profile": 12,
+      "path": "Tests/Fixtures/conformance/generated/registered-12.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "22a97ce327b3cdbcc5b6aa29e082abdc16dac7f6e3de1223446538c15da75e99",
+      "mask": "111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "1ab8fc7be9b74f1a9ce5bbd3ea95725a22db375260e9a813bac8964ae067a4e9",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.028214258354500945,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-13",
+      "registered_profile": 13,
+      "path": "Tests/Fixtures/conformance/generated/registered-13.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "b86a8e3af5ffdd59b4342a7dc5243fdedb9f0546fe8494ff021e51ebf9ad2f5f",
+      "mask": "11111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "10d7068380526f30a61d9eef459845ef1780cdc3a951a00115c120daeeeeebae",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.028329056633490484,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-14",
+      "registered_profile": 14,
+      "path": "Tests/Fixtures/conformance/generated/registered-14.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "f0d9a15de1588b275132b9885e3643570668688140ca0489d36acefa569e12f6",
+      "mask": "11111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "1b13ec9655edeef5387137e462e603cf2e470c2b1d5ecfb6a1351de2b0d67940",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.024278751331278253,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-15",
+      "registered_profile": 15,
+      "path": "Tests/Fixtures/conformance/generated/registered-15.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "7ebe4c110c6b3ee4b3a26dc58d010d5cfb40ae38e69662750a81ef2f6c611ab2",
+      "mask": "11111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "e23b5349bf4b6abb982cd9e5e45c242af5cabfc9f27361e785379ec0617b4077",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.023936783767770815,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
       }
     },
     {
       "name": "registered-desk-clock-offset",
       "registered_profile": 13,
       "path": "Tests/Fixtures/conformance/registered-13-clock-offset.f32",
+      "origin": "generated",
+      "generator": ".venv/bin/python scratch/hw20k/desk_replay_capture.py emit",
       "pcm_sha256": "4ed040b307ae402dc137a1bfd5b9bc7ddf67c01142605087075a0299d2b07940",
       "mask": "11111111111111111111111111111111",
       "valid_payload_sha256": "1508f4cabb79d73cb5c88baa977ae08418015ca8175e5c708df5c819486daf79",

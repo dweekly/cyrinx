@@ -1,0 +1,2127 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/dweekly/cyrinx/docs/schemas/diagnostic-bundle-v1.schema.json",
+ "title": "Cyrinx diagnostic bundle, JSON export of format 1",
+ "description": "Written by cyrinx_diag_bundle_to_json. Payload and message bytes never appear: only their lengths and SHA-256 digests.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "format",
+  "format_major",
+  "format_minor",
+  "contains_raw",
+  "total_bytes",
+  "bundle_sha256",
+  "skipped_sections",
+  "manifest",
+  "sources",
+  "raw_sections"
+ ],
+ "properties": {
+  "format": {
+   "const": "cyrinx-diagnostic-bundle"
+  },
+  "format_major": {
+   "const": 1
+  },
+  "format_minor": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  },
+  "contains_raw": {
+   "type": "boolean"
+  },
+  "total_bytes": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "bundle_sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "skipped_sections": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  },
+  "manifest": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record_format_version",
+    "source_count",
+    "raw_count",
+    "record_count",
+    "records_dropped",
+    "content_sha256",
+    "library_version",
+    "source_revision",
+    "sources"
+   ],
+   "properties": {
+    "record_format_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "source_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "raw_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "record_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "records_dropped": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "content_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "library_version": {
+     "type": "string"
+    },
+    "source_revision": {
+     "type": "string"
+    },
+    "sources": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "source_id",
+       "ring_bytes",
+       "records_in_bundle",
+       "first_sequence",
+       "last_sequence",
+       "next_sequence",
+       "records_written",
+       "records_dropped",
+       "bytes_dropped",
+       "records_drained",
+       "records_discarded",
+       "first_dropped_sequence",
+       "last_dropped_sequence",
+       "ring_high_water_bytes"
+      ],
+      "properties": {
+       "source_id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "ring_bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "records_in_bundle": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "first_sequence": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "last_sequence": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "next_sequence": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "records_written": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "records_dropped": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "bytes_dropped": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "records_drained": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "records_discarded": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "first_dropped_sequence": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "last_dropped_sequence": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "ring_high_water_bytes": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  },
+  "sources": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "source_index",
+     "source_id",
+     "records"
+    ],
+    "properties": {
+     "source_index": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "source_id": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "records": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/record"
+      }
+     }
+    }
+   }
+  },
+  "raw_sections": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "content",
+     "source_id",
+     "start",
+     "channels",
+     "sample_rate",
+     "bytes",
+     "sha256"
+    ],
+    "properties": {
+     "content": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "source_id": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "start": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "channels": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "sample_rate": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "bytes": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     }
+    }
+   }
+  }
+ },
+ "$defs": {
+  "versions": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record_format_version",
+    "profile_abi_version",
+    "batch_result_abi_version",
+    "stream_tx_abi_version",
+    "session_abi_version",
+    "control_wire_version",
+    "control_geometry_abi_version",
+    "bulk_policy_version",
+    "registered_profiles",
+    "library_version",
+    "registry_sha256"
+   ],
+   "properties": {
+    "record_format_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile_abi_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "batch_result_abi_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "stream_tx_abi_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "session_abi_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "control_wire_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "control_geometry_abi_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "bulk_policy_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "registered_profiles": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "library_version": {
+     "type": "string"
+    },
+    "registry_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    }
+   }
+  },
+  "profile": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "usage",
+    "profile.id",
+    "profile.classification",
+    "profile.modulation",
+    "profile.code_rate",
+    "profile.low_frequency_hz",
+    "profile.high_frequency_hz",
+    "profile.fft_size",
+    "profile.cyclic_prefix",
+    "profile.sample_rate",
+    "profile.pilot_every",
+    "profile.symbol_count",
+    "profile.block_count",
+    "profile.amplitude",
+    "profile.clip_sigma",
+    "profile.chirp_f0",
+    "profile.chirp_f1",
+    "profile.identity_sha256",
+    "profile.payload_scrambler",
+    "profile.receiver"
+   ],
+   "properties": {
+    "usage": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.id": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.classification": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.modulation": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.code_rate": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.low_frequency_hz": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "profile.high_frequency_hz": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "profile.fft_size": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.cyclic_prefix": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.sample_rate": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.pilot_every": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.symbol_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.block_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.amplitude": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "profile.clip_sigma": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "profile.chirp_f0": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "profile.chirp_f1": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "profile.identity_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "profile.payload_scrambler": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile.receiver": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    }
+   }
+  },
+  "batch": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "operation",
+    "status",
+    "result.profile_id",
+    "result.selected_receiver",
+    "result.selection_reason",
+    "result.blocks_total",
+    "result.blocks_ok",
+    "result.block_validity_required",
+    "result.payload_bytes_required",
+    "result.logical_frame_samples",
+    "result.logical_samples_decoded",
+    "result.payload_bytes_produced",
+    "result.samples_produced",
+    "result.clipping_evidence",
+    "result.nonfinite_evidence",
+    "result.evm_rms",
+    "result.primary_holdout_pilot_rms",
+    "result.mrc_holdout_pilot_rms",
+    "result.profile_identity_sha256",
+    "payload_bytes",
+    "payload_sha256",
+    "payload_hashed",
+    "mask_bits",
+    "mask_truncated",
+    "block_mask"
+   ],
+   "properties": {
+    "operation": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "status": {
+     "type": "integer",
+     "minimum": -2147483648,
+     "maximum": 2147483647
+    },
+    "result.profile_id": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.selected_receiver": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.selection_reason": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.blocks_total": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.blocks_ok": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.block_validity_required": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.payload_bytes_required": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result.logical_frame_samples": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result.logical_samples_decoded": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result.payload_bytes_produced": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result.samples_produced": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result.clipping_evidence": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.nonfinite_evidence": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "result.evm_rms": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "result.primary_holdout_pilot_rms": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "result.mrc_holdout_pilot_rms": {
+     "oneOf": [
+      {
+       "type": "number"
+      },
+      {
+       "enum": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+       ]
+      }
+     ]
+    },
+    "result.profile_identity_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "payload_bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "payload_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "payload_hashed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "mask_bits": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "mask_truncated": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "block_mask": {
+     "type": "string",
+     "pattern": "^([0-9a-f]{2})*$"
+    }
+   }
+  },
+  "tx_event": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "event_kind",
+    "profile_id",
+    "message",
+    "event_sequence",
+    "sample_index",
+    "rendered_first",
+    "rendered_count",
+    "frame_samples",
+    "pre_kind",
+    "pre_samples",
+    "preamble_samples",
+    "tail_samples"
+   ],
+   "properties": {
+    "event_kind": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "profile_id": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "message": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "event_sequence": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sample_index": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rendered_first": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rendered_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "frame_samples": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "pre_kind": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "pre_samples": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "preamble_samples": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "tail_samples": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    }
+   }
+  },
+  "tx_snapshot": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "render_state",
+    "queued_messages",
+    "samples_rendered",
+    "active_message",
+    "queued_bytes",
+    "messages_accepted",
+    "messages_completed",
+    "messages_cancelled",
+    "underrun_samples",
+    "underrun_episodes",
+    "idle_samples",
+    "context_bytes",
+    "prepared_in_use",
+    "events_pending",
+    "event_capacity",
+    "max_frame_samples",
+    "max_payload_bytes"
+   ],
+   "properties": {
+    "render_state": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "queued_messages": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "samples_rendered": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "active_message": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "queued_bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "messages_accepted": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "messages_completed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "messages_cancelled": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "underrun_samples": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "underrun_episodes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "idle_samples": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "context_bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "prepared_in_use": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "events_pending": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "event_capacity": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "max_frame_samples": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "max_payload_bytes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    }
+   }
+  },
+  "session_step": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "input_kind",
+    "input_status",
+    "input_now",
+    "input_epoch",
+    "input_token",
+    "input_handle",
+    "input_value",
+    "input_arg0",
+    "input_arg1",
+    "input_data_bytes",
+    "input_data_sha256",
+    "input_data_hashed",
+    "status",
+    "reason",
+    "disposition",
+    "effect_count",
+    "commit_count",
+    "first_generation",
+    "last_generation",
+    "result_handle",
+    "result_value",
+    "effects"
+   ],
+   "properties": {
+    "input_kind": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "input_status": {
+     "type": "integer",
+     "minimum": -2147483648,
+     "maximum": 2147483647
+    },
+    "input_now": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "input_epoch": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "input_token": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "input_handle": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "input_value": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "input_arg0": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "input_arg1": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "input_data_bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "input_data_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "input_data_hashed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "status": {
+     "type": "integer",
+     "minimum": -2147483648,
+     "maximum": 2147483647
+    },
+    "reason": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "disposition": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "effect_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "commit_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "first_generation": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_generation": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result_handle": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "result_value": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "effects": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "flags",
+       "epoch",
+       "token",
+       "deadline",
+       "length",
+       "control_class",
+       "control_sha256"
+      ],
+      "properties": {
+       "kind": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "flags": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "epoch": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "token": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "deadline": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "length": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "control_class": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "control_sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       }
+      }
+     }
+    }
+   }
+  },
+  "session_commit": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "epoch",
+    "generation",
+    "tick",
+    "change_count",
+    "changes_recorded",
+    "changes"
+   ],
+   "properties": {
+    "epoch": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "generation": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "tick": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "change_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "changes_recorded": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "changes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "state",
+       "reason",
+       "detail",
+       "handle",
+       "value"
+      ],
+      "properties": {
+       "kind": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "state": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "reason": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "detail": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+       },
+       "handle": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "value": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  },
+  "control": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "direction",
+    "geometry_id",
+    "message_class",
+    "wire_version",
+    "status",
+    "payload_hashed",
+    "payload_bytes",
+    "frame_samples",
+    "payload_sha256"
+   ],
+   "properties": {
+    "direction": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "geometry_id": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "message_class": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "wire_version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "status": {
+     "type": "integer",
+     "minimum": -2147483648,
+     "maximum": 2147483647
+    },
+    "payload_hashed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "payload_bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "frame_samples": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "payload_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    }
+   }
+  },
+  "route": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "pair_count",
+    "pairs"
+   ],
+   "properties": {
+    "pair_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "pairs": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "key",
+       "value"
+      ],
+      "properties": {
+       "key": {
+        "type": "string"
+       },
+       "value": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  "gap": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "causes",
+    "start",
+    "length"
+   ],
+   "properties": {
+    "causes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "start": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "length": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "note": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "code",
+    "text"
+   ],
+   "properties": {
+    "code": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "text": {
+     "type": "string"
+    }
+   }
+  },
+  "record": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 1
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "versions"
+      },
+      "fields": {
+       "$ref": "#/$defs/versions"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 2
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "profile"
+      },
+      "fields": {
+       "$ref": "#/$defs/profile"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 3
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "batch"
+      },
+      "fields": {
+       "$ref": "#/$defs/batch"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 4
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "tx_event"
+      },
+      "fields": {
+       "$ref": "#/$defs/tx_event"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 5
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "tx_snapshot"
+      },
+      "fields": {
+       "$ref": "#/$defs/tx_snapshot"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 6
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "session_step"
+      },
+      "fields": {
+       "$ref": "#/$defs/session_step"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 7
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "session_commit"
+      },
+      "fields": {
+       "$ref": "#/$defs/session_commit"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 8
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "control"
+      },
+      "fields": {
+       "$ref": "#/$defs/control"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 9
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "route"
+      },
+      "fields": {
+       "$ref": "#/$defs/route"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 10
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "gap"
+      },
+      "fields": {
+       "$ref": "#/$defs/gap"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "const": 11
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "const": "note"
+      },
+      "fields": {
+       "$ref": "#/$defs/note"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sequence",
+      "kind",
+      "schema_version",
+      "time_domain",
+      "time",
+      "source_id",
+      "flags",
+      "payload_bytes",
+      "kind_name",
+      "fields",
+      "payload_sha256"
+     ],
+     "properties": {
+      "sequence": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "kind": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "schema_version": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "time_domain": {
+       "oneOf": [
+        {
+         "enum": [
+          "none",
+          "sample_clock",
+          "session_tick"
+         ]
+        },
+        {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 65535
+        }
+       ]
+      },
+      "time": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "source_id": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "payload_bytes": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 65535
+      },
+      "kind_name": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "fields": {
+       "type": "null"
+      },
+      "payload_sha256": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

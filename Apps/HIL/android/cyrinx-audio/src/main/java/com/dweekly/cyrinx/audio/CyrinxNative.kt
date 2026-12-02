@@ -15,7 +15,7 @@ internal object CyrinxNative {
     const val PROFILE_INFO_LONGS = 8
     const val RX_EVENT_LONGS = 19
     const val RX_EVENT_DOUBLES = 3
-    const val RX_SNAPSHOT_LONGS = 28
+    const val RX_SNAPSHOT_LONGS = 29
     const val TX_EVENT_LONGS = 12
     const val TX_SNAPSHOT_LONGS = 19
 

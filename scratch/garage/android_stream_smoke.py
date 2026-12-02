@@ -45,8 +45,8 @@ import harness  # noqa: E402
 import retain  # noqa: E402
 
 LEAD, GAP, TAIL = 24000, 12000, 24000
-# Default profile: a registered ID that exists today. When the desk profiles land, the
-# defaults become 12 (Mac to phone) and 14 (phone to Mac).
+# Default profile. The desk profiles are registered and accepted by --profile; the planned
+# defaults are 12 (Mac to phone) and 14 (phone to Mac), not switched until they are measured here.
 DEFAULT_PROFILE = {"down": 8, "up": 8}
 
 

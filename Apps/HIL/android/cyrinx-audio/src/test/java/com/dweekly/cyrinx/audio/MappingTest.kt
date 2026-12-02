@@ -92,7 +92,7 @@ class MappingTest {
 
     @Test
     fun snapshotLayout() {
-        val v = LongArray(28) { it.toLong() + 100 }
+        val v = LongArray(CyrinxNative.RX_SNAPSHOT_LONGS) { it.toLong() + 100 }
         v[1] = 1
         v[26] = 120_000_000
         val s = RxSnapshot.fromNative(v)
@@ -104,6 +104,8 @@ class MappingTest {
         assertEquals(125L, s.processBlocked)
         assertEquals(0.12, s.detectionThreshold, 1e-12)
         assertEquals(127L, s.suppressedCandidates)
+        assertEquals(128L, s.suppressedDuplicates)
+        assertEquals(29, CyrinxNative.RX_SNAPSHOT_LONGS)
     }
 
     @Test

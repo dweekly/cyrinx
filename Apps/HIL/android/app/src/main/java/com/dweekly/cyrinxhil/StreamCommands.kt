@@ -459,7 +459,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
     companion object {
         val COMMANDS = setOf("stream_rx", "stream_tx", "stream_file", "stream_selftest", "stream_profiles")
 
-        /** A registered ID that exists today; the desk profiles (11 to 15) will replace it. */
+        /** The default profile until a desk profile (11 to 15) is chosen as the default. */
         const val DEFAULT_PROFILE = 8
 
         fun flat(map: Map<String, String>): String = map.entries.joinToString(" ") { (k, v) ->

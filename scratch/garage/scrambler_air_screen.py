@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Over-the-air screen of one scrambled profile: a short record, sent through its batch encoder.
 
-docs/SCRAMBLER_PLAN.md asks for this screen. The Mac's speakers play eight frames while one phone
-records; the run is repeated for each phone. The candidate is one of the scrambled profiles 6 to
-10, and its parent is the unscrambled profile five below it. The frames are, in order:
+docs/SCRAMBLER_PLAN.md asks for this screen, and docs/DESK_PROFILES.md uses it for the desk
+profiles. The Mac's speakers play the frames while one phone records; the run is repeated for each
+phone. The candidate is one of the scrambled profiles 6 to 15.
+
+A candidate from 6 to 10 has a parent, the unscrambled profile five below it, and eight frames
+are sent, in order:
 
   0  dense random payload on the candidate profile        (control)
   1  dense random payload on the parent profile           (control)
@@ -14,9 +17,18 @@ records; the run is repeated for each phone. The candidate is one of the scrambl
   6  dense random payload on the parent profile           (control)
   7  dense random payload on the candidate profile        (control)
 
+A desk profile, 11 to 15, has no parent: it is a geometry of its own, decoded by the
+clock-corrected receiver its profile names. Four frames are sent, all on the candidate:
+
+  0  dense random payload                                  (control)
+  1  record A
+  2  record B
+  3  dense random payload                                  (control)
+
 A record is 128 bytes handed to cyrinx_batch_encode_v2 as a 128-byte payload, which fills the
 rest of the frame with zeros. Each capture is cut into frames at the transmitter's schedule and
-decoded by cyrinx_batch_decode_v2 with the profile that frame was sent with.
+decoded by cyrinx_batch_decode_v2 with the profile that frame was sent with, and so with that
+profile's receiver. A phone that records two microphones gives the decoder both.
 
 The run has three possible outcomes, and only the first is a pass:
 
@@ -57,9 +69,21 @@ SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bul
            "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
 
 
+def parent_of(candidate):
+    """The unscrambled profile a scrambled twin (6 to 10) was made from; None for a desk profile."""
+    if candidate in range(6, 11):
+        return candidate - 5
+    if candidate in range(11, 16):
+        return None
+    raise ValueError("the candidate is one of the scrambled profiles 6 to 15")
+
+
 def schedule(candidate):
     """The frames of a new run as (label, profile ID, payload name)."""
-    parent = candidate - 5
+    parent = parent_of(candidate)
+    if parent is None:
+        return (("dense control, scrambled", candidate, "dense-0"), ("record A, scrambled", candidate, "record-A"),
+                ("record B, scrambled", candidate, "record-B"), ("dense control, scrambled", candidate, "dense-1"))
     return (("dense control, scrambled", candidate, "dense-0"), ("dense control, unscrambled", parent, "dense-2"),
             ("record A, unscrambled", parent, "record-A"), ("record A, scrambled", candidate, "record-A"),
             ("record B, scrambled", candidate, "record-B"), ("record B, unscrambled", parent, "record-B"),
@@ -74,7 +98,7 @@ class Profile(ctypes.Structure):
             "fft_size", "cyclic_prefix", "sample_rate", "pilot_every", "symbol_count", "block_count")] + [
         (name, ctypes.c_double) for name in ("amplitude", "clip_sigma", "chirp_f0", "chirp_f1")] + [
         ("identity_sha256", ctypes.c_uint8 * 32), ("payload_scrambler", ctypes.c_uint32),
-        ("reserved0", ctypes.c_uint32)]
+        ("receiver", ctypes.c_uint32)]
 
 
 class View(ctypes.Structure):
@@ -113,7 +137,7 @@ class Codec:
 
     def profile(self, identifier):
         profile = Profile(struct_size=136, abi_version=2)
-        if self.c.cyrinx_profile_v2_get_by_id(ctypes.c_uint32(identifier), ctypes.byref(profile)) != 0:
+        if self.c.cyrinx_profile_v2_get_by_id_all(ctypes.c_uint32(identifier), ctypes.byref(profile)) != 0:
             raise ValueError(f"profile {identifier} is not registered")
         return profile
 
@@ -167,14 +191,12 @@ def transmission(codec, candidate, frames=None):
 
     `frames` is the schedule to build; a replay passes the one its run recorded.
     """
-    if candidate not in range(6, 11):
-        raise ValueError("the candidate is one of the scrambled profiles 6 to 10")
-    parent = candidate - 5
-    profiles = {identifier: codec.profile(identifier) for identifier in (candidate, parent)}
-    if not profiles[candidate].payload_scrambler or profiles[parent].payload_scrambler:
+    parent = parent_of(candidate)
+    profiles = {identifier: codec.profile(identifier) for identifier in (candidate, parent) if identifier}
+    if not profiles[candidate].payload_scrambler or (parent and profiles[parent].payload_scrambler):
         raise ValueError("the candidate must be scrambled and its parent unscrambled")
     frame, capacity, blocks = codec.sizes(profiles[candidate])
-    if codec.sizes(profiles[parent]) != (frame, capacity, blocks):
+    if parent and codec.sizes(profiles[parent]) != (frame, capacity, blocks):
         raise ValueError("the candidate and its parent do not share a geometry")
     data = payloads(capacity)
     frames = [tuple(row) for row in (frames or schedule(candidate))]
@@ -198,7 +220,7 @@ def score(codec, profiles, data, wave, facts, pcm_path):
     room = len(raw) - len(wave)
     if room <= 0:
         raise ValueError(f"{pcm_path}: the capture is shorter than the transmission")
-    # One alignment for the whole capture: where the six chirps, at their scheduled spacing, add up.
+    # One alignment for the whole capture: where the chirps, at their scheduled spacing, add up.
     chirp = wave[:4096].astype(float)
     matched = np.abs(fftconvolve(raw[:, 0].astype(float), chirp[::-1], mode="valid"))
     frames = [tuple(row) for row in facts["schedule"]]
@@ -255,7 +277,7 @@ def main():
     parser.add_argument("mode", choices=["record", "replay"])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--serial", action="append", default=[], help="a USB Android device running the HIL app")
-    parser.add_argument("--candidate", type=int, help="record: the scrambled profile to screen, 6 to 10")
+    parser.add_argument("--candidate", type=int, help="record: the scrambled profile to screen, 6 to 15")
     args = parser.parse_args()
     if args.mode == "record" and args.candidate is None:
         raise SystemExit("record needs --candidate")
