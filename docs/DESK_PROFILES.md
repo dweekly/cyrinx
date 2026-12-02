@@ -175,6 +175,8 @@ recorded that night; "released" is what the shipped decoder recorded live on mic
 | Pixel 63 cm, downlink | `16qam-full-g171` (13) | same | 51 / 48 / 64 / 64 of 64 | 51 / 48 / 64 / 64 | 0 |
 | Moto 20 cm, uplink | `qpsk-full-g171` (14) | Mac microphone | 22 of 22 | 22 | 22 |
 | Moto 20 cm, uplink | `16qam-full-g171` (15) | Mac microphone | 46 of 46 | 46 | 45 |
+| Pixel 63 cm, uplink | `qpsk-full-g171` (14) | Mac microphone | 22 of 22 | 22 | 10 |
+| Pixel 63 cm, uplink | `16qam-full-g171` (15) | Mac microphone | 44 of 46 | 44 | 0 |
 
 The promoted receiver matches the research decoder in every cell but one: the Pixel's
 microphone 1 alone on `16qam-full-g85`, 3 of 84 against 5 of 84. The research decoder combined
@@ -206,8 +208,8 @@ Both records were in block 0 on both phones for every candidate, and every valid
 byte-verified. The one lost block was in record A on the Pixel. The archives are
 `desk-air-20261201-11`, `-12` and `-13` under `~/dev/cyrinx-artifacts/garage/`. The decoder
 those runs used is on `main` (#132, #137); the screen script is this change's. Profiles 14 and
-15 are phone-to-Mac geometries and this screen does not send them; they were carried phone to
-Mac in the streaming smoke runs recorded in
+15 are phone-to-Mac geometries and this screen does not send them; of the two, only profile 14
+was carried phone to Mac, in the streaming smoke runs recorded in
 [the desk-distance research](research/desk-distance-2026-11-30.md).
 
 `scratch/garage/scrambler_air_screen.py` now screens a desk profile too. A desk profile has no

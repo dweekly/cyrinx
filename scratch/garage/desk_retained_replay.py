@@ -52,6 +52,8 @@ CELLS = [
     ("ladder-pixel-63cm-20261130-down-20261130T230901.jsonl", "16qam-full-g171", 13),
     ("ladder-moto-20cm-20261130-up-20261130T231553.jsonl", "qpsk-full-g171", 14),
     ("ladder-moto-20cm-20261130-up-20261130T231553.jsonl", "16qam-full-g171", 15),
+    ("ladder-pixel-63cm-20261130-up-20261130T231701.jsonl", "qpsk-full-g171", 14),
+    ("ladder-pixel-63cm-20261130-up-20261130T231701.jsonl", "16qam-full-g171", 15),
 ]
 CHIRP_LEN = 4096
 

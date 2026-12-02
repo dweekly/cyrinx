@@ -37,4 +37,12 @@ def test_both_microphones_recover_every_block_where_the_research_decoder_did(res
 def test_every_registered_cell_is_replayed(results):
     cells = {(r["file"].split("-")[1], r["direction"], r["profile"]) for r in results}
     assert {p for _, _, p in cells} == {11, 12, 13, 14, 15}
-    assert len(results) == 3 * 4 * 2 + 2
+    assert len(results) == 3 * 4 * 2 + 2 * 2
+
+
+def test_uplink_matches_the_research_decoder(results):
+    """Phone to Mac, one Mac microphone: the Moto 22/22 and 46/46 and the Pixel 22/22 and 44/46
+    recorded that night, where the released receiver had 10/22 and 0/46 from the Pixel."""
+    uplink = {(r["file"].split("-")[1], r["profile"]): r for r in results if r["direction"] == "up"}
+    assert {k: (v["promoted"], v["research"]) for k, v in uplink.items()} == {
+        ("moto", 14): (22, 22), ("moto", 15): (46, 46), ("pixel", 14): (22, 22), ("pixel", 15): (44, 44)}
