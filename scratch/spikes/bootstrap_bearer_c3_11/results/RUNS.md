@@ -2,11 +2,16 @@
 
 ## In plain English
 
-The comparison ran three times. The first two produced identical results. Code
-review then found mistakes in the test bench itself (not in either waveform),
-which were fixed before a third run; that third run is the one kept, the second
-is kept beside it, and no message that was delivered or lost changed between
-them. Before any run, while testing the harness on clean
+The comparison ran four times as the deciding campaign. Runs 1 and 2 produced
+identical results. Code review then found mistakes in the test bench itself
+(not in either waveform), which were fixed before run 3. Review while landing
+the bench found more, some of which changed what was measured (how the clock
+mismatch, the interfering tone and the room noise were simulated, and one
+silent room-noise recording left out). Those were fixed and the whole campaign
+was rerun as run 4, on the bench exactly as merged. Run 4 is the result; runs
+2 and 3 are kept beside it. Run 4 changed some individual messages and a few
+headline numbers, but not the choice: neither waveform met the bar, and the
+multi-tone MFSK floor is selected. Before any run, while testing the harness on clean
 signals, the legacy chirp receiver was seen to miss many messages even with no
 noise; that was traced to the legacy code, not the harness, and the receiver
 was deliberately left as frozen.
@@ -93,7 +98,10 @@ output moves aside with its run. The reviewer's second round ended in an
 escalation (merge as non-deciding research, or require a verified run first);
 see PR #131.
 
-## Run 3 (retained)
+## Run 3 (superseded, kept under `superseded/20261201T084038Z/`)
+
+Superseded by run 4: it was not a run of the harness as merged, and four of
+the defects fixed afterwards change what it measured (see below).
 
 - Code at `412f717`. 7,600 trials, 69 chunk-invariance checks, 12 continuous
   false-acquisition corpus runs; no missing evidence, no stop reason; about
@@ -106,3 +114,92 @@ see PR #131.
   printed the upper middle value, 13.0).
 - Decision unchanged: MFSK floor, step 4.
 - `explore_post_hoc.py` rerun; output identical to run 2's.
+
+## Harness defects found while landing PR #131, fixed before run 4
+
+Landing rounds on `d6461ab` and `eed203b` (fixed in `eed203b`, `58f21b8`):
+
+- Clock offsets were realized only to the nearest whole sample of each
+  stream's length (`round(len * (1 + ppm/1e6))`), so the realized offset
+  differed from the cell's by up to about 7 ppm, and differently for the two
+  candidates' streams. Changes measurements.
+- The MFSK detector could read FFT roundoff in a digitally silent window as a
+  correlation (one read 0.89). Changes measurements.
+- Coverage was not checked against the nine frozen links; a timed-out run
+  could lose observed failures. Reporting only.
+
+Landing rounds on `58f21b8` and later (fixed in `a67dd49` to `891a662`; the
+harness as merged in `adb7019` is byte-identical to `891a662` in every file
+the manifest hashes):
+
+- The interfering tone was generated on the nominal clock, not the
+  receiver's. Changes measurements.
+- The retained room-tone corpus dropped the after-level-drop session's
+  all-zero `phone_to_mac_tone` (`np.any` instead of a size check), so it held
+  15 arrays, not the 16 that "every non-empty retained room-tone array" in the
+  preregistration requires. Changes the false-acquisition input.
+- The retained room tone was added after the clock resampling, so frame and
+  room noise were on different clocks; the preregistration resamples the
+  received segment. Changes measurements. (Synthetic white noise is still added
+  after resampling, as receiver noise.)
+- The bulk-OFDM corpus took every `ladder-*.npz` present in the archive; it is
+  now pinned to the 37 recordings that existed at the preregistration commit,
+  in the same order. No change for this archive.
+- Reporting and robustness: per-constraint coverage judged against the frozen
+  links; a missing input file gives an incomplete run instead of a crash; a
+  report is derived from the inputs its run recorded, not from the machine
+  re-deriving it; a task finished by the deadline is always recorded; each run
+  is published by renaming its staging directory to `run-<stamp>/`, never over
+  an earlier run. A resume option was added and then removed on review: an
+  interrupted run is rerun from the start (it takes about nine minutes).
+
+## Run 4 (the result, `run-20261202T135525Z/`)
+
+- Code at `891a662` (identical harness files at the merge `adb7019`). Machine
+  trogdor: Linux 6.8 x86_64, glibc 2.39, Python 3.12.3, NumPy 2.5.4, SciPy
+  1.18.1 in a project virtual environment; 22 worker processes,
+  `OPENBLAS_NUM_THREADS=OMP_NUM_THREADS=1`, `nice 10`; 532 s wall. Master seed
+  2026113011 and the preregistered per-trial seed derivation, unchanged.
+  Inputs: the same 43 retained files, with the same SHA-256 as run 3's
+  manifest.
+- 7,600 trials (22,800 decodes), 69 chunk-invariance checks, 12 continuous
+  false-acquisition corpus runs; no missing evidence, no stop reason.
+- Decision: MFSK floor, step 4, as in run 3. No configuration meets E1.
+- Against run 3: required-cell beacons delivered changed from 18, 259 and
+  1310 of 3000 to 26, 239 and 1305 (D-CSS legacy band, D-CSS 2–15 kHz, MFSK);
+  D-CSS 2–15 kHz is now chunk-invariant (E4 passes; 0 of 23 checks differ,
+  was 3), the legacy band still is not (1 of 23 differ); D-CSS legacy-band
+  p99 latency 900 → 697 ms (still fails E3); MFSK p99 latency 72.9 → 73.9 ms;
+  MFSK required cells with beacon B99 ≤ 5 s unchanged at 8 of 30; room tone
+  128 s unique from 16 arrays (was 120 s from 15); every false-acquisition
+  count still zero. Compare with
+  `compare_runs.py results/superseded/20261201T084038Z results/run-20261202T135525Z`.
+- `explore_post_hoc.py results/run-20261202T135525Z` rerun; output byte-identical
+  to run 3's (it applies no clock offset).
+
+### Checks run alongside run 4 (`checks/`, non-deciding)
+
+All on trogdor, same inputs and environment unless noted; each is a full
+campaign. Kept so that the attributions below can be re-derived with
+`compare_runs.py`.
+
+| Directory | Harness | Purpose | Result |
+|---|---|---|---|
+| `412f717-trogdor-22w` | run 3's code | platform | trial rows, chunk checks and false acquisition identical to run 3 (macOS arm64): no platform effect |
+| `58f21b8-trogdor-22w` | before this landing's last four measurement fixes | attribution | against run 3: every D-CSS outcome change, 60 MFSK rows, E4 and both E3 changes; so these come from the `eed203b` fixes (exact clock offset, silent-window detection) |
+| `aacf30e-trogdor-22w` | interferer clock and 16 arrays fixed | attribution; default BLAS threads | 9 MFSK rows differ from `58f21b8`, all in the 7.3 kHz interferer cell; the 16th room-tone array changes no count |
+| `8d8ee66-trogdor-22w`, `ae0b891-trogdor-22w`, `fb15ba0-trogdor-22w` | intermediate run-machinery commits | thread count, publication changes | identical rows to `aacf30e` (1 BLAS thread against the default) |
+| `fb15ba0-trogdor-6w`, `891a662-trogdor-6w` | as their 22-worker runs | worker count | identical rows, chunk checks and false acquisition to the 22-worker run of the same commit |
+| (run 4 itself) | room tone resampled with the frame | attribution | 31 MFSK rows differ from `fb15ba0`, all in measured Mac-to-phone and back-to-back cells; required-cell MFSK beacons 1300 → 1305 |
+
+Two further runs were interrupted on purpose while testing the since-removed
+resume option and are not retained; neither reached a decision.
+
+### Deviations from the preregistration
+
+- The retained artifacts now live in one directory per run
+  (`run-<stamp>/`) rather than directly under `results/`; their content is
+  the list in `artifacts_retained`.
+- None in the hypothesis, candidates, channels, cells, metrics, thresholds,
+  decision rule, seeds or stop condition. The room-tone, interferer, clock and
+  ladder fixes bring the harness to what the preregistration states.

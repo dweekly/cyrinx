@@ -1,0 +1,114 @@
+{
+ "meta": {
+  "retained_room_tone_unique_s": 120.0,
+  "retained_room_tone_arrays": 15,
+  "retained_bulk_ofdm_s": 6423.839333333333,
+  "retained_bulk_ofdm_arrays": 371
+ },
+ "segments": [
+  {
+   "corpus": "retained-bulk-ofdm",
+   "config": "dcss-in-band",
+   "seconds": 6423.839333333333,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 59.68,
+   "header_ok": 0
+  },
+  {
+   "corpus": "retained-bulk-ofdm",
+   "config": "dcss-legacy-band",
+   "seconds": 6423.839333333333,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 59.06,
+   "header_ok": 0
+  },
+  {
+   "corpus": "retained-bulk-ofdm",
+   "config": "mfsk",
+   "seconds": 6423.839333333333,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 62.16
+  },
+  {
+   "corpus": "retained-room-tone",
+   "config": "dcss-in-band",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 32.01,
+   "header_ok": 0
+  },
+  {
+   "corpus": "retained-room-tone",
+   "config": "dcss-legacy-band",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 32.5,
+   "header_ok": 0
+  },
+  {
+   "corpus": "retained-room-tone",
+   "config": "mfsk",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 38.3
+  },
+  {
+   "corpus": "synthesized-pink",
+   "config": "dcss-in-band",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 58.04,
+   "header_ok": 0
+  },
+  {
+   "corpus": "synthesized-pink",
+   "config": "dcss-legacy-band",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 50.02,
+   "header_ok": 0
+  },
+  {
+   "corpus": "synthesized-pink",
+   "config": "mfsk",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 54.96
+  },
+  {
+   "corpus": "synthesized-white",
+   "config": "dcss-in-band",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 36.93,
+   "header_ok": 0
+  },
+  {
+   "corpus": "synthesized-white",
+   "config": "dcss-legacy-band",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 36.78,
+   "header_ok": 0
+  },
+  {
+   "corpus": "synthesized-white",
+   "config": "mfsk",
+   "seconds": 3600.0,
+   "deliveries": 0,
+   "acq_events": 0,
+   "sec": 39.38
+  }
+ ]
+}
