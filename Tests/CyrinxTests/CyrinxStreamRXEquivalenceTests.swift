@@ -389,8 +389,9 @@ extension CyrinxStreamRXEquivalenceTests {
     }
 
     /// A frame cut off and the same payload sent again at once, on an unscrambled and a scrambled
-    /// profile: the payload is delivered once, from the first decode that has valid blocks, and
-    /// every delivered valid block is correct.
+    /// profile. The cut-off frame still decodes every block, so the retransmission recovers nothing
+    /// new and is a suppressed duplicate: the payload is delivered once, and every delivered valid
+    /// block is correct.
     @Test(arguments: [UInt32(3), 8])
     func retransmissionOfTheSamePayloadIsDeliveredOnce(id: UInt32) throws {
         let profile = try #require(SRX.profile(id))
@@ -413,6 +414,38 @@ extension CyrinxStreamRXEquivalenceTests {
         if frames.first?.decision.blocksOk ?? 0 > 0 {
             #expect(frames.count == 1 && rx.snapshot().suppressed_duplicates == 1)
         }
+    }
+
+    /// The review's reproduction: a profile-1 frame cut off, then at once the full frame at lower
+    /// gain with its last byte changed. Every block the cut-off frame recovered matches, but the
+    /// restart recovers blocks (including the changed byte) the first lacked, so it is delivered
+    /// with the batch decision, and nothing is counted as a duplicate.
+    @Test func restartWithChangedBytesIsDelivered() throws {
+        let profile = try #require(SRX.profile(1))
+        let sizes = try #require(C3V2.sizes(profile))
+        let first = (0..<sizes.payloadBytes).map { UInt8(truncatingIfNeeded: $0) }
+        var second = first
+        second[second.count - 1] ^= 0x7f
+        let frameA = try #require(C3V2.encode(profile, payload: first))
+        let frameB = try #require(C3V2.encode(profile, payload: second))
+        let cut = min(162_000, frameA.count - 1_000)
+        let start = 2_000
+        let samples =
+            [Float](repeating: 0, count: start) + frameA[..<cut].map { 0.7 * $0 } + frameB.map { 0.5 * $0 }
+            + [Float](repeating: 0, count: 1_000)
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples, frameStarts: [start, start + cut], frameSamples: frameA.count,
+            payloads: [])
+        let references = try #require(SRX.references(profile, capture))
+        #expect(references[1].blocksOk == UInt32(sizes.blocks))
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: SRX.randomChunks(total: samples.count, seed: 57))
+            .compactMap(\.frame)
+        let summary = frames.map { ($0.frameStart, $0.decision.blocksOk) }
+        #expect(frames.map(\.frameStart) == [UInt64(start), UInt64(start + cut)], "\(summary)")
+        #expect(frames.last?.decision == references[1])
+        #expect(frames.last.map { Self.wrongValidBlocks($0, second) } == 0)
+        #expect(rx.snapshot().suppressed_duplicates == 0)
     }
 }
 

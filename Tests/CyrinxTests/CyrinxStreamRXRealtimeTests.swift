@@ -180,6 +180,55 @@ import Testing
         #expect(rx.snapshot().realtime_violations == 0)
     }
 
+    /// A producer thread declaring one-sample gaps and pushing small chunks while the worker
+    /// processes, drains and takes snapshots: no snapshot shows the worker past the producer
+    /// (the producer position is published before the samples or gap it covers).
+    @Test func snapshotNeverShowsTheWorkerPastTheProducer() throws {
+        let profile = try #require(SRX.profile(1))
+        var config = SRX.config(channels: 1)
+        config.max_queued_events = CYRINX_STREAM_RX_MAX_QUEUED_EVENTS
+        let rx = try #require(SRX.Receiver(profile, channels: 1, config: config))
+        final class Flag: @unchecked Sendable {
+            let lock = NSLock()
+            var done = false
+        }
+        let flag = Flag()
+        let handle = rx.handle
+        let producer = Thread {
+            let chunk = [Float](repeating: 0, count: 3)
+            let deadline = Date().addingTimeInterval(1.0)
+            var round = 0
+            while Date() < deadline {
+                round += 1
+                if round % 2 == 0 {
+                    _ = cyrinx_stream_rx_declare_gap(handle, 1)
+                } else {
+                    _ = chunk.withUnsafeBufferPointer { cyrinx_stream_rx_push(handle, $0.baseAddress, 3) }
+                }
+            }
+            flag.lock.lock()
+            flag.done = true
+            flag.lock.unlock()
+        }
+        producer.start()
+        var ahead = 0
+        var checks = 0
+        while true {
+            flag.lock.lock()
+            let done = flag.done
+            flag.lock.unlock()
+            if cyrinx_stream_rx_process(handle) == CYRINX_STATUS_ERR_BUSY {
+                _ = rx.drainAll()
+            }
+            let snapshot = rx.snapshot()
+            checks += 1
+            if snapshot.consumer_position > snapshot.producer_position { ahead += 1 }
+            if done { break }
+        }
+        #expect(ahead == 0, "\(ahead) of \(checks) snapshots had the consumer past the producer")
+        #expect(checks > 1)
+    }
+
     // MARK: Validation
 
     @Test func createRejectsInvalidConfigurations() throws {
