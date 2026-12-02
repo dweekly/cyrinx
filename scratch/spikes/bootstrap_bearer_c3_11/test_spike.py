@@ -200,3 +200,42 @@ def test_collect_stops_at_an_expired_deadline():
         pool.terminate()
         pool.join()
     assert late is True and len(out) <= 2
+
+
+def test_mfsk_ignores_roundoff_in_silent_windows():
+    """Leading and trailing digital silence: whole-buffer ingest must deliver the clean beacon as
+    one-sample chunks do (an FFT roundoff dot product over a silent window once read as a
+    correlation of 0.89)."""
+    rx = np.concatenate([np.zeros(16000), spike.tx_frame("mfsk", bytes(range(16))), np.zeros(48000)])
+    whole = spike.run_receiver("mfsk", rx, [len(rx)])
+    assert [d[0] for d in whole.deliveries] == [bytes(range(16))]
+
+
+def test_clock_offset_is_exact_for_both_candidates():
+    """Both candidates get exactly the cell's offset, whatever their stream lengths."""
+    cell = {"id": "clock", "kind": "synth", "profile": "synth-near-m2p", "snr_db": 20, "ppm": 60}
+    msg = bytes(range(16))
+    for name in ("dcss-in-band", "mfsk"):
+        _, t_start, t_end, ppm = spike.make_stream(cell, name, msg, 3)
+        assert ppm == 60
+        n_frame = len(spike.tx_frame(name, msg)) if name != "mfsk" else ms.frame_samples(len(msg))
+        assert abs((t_end - t_start) / n_frame - 1.00006) < 1e-12, name
+
+
+def test_completeness_flags_a_frozen_link_with_no_cells():
+    cells = [c for c in spike.cell_list() if c.get("link") != "evening-run1-p2m"]
+    missing = spike.completeness([], [], [], cells)
+    assert any("evening-run1-p2m" in m for m in missing)
+
+
+def test_an_observed_violation_is_not_reported_as_untested():
+    cells = [{"id": "only", "kind": "awgn", "snr_db": 10, "required": True, "classes": ["beacon"]}]
+    rows = [{"cell": "only", "class": "beacon", "trial": i, "config": n, "ok": True, "wrong": 0,
+             "n_deliveries": 1, "latency_ms": 10.0, "genie_ok": True}
+            for i in range(100) for n in spike.CONFIGS]
+    ci = [{"cell": "synth-near-m2p-snr20", "trial": 0, "config": n, "mode": "small", "whole": [],
+           "chunked": [["00", 1]], "equal": False, "n_chunks": 2} for n in spike.CONFIGS]
+    d = spike.decide(spike.aggregate(rows, cells), rows, [], ci, cells)
+    for name in spike.CONFIGS:
+        assert d["per_config"][name]["E4"] is False
+        assert d["per_config"][name]["E2"] == "untested"

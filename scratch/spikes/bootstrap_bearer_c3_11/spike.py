@@ -20,6 +20,7 @@ import os
 import platform
 import sys
 import time
+from fractions import Fraction
 from multiprocessing import get_context
 
 import numpy as np
@@ -159,6 +160,13 @@ def synth_ir(profile, rng):
     return h / math.sqrt(np.sum(h ** 2))
 
 
+# The nine measured links of the preregistered campaign (the after-level-drop crosscal is
+# phone-to-Mac-excluded by the preregistration, so it contributes Mac-to-phone only).
+FROZEN_LINKS = ("2p5ft-after-level-drop-m2p", "2p5ft-run1-m2p", "2p5ft-run1-p2m", "2p5ft-run2-m2p",
+                "2p5ft-run2-p2m", "evening-run1-m2p", "evening-run1-p2m", "rotated-run1-m2p",
+                "rotated-run1-p2m")
+
+
 def cell_list():
     cells = []
     links = sorted(channels().keys())
@@ -224,9 +232,13 @@ def make_stream(cell, name, msg, seed):
     y = signal.fftconvolve(x, h)[:len(x)]
     ratio = 1.0
     if ppm:
-        n_out = int(round(len(x) * (1 + ppm * 1e-6)))
-        y = signal.resample(y, n_out)
-        ratio = n_out / len(x)          # the ratio signal.resample actually realizes
+        # Resample by exactly 1 + ppm/1e6 whatever the stream length, so both candidates see the
+        # same offset: zero-pad to a multiple of the ratio's denominator, FFT-resample, crop.
+        exact = Fraction(1_000_000 + int(ppm), 1_000_000)
+        padded = -(-len(y) // exact.denominator) * exact.denominator
+        y = signal.resample(np.concatenate([y, np.zeros(padded - len(y))]),
+                            padded * exact.numerator // exact.denominator)[:int(round(len(x) * exact))]
+        ratio = float(exact)
     n_frame = len(tx) if name != "mfsk" else ms.frame_samples(len(msg))
     t_start = (s0 + tap) * ratio
     t_end = (s0 + n_frame + tap) * ratio
@@ -480,6 +492,11 @@ def worst_b99(table, name, cls="beacon"):
 def completeness(rows, fa, ci, cells):
     """What the frozen campaign requires but the evidence lacks (empty list = complete)."""
     missing = []
+    # The measured links are frozen independently of which captures loaded: a capture that is
+    # absent or silent drops its cells from the schedule, and must not drop them from this check.
+    scheduled_links = {c["link"] for c in cells if c["kind"] == "measured"}
+    missing += [f"measured link {link}: no cells scheduled (capture absent or silent)"
+                for link in FROZEN_LINKS if link not in scheduled_links]
     have = {(r["cell"], r["class"], r["trial"], r["config"]) for r in rows}
     for c in cells:
         for cls in c.get("classes", list(CLASSES)):
@@ -533,7 +550,9 @@ def decide(table, rows, fa, ci, cells, stop_reason=None):
         }
         cov = coverage(rows, fa, ci, cells, name)
         for k in ("E1", "E2", "E3", "E4", "E5"):
-            if not cov[k]:
+            # An observed violation of E2, E4 or E5 stands however incomplete the run; only a
+            # check whose observations are missing and that has not failed is untested.
+            if not cov[k] and not (k in ("E2", "E4", "E5") and e[k] is False):
                 e[k] = "untested"
         e["meets_bar"] = not missing and all(e[k] is True for k in ("E1", "E2", "E3", "E4", "E5"))
         summary[name] = e

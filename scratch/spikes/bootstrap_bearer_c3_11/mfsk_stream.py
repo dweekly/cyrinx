@@ -102,7 +102,12 @@ class MFSKReceiver:
         dot = _fft_valid_corr(seg, REF)
         c = np.concatenate([[0.0], np.cumsum(seg * seg)])
         energy = c[L_REF:] - c[:-L_REF]
-        return dot / np.sqrt(np.maximum(energy * REF_ENERGY, 1e-30)), dot
+        # A window with no energy (digital silence, where the running sum is exactly flat) has no
+        # correlation; normalizing the FFT's roundoff there would read as a detection.
+        rho = np.zeros_like(dot)
+        live = energy > 0
+        rho[live] = dot[live] / np.sqrt(energy[live] * REF_ENERGY)
+        return rho, dot
 
     def _end_abs(self):
         return self.base + len(self.buf)
