@@ -68,7 +68,10 @@ the snapshot. Two kinds of memory are outside that figure: the two FFT plans of
 the detector (16,384-point, created by the FFT backend at create and freed at
 destroy) and the decoder's transient buffers, which `cyrinx_batch_decode_v2`
 takes from the system allocator for the duration of one frame decode and frees
-before it returns. Both are on the worker side only.
+before it returns: 65 to 169 allocations and 28 to 54 MiB per frame on a Mac
+(gate evidence of 2026-12-01, PR #173), against a declared context of 1.8 to
+3.8 MiB. Both are on the worker side only. This does not meet the C3-09 rule
+that the worker allocates only through the configured allocator (issue #186).
 
 ## How a frame is found and decoded
 
@@ -111,9 +114,13 @@ chirp is decoded on trial and delivered only if its own decode yields at least
 one CRC-valid block. Otherwise nothing is queued and the snapshot's
 `suppressed_candidates` counts it. A chirp outside every delivered frame's
 span is delivered whatever its decode yields, including zero valid blocks, so
-a frame the channel destroyed is still reported. This rule is the
-coordinator's choice of the second automated review's recommended option,
-pending David's confirmation.
+a frame the channel destroyed is still reported. This rule is the second
+automated review's recommended option; David delegated judgement on reviewer
+comments on 2026-12-01, and the landing agent recorded it as the decision.
+Known limit (issue #192): when a reflection is stronger than the direct path
+and the direct-path decode fails, the failed frame is reported before the
+stronger chirp is considered, so one transmission gives a failed FRAME event
+and then a valid one.
 
 **Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
 Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
@@ -121,17 +128,18 @@ prefix and the clock-corrected receiver, on an integration branch) delivered
 four frames for three sent: the fourth started 735 samples after the third, a
 reflection, and 15 of its 42 blocks were CRC-valid. Those blocks necessarily
 carried the third frame's bytes. So a candidate inside a delivered frame's
-span whose valid blocks include at least one that is also valid in that frame,
-and whose every such shared block carries the same 256 bytes, is a duplicate:
-nothing is queued and the snapshot's `suppressed_duplicates` counts it. The
-bytes compared are the decoder's output, after descrambling on a scrambled
-profile. A restart carrying a different payload differs in a shared block and
-is still delivered. A retransmission of the same payload inside the span is
-treated as a duplicate too. Today a duplicate's valid blocks that the
-delivered frame lacked are discarded; merging them into the delivered frame
-would recover blocks lost on the first decode, but it is not implemented.
-Remaining limit: a candidate whose valid blocks are all ones the delivered
-frame lacked cannot be compared and is delivered as a new frame.
+span is a duplicate when every one of its valid blocks (at least one) was also
+valid in that frame and carries the same 256 bytes: nothing is queued and the
+snapshot's `suppressed_duplicates` counts it. The bytes compared are the
+decoder's output, after descrambling on a scrambled profile. A candidate with
+any valid block the delivered frame lacked is delivered, so no recovered data
+is discarded; the cost is that a reflection of a partly decoded frame can be
+reported as a second frame. (An earlier form of this rule compared only the
+blocks valid in both, and the landing review showed it discarding a restart
+whose last byte had changed: 15 of 75 blocks kept, 75 recoverable.) A restart
+carrying a different payload is delivered. A retransmission of the same
+payload that recovers nothing new is a duplicate. Merging a candidate's new
+blocks into the delivered frame instead of delivering it is not implemented.
 
 Tests: a frame cut 512 samples short followed at once by one whose first 3,072
 chirp samples are zero (delivered, all 107 blocks, batch decision); one frame
@@ -141,9 +149,12 @@ and 8 (96) (one frame, batch decision, at least one suppressed candidate); a
 preamble, on profiles 1 and 6 (unscrambled and scrambled) cut to an 8,192-point
 FFT with a 4,096-sample prefix, where both the frame and the reflection decode
 (one frame, one suppressed duplicate); a frame cut off and the same payload
-sent again at once on profiles 3 and 8 (the payload delivered once, every
-delivered valid block correct); and a restart with a different payload
-(delivered). With the duplicate check disabled, the 735-sample test delivers a
+sent again at once on profiles 3 and 8 (the cut-off frame still decodes every
+block, so the payload is delivered once, every delivered valid block correct);
+a restart with a different payload (delivered); and the review's reproduction,
+a profile 1 frame cut at 162,000 samples and then sent in full at lower gain
+with its last byte changed (both delivered, the second with the batch
+decision; it fails on the earlier form of the rule). With the duplicate check disabled, the 735-sample test delivers a
 second frame on both profiles and the retransmission test fails on profile 8.
 With the suppression disabled, the 600-sample reflection test fails on both
 profiles.
@@ -239,7 +250,10 @@ Four Swift Testing suites, all digital and deterministic:
   reordered delivery, exactly one allocation of the declared size for the whole
   run, high-water marks within capacity; reset from every worker state.
 - `CyrinxStreamRXRealtimeTests`: the real-time proof above, a producer thread
-  running concurrently with the worker, and argument validation.
+  running concurrently with the worker, a producer declaring gaps and pushing
+  for one second while the worker processes and takes snapshots (no snapshot
+  may show the worker past the producer; before the producer position was
+  published ahead of the data, about 1 in 20,000 did), and argument validation.
 
 The default soak uses profile 8 cut to two data symbols and restamped (14,720
 samples per frame) so it runs in seconds under the sanitizers. Setting
@@ -291,17 +305,14 @@ made.
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08
   conformance manifest and report; the pull-request tier's 32 schedules run.
-- The decoder's transient allocations are not routed through the caller's
-  allocator; the worker does not return to a hooked baseline for them because
-  they never pass through the hook.
+- The decoder's transient allocations (28 to 54 MiB per frame on a Mac) and
+  the detector's FFT plans are not routed through the caller's allocator; the
+  worker does not return to a hooked baseline for them because they never pass
+  through the hook (issue #186).
 - Reacquisition after a discontinuity is tested on generated audio, not on
   captures with a real route glitch.
-- David's confirmation of the restart-or-echo rule above. The second automated
-  review (2026-12-01) asked for that decision; the rule implemented is its
-  recommended option, chosen by the coordinator. Its other two findings (the
-  stereo peak with a delayed primary, and index arithmetic after a gap ending
-  at the largest index) are fixed and tested. No automated review has run on
-  these fixes.
-- An over-the-air rerun with the duplicate check: the one observed duplicate
-  (above) came before it, and the reflection tests are synthetic.
+- A failed frame reported ahead of a stronger reflection that decodes (issue
+  #192).
+- An over-the-air rerun with the current duplicate rule: the one observed
+  duplicate (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
