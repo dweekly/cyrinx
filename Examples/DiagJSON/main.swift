@@ -17,15 +17,24 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 let arguments = CommandLine.arguments
 guard arguments.count == 2 else { fail("usage: cyrinx-diag-json <bundle>", code: 2) }
 let path = arguments[1]
-// A file over the format's limit cannot be a bundle: refuse it before reading any of it.
-guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber else {
-    fail("cannot read \(path)")
-}
-guard size.uint64Value <= UInt64(CYRINX_DIAG_BUNDLE_MAX_BYTES) else {
+// A file over the format's limit cannot be a bundle. The file is opened once; its size is taken
+// from that handle, not the path (a symlink names a different file than it opens), and at most
+// the limit plus one byte is read from it.
+guard let handle = FileHandle(forReadingAtPath: path) else { fail("cannot read \(path)") }
+defer { try? handle.close() }
+guard let size = try? handle.seekToEnd() else { fail("cannot read \(path)") }
+guard size <= UInt64(CYRINX_DIAG_BUNDLE_MAX_BYTES) else {
     fail("not a readable bundle: larger than \(CYRINX_DIAG_BUNDLE_MAX_BYTES) bytes")
 }
-guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else {
+let data: Data
+do {
+    try handle.seek(toOffset: 0)
+    data = try handle.read(upToCount: Int(CYRINX_DIAG_BUNDLE_MAX_BYTES) + 1) ?? Data()
+} catch {
     fail("cannot read \(path)")
+}
+guard data.count <= Int(CYRINX_DIAG_BUNDLE_MAX_BYTES) else {
+    fail("not a readable bundle: larger than \(CYRINX_DIAG_BUNDLE_MAX_BYTES) bytes")
 }
 var needed = 0
 let query = data.withUnsafeBytes { raw in
