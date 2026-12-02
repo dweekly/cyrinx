@@ -15,7 +15,8 @@ let package = Package(
         .executable(name: "cyrinx-example-large-payload", targets: ["ExampleLargePayload"]),
         .executable(name: "cyrinx-example-android-hil", targets: ["ExampleAndroidHIL"]),
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
-        .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"])
+        .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
+        .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
         .target(
@@ -64,6 +65,12 @@ let package = Package(
             name: "SimulationBench",
             dependencies: ["Cyrinx"],
             path: "Examples/SimulationBench"
+        ),
+        // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
+        .executableTarget(
+            name: "DiagJSON",
+            dependencies: ["CCyrinx"],
+            path: "Examples/DiagJSON"
         ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove
