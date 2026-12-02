@@ -179,13 +179,17 @@ jobs:
         run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - name: No skipped or missing tests (the three suites above, and any other module with tests)
         run: |
-          # The suites this job promises always count, even if their test sources disappear.
-          required=(Apps/Chat/android/chatkit Apps/Chat/android/app Apps/HIL/android/app)
-          mapfile -t found < <(find Apps/Chat/android Apps/HIL/android -mindepth 3 -maxdepth 3 \
-            -path '*/src/test' -type d | sed 's|/src/test$||')
-          mapfile -t modules < <(printf '%s\n' "${required[@]}" "${found[@]}" | sort -u)
+          # The Gradle test tasks this job runs, each by its own results directory, so results from
+          # another task (a release variant, say) cannot stand in for a missing one.
+          required=(Apps/Chat/android/chatkit/build/test-results/test
+            Apps/Chat/android/app/build/test-results/testDebugUnitTest
+            Apps/HIL/android/app/build/test-results/testDebugUnitTest)
+          # Any other module with tests must have produced some too.
+          mapfile -t others < <(find Apps/Chat/android Apps/HIL/android -mindepth 3 -maxdepth 3 \
+            -path '*/src/test' -type d | sed 's|/src/test$||' | grep -v -x -e Apps/Chat/android/chatkit \
+            -e Apps/Chat/android/app -e Apps/HIL/android/app || true)
           scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
-            "${modules[@]/%//build/test-results}"
+            "${required[@]}" "${others[@]/%//build/test-results}"
       - name: Keep logs and Gradle reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
