@@ -42,7 +42,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1411,
+   "experimental": 1413,
    "replace": 126,
    "retain": 45
   },
@@ -5382,6 +5382,30 @@
    "replacement": "plan:C3-26"
   },
   {
+   "id": "c:CCyrinx:c.func:cyrinx_diag_bundle_to_json",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_diag_bundle_to_json",
+   "declaration": "cyrinx_abi_status_t cyrinx_diag_bundle_to_json(const uint8_t *data, size_t length, uint8_t *out, size_t out_capacity, size_t *out_bytes);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_diag_bundle.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "daf1925fca8439a0351b929b5dc03b61a1a6acebb4816c6b4a01ccff06a758b9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-26 structured diagnostics, C core part (docs/DIAGNOSTICS.md): versioned self-describing records, a bounded recorder with a real-time-safe producer path, and their readers. Experimental until the session, link and adapter layers feed it and the promotion review passes.",
+   "compatibility": "No compatibility promise before C3-26 promotes; the record wire layout is pinned by CyrinxDiagRecordTests and the structure layouts by _Static_asserts.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-26"
+  },
+  {
    "id": "c:CCyrinx:c.func:cyrinx_diag_bundle_write",
    "language": "c",
    "kind": "c.func",
@@ -10393,6 +10417,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "e7abd9ac0565f8bb319f63589c0ea86204ef3f75e5ebca168c88967468e534c6",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-26 structured diagnostics, C core part (docs/DIAGNOSTICS.md): versioned self-describing records, a bounded recorder with a real-time-safe producer path, and their readers. Experimental until the session, link and adapter layers feed it and the promotion review passes.",
+   "compatibility": "No compatibility promise before C3-26 promotes; the record wire layout is pinned by CyrinxDiagRecordTests and the structure layouts by _Static_asserts.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-26"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_DIAG_JSON_MAX_BYTES",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_DIAG_JSON_MAX_BYTES",
+   "declaration": "#define CYRINX_DIAG_JSON_MAX_BYTES 1073741824u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_diag_bundle.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "76f7aace396a875bcc59c8d9bd87f6eac8db8c7c18ddcd74c373f9e3a9810f9a",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
