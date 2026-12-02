@@ -90,14 +90,18 @@ typedef enum {
     CYRINX_SESSION_REASON_CANCEL_DURING_RENDER = 34,
     CYRINX_SESSION_REASON_CANCEL_AFTER_RENDER = 35,
     CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT = 36, /* inbound: no new block in time */
-    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* inbound: the peer started another message */
+    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* the peer started another message or association */
     CYRINX_SESSION_REASON_MAILBOX_FULL = 38,       /* inbound: complete but no mailbox slot */
     CYRINX_SESSION_REASON_INTEGRITY = 39,          /* inbound: every block arrived, digest wrong */
     CYRINX_SESSION_REASON_CONNECTION_ENDED = 40,   /* the connection closed or failed first */
     CYRINX_SESSION_REASON_RETRIES_EXHAUSTED = 41,  /* reliable: max_rounds without a receipt */
     CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,     /* reliable: the peer's mailbox was full */
     CYRINX_SESSION_REASON_PROFILE_INVALID = 43,    /* block size or frame capacity out of range */
-    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44    /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BLOCK_CONFLICT = 45,     /* inbound: a held block arrived again with other bytes */
+    /* Connections (C3-18): */
+    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46 /* the leader's longest lease is shorter than the
+                                                      follower's return time */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -354,8 +358,18 @@ typedef enum {
     CYRINX_SESSION_CHANGE_CONNECTION = 6,
     /* A transfer's state (C3-19): handle = transfer id; state =
      * cyrinx_session_transfer_state_t; reason; detail = direction | outcome
-     * << 8; value = segments done | segments total << 32. */
-    CYRINX_SESSION_CHANGE_TRANSFER = 7
+     * << 8 | 1 << 16 while the message is in the mailbox (a CLAIM publishes
+     * the record again with that bit clear) | rounds << 24 (the turns the
+     * message has used, at most 64; published whenever it changes); value =
+     * segments done | segments total << 32. */
+    CYRINX_SESSION_CHANGE_TRANSFER = 7,
+    /* A transfer's immutable description (C3-19), published when the record
+     * is created and again when its message id is assigned (outbound: when
+     * it is first planned for a turn): handle = transfer id; state =
+     * direction; reason = 0; detail = message id | send flags << 16; value =
+     * message bytes | profile id << 32. Its connection is the connection
+     * current when it was created. */
+    CYRINX_SESSION_CHANGE_TRANSFER_INFO = 8
 } cyrinx_session_change_kind_t;
 
 /* Connection states (contract section 5). This version never enters
@@ -461,7 +475,7 @@ typedef struct cyrinx_session_connection_view {
     uint32_t role;        /* CYRINX_SESSION_ROLE_* */
     uint32_t turn;        /* CYRINX_SESSION_TURN_*: scheduling, not published as a change */
     uint32_t peer_wire_id;
-    uint32_t tag; /* association tag */
+    uint32_t tag; /* 24-bit association id */
     /* SecurityStatus: Cyrinx 3.0 has only the unsecured baseline, all zero. */
     uint32_t security_authentication;
     uint32_t security_confidentiality;
@@ -538,13 +552,14 @@ typedef struct cyrinx_session_snapshot {
     uint32_t transfer_count;       /* entries of transfers that are valid */
     uint32_t mailbox_count;        /* received messages not yet claimed */
     uint64_t associations_ignored; /* association messages not acted on */
-    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus latency */
+    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus twice the latency */
     uint64_t turn_rejected;        /* turn messages for another association, or stale grants */
     uint64_t messages_rejected;    /* announcements or blocks that failed validation */
     uint64_t blocks_duplicate;     /* valid blocks already held */
     uint64_t acks_conflicting;     /* acknowledgements that withdrew an earlier positive claim */
     uint64_t acks_rejected;        /* acknowledgements with a wrong identity or impossible content */
-    uint64_t reserved2;
+    uint64_t retired_table_full;   /* inbound attempts refused for want of room to remember them; the
+                                      configuration check keeps this 0 */
     cyrinx_session_transfer_view_t transfers[CYRINX_SESSION_MAX_TRANSFERS];
 } cyrinx_session_snapshot_t;
 
@@ -580,6 +595,15 @@ CYRINX_API cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engi
  * (overflow reached) or is no longer valid. */
 CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session,
                                                          uint64_t cursor, cyrinx_session_event_t *out_event);
+
+/* Copy the bytes of the bulk frame in flight, the TX_BULK effect with this
+ * epoch and token, into out[0..capacity); *out_length receives the effect's
+ * `length`. Read-only. Returns CYRINX_STATUS_ERR_NOT_FOUND when that effect is
+ * no longer in flight (its TX_DONE was applied, or the run ended) and
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT when capacity is too small (C3-19). */
+CYRINX_API cyrinx_abi_status_t cyrinx_session_read_tx(const cyrinx_session_engine_t *session, uint64_t epoch,
+                                                      uint64_t token, void *out, uint64_t capacity,
+                                                      uint64_t *out_length);
 
 #ifdef __cplusplus
 }

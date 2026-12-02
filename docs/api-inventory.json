@@ -43,7 +43,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1610,
+   "experimental": 1614,
    "replace": 126,
    "retain": 45
   },
@@ -1424,6 +1424,30 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_session_change_kind_t.CYRINX_SESSION_CHANGE_TRANSFER_INFO",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_session_change_kind_t.CYRINX_SESSION_CHANGE_TRANSFER_INFO",
+   "declaration": "CYRINX_SESSION_CHANGE_TRANSFER_INFO",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 8,
+   "ordinal": 7,
+   "fingerprint": "531b2561643f76edf5b3f198c1015e8c88469776ed1f89d70524ecd66fd5e826",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Added with manual-profile best-effort messages (C3-19, docs/SESSION_MESSAGES.md): a commit change carrying a transfer immutable description (direction, message id, flags, length, profile); experimental, no compatibility promise.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
    "id": "c:CCyrinx:c.enum.case:cyrinx_session_connection_state_t.CYRINX_SESSION_CONNECTION_ACTIVE",
    "language": "c",
    "kind": "c.enum.case",
@@ -2504,6 +2528,30 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_session_reason_t.CYRINX_SESSION_REASON_BLOCK_CONFLICT",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_session_reason_t.CYRINX_SESSION_REASON_BLOCK_CONFLICT",
+   "declaration": "CYRINX_SESSION_REASON_BLOCK_CONFLICT",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 45,
+   "ordinal": 45,
+   "fingerprint": "e37c6b7b9f18dd6803f2c51a374023ca77d5bd6bcb49dd58a5a61ef6cb96378e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Added with manual-profile best-effort messages (C3-19, docs/SESSION_MESSAGES.md): an inbound message failed because a held block arrived again with other bytes; experimental, no compatibility promise.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
    "id": "c:CCyrinx:c.enum.case:cyrinx_session_reason_t.CYRINX_SESSION_REASON_BUFFER_TOO_SMALL",
    "language": "c",
    "kind": "c.enum.case",
@@ -3361,6 +3409,30 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_session_reason_t.CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_session_reason_t.CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE",
+   "declaration": "CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 46,
+   "ordinal": 46,
+   "fingerprint": "a103e811e21c40baf0afdd8bb92e3b213a060bc6620f17a945bc3f906bf8dcae",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"
@@ -7392,6 +7464,30 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_session_read_tx",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_session_read_tx",
+   "declaration": "cyrinx_abi_status_t cyrinx_session_read_tx(const cyrinx_session_engine_t *session, uint64_t epoch, uint64_t token, void *out, uint64_t capacity, uint64_t *out_length);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "eb6fd0e3eed9135fb844f3b9f5f5ca7c2b199b31740fad6fa71bd959f1e367c9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Added with manual-profile best-effort messages (C3-19, docs/SESSION_MESSAGES.md): the host reads the bytes of the bulk frame a TX_BULK effect asks it to send; experimental, no compatibility promise.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"
@@ -35648,6 +35744,30 @@
    "attributes": [],
    "ordinal": 44,
    "fingerprint": "f539ce8ecfc558d5017cd3efb5c50334b7c19cb07305137c2bc5b21b96e07952",
+   "present": false,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Renamed to retired_table_full at the same offset and size (C3-18 landing); experimental, no compatibility promise.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17",
+   "removalTarget": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_session_snapshot.retired_table_full",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_session_snapshot.retired_table_full",
+   "declaration": "uint64_t retired_table_full;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 44,
+   "fingerprint": "088c6d1e72471c040e50423a0dc9962ae6753192055a042ac5ab34adb29228e3",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

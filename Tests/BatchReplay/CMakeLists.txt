@@ -8,6 +8,7 @@ add_library(replay SHARED jni.c ../BatchJNI/binding.c
     ${core}/cyrinx_rs16.c ${core}/cyrinx_control.c ${core}/cyrinx_control_rx.c
     ${core}/cyrinx_bulk.c ${core}/cyrinx_fft.c ${core}/cyrinx_session.c ${core}/cyrinx_session_wire.c ${core}/cyrinx_measure.c ${core}/cyrinx_measure_sweep.c ${core}/cyrinx_measure_decay.c ${core}/cyrinx_measure_range.c ${core}/cyrinx_diag.c ${core}/cyrinx_diag_kinds.c ${core}/cyrinx_diag_bundle.c ${core}/cyrinx_diag_json.c
     ${core}/cyrinx_stream_rx.c
+    ${core}/cyrinx_session_connection.c ${core}/cyrinx_session_transfer.c
     ${core}/kissfft/kiss_fft.c ${core}/kissfft/kiss_fftr.c)
 target_compile_features(replay PRIVATE c_std_11)
 target_compile_definitions(replay PRIVATE kiss_fft_scalar=double)
