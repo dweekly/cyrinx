@@ -310,7 +310,9 @@ def delay_spread(tail, noise_power, support, horizon_ms):
 def guard_energy(tail, noise_power, guards=DEFAULT_GUARDS):
     lib = _decay_lib()
     arr = _one_tail(tail)
-    g = (ctypes.c_uint32 * len(guards))(*guards)
+    if not all(isinstance(v, (int, np.integer)) and 1 <= int(v) <= 0xFFFFFFFF for v in guards):
+        raise ValueError(f"guard lengths must be integers in 1..2**32-1, got {list(guards)}")
+    g = (ctypes.c_uint32 * len(guards))(*[int(v) for v in guards])
     out = (GuardEnergy * len(guards))()
     status = lib.cyrinx_measure_guard_energy(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),
                                              noise_power, g, len(guards), out)

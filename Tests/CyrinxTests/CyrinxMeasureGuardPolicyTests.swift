@@ -9,6 +9,7 @@ import Testing
         var guardSamples: UInt32
         var lateFraction: Double
         var validity: UInt32 = CYRINX_MEASURE_VALID
+        var reserved: UInt32 = 0
     }
 
     struct Outcome {
@@ -33,6 +34,7 @@ import Testing
                 e.guard_samples = entry.guardSamples
                 e.late_fraction = entry.lateFraction
                 e.validity = entry.validity
+                e.reserved0 = entry.reserved
                 table[index] = e
             }
         }
@@ -97,6 +99,10 @@ import Testing
         #expect(Self.policy([one], threshold: 1.0).status == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(Self.policy([one], threshold: .nan).status == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(Self.policy([one], threshold: 0.1, support: 9).status == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        // A candidate's reserved field must be zero, like the input's (review round 3).
+        var reserved = one
+        reserved.reserved = 1
+        #expect(Self.policy([reserved], threshold: 0.1).status == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         var input = cyrinx_measure_guard_policy_input_t()
         input.struct_size = CYRINX_MEASURE_GUARD_POLICY_INPUT_V1_SIZE
         input.abi_version = CYRINX_MEASURE_GUARD_POLICY_INPUT_ABI_VERSION

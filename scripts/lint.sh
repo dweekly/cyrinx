@@ -9,4 +9,4 @@ check_swiftlint_version
 
 swiftlint lint --strict --config .swiftlint.yml --baseline .swiftlint-baseline.json --no-cache
 ./scripts/check-swiftlint-baseline.sh
-shellcheck scripts/*.sh
+shellcheck scripts/*.sh scripts/ci/*.sh

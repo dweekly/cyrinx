@@ -28,15 +28,19 @@ for (slot, valid) in decoded.blockValidity.enumerated() where valid == 1 {
 }
 ```
 
-Use `try BatchPHY.Profile.registered()` to enumerate the five unscrambled profiles and inspect their wire identity and physical parameters. `try BatchPHY.Profile.registeredIncludingScrambled()` lists all ten; see Scrambled profiles below. A successful decode can return zero valid blocks. Use the ordered mask before consuming bytes.
+Use `try BatchPHY.Profile.registered()` to enumerate the five unscrambled profiles and inspect their wire identity and physical parameters. `try BatchPHY.Profile.registeredIncludingScrambled()` lists those and their five scrambled twins; see Scrambled profiles below. `try BatchPHY.Profile.allRegistered()` lists all fifteen, adding the desk profiles; see Desk profiles below. A successful decode can return zero valid blocks. Use the ordered mask before consuming bytes.
 
 ## Scrambled profiles
 
 Profiles 6 to 10 are profiles 1 to 5 with a payload scrambler: the sender XORs each frame's payload and CRC bits with a fixed pseudorandom pattern before coding, and the receiver removes it. Their parameters, frame length and capacity equal their parents'. Their identities differ, and a receiver built before they existed cannot decode them. `Profile.isScrambled` and `Profile.payloadScrambler` report the mode. All five are experimental: they are measured in digital loopback and by replay on two phones. An over-the-air screen of profiles 6 and 7 gave no answer, because no frame decoded at the bench's placement, control frames included ([NEGATIVE_FINDINGS entry 28](NEGATIVE_FINDINGS.md)).
 
-`Profile(id:)` finds all ten. `Profile.registered()` still returns the five unscrambled profiles, so code that offers every entry of that list keeps offering the same formats.
+`Profile(id:)` finds every registered profile. `Profile.registered()` still returns the five unscrambled profiles and `registeredIncludingScrambled()` the same ten as before the desk profiles, so code that offers every entry of either list keeps offering the same formats.
 
 A decoder is told its profile by the caller. Nothing in a frame says whether it is scrambled, and decoding a frame with the twin of the profile that made it returns a completed decode with no valid block.
+
+## Desk profiles
+
+Profiles 11 to 15 are for a phone a few tens of centimetres from a laptop on a desk, where a room's echo lasts longer than the guard interval of profiles 1 to 10. They are scrambled, use 8192-point symbols with guard intervals of 85 or 171 ms, and are decoded by a receiver that first estimates and removes the difference between the two devices' audio clocks. The profile names its receiver: `Profile.receiver` is the C value `CYRINX_RECEIVER_*` and `Profile.isClockCorrected` says whether it is the clock-corrected one. `BatchPHY.decode` uses it with no other change for the caller. The receiver does not change the transmitted waveform, but it is part of the profile's identity. All five are experimental: they are measured in digital loopback through a synthetic channel and by replaying retained recordings of the same geometries sent unscrambled. Profiles 12 and 14 also carried every frame of a three-frame smoke test each way on 2026-12-01, on an integration branch that is not `main`; the over-the-air screen on `main` has not been run. [DESK_PROFILES](DESK_PROFILES.md) gives their parameters and measurements.
 
 ## Payload size and content
 
@@ -50,7 +54,7 @@ The scrambler has a limit of its own. It makes common payloads safe, not every p
 
 ## Raw codes
 
-`Profile.classification`, `Profile.modulation`, `Profile.codeRate`, `Metrics.selectedReceiver` and `Metrics.selectionReason` are the C values, passed through unchanged so a value added by a later C version survives. Their names are the `CYRINX_CLASSIFICATION_*`, `CYRINX_MODULATION_*`, `CYRINX_CODE_RATE_*`, `CYRINX_BULK_DIVERSITY_*` and `CYRINX_BULK_AUTO_REASON_*` constants. Add `import CCyrinx` to compare against them.
+`Profile.classification`, `Profile.modulation`, `Profile.codeRate`, `Profile.receiver`, `Metrics.selectedReceiver` and `Metrics.selectionReason` are the C values, passed through unchanged so a value added by a later C version survives. Their names are the `CYRINX_CLASSIFICATION_*`, `CYRINX_MODULATION_*`, `CYRINX_CODE_RATE_*`, `CYRINX_RECEIVER_*`, `CYRINX_BULK_DIVERSITY_*` and `CYRINX_BULK_AUTO_REASON_*` constants. Add `import CCyrinx` to compare against them.
 
 ## Channel layouts
 

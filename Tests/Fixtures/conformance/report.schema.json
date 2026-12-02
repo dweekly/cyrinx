@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "cyrinx-batch-replay-report/3",
+  "$id": "cyrinx-batch-replay-report/4",
   "title": "Batch replay report",
   "description": "What scripts/check-batch-replay.py writes. The runner validates every report it writes, passing or failed, against this file with a validator that refuses any keyword it does not implement.",
   "type": "object",
   "required": ["schema", "status", "command", "host", "arch", "results"],
   "additionalProperties": false,
   "properties": {
-    "schema": {"const": "cyrinx-batch-replay-report/3"},
+    "schema": {"const": "cyrinx-batch-replay-report/4"},
     "status": {"enum": ["passed", "failed", "observed"]},
     "command": {"type": "string"},
     "host": {"type": "string"},
@@ -39,6 +39,7 @@
     },
     "jni_registry": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
     "unknown_profiles_refused": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
+    "jni_binding_tests": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
     "android": {
       "type": "object",
       "additionalProperties": {
@@ -48,7 +49,8 @@
           "ro.product.model": {"type": "string"},
           "ro.build.fingerprint": {"type": "string"},
           "ro.product.cpu.abi": {"type": "string"},
-          "registry_round_trip": {"type": "boolean"}
+          "registry_round_trip": {"type": "boolean"},
+          "binding_tests": {"type": "boolean"}
         }
       }
     },
