@@ -351,13 +351,15 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
         }
         const double inside_c = inside - noise_power * (double)guard;
         const double outside_c = outside - noise_power * (double)(n - guard);
+        const double inside_roundoff =
+            CYRINX_MEASURE_ENERGY_ROUNDOFF * (inside + noise_power * (double)guard);
         const double outside_roundoff =
             CYRINX_MEASURE_ENERGY_ROUNDOFF * (outside + noise_power * (double)(n - guard));
-        if (inside_c <= roundoff || outside_c <= outside_roundoff) {
+        if (inside_c <= inside_roundoff || outside_c <= outside_roundoff) {
             e.ser_validity = CYRINX_MEASURE_NOISE_LIMITED;
         } else {
             e.ser_validity = CYRINX_MEASURE_VALID;
-            e.signal_to_echo_db = 10.0 * log10(inside_c / outside_c);
+            e.signal_to_echo_db = 10.0 * (log10(inside_c) - log10(outside_c)); /* no quotient overflow */
         }
         out[g] = e;
     }
