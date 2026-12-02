@@ -312,6 +312,178 @@ extension CyrinxStreamRXEquivalenceTests {
         #expect(frames.first?.decision == reference)
     }
 
+    /// Interleave two planar channels of equal length.
+    static func interleave(_ primary: [Float], _ secondary: [Float]) -> [Float] {
+        var interleaved = [Float](repeating: 0, count: primary.count * 2)
+        for index in primary.indices {
+            interleaved[2 * index] = primary[index]
+            interleaved[2 * index + 1] = secondary[index]
+        }
+        return interleaved
+    }
+
+    /// The landing review's late-training case: 320 zero samples inserted into the guard
+    /// interval of a profile-3 frame, so the training symbol arrives 320 samples after the chirp
+    /// places it. The batch decoder's fine synchronization finds it (up to 400 samples); the
+    /// tail margin keeps the shifted frame end in the window, and the decision equals batch.
+    @Test func lateTrainingInsideFineSyncRangeMatchesBatch() throws {
+        let profile = try #require(SRX.profile(3))
+        let sizes = try #require(C3V2.sizes(profile))
+        var frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 61)))
+        frame.insert(contentsOf: [Float](repeating: 0, count: 320), at: Int(CYRINX_BULK_CHIRP_LEN) + 1_024)
+        let lead = 2_000
+        let samples = [Float](repeating: 0, count: lead) + frame + [Float](repeating: 0, count: 1_000)
+        let reference = try #require(SRX.batch(profile, primary: samples, secondary: nil))
+        #expect(reference.blocksOk == UInt32(sizes.blocks))
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: [Int](repeating: 480, count: samples.count / 480 + 1))
+            .compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == [UInt64(lead)])
+        #expect(frames.first?.decision == reference)
+    }
+
+    /// The landing review's weak-primary case: on a stereo profile-3 frame the primary's chirp is
+    /// at 0.1 gain under a 1 kHz tone of amplitude 0.2 (its data unchanged), and the clean
+    /// secondary arrives 320 samples later. Detection triggers on the secondary and the primary
+    /// does not confirm the chirp, so the decode window reaches back to the primary's chirp; the
+    /// decision equals batch, which selects the primary.
+    @Test func weakPrimaryChirpBeforeSecondaryTriggerMatchesBatch() throws {
+        let profile = try #require(SRX.profile(3))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 62)))
+        let lead = 2_000
+        let delay = 320
+        let total = lead + delay + frame.count + 1_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        primary.replaceSubrange(lead..<(lead + frame.count), with: frame)
+        for index in 0..<Int(CYRINX_BULK_CHIRP_LEN) {
+            let tone = 0.2 * Float(sin(2 * Double.pi * 1_000 * Double(index) / 48_000))
+            primary[lead + index] = 0.1 * frame[index] + tone
+        }
+        secondary.replaceSubrange((lead + delay)..<(lead + delay + frame.count), with: frame)
+        let reference = try #require(SRX.batch(profile, primary: primary, secondary: secondary))
+        #expect(reference.blocksOk == UInt32(sizes.blocks))
+        let capture = SRX.Capture(
+            channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        for chunks in [[total], [Int](repeating: 480, count: total / 480 + 1)] {
+            let rx = try #require(SRX.receiver(profile, for: capture))
+            let frames = SRX.feed(rx, capture, chunks: chunks).compactMap(\.frame)
+            #expect(frames.count == 1, "\(frames.map { ($0.frameStart, $0.decision.blocksOk) })")
+            #expect(frames.first?.decision == reference)
+        }
+    }
+
+    /// The landing review's early-restart case: the first 450 samples of a profile-3 chirp, then
+    /// at once a complete frame at 1/15 gain. The cut-off chirp decodes nothing; the scan resumes
+    /// just past its correlation lobe, so the complete frame 450 samples later is still found and
+    /// delivered with all its blocks.
+    @Test func restartInsidePeakSearchSpanAfterFailedDecodeIsFound() throws {
+        let profile = try #require(SRX.profile(3))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 63)))
+        let lead = 2_000
+        let quiet = frame.map { $0 / 15 }
+        let samples =
+            [Float](repeating: 0, count: lead) + Array(frame[..<450]) + quiet
+            + [Float](repeating: 0, count: 1_000)
+        let alone = [Float](repeating: 0, count: lead) + quiet + [Float](repeating: 0, count: 1_000)
+        let reference = try #require(SRX.batch(profile, primary: alone, secondary: nil))
+        #expect(reference.blocksOk == UInt32(sizes.blocks))
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: [samples.count]).compactMap(\.frame)
+        let summary = frames.map { ($0.frameStart, $0.decision.blocksOk) }
+        #expect(frames.last?.frameStart == UInt64(lead + 450), "\(summary)")
+        #expect(frames.last?.decision.blocksOk == UInt32(sizes.blocks), "\(summary)")
+    }
+
+    /// Candidates the worker has finished with, by any outcome.
+    static func candidatesConsumed(_ snapshot: cyrinx_stream_rx_snapshot_t) -> UInt64 {
+        snapshot.frames_delivered + snapshot.frames_abandoned + snapshot.suppressed_candidates
+            + snapshot.suppressed_duplicates
+    }
+
+    /// The scan cannot stall on a candidate re-anchored behind its trigger. The primary carries a
+    /// frame and the secondary the same frame `delay` samples later. After the primary's frame is
+    /// delivered the scan resumes 512 samples past its peak; with a delay just beyond that, the
+    /// secondary triggers there and the primary check, which looks back up to 768 samples, finds
+    /// the delivered frame's peak again. Resuming from that peak alone would re-trigger on the
+    /// same audio forever; the worker must instead finish with a bounded number of candidates.
+    @Test(arguments: [520, 600, 700])
+    func candidateReanchoredBehindItsTriggerStillAdvances(delay: Int) throws {
+        let profile = try #require(SRX.profile(8))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 64)))
+        let lead = 2_000
+        let total = lead + delay + frame.count + 1_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        primary.replaceSubrange(lead..<(lead + frame.count), with: frame)
+        secondary.replaceSubrange((lead + delay)..<(lead + delay + frame.count), with: frame)
+        let capture = SRX.Capture(
+            channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let frames = SRX.feed(rx, capture, chunks: [total]).compactMap(\.frame)
+        #expect(frames.first?.frameStart == UInt64(lead))
+        #expect(Self.candidatesConsumed(rx.snapshot()) <= 8, "\(Self.candidatesConsumed(rx.snapshot()))")
+    }
+
+    /// Property over seeded stereo delays in both directions and seeded chunk schedules: across
+    /// successive process calls the scan position never moves back, and whenever a call finished
+    /// with at least one candidate, the scan position moved strictly forward.
+    @Test(arguments: 0..<12)
+    func scanPositionAdvancesWithEveryCandidate(seed: Int) throws {
+        var rng = SRX.Rng(state: UInt64(seed) &* 0x9E37_79B9 &+ 17)
+        let profile = try #require(SRX.profile(seed % 2 == 0 ? 8 : 1))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(
+            C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: UInt32(70 + seed))))
+        let delay = Int(rng.next() % 1_500)
+        let secondaryLate = rng.next() % 2 == 0
+        let lead = 1_500
+        let total = lead + delay + 2 * frame.count + 3_000
+        var primary = [Float](repeating: 0, count: total)
+        var secondary = [Float](repeating: 0, count: total)
+        for copy in 0..<2 {
+            let base = lead + copy * (frame.count + 1_000)
+            let (p, q) = secondaryLate ? (base, base + delay) : (base + delay, base)
+            primary.replaceSubrange(p..<(p + frame.count), with: frame.map { 0.7 * $0 })
+            secondary.replaceSubrange(q..<(q + frame.count), with: frame)
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: Self.interleave(primary, secondary), frameStarts: [], frameSamples: 0,
+            payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        var position = 0
+        var lastSearch = rx.snapshot().search_position
+        var lastCandidates = Self.candidatesConsumed(rx.snapshot())
+        capture.interleaved.withUnsafeBufferPointer { buffer in
+            for chunk in SRX.randomChunks(total: total, seed: UInt64(seed) + 90) {
+                _ = rx.push(buffer, from: position, to: position + chunk)
+                position += chunk
+                while rx.process() == CYRINX_STATUS_ERR_BUSY {
+                    _ = rx.drainAll()
+                }
+                _ = rx.drainAll()
+                let snapshot = rx.snapshot()
+                let candidates = Self.candidatesConsumed(snapshot)
+                #expect(snapshot.search_position >= lastSearch)
+                if candidates > lastCandidates {
+                    #expect(snapshot.search_position > lastSearch, "delay \(delay)")
+                }
+                lastSearch = snapshot.search_position
+                lastCandidates = candidates
+            }
+        }
+        #expect(lastCandidates <= 16, "\(lastCandidates) candidates for two frames")
+    }
+
     /// A gap that ends at the largest absolute index: the worker reports it and then idles,
     /// without forming an index past the end of its history, and further audio is refused.
     @Test func gapToTheLargestIndexLeavesTheWorkerIdle() throws {
