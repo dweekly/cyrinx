@@ -177,4 +177,23 @@ import Testing
             status == CYRINX_STATUS_OK && Array(UnsafeBufferPointer(start: after, count: written)) == expected
         )
     }
+
+    /// Review finding (round 4): an output starting on the revision's NUL terminator would
+    /// overwrite it; it is refused, and an output starting just after the terminator is accepted.
+    @Test func anOutputOverTheRevisionsTerminatorIsRefused() throws {
+        let source = try Diag.source(try Diag.Recorder())
+        let buffer = UnsafeMutableBufferPointer<CChar>.allocate(capacity: 1024)
+        defer { buffer.deallocate() }
+        buffer.initialize(repeating: 0)
+        buffer[0] = CChar(UInt8(ascii: "r"))
+        let base = UnsafeMutableRawPointer(buffer.baseAddress!).assumingMemoryBound(to: UInt8.self)
+        var described = cyrinx_diag_bundle_source_t()
+        described.counters = source.counters
+        var written = 0
+        var status = cyrinx_diag_bundle_write(buffer.baseAddress, &described, 1, base + 1, 1023, &written)
+        #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT && written == 0)
+        #expect(buffer[0] == CChar(UInt8(ascii: "r")) && buffer[1] == 0)
+        status = cyrinx_diag_bundle_write(buffer.baseAddress, &described, 1, base + 2, 1022, &written)
+        #expect(status == CYRINX_STATUS_OK && written > 0)
+    }
 }

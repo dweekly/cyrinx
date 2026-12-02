@@ -560,7 +560,7 @@ static cyrinx_abi_status_t write_bundle(const char *source_revision,
     }
     /* The inputs are read while the bundle is written, so the bytes written
      * may not share any byte with them. */
-    if (overlaps(out, total, source_revision, revision) ||
+    if (overlaps(out, total, source_revision, (uint64_t)revision + 1u) || /* with its NUL */
         overlaps(out, total, sources, (uint64_t)source_count * sizeof(*sources)) ||
         overlaps(out, total, raw_sections, (uint64_t)raw_count * sizeof(*raw_sections))) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
