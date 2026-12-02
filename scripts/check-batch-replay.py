@@ -691,8 +691,10 @@ def validate_manifest(manifest):
 
 
 def provenance_summary(cases):
-    """For each recording, which provenance fields were never written down."""
-    return {case["name"]: sorted(key for key, value in case["provenance"].items() if value == NOT_RECORDED)
+    """For each recording, which provenance fields were never written down, wholly or in part (a
+    field that records what is known says "not recorded" for the rest)."""
+    return {case["name"]: sorted(key for key, value in case["provenance"].items()
+                                 if isinstance(value, str) and NOT_RECORDED in value)
             for case in cases if "provenance" in case}
 
 

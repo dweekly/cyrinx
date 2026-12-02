@@ -122,6 +122,6 @@ The twelve `desk-air-*` windows are over-the-air captures from the screen of des
 .venv/bin/python scratch/garage/desk_air_replay_fixtures.py verify
 ```
 
-`--digital-only` prints the names of the recordings it skips and lists them under `skipped` in the report.
+`--digital-only` prints the names of the recordings it skips. The report does not list them: its versioned schema has no field for them, and its `tier` is `digital`.
 
 To change a fixture, retain its prior manifest, document the capture or digital transformation, and independently verify the new mask's valid bytes against the transmitter. Comparing several bindings to one another alone cannot establish that the decoder recovered the right data.
