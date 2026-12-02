@@ -56,7 +56,7 @@ indices, so an index always names the same instant of the input.
 | Channels (`CYRINX_STREAM_RX_MAX_CHANNELS`) | 2 | create rejects more |
 | Ingress ring (`CYRINX_STREAM_RX_MAX_INGRESS_FRAMES`) | 4,194,304 sample frames; default 2 s at the profile rate | a push stores what fits and drops the rest as one overflow gap with an exact range; returns `ERR_BUSY` |
 | Chunk per push (`CYRINX_STREAM_RX_MAX_CHUNK_FRAMES`) | equal to the ingress limit without loss | any size accepted; frames beyond free space are an overflow gap |
-| History (`CYRINX_STREAM_RX_MAX_HISTORY_FRAMES`) | 4,194,304 per channel; minimum frame + 5,120; default minimum + 16,384 | create rejects a smaller explicit capacity; a profile whose minimum exceeds the limit is unsupported |
+| History (`CYRINX_STREAM_RX_MAX_HISTORY_FRAMES`) | 4,194,304 per channel; minimum frame + 5,888; default minimum + 16,384 | create rejects a smaller explicit capacity; a profile whose minimum exceeds the limit is unsupported |
 | Queued events (`CYRINX_STREAM_RX_MAX_QUEUED_EVENTS`) | 256; default 16 | `process` stops and returns `ERR_BUSY` until the caller drains |
 | Gap records (`CYRINX_STREAM_RX_GAP_RECORDS`) | 32 | further losses merge into one pending gap, published when a record frees; ranges stay exact |
 | Context bytes (`CYRINX_STREAM_RX_MAX_CONTEXT_BYTES`) | 134,217,728 (128 MiB) | create rejects a config that needs more |
@@ -91,19 +91,28 @@ that the worker allocates only through the configured allocator (issue #186).
    of the absolute direct correlation, the same definition and summation order
    as the batch decoder's matched filter. That lag is the frame start. When the
    crossing was on the second channel, the worker repeats the search on the
-   primary over the same span (from 256 samples before the crossing to 512
-   after the secondary's peak); if the primary's chirp correlation there
-   reaches the threshold, its peak becomes the frame start, because the batch
-   decoder synchronizes on the primary. Without this, a primary arriving 320
-   samples after the secondary fell outside the decode window.
-3. **Decode.** When the frame's last sample plus 256 samples of tail margin has
+   primary from 768 samples before the crossing to 512 after the secondary's
+   peak; if the primary's chirp correlation there reaches the threshold, its
+   peak becomes the frame start, because the batch decoder synchronizes on the
+   primary. Without this, a primary arriving 320 samples after the secondary
+   fell outside the decode window. If the primary does not confirm the chirp,
+   the frame keeps the secondary's peak and is decoded with 512 more samples of
+   lead, so a weak primary chirp that came earlier is still in the window.
+3. **Decode.** When the frame's last sample plus 512 samples of tail margin has
    arrived, the worker calls `cyrinx_batch_decode_v2` on the window from 256
-   samples before the frame start to the end of the tail margin. The decoder
-   repeats its own synchronization inside that window. The scan resumes 512
-   samples after the peak, not at the frame's nominal end, because a
-   transmission can stop early and the next frame begin inside that span. A
-   decoder status other than OK or `ERR_DECODE` (it could not run) is returned
-   by `process` without queuing an event, and the frame is retried.
+   samples (768 for an unconfirmed secondary peak) before the frame start to
+   the end of the tail margin. The tail covers the decoder's fine
+   synchronization, which finds the training symbol up to 400 samples from
+   where the chirp places it. The decoder repeats its own synchronization
+   inside that window. The scan resumes 512 samples after the peak (64 after a
+   decode with no valid block, just past the chirp's main correlation lobe),
+   not at the frame's nominal end, because a transmission can stop early and
+   the next frame begin inside that span. It never resumes at or before the
+   lag that triggered the candidate (64 past it when the peak lies behind it),
+   so the scan position strictly increases with every candidate and the worker
+   cannot re-trigger on the same audio. A decoder status other than OK or
+   `ERR_DECODE` (it could not run) is returned by `process` without queuing an
+   event, and the frame is retried.
 
 **Restart or echo.** A chirp found after a delivered frame's start and more
 than 256 samples before that frame's nominal end is either a transmission that
@@ -242,7 +251,11 @@ Four Swift Testing suites, all digital and deterministic:
   chirp before a frame; a frame cut short and followed at once by another; a
   NaN inside a chirp; a restart with a weakened preamble; a 0.8-gain reflection
   600 samples late on profiles 1 and 8; the primary microphone 320 samples
-  behind the secondary; and producer and worker index limits.
+  behind the secondary; the primary's chirp weak under a tone with the
+  secondary 320 samples later; training 320 samples late; a cut-off chirp then
+  a quiet frame 450 samples later; a secondary carrying a delivered frame 520
+  to 700 samples late (the scan must still advance); scan progress over 12
+  seeded stereo delays; and producer and worker index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
@@ -295,7 +308,7 @@ made.
   correction with no change here. The receiver's own parts are skew-tolerant
   by margin rather than by design: at the decoder's +/-150 ppm search bound, a
   147,648-sample frame (profile 3) stretches or shrinks by about 22 samples,
-  inside the 256-sample tail margin, and the 4,096-sample chirp drifts by under
+  inside the 512-sample tail margin, and the 4,096-sample chirp drifts by under
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
