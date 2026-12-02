@@ -8,6 +8,6 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 exec swift test \
-  --filter "CyrinxBulkTXTests|CyrinxBulkPHYTests|CyrinxGoldenVectorTests|CyrinxScrambledGoldenTests|CyrinxScrambledBatchTests|CyrinxScramblerPeakTests|ReleasedWaveformTests|CyrinxStreamTXWaveformTests" \
+  --filter "CyrinxBulkTXTests|CyrinxBulkPHYTests|CyrinxGoldenVectorTests|CyrinxScrambledGoldenTests|CyrinxScrambledBatchTests|CyrinxScramblerPeakTests|ReleasedWaveformTests|CyrinxDeskReceiverTests|CyrinxStreamTXWaveformTests" \
   -Xcc -DCYRINX_FFT_ACCELERATE \
   -Xlinker -framework -Xlinker Accelerate
