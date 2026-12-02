@@ -165,4 +165,44 @@ import Testing
         }
         #expect(loud[0].validity == CYRINX_MEASURE_VALID && loud[0].late_fraction > 0)
     }
+
+    /// Review round 9: the cutoff is relative to the peak, so exp(-i/23.17) with an 8192 guard
+    /// gets the same state at gain 1 and 1e-8; one negligible sample does not turn a measurable
+    /// late sum into NOISE_LIMITED; a subnormal peak still gives the right late share.
+    @Test func theMeasurableRangeIsRelativeToThePeak() {
+        let tail = (0..<24_000).map { exp(-Double($0) / 23.17) }
+        let loud = Self.guardEnergy(tail, noise: 0, guards: [8192])[0]
+        let quiet = Self.guardEnergy(tail.map { $0 * 1e-8 }, noise: 0, guards: [8192])[0]
+        #expect(loud.validity == quiet.validity && loud.ser_validity == quiet.ser_validity)
+        #expect(abs(loud.late_fraction - quiet.late_fraction) <= 1e-9 * loud.late_fraction)
+
+        var taps = [Double](repeating: 0, count: 1024)
+        taps[0] = 1
+        taps[500] = 0.001
+        let plain = Self.guardEnergy(taps, noise: 1e-8, guards: [240])[0]
+        taps[1023] = 1e-180
+        let speck = Self.guardEnergy(taps, noise: 1e-8, guards: [240])[0]
+        #expect(plain.validity == speck.validity && plain.late_fraction == speck.late_fraction)
+
+        let tiny = Self.guardEnergy([1e-309, 5e-310, 0, 0], noise: 0, guards: [1])[0]
+        #expect(tiny.validity == CYRINX_MEASURE_VALID && abs(tiny.late_fraction - 0.2) < 1e-6)
+    }
+
+    /// Review round 9: samples whose squares all underflow have no energy curve; the delay
+    /// readout is silent, as delay_spread.measure says.
+    @Test func aTailWithNoIntegratedEnergyIsSilent() {
+        let tail = (0..<24_000).map { 1e-200 * exp(-Double($0) / 23.0) }
+        var result = cyrinx_measure_decay_result_t()
+        result.struct_size = CYRINX_MEASURE_DECAY_RESULT_V1_SIZE
+        result.abi_version = CYRINX_MEASURE_DECAY_RESULT_ABI_VERSION
+        let status = tail.withUnsafeBufferPointer {
+            cyrinx_measure_delay_spread(
+                $0.baseAddress, $0.count, 0, CYRINX_MEASURE_SUPPORT_OK, 500, nil, &result)
+        }
+        #expect(status == CYRINX_STATUS_OK)
+        let readings = withUnsafeBytes(of: result.readings) {
+            Array($0.bindMemory(to: cyrinx_measure_decay_reading_t.self))
+        }
+        #expect(readings.allSatisfy { $0.validity == CYRINX_MEASURE_INVALID_SILENT })
+    }
 }

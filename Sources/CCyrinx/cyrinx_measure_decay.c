@@ -148,10 +148,11 @@ static cyrinx_abi_status_t delay_spread_mem(const cyrinx_measure_mem *mem, const
             finite = false;
             break;
         }
-        if (tail[i] != 0.0)
-            energetic = true;
         total += tail[i] * tail[i];
     }
+    /* Silent means no integrated energy: samples whose squares all underflow
+     * leave no energy curve to cross (delay_spread.measure says the same). */
+    energetic = total > 0.0;
     /* Energy that overflows a double cannot be integrated either. */
     if (!isfinite(total))
         finite = false;
@@ -287,11 +288,15 @@ cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_
     return delay_spread_mem(&mem, tail, tail_samples, noise_power, support, horizon_ms, out_result);
 }
 
-/* x * k squared, or 0 when the square is below DBL_MIN (subnormal or zero). */
-static double scaled_square(double x, double k) {
-    const double y = x * k;
-    const double sq = y * y;
-    return sq < DBL_MIN ? 0.0 : sq;
+/* x scaled by 2^-exponent, squared; 0 when |x| is under the peak by more than
+ * 2^-510 (energy about 3,070 dB down), so the cutoff is relative to the peak
+ * and every square kept is a normal double. ldexp applies the exponent to the
+ * sample itself, so no multiplier overflows for a subnormal peak. */
+static double scaled_square(double x, int exponent, double cutoff) {
+    if (!(fabs(x) >= cutoff))
+        return 0.0;
+    const double y = ldexp(x, -exponent);
+    return y * y;
 }
 
 static void guard_energy_core(const double *tail, uint64_t n, double noise_power, const uint32_t *guards,
@@ -299,10 +304,10 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
     /* Every output is a ratio of energies, so the samples are scaled by a
      * power of two that brings the peak near 1 (exact: no rounding) before
      * squaring, and the results do not depend on the recording's gain beyond
-     * rounding. A scaled square below DBL_MIN (about 2.2e-308, some 3,000 dB
-     * under the peak) is outside the measurable range: it counts as zero, and
-     * a late share made only of such samples is NOISE_LIMITED, never a valid
-     * zero. */
+     * rounding. A sample more than 2^-510 under the peak in amplitude (about
+     * 3,070 dB in energy) is outside the measurable range: it counts as zero,
+     * and a late share whose sum is zero while such samples are present is
+     * NOISE_LIMITED, never a valid zero. */
     double peak = 0.0;
     for (uint64_t i = 0; i < n; ++i)
         if (fabs(tail[i]) > peak)
@@ -310,9 +315,9 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
     int exponent = 0;
     if (peak > 0.0)
         (void)frexp(peak, &exponent);
-    const double k = ldexp(1.0, -exponent);
+    const double cutoff = ldexp(peak, -510);
     noise_power = ldexp(noise_power, -2 * exponent);
-#define SQ(x) scaled_square((x), k)
+#define SQ(x) scaled_square((x), exponent, cutoff)
     bool unresolved = false;
     uint64_t last_unresolved = 0;
     double total = 0.0;
@@ -356,7 +361,7 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
             e.late_fraction = late_c > late_roundoff ? late_c / total_c : 0.0;
             if (e.late_fraction > 1.0)
                 e.late_fraction = 1.0;
-            if (e.late_fraction == 0.0 && unresolved && last_unresolved >= guard)
+            if (late == 0.0 && unresolved && last_unresolved >= guard)
                 e.validity = CYRINX_MEASURE_NOISE_LIMITED; /* late energy below the measurable range */
         }
         /* band_spread.guard_ratio_db: the best guard-long window against the rest. */
