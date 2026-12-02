@@ -3,7 +3,7 @@ project(cyrinx_batch_replay LANGUAGES C)
 set(core "${CMAKE_CURRENT_SOURCE_DIR}/../../Sources/CCyrinx")
 add_library(replay SHARED jni.c
     ${core}/cyrinx_batch.c ${core}/cyrinx_profiles.c ${core}/cyrinx_sha256.c ${core}/cyrinx_stream_tx.c
-    ${core}/cyrinx_rs16.c ${core}/cyrinx_control.c
+    ${core}/cyrinx_rs16.c ${core}/cyrinx_control.c ${core}/cyrinx_control_rx.c
     ${core}/cyrinx_bulk.c ${core}/cyrinx_fft.c ${core}/cyrinx_session.c ${core}/cyrinx_session_wire.c ${core}/cyrinx_measure.c ${core}/cyrinx_measure_sweep.c ${core}/cyrinx_diag.c ${core}/cyrinx_diag_kinds.c
     ${core}/kissfft/kiss_fft.c ${core}/kissfft/kiss_fftr.c)
 target_compile_features(replay PRIVATE c_std_11)
