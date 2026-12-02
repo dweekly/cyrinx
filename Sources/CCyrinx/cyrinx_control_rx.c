@@ -947,10 +947,8 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
         if (last == NULL) {
             return STEP_WAIT;
         }
-        /* A channel's start is the largest |correlation| among the lags whose
-         * own normalized correlation passes the threshold, so a reported start
-         * is always a lag that was itself detected. A channel with no such lag
-         * has no chirp to time it and is not decoded. */
+        /* A channel's start is its largest |correlation| among lags whose own
+         * normalized correlation passes the threshold; with none it is untimed. */
         rx->timed = 0;
         for (uint32_t c = 0; c < rx->channels; ++c) {
             double best = -1.0;
@@ -968,11 +966,10 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
                 rx->timed |= 1u << c;
             }
         }
-        /* The detection lag lies in the window, so at least one channel is
-         * timed. An untimed channel reports the timed one's start, so neither
-         * readiness nor any reported position rests on an unvalidated lag. */
+        /* An untimed channel takes the timed one's start, so neither readiness
+         * nor a reported position rests on an unvalidated lag. */
         if (rx->timed == 0u) {
-            rx->rejected++; /* unreachable while detection and refinement share blocks */
+            rx->rejected++; /* unreachable: the detection lag is in the window */
             to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
             return STEP_PROGRESS;
         }

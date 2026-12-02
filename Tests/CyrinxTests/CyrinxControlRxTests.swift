@@ -182,10 +182,8 @@ extension CyrinxControlRxTests {
         #expect(events.first?.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL1)
     }
 
-    /// A reported start is a lag that itself passes the threshold. Channel 0 carries a 0.02-scaled
-    /// ACK with a 0.6-amplitude 14 kHz tone in its silent gap; its largest raw correlation in the
-    /// refinement window is then 564 samples late, at a lag whose normalized correlation is below
-    /// the threshold. Both channels must still report the frame at [0, 42720).
+    /// A start is a lag that itself passes the threshold: a tone in a weak frame's gap puts the
+    /// largest raw correlation 564 samples late, below the threshold; the frame is still [0, 42720).
     @Test func aStartComesOnlyFromALagThatPassesTheThreshold() throws {
         let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
         var weak = ack.map { $0 * 0.02 }
@@ -201,8 +199,7 @@ extension CyrinxControlRxTests {
         #expect(event.channel_start_sample.0 == 0 && event.channel_start_sample.1 == 0)
     }
 
-    /// A channel with no chirp does not hold up a complete message on the other: exactly one ACK
-    /// on channel 0 and a 1 kHz sine on channel 1 is delivered with no further input or gap.
+    /// A channel with no chirp does not hold up a complete message on the other channel.
     @Test func aChannelWithoutAChirpDoesNotDelayDelivery() throws {
         let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
         let sine = (0..<ack.count).map { Float(0.2 * sin(2 * Double.pi * 1_000 * Double($0) / 48_000)) }
@@ -346,6 +343,3 @@ struct Chunking {
     let chunk: (Int, Int) -> Int
     let processNow: () -> Bool
 }
-
-// ManagedAtomicFlag, a flag one thread sets and another polls, is shared with
-// CyrinxDiagRecorderTests.swift, which declares it.
