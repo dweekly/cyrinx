@@ -41,6 +41,7 @@
 #define CYRINX_MEASURE_H
 
 #include "cyrinx_base.h"
+#include "cyrinx_profiles.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -614,6 +615,61 @@ typedef struct cyrinx_measure_beepbeep_input {
 CYRINX_API cyrinx_abi_status_t cyrinx_measure_beepbeep(const cyrinx_measure_beepbeep_input_t *input,
                                                        const cyrinx_measure_allocator_t *allocator,
                                                        cyrinx_measure_range_result_t *out_result);
+
+/* ---------------- Clock offset ---------------- */
+
+/* The sample-clock offset between the device that sent a frame and the device
+ * that recorded it, from the frame's two repeated training symbols. This calls
+ * the estimator the clock-corrected batch receiver uses
+ * (cyrinx_internal_clock_correct in cyrinx_bulk.c): CYRINX_MEASURE_CLOCK_PASSES
+ * passes, each on the recording as corrected so far, searching +/-max_abs_ppm.
+ * Unlike the other entry points it also allocates through the codec's own
+ * malloc, inside that estimator; the injected allocator holds the recording's
+ * copies.
+ *
+ * ppm follows the resampler's convention: resampling the recording by ppm
+ * removes the offset; 0 when the estimate is below 0.05 ppm. coherence is the
+ * fraction of the training energy the first pass's best slide explains (0 to
+ * 1). effective_bin_fraction is how much of the training band the estimate
+ * rests on: (sum |c_k|)^2 / sum |c_k|^2 over the two training symbols' cross
+ * products, divided by the bins they occupy. A single tone has coherence 1 and
+ * a fraction near 1/bins, and noise spreads over the band with little
+ * coherence, so below either minimum the result is NOT_APPLICABLE rather than a
+ * clock offset. The profile says
+ * which frame to look for; it must validate. A resource failure inside the
+ * estimator is CYRINX_STATUS_ERR_INTERNAL, not a missing frame. */
+#define CYRINX_MEASURE_CLOCK_PASSES 2
+#define CYRINX_MEASURE_MAX_CLOCK_PPM 1000.0
+/* The evidence a frame's training must show before its offset is reported.
+ * The 12 retained 2026-11-30 downlink ladder captures (two phones) read
+ * effective-bin fractions of 0.36 to 0.50 and coherence of 0.865 to 0.999; a
+ * 3 kHz tone has coherence 1 on a handful of bins, and white noise spreads over
+ * the band with coherence near 0.03 (docs/MEASUREMENTS.md). Each threshold
+ * sits several times inside the gap it guards. */
+#define CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION 0.1
+#define CYRINX_MEASURE_CLOCK_MIN_COHERENCE 0.5
+
+#define CYRINX_MEASURE_CLOCK_RESULT_ABI_VERSION 1u
+#define CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE 48u
+
+typedef struct cyrinx_measure_clock_result {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    /* VALID; INVALID_NONFINITE, _TOO_SHORT (shorter than one frame), _SILENT,
+     * _NO_VARIATION; NOT_APPLICABLE when no frame of the profile fits. */
+    uint32_t validity;
+    uint32_t passes;
+    uint64_t recording_samples;
+    double ppm;
+    double coherence;
+    double effective_bin_fraction;
+} cyrinx_measure_clock_result_t;
+
+CYRINX_API cyrinx_abi_status_t cyrinx_measure_clock_offset(const cyrinx_profile_v2_t *profile,
+                                                           const cyrinx_measure_channel_t *recording,
+                                                           double max_abs_ppm,
+                                                           const cyrinx_measure_allocator_t *allocator,
+                                                           cyrinx_measure_clock_result_t *out_result);
 
 #ifdef __cplusplus
 }

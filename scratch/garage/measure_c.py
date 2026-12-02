@@ -332,7 +332,7 @@ def guard_policy(energies, support, max_late_fraction):
     return out
 
 
-# --- Two-way range ---------------------------------------------------------------------------
+# --- Two-way range and clock offset ---------------------------------------------------------
 
 CHIRP_RISING = 1
 CHIRP_FALLING = 0
@@ -373,6 +373,13 @@ class RangeResult(ctypes.Structure):
                                                   "clock_error_bound_m", "self_distance_term_m", "reserved0")])
 
 
+class ClockResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("validity", ctypes.c_uint32), ("passes", ctypes.c_uint32),
+                ("recording_samples", ctypes.c_uint64), ("ppm", ctypes.c_double), ("coherence", ctypes.c_double),
+                ("effective_bin_fraction", ctypes.c_double)]
+
+
 def _range_lib():
     lib = load()
     if not getattr(lib, "_range_ready", False):
@@ -386,6 +393,10 @@ def _range_lib():
         lib.cyrinx_measure_two_way_range.argtypes = [ctypes.c_double] * 4 + [ctypes.POINTER(RangeAssumptions),
                                                                             ctypes.POINTER(RangeResult)]
         lib.cyrinx_measure_two_way_range.restype = ctypes.c_int32
+        lib.cyrinx_measure_internal_clock_offset_config.argtypes = [ctypes.c_void_p, ctypes.POINTER(Channel),
+                                                                    ctypes.c_double, ctypes.c_void_p,
+                                                                    ctypes.POINTER(ClockResult)]
+        lib.cyrinx_measure_internal_clock_offset_config.restype = ctypes.c_int32
         lib.cyrinx_measure_chirp_v1_render.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_float),
                                                        ctypes.c_size_t]
         lib.cyrinx_measure_chirp_v1_render.restype = ctypes.c_int32
@@ -456,4 +467,19 @@ def two_way_range(a_hears_a, a_hears_b, b_hears_a, b_hears_b, temperature_c, sel
                                               ctypes.byref(out))
     if status != 0:
         raise ValueError(f"cyrinx_measure_two_way_range returned {status}")
+    return out
+
+
+def clock_offset_config(cfg, recording, max_abs_ppm=150.0):
+    """The clock measurement for a research geometry (a clib.Cfg), through the internal entry point
+    the public, profile-based cyrinx_measure_clock_offset wraps."""
+    lib = _range_lib()
+    view, keep = channel(recording)
+    out = ClockResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(ClockResult), 1
+    status = lib.cyrinx_measure_internal_clock_offset_config(ctypes.addressof(cfg), ctypes.byref(view),
+                                                             max_abs_ppm, None, ctypes.byref(out))
+    del keep
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_internal_clock_offset_config returned {status}")
     return out

@@ -2089,6 +2089,15 @@ static double cyrinx_clock_slide_score(const double *cr, const double *ci, int n
 
 int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
                                           double max_abs_ppm, double *ppm_out, double *coherence_out) {
+    int r = cyrinx_internal_estimate_clock_offset_evidence(cfg, rx, rx_len, max_abs_ppm, ppm_out,
+                                                           coherence_out, NULL);
+    return r < 0 ? -1 : r;
+}
+
+int cyrinx_internal_estimate_clock_offset_evidence(const cyrinx_bulk_config *cfg, const float *rx,
+                                                   size_t rx_len, double max_abs_ppm, double *ppm_out,
+                                                   double *coherence_out,
+                                                   cyrinx_internal_clock_evidence *evidence_out) {
     cyrinx_bulk_geometry g;
     if (ppm_out == NULL || rx == NULL || !(max_abs_ppm > 0.0) || max_abs_ppm > 1000.0 ||
         cyrinx_bulk_compute_geometry(cfg, &g) != 0 || rx_len < (size_t)g.frame_samples || rx_len > INT_MAX)
@@ -2106,8 +2115,10 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
     double *Yi = (double *)malloc((size_t)half * sizeof(double));
     cyrinx_rfft_plan *fplan = cyrinx_rfft_create(nfft);
     if (sig == NULL || x_re == NULL || x_im == NULL || h_re == NULL || h_im == NULL || cr == NULL ||
-        ci == NULL || Yr == NULL || Yi == NULL || fplan == NULL)
+        ci == NULL || Yr == NULL || Yi == NULL || fplan == NULL) {
+        result = -2; /* resources, not the recording */
         goto done;
+    }
     for (size_t i = 0; i < rx_len; ++i)
         sig[i] = (double)rx[i];
     cyrinx_phase_symbols(0x5EED, n_used, x_re, x_im);
@@ -2164,6 +2175,16 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
     *ppm_out = best_t / (double)sym * 1e6;
     if (coherence_out != NULL)
         *coherence_out = best / total;
+    if (evidence_out != NULL) {
+        /* (sum |c_k|)^2 / sum |c_k|^2: how many bins carry the cross-symbol
+         * product, about n_used for a frame through a smooth channel and about
+         * 1 for a single tone, whose coherence is 1 whatever its timing. */
+        double sq = 0.0;
+        for (int k = 0; k < n_used; ++k)
+            sq += cr[k] * cr[k] + ci[k] * ci[k];
+        evidence_out->used_bins = n_used;
+        evidence_out->effective_bins = sq > 0.0 ? total * total / sq : 0.0;
+    }
     result = 0;
 done:
     if (fplan != NULL)

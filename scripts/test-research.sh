@@ -61,7 +61,8 @@ scratch/garage/build_clock_dylib.sh "$RESEARCH_LIBRARY" >/dev/null
 MEASURE_LIBRARY="$ROOT_DIR/scratch/garage/libcyrinxmeasure.dylib"
 clang -std=c11 -O2 -dynamiclib -Dkiss_fft_scalar=double \
     -I"$CORE/include" -I"$CORE/kissfft" -I"$CORE" \
-    "$CORE"/cyrinx_measure*.c "$CORE/kissfft/kiss_fft.c" "$CORE/kissfft/kiss_fftr.c" \
+    "$CORE"/cyrinx_measure*.c "$CORE/cyrinx_bulk.c" "$CORE/cyrinx_fft.c" "$CORE/cyrinx_profiles.c" \
+    "$CORE/cyrinx_sha256.c" "$CORE/kissfft/kiss_fft.c" "$CORE/kissfft/kiss_fftr.c" \
     -o "$MEASURE_LIBRARY" -lm
 
 # Run one suite; print pytest's output; fail on a failure or on any skip.
@@ -90,6 +91,7 @@ CYRINX_BULK_CODEC_PATH="$CODEC_LIBRARY" run_suite scratch/hw20k
 CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LIBRARY" \
     CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" run_suite scratch/garage
 if [ "$RETAINED" -eq 1 ]; then
-    (cd scratch/garage && CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" "$PYTHON" -m pytest -q -rs retained_measure.py)
+    (cd scratch/garage && CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" \
+        CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LIBRARY" "$PYTHON" -m pytest -q -rs retained_measure.py)
 fi
 echo "Research suites passed with no test skipped."
