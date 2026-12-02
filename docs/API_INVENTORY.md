@@ -298,7 +298,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current paths are unique across all 1785 entries.
+Current stable IDs are unique across all 1785 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow

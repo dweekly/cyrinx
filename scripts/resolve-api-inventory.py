@@ -202,7 +202,17 @@ def join_units(units: list[str]) -> str:
     return "\n\n".join(units) + "\n"
 
 
+STRUCTURED_LINE = re.compile(r"^(?:\s|[-*+>#|]|\d+[.)]|```|~~~)")
+
+
 def _key(unit: str) -> str:
+    """Compare plain prose ignoring line wrapping; anything else exactly.
+
+    Indentation and line structure carry meaning in lists, tables, headings,
+    quotes, and code, so those units are compared byte for byte.
+    """
+    if any(STRUCTURED_LINE.match(line) for line in unit.splitlines()):
+        return unit.replace("\n", "\x1f")
     return " ".join(unit.split())
 
 
@@ -210,9 +220,22 @@ def _resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[s
     """Settle a paragraph-level conflict where both sides only added text."""
 
     def ordered(left: list[str], right: list[str]) -> list[str]:
-        # Both sides inserted at the same point: keep both, in an order that
-        # does not depend on which side is "ours".
-        return [*left, *right] if left <= right else [*right, *left]
+        # Both sides inserted at the same point: keep paragraphs they share
+        # once, and both sides' own paragraphs in an order that does not depend
+        # on which side is "ours".
+        prefix = 0
+        while prefix < min(len(left), len(right)) and left[prefix] == right[prefix]:
+            prefix += 1
+        suffix = 0
+        while (
+            suffix < min(len(left), len(right)) - prefix
+            and left[-1 - suffix] == right[-1 - suffix]
+        ):
+            suffix += 1
+        mine = left[prefix : len(left) - suffix]
+        other = right[prefix : len(right) - suffix]
+        middle = [*mine, *other] if mine <= other else [*other, *mine]
+        return left[:prefix] + middle + left[len(left) - suffix :]
 
     size = len(base)
     if size == 0:
@@ -282,7 +305,7 @@ def merge_prose(base: str | None, ours: str, theirs: str) -> str:
     merged: list[str] = []
     hunk: dict[str, list[str]] | None = None
     section = ""
-    for line in result.stdout.splitlines():
+    for line in result.stdout.split("\n")[:-1]:
         if line == "<" * MARKER_SIZE + " ours":
             hunk, section = {"ours": [], "base": [], "theirs": []}, "ours"
         elif hunk is not None and line == "|" * MARKER_SIZE + " base":
@@ -310,7 +333,7 @@ def merge_documents(
 
 
 def git(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(["git", *arguments], capture_output=True, text=True)
+    result = subprocess.run(["git", *arguments], capture_output=True, text=True, check=False)
     if check and result.returncode != 0:
         raise CHECKER.InventoryError(
             f"git {' '.join(arguments)} failed: {result.stderr.strip()}"
@@ -340,7 +363,30 @@ def verify(ref: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def operation_in_progress() -> str | None:
+    """Name a stopped cherry-pick, revert, or rebase, whose sides are not a merge's."""
+    for marker, name in (
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+        ("rebase-merge", "rebase"),
+        ("rebase-apply", "rebase"),
+    ):
+        path = git("rev-parse", "--git-path", marker).stdout.strip()
+        if path and Path(path).exists():
+            return name
+    return None
+
+
 def default_refs(ours: str | None, theirs: str | None) -> tuple[str, str]:
+    if theirs is None and not verify("MERGE_HEAD"):
+        operation = operation_in_progress()
+        if operation is not None:
+            raise CHECKER.InventoryError(
+                f"a {operation} is in progress; its sides are not HEAD's parents. "
+                "Pass --ours REF --theirs REF --base REF explicitly (for a "
+                "cherry-pick: --ours HEAD --theirs CHERRY_PICK_HEAD "
+                "--base CHERRY_PICK_HEAD^)"
+            )
     if theirs is None:
         if verify("MERGE_HEAD"):
             theirs = "MERGE_HEAD"
@@ -368,6 +414,19 @@ def c_headers(manifest: dict[str, Any] | None) -> set[str]:
 # entry points
 
 
+def refuse_to_overwrite_local_edits(root: Path) -> None:
+    """Stop if a target file holds unstaged edits git did not mark as conflicted."""
+    for path in (JSON_PATH, DOC_PATH):
+        unmerged = git("-C", str(root), "ls-files", "-u", "--", path).stdout.strip()
+        dirty = git("-C", str(root), "diff", "--quiet", "--", path, check=False).returncode
+        if not unmerged and dirty != 0:
+            raise CHECKER.InventoryError(
+                f"{path} has unstaged edits that are not merge conflicts; "
+                "commit, stage, or discard them first (this script rewrites the file "
+                "from the two sides)"
+            )
+
+
 def resolve(
     root: Path,
     ours_ref: str,
@@ -376,9 +435,10 @@ def resolve(
     regenerate: Callable[[dict[str, Any]], dict[str, Any]] | None,
     check: Callable[[], bool] | None,
 ) -> int:
-    for ref in (ours_ref, theirs_ref):
-        if verify(ref) is None:
+    for ref in (ours_ref, theirs_ref, base_ref):
+        if ref is not None and verify(ref) is None:
             raise CHECKER.InventoryError(f"not a commit: {ref}")
+    refuse_to_overwrite_local_edits(root)
     if base_ref is None:
         base_result = git("merge-base", ours_ref, theirs_ref, check=False)
         if base_result.returncode != 0:
@@ -437,7 +497,7 @@ def resolve(
             file=sys.stderr,
         )
         return 1
-    git("add", "--", JSON_PATH, DOC_PATH)
+    git("-C", str(root), "add", "--", JSON_PATH, DOC_PATH)
     print(f"check passed; staged {JSON_PATH} and {DOC_PATH}")
     return 0
 
@@ -480,13 +540,15 @@ def merge_driver(base_path: str, current_path: str, other_path: str, path: str) 
             result = merge_documents(texts["base"] or None, texts["ours"], texts["theirs"], merged)
     except CHECKER.InventoryError as error:
         print(f"api-inventory merge driver: {path}: {error}", file=sys.stderr)
-        # Leave the ordinary conflict markers, as git's own text merge would.
-        fallback = subprocess.run(
+        # Leave git's ordinary text merge in the file, but always report a
+        # conflict: a text merge that happens to apply cleanly can still
+        # combine two contradictory reviewed decisions.
+        subprocess.run(
             ["git", "merge-file", "-L", "ours", "-L", "base", "-L", "theirs",
              current_path, base_path, other_path],
             check=False,
         )
-        return 1 if fallback.returncode != 0 else 0
+        return 1
     Path(current_path).write_text(result, encoding="utf-8")
     return 0
 
@@ -518,10 +580,16 @@ def main() -> int:
     ours_ref, theirs_ref = default_refs(arguments.ours, arguments.theirs)
 
     def regenerate(manifest: dict[str, Any]) -> dict[str, Any]:
+        # Re-pinning the toolchain is --write's job, not a merge's: refuse to
+        # regenerate under a compiler other than the one both sides agreed on.
+        active = CHECKER.active_toolchain_identity()
+        drift = CHECKER.toolchain_drift_diagnostic(manifest["toolchain"], active)
+        if drift is not None:
+            raise CHECKER.InventoryError(
+                drift + "\nOr resolve without extraction: --no-regenerate"
+            )
         live_symbols, swift_platform = CHECKER.extract_live_surface()
-        return CHECKER.refreshed_manifest(
-            manifest, live_symbols, swift_platform, CHECKER.active_toolchain_identity()
-        )
+        return CHECKER.refreshed_manifest(manifest, live_symbols, swift_platform, active)
 
     def check() -> bool:
         return subprocess.run([str(root / "scripts" / "check-api-inventory.sh")]).returncode == 0

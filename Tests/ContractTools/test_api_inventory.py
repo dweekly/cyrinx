@@ -1062,7 +1062,7 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("| C | 0 | 0 | 3 | 0 | 3 |", text)
         self.assertIn("| **Total** | **1** | **0** | **3** | **0** | **4** |", text)
         self.assertIn("| `a.h` | 0 | 0 | 2 | 0 | 2 |\n| `b.h` | 0 | 0 | 1 | 0 | 1 |", text)
-        self.assertIn("Current paths are unique across all 4 entries.", text)
+        self.assertIn("Current stable IDs are unique across all 4 entries.", text)
         self.assertIn("includes 1 source-declared entries and 0 source-less", text)
         CHECKER.validate_documented_summary(self.fixture_manifest(), text)
 
@@ -1092,7 +1092,11 @@ class SummaryTests(unittest.TestCase):
     def test_upgrades_the_pre_marker_layout_keeping_prose(self):
         upgraded = CHECKER.apply_summary(LEGACY_SUMMARY_FIXTURE, self.fixture_manifest())
         CHECKER.validate_documented_summary(self.fixture_manifest(), upgraded)
-        self.assertIn(CHECKER.SWIFT_SURFACE_PROSE, upgraded)
+        self.assertIn(
+            "The\nmacOS-only entries are the raw macOS link/diagnostic surface and four\n"
+            "system-volume methods.",
+            upgraded,
+        )
         self.assertIn(
             "Stable IDs use language, module, declaration kind, and public path. File, line,\n"
             "and declaration spelling are not identity.\n\n"
@@ -1100,6 +1104,22 @@ class SummaryTests(unittest.TestCase):
             upgraded,
         )
         self.assertNotIn("Nineteen", upgraded)
+
+    def test_upgrade_keeps_a_branch_specific_macos_only_description(self):
+        # As on feature/c3-14-apple-audio, whose paragraph names its own type.
+        legacy = LEGACY_SUMMARY_FIXTURE.replace(
+            "Nineteen entries are marked macOS-only: the raw macOS link/diagnostic surface\n"
+            "and four system-volume methods. The remaining 424 form the current portable\n"
+            "Swift extraction surface.",
+            "Sixty entries are marked macOS-only: the raw macOS link/diagnostic surface,\n"
+            "four system-volume methods, and the 41 entries of the C3-14 device-backed\n"
+            "`StreamAudioLink`. The remaining 673 form the current portable Swift\n"
+            "extraction surface.",
+        )
+        self.assertNotEqual(legacy, LEGACY_SUMMARY_FIXTURE)
+        upgraded = CHECKER.apply_summary(legacy, self.fixture_manifest())
+        self.assertIn("device-backed `StreamAudioLink`.", upgraded)
+        self.assertNotIn("Sixty", upgraded)
 
 
 class ExclusivePlatformPolicyTests(unittest.TestCase):

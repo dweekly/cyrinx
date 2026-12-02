@@ -708,7 +708,10 @@ def render_summary_blocks(manifest: dict[str, Any]) -> dict[str, str]:
         "totals": totals,
         "swift-surface": swift_surface,
         "c-headers": c_headers,
-        "paths": f"Current paths are unique across all {len(present)} entries.",
+        # Paths alone repeat across declaration kinds (a function and a struct
+        # tag may share one); the stable ID adds the kind and is what
+        # validate_manifest proves unique.
+        "paths": f"Current stable IDs are unique across all {len(present)} entries.",
     }
 
 
@@ -725,9 +728,9 @@ LEGACY_SUMMARY_PATTERNS = {
         r"\s+protocol-witness initializers emitted even with"
         r"\s+`--skip-synthesized-members`\.\s+Those \w+ are classified with their"
         r"\s+owning\s+types\.\s+Public conformance relationships are recorded on"
-        r"\s+their\s+owner\s+entries\.\s+\w+ entries are marked macOS-only: the raw"
-        r"\s+macOS\s+link/diagnostic surface\s+and four system-volume methods\.\s+The"
-        r"\s+remaining \d+ form the current portable\s+Swift extraction surface\."
+        r"\s+their\s+owner\s+entries\.\s+\w+ entries are marked macOS-only:\s+"
+        r"(?P<macos>(?:[^\n]|\n(?!\n))*?)\.\s+The\s+remaining \d+ form the current"
+        r"\s+portable\s+Swift\s+extraction surface\."
     ),
     "c-headers": re.compile(r"\| C header \|[^\n]*(?:\n\|[^\n]*)+"),
     "paths": re.compile(
@@ -736,11 +739,18 @@ LEGACY_SUMMARY_PATTERNS = {
         r"(?P<after>\s+File, line, and declaration spelling(?:[^\n]|\n(?!\n))*)"
     ),
 }
-SWIFT_SURFACE_PROSE = """The source-less entries are protocol-witness initializers emitted even with
-`--skip-synthesized-members`; they are classified with their owning types.
-Public conformance relationships are recorded on their owner entries. The
-macOS-only entries are the raw macOS link/diagnostic surface and four
-system-volume methods."""
+SWIFT_SURFACE_PROSE = (
+    "The source-less entries are protocol-witness initializers emitted even with "
+    "`--skip-synthesized-members`; they are classified with their owning types. "
+    "Public conformance relationships are recorded on their owner entries. The "
+    "macOS-only entries are {macos}."
+)
+
+
+def _wrap(paragraph: str) -> str:
+    return textwrap.fill(
+        " ".join(paragraph.split()), width=80, break_long_words=False, break_on_hyphens=False
+    )
 
 
 def upgrade_legacy_summary(text: str) -> str:
@@ -761,16 +771,15 @@ def upgrade_legacy_summary(text: str) -> str:
         )
 
     def paths(match: re.Match[str]) -> str:
-        paragraph = " ".join((match["before"] + match["after"]).split())
-        wrapped = textwrap.fill(
-            paragraph, width=80, break_long_words=False, break_on_hyphens=False
-        )
-        return wrapped + "\n\n" + summary_block("paths", "")
+        return _wrap(match["before"] + match["after"]) + "\n\n" + summary_block("paths", "")
 
     replacements = {
         "totals": lambda _: summary_block("totals", ""),
-        "swift-surface": lambda _: (
-            summary_block("swift-surface", "") + "\n\n" + SWIFT_SURFACE_PROSE
+        # Keep the branch's own description of its macOS-only entries.
+        "swift-surface": lambda match: (
+            summary_block("swift-surface", "")
+            + "\n\n"
+            + _wrap(SWIFT_SURFACE_PROSE.format(macos=" ".join(match["macos"].split())))
         ),
         "c-headers": lambda _: summary_block("c-headers", ""),
         "paths": paths,
