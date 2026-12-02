@@ -73,6 +73,10 @@ typedef struct session_assoc {
     uint32_t sender;
     uint32_t target;
     uint32_t association; /* 24 bits, chosen by the requester; never 0 */
+    /* Turn timing, in SESSION_WIRE_LEASE_UNIT ticks, never 0. REQUEST: the
+     * requester's longest turn lease (what it lends if it leads). ACCEPT: the
+     * responder's return time (the shortest lease it can hand a turn back in). */
+    uint8_t timing;
 } session_assoc_t;
 
 /* Turn grant, turn return or close: addressed like an association message. */
