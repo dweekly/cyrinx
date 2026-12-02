@@ -109,10 +109,10 @@ import Testing
     }
 
     /// 32 seeded random buffer-size sequences over the profile and payload pairs (no pair
-    /// repeats), taking every second pair to spread them over the profiles.
+    /// repeats), spaced evenly over the cases so every profile gets at least two.
     @Test(arguments: 0..<32)
     func randomBufferSizesMatchBatch(seed: Int) throws {
-        let payloadCase = Self.cases[(seed * 2 + seed / 30) % Self.cases.count]
+        let payloadCase = Self.cases[seed * Self.cases.count / 32]
         let pads = StreamTX.Pads()
         let message = try payloadCase.message()
         let cache = StreamTX.FrameCache()

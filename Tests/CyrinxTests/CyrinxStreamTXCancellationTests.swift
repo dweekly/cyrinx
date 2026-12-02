@@ -123,6 +123,42 @@ import Testing
         #expect(context.probeFailures == 0)
     }
 
+    /// A cancellation restarts the stream even after an earlier frame completed: a profile-8
+    /// frame completes, the next profile-8 frame is cut mid-render, and the profile-9 follower,
+    /// rendered with no idle sample in between, gets the lead-in, not a transition gap.
+    @Test func cancellationAfterACompletedFrameRestartsWithALeadIn() throws {
+        let cache = StreamTX.FrameCache()
+        let done = try Self.message(seed: 1)
+        let cut = try Self.message(seed: 2)
+        let follower = try Self.message(seed: 3, length: 300, id: 9)
+        let doneFrame = try cache.frame(done).count
+        let cutStart = Self.pads.lead + doneFrame + Self.pads.tail + Self.pads.gap
+        let stop = cutStart + (try cache.frame(cut).count) / 2
+        let context = try StreamTX.Context(StreamTX.config())
+        _ = try context.enqueueOrThrow(done)
+        let handle = try context.enqueueOrThrow(cut)
+        var output = try context.render(stop) { 777 }
+        #expect(cyrinx_stream_tx_cancel(context.tx, handle) == CYRINX_STATUS_OK)
+        let followerHandle = try context.enqueueOrThrow(follower)
+        let next = try StreamTX.reference([follower], pads: Self.pads, cache: cache)
+        output += try context.render(next.count) { 333 }
+
+        let reference = try StreamTX.reference([done, cut], pads: Self.pads, cache: cache)
+        #expect(StreamTX.firstDifference(output, Array(reference[0..<stop]) + next) == nil)
+        let events = context.events()
+        let cancelled = try #require(
+            StreamTX.byKind(events, message: handle)[CYRINX_STREAM_TX_EVENT_CANCELLED])
+        #expect(cancelled.rendered_first == UInt64(cutStart) && cancelled.sample_index == UInt64(stop))
+        let completed = try #require(
+            StreamTX.byKind(events, message: followerHandle)[CYRINX_STREAM_TX_EVENT_COMPLETED])
+        #expect(
+            completed.pre_kind == CYRINX_STREAM_TX_PRE_LEAD_IN
+                && completed.pre_samples == UInt32(Self.pads.lead))
+        #expect(context.snapshot().underrun_samples == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
+    }
+
     /// Flush or reset after a partial render: what was rendered stays, the rest is silence, and
     /// the next message starts from idle with its lead-in.
     @Test(arguments: stops, ["flush", "reset"])
@@ -143,6 +179,10 @@ import Testing
             #expect(count == 2)
         } else {
             #expect(cyrinx_stream_tx_reset(context.tx) == CYRINX_STATUS_OK)
+            // Reset finishes its work before it returns; flush may leave it to the next render.
+            let reset = context.snapshot()
+            #expect(reset.render_state == CYRINX_STREAM_TX_RENDER_IDLE && reset.active_message == 0)
+            #expect(reset.prepared_in_use == 0 && reset.messages_cancelled == 2)
         }
         output += try context.render(5_000) { 64 }
         _ = try context.enqueueOrThrow(later)
