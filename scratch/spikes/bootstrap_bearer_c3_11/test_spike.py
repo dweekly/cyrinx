@@ -191,15 +191,19 @@ def test_incomplete_evidence_selects_the_incumbent_with_a_stop_reason():
     json.dumps(list(table.values()), allow_nan=False)
 
 
-def test_collect_stops_at_an_expired_deadline():
+def test_drain_stops_at_an_expired_deadline_and_records_survive_a_torn_line(tmp_path):
     from multiprocessing import get_context
     pool = get_context("spawn").Pool(2)
+    got = []
     try:
-        out, late = spike._collect(pool, spike.hash_str, ["a", "b"], spike.time.time() - 1.0, "test")
+        late = spike._drain(pool, [("x", ["a"], spike.hash_str, "a")], spike.time.time() - 1.0,
+                            lambda *a: got.append(a))
     finally:
         pool.terminate()
         pool.join()
-    assert late is True and len(out) <= 2
+    assert late is True and got == []
+    (tmp_path / "records.jsonl").write_text('{"kind": "fa", "key": ["c", "n"], "out": 1}\n{"kind": "tr')
+    assert spike.read_records(str(tmp_path)) == {("fa", '["c", "n"]'): 1}
 
 
 def test_mfsk_ignores_roundoff_in_silent_windows():
@@ -245,3 +249,60 @@ def test_an_observed_violation_is_not_reported_as_untested():
     for name in spike.CONFIGS:
         assert d["per_config"][name]["E4"] is False
         assert d["per_config"][name]["E2"] == "untested"
+
+
+def test_interfering_tone_is_sampled_on_the_receiver_clock():
+    """The tone is in the room, so at -30 ppm the receiver sees it at f / (1 - 30e-6), as it sees the
+    frame; on the nominal timeline it drifts about 1.4 rad per second from that."""
+    cell = {"id": "itf", "kind": "awgn", "snr_db": 20, "required": False, "ppm": -30}
+    msg = bytes(range(16))
+    rx_tone, *_ = spike.make_stream(dict(cell, interferer_hz=7300), "mfsk", msg, 35)
+    rx, *_ = spike.make_stream(cell, "mfsk", msg, 35)
+    d = rx_tone - rx
+    k = np.arange(len(d))
+    on = abs(np.dot(d, np.exp(-2j * np.pi * 7300 * k / (spike.SR * (1 - 30e-6)))))
+    nominal = abs(np.dot(d, np.exp(-2j * np.pi * 7300 * k / spike.SR)))
+    assert on > 0.99 * np.max(np.abs(d)) * len(d) / 2 and nominal < 0.9 * on
+
+
+def _crosscal(path, p2m_tone):
+    np.savez(path, mac_to_phone_capture_all_mics=np.zeros((10, 2)), phone_to_mac_capture=np.zeros(10),
+             mac_to_phone_tone_all_mics=np.ones((10, 2)), phone_to_mac_tone=p2m_tone)
+
+
+def test_room_tone_corpus_keeps_an_all_zero_array(tmp_path, monkeypatch):
+    _crosscal(tmp_path / "cc.npz", np.zeros(10))
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path))
+    monkeypatch.setattr(spike, "CROSSCAL", ["cc"])
+    tones, _ = spike.fa_corpus_info()
+    assert ("cc", "phone_to_mac_tone", 0) in tones and len(tones) == 3
+
+
+def test_a_missing_capture_file_is_an_incomplete_run_not_a_crash(tmp_path, monkeypatch):
+    for stem in spike.CROSSCAL[1:]:
+        _crosscal(tmp_path / (stem + ".npz"), np.ones(10))
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path))
+    spike.build_channel_cache(str(tmp_path / "ch.npz"))
+    tones, _ = spike.fa_corpus_info()
+    assert len(tones) == 12
+    missing = spike.completeness([], [], [], [], {"retained_room_tone_arrays": len(tones)})
+    assert f"input file {spike.CROSSCAL[0]}.npz absent" in missing
+    assert any("retained_room_tone_arrays: 12 of 16" in m for m in missing)
+
+
+def test_coverage_counts_the_frozen_links_not_the_scheduled_ones(monkeypatch):
+    """With one link absent, every scheduled trial passing must not make E1, E3 or E5 read as passed."""
+    present = {link: {} for link in spike.FROZEN_LINKS if link != "2p5ft-run1-m2p"}
+    monkeypatch.setattr(spike, "channels", lambda: present)
+    cells = spike.cell_list()
+    rows = [{"cell": c["id"], "class": cls, "trial": i, "config": n, "ok": True, "wrong": 0, "n_deliveries": 1,
+             "latency_ms": 10.0, "genie_ok": True}
+            for c in cells for cls in c.get("classes", list(spike.CLASSES)) for i in range(spike.TRIALS[cls])
+            for n in spike.CONFIGS]
+    ci = [{"cell": c["id"], "trial": i, "config": n, "mode": m, "equal": True} for c, i, n, m in spike.ci_tasks(cells)]
+    fa = [{"corpus": c, "config": n, "seconds": spike.FA_EXPECTED_S[c], "deliveries": 0}
+          for c in spike.FA_CORPORA for n in spike.CONFIGS]
+    d = spike.decide(spike.aggregate(rows, cells), rows, fa, ci, cells)
+    for name in spike.CONFIGS:
+        e = d["per_config"][name]
+        assert e["E3"] == e["E5"] == e["E1"] == "untested" and e["E4"] is True, name
