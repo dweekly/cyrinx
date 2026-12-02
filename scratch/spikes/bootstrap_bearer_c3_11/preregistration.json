@@ -1,0 +1,176 @@
+{
+  "schema": "cyrinx.spike-c3-11-bootstrap-bearer-preregistration.v1",
+  "frozen_at_utc": "2026-11-30T23:59:00Z",
+  "status": "frozen-before-any-candidate-outcome-on-the-channel-set",
+  "plan_step": "docs/CYRINX_3_PLAN.md C3-11; ROADMAP.md Rank 2 (bootstrap bearer comparison), Rank 4, Rank 12",
+  "scope": "offline simulation and retained-capture replay only; no speaker, microphone, ADB or live audio; no change to Sources, public headers or any shipping default",
+  "what_was_looked_at_before_freezing": [
+    "the source of both candidates (Sources/Cyrinx/AcousticPHY.swift, Sources/Cyrinx/VDSPPHY.swift, Apps/HIL/android/.../AcousticPhyLink.kt, scratch/hw20k/mfsk.py, scratch/hw20k/rs16.py)",
+    "channel statistics of the retained crosscal recordings: Schroeder delay spread readings already stored in their JSON, wideband received-sweep-to-room-tone ratio (19-28 dB), and direct-to-reverberant ratio of the deconvolved impulse responses (median -5.7 dB Mac to phone, -3.9 dB phone to Mac); the phone-to-Mac capture of crosscal-desk-2p5ft-after-level-drop is all zeros",
+    "no candidate waveform had been passed through any channel in this set"
+  ],
+  "prior_expectation": "Stated so it can be checked against the result, not used to decide: the legacy D-CSS symbol is 5.3 ms, an order of magnitude shorter than the measured -10 dB delay spreads (45-123 ms), and it has no forward error correction, so the author expects it to fail in the reverberant cells; the MFSK floor integrates a 75 ms window 45 ms after each symbol start and is expected to degrade but survive in most cells.",
+  "hypothesis": "The legacy D-CSS control bearer (challenger), in its shipping band or moved into the 2-15 kHz band both phone directions can carry, delivers a 16-byte discovery beacon at 99% probability in less airtime than the RS(15,11) MFSK floor (incumbent) across the declared reverberant desk channel set, without integrity-valid false deliveries, with bounded acquisition latency and with streaming decisions that do not depend on chunking.",
+  "incumbent": {
+    "id": "mfsk-rs1511-gf16-v1",
+    "why_incumbent": "The MFSK floor is the only candidate with retained over-the-air decoding evidence in the target channel class (EXPERIMENTS.md 2026-07-06..08: 138 bps, 9/9 frames at two shadowed desk cells with ~42 ms delay spread). The D-CSS bearer is the control waveform of the legacy session runtime, which ROADMAP Rank 4 calls a protocol scaffold, and no over-the-air D-CSS result is recorded in docs/. If neither candidate meets the bar, the MFSK floor is the conservative selection.",
+    "source": "scratch/hw20k/mfsk.py (constants unchanged) and scratch/hw20k/rs16.py",
+    "waveform": {
+      "sample_rate_hz": 48000,
+      "band_hz": [2000.0, 15000.0],
+      "tones": "128 tones evenly spaced 2000..15000 Hz; 8 blocks per symbol, each block one of 16 tones interleaved across the band (value v of block b -> tone v*8+b)",
+      "symbol_s": 0.120,
+      "detector_window": "skip the first 45 ms of each symbol, DFT energy at the 128 tones over the remaining 75 ms",
+      "symbol_shaping": "sum of 8 sines normalized to its own peak, 6 ms raised-cosine ramps",
+      "preamble": "linear chirp 2000->15000 Hz, 120 ms, 8 ms raised-cosine ramps, followed by 50 ms silence",
+      "framing": "[len u16 LE][payload][CRC32 LE] packed into nibbles, RS(15,11) over GF(16) per 11 nibbles, codewords interleaved position-major, padded to a multiple of 8 nibbles",
+      "decoder": "errors-only RS first, errors-and-erasures fallback with erasures where best/second tone energy < 1.3 (at most 4); CRC32 decides",
+      "trailing_pad": "mfsk.modulate appends 100 ms of silence; it is excluded from frame airtime"
+    },
+    "streaming_receiver_added_for_this_spike": {
+      "exists_elsewhere": "no; mfsk.py has only a batch decoder that needs the payload length and takes the global argmax of the chirp correlation",
+      "detector": "normalized correlation rho of the 120 ms reference chirp against the received stream (dot / (||window|| * ||ref||)); a detection is the first sample with rho >= 0.20; the frame start is the argmax of |raw correlation| over [first crossing - 480, first crossing + 2400] samples",
+      "threshold_rationale": "0.20 is fixed a priori as about ten standard deviations of rho on white noise for a 5760-sample chirp of time-bandwidth product about 1560; it is not calibrated on any channel in this set",
+      "length_classes": "the receiver tries the three declared message lengths 8, 16 and 64 bytes in that order as soon as the buffered samples cover each geometry; the first CRC-valid decode is delivered and consumes the frame; if none is valid the search resumes 2400 samples after the detection",
+      "implementation_cost_note": "a C3-12 port of this candidate needs a streaming detector and either a length header or a length-class field; that cost is reported, not scored"
+    }
+  },
+  "challenger": {
+    "id": "legacy-dcss-v1",
+    "source": "Sources/Cyrinx/AcousticPHY.swift (AcousticPHYLink encode/ingest/findBestPreambleLock) and Sources/Cyrinx/VDSPPHY.swift (DCSSModem); Apps/HIL/android/app/src/main/java/com/dweekly/cyrinxhil/AcousticPhyLink.kt is a peer implementation. The C function pair in Sources/CCyrinx/cyrinx_phy.c named DCSS is a phase-mapping stub with no waveform and is not a candidate.",
+    "port": "a NumPy port in this directory reproduces the Swift arithmetic: same chirp, same circular-shift symbol table, same ZC preamble, same thresholds and search windows. Its fidelity is asserted by code-level tests against the Swift constants, not by running the Swift code.",
+    "waveform": {
+      "sample_rate_hz": 48000,
+      "symbol_samples": 256,
+      "symbol_bins": 256,
+      "symbol": "base chirp sin(2*pi*(f0*t + 0.5*k*t^2)), k = (f1-f0)/(256/48000), circularly shifted by the symbol value 0..255 samples; 8 bits per 5.33 ms symbol; no forward error correction",
+      "preamble": "Zadoff-Chu root 29 length 127, each chip held for 4 samples as the phase of a carrier at the band centre, block repeated twice (1016 samples)",
+      "frame": "preamble, then D-CSS([len u16 BE][7-byte PHY header: AC 51 mode=0 len u16 BE CRC16-CCITT]) = 9 symbols, then D-CSS([len u16 BE][body]) = body+2 symbols",
+      "body_for_this_spike": "message || CRC32 (4 bytes LE). The legacy runtime gets payload integrity from the Cyrinx frame CRC32C inside a 17-byte frame header and 2-byte frame preamble; this spike charges only the 4 CRC bytes, which favours the challenger.",
+      "band_configurations": {
+        "dcss-legacy-band": [18500.0, 23500.0],
+        "dcss-in-band": [2000.0, 15000.0]
+      },
+      "band_rule": "both configurations are the same code with Config.bandStartHz/bandEndHz set; the challenger's result is whichever configuration has the lower worst-required-cell B99 (tie: legacy band). This is a configuration of one candidate, not a third candidate."
+    },
+    "receiver": {
+      "streaming": "the legacy receiver accepts arbitrary chunks into a growing buffer and rescans it from the start on every call; the port keeps the same decisions but resumes the coarse scan where the previous call stopped so its cost is bounded per sample",
+      "acquisition": "normalized correlation of the 1016-sample preamble at a coarse step of 8 samples; at rho >= 0.26 (half the threshold) a fine search over +-8 samples; lock if the best rho >= 0.52 (legacy default), then move forward to the best rho within the next 48 samples",
+      "header": "decode the 9 header symbols at offsets 0, -1, +1, ..., -32, +32 samples from the end of the preamble until magic, mode, CRC16 and 0 < length <= 2048 all hold",
+      "body": "decode body symbols immediately after the header window; check length and, added for this spike, CRC32",
+      "on_failure": "header failure discards up to sync + 508 samples; body failure discards up to the end of the body window (legacy behaviour)"
+    }
+  },
+  "message_classes": {
+    "beacon": {"payload_bytes": 16, "role": "discovery beacon (service hash, peer ID, version range, capability hash, nonce per ROADMAP Rank 4)", "trials_per_cell": 100},
+    "ack": {"payload_bytes": 8, "role": "ACK-sized control message", "trials_per_cell": 40},
+    "capability": {"payload_bytes": 64, "role": "capability fragment", "trials_per_cell": 40}
+  },
+  "power_constraint": "every frame (preamble included) is scaled to digital peak 0.5, the amplitude of the retained crosscal sweep; this is the binding constraint for a phone speaker",
+  "channels": {
+    "measured_replay": {
+      "label": "retained replay (simulation through measured responses), not over-the-air evidence",
+      "impulse_responses": "acquire.deconvolve(capture, inverse sweep, horizon 500 ms) of each retained crosscal recording; the response keeps its absolute gain, so a peak-0.5 frame arrives at the level the recorded sweep did",
+      "links": [
+        "crosscal-desk-2p5ft-after-level-drop-20261110T185549 mac_to_phone mic0",
+        "crosscal-desk-2p5ft-run1-20261110T173516 mac_to_phone mic0",
+        "crosscal-desk-2p5ft-run1-20261110T173516 phone_to_mac",
+        "crosscal-desk-2p5ft-run2-20261110T173626 mac_to_phone mic0",
+        "crosscal-desk-2p5ft-run2-20261110T173626 phone_to_mac",
+        "crosscal-desk-evening-run1-20261110T214407 mac_to_phone mic0",
+        "crosscal-desk-evening-run1-20261110T214407 phone_to_mac",
+        "crosscal-desk-rotated-run1-20261111T102735 mac_to_phone mic0",
+        "crosscal-desk-rotated-run1-20261111T102735 phone_to_mac"
+      ],
+      "excluded": "crosscal-desk-2p5ft-after-level-drop phone_to_mac: the retained array is all zeros",
+      "noise": "the same session's retained 8 s room tone of the receiving device, tiled with a seeded random circular offset",
+      "signal_attenuation_db": [0, 10, 20]
+    },
+    "synthetic": {
+      "label": "simulated",
+      "impulse_response": "unit direct tap plus a white Gaussian tail starting 1 ms after it, energy decaying exponentially so the tail alone falls 10 dB in T10, tail energy set by the direct-to-reverberant ratio DRR, length 500 ms, response normalized to unit energy; a fresh tail per trial from the trial seed",
+      "profiles": {
+        "synth-desk-m2p": {"t10_ms": 68.7, "drr_db": -5.7, "band_limit": "none", "basis": "median of the five measured Mac-to-phone readings"},
+        "synth-desk-p2m": {"t10_ms": 109.6, "drr_db": -3.9, "band_limit": "phone speaker: 8th-order Butterworth band-pass 300-17000 Hz", "basis": "median of the four measured phone-to-Mac readings"},
+        "synth-near-m2p": {"t10_ms": 68.7, "drr_db": 6.0, "band_limit": "none", "basis": "assumed: the 20 cm placement of 2026-11-30 has a stronger direct path in the same room; no impulse response was retained for it"}
+      },
+      "noise": "white Gaussian; SNR_ref = 10*log10(0.125 / noise variance), the ratio of a peak-0.5 sinusoid's power to the noise power over 0-24 kHz",
+      "snr_ref_db": [20, 10, 0]
+    },
+    "awgn": {"impulse_response": "identity", "snr_ref_db": [10, 0], "label": "simulated"},
+    "clock_offset": "every trial draws a receiver clock offset uniformly from {-60, -30, -8, 0, +8, +30, +60} ppm, applied by FFT resampling of the received segment; dedicated cells fix the offset at -60 and +60 ppm",
+    "narrowband_interferer": "a continuous sinusoid at 7300 Hz (inside the in-band configurations) or 20100 Hz (inside the legacy band) with power equal to the received frame power (SIR 0 dB), random phase, added to synth-desk-m2p at SNR_ref 20 dB",
+    "back_to_back": "bulk OFDM frame (scratch/hw20k/modem.py Config f_lo 1100, f_hi 17000, nfft 2048, cp 768, 8 QPSK symbols, peak 0.5) immediately followed by the control frame and then another bulk frame, no gaps, through measured run1 Mac-to-phone and run1 phone-to-Mac responses at 0 dB attenuation; exactly the one control message must be delivered"
+  },
+  "cells": {
+    "required": [
+      "measured-<link>-att0 for all 9 links",
+      "measured-<link>-att10 for all 9 links",
+      "synth-desk-m2p-snr20", "synth-desk-m2p-snr10",
+      "synth-desk-p2m-snr20", "synth-desk-p2m-snr10",
+      "synth-near-m2p-snr20", "synth-near-m2p-snr10",
+      "interferer-7300-synth-desk-m2p-snr20", "interferer-20100-synth-desk-m2p-snr20",
+      "clock-m60-synth-near-m2p-snr20", "clock-p60-synth-near-m2p-snr20",
+      "b2b-run1-m2p", "b2b-run1-p2m"
+    ],
+    "reported_only": [
+      "measured-<link>-att20 for all 9 links",
+      "synth-*-snr0", "awgn-snr10", "awgn-snr0"
+    ],
+    "classes_per_cell": "beacon in every cell; ack and capability in every cell except b2b and clock cells (beacon only there)"
+  },
+  "streaming_harness": {
+    "trial_stream": "seeded leading noise of 0.25-0.75 s, the channel output of the frame (or of the b2b sequence), then 1.0 s of trailing noise",
+    "chunking": "every trial is ingested in chunks drawn log-uniformly in [256, 4096] samples",
+    "chunk_invariance_check": "20 beacon trials per configuration on synth-desk-m2p-snr20 and synth-near-m2p-snr20 are ingested in chunks log-uniform in [1, 64] samples and, for 3 of them, one sample at a time; deliveries (payload and frame start index) must equal whole-buffer ingest exactly"
+  },
+  "false_acquisition_corpora": {
+    "synthesized-white": "1 h white Gaussian noise, seed fixed (simulated)",
+    "synthesized-pink": "1 h pink (1/f) Gaussian noise, seed fixed (simulated)",
+    "retained-room-tone": "every non-empty retained room-tone array (crosscal tones of both phone microphones and the Mac, selfcal room_tone), concatenated and tiled to 1 h with seeded circular offsets; reported with its count of unique seconds, which is far less than an hour, so this is not an independent hour",
+    "retained-bulk-ofdm": "every single-channel array of every retained ladder-*.npz (over-the-air recordings of bulk OFDM frames), concatenated, reported with its duration",
+    "metrics": "integrity-valid deliveries (must be zero) and acquisition events per hour (reported; for D-CSS a lock, for MFSK a detection)"
+  },
+  "metrics": {
+    "primary": {
+      "name": "B99: beacon airtime to 99% delivery",
+      "definition": "per cell, p_lo = Wilson 95% lower bound of (exact beacon deliveries / trials); n99 = smallest n with 1 - (1 - p_lo)^n >= 0.99 (infinite if p_lo = 0 or n99 > 1000); B99 = n99 * (frame airtime + 0.1 s turnaround gap)",
+      "aggregate": "worst (largest) B99 over the required cells",
+      "caveat": "repeats are treated as independent; within a static room the impulse response does not change between repeats, so a response that defeats the waveform gives p near 0 rather than being averaged away"
+    },
+    "secondary": [
+      "G99 net control goodput per class = payload bits / B99 of that class, worst and median over required cells",
+      "raw delivery rate per cell and class",
+      "genie-timing diagnostic (non-deciding): the same demodulator given the true frame start, to separate acquisition failures from demodulation failures",
+      "implementation inventory (non-deciding): what exists in C, Swift, Kotlin and Python for each candidate"
+    ],
+    "non_regression_constraints": [
+      "E2: zero integrity-valid false deliveries on all four false-acquisition corpora",
+      "E3: p99 acquisition latency (end of the chunk on which the message is delivered minus the last frame sample, receiver timeline) <= 0.5 s over all deliveries in required cells",
+      "E4: chunk invariance exact",
+      "E5: zero integrity-valid deliveries whose payload differs from the transmitted one, in any cell"
+    ]
+  },
+  "decision_rule": {
+    "bar": "a configuration meets the bar if worst required-cell B99 <= 5.0 s (E1) and E2-E5 hold",
+    "steps": [
+      "1. The challenger's representative configuration is the D-CSS band configuration with the lower worst required-cell B99 (tie: legacy band).",
+      "2. If both the challenger and the incumbent meet the bar, select the one with the lower worst required-cell B99, unless the challenger is not at least 20% lower, in which case select the incumbent.",
+      "3. If exactly one meets the bar, select it.",
+      "4. If neither meets the bar, select the incumbent (MFSK floor) explicitly and record which constraint each failed. No third candidate and no retuning follow from this spike."
+    ]
+  },
+  "seeds": {
+    "master_seed": 2026113011,
+    "trial_seed": "first 8 bytes, big-endian, of SHA256('cyrinx-c3-11-v1\\0' + master seed + '\\0' + cell id + '\\0' + class + '\\0' + trial index); the same seed drives payload, leading noise length, noise samples, clock offset, synthetic tail, interferer phase and chunk sizes for every configuration (paired inputs)"
+  },
+  "stop_condition": "One run of the frozen campaign decides. Candidate parameters do not change after any outcome is seen. A defect in the harness (not in a candidate) may be fixed and the whole campaign rerun; every run is retained under results/ and the fix is logged in results/RUNS.md. If the campaign cannot complete within 6 hours of wall time, the decision is made by step 4 with stop reason 'incomplete'.",
+  "artifacts_retained": [
+    "preregistration.json (this file) and its git commit",
+    "results/manifest.json: code hashes, input file SHA-256s, environment, wall time",
+    "results/trials.jsonl: one row per trial and configuration",
+    "results/false_acquisition.json, results/chunk_invariance.json",
+    "results/failures/: per-configuration list of failed trials with their seeds, enough to regenerate each stream exactly",
+    "results/decision.json and results/REPORT.md"
+  ]
+}

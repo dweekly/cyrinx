@@ -24,14 +24,14 @@ used to make the checked-in file appear complete.
 ## Inventory totals
 
 <!-- inventory:generated:begin totals -->
-The 1785 classified identities comprise the complete surface emitted by the
+The 2205 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 149 | 115 | 443 |
-| C | 45 | 99 | 1072 | 126 | 1342 |
-| **Total** | **98** | **225** | **1221** | **241** | **1785** |
+| C | 45 | 99 | 1492 | 126 | 1762 |
+| **Total** | **98** | **225** | **1641** | **241** | **2205** |
 <!-- inventory:generated:end totals -->
 
 <!-- inventory:generated:begin swift-surface -->
@@ -57,12 +57,13 @@ The C total includes all declarations from every header in
 | `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_bulk.h` | 26 | 63 | 15 | 0 | 104 |
-| `cyrinx_control.h` | 0 | 0 | 42 | 0 | 42 |
+| `cyrinx_control.h` | 0 | 0 | 144 | 0 | 144 |
 | `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
+| `cyrinx_diag_bundle.h` | 0 | 0 | 110 | 0 | 110 |
 | `cyrinx_diag_kinds.h` | 0 | 0 | 138 | 0 | 138 |
 | `cyrinx_fft.h` | 0 | 0 | 10 | 0 | 10 |
 | `cyrinx_guidance.h` | 0 | 0 | 0 | 21 | 21 |
-| `cyrinx_measure.h` | 0 | 0 | 90 | 0 | 90 |
+| `cyrinx_measure.h` | 0 | 0 | 298 | 0 | 298 |
 | `cyrinx_phy.h` | 0 | 0 | 28 | 0 | 28 |
 | `cyrinx_profiles.h` | 0 | 0 | 92 | 0 | 92 |
 | `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
@@ -194,8 +195,8 @@ over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
 ([CONTROL_BEARER.md](CONTROL_BEARER.md)), are new surface classified
 experimental until C3-12 promotes.
 
-The entries of `cyrinx_diag.h` and `cyrinx_diag_kinds.h`, the C core part of
-C3-26 structured diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new
+The entries of `cyrinx_diag.h`, `cyrinx_diag_kinds.h` and `cyrinx_diag_bundle.h`,
+the C core part of C3-26 structured diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new
 surface classified experimental until C3-26 promotes.
 
 ### Replace
@@ -298,7 +299,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current stable IDs are unique across all 1785 entries.
+Current stable IDs are unique across all 2205 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow

@@ -141,7 +141,7 @@ double cyrinx_measure_db(double power) {
 
 /* ---------------- Passive ---------------- */
 
-static bool band_ok(const cyrinx_measure_band_t *b) {
+bool cyrinx_measure_band_ok(const cyrinx_measure_band_t *b) {
     return isfinite(b->lo_hz) && isfinite(b->hi_hz) && b->lo_hz >= 0.0 && b->lo_hz < b->hi_hz &&
            b->hi_hz <= CYRINX_MEASURE_SAMPLE_RATE / 2.0;
 }
@@ -360,7 +360,7 @@ static bool passive_input_ok(const cyrinx_measure_passive_input_t *in, uint64_t 
         !cyrinx_measure_threshold_ok(in->clip_threshold))
         return false;
     for (uint32_t b = 0; b < in->band_count; ++b)
-        if (!band_ok(&in->bands[b]) || !band_has_bin(&in->bands[b], nfft))
+        if (!cyrinx_measure_band_ok(&in->bands[b]) || !band_has_bin(&in->bands[b], nfft))
             return false;
     for (uint32_t c = 0; c < in->channel_count; ++c)
         if (!cyrinx_measure_channel_ok(&in->channels[c], &logical[c]))

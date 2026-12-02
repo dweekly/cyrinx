@@ -7,7 +7,8 @@ references they were ported from. The library is built by
 
     clang -std=c11 -O2 -dynamiclib -Dkiss_fft_scalar=double \
       -ISources/CCyrinx/include -ISources/CCyrinx/kissfft -ISources/CCyrinx \
-      Sources/CCyrinx/cyrinx_measure*.c \
+      Sources/CCyrinx/cyrinx_measure*.c Sources/CCyrinx/cyrinx_bulk.c Sources/CCyrinx/cyrinx_fft.c \
+      Sources/CCyrinx/cyrinx_profiles.c Sources/CCyrinx/cyrinx_sha256.c \
       Sources/CCyrinx/kissfft/kiss_fft.c Sources/CCyrinx/kissfft/kiss_fftr.c \
       -o scratch/garage/libcyrinxmeasure.dylib -lm
 
@@ -33,11 +34,18 @@ WINDOW_LIMITED = 6
 UNRESOLVED_AT_HORIZON = 7
 UNSUPPORTED_FIT = 8
 NOT_APPLICABLE = 9
+INVALID_NO_VARIATION = 10
+FFT_ROUNDOFF = 1e-12  # CYRINX_MEASURE_FFT_ROUNDOFF
 
 CHANNELS_DISTINCT = 0
 CHANNELS_DUPLICATE = 1
 CHANNELS_DELAYED_DUPLICATE = 2
 CHANNELS_UNDETERMINED = 3
+
+SUPPORT_OK = 0
+SUPPORT_RECORDING_ENDED_EARLY = 1
+
+ESS_V1_SAMPLES = 288000
 
 
 class Channel(ctypes.Structure):
@@ -79,6 +87,24 @@ class PassiveResult(ctypes.Structure):
                 ("channels", PassiveChannel * 2), ("pair", ChannelPair)]
 
 
+class IRInput(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("horizon_samples", ctypes.c_uint32), ("pre_tap_samples", ctypes.c_uint32),
+                ("clip_threshold", ctypes.c_double), ("capture", Channel), ("room_tone", Channel)]
+
+
+class IRResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("validity", ctypes.c_uint32), ("support", ctypes.c_uint32),
+                ("noise_validity", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("capture_samples", ctypes.c_uint64), ("capture_nonfinite", ctypes.c_uint64),
+                ("capture_clipped", ctypes.c_uint64), ("peak_index", ctypes.c_uint64),
+                ("ir_length", ctypes.c_uint64), ("peak_offset", ctypes.c_uint64),
+                ("room_tone_samples", ctypes.c_uint64), ("noise_samples_used", ctypes.c_uint64),
+                ("horizon_ms", ctypes.c_double), ("peak_value", ctypes.c_double),
+                ("noise_power", ctypes.c_double), ("peak_to_noise_db", ctypes.c_double)]
+
+
 _lib = None
 
 
@@ -95,13 +121,33 @@ def load():
     lib.cyrinx_measure_passive.argtypes = [ctypes.POINTER(PassiveInput), ctypes.c_void_p,
                                            ctypes.POINTER(PassiveResult)]
     lib.cyrinx_measure_passive.restype = ctypes.c_int32
+    lib.cyrinx_measure_ess_v1_render.argtypes = [ctypes.c_double, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t]
+    lib.cyrinx_measure_ess_v1_render.restype = ctypes.c_int32
+    lib.cyrinx_measure_sounder_create.argtypes = [ctypes.c_double, ctypes.c_void_p,
+                                                  ctypes.POINTER(ctypes.c_void_p)]
+    lib.cyrinx_measure_sounder_create.restype = ctypes.c_int32
+    lib.cyrinx_measure_sounder_destroy.argtypes = [ctypes.c_void_p]
+    lib.cyrinx_measure_sounder_destroy.restype = None
+    lib.cyrinx_measure_impulse_response.argtypes = [ctypes.c_void_p, ctypes.POINTER(IRInput),
+                                                    ctypes.POINTER(ctypes.c_double), ctypes.c_size_t,
+                                                    ctypes.POINTER(IRResult)]
+    lib.cyrinx_measure_impulse_response.restype = ctypes.c_int32
+    lib.cyrinx_measure_impulse_response_band.argtypes = [ctypes.c_void_p, ctypes.POINTER(IRInput),
+                                                         ctypes.POINTER(Band), ctypes.POINTER(ctypes.c_double),
+                                                         ctypes.c_size_t, ctypes.POINTER(IRResult)]
+    lib.cyrinx_measure_impulse_response_band.restype = ctypes.c_int32
     _lib = lib
     return lib
 
 
 def channel(samples):
-    """A contiguous float32 view; the array is returned too and must stay alive."""
+    """A contiguous float32 view of one channel; the array is returned too and must stay alive.
+
+    A (frames, microphones) array is refused: select one microphone, samples[:, mic].
+    """
     arr = np.ascontiguousarray(samples, dtype=np.float32)
+    if arr.ndim != 1:
+        raise ValueError(f"one channel expected, got shape {arr.shape}; select samples[:, mic]")
     view = Channel(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(arr), 0, 1, 0)
     return view, arr
 
@@ -124,4 +170,294 @@ def passive(channels, bands, welch_nfft=8192, clip_threshold=0.99, max_duplicate
     status = lib.cyrinx_measure_passive(ctypes.byref(inp), None, ctypes.byref(out))
     if status != 0:
         raise ValueError(f"cyrinx_measure_passive returned {status}")
+    return out
+
+
+def ess_v1(amplitude):
+    out = np.zeros(ESS_V1_SAMPLES, dtype=np.float32)
+    status = load().cyrinx_measure_ess_v1_render(amplitude, out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                                                 len(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_ess_v1_render returned {status}")
+    return out
+
+
+class Sounder:
+    """A C sounder context for one sweep amplitude."""
+
+    def __init__(self, amplitude):
+        self.lib = load()
+        self.handle = ctypes.c_void_p()
+        status = self.lib.cyrinx_measure_sounder_create(amplitude, None, ctypes.byref(self.handle))
+        if status != 0:
+            raise ValueError(f"cyrinx_measure_sounder_create returned {status}")
+
+    def __del__(self):
+        if getattr(self, "handle", None) and self.handle.value:
+            self.lib.cyrinx_measure_sounder_destroy(self.handle)
+            self.handle = ctypes.c_void_p()
+
+    def impulse_response(self, capture, room_tone=None, horizon_samples=24000, pre_tap_samples=240,
+                         clip_threshold=0.99, band=None):
+        """The impulse response, limited to band=(lo_hz, hi_hz) when given."""
+        inp = IRInput()
+        inp.struct_size, inp.abi_version = ctypes.sizeof(IRInput), 1
+        inp.horizon_samples, inp.pre_tap_samples, inp.clip_threshold = (horizon_samples, pre_tap_samples,
+                                                                        clip_threshold)
+        inp.capture, cap_arr = channel(capture)
+        tone_arr = None
+        if room_tone is not None:
+            inp.room_tone, tone_arr = channel(room_tone)
+        ir = np.zeros(horizon_samples + pre_tap_samples, dtype=np.float64)
+        out = IRResult()
+        out.struct_size, out.abi_version = ctypes.sizeof(IRResult), 1
+        buf = ir.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+        if band is None:
+            status = self.lib.cyrinx_measure_impulse_response(self.handle, ctypes.byref(inp), buf, len(ir),
+                                                              ctypes.byref(out))
+        else:
+            b = Band(*band)
+            status = self.lib.cyrinx_measure_impulse_response_band(self.handle, ctypes.byref(inp), ctypes.byref(b),
+                                                                   buf, len(ir), ctypes.byref(out))
+        del cap_arr, tone_arr
+        if status != 0:
+            raise ValueError(f"cyrinx_measure_impulse_response returned {status}")
+        return out, ir[: out.ir_length]
+
+
+# --- Delay spread, guard energy and the guard policy ---------------------------------------
+
+class DecayReading(ctypes.Structure):
+    _fields_ = [("validity", ctypes.c_uint32), ("truncated", ctypes.c_uint32), ("threshold_db", ctypes.c_double),
+                ("ms", ctypes.c_double), ("ms_low", ctypes.c_double), ("ms_high", ctypes.c_double)]
+
+
+class DecayResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("validity", ctypes.c_uint32), ("support", ctypes.c_uint32), ("truncated", ctypes.c_uint32),
+                ("reserved0", ctypes.c_uint32), ("tail_samples", ctypes.c_uint64), ("horizon_ms", ctypes.c_double),
+                ("noise_power", ctypes.c_double), ("noise_fraction", ctypes.c_double),
+                ("truncation_ms", ctypes.c_double), ("fit_slope_db_per_ms", ctypes.c_double),
+                ("fit_start_ms", ctypes.c_double), ("fit_end_ms", ctypes.c_double),
+                ("readings", DecayReading * 3)]
+
+
+class GuardEnergy(ctypes.Structure):
+    _fields_ = [("guard_samples", ctypes.c_uint32), ("validity", ctypes.c_uint32),
+                ("ser_validity", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("late_fraction", ctypes.c_double), ("late_fraction_raw", ctypes.c_double),
+                ("signal_to_echo_db", ctypes.c_double)]
+
+
+class GuardPolicyInput(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("policy_version", ctypes.c_uint32), ("guard_count", ctypes.c_uint32),
+                ("support", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("max_late_fraction", ctypes.c_double), ("guards", GuardEnergy * 8)]
+
+
+class GuardPolicyResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("policy_version", ctypes.c_uint32), ("decision", ctypes.c_uint32),
+                ("guard_samples", ctypes.c_uint32), ("candidates_valid", ctypes.c_uint32),
+                ("candidates_skipped", ctypes.c_uint32), ("reserved0", ctypes.c_uint32),
+                ("late_fraction", ctypes.c_double), ("max_late_fraction", ctypes.c_double)]
+
+
+GUARD_RECOMMENDED = 0
+GUARD_NONE_MEETS_THRESHOLD = 1
+GUARD_INSUFFICIENT_EVIDENCE = 2
+DEFAULT_GUARDS = (240, 768, 2048, 4096, 8192)
+
+
+def _decay_lib():
+    lib = load()
+    if not getattr(lib, "_decay_ready", False):
+        dp = ctypes.POINTER(ctypes.c_double)
+        lib.cyrinx_measure_delay_spread.argtypes = [dp, ctypes.c_size_t, ctypes.c_double, ctypes.c_uint32,
+                                                    ctypes.c_double, ctypes.c_void_p, ctypes.POINTER(DecayResult)]
+        lib.cyrinx_measure_delay_spread.restype = ctypes.c_int32
+        lib.cyrinx_measure_guard_energy.argtypes = [dp, ctypes.c_size_t, ctypes.c_double,
+                                                    ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32,
+                                                    ctypes.POINTER(GuardEnergy)]
+        lib.cyrinx_measure_guard_energy.restype = ctypes.c_int32
+        lib.cyrinx_measure_guard_policy.argtypes = [ctypes.POINTER(GuardPolicyInput),
+                                                    ctypes.POINTER(GuardPolicyResult)]
+        lib.cyrinx_measure_guard_policy.restype = ctypes.c_int32
+        lib._decay_ready = True
+    return lib
+
+
+def _one_tail(tail):
+    arr = np.ascontiguousarray(tail, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"one response expected, got shape {arr.shape}; select tail[:, mic]")
+    return arr
+
+
+def delay_spread(tail, noise_power, support, horizon_ms):
+    lib = _decay_lib()
+    arr = _one_tail(tail)
+    out = DecayResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(DecayResult), 1
+    status = lib.cyrinx_measure_delay_spread(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),
+                                             noise_power, support, horizon_ms, None, ctypes.byref(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_delay_spread returned {status}")
+    return out
+
+
+def guard_energy(tail, noise_power, guards=DEFAULT_GUARDS):
+    lib = _decay_lib()
+    arr = _one_tail(tail)
+    if not all(isinstance(v, (int, np.integer)) and 1 <= int(v) <= 0xFFFFFFFF for v in guards):
+        raise ValueError(f"guard lengths must be integers in 1..2**32-1, got {list(guards)}")
+    g = (ctypes.c_uint32 * len(guards))(*[int(v) for v in guards])
+    out = (GuardEnergy * len(guards))()
+    status = lib.cyrinx_measure_guard_energy(arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(arr),
+                                             noise_power, g, len(guards), out)
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_guard_energy returned {status}")
+    return list(out)
+
+
+def guard_policy(energies, support, max_late_fraction):
+    lib = _decay_lib()
+    inp = GuardPolicyInput()
+    inp.struct_size, inp.abi_version, inp.policy_version = ctypes.sizeof(GuardPolicyInput), 1, 1
+    inp.guard_count, inp.support, inp.max_late_fraction = len(energies), support, max_late_fraction
+    for i, e in enumerate(energies):
+        inp.guards[i] = e
+    out = GuardPolicyResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(GuardPolicyResult), 1
+    status = lib.cyrinx_measure_guard_policy(ctypes.byref(inp), ctypes.byref(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_guard_policy returned {status}")
+    return out
+
+
+# --- Two-way range ---------------------------------------------------------------------------
+
+CHIRP_RISING = 1
+CHIRP_FALLING = 0
+
+
+class ArrivalsInput(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32), ("shape", ctypes.c_uint32),
+                ("max_count", ctypes.c_uint32), ("period_samples", ctypes.c_uint32),
+                ("mask_count", ctypes.c_uint32), ("mask_arrivals", ctypes.POINTER(ctypes.c_double)),
+                ("recording", Channel)]
+
+
+class ArrivalsResult(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                ("validity", ctypes.c_uint32), ("count", ctypes.c_uint32),
+                ("recording_samples", ctypes.c_uint64), ("envelope_median", ctypes.c_double),
+                ("strongest_peak", ctypes.c_double), ("reserved0", ctypes.c_uint64)]
+
+
+class RangeAssumptions(ctypes.Structure):
+    _fields_ = [("temperature_c", ctypes.c_double), ("self_distance_a_m", ctypes.c_double),
+                ("self_distance_b_m", ctypes.c_double), ("max_clock_offset_ppm", ctypes.c_double)]
+
+
+class BeepBeepInput(ctypes.Structure):
+    _fields_ = ([("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32)]
+                + [(n, ctypes.c_uint32) for n in ("a_own_count", "a_other_count", "b_own_count", "b_other_count",
+                                                  "a_period_samples", "min_separation_samples",
+                                                  "consistency_samples", "reserved0")]
+                + [("max_range_m", ctypes.c_double), ("assumptions", RangeAssumptions)]
+                + [(n, ctypes.POINTER(ctypes.c_double)) for n in ("a_own", "a_other", "b_own", "b_other")])
+
+
+class RangeResult(ctypes.Structure):
+    _fields_ = ([("struct_size", ctypes.c_uint32), ("abi_version", ctypes.c_uint32),
+                 ("validity", ctypes.c_uint32), ("pairs", ctypes.c_uint32)]
+                + [(n, ctypes.c_double) for n in ("distance_m", "spread_m", "speed_of_sound_m_s",
+                                                  "clock_error_bound_m", "self_distance_term_m", "reserved0")])
+
+
+def _range_lib():
+    lib = load()
+    if not getattr(lib, "_range_ready", False):
+        lib.cyrinx_measure_chirp_arrivals.argtypes = [ctypes.POINTER(ArrivalsInput), ctypes.c_void_p,
+                                                      ctypes.POINTER(ctypes.c_double), ctypes.c_size_t,
+                                                      ctypes.POINTER(ArrivalsResult)]
+        lib.cyrinx_measure_chirp_arrivals.restype = ctypes.c_int32
+        lib.cyrinx_measure_beepbeep.argtypes = [ctypes.POINTER(BeepBeepInput), ctypes.c_void_p,
+                                                ctypes.POINTER(RangeResult)]
+        lib.cyrinx_measure_beepbeep.restype = ctypes.c_int32
+        lib.cyrinx_measure_two_way_range.argtypes = [ctypes.c_double] * 4 + [ctypes.POINTER(RangeAssumptions),
+                                                                            ctypes.POINTER(RangeResult)]
+        lib.cyrinx_measure_two_way_range.restype = ctypes.c_int32
+        lib.cyrinx_measure_chirp_v1_render.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_float),
+                                                       ctypes.c_size_t]
+        lib.cyrinx_measure_chirp_v1_render.restype = ctypes.c_int32
+        lib._range_ready = True
+    return lib
+
+
+def chirp_v1(rising):
+    out = np.zeros(1920, dtype=np.float32)
+    status = _range_lib().cyrinx_measure_chirp_v1_render(CHIRP_RISING if rising else CHIRP_FALLING,
+                                                          out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                                                          len(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_chirp_v1_render returned {status}")
+    return out
+
+
+def chirp_arrivals(recording, rising, max_count, period_samples, mask=None):
+    """(arrivals, result) for one chirp shape in one recording."""
+    lib = _range_lib()
+    inp = ArrivalsInput()
+    inp.struct_size, inp.abi_version = ctypes.sizeof(ArrivalsInput), 1
+    inp.shape = CHIRP_RISING if rising else CHIRP_FALLING
+    inp.max_count, inp.period_samples = max_count, period_samples
+    m = np.ascontiguousarray([] if mask is None else mask, dtype=np.float64)
+    inp.mask_count = len(m)
+    inp.mask_arrivals = m.ctypes.data_as(ctypes.POINTER(ctypes.c_double)) if len(m) else None
+    inp.recording, keep = channel(recording)
+    out = np.zeros(max_count)
+    res = ArrivalsResult()
+    res.struct_size, res.abi_version = ctypes.sizeof(ArrivalsResult), 1
+    status = lib.cyrinx_measure_chirp_arrivals(ctypes.byref(inp), None,
+                                               out.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), max_count,
+                                               ctypes.byref(res))
+    del keep
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_chirp_arrivals returned {status}")
+    return out[:res.count], res
+
+
+def beepbeep(a_own, a_other, b_own, b_other, a_period_samples, min_separation_samples, consistency_samples,
+             max_range_m, temperature_c, self_a_m, self_b_m, max_clock_ppm=50.0):
+    lib = _range_lib()
+    lists = [np.ascontiguousarray(v, dtype=np.float64) for v in (a_own, a_other, b_own, b_other)]
+    inp = BeepBeepInput()
+    inp.struct_size, inp.abi_version = ctypes.sizeof(BeepBeepInput), 1
+    inp.a_own_count, inp.a_other_count, inp.b_own_count, inp.b_other_count = [len(v) for v in lists]
+    inp.a_period_samples, inp.min_separation_samples = a_period_samples, min_separation_samples
+    inp.consistency_samples, inp.max_range_m = consistency_samples, max_range_m
+    inp.assumptions = RangeAssumptions(temperature_c, self_a_m, self_b_m, max_clock_ppm)
+    ptrs = [v.ctypes.data_as(ctypes.POINTER(ctypes.c_double)) for v in lists]
+    inp.a_own, inp.a_other, inp.b_own, inp.b_other = ptrs
+    out = RangeResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(RangeResult), 1
+    status = lib.cyrinx_measure_beepbeep(ctypes.byref(inp), None, ctypes.byref(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_beepbeep returned {status}")
+    return out
+
+
+def two_way_range(a_hears_a, a_hears_b, b_hears_a, b_hears_b, temperature_c, self_a_m, self_b_m,
+                  max_clock_ppm=0.0):
+    lib = _range_lib()
+    out = RangeResult()
+    out.struct_size, out.abi_version = ctypes.sizeof(RangeResult), 1
+    a = RangeAssumptions(temperature_c, self_a_m, self_b_m, max_clock_ppm)
+    status = lib.cyrinx_measure_two_way_range(a_hears_a, a_hears_b, b_hears_a, b_hears_b, ctypes.byref(a),
+                                              ctypes.byref(out))
+    if status != 0:
+        raise ValueError(f"cyrinx_measure_two_way_range returned {status}")
     return out
