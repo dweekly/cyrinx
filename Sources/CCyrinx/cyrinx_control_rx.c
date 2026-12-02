@@ -74,7 +74,8 @@ typedef struct corr_slot {
     uint32_t valid; /* lags with a full window; CORR_HOP unless the segment ended */
     bool used;
     double *dot[CYRINX_CONTROL_RX_MAX_CHANNELS];
-    double *rho_max; /* max over channels of the normalized correlation */
+    double *rho[CYRINX_CONTROL_RX_MAX_CHANNELS]; /* |normalized correlation| per channel */
+    double *rho_max;                             /* max over channels of rho */
 } corr_slot_t;
 
 enum { STEP_PROGRESS = 0, STEP_WAIT = 1, STEP_BLOCKED = 2, STEP_SEGMENT_DONE = 3 };
@@ -133,6 +134,7 @@ struct cyrinx_control_rx {
     uint64_t detect;
     double detect_peak;
     uint64_t start[CYRINX_CONTROL_RX_MAX_CHANNELS];
+    uint32_t timed; /* bit c: channel c's own chirp reached the threshold */
     uint32_t class_index;
 
     /* worker: correlation */
@@ -194,6 +196,9 @@ void cyrinx_control_rx_destroy(cyrinx_control_rx_t *rx) {
     }
     for (uint32_t s = 0; s < CORR_SLOTS; ++s) {
         free(rx->slots[s].rho_max);
+        for (uint32_t c = 0; c < CYRINX_CONTROL_RX_MAX_CHANNELS; ++c) {
+            free(rx->slots[s].rho[c]);
+        }
     }
     free(rx->combined);
     free(rx->ref_re);
@@ -225,6 +230,7 @@ static void reset_worker(cyrinx_control_rx_t *rx) {
     rx->detect = 0;
     rx->detect_peak = 0.0;
     rx->start[0] = rx->start[1] = 0;
+    rx->timed = 0;
     rx->class_index = 0;
     for (uint32_t s = 0; s < CORR_SLOTS; ++s) {
         rx->slots[s].used = false;
@@ -326,7 +332,8 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
         ok = ok && rx->history[c] != NULL && rx->energy[c] != NULL;
         for (uint32_t s = 0; s < CORR_SLOTS; ++s) {
             rx->slots[s].dot[c] = (double *)counted_calloc(rx, CORR_HOP, sizeof(double));
-            ok = ok && rx->slots[s].dot[c] != NULL;
+            rx->slots[s].rho[c] = (double *)counted_calloc(rx, CORR_HOP, sizeof(double));
+            ok = ok && rx->slots[s].dot[c] != NULL && rx->slots[s].rho[c] != NULL;
         }
     }
     for (uint32_t s = 0; s < CORR_SLOTS; ++s) {
@@ -421,15 +428,19 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
         (uint64_t)frames > CYRINX_CONTROL_RX_MAX_POSITION - rx->producer_position) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
+    /* Every frame of this call takes an index, stored or dropped. The new
+     * position is published before any release store makes its samples or gap
+     * visible, so a worker never consumes past the producer position a
+     * snapshot reports. */
+    rx->producer_position += frames;
+    publish_position(rx);
     if (rx->pending_gap && !try_publish_gap(rx)) {
         /* no gap record free: this input joins the waiting gap */
         if (frames != 0) {
             rx->pending_missing += frames;
             rx->pending_causes |= CYRINX_CONTROL_RX_GAP_OVERFLOW;
-            rx->producer_position += frames;
             add_counter(&rx->overflow_events, 1);
             add_counter(&rx->overflow_dropped, frames);
-            publish_position(rx);
         }
         return CYRINX_STATUS_ERR_BUSY;
     }
@@ -452,7 +463,6 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
         done += run;
     }
     atomic_store_explicit(&rx->ring_write, write + store, memory_order_release);
-    rx->producer_position += store;
     const uint64_t occupancy = write + store - read;
     if (occupancy > atomic_load_explicit(&rx->ingress_high_water, memory_order_relaxed)) {
         atomic_store_explicit(&rx->ingress_high_water, occupancy, memory_order_relaxed);
@@ -462,11 +472,9 @@ cyrinx_abi_status_t cyrinx_control_rx_push(cyrinx_control_rx_t *rx, const float 
         const uint64_t dropped = (uint64_t)frames - store;
         add_counter(&rx->overflow_events, 1);
         add_counter(&rx->overflow_dropped, dropped);
-        rx->producer_position += dropped;
         add_gap(rx, dropped, CYRINX_CONTROL_RX_GAP_OVERFLOW);
         status = CYRINX_STATUS_ERR_BUSY;
     }
-    publish_position(rx);
     return status;
 }
 
@@ -475,10 +483,10 @@ cyrinx_abi_status_t cyrinx_control_rx_declare_gap(cyrinx_control_rx_t *rx, uint6
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     rx->producer_position += missing_frames;
+    publish_position(rx); /* before the gap record's release store */
     add_counter(&rx->declared_gaps, 1);
     add_counter(&rx->declared_gap_samples, missing_frames);
     add_gap(rx, missing_frames, CYRINX_CONTROL_RX_GAP_DECLARED);
-    publish_position(rx);
     return rx->pending_gap ? CYRINX_STATUS_ERR_BUSY : CYRINX_STATUS_OK;
 }
 
@@ -685,8 +693,10 @@ static corr_slot_t *get_block(cyrinx_control_rx_t *rx, uint64_t start, const cor
         for (uint32_t j = 0; j < slot->valid; ++j) {
             const double dot = rx->fft_time[j];
             const double ew = rx->window_energy[j] > floor_energy ? rx->window_energy[j] : floor_energy;
-            const double rho = dot / sqrt(ew * rx->ref_energy);
+            /* |dot|: a microphone or path that inverts polarity still detects */
+            const double rho = fabs(dot) / sqrt(ew * rx->ref_energy);
             slot->dot[c][j] = dot;
+            slot->rho[c][j] = rho;
             if (c == 0 || rho > slot->rho_max[j]) {
                 slot->rho_max[j] = rho;
             }
@@ -836,19 +846,24 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
 }
 
 /* Try class k of the current candidate on each path. */
-static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k) {
+/* Try class k on the channels in `usable` (bit c: channel c's frame is
+ * wholly present), then on the combined energies when both channels are. */
+static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usable) {
     const layout_t *l = &rx->class_layout[k];
     const uint32_t cls = rx->class_id[k];
     const uint32_t slot = class_slot(cls);
     decode_result_t r;
     uint32_t path = 0;
     for (uint32_t c = 0; c < rx->channels && path == 0; ++c) {
+        if ((usable & (1u << c)) == 0) {
+            continue;
+        }
         symbol_energies(rx, c, l->symbols);
         if (decode_energies(rx->energy[c], l, slot, &r)) {
             path = c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
-    if (path == 0 && rx->channels == 2) {
+    if (path == 0 && rx->channels == 2 && usable == 3u) {
         const size_t n = (size_t)l->symbols * TONES;
         double sum[2] = {0.0, 0.0};
         for (uint32_t c = 0; c < 2; ++c) {
@@ -903,6 +918,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
         for (uint64_t j = s - bs; j < block->valid; ++j) {
             if (block->rho_max[j] >= rx->threshold) {
                 rx->detect = bs + j;
+                rx->detections++;
                 rx->state = CYRINX_CONTROL_RX_STATE_REFINING;
                 return STEP_PROGRESS;
             }
@@ -931,18 +947,35 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
         if (last == NULL) {
             return STEP_WAIT;
         }
+        /* A channel's start is its largest |correlation| among lags whose own
+         * normalized correlation passes the threshold; with none it is untimed. */
+        rx->timed = 0;
         for (uint32_t c = 0; c < rx->channels; ++c) {
             double best = -1.0;
             uint64_t at = lo;
             for (uint64_t lag = lo; lag <= hi; ++lag) {
                 const corr_slot_t *b = lag < last->start ? first : last;
                 const double v = fabs(b->dot[c][lag - b->start]);
-                if (v > best) {
+                if (b->rho[c][lag - b->start] >= rx->threshold && v > best) {
                     best = v;
                     at = lag;
                 }
             }
-            rx->start[c] = at;
+            if (best >= 0.0) {
+                rx->start[c] = at;
+                rx->timed |= 1u << c;
+            }
+        }
+        /* An untimed channel takes the timed one's start, so neither readiness
+         * nor a reported position rests on an unvalidated lag. */
+        if (rx->timed == 0u) {
+            rx->rejected++; /* unreachable: the detection lag is in the window */
+            to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
+            return STEP_PROGRESS;
+        }
+        if (rx->channels == 2 && rx->timed != 3u) {
+            const uint32_t t = rx->timed == 1u ? 0u : 1u;
+            rx->start[1u - t] = rx->start[t];
         }
         double peak = 0.0;
         for (uint64_t lag = lo; lag <= hi; ++lag) {
@@ -952,7 +985,6 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
             }
         }
         rx->detect_peak = peak;
-        rx->detections++;
         rx->state = CYRINX_CONTROL_RX_STATE_DECODING;
         rx->class_index = 0;
         rx->energy_symbols[0] = rx->energy_symbols[1] = 0;
@@ -964,13 +996,26 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
         to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
         return STEP_PROGRESS;
     }
-    const uint64_t need = candidate_max_start(rx) + rx->class_frame[rx->class_index];
-    if (rx->seg_end_known && need > rx->seg_end) {
-        rx->abandoned++;
-        to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
-        return STEP_PROGRESS;
-    }
-    if (hist_end(rx) < need) {
+    /* Normally every channel's frame is awaited. When the segment has ended
+     * (a gap), a channel whose own frame lies wholly before the gap is still
+     * decoded alone; the combined path needs both. */
+    const uint64_t frame = rx->class_frame[rx->class_index];
+    /* Only a channel timed by its own chirp is decoded, so a reported start
+     * is always a located chirp; the detection guarantees one exists. */
+    uint32_t usable = rx->timed;
+    if (rx->seg_end_known) {
+        usable = 0;
+        for (uint32_t c = 0; c < rx->channels; ++c) {
+            if ((rx->timed & (1u << c)) != 0 && rx->start[c] + frame <= rx->seg_end) {
+                usable |= 1u << c;
+            }
+        }
+        if (usable == 0) {
+            rx->abandoned++;
+            to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
+            return STEP_PROGRESS;
+        }
+    } else if (hist_end(rx) < candidate_max_start(rx) + frame) {
         return STEP_WAIT;
     }
     if (candidate_min_start(rx) < rx->hist_base) {
@@ -982,7 +1027,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
     }
     rx->decode_attempts++;
     const uint32_t k = rx->class_index;
-    if (decode_candidate(rx, k)) {
+    if (decode_candidate(rx, k, usable)) {
         rx->delivered++;
         to_search(rx, candidate_min_start(rx) + rx->class_frame[k] - CYRINX_CONTROL_RX_RESUME_BEFORE_END);
     } else {

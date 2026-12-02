@@ -14,6 +14,10 @@
 #define CYRINX_STREAM_RX_FAULT_ALLOCATE_IN_PUSH 1u
 #define CYRINX_STREAM_RX_FAULT_CORRELATE_IN_PUSH 2u
 #define CYRINX_STREAM_RX_FAULT_FFT_IN_PUSH 4u
+/* The next frame decode reports what the decoder reports when it cannot get
+ * its work buffers (ERR_DECODE with selection reason RESOURCE_FAILURE); the
+ * flag clears itself. */
+#define CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE 8u
 
 /* Set the fault flags read by the next producer calls. Exclusive, like reset. */
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);

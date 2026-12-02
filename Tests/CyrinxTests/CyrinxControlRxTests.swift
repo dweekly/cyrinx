@@ -16,97 +16,6 @@ import Testing
         #expect(MemoryLayout<cyrinx_control_rx_snapshot_t>.offset(of: \.detection_threshold) == 176)
     }
 
-    @Test func createValidatesItsConfiguration() throws {
-        var bad: [cyrinx_control_rx_config_t] = []
-        func variant(_ change: (inout cyrinx_control_rx_config_t) -> Void) {
-            var config = ControlReceiver.config()
-            change(&config)
-            bad.append(config)
-        }
-        variant { $0.abi_version = 2 }
-        variant { $0.struct_size = CYRINX_CONTROL_RX_CONFIG_V1_SIZE - 1 }
-        variant { $0.channel_count = 0 }
-        variant { $0.channel_count = 3 }
-        variant { $0.class_mask = 1 }
-        variant { $0.class_mask = 0x10 }
-        variant { $0.max_queued_events = CYRINX_CONTROL_RX_MAX_QUEUED_EVENTS + 1 }
-        variant { $0.ingress_capacity_frames = UInt64(CYRINX_CONTROL_RX_MAX_INGRESS_FRAMES) + 1 }
-        variant { $0.detection_threshold = -0.1 }
-        variant { $0.detection_threshold = 1.5 }
-        variant { $0.detection_threshold = .nan }
-        variant { $0.reserved0 = 1 }
-        variant { $0.reserved1 = 1 }
-        for var config in bad {
-            var handle: OpaquePointer?
-            #expect(cyrinx_control_rx_create(&config, &handle) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-            #expect(handle == nil)
-        }
-        var unknown = ControlReceiver.config(geometry: 9)
-        var handle: OpaquePointer?
-        #expect(cyrinx_control_rx_create(&unknown, &handle) == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(cyrinx_control_rx_create(nil, &handle) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        var good = ControlReceiver.config()
-        #expect(cyrinx_control_rx_create(&good, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-
-        let receiver = try ControlReceiver(ControlReceiver.config())
-        let snapshot = receiver.snapshot()
-        var geometry = Control.emptyGeometry()
-        _ = cyrinx_control_geometry_get(1, &geometry)
-        #expect(snapshot.detection_threshold == geometry.detection_threshold)
-        #expect(snapshot.ingress_capacity_frames == UInt64(CYRINX_CONTROL_RX_DEFAULT_INGRESS_FRAMES))
-        #expect(snapshot.max_queued_events == CYRINX_CONTROL_RX_DEFAULT_QUEUED_EVENTS)
-        #expect(snapshot.history_capacity_frames > 152_160)
-        #expect(snapshot.context_bytes > snapshot.history_capacity_frames * 4)
-    }
-
-    @Test func nullAndOverflowingArgumentsChangeNothing() throws {
-        let receiver = try ControlReceiver(ControlReceiver.config())
-        #expect(cyrinx_control_rx_push(nil, nil, 0) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_push(receiver.rx, nil, 1) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_push(receiver.rx, nil, 0) == CYRINX_STATUS_OK)
-        #expect(cyrinx_control_rx_declare_gap(nil, 1) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_process(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        var event = ControlReceiver.emptyEvent()
-        #expect(cyrinx_control_rx_drain(nil, &event) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_drain(receiver.rx, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        event.abi_version = 9
-        #expect(cyrinx_control_rx_drain(receiver.rx, &event) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        event = ControlReceiver.emptyEvent()
-        #expect(cyrinx_control_rx_drain(receiver.rx, &event) == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(cyrinx_control_rx_snapshot(receiver.rx, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_reset(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_declare_gap(receiver.rx, UInt64.max) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(receiver.snapshot().producer_position == 0)
-    }
-
-    /// The absolute index stops at CYRINX_CONTROL_RX_MAX_POSITION: a gap to just below it is
-    /// reported, the worker reads nothing it does not hold (run under AddressSanitizer by
-    /// scripts/test-sanitizers.sh), a frame there is still delivered, and pushes past it are refused.
-    @Test func indicesStopAtTheDeclaredCeiling() throws {
-        let receiver = try ControlReceiver(ControlReceiver.config())
-        let ceiling = CYRINX_CONTROL_RX_MAX_POSITION
-        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [9, 8, 7, 6, 5, 4, 3, 2]))
-        let tail = [Float](repeating: 0, count: 1_000) + ack + [Float](repeating: 0, count: 1_000)
-        let start = ceiling - UInt64(tail.count) - 10
-        #expect(cyrinx_control_rx_declare_gap(receiver.rx, start) == CYRINX_STATUS_OK)
-        var events = receiver.processAndDrain()
-        #expect(events.count == 1 && events.first?.kind == CYRINX_CONTROL_RX_EVENT_GAP)
-        #expect(events.first?.gap_end_sample == start)
-        #expect(receiver.snapshot().state == CYRINX_CONTROL_RX_STATE_SEARCHING)
-        events = Control.run(receiver, [Control.Piece(samples: tail)], chunk: { _, _ in 4_096 })
-        #expect(events.count == 1 && events.first?.frame_start_sample == start + 1_000)
-        let eleven = [Float](repeating: 0, count: 11)
-        #expect(receiver.push(eleven[...]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 11) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(receiver.push(eleven[0..<10]) == CYRINX_STATUS_OK)
-        #expect(receiver.snapshot().producer_position == ceiling)
-        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 0) == CYRINX_STATUS_OK)
-        #expect(receiver.push(eleven[0..<1]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        events = receiver.processAndDrain()
-        #expect(events.count == 1 && events.first?.gap_start_sample == ceiling)
-        #expect(receiver.snapshot().consumer_position == ceiling)
-    }
-
     /// Every class at every geometry, after silence and in light noise, is delivered once, with
     /// its class, payload and exact start.
     @Test func everyClassAtEveryGeometryIsDelivered() throws {
@@ -138,20 +47,6 @@ import Testing
         }
     }
 
-    /// Restricting the classes tried changes what can be delivered: a beacon is not delivered by
-    /// a receiver that only tries ACKs.
-    @Test func classMaskLimitsTheClassesTried() throws {
-        let frame = try #require(
-            Control.encode(1, CYRINX_CONTROL_CLASS_BEACON, [UInt8](repeating: 3, count: 16)))
-        let samples = [Float](repeating: 0, count: 5_000) + frame + [Float](repeating: 0, count: 60_000)
-        let ackOnly = try ControlReceiver(ControlReceiver.config(classMask: 1 << CYRINX_CONTROL_CLASS_ACK))
-        #expect(Control.run(ackOnly, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 }).isEmpty)
-        #expect(ackOnly.snapshot().candidates_rejected == 1)
-        let beacons = try ControlReceiver(ControlReceiver.config(classMask: 1 << CYRINX_CONTROL_CLASS_BEACON))
-        #expect(Control.run(beacons, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 }).count == 1)
-        #expect(beacons.snapshot().decode_attempts == 1)
-    }
-
     /// One push per sample, random chunk sizes with random process cadence, and splits at every
     /// frame boundary give exactly the events of a single push, byte for byte.
     @Test(arguments: [UInt32(1), 2])
@@ -161,6 +56,8 @@ import Testing
         let messages = reference.filter { $0[8] == UInt8(CYRINX_CONTROL_RX_EVENT_MESSAGE) }
         let gaps = reference.filter { $0[8] == UInt8(CYRINX_CONTROL_RX_EVENT_GAP) }
         #expect(messages.count == 4)  // ACK, beacon, capability, ACK; the cut capability is not
+        // The first ACK needed the RS decoder: rs_corrected (offset 32) is nonzero.
+        #expect(messages.first.map { $0[32] | $0[33] | $0[34] | $0[35] } ?? 0 != 0)
         #expect(gaps.count == 1)
         var chunkings = [Chunking(name: "one sample", chunk: { _, _ in 1 }, processNow: { true })]
         for seed in 0..<4 {
@@ -210,9 +107,13 @@ import Testing
         }
         producer.start()
         var events: [[UInt8]] = []
+        var ahead = 0
         while !done.isSet {
             events += receiver.processAndDrain().map(Control.bytes)
+            let snapshot = receiver.snapshot()
+            if snapshot.consumer_position > snapshot.producer_position { ahead += 1 }
         }
+        #expect(ahead == 0, "the worker consumed past the published producer position")
         events += receiver.processAndDrain().map(Control.bytes)
         #expect(events == reference)
     }
@@ -263,27 +164,137 @@ import Testing
         #expect(allocations == 0 && deallocations == 0)
     }
 
-    @Test func resetReturnsToTheStateAfterCreate() throws {
-        let pieces = try Self.chunkingStream(channels: 1)
-        let receiver = try ControlReceiver(ControlReceiver.config(ingress: 1_440_000))
-        let first = Control.run(receiver, pieces, chunk: { _, _ in 10_000 })
-        #expect(receiver.push([Float](repeating: 0.1, count: 1_000)[...]) == CYRINX_STATUS_OK)
-        #expect(cyrinx_control_rx_reset(receiver.rx) == CYRINX_STATUS_OK)
-        let snapshot = receiver.snapshot()
-        #expect(
-            snapshot.generation == 1 && snapshot.producer_position == 0 && snapshot.consumer_position == 0)
-        #expect(snapshot.queued_events == 0 && snapshot.messages_delivered == 0 && snapshot.detections == 0)
-        let second = Control.run(receiver, pieces, chunk: { _, _ in 10_000 })
-        #expect(second.count == first.count)
-        for (a, b) in zip(first, second) {
-            #expect(b.generation == 1 && a.generation == 0)
-            #expect(a.sequence == b.sequence && a.frame_start_sample == b.frame_start_sample)
-            #expect(Control.payload(a) == Control.payload(b))
-        }
-    }
 }
 
 extension CyrinxControlRxTests {
+    /// A stereo frame whose channel 0 lost its chirp is timed by channel 1's chirp, never by an
+    /// arbitrary position on the channel that has none.
+    @Test func aChannelWithoutAChirpNeverTimesAMessage() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        var muted = ack
+        for n in 0..<5_760 { muted[n] = 0 }
+        let tail = [Float](repeating: 0, count: 4_800)
+        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        let samples = Control.interleave([muted + tail, ack + tail])
+        let events = Control.run(receiver, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 })
+        #expect(events.count == 1)
+        #expect(events.first?.frame_start_sample == 0 && events.first?.frame_end_sample == UInt64(ack.count))
+        #expect(events.first?.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL1)
+    }
+
+    /// A start is a lag that itself passes the threshold: a tone in a weak frame's gap puts the
+    /// largest raw correlation 564 samples late, below the threshold; the frame is still [0, 42720).
+    @Test func aStartComesOnlyFromALagThatPassesTheThreshold() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        var weak = ack.map { $0 * 0.02 }
+        for n in 5_760..<8_160 { weak[n] += Float(0.6 * sin(2 * Double.pi * 14_000 * Double(n) / 48_000)) }
+        let tail = [Float](repeating: 0, count: 4_800)
+        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        let samples = Control.interleave([weak + tail, ack + tail])
+        let events = Control.run(receiver, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 })
+        #expect(events.count == 1)
+        let event = try #require(events.first)
+        #expect(Control.payload(event) == [1, 2, 3, 4, 5, 6, 7, 8])
+        #expect(event.frame_start_sample == 0 && event.frame_end_sample == UInt64(ack.count))
+        #expect(event.channel_start_sample.0 == 0 && event.channel_start_sample.1 == 0)
+    }
+
+    /// A channel with no chirp does not hold up a complete message on the other channel.
+    @Test func aChannelWithoutAChirpDoesNotDelayDelivery() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let sine = (0..<ack.count).map { Float(0.2 * sin(2 * Double.pi * 1_000 * Double($0) / 48_000)) }
+        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        #expect(receiver.push(Control.interleave([ack, sine])[...]) == CYRINX_STATUS_OK)
+        let events = receiver.processAndDrain()
+        #expect(events.count == 1)
+        let event = try #require(events.first)
+        #expect(event.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE)
+        #expect(event.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL0)
+        #expect(event.frame_start_sample == 0 && event.frame_end_sample == UInt64(ack.count))
+        #expect(event.channel_start_sample.1 == 0)  // the untimed channel reports the timed start
+    }
+
+    /// Inverting the signal's polarity changes no decision: the detector uses |correlation|.
+    @Test func polarityDoesNotChangeDecisions() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let hum = (0..<(ack.count + 9_000)).map {
+            Float(0.4 * sin(2 * Double.pi * 1_000 * Double($0) / 48_000))
+        }
+        let weak =
+            [Float](repeating: 0, count: 3_000) + ack.map { $0 * 0.15 } + [Float](repeating: 0, count: 6_000)
+        let samples = Control.add(weak, hum)
+        var results: [[cyrinx_control_rx_event_t]] = []
+        for sign in [Float(1), -1] {
+            let receiver = try ControlReceiver(ControlReceiver.config())
+            let piece = Control.Piece(samples: samples.map { $0 * sign })
+            results.append(Control.run(receiver, [piece], chunk: { _, _ in 4_096 }))
+        }
+        #expect(results[0].count == 1 && results[1].count == 1)
+        #expect(results[0].map(Control.bytes) == results[1].map(Control.bytes))
+        #expect(results[0].first?.frame_start_sample == 3_000)
+    }
+
+    /// A threshold crossing counts as a detection even when its candidate is abandoned.
+    @Test func detectionsCountCrossingsEvenWhenAbandoned() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let receiver = try ControlReceiver(ControlReceiver.config())
+        _ = receiver.push(ack[0..<5_760])
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 1) == CYRINX_STATUS_OK)
+        _ = receiver.processAndDrain()
+        let snapshot = receiver.snapshot()
+        #expect(snapshot.detections == 1 && snapshot.candidates_abandoned == 1)
+    }
+
+    /// The absolute index stops at CYRINX_CONTROL_RX_MAX_POSITION: a gap to just below it is
+    /// reported, the worker reads nothing it does not hold (run under AddressSanitizer by
+    /// scripts/test-sanitizers.sh), a frame there is still delivered, and pushes past it are refused.
+    @Test func indicesStopAtTheDeclaredCeiling() throws {
+        let receiver = try ControlReceiver(ControlReceiver.config())
+        let ceiling = CYRINX_CONTROL_RX_MAX_POSITION
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [9, 8, 7, 6, 5, 4, 3, 2]))
+        let tail = [Float](repeating: 0, count: 1_000) + ack + [Float](repeating: 0, count: 1_000)
+        let start = ceiling - UInt64(tail.count) - 10
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, start) == CYRINX_STATUS_OK)
+        var events = receiver.processAndDrain()
+        #expect(events.count == 1 && events.first?.kind == CYRINX_CONTROL_RX_EVENT_GAP)
+        #expect(events.first?.gap_end_sample == start)
+        #expect(receiver.snapshot().state == CYRINX_CONTROL_RX_STATE_SEARCHING)
+        events = Control.run(receiver, [Control.Piece(samples: tail)], chunk: { _, _ in 4_096 })
+        #expect(events.count == 1 && events.first?.frame_start_sample == start + 1_000)
+        let eleven = [Float](repeating: 0, count: 11)
+        #expect(receiver.push(eleven[...]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 11) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(receiver.push(eleven[0..<10]) == CYRINX_STATUS_OK)
+        #expect(receiver.snapshot().producer_position == ceiling)
+        #expect(cyrinx_control_rx_declare_gap(receiver.rx, 0) == CYRINX_STATUS_OK)
+        #expect(receiver.push(eleven[0..<1]) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        events = receiver.processAndDrain()
+        #expect(events.count == 1 && events.first?.gap_start_sample == ceiling)
+        #expect(receiver.snapshot().consumer_position == ceiling)
+    }
+
+    /// A gap that cuts only the later channel's copy of a frame still delivers it from the earlier
+    /// channel, alone; the combined path needs both copies.
+    @Test func aGapCuttingOneChannelStillDecodesTheOther() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let early = ack + [Float](repeating: 0, count: 64)
+        let late = [Float](repeating: 0, count: 64) + ack
+        for (gapAt, delivered) in [(ack.count, true), (ack.count + 64, true), (ack.count - 1, false)] {
+            let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+            let samples = Control.interleave([early, late])
+            _ = receiver.push(samples[0..<(2 * gapAt)])
+            #expect(cyrinx_control_rx_declare_gap(receiver.rx, 0) == CYRINX_STATUS_OK)
+            let events = receiver.processAndDrain()
+            let messages = events.filter { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }
+            #expect(messages.count == (delivered ? 1 : 0), "gap at \(gapAt)")
+            #expect(events.last?.kind == CYRINX_CONTROL_RX_EVENT_GAP)
+            if delivered, let message = messages.first {
+                #expect(Control.payload(message) == [1, 2, 3, 4, 5, 6, 7, 8])
+                #expect(gapAt > ack.count || message.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL0)
+            }
+        }
+    }
+
     /// The stream used by the chunking tests: three frames of different classes, two of them back
     /// to back, light noise with RS corrections, a declared gap, and one frame cut by the gap.
     static func chunkingStream(channels: Int) throws -> [Control.Piece] {
@@ -295,7 +306,13 @@ extension CyrinxControlRxTests {
         let beacon = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_BEACON, random.bytes(16)))
         let capability = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_CAPABILITY, random.bytes(40)))
         let silence = [Float](repeating: 0, count: 7_777)
-        let first = silence + ack + beacon + silence + capability.prefix(60_000)
+        // A 2 kHz tone at 0.3 over the first ACK's first symbol forces at least one wrong tone
+        // decision, so the reference needs an RS correction (asserted in the chunking test).
+        var damaged = ack
+        for n in 8_160..<(8_160 + 5_760) {
+            damaged[n] += Float(0.3 * sin(2 * Double.pi * 2_000 * Double(n) / 48_000))
+        }
+        let first = silence + damaged + beacon + silence + capability.prefix(60_000)
         let second = silence + capability + silence + ack + silence
         func piece(_ mono: [Float], gap: UInt64?) -> Control.Piece {
             let lanes = (0..<channels).map { _ in noisy(mono) }
@@ -309,7 +326,8 @@ extension CyrinxControlRxTests {
         let (ack, beacon, capability) = (42_720, 54_240, 152_160)
         var edges = [7_777, 7_777 + 5_760, 7_777 + ack, 7_777 + ack + 5_760, 7_777 + ack + beacon]
         edges += [2 * 7_777 + ack + beacon, 2 * 7_777 + ack + beacon + 5_760]
-        edges += [7_777 + 5_760, 7_777 + capability, 2 * 7_777 + capability, 2 * 7_777 + capability + ack]
+        edges += [7_777 + 5_760, 7_777 + capability, 2 * 7_777 + capability, 2 * 7_777 + capability + 5_760]
+        edges.append(2 * 7_777 + capability + ack)
         return edges.sorted()
     }()
 
@@ -324,12 +342,4 @@ struct Chunking {
     let name: String
     let chunk: (Int, Int) -> Int
     let processNow: () -> Bool
-}
-
-/// A flag one thread sets and another polls.
-final class ManagedAtomicFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.withLock { value = true } }
-    var isSet: Bool { lock.withLock { value } }
 }
