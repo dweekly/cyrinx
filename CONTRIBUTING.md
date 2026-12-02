@@ -82,6 +82,7 @@ On Linux x86_64, to reproduce CI exactly:
 
 ```sh
 exports="$(scripts/ci/toolchain.sh shell swift static jdk kotlin android)" && eval "$exports"
+python3 -m venv .venv                                  # if this checkout has none
 .venv/bin/pip install -r scripts/ci/requirements.txt   # the pinned clang-format
 export PATH="$PWD/.venv/bin:$PATH"                     # so format-check.sh uses it
 export GRADLE_USER_HOME="$HOME/.cache/cyrinx-ci/gradle"   # Gradle sees only the pinned JDKs

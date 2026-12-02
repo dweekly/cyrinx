@@ -21,8 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
-LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*<?([^\s>]+)>?", re.M)
+# Inline links, with an optional title in double quotes, single quotes or parentheses.
+LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
+# Reference definitions; the destination may be on the line after the label.
+REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*\n?[ \t]*<?([^\s>]+)>?", re.M)
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -82,11 +84,14 @@ def self_test():
                                           "[spec]: ../absent-reference.md\n[ok]: ../present.md\n\n"
                                           "1. A list item with a code sample:\n\n   ```text\n"
                                           "   [example](example-in-fence.md)\n   ```\n\n"
-                                          "````\n```\n[nested](nested-in-fence.md)\n````\n")
+                                          "````\n```\n[nested](nested-in-fence.md)\n````\n\n"
+                                          "[titled](absent-titled.md 'Title')\n\n"
+                                          "[wrapped]:\n  absent-wrapped.md\n")
         files = ["present.md", "docs/doc.md"]
         broken, checked = broken_links(root, files, tracked_paths(files))
-    expected = ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md", "docs/doc.md: ../absent-reference.md"]
-    if broken != expected or checked != 6:
+    expected = ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md", "docs/doc.md: absent-titled.md",
+                "docs/doc.md: ../absent-reference.md", "docs/doc.md: absent-wrapped.md"]
+    if broken != expected or checked != 8:
         print(f"self-test failed: broken={broken} checked={checked}", file=sys.stderr)
         return 1
     print("self-test passed: missing, untracked and reference-style targets were reported; links in "
@@ -99,9 +104,11 @@ def main(argv):
         return self_test()
     files = subprocess.run(["git", "ls-files", "-z", "*.md"], cwd=ROOT, check=True,
                            capture_output=True).stdout.decode().split("\0")
-    files = [name for name in files if name]
-    tracked = tracked_paths(subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
-                                           capture_output=True).stdout.decode().split("\0")[:-1])
+    # Tracked files that are also in the working tree, so an unstaged deletion counts as missing.
+    files = [name for name in files if name and (ROOT / name).exists()]
+    tracked = tracked_paths(name for name in subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout.decode().split("\0")[:-1]
+        if (ROOT / name).exists())
     broken, checked = broken_links(ROOT, files, tracked)
     for line in broken:
         print(f"broken link: {line}", file=sys.stderr)
