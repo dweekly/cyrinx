@@ -399,22 +399,8 @@ session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const sessi
     return peer;
 }
 
-static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
-    session_peer_t *peer = NULL;
-    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
-        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
-            peer = &session->peers[i];
-        }
-    }
-    uint8_t security =
-        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
-    if (peer == NULL) {
-        peer = session_admit_peer(session, beacon);
-        if (peer != NULL) {
-            session_connection_peer_observed(session, peer); /* a connection can outlive its observation */
-        }
-        return;
-    }
+static void refresh_peer(cyrinx_session_engine_t *session, session_peer_t *peer,
+                         const session_beacon_t *beacon, uint8_t security) {
     peer->last_heard = session->now;
     peer->beacons += peer->beacons < UINT32_MAX ? 1u : 0u;
     uint64_t bits = security != peer->security ? CYRINX_SESSION_PEER_SECURITY_CHANGED : 0u;
@@ -436,7 +422,26 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     peer->security = security;
     peer->flags = beacon->flags;
     publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, bits);
-    session_connection_peer_observed(session, peer); /* in the same commit as the update */
+}
+
+static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
+    session_peer_t *peer = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
+        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
+            peer = &session->peers[i];
+        }
+    }
+    uint8_t security =
+        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
+    if (peer == NULL) {
+        (void)session_admit_peer(session, beacon);
+    } else {
+        refresh_peer(session, peer, beacon, security);
+    }
+    /* After the observation's own change. A connection can outlive its
+     * peer's observation and discovery may refuse to admit it again, so the
+     * offer is checked against the connection whatever discovery did. */
+    session_connection_offer(session, beacon->sender, security, beacon->version_min, beacon->version_max);
 }
 
 /* Our wire id with another nonce: two endpoints drew the same id, or someone
@@ -842,6 +847,8 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
                           CYRINX_STATUS_OK);
             memset(session->peers, 0, sizeof(session->peers));
             memset(&session->conn, 0, sizeof(session->conn));
+            memset(session->retired_peer, 0, sizeof(session->retired_peer));
+            memset(session->retired_association, 0, sizeof(session->retired_association));
             session->inbound_window_end = 0;
             session->busy_until = 0;
             session->deferrals = 0;

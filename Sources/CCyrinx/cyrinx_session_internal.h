@@ -55,7 +55,13 @@ typedef struct session_connection {
     uint64_t lease_end;         /* responder: the granted turn ends here */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
+    uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
+    bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
 } session_connection_t;
+
+/* Inbound attempts that ended here, so a late retry of one never reopens it
+ * after another connection has come and gone. Kept for the run. */
+#define SESSION_RETIRED_ATTEMPTS 4u
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
@@ -119,6 +125,9 @@ struct cyrinx_session_engine {
 
     /* Connections and turns (C3-18). */
     session_connection_t conn;
+    uint32_t retired_peer[SESSION_RETIRED_ATTEMPTS]; /* with retired_association: a ring, 0 = empty */
+    uint32_t retired_association[SESSION_RETIRED_ATTEMPTS];
+    uint32_t retired_next;
     uint64_t next_connection_id; /* unique within an epoch */
     uint64_t inbound_window_end; /* no new inbound association before this tick */
     uint64_t associations_ignored;
@@ -212,8 +221,11 @@ bool session_connection_live(const cyrinx_session_engine_t *session);
 bool session_connection_quiet(const cyrinx_session_engine_t *session);
 /* The run is ending: a nonterminal connection becomes `state` for `reason`. */
 void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason);
-/* A beacon from a known peer was applied (new or updated observation). */
-void session_connection_peer_observed(cyrinx_session_engine_t *session, const session_peer_t *peer);
+/* A beacon was heard from `wire_id` with this security mechanism and version
+ * range: checked against a live connection to it whether or not discovery
+ * admitted or updated an observation. */
+void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
+                              uint8_t version_min, uint8_t version_max);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 
 #endif /* CYRINX_SESSION_INTERNAL_H */

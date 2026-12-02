@@ -90,14 +90,17 @@ typedef enum {
     CYRINX_SESSION_REASON_CANCEL_DURING_RENDER = 34,
     CYRINX_SESSION_REASON_CANCEL_AFTER_RENDER = 35,
     CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT = 36, /* inbound: no new block in time */
-    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* inbound: the peer started another message */
+    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* the peer started another message or association */
     CYRINX_SESSION_REASON_MAILBOX_FULL = 38,       /* inbound: complete but no mailbox slot */
     CYRINX_SESSION_REASON_INTEGRITY = 39,          /* inbound: every block arrived, digest wrong */
     CYRINX_SESSION_REASON_CONNECTION_ENDED = 40,   /* the connection closed or failed first */
     CYRINX_SESSION_REASON_RETRIES_EXHAUSTED = 41,  /* reliable: max_rounds without a receipt */
     CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,     /* reliable: the peer's mailbox was full */
     CYRINX_SESSION_REASON_PROFILE_INVALID = 43,    /* block size or frame capacity out of range */
-    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44    /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
+    /* 45 is taken by the transfers (C3-19). Connections (C3-18): */
+    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46 /* the leader's longest lease is shorter than the
+                                                      follower's return time */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */

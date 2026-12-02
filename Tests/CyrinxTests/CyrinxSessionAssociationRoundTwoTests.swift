@@ -1,0 +1,133 @@
+import CCyrinx
+import Foundation
+import Testing
+
+/// C3-18 review, round 2 (2026-12-01): strict timing and one regression test
+/// per finding. Hand-driven engines; simulation only.
+@Suite struct CyrinxSessionAssociationRoundTwoTests {
+    private func request(_ pair: HandPair, _ tag: UInt32, timing: UInt8? = nil) -> [UInt8] {
+        makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: tag, timing: timing)
+    }
+
+    private func connectionChanges(_ engine: SessionEngine, _ cursor: UInt64) -> [cyrinx_session_change_t] {
+        var changes: [cyrinx_session_change_t] = []
+        while case (CYRINX_STATUS_OK, let commit?) = engine.peek(cursor) {
+            changes += commit.changes.filter { $0.kind == CYRINX_SESSION_CHANGE_CONNECTION.rawValue }
+            engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        return changes
+    }
+
+    /// The reviewer's pairing: a 3,328-tick initiator lease, a 3,500-tick
+    /// responder airtime. Both refuse with the same reason; neither is active.
+    @Test func aLeaseTooShortForTheResponderToReturnIsRefusedOnBothSides() throws {
+        let outcome = try Election.run(seed: 1, faults: AirFaults(), symmetric: false) { node, config in
+            if node == 0 { config.turn_lease_ticks = 3328 } else { config.control_airtime_ticks = 3500 }
+        }
+        let refused = CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue
+        #expect(outcome.states.allSatisfy { $0 == CYRINX_SESSION_CONNECTION_FAILED.rawValue })
+        #expect(outcome.reasons == [refused, refused], "\(outcome.reasons)")
+        let air = try #require(outcome.air)
+        #expect(!air.connectionLog.contains { $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue })
+        // Equal lease and return time is compatible.
+        let fits = try Election.run(seed: 1, faults: AirFaults(), symmetric: false) { node, config in
+            if node == 0 { config.turn_lease_ticks = 3584 } else { config.control_airtime_ticks = 3500 }
+        }
+        #expect(fits.states.allSatisfy { $0 == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue }, "\(fits.reasons)")
+    }
+
+    @Test func eachSideAdvertisesItsTimingAndRefusesByHand() throws {
+        let responder = try HandPair(heard: false)
+        let accept = try #require(sentControl(responder.hear(request(responder, 0x600, timing: 12))))
+        #expect(accept[0] == 0x13 && accept[13] == 13, "the acceptance carries the return time")
+        #expect(responder.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+        responder.done()
+        #expect(responder.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
+        let initiator = try HandPair()
+        #expect(try #require(initiator.connect())[13] == 96, "the request carries the longest lease")
+        initiator.done()
+        initiator.hear(
+            makeAssociation(
+                request: false, sender: initiator.peerId, target: initiator.local, tag: initiator.tag, timing: 97))
+        #expect(initiator.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
+        #expect(initiator.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
+        #expect(initiator.inFlight == nil, "no grant")
+    }
+
+    @Test func theConnectedPeersOfferIsCheckedWhenAdmissionIsRateLimited() throws {
+        let pair = try HandPair()
+        pair.activeInitiator()
+        pair.engine.now += 46_000  // its observation has expired; the connection has not
+        for sender: UInt32 in 0x100...0x103 { pair.hear(makeBeacon(sender: sender, nonce: 1)) }
+        pair.hear(makeBeacon(sender: pair.peerId, nonce: 7, flags: 1 << 2))
+        #expect(!pair.engine.peers().contains { $0.wire_id == pair.peerId }, "admission refused it")
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY.rawValue)
+    }
+
+    @Test func aRetryOfAClosedAttemptStaysClosedAfterAnotherConnection() throws {
+        let pair = try HandPair(heard: false)
+        pair.hear(request(pair, 0x300))
+        pair.done()
+        pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
+        pair.hear(makeBeacon(sender: 0x99, nonce: 1))
+        let other = try #require(pair.engine.peers().first { $0.wire_id == 0x99 })
+        let step = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = other.handle }
+        pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = step.handle }
+        pair.engine.now += 5000
+        pair.hear(request(pair, 0x300))
+        #expect(pair.connection.id == 2 && pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+    }
+
+    @Test func aCrossedRequestAfterTheFinalOneKeepsItsReplyWindow() throws {
+        let pair = try HandPair(peerId: 1) { $0.establish_attempts = 1 }  // the local id is larger
+        _ = pair.connect()
+        let sent = pair.engine.now
+        pair.done()
+        pair.hear(request(pair, 0x10_0003))  // crossed: the smaller endpoint answers ours
+        #expect(pair.engine.timerDeadline >= sent + 2 * 2000 + 3200)
+        pair.engine.now = sent + 2960
+        pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+    }
+
+    @Test func aNewerInboundAttemptGetsItsOwnConnectionAndEndsTheOldOne() throws {
+        let pair = try HandPair(heard: false)
+        let cursor = pair.engine.subscribe().0.handle
+        pair.hear(request(pair, 123))
+        pair.done()
+        pair.engine.now += 3000
+        pair.hear(request(pair, 456))
+        #expect(pair.connection.id == 2 && pair.tag == 456)
+        let ended = connectionChanges(pair.engine, cursor).filter { $0.handle == 1 }.last
+        #expect(ended?.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
+        #expect(ended?.reason == CYRINX_SESSION_REASON_SUPERSEDED.rawValue)
+        let stale = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = 1 }
+        #expect(stale.reason == CYRINX_SESSION_REASON_CONNECTION_UNKNOWN.rawValue)
+    }
+
+    @Test func connectRefusesAnExpiredObservationAndAClosingConnection() throws {
+        let expired = try HandPair()
+        let handle = expired.engine.peers()[0].handle
+        expired.engine.now += 46_000  // before the delayed timer
+        let late = expired.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = handle }
+        #expect(late.reason == CYRINX_SESSION_REASON_PEER_UNKNOWN.rawValue && expired.connection.id == 0)
+        let closing = try HandPair()
+        closing.activeInitiator()
+        closing.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = closing.connection.id }
+        let again = closing.engine.step(CYRINX_SESSION_INPUT_CONNECT) {
+            $0.handle = closing.engine.peers()[0].handle
+        }
+        #expect(again.status == CYRINX_STATUS_ERR_BUSY)
+        #expect(again.reason == CYRINX_SESSION_REASON_CONNECTION_BUSY.rawValue)
+    }
+
+    @Test func nothingIsSentPastTheLinkDeadline() throws {
+        let pair = try HandPair()
+        pair.activeInitiator()
+        pair.engine.now += 90_001  // the timer is late; an observation command comes first
+        #expect(sentControl(pair.engine.subscribe().0) == nil)
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue, "the timer ends it")
+        pair.fire()
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
+    }
+}
