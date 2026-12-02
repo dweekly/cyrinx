@@ -71,6 +71,8 @@ _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_duplicates) == 2
  * peak, beyond the chirp's main correlation lobe, so a transmission that
  * restarted within the peak search span is still found. */
 #define SRX_LOBE_SKIP 64u
+/* Lags between fresh window-energy sums in detection. */
+#define SRX_ENERGY_RESUM 1024u
 #define SRX_HISTORY_SLACK 16384u
 #define SRX_DEFAULT_EVENTS 16u
 #define SRX_GAPS CYRINX_STREAM_RX_GAP_RECORDS
@@ -106,7 +108,6 @@ struct cyrinx_stream_rx {
     double *chirp;
     double chirp_energy;
     double *det_time;
-    double *det_prefix;
     double *det_ref_re;
     double *det_ref_im;
     double *det_x_re;
@@ -335,7 +336,7 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *profile,
              srx_layout_add(&total, &plan->off_last, plan->payload_bytes + plan->n_blocks) &&
              srx_layout_add(&total, &plan->off_chirp, SRX_CHIRP_LEN * sizeof(double)) &&
              srx_layout_add(&total, &plan->off_det,
-                            ((uint64_t)SRX_DETECT_FFT * 2u + 1u + 4u * SRX_DETECT_HALF) * sizeof(double));
+                            ((uint64_t)SRX_DETECT_FFT + 4u * SRX_DETECT_HALF) * sizeof(double));
     if (!ok) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
     }
@@ -491,8 +492,7 @@ cyrinx_abi_status_t cyrinx_stream_rx_create(const cyrinx_profile_v2_t *profile,
     rx->chirp = (double *)(base + plan.off_chirp);
     double *det = (double *)(base + plan.off_det);
     rx->det_time = det;
-    rx->det_prefix = det + SRX_DETECT_FFT;
-    rx->det_ref_re = rx->det_prefix + SRX_DETECT_FFT + 1;
+    rx->det_ref_re = det + SRX_DETECT_FFT;
     rx->det_ref_im = rx->det_ref_re + SRX_DETECT_HALF;
     rx->det_x_re = rx->det_ref_im + SRX_DETECT_HALF;
     rx->det_x_im = rx->det_x_re + SRX_DETECT_HALF;
@@ -793,6 +793,20 @@ static void srx_queue_commit(cyrinx_stream_rx_t *rx) {
     }
 }
 
+static double srx_square(float sample) {
+    double v = (double)sample;
+    return isfinite(v) ? v * v : 0.0;
+}
+
+/* Energy of the chirp-length window at x[0], summed directly. */
+static double srx_window_energy(const float *x) {
+    double e = 0.0;
+    for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+        e += srx_square(x[k]);
+    }
+    return e;
+}
+
 /* Normalized chirp correlation of `n_lags` lags from search_pos on one
  * channel. Returns the offset of the first lag at or above the threshold
  * among the first `limit` lags, or `limit` when none is. */
@@ -801,15 +815,12 @@ static uint64_t srx_detect_channel(cyrinx_stream_rx_t *rx, uint32_t channel, uin
     const float *x = rx->hist[channel] + (rx->search_pos - rx->hist_start);
     uint64_t take = n_lags + SRX_CHIRP_LEN - 1;
     double *t = rx->det_time;
-    double *prefix = rx->det_prefix;
-    prefix[0] = 0.0;
     for (uint64_t j = 0; j < take; ++j) {
         double v = (double)x[j];
         if (!isfinite(v)) {
             v = 0.0; /* detection only; the decoder still sees the raw sample */
         }
         t[j] = v;
-        prefix[j + 1] = prefix[j] + v * v;
     }
     if (take < SRX_DETECT_FFT) {
         memset(t + take, 0, (size_t)(SRX_DETECT_FFT - take) * sizeof(double));
@@ -823,8 +834,24 @@ static uint64_t srx_detect_channel(cyrinx_stream_rx_t *rx, uint32_t channel, uin
     }
     srx_fft_inverse(rx, rx->det_x_re, rx->det_x_im, t);
     double threshold2 = rx->threshold * rx->threshold * rx->chirp_energy;
+    /* Window energy by a sliding sum, summed afresh every SRX_ENERGY_RESUM lags
+     * and whenever the sliding value falls below a millionth of the last fresh
+     * sum: after loud samples leave the window, cancellation would otherwise
+     * lose a quiet window's energy entirely (a prefix-sum difference did, so a
+     * frame at 1e-6 after a 0.8 prefix was never detected in one push). */
+    double energy = 0.0;
+    double fresh = 0.0;
+    uint64_t since = SRX_ENERGY_RESUM;
     for (uint64_t j = 0; j < limit; ++j) {
-        double energy = prefix[j + SRX_CHIRP_LEN] - prefix[j];
+        if (j > 0 && since < SRX_ENERGY_RESUM) {
+            energy += srx_square(x[j + SRX_CHIRP_LEN - 1]) - srx_square(x[j - 1]);
+        }
+        if (since >= SRX_ENERGY_RESUM || energy < 1e-6 * fresh) {
+            energy = srx_window_energy(x + j);
+            fresh = energy;
+            since = 0;
+        }
+        since += 1;
         if (!(energy > 0.0)) {
             continue;
         }

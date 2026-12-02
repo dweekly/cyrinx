@@ -335,8 +335,10 @@ extension SRX {
         capture.interleaved.withUnsafeBufferPointer { buffer in
             var position = 0
             for chunk in chunks {
-                rx.push(buffer, from: position, to: position + chunk)
-                position += chunk
+                // A schedule may sum past the capture's end; never push past it.
+                let end = min(position + chunk, capture.sampleFrames)
+                rx.push(buffer, from: position, to: end)
+                position = end
                 let action = rng.below(8)
                 if action < 6 {
                     rx.process()

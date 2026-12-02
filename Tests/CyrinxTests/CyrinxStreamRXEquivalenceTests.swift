@@ -582,6 +582,33 @@ extension CyrinxStreamRXEquivalenceTests {
         #expect(frames.first?.decision.blocksOk == UInt32(sizes.blocks))
     }
 
+    /// The landing review's dynamic-range case: 3,000 samples at 0.8, 5,000 zeros, a profile-3
+    /// frame scaled by 1e-6, then 6,000 zeros. The frame is found and decoded the same whether
+    /// the capture arrives in one push or in 480-sample pushes (one push used to find nothing,
+    /// because the quiet window's energy was lost behind the loud prefix).
+    @Test func quietFrameAfterLoudPrefixIsFoundInAnyPushSchedule() throws {
+        let profile = try #require(SRX.profile(3))
+        let sizes = try #require(C3V2.sizes(profile))
+        let frame = try #require(C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: 68)))
+        let start = 8_000
+        let samples =
+            [Float](repeating: 0.8, count: 3_000) + [Float](repeating: 0, count: 5_000)
+            + frame.map { $0 * 1e-6 }
+            + [Float](repeating: 0, count: 6_000)
+        let reference = try #require(
+            SRX.batch(profile, primary: Array(samples[start..<(start + frame.count)]), secondary: nil))
+        #expect(reference.blocksOk == UInt32(sizes.blocks))
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples, frameStarts: [], frameSamples: 0, payloads: [])
+        for chunks in [[samples.count], [Int](repeating: 480, count: samples.count / 480 + 1)] {
+            let rx = try #require(SRX.receiver(profile, for: capture))
+            let frames = SRX.feed(rx, capture, chunks: chunks).compactMap(\.frame)
+            let summary = frames.map { ($0.frameStart, $0.decision.blocksOk) }
+            #expect(frames.map(\.frameStart) == [UInt64(start)], "chunks \(chunks.count): \(summary)")
+            #expect(frames.first?.decision.blocksOk == UInt32(sizes.blocks), "chunks \(chunks.count)")
+        }
+    }
+
     /// A gap that ends at the largest absolute index: the worker reports it and then idles,
     /// without forming an index past the end of its history, and further audio is refused.
     @Test func gapToTheLargestIndexLeavesTheWorkerIdle() throws {

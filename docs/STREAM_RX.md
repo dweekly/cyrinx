@@ -77,7 +77,7 @@ that the worker allocates only through the configured allocator (issue #186).
 
 1. **Detection.** The worker scans chirp lags in order. Each block correlates up
    to 12,289 lags against the profile's preamble chirp with one 16,384-point
-   FFT, normalized by the energy of each 4,096-sample window. A block runs once
+   FFT, normalized by the energy of each 4,096-sample window (a sliding sum, summed afresh every 1,024 lags and whenever it drops below a millionth of the last fresh sum, so a quiet frame right after loud audio keeps its energy). A block runs once
    at least 2,048 new lags are available. Every channel is scanned; the
    earliest lag on any channel whose normalized correlation reaches the
    threshold (default 0.12, configurable in (0, 1]) starts a peak search on that
@@ -193,7 +193,16 @@ block although the frame alone decodes all of them; and on a clock-corrected
 profile the resampling grid starts at the decode window rather than the
 recording, which at very low signal-to-noise ratio changed 9 recovered blocks
 of 32 into 8. The guarantee is therefore the narrower one in the header: the
-delivered frame carries what the batch decoder returns for the decode window.
+delivered frame carries what the batch decoder returns for the decode window. The event's frame start is the chirp the worker
+detected; when the decoder synchronized on a stronger chirp later in the same
+window (a transmission cut off after part of its chirp and restarted at once),
+the payload is the restart's but the start sample is the cut-off chirp's
+(issue #203). Also known (issue #203): when a gap is declared right at the end
+of a frame whose peak came from an unconfirmed secondary channel (the
+primary's chirp too weak to confirm, the secondary later), the worker measures
+readiness from the later secondary peak, finds the frame incomplete at the
+gap, and abandons it, although the audio before the gap holds the whole frame
+on the primary and the batch decoder recovers it.
 
 ## Discontinuities and reacquisition
 
@@ -342,6 +351,10 @@ made.
   captures with a real route glitch.
 - A failed frame reported ahead of a stronger reflection that decodes (issue
   #192).
+- The differences from decoding a frame alone listed above: a strong transient
+  in the tail margin and the clock-correction grid (issue #192); frame-start
+  attribution after a restart inside the window, and a frame abandoned at a gap
+  after an unconfirmed secondary peak (issue #203).
 - An over-the-air rerun with the current duplicate rule: the one observed
   duplicate (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
