@@ -101,25 +101,32 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
     }
 
     /// Rounds spent on a message travel in bits 24-31 of its change detail,
-    /// published whenever they change (here: three starved turns).
+    /// published whenever they change: here a one-frame message whose frame
+    /// the sink refuses twice, so rounds 2 and 3 are planned with no
+    /// progress to publish. Starved turns are counted apart from rounds
+    /// (C3-22), so they do not appear here.
     @Test func roundCountsArePublishedWhenTheyChange() throws {
-        let link = try connected(105) { node, config in
-            config.max_rounds = 3
-            if node == 0 { config.turn_lease_ticks = 4096 }
+        let link = try connected(105) { _, config in (config.frames_per_turn, config.max_rounds) = (1, 3) }
+        var refusals = 2
+        link.air.sinkRefuses = { node, bulk in
+            guard node == 0, bulk, refusals > 0 else { return false }
+            refusals -= 1
+            return true
         }
-        let cursor = link.nodes[1].subscribe().0.handle
-        let sent = link.send(1, [1])
+        let cursor = link.nodes[0].subscribe().0.handle
+        let sent = link.send(0, messageBytes(11 * 248, seed: 9))
         var rounds: [UInt32] = []
         link.run(until: link.air.now + 400_000) {
-            while case (CYRINX_STATUS_OK, let commit?) = link.nodes[1].peek(cursor) {
+            while case (CYRINX_STATUS_OK, let commit?) = link.nodes[0].peek(cursor) {
                 rounds += commit.changes.filter {
                     $0.kind == CYRINX_SESSION_CHANGE_TRANSFER.rawValue && $0.handle == sent.handle
                 }.map { $0.detail >> 24 }
-                link.nodes[1].acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+                link.nodes[0].acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
             }
-            return link.transfer(1, sent.handle)?.state == terminal
+            return link.transfer(0, sent.handle)?.state == terminal
         }
-        let view = try #require(link.transfer(1, sent.handle))
+        let view = try #require(link.transfer(0, sent.handle))
+        #expect(refusals == 0 && view.outcome == CYRINX_SESSION_OUTCOME_BEST_EFFORT_COMPLETE)
         #expect(view.rounds == 3 && rounds.last == 3)
         #expect(Set(rounds).isSuperset(of: [1, 2, 3]))
     }
