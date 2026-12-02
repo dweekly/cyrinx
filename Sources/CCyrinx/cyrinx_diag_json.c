@@ -10,7 +10,6 @@
  */
 #include "cyrinx/cyrinx_diag_bundle.h"
 
-#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -103,28 +102,33 @@ static void put_double(json_writer *w, double value) {
         return;
     }
     /* snprintf writes the decimal point of the calling thread's locale, which
-     * can be several bytes (U+066B in Arabic locales). Replace it with '.', and
-     * accept only the characters a JSON number may hold, so the output is the
-     * same in every locale. */
-    const struct lconv *conventions = localeconv();
-    const char *point =
-        conventions != NULL && conventions->decimal_point != NULL ? conventions->decimal_point : ".";
-    size_t point_length = strlen(point);
+     * can be several bytes (U+066B in Arabic locales). "%.17g" otherwise
+     * writes only ASCII digits, signs and 'e', so the one run of any other
+     * bytes, before the exponent, is the decimal point: it becomes '.'. No
+     * locale state is read, so concurrent exports in other locales cannot
+     * change the result. */
     char number[64];
     size_t out = 0;
+    bool seen_point = false;
+    bool seen_exponent = false;
     for (size_t i = 0; i < (size_t)n;) {
-        if (point_length != 0u && (size_t)n - i >= point_length &&
-            memcmp(text + i, point, point_length) == 0) {
-            number[out++] = '.';
-            i += point_length;
+        char c = text[i];
+        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == 'e') {
+            seen_exponent = seen_exponent || c == 'e';
+            number[out++] = c;
+            i += 1u;
             continue;
         }
-        char c = text[i++];
-        if (!((c >= '0' && c <= '9') || c == '-' || c == '+' || c == 'e' || c == '.')) {
+        if (seen_point || seen_exponent) {
             put_text(w, "null");
             return;
         }
-        number[out++] = c;
+        while (i < (size_t)n &&
+               !((text[i] >= '0' && text[i] <= '9') || text[i] == '-' || text[i] == '+' || text[i] == 'e')) {
+            i += 1u;
+        }
+        number[out++] = '.';
+        seen_point = true;
     }
     put(w, number, out);
 }

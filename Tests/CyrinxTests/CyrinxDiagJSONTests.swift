@@ -234,6 +234,31 @@ import Testing
         }
     }
 
+    /// Review finding (round 3): the decimal point was read from shared locale state, which another
+    /// thread's export in a different locale could change mid-export. Exports running concurrently
+    /// in the C and German locales all give the reference bytes. (On macOS the race did not
+    /// reproduce with the old code either; the reviewer's reproduction was on glibc.)
+    @Test func concurrentExportsInDifferentLocalesAgree() async throws {
+        let bundle = try Self.fixtureBundle()
+        let (_, reference) = Self.json(bundle)
+        let results = await withTaskGroup(of: Bool.self) { group in
+            for worker in 0..<8 {
+                group.addTask {
+                    let name = worker % 2 == 0 ? "de_DE.UTF-8" : "C"
+                    guard let locale = newlocale(LC_NUMERIC_MASK, name, nil) else { return false }
+                    let previous = uselocale(locale)
+                    defer {
+                        uselocale(previous)
+                        freelocale(locale)
+                    }
+                    return (0..<200).allSatisfy { _ in Self.json(bundle) == (CYRINX_STATUS_OK, reference) }
+                }
+            }
+            return await group.reduce(into: [Bool]()) { $0.append($1) }
+        }
+        #expect(results.count == 8 && results.allSatisfy { $0 })
+    }
+
     /// A session commit that still carries an identity (made by relabelling a lifecycle change
     /// and re-signing) is exported like an undecodable record: no fields, only the digest.
     @Test func unredactedCommitsAreExportedWithoutTheirFields() throws {
