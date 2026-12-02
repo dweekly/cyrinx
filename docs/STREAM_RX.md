@@ -77,7 +77,7 @@ that the worker allocates only through the configured allocator (issue #186).
 
 1. **Detection.** The worker scans chirp lags in order. Each block correlates up
    to 12,289 lags against the profile's preamble chirp with one 16,384-point
-   FFT, normalized by the energy of each 4,096-sample window. A block runs once
+   FFT, normalized by the energy of each 4,096-sample window (a sliding sum, summed afresh every 1,024 lags and whenever it drops below a millionth of the last fresh sum, so a quiet frame right after loud audio keeps its energy). A block runs once
    at least 2,048 new lags are available. Every channel is scanned; the
    earliest lag on any channel whose normalized correlation reaches the
    threshold (default 0.12, configurable in (0, 1]) starts a peak search on that
