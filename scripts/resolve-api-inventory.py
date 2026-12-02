@@ -10,6 +10,7 @@ conflicts from the data instead of by hand:
    reviewed metadata (presence, disposition, decision, compatibility,
    replacement, removal target, platforms) differ from each other and neither
    matches the merge base, stop and name the IDs: a person must settle those.
+   A record one side deleted and the other left unchanged stays deleted.
 2. Regenerate the technical fields from the working tree's sources, as
    `check-api-inventory.sh --write` does (skipped with --no-regenerate).
    Removal records, reviewed on either side, keep their review state.
@@ -87,7 +88,10 @@ def merge_symbol(
 ) -> dict[str, Any] | None:
     """Merge one stable ID; raise MergeConflict for a real conflict."""
     if ours is None or theirs is None:
-        return theirs if ours is None else ours
+        remaining = theirs if ours is None else ours
+        # One side deleted the record outright and the other left it as it was
+        # at the merge base: the deletion stands.
+        return None if base is not None and remaining == base else remaining
     if ours == theirs:
         return ours
     ours_reviewed = ours.get("reviewState") == CHECKER.REVIEWED

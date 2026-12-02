@@ -224,6 +224,13 @@ class ResolveTests(SyntheticHistory):
         merged = RESOLVER.merge_symbol(ADD_X["id"], None, ADD_X, pending)
         self.assertEqual(merged, ADD_X)
 
+    def test_a_record_deleted_on_one_side_stays_deleted(self):
+        self.assertIsNone(RESOLVER.merge_symbol(KEEP["id"], KEEP, KEEP, None))
+        self.assertIsNone(RESOLVER.merge_symbol(KEEP["id"], KEEP, None, KEEP))
+        changed = c_symbol("cyrinx_keep", "a.h", decision="A revised decision.")
+        self.assertEqual(RESOLVER.merge_symbol(KEEP["id"], KEEP, None, changed), changed)
+        self.assertEqual(RESOLVER.merge_symbol(ADD_X["id"], None, ADD_X, None), ADD_X)
+
     def test_one_sided_reclassification_is_not_a_conflict(self):
         changed = c_symbol("cyrinx_keep", "a.h", decision="A revised decision.")
         merged = RESOLVER.merge_symbol(KEEP["id"], KEEP, KEEP, changed)
