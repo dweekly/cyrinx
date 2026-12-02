@@ -312,10 +312,5 @@ struct Chunking {
     let processNow: () -> Bool
 }
 
-/// A flag one thread sets and another polls.
-final class ManagedAtomicFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.withLock { value = true } }
-    var isSet: Bool { lock.withLock { value } }
-}
+// ManagedAtomicFlag, a flag one thread sets and another polls, is shared with
+// CyrinxDiagRecorderTests.swift, which declares it.
