@@ -476,6 +476,19 @@ static void put_section_header(uint8_t *at, uint32_t type, uint32_t flags, uint6
     cyrinx_sha256(at + CYRINX_DIAG_BUNDLE_SECTION_HEADER_BYTES, (size_t)body_length, at + 16);
 }
 
+/* True when [a, a + a_len) and [b, b + b_len) share a byte; ends saturate
+ * instead of wrapping. */
+static bool overlaps(const void *a, uint64_t a_len, const void *b, uint64_t b_len) {
+    if (a == NULL || b == NULL || a_len == 0u || b_len == 0u) {
+        return false;
+    }
+    const uintptr_t a0 = (uintptr_t)a;
+    const uintptr_t b0 = (uintptr_t)b;
+    const uintptr_t a1 = a_len > UINTPTR_MAX - a0 ? UINTPTR_MAX : a0 + (uintptr_t)a_len;
+    const uintptr_t b1 = b_len > UINTPTR_MAX - b0 ? UINTPTR_MAX : b0 + (uintptr_t)b_len;
+    return a0 < b1 && b0 < a1;
+}
+
 static cyrinx_abi_status_t write_bundle(const char *source_revision,
                                         const cyrinx_diag_bundle_source_t *sources, uint32_t source_count,
                                         const cyrinx_diag_raw_section_t *raw_sections, uint32_t raw_count,
@@ -544,6 +557,23 @@ static cyrinx_abi_status_t write_bundle(const char *source_revision,
     if (out == NULL || out_capacity < total) {
         *out_bytes = (size_t)total;
         return CYRINX_STATUS_ERR_BUFFER_TOO_SMALL;
+    }
+    /* The inputs are read while the bundle is written, so the bytes written
+     * may not share any byte with them. */
+    if (overlaps(out, total, source_revision, revision) ||
+        overlaps(out, total, sources, (uint64_t)source_count * sizeof(*sources)) ||
+        overlaps(out, total, raw_sections, (uint64_t)raw_count * sizeof(*raw_sections))) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    for (uint32_t i = 0; i < source_count; ++i) {
+        if (overlaps(out, total, sources[i].records, sources[i].records_bytes)) {
+            return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+        }
+    }
+    for (uint32_t i = 0; i < raw_count; ++i) {
+        if (overlaps(out, total, raw_sections[i].bytes, raw_sections[i].length)) {
+            return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+        }
     }
 
     /* Records and raw sections first, so the manifest can carry their digest. */

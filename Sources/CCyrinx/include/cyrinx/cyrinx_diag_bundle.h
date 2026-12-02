@@ -103,7 +103,9 @@ typedef struct cyrinx_diag_bundle_source {
  * Size query: with out NULL and out_capacity 0, or any capacity below the
  * bundle's size, returns CYRINX_STATUS_ERR_BUFFER_TOO_SMALL and writes the
  * size needed to *out_bytes and nothing else. A bundle over
- * CYRINX_DIAG_BUNDLE_MAX_BYTES is UNSUPPORTED. On success writes the bundle
+ * CYRINX_DIAG_BUNDLE_MAX_BYTES is UNSUPPORTED. The bundle's bytes may not
+ * overlap any input (the revision, the source and raw-section arrays, records
+ * or raw bytes): that is INVALID_ARGUMENT. On success writes the bundle
  * and its size. On any other failure nothing is written. The same inputs
  * always give the same bytes. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_bundle_write(const char *source_revision,

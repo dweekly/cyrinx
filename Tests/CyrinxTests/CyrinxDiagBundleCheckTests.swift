@@ -143,4 +143,38 @@ import Testing
         let status = Diag.withSources([first, second]) { Diag.write("r", $0, nil, nil, 0, &written) }
         #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT && written == 0)
     }
+
+    /// Review finding (round 3): records drained into a buffer that is then also the bundle's
+    /// output were overwritten before being copied. An output overlapping any input is refused
+    /// with nothing written; an output after the records in the same allocation is accepted.
+    @Test func anOutputOverlappingTheRecordsIsRefused() throws {
+        let recorder = try Diag.Recorder()
+        for i in 0..<20 {
+            _ = cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, UInt32(i), 2, 3)
+        }
+        let source = try Diag.source(recorder)
+        let expected = try Diag.bundle([source], revision: "01234567890").get()
+        let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(
+            capacity: source.records.count + expected.count)
+        defer { buffer.deallocate() }
+        _ = buffer.initialize(from: source.records + [UInt8](repeating: 0x5A, count: expected.count))
+        let before = Array(buffer)
+        var described = cyrinx_diag_bundle_source_t()
+        described.records = UnsafePointer(buffer.baseAddress)
+        described.records_bytes = UInt64(source.records.count)
+        described.counters = source.counters
+        for shift in [0, 1, source.records.count - 1] {
+            var written = 0
+            let status = cyrinx_diag_bundle_write(
+                "01234567890", &described, 1, buffer.baseAddress! + shift, buffer.count - shift, &written)
+            #expect(status == CYRINX_STATUS_ERR_INVALID_ARGUMENT && written == 0, "shift \(shift)")
+            #expect(Array(buffer) == before)
+        }
+        var written = 0
+        let after = buffer.baseAddress! + source.records.count
+        let status = cyrinx_diag_bundle_write("01234567890", &described, 1, after, expected.count, &written)
+        #expect(
+            status == CYRINX_STATUS_OK && Array(UnsafeBufferPointer(start: after, count: written)) == expected
+        )
+    }
 }
