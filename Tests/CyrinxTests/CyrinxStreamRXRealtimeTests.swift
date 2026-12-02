@@ -229,6 +229,24 @@ import Testing
         #expect(checks > 1)
     }
 
+    /// A decode the decoder could not get memory for is not reported as a bad frame: process
+    /// returns ERR_INTERNAL with nothing queued, and the next call decodes the same candidate,
+    /// delivering exactly the batch decision once.
+    @Test func decoderResourceFailureLeavesTheFramePending() throws {
+        let fixture = try Equivalence.makeCase(id: 8, channels: 1, silences: [1_500, 1_000], seed: 35)
+        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+        cyrinx_test_stream_rx_set_faults(rx.handle, CYRINX_TEST_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE)
+        fixture.capture.interleaved.withUnsafeBufferPointer { buffer in
+            _ = rx.push(buffer, from: 0, to: fixture.capture.sampleFrames)
+        }
+        #expect(rx.process() == CYRINX_STATUS_ERR_INTERNAL)
+        #expect(rx.drainAll().isEmpty)
+        #expect(rx.process() == CYRINX_STATUS_OK)
+        let frames = rx.drainAll().compactMap(\.frame)
+        #expect(frames.map(\.frameStart) == fixture.capture.frameStarts.map { UInt64($0) })
+        #expect(frames.map(\.decision) == fixture.references)
+    }
+
     // MARK: Validation
 
     @Test func createRejectsInvalidConfigurations() throws {
