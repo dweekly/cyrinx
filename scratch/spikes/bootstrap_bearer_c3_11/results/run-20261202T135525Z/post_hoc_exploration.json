@@ -1,0 +1,331 @@
+{
+ "label": "post hoc, non-deciding; simulated through measured responses (retained replay)",
+ "symbol_duration": [
+  {
+   "link": "2p5ft-after-level-drop-m2p",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 1,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "2p5ft-after-level-drop-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-after-level-drop-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-after-level-drop-m2p",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "2p5ft-run1-m2p",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 19,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "2p5ft-run1-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run1-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run1-m2p",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "2p5ft-run1-p2m",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 0,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "2p5ft-run1-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 15,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run1-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 17,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run1-p2m",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 24,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "2p5ft-run2-m2p",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 19,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "2p5ft-run2-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run2-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run2-m2p",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "2p5ft-run2-p2m",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 0,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "2p5ft-run2-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 10,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run2-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 12,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "2p5ft-run2-p2m",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 25,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "evening-run1-m2p",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 10,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "evening-run1-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "evening-run1-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "evening-run1-m2p",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "evening-run1-p2m",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 0,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "evening-run1-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 1,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "evening-run1-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 3,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "evening-run1-p2m",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 25,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "rotated-run1-m2p",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 23,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "rotated-run1-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 28,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "rotated-run1-m2p",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 28,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "rotated-run1-m2p",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 30,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  },
+  {
+   "link": "rotated-run1-p2m",
+   "t_sym_s": 0.12,
+   "skip_s": 0.045,
+   "genie_ok": 0,
+   "trials": 30,
+   "beacon_airtime_s": 1.13
+  },
+  {
+   "link": "rotated-run1-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.12,
+   "genie_ok": 10,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "rotated-run1-p2m",
+   "t_sym_s": 0.24,
+   "skip_s": 0.165,
+   "genie_ok": 13,
+   "trials": 30,
+   "beacon_airtime_s": 2.09
+  },
+  {
+   "link": "rotated-run1-p2m",
+   "t_sym_s": 0.36,
+   "skip_s": 0.285,
+   "genie_ok": 27,
+   "trials": 30,
+   "beacon_airtime_s": 3.05
+  }
+ ],
+ "preamble_rho": [
+  {
+   "link": "2p5ft-after-level-drop-m2p",
+   "rho_peak": 0.185
+  },
+  {
+   "link": "2p5ft-run1-m2p",
+   "rho_peak": 0.247
+  },
+  {
+   "link": "2p5ft-run1-p2m",
+   "rho_peak": 0.276
+  },
+  {
+   "link": "2p5ft-run2-m2p",
+   "rho_peak": 0.212
+  },
+  {
+   "link": "2p5ft-run2-p2m",
+   "rho_peak": 0.314
+  },
+  {
+   "link": "evening-run1-m2p",
+   "rho_peak": 0.16
+  },
+  {
+   "link": "evening-run1-p2m",
+   "rho_peak": 0.165
+  },
+  {
+   "link": "rotated-run1-m2p",
+   "rho_peak": 0.228
+  },
+  {
+   "link": "rotated-run1-p2m",
+   "rho_peak": 0.268
+  }
+ ]
+}
