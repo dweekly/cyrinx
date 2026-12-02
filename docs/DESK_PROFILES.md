@@ -2,8 +2,9 @@
 
 Status: built in the C core, Swift, the Kotlin probe and the replay; measured in digital
 loopback and by replaying retained recordings. Profiles 12 and 14 were also carried over the
-air on 2026-12-01 in a smoke test on an integration branch that is not `main` (below); the
-over-the-air screen of the registered profiles on `main` has not been run. Written 2026-11-30.
+air on 2026-12-01 in a smoke test on an integration branch that is not `main` (below). The
+over-the-air screen below passed for profiles 11, 12 and 13 on 2026-12-01; it does not send
+profiles 14 and 15. Written 2026-11-30.
 
 ## In plain English
 
@@ -27,8 +28,9 @@ and their results are unchanged bit for bit. The new profiles are experimental. 
 measured in a simulated channel and by replaying that evening's recordings, which were sent
 unscrambled. On 2026-12-01 a smoke test on an integration branch carried profile 12 to both
 phones and profile 14 from both phones, three frames each way, every one whole; that branch
-held other unmerged work, so it is not evidence about `main`. The over-the-air screen below,
-on `main`, has not been run.
+held other unmerged work, so it is not evidence about `main`. Later that night the over-the-air
+screen below passed for profiles 11, 12 and 13, Mac to both phones; profiles 14 and 15 are
+phone-to-Mac geometries, which the screen does not send.
 
 ## The profiles
 
@@ -188,8 +190,25 @@ profile 14 from both phones to the Mac, three frames each way, each frame whole 
 That is a smoke test of that combination, not evidence about `main`, and it did not use the
 screen below.
 
-The screen below, on `main`, has not been run.
+On 2026-12-01, between about 01:50 and 02:38 PST, the screen below was run from this change's
+commit 61a05da for candidates 11, 12 and 13, with both phones where they lay (Moto G about
+20 cm and Pixel 7a about 63 cm by acoustic ranging on 2026-11-30, not measured by hand; Mac
+output at the level left from the earlier runs, recorded in each `trial.json`). The screen
+passed each time:
 
+| Profile | Moto G, four frames | Pixel 7a, four frames |
+|---|---|---|
+| 11 | 21/21 each | 21/21 each |
+| 12 | 42/42 each | 42, 41, 42, 42 of 42 |
+| 13 | 32/32 each | 32/32 each |
+
+Both records were in block 0 on both phones for every candidate, and every valid block was
+byte-verified. The one lost block was in record A on the Pixel. The archives are
+`desk-air-20261201-11`, `-12` and `-13` under `~/dev/cyrinx-artifacts/garage/`. The decoder
+those runs used is on `main` (#132, #137); the screen script is this change's. Profiles 14 and
+15 are phone-to-Mac geometries and this screen does not send them; they were carried phone to
+Mac in the streaming smoke runs recorded in
+[the desk-distance research](research/desk-distance-2026-11-30.md).
 
 `scratch/garage/scrambler_air_screen.py` now screens a desk profile too. A desk profile has no
 unscrambled parent, so a run sends four frames on the candidate: a dense control, two 128-byte
@@ -206,8 +225,9 @@ phones, every control in full, and both records in block 0:
 ## Limits and open items
 
 - The clock offset a decode estimated is not reported: the batch result has no field for it.
-- No desk profile is qualified; all five are experimental until the over-the-air screen and the
-  ROADMAP's qualification criteria are met.
+- No desk profile is qualified; all five are experimental until the ROADMAP's qualification
+  criteria are met. Passing the screen above, once, at one desk, for profiles 11 to 13, is not
+  qualification, and profiles 14 and 15 have not been screened.
 - The on-device apps (Android and iOS hardware-in-the-loop) run their own demodulators and do
   not decode profiles 11 to 15.
 - The synthetic channel's echo stays inside the guard, so it does not measure what the long
