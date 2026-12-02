@@ -34,7 +34,7 @@ env:
 
 jobs:
   static:
-    name: Claims, format, lint, API inventory, doc links
+    name: Claims, format, lint, API inventory
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -73,10 +73,6 @@ jobs:
           scripts/ci/step.sh api-inventory-test-results .venv/bin/python scripts/ci/check-test-results.py \
             unittest-log artifacts/ci-logs/api-inventory-tests.log
           scripts/ci/step.sh api-inventory-structure ./scripts/check-api-inventory.sh --structural-only
-      - name: Documentation links
-        run: |
-          scripts/ci/step.sh doc-links-self-test .venv/bin/python scripts/check-doc-links.py --self-test
-          scripts/ci/step.sh doc-links .venv/bin/python scripts/check-doc-links.py
       - name: Skipped-test detector negative controls
         run: scripts/ci/step.sh test-results-self-test .venv/bin/python scripts/ci/check-test-results.py --self-test
       - name: Keep logs

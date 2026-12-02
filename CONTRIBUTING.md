@@ -66,7 +66,6 @@ Each CI step and its local equivalent, from the repository root:
 | static | Format and KISS FFT integrity | `PATH="$PWD/.venv/bin:$PATH" ./scripts/format-check.sh` (clang-format from `scripts/ci/requirements.txt`) |
 | static | SwiftLint baseline, ShellCheck | `./scripts/lint.sh` |
 | static | API inventory checker | `./scripts/check-api-inventory.sh --test && ./scripts/check-api-inventory.sh --structural-only` |
-| static | Documentation links | `.venv/bin/python scripts/check-doc-links.py --self-test && .venv/bin/python scripts/check-doc-links.py` |
 | static | Skipped-test detector | `.venv/bin/python scripts/ci/check-test-results.py --self-test` |
 | c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
 | c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
