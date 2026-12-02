@@ -860,6 +860,22 @@ static void srx_detect_block(cyrinx_stream_rx_t *rx, uint64_t n_lags) {
     rx->search_pos += n_lags;
 }
 
+/* Leave a pending candidate and resume the scan at `pos`, but never at or
+ * before the lag that triggered the candidate. The scan was already there when
+ * it triggered, and a peak re-anchored on the primary can lie up to
+ * SRX_LEAD + SRX_PREROLL before that lag, so resuming from the peak alone could
+ * re-trigger on the same audio forever. This keeps search_pos strictly
+ * increasing across every candidate. */
+static void srx_resume_after(cyrinx_stream_rx_t *rx, uint64_t pos) {
+    /* A peak re-anchored behind its trigger: skip the trigger's whole lobe too,
+     * so the same chirp on the other channel does not trigger lag by lag. */
+    uint64_t floor = rx->trigger_lag + (rx->peak < rx->trigger_lag ? SRX_LOBE_SKIP : 1);
+    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
+    rx->search_pos = pos > floor ? pos : floor;
+    rx->secondary_peak = 0;
+    rx->preroll = 0;
+}
+
 /* Whether a decoded candidate duplicates the frame delivered last: every one of
  * its CRC-valid blocks (at least one) was also valid there and carries the same
  * bytes. A candidate with a valid block the delivered frame lacked brings data
@@ -927,9 +943,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
      * nominal end: a transmission can stop early and the next frame start
      * inside the nominal span. */
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
-    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
-    rx->search_pos = rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP);
-    rx->preroll = 0;
+    srx_resume_after(rx, rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
     if (rx->frames_delivered > 0 && rx->peak > rx->last_frame_start &&
         rx->peak + SRX_LEAD < rx->last_frame_end) {
         if (valid == 0) {
@@ -1032,11 +1046,8 @@ static void srx_abandon_pending(cyrinx_stream_rx_t *rx) {
         return;
     }
     uint64_t anchor = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
-    rx->secondary_peak = 0;
-    rx->preroll = 0;
     rx->frames_abandoned += 1;
-    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
-    rx->search_pos = anchor + 1;
+    srx_resume_after(rx, anchor + 1);
 }
 
 cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
