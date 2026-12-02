@@ -4,15 +4,17 @@
 
 Before two devices pick how to talk over sound, each needs to know a few facts
 about the path between them: how loud the room is, whether a recording is
-clipped or broken, whether a phone's two "microphones" are really one, and how
-the room echoes a known test sound. These used to be computed only by Python
+clipped or broken, whether a phone's two "microphones" are really one, how
+the room echoes a known test sound, and how much of that echo arrives too late
+for a given guard interval between symbols. These used to be computed only by Python
 research scripts on a laptop. They are now C functions in the library, which
 take recordings the caller already has and return numbers, each with a stated
 reason whenever the recording cannot support a number.
 
-They are measurements only. Nothing here decides how to transmit. Where a
-decision is built on a measurement, it is a separate function, labelled a
-policy, with its threshold passed in by the caller.
+They are measurements only, with one exception that is labelled as such: a
+guard-length recommendation, which is a separate, separately versioned policy
+function whose threshold the caller passes in. Nothing here decides how to
+transmit.
 
 The functions are experimental (plan step C3-20a). They have been checked on
 generated recordings with known answers and by replaying recordings retained
@@ -32,6 +34,10 @@ interleaved stereo are all accepted without copying.
 | `cyrinx_measure_ess_v1_render` | waveform | the canonical sounding sweep, version 1 |
 | `cyrinx_measure_sounder_create` | context | the sweep's inverse filter, made once |
 | `cyrinx_measure_impulse_response` | measurement | the impulse response from a recording of the sweep, its main tap, the observation horizon the recording supports, and the noise floor of a room-tone recording processed identically |
+| `cyrinx_measure_impulse_response_band` | measurement | the same within one frequency band; its peak-to-noise ratio is the band's signal-to-noise ratio |
+| `cyrinx_measure_delay_spread` | measurement | the times at which the room's remaining echo energy falls 10, 15 and 20 dB below the total, each with the range of answers the recording cannot tell apart, or the reason there is none |
+| `cyrinx_measure_guard_energy` | measurement | for each candidate guard, the share of the response's energy arriving after it (noise removed, and raw), and the signal-to-echo ratio of the best guard-long window |
+| `cyrinx_measure_guard_policy` | **policy**, version 1 | the smallest candidate guard whose late share is at or below a threshold the caller supplies, or why there is none |
 
 ### Measurements and policy
 
@@ -45,6 +51,11 @@ interleaved stereo are all accepted without copying.
 | `clip_threshold` | caller's choice | the level at which a sample counts as clipped; the tests and parity checks use 0.99, as the Python tools warned at |
 | `peak_index`, `peak_offset`, `peak_value`, `horizon_ms`, `support` | measurement | as `acquire.deconvolve` |
 | `noise_power`, `peak_to_noise_db` | measurement | as `delay_spread.NoiseReference` |
+| `readings[].ms`, `ms_low`, `ms_high`, `truncated`, `truncation_ms`, `fit_slope_db_per_ms` | measurement | as `delay_spread.measure`, field for field |
+| `late_fraction`, `late_fraction_raw`, `signal_to_echo_db` | measurement | from the main tap; `signal_to_echo_db` as `band_spread.guard_ratio_db` |
+| `guards` (240, 768, 2048, 4096, 8192 samples) | caller's choice | the default candidates, 5 to 171 ms; 768 is the registered profiles' cyclic prefix |
+| `max_late_fraction` | **policy input** | the threshold; nothing in the library chooses it |
+| `decision`, `guard_samples` | **policy output** | `cyrinx_measure_guard_policy` version 1 |
 
 ## The sounding waveform
 
@@ -54,6 +65,32 @@ the start (`scratch/hw20k/freqresp.py`, `make_ess`): 60 Hz to 23.5 kHz over
 one at amplitudes 0.25, 0.5 and 1.0. Its inverse filter is scaled so that a
 recording through a path of unit gain gives a main tap of 1. No new waveform was
 introduced.
+
+## Delay spread and the guard policy
+
+The delay-spread readout is `scratch/garage/delay_spread.py` ported field for
+field: Schroeder backward integration from the main tap; when the room tone's
+noise is not negligible (at least 0.1% of the window's energy), a straight-line
+fit to the decay in 5 ms blocks and truncation where it meets the noise floor
+plus 10 dB (Lundeby); and for each of -10, -15 and -20 dB either a figure with
+the range of answers that small perturbations give (threshold +/-1 dB, the
+noise-corrected curve, the cut point +/-10%) or a stated reason:
+`UNRESOLVED_AT_HORIZON` (not reached by the declared horizon),
+`WINDOW_LIMITED` (not reached in a window that was cut short),
+`UNSUPPORTED_FIT` (no diffuse decay to fit) or `NOISE_LIMITED` (the decay meets
+the floor at once).
+
+The guard policy is the only decision here. Version 1 takes the candidates in
+ascending order, skips any without a valid late share, and recommends the first
+whose late share is at or below the caller's threshold. A recording that did not
+cover its horizon gives `INSUFFICIENT_EVIDENCE`, as does a set with no valid
+candidate; valid candidates that all exceed the threshold give
+`NONE_MEETS_THRESHOLD`. Each call judges one microphone; for a receiver
+using several, the guard must pass on every one, so take the smallest candidate
+that is valid and under the threshold on all of them, or report none. Taking the
+longest of the per-microphone recommendations is not the same: on one retained
+recording a Pixel microphone recommended 8192 samples at 1% while the other had
+1.19% of its energy late at 8192.
 
 ## Refusals
 
@@ -114,3 +151,25 @@ check that each failure returns an error, writes nothing and leaks nothing.
   two-channel recordings are classified as one microphone (8 to 17 of 324,000
   samples differ, by one 16-bit step); all 22 Pixel 7a recordings are
   classified as two (residual 0.12 or more against the 1e-4 threshold).
+- Delay spread and guard energy on generated responses with known answers
+  (`Tests/CyrinxTests/CyrinxMeasureDecayTests.swift`): an exponential decay read
+  to the sample at -10, -15 and -20 dB, a two-slope decay, a discrete reflection,
+  a decay truncated at a known noise floor with its slope recovered within 5%,
+  crossings past the window named rather than guessed, and every refusal; and
+  field-for-field parity with `delay_spread.measure` and
+  `band_spread.guard_ratio_db` on every fixture kind of `test_delay_spread.py`
+  (`scratch/garage/test_measure_decay_parity.py`).
+- Retained replay of the same 15 measurable sweep recordings: every reading's
+  state, figure and interval, the truncation decision and the signal-to-echo
+  ratios agree with the Python readout to within 1e-6 ms and 1e-6 dB. Per band,
+  on three links, the C core agrees with `band_spread.py` to within 0.07 ms of
+  delay spread, 0.06 dB of signal-to-echo ratio and 0.004 dB of signal-to-noise
+  ratio, the difference coming from where the band mask is applied. On these
+  2026-11-10 and -11 desk recordings 37% to 76% of the response's energy arrives
+  more than 768 samples (16 ms) after the main tap on every Mac-to-Pixel and
+  Pixel-to-Mac link, against 0.9% on the Mac's own speaker-to-microphone path.
+  With a 1% threshold the version-1 policy recommends 8192 samples on 7 of the
+  10 Mac-to-Pixel links and none of the candidates on the other 3 and on all 4
+  measurable Pixel-to-Mac links (the fifth recording was silent and refused),
+  and 768 samples on the Mac's own path. These are replayed
+  figures from earlier sessions, not new measurements.
