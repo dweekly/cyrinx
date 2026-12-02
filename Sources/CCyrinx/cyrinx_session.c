@@ -777,7 +777,9 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     default:
         break;
     }
-    if (!run_record_available(session)) {
+    /* A new run clears the connection: not while the live cursor has yet to
+     * learn how the last one ended (contract section 7.4). */
+    if (!run_record_available(session) || session_connection_outcome_unseen(session)) {
         return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_HISTORY_FULL);
     }
     if (session->epoch_counter == UINT64_MAX) {

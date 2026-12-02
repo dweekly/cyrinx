@@ -129,6 +129,10 @@ static bool end_unseen(const cyrinx_session_engine_t *session) {
              conn->end_generation > session->cursor_ack_generation));
 }
 
+bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session) {
+    return end_unseen(session);
+}
+
 /* A new connection replaces the previous, terminal one. */
 static session_connection_t *open_connection(cyrinx_session_engine_t *session, const session_peer_t *peer,
                                              uint32_t role, uint32_t association) {
@@ -198,7 +202,7 @@ cyrinx_abi_status_t session_handle_connect(cyrinx_session_engine_t *session,
     }
     session_connection_t *conn = &session->conn;
     if (session_connection_live(session)) {
-        if (peer != NULL && peer->wire_id == conn->peer_wire_id &&
+        if (peer != NULL && peer->handle == conn->peer_handle &&
             conn->state != CYRINX_SESSION_CONNECTION_CLOSING) {
             session->result->handle = conn->id; /* already connecting to or connected with it */
             session->result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
@@ -356,6 +360,15 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         session->associations_ignored++; /* not for us (its CRC already proved our service) */
         return;
     }
+    if (request->security != 0 && session_connection_live(session) &&
+        session->conn.peer_wire_id == request->sender &&
+        session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
+        /* Our peer now requires security: the connection fails even if its
+         * observation has expired (contract section 10). */
+        heard(session);
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
+        return;
+    }
     session_peer_t *peer = session_find_peer(session, request->sender);
     if (peer == NULL) {
         /* A request is an addressed beacon: a requester has stopped
@@ -389,7 +402,16 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
             } else if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
                 session->retired_table_full++; /* defensive, as for an inbound attempt */
             } else if (session->local_wire_id < request->sender) {
-                adopt_request(session, request, peer);
+                /* Answering makes us a responder whose attempt is remembered
+                 * when it ends: charged to the same admission window as an
+                 * inbound attempt (ACCEPT_INBOUND is not needed: we asked). */
+                if (session->now < session->inbound_window_end) {
+                    session->associations_ignored++; /* its retry is answered */
+                } else {
+                    session->inbound_window_end =
+                        session_add_ticks(session->now, session->establish_retry_ticks);
+                    adopt_request(session, request, peer);
+                }
             } else {
                 /* The smaller endpoint has just finished transmitting and
                  * is listening: ask again now rather than at the next retry,
@@ -499,6 +521,10 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     }
     if (turn->type == SESSION_WIRE_CLOSE) {
         heard(session);
+        if (conn->state != CYRINX_SESSION_CONNECTION_CLOSING) {
+            /* Contract section 5: closing, then closed, in the same commit. */
+            set_state(session, CYRINX_SESSION_CONNECTION_CLOSING, CYRINX_SESSION_REASON_REMOTE_CLOSE);
+        }
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, CYRINX_SESSION_REASON_REMOTE_CLOSE);
         return;
     }

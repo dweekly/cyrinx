@@ -245,6 +245,8 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
                               uint8_t version_min, uint8_t version_max);
 /* The live cursor's lease has run out at the current input's `now`. */
 bool session_cursor_expired(const cyrinx_session_engine_t *session);
+/* An ended connection whose outcome the live cursor has not acknowledged. */
+bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 
 #endif /* CYRINX_SESSION_INTERNAL_H */

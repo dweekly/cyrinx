@@ -217,7 +217,9 @@ final class HandPair {
                     #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
                     pair.engine.now += 3000  // a newer attempt comes a retry later
                     pair.hear(request(path == .repeated ? 0x10_0001 : 0x10_0002, security: security))
-                    #expect(pair.connection.id == (path == .repeated ? 1 : 2), "a newer attempt supersedes")
+                    // A secure request from the live peer fails it in place (checked before any
+                    // supersession or peer admission).
+                    #expect(pair.connection.id == 1)
                 case .crossed, .supersedingCrossed:
                     _ = pair.connect()
                     pair.done()
@@ -228,7 +230,7 @@ final class HandPair {
                         pair.done()  // our acceptance of the crossed request
                         pair.engine.now += 3000
                         pair.hear(request(0x10_0004, security: security))
-                        #expect(pair.connection.id == 2 && pair.tag == 0x10_0004)
+                        #expect(pair.connection.id == 1 && pair.tag == 0x10_0003)
                     }
                 }
                 #expect(
