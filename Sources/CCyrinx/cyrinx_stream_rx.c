@@ -297,9 +297,10 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *profile,
     plan->chirp_f1 = cfg.chirp_f1 > 0 ? cfg.chirp_f1 : CYRINX_BULK_CHIRP_F1;
 
     /* Lead (plus the secondary-trigger pre-roll), the peak search span, the
-     * frame and its tail, and one chirp of correlation context. */
-    uint64_t min_history =
-        plan->frame_samples + SRX_LEAD + SRX_PREROLL + SRX_TAIL + SRX_PEAK_LAGS + SRX_CHIRP_LEN;
+     * frame and its tail (plus a late-primary allowance), and one chirp of
+     * correlation context. */
+    uint64_t min_history = plan->frame_samples + SRX_LEAD + SRX_PREROLL + SRX_TAIL + SRX_PEAK_LAGS +
+                           SRX_PEAK_LAGS + SRX_CHIRP_LEN;
     if (min_history > CYRINX_STREAM_RX_MAX_HISTORY_FRAMES) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
     }
@@ -735,13 +736,14 @@ static uint64_t srx_hist_end(const cyrinx_stream_rx_t *rx) {
 /* Oldest absolute index the worker still needs. */
 static uint64_t srx_keep_from(const cyrinx_stream_rx_t *rx) {
     uint64_t anchor = rx->search_pos;
-    uint64_t lead = SRX_LEAD;
+    /* In stereo, a frame triggered on the secondary may be decoded from
+     * SRX_PREROLL further back, so that much is kept while searching too. */
+    uint64_t lead = SRX_LEAD + (rx->channels > 1 ? SRX_PREROLL : 0);
     if (rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING) {
         anchor = rx->trigger_lag;
-        lead += rx->channels > 1 ? SRX_PREROLL : 0;
     } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
         anchor = rx->peak;
-        lead += rx->preroll;
+        lead = SRX_LEAD + rx->preroll;
     }
     uint64_t keep = anchor > lead ? anchor - lead : 0;
     if (keep < rx->hist_start) {
@@ -944,7 +946,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
      * inside the nominal span. */
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
     srx_resume_after(rx, rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
-    if (rx->frames_delivered > 0 && rx->peak > rx->last_frame_start &&
+    if (rx->frames_delivered > 0 && rx->peak >= rx->last_frame_start &&
         rx->peak + SRX_LEAD < rx->last_frame_end) {
         if (valid == 0) {
             /* Inside the span of a delivered frame with no CRC-valid block of
@@ -1069,13 +1071,16 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
 
         if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
             uint64_t after = hist_end - rx->peak; /* peak <= hist_end in this state */
-            int full = after >= rx->frame_samples + SRX_TAIL;
+            /* An unconfirmed secondary peak can precede the primary's frame by up
+             * to the peak search span, so its tail is that much longer. */
+            uint64_t tail = SRX_TAIL + (rx->preroll > 0 ? SRX_PEAK_LAGS : 0);
+            int full = after >= rx->frame_samples + tail;
             if (full || (at_gap && after >= rx->frame_samples)) {
                 if (srx_queue_full(rx)) {
                     rx->process_blocked += 1;
                     return CYRINX_STATUS_ERR_BUSY;
                 }
-                uint64_t end = full ? rx->peak + rx->frame_samples + SRX_TAIL : hist_end;
+                uint64_t end = full ? rx->peak + rx->frame_samples + tail : hist_end;
                 cyrinx_abi_status_t status = srx_decode_frame(rx, end);
                 if (status != CYRINX_STATUS_OK) {
                     return status;
