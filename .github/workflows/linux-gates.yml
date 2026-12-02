@@ -157,6 +157,10 @@ jobs:
             echo "org.gradle.java.installations.paths=$CYRINX_GRADLE_JDKS"
           } >"$gradle_home/gradle.properties"
           cat "$gradle_home/gradle.properties"
+          # Ask Google's repository and its Maven Central mirror before Central, which rate-limits
+          # (HTTP 429) some hosted runners; the script explains why.
+          mkdir -p "$gradle_home/init.d"
+          cp scripts/ci/gradle-repositories.init.gradle.kts "$gradle_home/init.d/"
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
