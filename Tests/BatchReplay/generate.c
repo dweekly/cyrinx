@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     unsigned long id = strtoul(argv[1], &end, 10);
     cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                    .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    if (*end || cyrinx_profile_v2_get_by_id((uint32_t)id, &profile) != CYRINX_STATUS_OK)
+    if (*end || cyrinx_profile_v2_get_by_id_all((uint32_t)id, &profile) != CYRINX_STATUS_OK)
         return 1;
     cyrinx_batch_result_t result = {.struct_size = sizeof(result),
                                     .abi_version = CYRINX_BATCH_RESULT_ABI_VERSION};

@@ -62,7 +62,7 @@ def main():
         "a test geometry and a registered profile": changed("digital-qpsk", registered_profile=8),
         "no profile of either kind": changed("digital-qpsk", profile=None),
         "a registered profile the list does not describe": changed(
-            "registered-scrambled-sparse", registered_profile=12),
+            "registered-scrambled-sparse", registered_profile=17),
         "a registered profile as text": changed("registered-scrambled-sparse", registered_profile="8"),
         "an unknown profile the list describes": changed("unknown-registered-profile", registered_profile=8),
         "an unknown profile named as a test geometry": changed(

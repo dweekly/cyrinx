@@ -54,7 +54,7 @@ object Replay {
                 .exceptionOrNull() is IllegalArgumentException)
             val rejected = mono(1, floatArrayOf(0f))
             check(rejected.status == -1 && rejected.mask.isEmpty() && rejected.payload.isEmpty())
-            val unknown = mono(11, floatArrayOf(0f))
+            val unknown = mono(16, floatArrayOf(0f))
             check(unknown.status == -11 && unknown.mask.isEmpty() && unknown.counts.all { it == 0 })
             print("registry OK")
             return
