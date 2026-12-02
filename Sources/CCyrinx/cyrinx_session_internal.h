@@ -73,6 +73,7 @@ typedef struct session_messages {
     uint32_t turn_frames;                   /* frames sent in this turn */
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
+    uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
     /* The transmission in flight. */
     uint64_t tx_transfer;
     uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE or SESSION_WIRE_DATA */
@@ -354,6 +355,8 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);
 void session_transfer_timer(cyrinx_session_engine_t *session);
+/* Overdue reassembly only (applied before a received frame is decoded). */
+void session_transfer_expire(cyrinx_session_engine_t *session);
 uint64_t session_transfer_deadline(const cyrinx_session_engine_t *session);
 /* The connection became terminal (its change is in the pending commit). */
 void session_transfer_connection_ended(cyrinx_session_engine_t *session);

@@ -497,7 +497,7 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     session->busy_until = until > session->busy_until ? until : session->busy_until;
     expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
     session_connection_timer(session); /* so is an overdue connection */
-    session_transfer_timer(session);   /* and an overdue reassembly */
+    session_transfer_expire(session);  /* and an overdue reassembly; completion waits for the timer */
 }
 
 static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *session,

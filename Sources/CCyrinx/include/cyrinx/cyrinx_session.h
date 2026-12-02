@@ -359,8 +359,9 @@ typedef enum {
     /* A transfer's state (C3-19): handle = transfer id; state =
      * cyrinx_session_transfer_state_t; reason; detail = direction | outcome
      * << 8 | 1 << 16 while the message is in the mailbox (a CLAIM publishes
-     * the record again with that bit clear); value = segments done |
-     * segments total << 32. */
+     * the record again with that bit clear) | rounds << 24 (the turns the
+     * message has used, at most 64; published whenever it changes); value =
+     * segments done | segments total << 32. */
     CYRINX_SESSION_CHANGE_TRANSFER = 7,
     /* A transfer's immutable description (C3-19), published when the record
      * is created and again when its message id is assigned (outbound: when

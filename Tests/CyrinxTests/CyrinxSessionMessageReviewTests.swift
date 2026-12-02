@@ -75,7 +75,7 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         let inbound = try #require(link.nodes[1].transfers().first)
         link.air.command(1, CYRINX_SESSION_INPUT_STOP) { _ in }
         let stopped = try #require(link.transfer(1, inbound.id))
-        #expect(stopped.outcome == CYRINX_SESSION_OUTCOME_CANCELLED || stopped.state == terminal)
+        #expect(stopped.outcome == CYRINX_SESSION_OUTCOME_CANCELLED && stopped.state == terminal)
     }
 
     @Test func aLaggingCursorKeepsTerminalRecordsAndRebaseReportsThem() throws {
