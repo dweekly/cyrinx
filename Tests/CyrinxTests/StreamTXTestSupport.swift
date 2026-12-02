@@ -41,11 +41,20 @@ enum StreamTX {
         return event
     }
 
+    /// A profile from the full registry the transmitter accepts, desk profiles included.
     static func profile(_ id: UInt32) throws -> cyrinx_profile_v2_t {
-        guard let profile = C3V2.registryProfile(id: id) else {
+        var profile = C3V2.emptyProfile()
+        guard cyrinx_profile_v2_get_by_id_all(id, &profile) == CYRINX_STATUS_OK else {
             throw Failure(description: "no profile \(id)")
         }
         return profile
+    }
+
+    /// The IDs of every profile in the full registry, in registry order.
+    static let registryIDs: [UInt32] = (0..<cyrinx_profile_v2_get_count_all()).compactMap { index in
+        var profile = C3V2.emptyProfile()
+        guard cyrinx_profile_v2_get_by_index_all(index, &profile) == CYRINX_STATUS_OK else { return nil }
+        return profile.id
     }
 
     /// One message: a registered profile and the payload given to enqueue.

@@ -17,7 +17,7 @@ public enum BatchPHY {
     /// Profiles 11 to 15 are scrambled desk profiles with long guards, decoded by the
     /// clock-corrected receiver; see docs/DESK_PROFILES.md.
     public struct Profile: Sendable {
-        fileprivate let raw: cyrinx_profile_v2_t
+        let raw: cyrinx_profile_v2_t
         public let frameSampleCount: Int
         public let payloadByteCount: Int
         /// Bytes in one payload block. Block `i` occupies `i * blockByteCount` onward in a payload.

@@ -17,7 +17,10 @@ let package = Package(
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
         .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
         .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
-        .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"])
+        .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"]),
+        .executable(name: "cyrinx-air-send", targets: ["AirSend"]),
+        .executable(name: "cyrinx-air-receive", targets: ["AirReceive"]),
+        .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
         .target(
@@ -32,9 +35,21 @@ let package = Package(
                 .define("kiss_fft_scalar", to: "double")
             ]
         ),
+        // Real-time PCM bridge of the Apple audio adapter (C3-14): the code an audio callback
+        // runs, in C so it runs no Swift runtime code. Internal to the package, not a product.
+        .target(
+            name: "CCyrinxAudioBridge",
+            dependencies: ["CCyrinx"],
+            path: "Sources/CCyrinxAudioBridge",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("AudioToolbox", .when(platforms: [.macOS, .iOS])),
+                .linkedFramework("CoreAudio", .when(platforms: [.macOS]))
+            ]
+        ),
         .target(
             name: "Cyrinx",
-            dependencies: ["CCyrinx"],
+            dependencies: ["CCyrinx", "CCyrinxAudioBridge"],
             path: "Sources/Cyrinx"
         ),
         .executableTarget(
@@ -76,6 +91,22 @@ let package = Package(
             name: "StreamTxBench",
             dependencies: ["CCyrinx", "CRealtimeProbe"],
             path: "Examples/StreamTxBench"
+        ),
+        .executableTarget(
+            name: "AirSend",
+            dependencies: ["Cyrinx"],
+            path: "Examples/AirSend"
+        ),
+        .executableTarget(
+            name: "AirReceive",
+            dependencies: ["Cyrinx"],
+            path: "Examples/AirReceive"
+        ),
+        // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
+        .executableTarget(
+            name: "DiagJSON",
+            dependencies: ["CCyrinx"],
+            path: "Examples/DiagJSON"
         ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove
@@ -135,7 +166,7 @@ let package = Package(
             name: "CyrinxTests",
             dependencies: [
                 "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics",
-                "CRealtimeProbe", "CStreamRxDiagnostics"
+                "CRealtimeProbe", "CStreamRxDiagnostics", "CCyrinxAudioBridge"
             ],
             path: "Tests/CyrinxTests"
         )
