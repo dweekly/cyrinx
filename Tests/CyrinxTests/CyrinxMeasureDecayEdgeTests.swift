@@ -104,5 +104,58 @@ import Testing
         #expect(out[0].validity == CYRINX_MEASURE_VALID)
         #expect(abs(out[0].late_fraction - out[0].late_fraction_raw) < 1e-15 && out[0].late_fraction > 9e-10)
         #expect(out[1].late_fraction == 0)
+        // Review round 4: the signal-to-echo ratio is measurable too: 10 log10(2^30) = 90.309 dB.
+        #expect(out[0].ser_validity == CYRINX_MEASURE_VALID)
+        #expect(abs(out[0].signal_to_echo_db - 10 * log10(Double(1 << 30))) < 1e-9)
+    }
+
+    static func guardEnergy(_ tail: [Double], noise: Double, guards: [UInt32])
+        -> [cyrinx_measure_guard_energy_t]
+    {
+        var out = [cyrinx_measure_guard_energy_t](
+            repeating: cyrinx_measure_guard_energy_t(), count: guards.count)
+        let status = tail.withUnsafeBufferPointer { t in
+            guards.withUnsafeBufferPointer { g in
+                out.withUnsafeMutableBufferPointer {
+                    cyrinx_measure_guard_energy(
+                        t.baseAddress, t.count, noise, g.baseAddress, UInt32(guards.count), $0.baseAddress)
+                }
+            }
+        }
+        #expect(status == CYRINX_STATUS_OK)
+        return out
+    }
+
+    /// Review round 6: the inside window's tolerance scales with its own energy. Three equal
+    /// 2^-15 steps on a +/-0.5 tail at noise power 0.25: one inside a 240-sample guard, two after.
+    @Test func theInsideToleranceIsTheWindowsOwn() {
+        var tail = (0..<96_000).map { $0 % 2 == 0 ? 0.5 : -0.5 }
+        for i in [0, 1000, 2000] { tail[i] += tail[i] > 0 ? 1.0 / 32768 : -1.0 / 32768 }
+        let e = Self.guardEnergy(tail, noise: 0.25, guards: [240])[0]
+        #expect(e.ser_validity == CYRINX_MEASURE_VALID)
+        #expect(abs(e.signal_to_echo_db + 10 * log10(2.0)) < 1e-3)
+    }
+
+    /// Review round 6: a ratio beyond double range as a quotient is still finite in dB.
+    @Test func aVeryLargeRatioIsFinite() {
+        let tail = (0..<24_000).map { exp(-Double($0) / 23.0) }
+        let e = Self.guardEnergy(tail, noise: 0, guards: [8192])[0]
+        #expect(e.ser_validity == CYRINX_MEASURE_VALID && e.signal_to_echo_db.isFinite)
+        #expect(e.signal_to_echo_db > 3000)
+    }
+
+    /// Review round 7: every output is a ratio, so turning a recording down changes nothing.
+    /// At 1e-8 of the gain, the late samples of exp(-i/23) would square to zero unscaled; the
+    /// late fraction stays positive and every field matches the full-gain result.
+    @Test func theRecordingsGainChangesNothing() {
+        let tail = (0..<24_000).map { exp(-Double($0) / 23.0) }
+        let guards: [UInt32] = [240, 768, 2048, 4096, 8192]
+        let loud = Self.guardEnergy(tail, noise: 0, guards: guards)
+        let quiet = Self.guardEnergy(tail.map { $0 * 1e-8 }, noise: 0, guards: guards)
+        for (a, b) in zip(loud, quiet) {
+            #expect(a.validity == b.validity && a.ser_validity == b.ser_validity, "guard \(a.guard_samples)")
+            #expect(b.late_fraction > 0 && abs(a.late_fraction - b.late_fraction) <= 1e-12 * a.late_fraction)
+            #expect(abs(a.signal_to_echo_db - b.signal_to_echo_db) < 1e-9)
+        }
     }
 }

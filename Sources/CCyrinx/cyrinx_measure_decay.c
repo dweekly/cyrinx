@@ -288,9 +288,23 @@ cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, size_t tail_
 
 static void guard_energy_core(const double *tail, uint64_t n, double noise_power, const uint32_t *guards,
                               uint32_t guard_count, cyrinx_measure_guard_energy_t *out) {
+    /* Every output is a ratio of energies, so the samples are scaled by a
+     * power of two that brings the peak near 1 (exact: no rounding) before
+     * squaring. A quiet recording then loses no late sample to underflow, and
+     * the results do not depend on the recording's gain. */
+    double peak = 0.0;
+    for (uint64_t i = 0; i < n; ++i)
+        if (fabs(tail[i]) > peak)
+            peak = fabs(tail[i]);
+    int exponent = 0;
+    if (peak > 0.0)
+        (void)frexp(peak, &exponent);
+    const double k = ldexp(1.0, -exponent);
+    noise_power = ldexp(noise_power, -2 * exponent);
+#define SQ(x) (((x) * k) * ((x) * k))
     double total = 0.0;
     for (uint64_t i = 0; i < n; ++i)
-        total += tail[i] * tail[i];
+        total += SQ(tail[i]);
     for (uint32_t g = 0; g < guard_count; ++g) {
         cyrinx_measure_guard_energy_t e;
         memset(&e, 0, sizeof(e));
@@ -305,7 +319,7 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
         /* Late energy after the guard, measured from the main tap. */
         double late = 0.0;
         for (uint64_t i = guard; i < n; ++i)
-            late += tail[i] * tail[i];
+            late += SQ(tail[i]);
         /* Energy above the noise must exceed what summation error alone could
          * leave behind: a response sitting at the floor is noise-limited, not a
          * zero late share. */
@@ -327,25 +341,44 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
         }
         /* band_spread.guard_ratio_db: the best guard-long window against the rest. */
         double window = 0.0, best = 0.0;
+        uint64_t best_start = 0;
         for (uint64_t i = 0; i < guard; ++i)
-            window += tail[i] * tail[i];
+            window += SQ(tail[i]);
         best = window;
         for (uint64_t i = guard; i < n; ++i) {
-            window += tail[i] * tail[i] - tail[i - guard] * tail[i - guard];
-            if (window > best)
+            window += SQ(tail[i]) - SQ(tail[i - guard]);
+            if (window > best) {
                 best = window;
+                best_start = i - guard + 1u;
+            }
         }
-        const double inside_c = best - noise_power * (double)guard;
-        const double outside_c = (total - best) - noise_power * (double)(n - guard);
-        if (inside_c <= roundoff || outside_c <= roundoff) {
+        /* The energy outside the best window is summed directly, not taken as
+         * total - best: a quiet echo after a strong tap would otherwise vanish
+         * into the subtraction's roundoff. Its tolerance scales with its own
+         * energy and expected noise. */
+        double inside = 0.0, outside = 0.0;
+        for (uint64_t i = 0; i < n; ++i) {
+            if (i >= best_start && i < best_start + guard)
+                inside += SQ(tail[i]);
+            else
+                outside += SQ(tail[i]);
+        }
+        const double inside_c = inside - noise_power * (double)guard;
+        const double outside_c = outside - noise_power * (double)(n - guard);
+        const double inside_roundoff =
+            CYRINX_MEASURE_ENERGY_ROUNDOFF * (inside + noise_power * (double)guard);
+        const double outside_roundoff =
+            CYRINX_MEASURE_ENERGY_ROUNDOFF * (outside + noise_power * (double)(n - guard));
+        if (inside_c <= inside_roundoff || outside_c <= outside_roundoff) {
             e.ser_validity = CYRINX_MEASURE_NOISE_LIMITED;
         } else {
             e.ser_validity = CYRINX_MEASURE_VALID;
-            e.signal_to_echo_db = 10.0 * log10(inside_c / outside_c);
+            e.signal_to_echo_db = 10.0 * (log10(inside_c) - log10(outside_c)); /* no quotient overflow */
         }
         out[g] = e;
     }
 }
+#undef SQ
 
 cyrinx_abi_status_t cyrinx_measure_guard_energy(const double *tail, size_t tail_samples, double noise_power,
                                                 const uint32_t *guards, uint32_t guard_count,
