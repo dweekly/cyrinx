@@ -195,50 +195,44 @@ def test_drain_records_what_finished_and_stops_at_the_deadline(tmp_path):
     from multiprocessing import get_context
     pool = get_context("spawn").Pool(2)
     got, late_got = [], []
+
+    def slow_record(*a):                                   # recording outlasts the deadline
+        got.append(a)
+        spike.time.sleep(0.5)
     try:
-        pool.apply(spike.hash_str, ("warm",))             # workers up before the clock starts
+        pool.map(spike.hash_str, ["w1", "w2"])             # workers up before the clock starts
         late = spike._drain(pool, [("x", ["a"], spike.hash_str, "a")], spike.time.time() - 1.0,
                             lambda *a: late_got.append(a))
-        ok = spike._drain(pool, [("x", ["b"], spike.hash_str, "b")], spike.time.time() + 0.15,
-                          lambda *a: got.append(a))
+        ok = spike._drain(pool, [("x", ["s0"], spike.time.sleep, 0.0), ("x", ["s1"], spike.time.sleep, 0.25)],
+                          spike.time.time() + 0.4, slow_record)    # s1 finishes while s0 is being recorded
     finally:
         pool.terminate()
         pool.join()
-    assert late is True and ok is False and got == [("x", ["b"], spike.hash_str("b"))]
+    assert late is True and late_got == []
+    assert ok is False and sorted(k for _, k, _ in got) == [["s0"], ["s1"]]
     (tmp_path / "records.jsonl").write_text('{"kind": "fa", "key": ["c", "n"], "out": 1}\n{"kind": "tr')
     assert spike.read_records(str(tmp_path)) == {("fa", '["c", "n"]'): 1}
 
 
-def _run_dir(d, utc):
-    (d / "failures").mkdir(parents=True, exist_ok=True)
-    (d / "failures" / "mfsk.jsonl.gz").write_text(utc)
-    for name in spike.PUBLISHED[1:-1]:
-        (d / name).write_text(utc)
-    (d / "manifest.json").write_text(json.dumps({"utc": utc}))
+def test_a_run_with_no_recordings_and_no_time_publishes_an_incomplete_run(tmp_path, monkeypatch):
+    """The real entry point: setup, schedule, deadline, report and publication by rename."""
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path / "none"))
+    monkeypatch.setenv("CYRINX_GARAGE_ARTIFACTS", str(tmp_path / "none"))
+    spike.run(1, deadline_s=0, results=str(tmp_path / "res"))
+    (run,) = (tmp_path / "res").iterdir()
+    assert run.name.startswith("run-") and not (run / "records.jsonl").exists()
+    d = json.loads((run / "decision.json").read_text())
+    m = json.loads((run / "manifest.json").read_text())
+    assert d["selected"] == "mfsk" and d["stop_reason"] == "incomplete" and m["trials"] == 0
+    assert len(m["missing_inputs"]) == 6 + len(spike.LADDERS)
 
 
-def test_publish_archives_the_previous_run_and_removes_only_stage_files(tmp_path):
-    import pytest
-    res, stage = tmp_path / "results", tmp_path / "results" / "staging-x"
-    _run_dir(res, "2026-01-01T00:00:00Z")
-    _run_dir(stage, "2026-02-02T00:00:00Z")
-    (stage / "records.jsonl").write_text("")
-    (stage / "keep.txt").write_text("x")
-    with pytest.raises(OSError):                           # the stage holds a file the harness did not write
-        spike.publish(str(stage), str(res))
-    assert (stage / "keep.txt").exists() and not (stage / "records.jsonl").exists()
-    old = res / "superseded" / "20260101T000000Z"
-    assert (old / "REPORT.md").read_text() == (old / "failures" / "mfsk.jsonl.gz").read_text() == "2026-01-01T00:00:00Z"
-    assert (res / "REPORT.md").read_text() == (res / "failures" / "mfsk.jsonl.gz").read_text() == "2026-02-02T00:00:00Z"
-
-
-def test_publish_completes_over_a_first_publication_that_was_interrupted(tmp_path):
-    res, stage = tmp_path / "results", tmp_path / "results" / "staging-y"
-    (res / "failures").mkdir(parents=True)
-    (res / "failures" / "mfsk.jsonl.gz").write_text("torn")   # moved before the interruption, no manifest
-    _run_dir(stage, "2026-03-03T00:00:00Z")
-    spike.publish(str(stage), str(res))
-    assert (res / "failures" / "mfsk.jsonl.gz").read_text() == "2026-03-03T00:00:00Z" and not stage.exists()
+def test_only_the_frozen_ladder_recordings_join_the_bulk_corpus(tmp_path, monkeypatch):
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path))
+    np.savez(tmp_path / (spike.LADDERS[0] + ".npz"), a=np.zeros(4), b=np.zeros((2, 2)))
+    np.savez(tmp_path / "ladder-later-20261201T000000.npz", a=np.zeros(4))
+    assert spike.fa_corpus_info()[1] == [(spike.LADDERS[0], "a")]
+    assert spike.LADDERS == sorted(spike.LADDERS) and len(spike.LADDERS) == 37   # corpus order as frozen
 
 
 def test_report_inputs_come_from_the_run_not_this_machine(tmp_path, monkeypatch):
@@ -249,7 +243,7 @@ def test_report_inputs_come_from_the_run_not_this_machine(tmp_path, monkeypatch)
     # a manifest from before missing_inputs was recorded: what it hashed is what the run had
     run = tmp_path / "run"
     run.mkdir()
-    hashed = {s + ".npz": "0" for s in spike.CROSSCAL + [spike.SELFCAL]}
+    hashed = {s + ".npz": "0" for s in spike.CROSSCAL + [spike.SELFCAL] + spike.LADDERS}
     (run / "manifest.json").write_text(json.dumps({"stop_reason": None, "input_sha256": hashed}))
     (run / "cell_list.json").write_text("[]")
     (run / "chunk_invariance.json").write_text("[]")

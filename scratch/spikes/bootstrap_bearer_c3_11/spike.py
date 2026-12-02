@@ -7,8 +7,8 @@ tone); none is over-the-air evidence. The contract is preregistration.json,
 committed before this harness ran on the channel set.
 
     spike.py smoke                # clean-channel round trip, no deciding data
-    spike.py run [--workers N]    # the frozen campaign -> results/
-    spike.py report               # re-derive decision.json and REPORT.md from results/
+    spike.py run [--workers N]    # the frozen campaign -> results/run-<stamp>/
+    spike.py report --results D   # re-derive decision.json and REPORT.md in run directory D
 """
 
 import argparse
@@ -66,6 +66,24 @@ SYNTH = {
 SELFCAL = "selfcal-retention-check-20261110T172114"
 FA_ROOM_TONE_ARRAYS = 16    # preregistered: every non-empty retained room-tone array (5 x 3 crosscal + selfcal)
 FA_BULK_ARRAYS = 371
+# The retained ladder recordings that existed when the preregistration was committed (84e9b7f,
+# 2026-12-01T07:38:53Z), pinned by name so a later recording in the archive does not join the corpus.
+LADDERS = ["ladder-desk-2p5ft-" + x for x in (
+    "amp0.06-down-20261110T184627", "amp0.06-up-20261110T184803", "amp0.125-down-20261110T184346",
+    "amp0.125-up-20261110T184526", "amp0.25-down-20261110T184104", "amp0.25-up-20261110T184245",
+    "chirpguard341ms-down-20261110T175044", "chirpguard341ms-up-20261110T175242", "down-20261110T174246",
+    "pass2-down-20261110T175739", "pass2-up-20261110T180424", "pass3-down-20261110T182348",
+    "pass3-up-20261110T182800", "quiet-amp0.125-down-20261110T185249", "quiet-amp0.25-down-20261110T185112",
+    "quiet-amp0.5-down-20261110T184935", "repeat-down-20261110T180727", "repeat-up-20261110T181820",
+    "repeat3-down-20261110T183024", "repeat3-up-20261110T183550", "up-20261110T174746")] + [
+    "ladder-desk-evening-" + x for x in (
+        "pass4-down-20261110T214416", "pass4-up-20261110T214859", "pass5-down-20261110T221440",
+        "pass6-down-20261110T222230", "repeat4-down-20261110T215057", "repeat4-up-20261110T215818",
+        "repeat6-down-20261110T223143", "speakers-down-20261110T231118", "speakers2-down-20261110T233205")] + [
+    "ladder-desk-rotated-repeat6-down-20261111T102846", "ladder-moto-20cm-20261130-down-20261130T230508",
+    "ladder-moto-20cm-20261130-up-20261130T231553", "ladder-moto-20cm-speakers-20261130-down-20261130T231953",
+    "ladder-pixel-63cm-20261130-down-20261130T230901", "ladder-pixel-63cm-20261130-up-20261130T231701",
+    "ladder-pixel-63cm-speakers-20261130-down-20261130T233041"]
 
 _CFG = {}
 _CH = None
@@ -77,7 +95,7 @@ def npz(stem):
 
 def missing_inputs():
     """Named retained inputs that are absent; a run without them is incomplete, not a crash."""
-    return [s + ".npz" for s in CROSSCAL + [SELFCAL] if not os.path.exists(npz(s))]
+    return [s + ".npz" for s in CROSSCAL + [SELFCAL] + LADDERS if not os.path.exists(npz(s))]
 
 
 # ------------------------------------------------------------------ seeds
@@ -335,12 +353,9 @@ def fa_corpus_info():
             tones += [(stem, k, j) for j, c in enumerate(cols) if c.size]   # an all-zero array is an input too
     if os.path.exists(npz(SELFCAL)):
         tones.append((SELFCAL, "room_tone", 0))
-    for f in sorted(os.listdir(ARTIFACTS)) if os.path.isdir(ARTIFACTS) else []:
-        if f.startswith("ladder-") and f.endswith(".npz"):
-            z = np.load(os.path.join(ARTIFACTS, f))
-            for k in z.files:
-                if z[k].ndim == 1:
-                    ladders.append((f[:-4], k))
+    for f in [f for f in LADDERS if os.path.exists(npz(f))]:
+        z = np.load(npz(f))
+        ladders += [(f, k) for k in z.files if z[k].ndim == 1]
     return tones, ladders
 
 
@@ -635,15 +650,12 @@ def smoke():
 
 
 DEADLINE_S = 6 * 3600
-PUBLISHED = ("manifest.json", "cell_list.json", "trials.jsonl.gz", "chunk_invariance.json",
-             "false_acquisition.json", "cells.json", "decision.json", "REPORT.md", "failures")
-STAGE_FILES = ("records.jsonl", "progress.json", "progress.json.tmp", "channels.npz") + PUBLISHED
+STAGE_ONLY = ("records.jsonl", "progress.json", "progress.json.tmp", "channels.npz")
 
 
 def fingerprint():
     """Code and input hashes of a run, recorded in its manifest."""
-    _, ladders = fa_corpus_info()
-    paths = [npz(s) for s in CROSSCAL + [SELFCAL]] + [npz(f) for f in sorted({f for f, _ in ladders})]
+    paths = [npz(s) for s in CROSSCAL + [SELFCAL] + LADDERS]
     code = ("preregistration.json", "spike.py", "dcss.py", "mfsk_stream.py")
     code = [f"scratch/spikes/bootstrap_bearer_c3_11/{p}" for p in code] + [
         "scratch/hw20k/mfsk.py", "scratch/hw20k/rs16.py", "scratch/hw20k/modem.py",
@@ -665,17 +677,25 @@ def read_records(stage):
     return out
 
 
+def _timed(job):
+    fn, arg = job
+    out = fn(arg)
+    return time.time(), out
+
+
 def _drain(pool, jobs, deadline, on_done):
     """Run (kind, key, fn, arg) jobs on the pool until done or the deadline; True if it expired.
-    Every task that finished by the deadline is recorded."""
-    pending = {pool.apply_async(fn, (arg,)): (kind, key) for kind, key, fn, arg in jobs}
+    Every task whose worker finished by the deadline is recorded, however long recording takes."""
+    pending = {pool.apply_async(_timed, ((fn, arg),)): (kind, key) for kind, key, fn, arg in jobs}
     while True:
+        expired = time.time() >= deadline
         for res in [r for r in pending if r.ready()]:
-            kind, key = pending.pop(res)
-            on_done(kind, key, res.get())
+            t_done, out = res.get()
+            if t_done <= deadline:
+                on_done(*pending.pop(res), out)
         if not pending:
             return False
-        if time.time() >= deadline:
+        if expired:
             print(f"deadline reached with {len(pending)} tasks unfinished", flush=True)
             return True
         time.sleep(max(0.0, min(0.2, deadline - time.time())))
@@ -683,11 +703,13 @@ def _drain(pool, jobs, deadline, on_done):
 
 def run(workers, deadline_s=DEADLINE_S, results=RESULTS):
     """Run the campaign into a fresh staging directory, one record per finished task so a run can be
-    watched and inspected while it runs; publish it only when it has finished. An interrupted run is
-    rerun from the start. Every task is fixed by its seed, so results do not depend on worker count."""
+    watched and inspected while it runs; when it has finished, publish it by renaming the staging
+    directory to run-<stamp>, never replacing an earlier run. An interrupted run is rerun from the
+    start. Every task is fixed by its seed, so results do not depend on worker count."""
     t0 = time.time()                     # the six hours count from here, setup included
     deadline = t0 + deadline_s
-    stage = os.path.join(results, "staging-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    stage = os.path.join(results, "staging-" + stamp)
     os.makedirs(stage)
     global CACHE
     CACHE = os.environ["CYRINX_C3_11_CACHE"] = os.path.join(stage, "channels.npz")
@@ -754,50 +776,16 @@ def run(workers, deadline_s=DEADLINE_S, results=RESULTS):
                 "evidence_label": "simulated and retained replay; not over-the-air evidence",
                 "master_seed": MASTER_SEED, "trials": sum(1 for k, _ in rec if k == "trial"),
                 "scheduled_trials": sum(1 for j in jobs if j[0] == "trial"), "stop_reason": stop, **fp,
+                "preregistration_commit": "84e9b7f", "preregistration_committed_utc": "2026-12-01T07:38:53Z",
                 "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("ir", "tone")}
                              for k, v in channels().items()}}
     _dump(os.path.join(stage, "manifest.json"), manifest)
     report(stage)
-    publish(stage, results)
-
-
-def publish(stage, results):
-    """Archive the previously published run whole (copy, then rename into place, so an interruption
-    leaves it intact), remove its manifest before touching its evidence, move the staged run in with
-    its manifest last, then remove the stage file by file. Repeating an interrupted call completes it."""
-    import shutil
-    old_manifest = os.path.join(results, "manifest.json")
-    if os.path.exists(old_manifest):
-        with open(old_manifest) as fh:
-            dest = os.path.join(results, "superseded", json.load(fh)["utc"].replace(":", "").replace("-", ""))
-        if not os.path.exists(dest):
-            tmp = dest + ".partial"
-            if os.path.exists(tmp):
-                shutil.rmtree(tmp)
-            os.makedirs(tmp)
-            for name in PUBLISHED + ("post_hoc_exploration.json",):
-                src = os.path.join(results, name)
-                if os.path.isdir(src):
-                    shutil.copytree(src, os.path.join(tmp, name))
-                elif os.path.exists(src):
-                    shutil.copy2(src, os.path.join(tmp, name))
-            os.replace(tmp, dest)
-        os.remove(old_manifest)
-        if os.path.exists(os.path.join(results, "post_hoc_exploration.json")):
-            os.remove(os.path.join(results, "post_hoc_exploration.json"))   # it described the old run
-    os.makedirs(os.path.join(results, "failures"), exist_ok=True)
-    sfail = os.path.join(stage, "failures")
-    for f in sorted(os.listdir(sfail)) if os.path.isdir(sfail) else []:
-        os.replace(os.path.join(sfail, f), os.path.join(results, "failures", f))
-    if os.path.isdir(sfail):
-        os.rmdir(sfail)
-    for name in [n for n in PUBLISHED if n not in ("manifest.json", "failures")] + ["manifest.json"]:
+    for name in STAGE_ONLY:
         if os.path.exists(os.path.join(stage, name)):
-            os.replace(os.path.join(stage, name), os.path.join(results, name))
-    for name in STAGE_FILES:
-        if os.path.isfile(os.path.join(stage, name)):
             os.remove(os.path.join(stage, name))
-    os.rmdir(stage)                       # fails, keeping it, if anything else is in there
+    os.rename(stage, os.path.join(results, "run-" + stamp))
+    print(f"published {os.path.join(results, 'run-' + stamp)}", flush=True)
 
 
 def _dump(path, obj):
@@ -810,7 +798,7 @@ def load_rows(where):
         return [json.loads(line) for line in fh]
 
 
-def report(where=RESULTS):
+def report(where):
     """Re-derive cells, failures, decision and REPORT.md from retained results only."""
     os.makedirs(os.path.join(where, "failures"), exist_ok=True)
     with open(os.path.join(where, "cell_list.json")) as fh:
@@ -826,7 +814,7 @@ def report(where=RESULTS):
     fa = fa_doc["segments"]
     table = aggregate(rows, cells)
     # runs before missing_inputs was recorded: what the run hashed is what it had
-    absent = man.get("missing_inputs", [f for f in (s + ".npz" for s in CROSSCAL + [SELFCAL])
+    absent = man.get("missing_inputs", [f for f in (s + ".npz" for s in CROSSCAL + [SELFCAL] + LADDERS)
                                          if f not in man.get("input_sha256", {})])
     decision = decide(table, rows, fa, ci, cells, stop_reason, fa_doc["meta"], absent)
     cells_out = sorted(table.values(), key=lambda v: (v["config"], v["class"], v["cell"]))
@@ -854,7 +842,7 @@ def report(where=RESULTS):
                                                "stop_reason")}))
 
 
-def write_report(table, decision, rows, cells, where=RESULTS):
+def write_report(table, decision, rows, cells, where):
     L = ["# C3-11 bootstrap bearer spike: results", "",
          "Simulated and retained-replay results only; none of this is over-the-air evidence.", "",
          f"Selected: **{decision['selected_bearer']}** (decision step {decision['decision_step']}; "
@@ -915,7 +903,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["smoke", "run", "report", "cache"])
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
-    ap.add_argument("--results", default=RESULTS, help="where to publish (default: results/)")
+    ap.add_argument("--results", default=RESULTS,
+                    help="run: directory to publish run-<stamp> into (default results/); report: a run directory")
     a = ap.parse_args()
     if a.cmd == "smoke":
         sys.exit(smoke())
