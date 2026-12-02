@@ -40,12 +40,14 @@
  * before the previous one ended); otherwise it is counted in the snapshot's
  * suppressed_candidates (an echo) and not delivered. A candidate with valid
  * blocks is still not delivered when it is a duplicate of the delivered frame:
- * at least one of its valid blocks has a valid counterpart in that frame, and
- * every such pair carries the same bytes. It is counted in
- * suppressed_duplicates. Its valid blocks that the delivered frame lacked are
- * discarded. A chirp outside such a
- * span is delivered whatever its decode yields, including zero valid blocks. The queue is bounded; when it is
- * full, process stops and returns CYRINX_STATUS_ERR_BUSY, and the caller drains before calling it again.
+ * every one of its valid blocks was also valid in that frame and carries the
+ * same bytes. It is counted in suppressed_duplicates. A candidate with any
+ * valid block the delivered frame lacked is delivered, so no recovered data is
+ * discarded, at the cost that a reflection of a partly decoded frame can be
+ * reported as a second frame. A chirp outside such a span is delivered whatever
+ * its decode yields, including zero valid blocks. The queue is bounded; when it
+ * is full, process stops and returns CYRINX_STATUS_ERR_BUSY, and the caller
+ * drains before calling it again.
  */
 #ifndef CYRINX_STREAM_RX_H
 #define CYRINX_STREAM_RX_H
@@ -218,10 +220,10 @@ typedef struct cyrinx_stream_rx_snapshot {
      * no CRC-valid block: taken as echoes and not delivered. */
     uint64_t suppressed_candidates;
     /* Chirps found inside the span of a delivered frame whose trial decode gave
-     * CRC-valid blocks, every one of which, where the delivered frame's block at
-     * the same index was also valid, carries the same bytes: a decodable
-     * reflection of that frame (or a retransmission of the same payload),
-     * not delivered. Not included in suppressed_candidates. */
+     * CRC-valid blocks, every one of which was also valid in the delivered frame
+     * and carries the same bytes: a decodable reflection of that frame (or a
+     * retransmission of the same payload) that recovers nothing new, not
+     * delivered. Not included in suppressed_candidates. */
     uint64_t suppressed_duplicates;
 } cyrinx_stream_rx_snapshot_t;
 
