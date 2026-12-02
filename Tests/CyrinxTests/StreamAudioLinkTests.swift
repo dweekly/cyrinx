@@ -1,0 +1,304 @@
+#if os(macOS)
+    import CCyrinx
+    import CCyrinxAudioBridge
+    import Foundation
+    import Testing
+
+    @testable import Cyrinx
+
+    /// C3-14: the device-backed link with a fake device. Capture and render run on their own
+    /// threads, as an operating system's audio threads would, while the link's worker decodes
+    /// and prepares concurrently. No test plays or records sound.
+    @Suite struct StreamAudioLinkTests {
+        typealias Fixture = AudioFixture
+
+        static func link(
+            wire: FakeWire, transmit: Bool = false, receive: Bool = true, capture: CaptureLayout = .automatic,
+            speakers: SpeakerRouting = .default, eventLimit: Int = 256, ingress: UInt64 = 1 << 20
+        ) throws -> StreamAudioLink {
+            let (_, profile) = try Fixture.shortReceiveProfile()
+            let configuration = StreamAudioLink.Configuration(
+                receiveProfileID: receive ? 8 : nil, transmit: transmit, speakers: speakers, capture: capture,
+                receiver: .init(ingressCapacityFrames: ingress),
+                transmitter: .init(
+                    leadInSamples: 480, gapSamples: 960, transitionGapSamples: 1_440, tailSamples: 2_400),
+                eventBufferLimit: eventLimit, serviceInterval: .milliseconds(2))
+            return StreamAudioLink(
+                configuration: configuration, device: FakeAudioDevice(wire), receiveProfile: profile)
+        }
+
+        /// Closes the link after `seconds` so a test that stops seeing events fails instead of
+        /// hanging.
+        static func watchdog(_ link: StreamAudioLink, seconds: Double = 300) -> Task<Void, Never> {
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                await link.close()
+            }
+        }
+
+        /// Capture and render on two threads while the worker runs: the delivered frames equal
+        /// batch decodes, and the routed output equals the batch frames at the reported sample
+        /// positions.
+        @Test func concurrentCaptureAndRenderMatchBatch() async throws {
+            let (raw, _) = try Fixture.shortReceiveProfile()
+            let capture = try #require(
+                SRX.capture(raw, channels: 2, silences: [2_000, 700, 3_000], seed: 31, noise: 0.001))
+            let references = try #require(SRX.references(raw, capture))
+            #expect(references.count == 2 && references.allSatisfy { $0.blocksOk > 0 })
+            let wire = FakeWire(
+                input: Fixture.description(channels: 2), output: Fixture.description(channels: 2))
+            let link = try Self.link(wire: wire, transmit: true, speakers: .right)
+            let watchdog = Self.watchdog(link)
+            var reader = EventReader(link)
+            let route = try await link.start()
+            #expect(route.captureChannels == [0, 1])
+            #expect(route.speakerChannels == [1])
+
+            let profile = try BatchPHY.Profile(id: 8)
+            let payloads = [C3V2.varied(profile.payloadByteCount, seed: 1), C3V2.varied(500, seed: 2)]
+            for payload in payloads { _ = try await link.send(payload, profileID: 8) }
+            // Let the worker prepare both frames before render starts, as a real output would
+            // after its first callbacks; an underrun here would only shift the frames.
+            while (await link.report().transmitter?.preparedInUse ?? 0) < 2 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+
+            let bridge = Int(bitPattern: try #require(wire.bridge))
+            let planar = Fixture.planar(capture)
+            let renderTotal = 480 + 2 * (profile.frameSampleCount + 2_400) + 960 + 4_800
+            let output = OutputBox()
+            async let captured: Void = Fixture.onAudioThread {
+                Fixture.capture(
+                    bridge: OpaquePointer(bitPattern: bridge)!, planar,
+                    chunks: SRX.randomChunks(total: capture.sampleFrames, seed: 77), startTime: 1_000)
+            }
+            async let rendered: Void = Fixture.onAudioThread {
+                output.set(
+                    Fixture.render(
+                        bridge: OpaquePointer(bitPattern: bridge)!, outputs: 2,
+                        chunks: SRX.randomChunks(total: renderTotal, seed: 78).filter { $0 > 0 }))
+            }
+            _ = await (captured, rendered)
+
+            let events = await reader.read { batch in
+                batch.frames.count >= references.count
+                    && batch.transmits.filter { $0.kind == .completed }.count >= 2
+            }
+            #expect(events.frames.map(Fixture.decision) == references)
+            #expect(events.gaps.isEmpty)
+            try Self.expectFrames(
+                payloads, at: events.transmits, in: output.get(), routed: 1, profile: profile)
+            await link.close()
+            watchdog.cancel()
+            let report = await link.report()
+            #expect(report.lifecycle == [.idle, .running, .stopped, .closed])
+            #expect(report.counters?.captureFrames == UInt64(capture.sampleFrames))
+            #expect(report.receiver?.realtimeViolations == 0)
+            #expect(wire.state.withLock { ($0.starts, $0.stops) } == (1, 1))
+        }
+
+        /// Each payload's batch frame appears on the routed channel at its FIRST_SAMPLE position;
+        /// every other channel is silent.
+        static func expectFrames(
+            _ payloads: [[UInt8]], at events: [StreamTransmitter.Event], in channels: [[Float]], routed: Int,
+            profile: BatchPHY.Profile
+        ) throws {
+            let firsts = events.filter { $0.kind == .firstSample }.map { Int($0.sampleIndex) }
+            #expect(firsts.count == payloads.count)
+            for (payload, first) in zip(payloads, firsts) {
+                let full = payload + [UInt8](repeating: 0, count: profile.payloadByteCount - payload.count)
+                let frame = try BatchPHY.encode(full, profile: profile).samples
+                #expect(
+                    StreamTX.firstDifference(Array(channels[routed][first..<(first + frame.count)]), frame)
+                        == nil)
+            }
+            for channel in channels.indices where channel != routed {
+                #expect(channels[channel].allSatisfy { $0 == 0 })
+            }
+        }
+
+        /// Stop and start again: the time the device was stopped is declared as a gap of its
+        /// exact length, and frames after the restart decode.
+        @Test func restartDeclaresTheStoppedInterval() async throws {
+            let (raw, _) = try Fixture.shortReceiveProfile()
+            let capture = try #require(SRX.capture(raw, channels: 1, silences: [1_000, 1_000], seed: 41))
+            let reference = try #require(SRX.references(raw, capture))
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            let watchdog = Self.watchdog(link)
+            var reader = EventReader(link)
+            try await link.start()
+            let planar = Fixture.planar(capture)
+            let first = Int(bitPattern: try #require(wire.bridge))
+            await Fixture.onAudioThread {
+                Fixture.capture(
+                    bridge: OpaquePointer(bitPattern: first)!, planar, chunks: [capture.sampleFrames],
+                    startTime: 0)
+            }
+            _ = await reader.read { $0.frames.count >= 1 }
+            await link.stop()
+            #expect(wire.bridge == nil)
+            try await link.start()
+            let second = Int(bitPattern: try #require(wire.bridge))
+            let resumeAt = Double(capture.sampleFrames + 48_000)
+            await Fixture.onAudioThread {
+                Fixture.capture(
+                    bridge: OpaquePointer(bitPattern: second)!, planar, chunks: [capture.sampleFrames],
+                    startTime: resumeAt)
+            }
+            let after = await reader.read { $0.frames.count >= 1 }
+            #expect(after.gaps.count == 1)
+            #expect(after.gaps.first?.startSample == UInt64(capture.sampleFrames))
+            #expect(after.gaps.first.map { $0.endSample - $0.startSample } == 48_000)
+            #expect(after.frames.map(Fixture.decision) == reference)
+            #expect(
+                after.frames.first?.frameStartSample
+                    == UInt64(capture.sampleFrames + 48_000 + capture.frameStarts[0]))
+            await link.close()
+            watchdog.cancel()
+            #expect(
+                await link.report().lifecycle == [.idle, .running, .stopped, .running, .stopped, .closed])
+        }
+
+        /// A route change to a compatible device restarts IO and reports the new route; one the
+        /// contexts cannot use stops the link with a stated reason.
+        @Test func routeChangesAreReportedNotHidden() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 2, name: "a"), output: nil)
+            let link = try Self.link(wire: wire)
+            let watchdog = Self.watchdog(link)
+            var reader = EventReader(link)
+            try await link.start()
+            let before = Int(bitPattern: try #require(wire.bridge))
+            await Fixture.onAudioThread {
+                Fixture.capture(
+                    bridge: OpaquePointer(bitPattern: before)!, [[0.1, 0.1], [0.1, 0.1]], chunks: [2])
+            }
+            wire.state.withLock { $0.input = Fixture.description(channels: 2, name: "b") }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            let changed = await reader.read { batch in
+                batch.contains { if case .routeChanged = $0 { return true } else { return false } }
+            }
+            let route = changed.compactMap { event -> StreamAudioRoute? in
+                if case .routeChanged(let route) = event { return route } else { return nil }
+            }.first
+            #expect(route?.input?.name == "b")
+            #expect(wire.state.withLock { ($0.starts, $0.stops) } == (2, 1))
+            // The first capture on the new route declares a break at the current index.
+            let after = Int(bitPattern: try #require(wire.bridge))
+            await Fixture.onAudioThread {
+                Fixture.capture(
+                    bridge: OpaquePointer(bitPattern: after)!, [[0.1, 0.1], [0.1, 0.1]], chunks: [2])
+            }
+            let breaks = await reader.read { !$0.gaps.isEmpty }
+            #expect(breaks.gaps.map(\.startSample) == [2])
+            #expect(breaks.gaps.map(\.endSample) == [2])
+            #expect(await link.report().counters?.captureBreaks == 1)
+
+            // Now the system moves the input to a 44.1 kHz mono device.
+            wire.state.withLock { $0.input = Fixture.description(rate: 44_100, channels: 1, name: "c") }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_RATE | CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            let failed = await reader.read { batch in
+                batch.states.contains { if case .failed = $0 { return true } else { return false } }
+            }
+            guard case .failed(let reason)? = failed.states.last else {
+                Issue.record("link did not fail")
+                return
+            }
+            #expect(reason.contains("sampleRateMismatch"))
+            #expect(wire.bridge == nil)
+            let report = await link.report()
+            #expect(report.routeChanges == 2)
+            #expect(report.rateChanges == 1)
+            await link.close()
+            watchdog.cancel()
+        }
+
+        /// An interruption stops IO and resumes it when it ends, with a declared break.
+        @Test func interruptionStopsAndResumes() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            let watchdog = Self.watchdog(link)
+            var reader = EventReader(link)
+            try await link.start()
+            wire.state.withLock { $0.interrupted = true }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+            _ = await reader.read { $0.states.contains(.interrupted) }
+            #expect(wire.state.withLock { $0.stops } == 1)
+            wire.state.withLock { $0.interrupted = false }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+            _ = await reader.read { $0.states.contains(.running) }
+            #expect(wire.state.withLock { $0.starts } == 2)
+            let report = await link.report()
+            #expect(report.interruptions == 1)
+            #expect(report.lifecycle == [.idle, .running, .interrupted, .running])
+            await link.close()
+            watchdog.cancel()
+        }
+    }
+
+    extension StreamAudioLinkTests {
+        /// Layout refusals: a stereo request on a mono microphone, and a restart onto a device
+        /// with fewer channels than the receiver was built for.
+        @Test func layoutRefusals() async throws {
+            let mono = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let strict = try Self.link(wire: mono, capture: .stereo)
+            await #expect(throws: StreamAudioError.self) { try await strict.start() }
+            #expect(mono.state.withLock { $0.starts } == 0)
+
+            let wire = FakeWire(
+                input: Fixture.description(channels: 2), output: Fixture.description(channels: 1))
+            let speakers = try Self.link(wire: wire, transmit: true, receive: false, speakers: .left)
+            await #expect(throws: StreamAudioError.self) { try await speakers.start() }
+
+            let stereo = FakeWire(input: Fixture.description(channels: 2), output: nil)
+            let link = try Self.link(wire: stereo)
+            var reader = EventReader(link)
+            let watchdog = Self.watchdog(link)
+            try await link.start()
+            stereo.state.withLock { $0.input = Fixture.description(channels: 1) }
+            stereo.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            let events = await reader.read {
+                $0.states.contains { if case .failed = $0 { true } else { false } }
+            }
+            #expect(
+                events.states.contains {
+                    if case .failed(let why) = $0 { why.contains("layoutUnavailable") } else { false }
+                })
+            await link.close()
+            watchdog.cancel()
+        }
+
+        /// A consumer that stops listening is recorded and the link keeps running; events
+        /// beyond the buffer limit are dropped and counted, never blocking the worker.
+        @Test func consumerCancellationAndBoundedEvents() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire, eventLimit: 4)
+            try await link.start()
+            let bridge = Int(bitPattern: try #require(wire.bridge))
+            // Ten breaks: ten gap events plus the state event, with nobody reading.
+            await Fixture.onAudioThread {
+                let pointer = OpaquePointer(bitPattern: bridge)!
+                var time = 0.0
+                var index = 0
+                while index < 10 {
+                    time = Fixture.capture(bridge: pointer, [[0, 0, 0]], chunks: [3], startTime: time + 100)
+                    index += 1
+                }
+            }
+            await link.service()
+            #expect(await link.report().eventsDropped >= 6)
+            let consumer = Task {
+                var seen = 0
+                for await _ in link.events { seen += 1 }
+                return seen
+            }
+            try await Task.sleep(for: .milliseconds(50))
+            consumer.cancel()
+            #expect(await consumer.value == 4)
+            while !(await link.report().consumerGone) { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(await link.report().state == .running)
+            await link.close()
+        }
+    }
+
+#endif
