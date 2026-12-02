@@ -122,9 +122,31 @@ typedef struct session_connection {
     uint64_t lease_end;         /* responder: the granted turn ends here */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
+    uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
+    uint64_t reply_by;          /* requester: the last request sent can be answered until here */
+    uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
+    bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
+    uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
     bool confirmed;             /* initiator: a return proved the responder active; messages may go */
 } session_connection_t;
+
+/* An association attempt's lifetime, the same for every endpoint: a
+ * requester sends no request whose delivery could end later than this after
+ * its CONNECT, and a responder remembers an attempt that ended here for this
+ * long plus one latency bound, so no retry of it can arrive once forgotten. */
+#define SESSION_ASSOCIATION_LIFETIME_TICKS 300000u
+
+/* Inbound attempts that ended here, so a late retry of one never reopens it
+ * after another connection has come and gone. A sender holds at most
+ * SESSION_RETIRED_PER_PEER live entries (its own oldest gives way) and never
+ * takes another sender's. Entries are added at most once per inbound
+ * admission window (establish_retry_ticks), so the configuration is refused
+ * unless ceil((lifetime + latency) / window) + SESSION_RETIRED_PER_PEER + 1
+ * <= SESSION_RETIRED_ATTEMPTS: the table then never fills, whoever sends.
+ * The defaults need 106. */
+#define SESSION_RETIRED_PER_PEER 4u
+#define SESSION_RETIRED_ATTEMPTS 128u
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u
@@ -188,9 +210,13 @@ struct cyrinx_session_engine {
 
     /* Connections and turns (C3-18). */
     session_connection_t conn;
-    uint64_t next_connection_id; /* unique within an epoch */
-    uint64_t inbound_window_end; /* no new inbound association before this tick */
+    uint32_t retired_peer[SESSION_RETIRED_ATTEMPTS]; /* with retired_association; 0 = empty */
+    uint32_t retired_association[SESSION_RETIRED_ATTEMPTS];
+    uint64_t retired_until[SESSION_RETIRED_ATTEMPTS]; /* the entry is free from this tick */
+    uint64_t next_connection_id;                      /* unique within an epoch */
+    uint64_t inbound_window_end;                      /* no new inbound association before this tick */
     uint64_t associations_ignored;
+    uint64_t retired_table_full; /* inbound attempts refused for want of room to remember them */
     uint64_t turns_reclaimed;
     uint64_t turn_rejected;
 
@@ -290,8 +316,15 @@ bool session_connection_live(const cyrinx_session_engine_t *session);
 bool session_connection_quiet(const cyrinx_session_engine_t *session);
 /* The run is ending: a nonterminal connection becomes `state` for `reason`. */
 void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, uint32_t reason);
-/* A beacon from a known peer was applied (new or updated observation). */
-void session_connection_peer_observed(cyrinx_session_engine_t *session, const session_peer_t *peer);
+/* A beacon was heard from `wire_id` with this security mechanism and version
+ * range: checked against a live connection to it whether or not discovery
+ * admitted or updated an observation. */
+void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
+                              uint8_t version_min, uint8_t version_max);
+/* The live cursor's lease has run out at the current input's `now`. */
+bool session_cursor_expired(const cyrinx_session_engine_t *session);
+/* An ended connection whose outcome the live cursor has not acknowledged. */
+bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 /* A valid message under the current association arrived: the peer is alive. */
 void session_connection_heard(cyrinx_session_engine_t *session);

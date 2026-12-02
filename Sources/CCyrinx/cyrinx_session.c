@@ -267,6 +267,7 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
         view->observed_generation = peer->observed_generation;
     }
     out->associations_ignored = session->associations_ignored;
+    out->retired_table_full = session->retired_table_full;
     out->turns_reclaimed = session->turns_reclaimed;
     out->turn_rejected = session->turn_rejected;
     session_connection_view(session, out);
@@ -400,22 +401,8 @@ session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const sessi
     return peer;
 }
 
-static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
-    session_peer_t *peer = NULL;
-    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
-        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
-            peer = &session->peers[i];
-        }
-    }
-    uint8_t security =
-        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
-    if (peer == NULL) {
-        peer = session_admit_peer(session, beacon);
-        if (peer != NULL) {
-            session_connection_peer_observed(session, peer); /* a connection can outlive its observation */
-        }
-        return;
-    }
+static void refresh_peer(cyrinx_session_engine_t *session, session_peer_t *peer,
+                         const session_beacon_t *beacon, uint8_t security) {
     peer->last_heard = session->now;
     peer->beacons += peer->beacons < UINT32_MAX ? 1u : 0u;
     uint64_t bits = security != peer->security ? CYRINX_SESSION_PEER_SECURITY_CHANGED : 0u;
@@ -437,7 +424,26 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     peer->security = security;
     peer->flags = beacon->flags;
     publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, bits);
-    session_connection_peer_observed(session, peer); /* in the same commit as the update */
+}
+
+static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
+    session_peer_t *peer = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
+        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
+            peer = &session->peers[i];
+        }
+    }
+    uint8_t security =
+        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
+    if (peer == NULL) {
+        (void)session_admit_peer(session, beacon);
+    } else {
+        refresh_peer(session, peer, beacon, security);
+    }
+    /* After the observation's own change. A connection can outlive its
+     * peer's observation and discovery may refuse to admit it again, so the
+     * offer is checked against the connection whatever discovery did. */
+    session_connection_offer(session, beacon->sender, security, beacon->version_min, beacon->version_max);
 }
 
 /* Our wire id with another nonce: two endpoints drew the same id, or someone
@@ -609,6 +615,9 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     beacon.sender = session->local_wire_id;
     beacon.nonce = session->local_nonce;
     beacon.caps_hash = local_caps_hash();
+    beacon.flags = (session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) != 0
+                       ? SESSION_BEACON_FLAG_ACCEPTING
+                       : 0u;
     session->sent_wire_id[1] = session->sent_wire_id[0];
     session->sent_nonce[1] = session->sent_nonce[0];
     session->sent_wire_id[0] = beacon.sender;
@@ -820,7 +829,9 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     default:
         break;
     }
-    if (!run_record_available(session)) {
+    /* A new run clears the connection: not while the live cursor has yet to
+     * learn how the last one ended (contract section 7.4). */
+    if (!run_record_available(session) || session_connection_outcome_unseen(session)) {
         return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_HISTORY_FULL);
     }
     if (session->epoch_counter == UINT64_MAX) {
@@ -893,6 +904,9 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
                           CYRINX_STATUS_OK);
             memset(session->peers, 0, sizeof(session->peers));
             memset(&session->conn, 0, sizeof(session->conn));
+            memset(session->retired_peer, 0, sizeof(session->retired_peer));
+            memset(session->retired_association, 0, sizeof(session->retired_association));
+            memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
             session->deferrals = 0;
@@ -995,6 +1009,7 @@ static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
     session->peers_evicted = 0;
     session->identity_suppressed = 0;
     session->associations_ignored = 0;
+    session->retired_table_full = 0;
     session->turns_reclaimed = 0;
     session->turn_rejected = 0;
     session->msg.messages_rejected = 0;
@@ -1020,6 +1035,10 @@ static bool cursor_lagging(const cyrinx_session_engine_t *session) {
  * idle cursor never expires. */
 static bool cursor_expired(const cyrinx_session_engine_t *session, uint64_t now) {
     return session->cursor_id != 0 && cursor_lagging(session) && now >= session->cursor_lease_deadline;
+}
+
+bool session_cursor_expired(const cyrinx_session_engine_t *session) {
+    return cursor_expired(session, session->now);
 }
 
 static bool cursor_usable(const cyrinx_session_engine_t *session, uint64_t cursor) {
@@ -1179,6 +1198,20 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
         !duration_valid(config->idle_poll_ticks) || !duration_valid(config->link_timeout_ticks) ||
         !duration_valid(config->establish_retry_ticks) || !duration_valid(config->control_airtime_ticks) ||
         !duration_valid(config->bulk_airtime_ticks) || !duration_valid(config->reassembly_timeout_ticks)) {
+        return false;
+    }
+    /* Ended inbound attempts are remembered for the association lifetime and
+     * added at most once per admission window: the table must outlast that
+     * rate. An idle poll and its return, and the first grant after the
+     * hold-off (which may start after a retry's airtime) and its return, must
+     * fit before the link times out. */
+    uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
+    uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
+    if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||
+        config->idle_poll_ticks + 2u * (config->turn_lease_ticks + config->turn_latency_ticks) >=
+            config->link_timeout_ticks ||
+        3u * (config->turn_lease_ticks + config->turn_latency_ticks) + config->control_airtime_ticks >=
+            config->link_timeout_ticks) {
         return false;
     }
     /* A lease travels in whole units and must leave room for a return. */
