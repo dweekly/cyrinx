@@ -4,7 +4,8 @@
 
 Before two devices pick how to talk over sound, each needs to know a few facts
 about the path between them: how loud the room is, whether a recording is
-clipped or broken, and whether a phone's two "microphones" are really one. These used to be computed only by Python
+clipped or broken, whether a phone's two "microphones" are really one, and how
+the room echoes a known test sound. These used to be computed only by Python
 research scripts on a laptop. They are now C functions in the library, which
 take recordings the caller already has and return numbers, each with a stated
 reason whenever the recording cannot support a number.
@@ -28,6 +29,9 @@ interleaved stereo are all accepted without copying.
 | Entry point | Kind | What it returns |
 |---|---|---|
 | `cyrinx_measure_passive` | measurement | per channel: sample count, non-finite and clipped counts, longest clipped run, DC offset, RMS level in dBFS, peak, and the power in each caller-declared band; for two channels, their correlation, best lag, covariance and whether they carry one microphone |
+| `cyrinx_measure_ess_v1_render` | waveform | the canonical sounding sweep, version 1 |
+| `cyrinx_measure_sounder_create` | context | the sweep's inverse filter, made once |
+| `cyrinx_measure_impulse_response` | measurement | the impulse response from a recording of the sweep, its main tap, the observation horizon the recording supports, and the noise floor of a room-tone recording processed identically |
 
 ### Measurements and policy
 
@@ -39,6 +43,17 @@ interleaved stereo are all accepted without copying.
 | `validity` | measurement | why a figure is missing, never a figure |
 | `duplication` | classification of a measurement | `residual_fraction` against the declared constant `CYRINX_MEASURE_DUPLICATE_MAX_RESIDUAL` (1e-4) |
 | `clip_threshold` | caller's choice | the level at which a sample counts as clipped; the tests and parity checks use 0.99, as the Python tools warned at |
+| `peak_index`, `peak_offset`, `peak_value`, `horizon_ms`, `support` | measurement | as `acquire.deconvolve` |
+| `noise_power`, `peak_to_noise_db` | measurement | as `delay_spread.NoiseReference` |
+
+## The sounding waveform
+
+Version 1 is the exponential sine sweep that the research tools have used since
+the start (`scratch/hw20k/freqresp.py`, `make_ess`): 60 Hz to 23.5 kHz over
+6.0 s, 20 ms raised-cosine fades. The C rendering is bit-identical to the Python
+one at amplitudes 0.25, 0.5 and 1.0. Its inverse filter is scaled so that a
+recording through a path of unit gain gives a main tap of 1. No new waveform was
+introduced.
 
 ## Refusals
 
@@ -49,11 +64,11 @@ A recording that cannot support a figure returns success with a validity state:
 | State | Raised when |
 |---|---|
 | `INVALID_NONFINITE` | any NaN or infinite sample |
-| `INVALID_TOO_SHORT` | fewer samples than one Welch segment |
+| `INVALID_TOO_SHORT` | fewer samples than one Welch segment; a sweep recording shorter than the sweep, or one whose main tap falls past its end or less than the sweep's length into it (the recording missed the sweep's start); a room tone no longer than the inverse filter |
 | `INVALID_SILENT` | every sample exactly zero, as an Android capture taken with the app in the background returns |
-| `INVALID_CLIPPED` | any sample at or beyond the caller's clip threshold |
-| `INVALID_NO_VARIATION` | the two channels compared, one of them constant over the samples compared: no evidence either way about the microphones |
-| `NOT_APPLICABLE` | the input the figure needs was not supplied (no second channel) |
+| `INVALID_CLIPPED` | any sample at or beyond the caller's clip threshold; for a sweep recording this matters because clipping spreads distortion products the deconvolution reads as echo |
+| `INVALID_NO_VARIATION` | the two channels compared, one of them constant over the samples compared: no evidence either way about the microphones; a constant sweep recording or room tone; a room tone whose processed interior is no larger than FFT roundoff (`CYRINX_MEASURE_FFT_ROUNDOFF`), so no noise floor is reported |
+| `NOT_APPLICABLE` | the input the figure needs was not supplied (no second channel, no room tone) |
 
 ## Limits
 
@@ -61,10 +76,12 @@ A recording that cannot support a figure returns success with a validity state:
 |---|---|---|
 | sample rate | 48 kHz | the rate every recording in the project uses |
 | channels | 1 or 2 | the phones measured so far expose two |
-| recording length | 1,440,000 samples (30 s) | bounds working memory |
+| recording length | 1,440,000 samples (30 s) | bounds the deconvolution FFT at 2^21 points; at the limit the deconvolution held 148,042,376 bytes of working memory at once on a 64-bit build |
 | bands | 16, each holding at least one Welch bin centre | fixed result size; a band too narrow for the segment length would read as zero |
 | Welch segment | 256 to 65,536, a power of two | |
 | duplicate lag search | 256 samples | about 5 ms |
+| horizon after the main tap | 96,000 samples (2 s) | |
+| pre-tap window | 4,800 samples (100 ms) | |
 
 Working memory comes from the caller's allocator, or from `malloc` when none is
 given; nothing else allocates. The tests fail every allocation in turn and
@@ -75,18 +92,24 @@ check that each failure returns an error, writes nothing and leaks nothing.
 - Generated fixtures with known answers, in `Tests/CyrinxTests/CyrinxMeasure*Tests.swift`:
   white noise at a known level, a tone in a known band, clipping, non-finite
   samples, silence, exact, scaled, inverted and delayed duplicates, correlated
-  but separate microphones, and interleaved against planar layouts.
+  but separate microphones, interleaved against planar layouts, a three-tap
+  channel recovered at its delays, a recording that ends early, room tone
+  through the inverse filter, and recordings too short, clipped, broken or
+  silent to deconvolve.
 - Parity with the Python references on generated inputs,
   `scratch/garage/test_measure_parity.py`.
 - Retained-replay parity, `scratch/garage/retained_measure.py`, run by
   `./scripts/test-research.sh --retained` (it fails if the archive is absent).
-  It covers every retained room tone in `selfcal-*` and `crosscal-*` (15, one
-  per microphone and direction) and every two-channel phone recording in
+  It covers every retained sweep recording and its room tone in `selfcal-*` and `crosscal-*` (16: the
+  Mac's own path, and one per phone microphone and direction) and every two-channel phone recording in
   `rangefind-*`, `speakermatrix-*` and `crosscal-*` (25), in the local archive
   as of 2026-12-01. This is replay of recordings made in earlier sessions, not
   new over-the-air evidence. Each room tone's validity matches the one its
   samples call for (one all-zero tone is refused as silent), levels and band
-  powers agree with `freqresp._welch` to within 1e-13 relative, and correlation
+  powers agree with `freqresp._welch` to within 1e-13 relative, impulse
+  responses agree with `acquire.deconvolve` to within 1e-15 of the main tap with
+  identical main-tap positions, window lengths and support, noise floors agree
+  with `delay_spread.NoiseReference` to within 1e-13 relative, and correlation
   and differing-sample counts agree with numpy. The Moto G's three 2026-11-30
   two-channel recordings are classified as one microphone (8 to 17 of 324,000
   samples differ, by one 16-bit step); all 22 Pixel 7a recordings are
