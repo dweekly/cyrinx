@@ -8,6 +8,8 @@ name: chat-c3-28
 
 on:
   push:
+    branches:
+      - main
     paths:
       - "Apps/Chat/**"
       - ".github/workflows/chat-c3-28.yml"
