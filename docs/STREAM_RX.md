@@ -56,7 +56,7 @@ indices, so an index always names the same instant of the input.
 | Channels (`CYRINX_STREAM_RX_MAX_CHANNELS`) | 2 | create rejects more |
 | Ingress ring (`CYRINX_STREAM_RX_MAX_INGRESS_FRAMES`) | 4,194,304 sample frames; default 2 s at the profile rate | a push stores what fits and drops the rest as one overflow gap with an exact range; returns `ERR_BUSY` |
 | Chunk per push (`CYRINX_STREAM_RX_MAX_CHUNK_FRAMES`) | equal to the ingress limit without loss | any size accepted; frames beyond free space are an overflow gap |
-| History (`CYRINX_STREAM_RX_MAX_HISTORY_FRAMES`) | 4,194,304 per channel; minimum frame + 5,888; default minimum + 16,384 | create rejects a smaller explicit capacity; a profile whose minimum exceeds the limit is unsupported |
+| History (`CYRINX_STREAM_RX_MAX_HISTORY_FRAMES`) | 4,194,304 per channel; minimum frame + 6,400; default minimum + 16,384 | create rejects a smaller explicit capacity; a profile whose minimum exceeds the limit is unsupported |
 | Queued events (`CYRINX_STREAM_RX_MAX_QUEUED_EVENTS`) | 256; default 16 | `process` stops and returns `ERR_BUSY` until the caller drains |
 | Gap records (`CYRINX_STREAM_RX_GAP_RECORDS`) | 32 | further losses merge into one pending gap, published when a record frees; ranges stay exact |
 | Context bytes (`CYRINX_STREAM_RX_MAX_CONTEXT_BYTES`) | 134,217,728 (128 MiB) | create rejects a config that needs more |
@@ -97,7 +97,11 @@ that the worker allocates only through the configured allocator (issue #186).
    primary. Without this, a primary arriving 320 samples after the secondary
    fell outside the decode window. If the primary does not confirm the chirp,
    the frame keeps the secondary's peak and is decoded with 512 more samples of
-   lead, so a weak primary chirp that came earlier is still in the window.
+   lead, so a weak primary chirp that came earlier is still in the window, and
+   with 512 more samples of tail, since the primary's frame can also end later
+   than the secondary peak predicts. In stereo the worker keeps the extra 512
+   samples of history while it is still searching, so compaction cannot drop
+   the start of a primary chirp the secondary has not yet triggered on.
 3. **Decode.** When the frame's last sample plus 512 samples of tail margin has
    arrived, the worker calls `cyrinx_batch_decode_v2` on the window from 256
    samples (768 for an unconfirmed secondary peak) before the frame start to
@@ -110,7 +114,9 @@ that the worker allocates only through the configured allocator (issue #186).
    the next frame begin inside that span. It never resumes at or before the
    lag that triggered the candidate (64 past it when the peak lies behind it),
    so the scan position strictly increases with every candidate and the worker
-   cannot re-trigger on the same audio. A decoder status other than OK or
+   cannot re-trigger on the same audio. A candidate anchored at a delivered
+   frame's own start goes through the duplicate check like any other candidate
+   inside that frame. A decoder status other than OK or
    `ERR_DECODE` (it could not run) is returned by `process` without queuing an
    event, and the frame is retried.
 
