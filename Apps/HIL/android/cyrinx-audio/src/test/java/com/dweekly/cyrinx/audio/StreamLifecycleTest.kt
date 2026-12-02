@@ -97,7 +97,7 @@ class StreamLifecycleTest {
 
         override fun snapshot(): RxSnapshot {
             note("snapshot")
-            val v = LongArray(28)
+            val v = LongArray(CyrinxNative.RX_SNAPSHOT_LONGS)
             v[3] = generation.toLong(); v[4] = pending.size.toLong(); v[8] = producer.get()
             v[9] = maxOf(consumer, producer.get() - producer.get() % framesPerEvent).coerceAtMost(producer.get())
             // Everything pushed is consumed once process has run.
