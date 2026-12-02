@@ -86,6 +86,24 @@ def test_short_room_tone_is_refused_where_python_raises(sounder):
     assert out.noise_validity == M.INVALID_TOO_SHORT
 
 
+def test_constant_input_is_no_variation_in_c_and_the_binding(sounder):
+    # The replay's expected states use M.INVALID_NO_VARIATION; it must exist and match C.
+    out, _ = sounder.impulse_response(_f32(np.full(300_000, 0.25)), _f32(np.full(300_000, 0.25)))
+    assert out.validity == M.INVALID_NO_VARIATION and out.noise_validity == M.INVALID_NO_VARIATION
+
+
+def test_replay_locates_the_peak_after_removing_the_mean(sounder):
+    # Review round 4: 384,000 samples at 2/32768 with sample 300,000 raised by 1/32768. Without the
+    # mean removed the replay's peak fell past the end; C (which removes it) measures the capture.
+    import retained_measure as R
+    _, inv = F.make_ess(amp=0.5)
+    x = np.full(384_000, 2 / 32768)
+    x[300_000] += 1 / 32768
+    x = _f32(x).astype(np.float64)
+    out, _ = sounder.impulse_response(_f32(x))
+    assert R._expected_sweep_validity(x, len(inv), inv) == out.validity == M.VALID
+
+
 def _welch_band_powers(x, bands, nfft=8192):
     f, psd = F._welch(x, nfft=nfft)
     w = np.hanning(nfft)
