@@ -263,6 +263,15 @@ def make_stream(cell, name, msg, seed):
     else:
         h, tap = np.array([1.0]), 0
     y = signal.fftconvolve(x, h)[:len(x)]
+    room = None
+    if cell["kind"] == "measured":
+        # The retained room tone is in the room with the frame, so the receiver clock offset applies
+        # to both: form the received segment at the nominal rate, then resample it once.
+        y = y * 10 ** (-cell["att_db"] / 20)
+        tone = ch["tone"]
+        off = int(noise_rng.integers(len(tone)))
+        room = np.tile(tone, -(-(len(y) + off) // len(tone)))[off:off + len(y)]
+        y = y + room
     ratio = 1.0
     if ppm:
         # Resample by exactly 1 + ppm/1e6 whatever the stream length, so both candidates see the
@@ -276,12 +285,8 @@ def make_stream(cell, name, msg, seed):
     t_start = (s0 + tap) * ratio
     t_end = (s0 + n_frame + tap) * ratio
     a, b = int(t_start), int(t_end)
-    if cell["kind"] == "measured":
-        y = y * 10 ** (-cell["att_db"] / 20)
-        tone = ch["tone"]
-        off = int(noise_rng.integers(len(tone)))
-        reps = -(-(len(y) + off) // len(tone))
-        noise = np.tile(tone, reps)[off:off + len(y)]
+    if room is not None:
+        noise = 0.0                                # already in y
     else:
         sigma = math.sqrt(0.125 / 10 ** (cell["snr_db"] / 10))
         noise = noise_rng.standard_normal(len(y)) * sigma

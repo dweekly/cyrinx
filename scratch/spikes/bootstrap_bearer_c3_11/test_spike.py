@@ -314,6 +314,24 @@ def test_interfering_tone_is_sampled_on_the_receiver_clock():
     assert on > 0.99 * np.max(np.abs(d)) * len(d) / 2 and nominal < 0.9 * on
 
 
+def test_retained_room_tone_is_resampled_with_the_frame(monkeypatch):
+    """Room tone is in the room too, so at -30 ppm the receiver sees a 5 kHz tone at 5000 / (1 - 30e-6)."""
+    k = np.arange(spike.SR)
+    tone = np.sin(2 * np.pi * 5000 * k / spike.SR)        # whole cycles: tiles seamlessly
+    for t, name in ((tone, "with"), (np.zeros(spike.SR), "without")):
+        monkeypatch.setattr(spike, "channels", lambda t=t: {"l": {"ir": np.array([1.0]), "main_tap": 0, "tone": t}})
+        cell = {"id": "m", "kind": "measured", "link": "l", "att_db": 0, "ppm": -30}
+        if name == "with":
+            rx_tone, *_ = spike.make_stream(cell, "mfsk", bytes(range(16)), 7)
+        else:
+            rx, *_ = spike.make_stream(cell, "mfsk", bytes(range(16)), 7)
+    d = rx_tone - rx
+    n = np.arange(len(d))
+    on = abs(np.dot(d, np.exp(-2j * np.pi * 5000 * n / (spike.SR * (1 - 30e-6)))))
+    nominal = abs(np.dot(d, np.exp(-2j * np.pi * 5000 * n / spike.SR)))
+    assert on > 0.99 * len(d) / 2 and nominal < 0.9 * on
+
+
 def _crosscal(path, p2m_tone):
     np.savez(path, mac_to_phone_capture_all_mics=np.zeros((10, 2)), phone_to_mac_capture=np.zeros(10),
              mac_to_phone_tone_all_mics=np.ones((10, 2)), phone_to_mac_tone=p2m_tone)
