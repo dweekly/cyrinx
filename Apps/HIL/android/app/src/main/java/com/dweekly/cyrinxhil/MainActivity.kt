@@ -46,7 +46,6 @@ class MainActivity : ComponentActivity() {
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val logLines = ArrayList<String>()
-    private val streamCommands by lazy { StreamCommands(this) { appendLog(it) } }
 
     @Volatile
     private var session: CyrinxTransportSession? = null
@@ -209,7 +208,6 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(periodicRefresh)
         stopSession()
         stopRawBackend()
-        streamCommands.shutdown()
         ioExecutor.shutdownNow()
     }
 
@@ -562,7 +560,7 @@ class MainActivity : ComponentActivity() {
             "play_pcm" -> playPcmFile(intent)
             "playrec_pcm" -> playRecPcmFile(intent)
             "bulk_decode" -> runBulkDecode(intent)
-            else -> if (!streamCommands.handle(cmd, intent)) appendLog("unknown automation cmd=$cmd")
+            else -> appendLog("unknown automation cmd=$cmd")
         }
     }
 
