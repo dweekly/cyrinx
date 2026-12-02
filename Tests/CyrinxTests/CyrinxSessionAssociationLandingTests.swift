@@ -78,7 +78,7 @@ import Testing
     /// its window.
     @Test func forgedSendersAtTheAdmittedRateNeverFillTheTable() throws {
         let pair = try HandPair(heard: false)
-        let lifetime: UInt64 = 8 * (9 * 3000 + 3200 + 2000)
+        let lifetime: UInt64 = 300_000 + 2000  // the association lifetime plus a latency bound
         var opened: UInt64 = 0
         for forged in UInt32(0x1000)..<UInt32(0x1000 + 3 * lifetime / 3000) {
             pair.hear(makeAssociation(request: true, sender: forged, target: pair.local, tag: 0x10))
@@ -99,8 +99,14 @@ import Testing
     /// The table is sized from the configuration: a retry span the table
     /// cannot outlast at the admission rate is refused at create.
     @Test func aRetrySpanTheTableCannotOutlastIsRefused() throws {
-        #expect(throws: (any Error).self) { try SessionEngine { $0.establish_attempts = 64 } }
-        #expect(throws: Never.self) { try SessionEngine { $0.establish_attempts = 11 } }
+        #expect(throws: (any Error).self) { try SessionEngine { $0.establish_retry_ticks = 2000 } }
+        #expect(throws: Never.self) { try SessionEngine { $0.establish_attempts = 64 } }
+    }
+
+    /// Landing review, round 4: an idle poll and its return must fit inside
+    /// the link timeout, or a healthy connection could only time out.
+    @Test func anIdlePollLongerThanTheLinkTimeoutIsRefused() throws {
+        #expect(throws: (any Error).self) { try SessionEngine { $0.idle_poll_ticks = 100_000 } }
     }
 
     @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {
@@ -220,5 +226,50 @@ import Testing
         #expect(
             states.suffix(2)
                 == [CYRINX_SESSION_CONNECTION_CLOSING.rawValue, CYRINX_SESSION_CONNECTION_CLOSED.rawValue])
+    }
+
+    /// Round 4's escalation: one association lifetime for every endpoint.
+    @Test func aRequesterStopsWithinTheLifetimeAndAResponderRemembersIt() throws {
+        let requester = try HandPair { $0.establish_attempts = 64 }
+        let asked = requester.engine.now
+        var last = asked
+        if requester.connect() != nil { last = requester.engine.now }
+        while requester.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+            if requester.inFlight != nil {
+                requester.done(at: requester.engine.now + 3200)
+                continue
+            }
+            requester.engine.now = max(requester.engine.now, requester.engine.timerDeadline)
+            if sentControl(requester.fire())?.first == 0x12 { last = requester.engine.now }  // requests only
+        }
+        #expect(requester.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+        #expect(last + 3200 + 2000 <= asked + 300_000, "no request delivered past the lifetime")
+        // A responder configured for one attempt still remembers a closed one that long.
+        let responder = try HandPair(heard: false) { $0.establish_attempts = 1 }
+        responder.hear(request(responder, 0x660))
+        responder.done()
+        responder.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = responder.connection.id }
+        responder.engine.now += 299_000
+        responder.hear(request(responder, 0x660))
+        #expect(responder.connection.id == 1)
+    }
+
+    @Test func aCrossedSecureRequestFailsAnAttemptWhoseObservationExpired() throws {
+        let pair = try HandPair(peerId: 0xFFFF_FFF0)
+        _ = pair.connect()
+        pair.done()
+        pair.engine.now += 46_000
+        pair.engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = pair.engine.timerToken }
+        pair.hear(request(pair, 0x670, security: 1))
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY.rawValue)
+    }
+
+    @Test func connectDoesNotJoinThroughAnExpiredObservation() throws {
+        let pair = try HandPair()
+        let handle = pair.engine.peers()[0].handle
+        pair.activeInitiator()
+        pair.engine.now += 46_000  // before the delayed timer
+        let joined = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = handle }
+        #expect(joined.reason == CYRINX_SESSION_REASON_CONNECTION_BUSY.rawValue)
     }
 }

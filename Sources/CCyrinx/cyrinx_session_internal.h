@@ -55,29 +55,28 @@ typedef struct session_connection {
     uint64_t lease_end;         /* responder: the granted turn ends here */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
+    uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
     bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
 } session_connection_t;
 
+/* An association attempt's lifetime, the same for every endpoint: a
+ * requester sends no request whose delivery could end later than this after
+ * its CONNECT, and a responder remembers an attempt that ended here for this
+ * long plus one latency bound, so no retry of it can arrive once forgotten. */
+#define SESSION_ASSOCIATION_LIFETIME_TICKS 300000u
+
 /* Inbound attempts that ended here, so a late retry of one never reopens it
- * after another connection has come and gone. Each entry lives for
- * session_retry_span(); a sender holds at most SESSION_RETIRED_PER_PEER live
- * entries (its own oldest gives way) and never takes another sender's.
- * Entries are added at most once per inbound admission window
- * (establish_retry_ticks), so the configuration is refused unless
- * ceil(span / window) + SESSION_RETIRED_PER_PEER + 1 <= SESSION_RETIRED_ATTEMPTS:
- * the table then never fills, whoever sends. The defaults need 91. */
+ * after another connection has come and gone. A sender holds at most
+ * SESSION_RETIRED_PER_PEER live entries (its own oldest gives way) and never
+ * takes another sender's. Entries are added at most once per inbound
+ * admission window (establish_retry_ticks), so the configuration is refused
+ * unless ceil((lifetime + latency) / window) + SESSION_RETIRED_PER_PEER + 1
+ * <= SESSION_RETIRED_ATTEMPTS: the table then never fills, whoever sends.
+ * The defaults need 106. */
 #define SESSION_RETIRED_PER_PEER 4u
 #define SESSION_RETIRED_ATTEMPTS 128u
-
-/* How long a requester can keep retrying one attempt, judged by this
- * endpoint's own schedule: every attempt at the widest backoff, plus its
- * airtime and delivery. */
-static inline uint64_t session_retry_span(uint64_t attempts, uint64_t retry, uint64_t airtime,
-                                          uint64_t latency) {
-    return attempts * (9u * retry + airtime + latency);
-}
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u

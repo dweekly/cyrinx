@@ -40,9 +40,17 @@ bool session_connection_quiet(const cyrinx_session_engine_t *session) {
     return session_connection_live(session);
 }
 
-static uint64_t retry_span(const cyrinx_session_engine_t *session) {
-    return session_retry_span(session->establish_attempts, session->establish_retry_ticks,
-                              session->control_airtime_ticks, session->turn_latency_ticks);
+/* A requester may send another request only if its delivery ends inside
+ * the attempt's lifetime. */
+static bool lifetime_over(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    uint64_t end = session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS);
+    return session_add_ticks(session->now, session->control_airtime_ticks + session->turn_latency_ticks) >
+           end;
+}
+
+static bool requests_spent(const cyrinx_session_engine_t *session) {
+    return session->conn.attempts >= session->establish_attempts || lifetime_over(session);
 }
 
 /* Entries `peer` holds that are still live, and the oldest of them. */
@@ -85,7 +93,8 @@ static void retire(cyrinx_session_engine_t *session, uint32_t peer, uint32_t ass
     }
     session->retired_peer[slot] = peer;
     session->retired_association[slot] = association;
-    session->retired_until[slot] = session_add_ticks(session->now, retry_span(session));
+    session->retired_until[slot] =
+        session_add_ticks(session->now, SESSION_ASSOCIATION_LIFETIME_TICKS + session->turn_latency_ticks);
 }
 
 static bool retired(const cyrinx_session_engine_t *session, const session_assoc_t *request) {
@@ -179,7 +188,7 @@ static bool overdue(const cyrinx_session_engine_t *session) {
         return now >= conn->deadline ||
                now >= session_add_ticks(conn->last_heard, session->link_timeout_ticks);
     case CYRINX_SESSION_CONNECTION_ESTABLISHING:
-        return (conn->requesting && conn->attempts >= session->establish_attempts && session->tx_token == 0 &&
+        return (conn->requesting && requests_spent(session) && session->tx_token == 0 &&
                 now >= conn->next_request_at) ||
                (conn->role == CYRINX_SESSION_ROLE_RESPONDER && now >= conn->deadline);
     default:
@@ -203,6 +212,7 @@ cyrinx_abi_status_t session_handle_connect(cyrinx_session_engine_t *session,
     session_connection_t *conn = &session->conn;
     if (session_connection_live(session)) {
         if (peer != NULL && peer->handle == conn->peer_handle &&
+            session->now < session_add_ticks(peer->last_heard, session->peer_expiry_ticks) &&
             conn->state != CYRINX_SESSION_CONNECTION_CLOSING) {
             session->result->handle = conn->id; /* already connecting to or connected with it */
             session->result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
@@ -228,6 +238,7 @@ cyrinx_abi_status_t session_handle_connect(cyrinx_session_engine_t *session,
     uint32_t association = (uint32_t)session_next_random(session) & SESSION_ASSOCIATION_MASK;
     conn = open_connection(session, peer, CYRINX_SESSION_ROLE_NONE, association != 0 ? association : 1u);
     conn->requesting = true;
+    conn->asked_at = session->now;
     conn->next_request_at =
         session_add_ticks(session->now, session_jitter(session, session->lbt_guard_ticks));
     set_state(session, CYRINX_SESSION_CONNECTION_ESTABLISHING, CYRINX_SESSION_REASON_NONE);
@@ -361,8 +372,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         return;
     }
     if (request->security != 0 && session_connection_live(session) &&
-        session->conn.peer_wire_id == request->sender &&
-        session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
+        session->conn.peer_wire_id == request->sender) {
         /* Our peer now requires security: the connection fails even if its
          * observation has expired (contract section 10). */
         heard(session);
@@ -648,8 +658,7 @@ static void pump_establishing(cyrinx_session_engine_t *session) {
         transmit_assoc(session, SESSION_WIRE_ASSOC_ACCEPT);
         return;
     }
-    if (!conn->requesting || session->now < conn->next_request_at ||
-        conn->attempts >= session->establish_attempts) {
+    if (!conn->requesting || session->now < conn->next_request_at || requests_spent(session)) {
         return;
     }
     if (session->now < session->busy_until && conn->deferrals < MAX_REQUEST_DEFERRALS) {
@@ -768,8 +777,11 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
         conn->next_request_at =
             session_add_ticks(session_add_ticks(session->now, session->establish_retry_ticks),
                               session_jitter(session, backoff(session)));
-        if (conn->attempts >= session->establish_attempts) {
-            /* The last request: its failure deadline is the first tick after
+        if (conn->attempts >= session->establish_attempts ||
+            session_add_ticks(conn->next_request_at,
+                              session->control_airtime_ticks + session->turn_latency_ticks) >
+                session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
+            /* The last request (by count or by lifetime): its failure deadline is the first tick after
              * the request's decode, one transmission the responder may
              * already have on the air, the acceptance (each shorter than our
              * longest lease for a compatible responder) and its decode. */

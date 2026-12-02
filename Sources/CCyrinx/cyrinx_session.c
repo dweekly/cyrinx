@@ -1141,13 +1141,14 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
         !duration_valid(config->bulk_airtime_ticks) || !duration_valid(config->reassembly_timeout_ticks)) {
         return false;
     }
-    /* Ended inbound attempts are remembered for the retry span and added at
-     * most once per admission window: the table must outlast that rate. */
-    uint64_t span = session_retry_span(config->establish_attempts, config->establish_retry_ticks,
-                                       config->control_airtime_ticks, config->turn_latency_ticks);
+    /* Ended inbound attempts are remembered for the association lifetime and
+     * added at most once per admission window: the table must outlast that
+     * rate. An idle poll and its return must fit before the link times out. */
+    uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
     uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
-    if (config->establish_attempts > 64 ||
-        needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS) {
+    if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||
+        config->idle_poll_ticks + 2u * (config->turn_lease_ticks + config->turn_latency_ticks) >=
+            config->link_timeout_ticks) {
         return false;
     }
     /* A lease travels in whole units and must leave room for a return. */
