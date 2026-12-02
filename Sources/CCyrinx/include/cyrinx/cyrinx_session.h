@@ -90,14 +90,17 @@ typedef enum {
     CYRINX_SESSION_REASON_CANCEL_DURING_RENDER = 34,
     CYRINX_SESSION_REASON_CANCEL_AFTER_RENDER = 35,
     CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT = 36, /* inbound: no new block in time */
-    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* inbound: the peer started another message */
+    CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* the peer started another message or association */
     CYRINX_SESSION_REASON_MAILBOX_FULL = 38,       /* inbound: complete but no mailbox slot */
     CYRINX_SESSION_REASON_INTEGRITY = 39,          /* inbound: every block arrived, digest wrong */
     CYRINX_SESSION_REASON_CONNECTION_ENDED = 40,   /* the connection closed or failed first */
     CYRINX_SESSION_REASON_RETRIES_EXHAUSTED = 41,  /* reliable: max_rounds without a receipt */
     CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,     /* reliable: the peer's mailbox was full */
     CYRINX_SESSION_REASON_PROFILE_INVALID = 43,    /* block size or frame capacity out of range */
-    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44    /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
+    /* 45 is taken by the transfers (C3-19). Connections (C3-18): */
+    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46 /* the leader's longest lease is shorter than the
+                                                      follower's return time */
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -538,13 +541,14 @@ typedef struct cyrinx_session_snapshot {
     uint32_t transfer_count;       /* entries of transfers that are valid */
     uint32_t mailbox_count;        /* received messages not yet claimed */
     uint64_t associations_ignored; /* association messages not acted on */
-    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus latency */
+    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus twice the latency */
     uint64_t turn_rejected;        /* turn messages for another association, or stale grants */
     uint64_t messages_rejected;    /* announcements or blocks that failed validation */
     uint64_t blocks_duplicate;     /* valid blocks already held */
     uint64_t acks_conflicting;     /* acknowledgements that withdrew an earlier positive claim */
     uint64_t acks_rejected;        /* acknowledgements with a wrong identity or impossible content */
-    uint64_t reserved2;
+    uint64_t retired_table_full;   /* inbound attempts refused for want of room to remember them; the
+                                      configuration check keeps this 0 */
     cyrinx_session_transfer_view_t transfers[CYRINX_SESSION_MAX_TRANSFERS];
 } cyrinx_session_snapshot_t;
 

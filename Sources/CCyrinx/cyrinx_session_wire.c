@@ -115,7 +115,9 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
  *   2  sender's wire id, u32
  *   6  target's wire id, u32 (never the sender's)
  *  10  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
- *  13  reserved, 0
+ *  13  turn timing in units of 256 ticks (never 0): a request carries the
+ *      requester's longest turn lease, an acceptance the responder's return
+ *      time (the shortest lease it can hand a turn back in)
  *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13 */
 void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (assoc->type & 0x0Fu));
@@ -123,7 +125,7 @@ void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_
     put32(out + 2, assoc->sender);
     put32(out + 6, assoc->target);
     put24(out + 10, assoc->association);
-    out[13] = 0;
+    out[13] = assoc->timing;
     put16(out + 14, service_crc16(service, out, 14));
 }
 
@@ -139,7 +141,8 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
     out->sender = get32(data + 2);
     out->target = get32(data + 6);
     out->association = get24(data + 10);
-    return data[13] == 0 && out->sender != 0 && out->target != 0 && out->sender != out->target &&
+    out->timing = data[13];
+    return out->timing != 0 && out->sender != 0 && out->target != 0 && out->sender != out->target &&
            out->association != 0;
 }
 
