@@ -261,13 +261,14 @@ every later brief did. The decisions are item 8 below.
 
 ### Decisions waiting on David
 
-**Update, 2026-12-02.** Items 1, 3, 4, 5 and 6 are closed: PRs #134, #129,
+**Update, 2026-12-02.** Items 1, 3, 4, 5, 6, 9, 12 and 17 are closed: PRs #134, #129,
 #125, #133, #131, #130 and #147 merged, along with #148, #150, #153, #163,
 #165, #167 and #180. David chose hosted runners for #129, and on 2026-12-01
 delegated judgement on reviewer comments to the agents, who recorded their
 decisions as theirs in each pull request. #131 and #130 merged only after
 the campaign was rerun on the corrected harness (run 4, same selection).
-The rest of this list stands as written.
+Under item 12 the clock-offset measurement was split out and is still open
+as draft PR #189. The other items stand as written.
 
 Where a pull request below is said to have escalated, the review tool will
 not review that branch again until a decision is recorded with
