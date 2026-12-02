@@ -182,6 +182,41 @@ extension CyrinxControlRxTests {
         #expect(events.first?.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL1)
     }
 
+    /// A reported start is a lag that itself passes the threshold. Channel 0 carries a 0.02-scaled
+    /// ACK with a 0.6-amplitude 14 kHz tone in its silent gap; its largest raw correlation in the
+    /// refinement window is then 564 samples late, at a lag whose normalized correlation is below
+    /// the threshold. Both channels must still report the frame at [0, 42720).
+    @Test func aStartComesOnlyFromALagThatPassesTheThreshold() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        var weak = ack.map { $0 * 0.02 }
+        for n in 5_760..<8_160 { weak[n] += Float(0.6 * sin(2 * Double.pi * 14_000 * Double(n) / 48_000)) }
+        let tail = [Float](repeating: 0, count: 4_800)
+        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        let samples = Control.interleave([weak + tail, ack + tail])
+        let events = Control.run(receiver, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 })
+        #expect(events.count == 1)
+        let event = try #require(events.first)
+        #expect(Control.payload(event) == [1, 2, 3, 4, 5, 6, 7, 8])
+        #expect(event.frame_start_sample == 0 && event.frame_end_sample == UInt64(ack.count))
+        #expect(event.channel_start_sample.0 == 0 && event.channel_start_sample.1 == 0)
+    }
+
+    /// A channel with no chirp does not hold up a complete message on the other: exactly one ACK
+    /// on channel 0 and a 1 kHz sine on channel 1 is delivered with no further input or gap.
+    @Test func aChannelWithoutAChirpDoesNotDelayDelivery() throws {
+        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+        let sine = (0..<ack.count).map { Float(0.2 * sin(2 * Double.pi * 1_000 * Double($0) / 48_000)) }
+        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        #expect(receiver.push(Control.interleave([ack, sine])[...]) == CYRINX_STATUS_OK)
+        let events = receiver.processAndDrain()
+        #expect(events.count == 1)
+        let event = try #require(events.first)
+        #expect(event.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE)
+        #expect(event.decode_path == CYRINX_CONTROL_RX_PATH_CHANNEL0)
+        #expect(event.frame_start_sample == 0 && event.frame_end_sample == UInt64(ack.count))
+        #expect(event.channel_start_sample.1 == 0)  // the untimed channel reports the timed start
+    }
+
     /// Inverting the signal's polarity changes no decision: the detector uses |correlation|.
     @Test func polarityDoesNotChangeDecisions() throws {
         let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
