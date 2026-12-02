@@ -17,3 +17,14 @@ target_compile_definitions(cyrinx_audio PRIVATE kiss_fft_scalar=double)
 target_compile_options(cyrinx_audio PRIVATE -O2 -Wall -Werror=implicit-function-declaration)
 target_include_directories(cyrinx_audio PRIVATE ${core}/include ${core}/kissfft)
 target_link_libraries(cyrinx_audio PRIVATE m)
+
+# Debug builds only (build.gradle.kts): count allocator calls made from this library, per thread,
+# for the gate evidence. alloc_probe.c describes what is and is not counted.
+option(CYRINX_ALLOC_PROBE "Wrap the allocator to count calls per thread" OFF)
+if(CYRINX_ALLOC_PROBE)
+    target_sources(cyrinx_audio PRIVATE alloc_probe.c)
+    target_link_libraries(cyrinx_audio PRIVATE log)
+    target_link_options(cyrinx_audio PRIVATE
+        -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=posix_memalign
+        -Wl,--wrap=cyrinx_stream_rx_destroy,--wrap=cyrinx_stream_tx_destroy)
+endif()

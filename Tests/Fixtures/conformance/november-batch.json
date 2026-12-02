@@ -1186,6 +1186,528 @@
           "tolerance": 0
         }
       }
+    },
+    {
+      "name": "desk-air-p11-pixel-control",
+      "origin": "recorded",
+      "registered_profile": 11,
+      "archive": "desk-air-20261201-11/38291JEHN00306.pcm",
+      "source_sha256": "0900303b8b36d00c5e00d87401832d25f07f9681958449a4587bfdbcefb0fb60",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; Pixel 7a (38291JEHN00306) receiving",
+        "os_build": "phone google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to Pixel 7a through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 39458,
+      "samples": 201536,
+      "channels": 2,
+      "pcm_sha256": "ffee947ab11a8b390cf0c9779bd43b14be82d9c5e34d3d1013dead142a1b8b3b",
+      "mask": "111111111111111111111",
+      "valid_payload_sha256": "e11e7ea34258a51e397440ab32f6d0011b95d21095c874401ac5b9d223de8f5c",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.29910883607518807,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 0.5969835236018423,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.3089587808987598,
+          "tolerance": 1e-09
+        }
+      }
+    },
+    {
+      "name": "desk-air-p11-pixel-record",
+      "origin": "recorded",
+      "registered_profile": 11,
+      "archive": "desk-air-20261201-11/38291JEHN00306.pcm",
+      "source_sha256": "0900303b8b36d00c5e00d87401832d25f07f9681958449a4587bfdbcefb0fb60",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; Pixel 7a (38291JEHN00306) receiving",
+        "os_build": "phone google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to Pixel 7a through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 241922,
+      "samples": 201536,
+      "channels": 2,
+      "pcm_sha256": "3d687dee5006e373aca9fcf59ad9075e39be6b6390cde12a5bdfd164a0b9b2b2",
+      "mask": "111111111111111111111",
+      "valid_payload_sha256": "fe3c5bf2cd862e81ca221dce9754acb3165ff6cfdb8f7ff9cd85072c2792fc61",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.2961267139855103,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 0.6921705731498818,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.3034071696748776,
+          "tolerance": 1e-09
+        }
+      }
+    },
+    {
+      "name": "desk-air-p11-moto-control",
+      "origin": "recorded",
+      "registered_profile": 11,
+      "archive": "desk-air-20261201-11/ZT4226T9HB.pcm",
+      "source_sha256": "6e93513c2ffb16ed3cbf9f876e22f39f09f85623fc5efc13a68279572331f3cd",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; moto g - 2026 (ZT4226T9HB) receiving",
+        "os_build": "phone motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to moto g - 2026 through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 74462,
+      "samples": 201536,
+      "pcm_sha256": "b69a681be2503e3c2106a05abf06ab771b1c31e1d35f42d1f87b5a7a6f805f64",
+      "mask": "111111111111111111111",
+      "valid_payload_sha256": "e11e7ea34258a51e397440ab32f6d0011b95d21095c874401ac5b9d223de8f5c",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.22424349876591387,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "desk-air-p11-moto-record",
+      "origin": "recorded",
+      "registered_profile": 11,
+      "archive": "desk-air-20261201-11/ZT4226T9HB.pcm",
+      "source_sha256": "6e93513c2ffb16ed3cbf9f876e22f39f09f85623fc5efc13a68279572331f3cd",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; moto g - 2026 (ZT4226T9HB) receiving",
+        "os_build": "phone motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to moto g - 2026 through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 276926,
+      "samples": 201536,
+      "pcm_sha256": "ff2093239c4ef32f9319b78857d81015491b2ba4e6149298b43db1cdfba90cfb",
+      "mask": "111111111111111111111",
+      "valid_payload_sha256": "fe3c5bf2cd862e81ca221dce9754acb3165ff6cfdb8f7ff9cd85072c2792fc61",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.2298753275680493,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "desk-air-p12-pixel-control",
+      "origin": "recorded",
+      "registered_profile": 12,
+      "archive": "desk-air-20261201-12/38291JEHN00306.pcm",
+      "source_sha256": "a8c32caaeaba8cfad8d8c37f3b429b38eae614e479faa9158c39329a0572d565",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; Pixel 7a (38291JEHN00306) receiving",
+        "os_build": "phone google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to Pixel 7a through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 42573,
+      "samples": 201536,
+      "channels": 2,
+      "pcm_sha256": "bb5b5df74336e5d8c0ba56dcde9683f0d0a12238d4287961cdbf459c057eeac6",
+      "mask": "111111111111111111111111111111111111111111",
+      "valid_payload_sha256": "9a6d98503695400257d18c18a0a3ccf66f8c12b53de0abd2b163b9366f3f259a",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.3067811110146818,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 0.6209903560411493,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.318001508352078,
+          "tolerance": 1e-09
+        }
+      }
+    },
+    {
+      "name": "desk-air-p12-pixel-record",
+      "origin": "recorded",
+      "registered_profile": 12,
+      "archive": "desk-air-20261201-12/38291JEHN00306.pcm",
+      "source_sha256": "a8c32caaeaba8cfad8d8c37f3b429b38eae614e479faa9158c39329a0572d565",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; Pixel 7a (38291JEHN00306) receiving",
+        "os_build": "phone google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to Pixel 7a through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 245037,
+      "samples": 201536,
+      "channels": 2,
+      "pcm_sha256": "1f71345256206b8c12ea3c1a0e05668f33f67984c35635acacc5251716b58e3a",
+      "mask": "111111111111111111111111011111111111111111",
+      "valid_payload_sha256": "a936057d341613b170d044b3a4f3dbfab7cd745bbc1490d1be0b39cbea47d3de",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.3086214496807326,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 0.638712704127498,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.3084646312980872,
+          "tolerance": 1e-09
+        }
+      }
+    },
+    {
+      "name": "desk-air-p12-moto-control",
+      "origin": "recorded",
+      "registered_profile": 12,
+      "archive": "desk-air-20261201-12/ZT4226T9HB.pcm",
+      "source_sha256": "f14bf45706e871541868ce47ecf05b9e9975801dd1d212b78cddc15b506043ad",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; moto g - 2026 (ZT4226T9HB) receiving",
+        "os_build": "phone motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to moto g - 2026 through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 75176,
+      "samples": 201536,
+      "pcm_sha256": "a9cdbdddbb57b2141083313868528e1f7048511d2d1ae97a1d6757c32e0db66b",
+      "mask": "111111111111111111111111111111111111111111",
+      "valid_payload_sha256": "9a6d98503695400257d18c18a0a3ccf66f8c12b53de0abd2b163b9366f3f259a",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.21197426066244793,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "desk-air-p12-moto-record",
+      "origin": "recorded",
+      "registered_profile": 12,
+      "archive": "desk-air-20261201-12/ZT4226T9HB.pcm",
+      "source_sha256": "f14bf45706e871541868ce47ecf05b9e9975801dd1d212b78cddc15b506043ad",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; moto g - 2026 (ZT4226T9HB) receiving",
+        "os_build": "phone motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to moto g - 2026 through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 277640,
+      "samples": 201536,
+      "pcm_sha256": "93e23db27a32d43593566314c9094dee95c38e317f17521c2ae3a1c0e7744926",
+      "mask": "111111111111111111111111111111111111111111",
+      "valid_payload_sha256": "47e0c3772b14c48110ffe1fd91b0319e70a13b9b19b89c7e60846bc7d68f8bd1",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.2676780119576127,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "desk-air-p13-pixel-control",
+      "origin": "recorded",
+      "registered_profile": 13,
+      "archive": "desk-air-20261201-13/38291JEHN00306.pcm",
+      "source_sha256": "a92ba9b48e12470a4bb63188ad8cc4638641e81acb0754cec1b348a50d7795c1",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; Pixel 7a (38291JEHN00306) receiving",
+        "os_build": "phone google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to Pixel 7a through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 40438,
+      "samples": 213824,
+      "channels": 2,
+      "pcm_sha256": "41a3ccb732e7b596b10d3c99ccf9bb85804bf2296b423733f3cd9d02425a7eac",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "e7a686d5868b32d73787dae1d02000974c65260e7b7146c8e10e4ed20bd3d60f",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.2311266591312366,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 0.47192431441716404,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.24940940147179505,
+          "tolerance": 1e-09
+        }
+      }
+    },
+    {
+      "name": "desk-air-p13-pixel-record",
+      "origin": "recorded",
+      "registered_profile": 13,
+      "archive": "desk-air-20261201-13/38291JEHN00306.pcm",
+      "source_sha256": "a92ba9b48e12470a4bb63188ad8cc4638641e81acb0754cec1b348a50d7795c1",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; Pixel 7a (38291JEHN00306) receiving",
+        "os_build": "phone google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to Pixel 7a through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Pixel 7a about 63 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 255190,
+      "samples": 213824,
+      "channels": 2,
+      "pcm_sha256": "f4a08a4349f052ef34127c1372ec4cf98544f97849fb0e22b19b883a55d06aab",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "ceeb1fa3be97be817c82a18ea0aaa3bb64e5a62994eec7f1a76e63943d73d20b",
+      "receiver": 1,
+      "reason": 1,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.22157575500704793,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": 0.45729519860210543,
+          "tolerance": 1e-09
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": 0.2294468058344807,
+          "tolerance": 1e-09
+        }
+      }
+    },
+    {
+      "name": "desk-air-p13-moto-control",
+      "origin": "recorded",
+      "registered_profile": 13,
+      "archive": "desk-air-20261201-13/ZT4226T9HB.pcm",
+      "source_sha256": "9bd77276156db24373a223b338a6ce1273ddd825c4ad79ecddded64bc61aebc0",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; moto g - 2026 (ZT4226T9HB) receiving",
+        "os_build": "phone motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to moto g - 2026 through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 71198,
+      "samples": 213824,
+      "pcm_sha256": "b0e9277141e8f11ee5422309097986a6f5103fe53c5dc7e024236289b9a5e9c0",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "e7a686d5868b32d73787dae1d02000974c65260e7b7146c8e10e4ed20bd3d60f",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.13745805645311754,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "desk-air-p13-moto-record",
+      "origin": "recorded",
+      "registered_profile": 13,
+      "archive": "desk-air-20261201-13/ZT4226T9HB.pcm",
+      "source_sha256": "9bd77276156db24373a223b338a6ce1273ddd825c4ad79ecddded64bc61aebc0",
+      "provenance": {
+        "acquisition_date": "2026-12-01",
+        "devices": "MacBook Pro (Apple M4 Max), built-in speakers transmitting; moto g - 2026 (ZT4226T9HB) receiving",
+        "os_build": "phone motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys; Mac not recorded",
+        "route": "Mac speakers to moto g - 2026 through desk air; HIL app rec_pcm, built-in microphones",
+        "sample_format": "int16 little-endian, two channels interleaved, 48,000 Hz; window converted to float32 as sample / 32768",
+        "sample_rate": 48000,
+        "channel_order": "channel 0 is the decoder's primary; the phone reports one microphone on both channels, so channel 0 alone is decoded",
+        "gain_volume": "Mac output volume 94%, muted false; phone gain not recorded",
+        "pose": "Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)",
+        "expected_scope": "retained replay of one desk placement on one evening; decoder conformance only, not a route qualification",
+        "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage"
+      },
+      "start": 285950,
+      "samples": 213824,
+      "pcm_sha256": "5b51aadc7dfc889b8f294a9bd46d4be702380642412fe03393a54add12dbb80b",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "ceeb1fa3be97be817c82a18ea0aaa3bb64e5a62994eec7f1a76e63943d73d20b",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.13222685866170653,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
     }
   ]
 }
