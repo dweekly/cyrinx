@@ -7,6 +7,45 @@ date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
 commands or content hashes.
 
+## Unreleased — launch push, 2026-11-30 to 2026-12-01
+
+What merged to `main` in the session recorded in
+[docs/LAUNCH_PUSH_2026-11-30.md](docs/LAUNCH_PUSH_2026-11-30.md). Work from
+that session that is still in open pull requests is not listed here.
+
+- **Why registered profile 2 recovered nothing across a desk, and what does
+  decode.** With a Moto G about 20 cm and a Pixel 7a about 63 cm from a
+  MacBook Pro, profile 2 and its scrambled twin recovered no block; much of
+  the sound arrives after their 5 ms guard. Settings with 43 to 171 ms guards
+  decoded in both directions
+  ([docs/research/desk-distance-2026-11-30.md](docs/research/desk-distance-2026-11-30.md)).
+- **A clock-corrected receiver in the C core** (PR #132). The research
+  decoder's clock-offset estimate, resampler and coherent pilot fit moved
+  into `Sources/CCyrinx`, chosen per decode. The released receiver's results
+  are unchanged.
+- **Desk profiles 11 to 15** (PR #137): long-guard, scrambled, experimental,
+  each naming the clock-corrected receiver, in a new whole-registry view;
+  existing views, profiles and digests are unchanged. An over-the-air screen
+  of profiles 11, 12 and 13 through the batch decoder passed on both phones
+  at those placements on 2026-12-01, with one block of 42 lost in one Pixel
+  7a frame. That is one desk and one run per profile; it qualifies nothing.
+- **A queued streaming transmitter in C** (PR #127), experimental:
+  `cyrinx_stream_tx`. Its render call makes no allocation in the tests'
+  instrumented check, measured on the Mac.
+- **The control bearer's codec and transmitter in C** (PRs #141, #146),
+  experimental: RS(15,11) over GF(16) and an MFSK encoder with three named
+  symbol geometries, equal to the Python reference on generated vectors. No
+  receiver is on `main` and none of it has been sent over the air.
+- **A session engine core and discovery in C** (PRs #139, #149, #154, #162),
+  experimental: a reducer with no clock, threads or audio of its own, and
+  discovery by 16-byte beacons. Tested in simulation only.
+- **Passive measurements in C** (PR #145), experimental: level, band noise,
+  clipping, and whether two channels are one microphone.
+- **Diagnostic records in C** (PRs #155, #164), experimental: a versioned
+  record format, a bounded recorder, and record kinds for the parts of the
+  stack on `main`. A record keeps a payload's length and SHA-256, never its
+  bytes. Nothing feeds the recorder yet.
+
 ## Unreleased — over-the-air screen of the scrambled profiles: no answer
 
 - **The screen ran and could not answer.** The Mac played dense control

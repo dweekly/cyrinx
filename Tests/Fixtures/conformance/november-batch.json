@@ -16,6 +16,10 @@
     "8": {
       "identity": "3bbb03687700acee7255567fa1e4a0d1b89be515885cb63fcaee71abf9f486b4",
       "frame_samples": 147648
+    },
+    "13": {
+      "identity": "a20642f8197535459c78bcd955f38773cb01c7c9a13297d48c600cd2f1decf8f",
+      "frame_samples": 202752
     }
   },
   "cases": [
@@ -415,6 +419,32 @@
       "metrics": {
         "evm_rms": {
           "value": 0.16693438971002517,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "registered-desk-clock-offset",
+      "registered_profile": 13,
+      "path": "Tests/Fixtures/conformance/registered-13-clock-offset.f32",
+      "pcm_sha256": "4ed040b307ae402dc137a1bfd5b9bc7ddf67c01142605087075a0299d2b07940",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "1508f4cabb79d73cb5c88baa977ae08418015ca8175e5c708df5c819486daf79",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.10256399983291742,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {

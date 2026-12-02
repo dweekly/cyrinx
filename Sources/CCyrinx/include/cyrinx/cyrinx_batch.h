@@ -132,7 +132,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_batch_encode(const cyrinx_profile_t *profi
                                                    cyrinx_batch_result_t *out_result);
 
 /* As cyrinx_batch_decode and cyrinx_batch_encode, for a v2 profile, which may
- * be scrambled. The profile must pass cyrinx_profile_v2_validate. Error
+ * be scrambled and may name another receiver. The profile must pass
+ * cyrinx_profile_v2_validate. Decode uses the profile's receiver
+ * (cyrinx_receiver_t); a profile with CYRINX_RECEIVER_RELEASED_V1 decodes
+ * exactly as before receivers existed. Encode does not depend on it. Error
  * precedence, the capacity query, the input and result structures and every
  * count are the same as for the v1 entry points; an unscrambled v2 profile
  * produces and decodes the same waveform as its v1 form. The result's
