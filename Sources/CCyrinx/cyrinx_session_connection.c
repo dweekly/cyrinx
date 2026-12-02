@@ -104,6 +104,7 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
     conn->state = state;
     conn->reason = reason;
     if (terminal(state)) {
+        conn->end_generation = session->generation + 1u; /* the commit being built */
         conn->turn = CYRINX_SESSION_TURN_NONE;
         conn->requesting = false;
         conn->accept_pending = false;
@@ -114,6 +115,18 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
     }
     session_add_change(session, CYRINX_SESSION_CHANGE_CONNECTION, state, reason, conn->role, conn->id,
                        conn->peer_handle);
+}
+
+/* The ended connection's outcome is still unacknowledged by the live
+ * cursor: replacing it now would leave a cursor that rebases with no record
+ * of how it ended (contract section 7.4), so a new connection waits. */
+static bool end_unseen(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    return conn->id != 0 && terminal(conn->state) && session->cursor_id != 0 &&
+           !session_cursor_expired(session) &&
+           (session->epoch > session->cursor_ack_epoch ||
+            (session->epoch == session->cursor_ack_epoch &&
+             conn->end_generation > session->cursor_ack_generation));
 }
 
 /* A new connection replaces the previous, terminal one. */
@@ -139,7 +152,8 @@ static bool version_compatible(const session_peer_t *peer) {
  * control message, which is what an idle poll lends (the configuration keeps
  * turn_lease_ticks above the airtime, so it fits in a byte). */
 static uint64_t return_ticks(const cyrinx_session_engine_t *session) {
-    return (session->control_airtime_ticks / SESSION_WIRE_LEASE_UNIT + 1u) * SESSION_WIRE_LEASE_UNIT;
+    return (session->control_airtime_ticks + SESSION_WIRE_LEASE_UNIT - 1u) / SESSION_WIRE_LEASE_UNIT *
+           SESSION_WIRE_LEASE_UNIT;
 }
 
 /* Initiator: how long after our request ends a duplicate of it can still
@@ -190,6 +204,9 @@ cyrinx_abi_status_t session_handle_connect(cyrinx_session_engine_t *session,
             session->result->disposition = CYRINX_SESSION_DISPOSITION_JOINED;
             return CYRINX_STATUS_OK;
         }
+        return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_CONNECTION_BUSY);
+    }
+    if (end_unseen(session)) {
         return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_CONNECTION_BUSY);
     }
     /* An observation past its expiry is already lost; the timer publishes it. */
@@ -319,6 +336,10 @@ static bool inbound_admitted(cyrinx_session_engine_t *session, const session_ass
         session->associations_ignored++;
         return false;
     }
+    if (end_unseen(session)) {
+        session->associations_ignored++; /* the last outcome is unacknowledged: its retry comes later */
+        return false;
+    }
     if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
         /* Fail closed: no room to remember this attempt once it ends.
          * Defensive: the configuration check keeps the table from filling. */
@@ -390,7 +411,9 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
              * never displaces the newer one. */
             if (inbound_admitted(session, request)) {
                 set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_SUPERSEDED);
-                if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
+                if (end_unseen(session)) {
+                    session->associations_ignored++; /* opened by a retry once the end is acknowledged */
+                } else if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
                     session->retired_table_full++; /* defensive: the configuration check keeps room */
                 } else {
                     open_inbound(session, request, peer);
@@ -721,10 +744,11 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
                               session_jitter(session, backoff(session)));
         if (conn->attempts >= session->establish_attempts) {
             /* The last request: its failure deadline is the first tick after
-             * the request's decode, the acceptance's airtime (a compatible
-             * responder's is shorter than our longest lease) and its decode. */
-            uint64_t reply = session_add_ticks(session->now, 2u * session->turn_latency_ticks +
-                                                                 session->turn_lease_ticks + 1u);
+             * the request's decode, one transmission the responder may
+             * already have on the air, the acceptance (each shorter than our
+             * longest lease for a compatible responder) and its decode. */
+            uint64_t reply = session_add_ticks(
+                session->now, 2u * (session->turn_latency_ticks + session->turn_lease_ticks) + 1u);
             conn->next_request_at = reply > conn->next_request_at ? reply : conn->next_request_at;
         }
     } else if (message == SESSION_WIRE_ASSOC_ACCEPT && conn->timing_refused) {
@@ -737,7 +761,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
          * decoded here by one more latency bound. Reclaiming earlier would
          * supersede a return still on its way. */
         conn->reclaim_at = session_add_ticks(
-            session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks));
+            session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
     } else if (message == SESSION_WIRE_CLOSE) {
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, conn->reason);
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;

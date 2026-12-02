@@ -80,10 +80,15 @@ import Testing
         pair.done()
         pair.engine.now += 3000
         pair.hear(request(pair, 456))
-        #expect(pair.connection.id == 2 && pair.tag == 456)
+        // The abandoned attempt ends; the newer one opens once that outcome is
+        // acknowledged (landing review: never replace an unseen outcome).
+        #expect(pair.connection.id == 1 && pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
         let ended = connectionChanges(pair.engine, cursor).last { $0.handle == 1 }
         #expect(ended?.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
         #expect(ended?.reason == CYRINX_SESSION_REASON_SUPERSEDED.rawValue)
+        pair.engine.now += 3000
+        pair.hear(request(pair, 456))  // its retry
+        #expect(pair.connection.id == 2 && pair.tag == 456)
         let stale = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = 1 }
         #expect(stale.reason == CYRINX_SESSION_REASON_CONNECTION_UNKNOWN.rawValue)
     }
@@ -252,13 +257,47 @@ import Testing
     }
 
     @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {
-        let pair = try HandPair { $0.establish_attempts = 1 }
+        let pair = try HandPair {
+            $0.establish_attempts = 1
+            $0.peer_expiry_ticks = 120_000  // so the request's deadline is the next timer
+        }
         _ = pair.connect()
         pair.done()
-        let deadline = pair.engine.now + 2 * 2000 + 24_576 + 1
+        // One transmission already in flight, then the reply.
+        let deadline = pair.engine.now + 2 * (2000 + 24_576) + 1
         #expect(pair.engine.timerDeadline == deadline)
         pair.engine.now = deadline - 1
         pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+    }
+
+    /// Landing review, round 2 (the escalation): an ended connection is not
+    /// replaced while the live cursor has not acknowledged how it ended.
+    @Test func anUnacknowledgedOutcomeIsNotReplaced() throws {
+        let pair = try HandPair { $0.event_queue_capacity = 1 }
+        let cursor = pair.engine.subscribe().0.handle
+        let peer = pair.engine.peers()[0].handle
+        _ = pair.connect()
+        pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
+        let again = pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer }
+        #expect(again.reason == CYRINX_SESSION_REASON_CONNECTION_BUSY.rawValue && pair.connection.id == 1)
+        let (_, snapshot) = pair.engine.rebase(cursor)
+        #expect(
+            snapshot.connection.id == 1
+                && snapshot.connection.reason == CYRINX_SESSION_REASON_LOCAL_CLOSE.rawValue)
+        while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+            pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        #expect(
+            pair.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer }.status == CYRINX_STATUS_OK)
+        #expect(pair.connection.id == 2)
+    }
+
+    @Test func aReturnTimeOfWholeUnitsIsNotRoundedUp() throws {
+        let pair = try HandPair(heard: false) { $0.control_airtime_ticks = 3328 }  // exactly 13 units
+        let accept = try #require(sentControl(pair.hear(request(pair, 0x630, timing: 13))))
+        #expect(accept[13] == 13)
+        pair.done()
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
     }
 }

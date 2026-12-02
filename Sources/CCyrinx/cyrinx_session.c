@@ -976,6 +976,10 @@ static bool cursor_expired(const cyrinx_session_engine_t *session, uint64_t now)
     return session->cursor_id != 0 && cursor_lagging(session) && now >= session->cursor_lease_deadline;
 }
 
+bool session_cursor_expired(const cyrinx_session_engine_t *session) {
+    return cursor_expired(session, session->now);
+}
+
 static bool cursor_usable(const cyrinx_session_engine_t *session, uint64_t cursor) {
     return session->cursor_id != 0 && cursor == session->cursor_id && !cursor_expired(session, session->now);
 }

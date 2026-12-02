@@ -57,6 +57,7 @@ typedef struct session_connection {
     uint64_t adopted_at;        /* responder: when it took on the current association */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
     bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
+    uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
 } session_connection_t;
 
 /* Inbound attempts that ended here, so a late retry of one never reopens it
@@ -242,6 +243,8 @@ void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, ui
  * admitted or updated an observation. */
 void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
                               uint8_t version_min, uint8_t version_max);
+/* The live cursor's lease has run out at the current input's `now`. */
+bool session_cursor_expired(const cyrinx_session_engine_t *session);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 
 #endif /* CYRINX_SESSION_INTERNAL_H */

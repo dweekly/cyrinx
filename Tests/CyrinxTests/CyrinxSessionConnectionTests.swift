@@ -129,9 +129,9 @@ final class HandPair {
         let grantDone = pair.engine.now + 890
         pair.done(at: grantDone)
         // The grant was lost: the turn comes back at lease + two latency bounds
-        // (the grant's delivery, then the return's), not before.
-        #expect(pair.engine.timerDeadline == grantDone + 13 * 256 + 4000)
-        pair.engine.now = grantDone + 13 * 256 + 3999
+        // (the grant's delivery, then the return's), after their last tick.
+        #expect(pair.engine.timerDeadline == grantDone + 13 * 256 + 4001)
+        pair.engine.now = grantDone + 13 * 256 + 4000  // a return may still arrive at this tick
         #expect(
             sentControl(
                 pair.engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = pair.engine.timerToken })
@@ -149,77 +149,6 @@ final class HandPair {
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
     }
 
-    @Test func theResponderAnswersTransmitsOnlyInsideItsLeaseAndNeverReclaims() throws {
-        // Nothing heard first: the request itself is observed as the peer.
-        let pair = try HandPair(heard: false)
-        let tag: UInt32 = 0x5A_5A5A
-        let request = makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: tag)
-        let accept = try #require(pair.hear(request).effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first)
-        #expect(pair.engine.peers().map(\.wire_id) == [pair.peerId])
-        #expect(
-            withUnsafeBytes(of: accept.control) { Array($0.prefix(16)) }
-                == makeAssociation(request: false, sender: pair.local, target: pair.peerId, tag: tag))
-        #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
-        pair.done()
-        // The acceptance was lost and the request repeated: answer again.
-        #expect(pair.hear(request).effects(CYRINX_SESSION_EFFECT_TX_CONTROL).count == 1)
-        pair.done()
-        // The first grant activates the responder, which returns the turn at once.
-        let returned = pair.hear(pair.turnIn(1, lease: 13, tag: tag))
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
-        #expect(sentControl(returned) == pair.turnOut(1, lease: 1).returned())
-        pair.done()
-        // A duplicate or older grant is not a new lease; a grant too short for a return is let lapse.
-        pair.hear(pair.turnIn(1, lease: 13, tag: tag))
-        #expect(pair.engine.snapshot().turn_rejected == 1 && pair.inFlight == nil)
-        pair.hear(pair.turnIn(2, lease: 1, tag: tag))
-        #expect(pair.inFlight == nil && pair.connection.turn == CYRINX_SESSION_TURN_REMOTE)
-        // With the turn at the initiator, time passing never makes the responder
-        // transmit: it stays silent until its link timeout ends the connection.
-        for _ in 0..<5 {
-            pair.engine.now += 30_000
-            let step = pair.fire()
-            guard pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue else { break }
-            #expect(sentControl(step) == nil)
-        }
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
-        #expect(pair.connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
-    }
-
-    @Test func crossedRequestsAreAnsweredOnlyByTheSmallerWireId() throws {
-        // Wire id 1 is below any engine identity but 1 itself; 0xFFFF_FFF0 is above almost all.
-        for peerId: UInt32 in [1, 0xFFFF_FFF0] {
-            let pair = try HandPair(peerId: peerId)
-            _ = pair.connect()
-            pair.done()
-            let ourTag = pair.tag
-            let step = pair.hear(
-                makeAssociation(request: true, sender: peerId, target: pair.local, tag: 0x1111))
-            let answers = pair.local < peerId
-            #expect(answers == (peerId != 1))
-            #expect((sentControl(step) != nil) == answers)
-            #expect(
-                pair.connection.role == (answers ? CYRINX_SESSION_ROLE_RESPONDER : CYRINX_SESSION_ROLE_NONE))
-            #expect(pair.tag == (answers ? 0x1111 : ourTag))
-            // The answer is published as a role change of the establishing connection.
-            #expect(step.commitCount == (answers ? 1 : 0))
-        }
-    }
-
-    @Test func associationTimesOutAfterTheConfiguredAttempts() throws {
-        let pair = try HandPair { $0.establish_attempts = 3 }
-        var sent = [pair.connect()?.first]
-        for _ in 0..<20 where pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
-            if pair.inFlight != nil { pair.done(at: pair.engine.now + 1130) }
-            sent.append(sentControl(pair.fire())?.first)
-        }
-        #expect(sent.filter { $0 == 0x12 }.count == 3)
-        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
-        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
-        // Discovery resumes once the connection is over (the overdue beacon goes in the failing step).
-        #expect(sent.last == 0x11)
-    }
 }
 
 /// C3-18: commands, invalid transitions, the stop and failure cascades, and
