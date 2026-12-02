@@ -674,6 +674,10 @@ cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, const float *i
     for (uint64_t i = first * channels; i < store * channels; ++i) {
         ring[i - first * channels] = interleaved[i];
     }
+    /* The producer position covers this whole call (stored and dropped frames)
+     * before the release store below makes any of it consumable, so the worker
+     * can never have consumed an index the snapshot's producer position lacks. */
+    atomic_store_explicit(&rx->producer_position, rx->prod_abs + (uint64_t)frames, memory_order_relaxed);
     atomic_store_explicit(&rx->ring_write, write + store, memory_order_release);
     uint64_t fill = write + store - read;
     if (fill > atomic_load_explicit(&rx->ingress_high_water, memory_order_relaxed)) {
@@ -689,7 +693,6 @@ cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, const float *i
         rx->prod_abs += dropped;
         status = CYRINX_STATUS_ERR_BUSY;
     }
-    atomic_store_explicit(&rx->producer_position, rx->prod_abs, memory_order_relaxed);
     srx_rt_leave(rx);
     return status;
 }
@@ -702,9 +705,10 @@ cyrinx_abi_status_t cyrinx_stream_rx_declare_gap(cyrinx_stream_rx_t *rx, uint64_
     srx_publish_pending(rx);
     atomic_fetch_add_explicit(&rx->declared_gaps, 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&rx->declared_samples, missing_frames, memory_order_relaxed);
+    /* Before the gap record's release makes the gap consumable (see push). */
+    atomic_store_explicit(&rx->producer_position, rx->prod_abs + missing_frames, memory_order_relaxed);
     int published = srx_record_gap(rx, missing_frames, CYRINX_STREAM_RX_GAP_DECLARED);
     rx->prod_abs += missing_frames;
-    atomic_store_explicit(&rx->producer_position, rx->prod_abs, memory_order_relaxed);
     srx_rt_leave(rx);
     return published ? CYRINX_STATUS_OK : CYRINX_STATUS_ERR_BUSY;
 }
@@ -842,16 +846,21 @@ static void srx_detect_block(cyrinx_stream_rx_t *rx, uint64_t n_lags) {
     rx->search_pos += n_lags;
 }
 
-/* Whether a decoded candidate duplicates the frame delivered last: at least one
- * of its CRC-valid blocks has a valid counterpart there, and every such pair
- * carries the same bytes. Payload bytes are compared after descrambling, as the
- * decoder returns them. */
+/* Whether a decoded candidate duplicates the frame delivered last: every one of
+ * its CRC-valid blocks (at least one) was also valid there and carries the same
+ * bytes. A candidate with a valid block the delivered frame lacked brings data
+ * the caller has not had, so it is not a duplicate and is delivered, even if
+ * that means an echo is occasionally reported twice. Payload bytes are compared
+ * after descrambling, as the decoder returns them. */
 static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, const uint8_t *payload,
                                const uint8_t *validity) {
     uint32_t shared = 0;
     for (uint32_t b = 0; b < rx->n_blocks; ++b) {
-        if (validity[b] == 0 || rx->last_validity[b] == 0) {
+        if (validity[b] == 0) {
             continue;
+        }
+        if (rx->last_validity[b] == 0) {
+            return 0;
         }
         size_t offset = (size_t)b * CYRINX_BULK_CRC_BLOCK;
         if (memcmp(payload + offset, rx->last_payload + offset, CYRINX_BULK_CRC_BLOCK) != 0) {
@@ -915,8 +924,8 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
             return CYRINX_STATUS_OK;
         }
         if (srx_duplicates_last(rx, payload, validity)) {
-            /* A reflection that decodes, or the same payload sent again: the
-             * blocks it shares with the delivered frame are identical. */
+            /* A reflection that decodes, or the same payload sent again, that
+             * recovers nothing the delivered frame did not already carry. */
             rx->suppressed_duplicates += 1;
             return CYRINX_STATUS_OK;
         }

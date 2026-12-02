@@ -1,6 +1,6 @@
 # Batch replay on macOS and Android
 
-The runner calls the public C batch decoder directly, through the shipping Swift BatchPHY wrapper, and through Kotlin/JNI. Swift uses an internal initializer solely to load the test geometries. Registered profiles also have a public lookup by ID. The Kotlin process loads a host JNI library and runs with JNI checks enabled. All three receive the same little-endian float32 capture. The C decoder owns synchronization, receiver selection and block validity. An optional NDK lane runs the same Kotlin probe under ART on each named arm64 device. The host and Android JNI lanes also encode and decode a seeded payload on each of the five registered profiles.
+The runner calls the public C batch decoder directly, through the shipping Swift BatchPHY wrapper, and through Kotlin/JNI. Swift uses an internal initializer solely to load the test geometries. Registered profiles also have a public lookup by ID. The Kotlin process loads a host JNI library and runs with JNI checks enabled. All three receive the same little-endian float32 capture. The C decoder owns synchronization, receiver selection and block validity. An optional NDK lane runs the same Kotlin probe under ART on each named arm64 device. The host and Android JNI lanes also encode and decode a seeded payload on each of the fifteen registered profiles.
 
 From the repository root on macOS, with Clang, Swift, JDK 21 and Kotlin installed, run the public fixtures with the project virtual environment. Set `KOTLINC` to the compiler executable if it is outside PATH and the usual Android Studio location.
 
@@ -41,6 +41,12 @@ Two cases use registered profile 8, the scrambled twin of profile 3. Their captu
 
 ```sh
 .venv/bin/python scratch/hw20k/scrambled_replay_capture.py verify
+```
+
+One case uses registered profile 13, a desk profile (docs/DESK_PROFILES.md) whose receiver estimates and removes the two devices' clock offset. Its capture, `Tests/Fixtures/conformance/registered-13-clock-offset.f32`, is one frame made by the Python reference modem with a random payload and passed through a channel written in the generator: an echo tail reaching 30 ms, a 45 ppm clock offset and noise 25 dB down. Each binding looks profile 13 up by ID, so it decodes with the profile's own receiver, and must recover all 32 blocks; the valid-byte hash is the transmitted payload's. The released receiver recovers 23 of the 32 from the same capture (package test `replayFixtureNeedsTheClockCorrectedReceiver`). Regenerate or check it with:
+
+```sh
+.venv/bin/python scratch/hw20k/desk_replay_capture.py verify
 ```
 
 ## Negative controls

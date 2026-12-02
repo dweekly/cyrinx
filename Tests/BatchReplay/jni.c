@@ -9,24 +9,27 @@ static jbyteArray copy_bytes(JNIEnv *env, const uint8_t *data, jsize count) {
     return array;
 }
 
-// Registered profiles are looked up through the v2 type, so the scrambled ones are reachable.
+// Registered profiles are looked up through the v2 type in the whole registry, so the scrambled
+// and desk profiles are reachable.
 static bool lookup_registered(jint id, cyrinx_profile_v2_t *profile) {
     *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    return id >= 0 && cyrinx_profile_v2_get_by_id((uint32_t)id, profile) == CYRINX_STATUS_OK;
+    return id >= 0 && cyrinx_profile_v2_get_by_id_all((uint32_t)id, profile) == CYRINX_STATUS_OK;
 }
 
-// Every registered ID, scrambled profiles included. profileIDs below keeps the v1 view.
-JNIEXPORT jintArray JNICALL Java_Replay_allProfileIDs(JNIEnv *env, jobject self) {
-    (void)self;
-    jsize count = (jsize)cyrinx_profile_v2_get_count();
+// The IDs of one view of the registry: the v2 view (scrambled profiles included) or, with
+// `all`, the whole registry (desk profiles included). profileIDs below keeps the v1 view.
+static jintArray registered_ids(JNIEnv *env, bool all) {
+    jsize count = (jsize)(all ? cyrinx_profile_v2_get_count_all() : cyrinx_profile_v2_get_count());
     jintArray ids = (*env)->NewIntArray(env, count);
     if (!ids)
         return NULL;
     for (jsize i = 0; i < count; i++) {
         cyrinx_profile_v2_t profile = {.struct_size = CYRINX_PROFILE_V2_SIZE,
                                        .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-        if (cyrinx_profile_v2_get_by_index((size_t)i, &profile) != CYRINX_STATUS_OK) {
+        cyrinx_abi_status_t status = all ? cyrinx_profile_v2_get_by_index_all((size_t)i, &profile)
+                                         : cyrinx_profile_v2_get_by_index((size_t)i, &profile);
+        if (status != CYRINX_STATUS_OK) {
             (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"),
                              "registry lookup");
             return NULL;
@@ -37,6 +40,16 @@ JNIEXPORT jintArray JNICALL Java_Replay_allProfileIDs(JNIEnv *env, jobject self)
             return NULL;
     }
     return ids;
+}
+
+JNIEXPORT jintArray JNICALL Java_Replay_allProfileIDs(JNIEnv *env, jobject self) {
+    (void)self;
+    return registered_ids(env, false);
+}
+
+JNIEXPORT jintArray JNICALL Java_Replay_everyProfileID(JNIEnv *env, jobject self) {
+    (void)self;
+    return registered_ids(env, true);
 }
 
 JNIEXPORT jintArray JNICALL Java_Replay_profileIDs(JNIEnv *env, jobject self) {
