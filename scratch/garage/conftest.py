@@ -5,6 +5,10 @@ import sys
 
 import pytest
 
+# The retained-capture replay reads recordings kept outside every checkout, so it is collected only
+# when asked for (CYRINX_RETAINED_REPLAY=1); a checkout without them must still pass with no skip.
+collect_ignore = [] if os.environ.get("CYRINX_RETAINED_REPLAY") == "1" else ["test_desk_retained_replay.py"]
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hw20k")
