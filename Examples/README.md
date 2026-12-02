@@ -78,3 +78,14 @@ Demonstrates:
 ```bash
 swift run cyrinx-example-adaptive-bulk
 ```
+
+## 7) Streaming Receiver Throughput
+
+Demonstrates:
+- feeding `cyrinx_stream_rx` fixed-size chunks the way an audio callback would
+- running the worker after every chunk and draining decoded frames
+- real-time factor (audio seconds per thread CPU second) on generated frames
+
+```bash
+swift run -c release cyrinx-stream-rx-bench --profile 3 --channels 1 --chunk 480
+```

@@ -1,0 +1,1275 @@
+/* Cyrinx 3.0 bounded streaming receiver (C3-09). See cyrinx/cyrinx_stream_rx.h
+ * and docs/STREAM_RX.md.
+ *
+ * Structure. The producer (push, declare_gap) owns the write side of a
+ * single-producer/single-consumer PCM ring and of a small ring of gap records.
+ * The worker (process, drain, snapshot) owns the read side of both, a linear
+ * per-channel history buffer, the chirp detector, and the event queue. The two
+ * sides share only C11 atomics with release/acquire publication; neither ever
+ * waits for the other.
+ *
+ * Detection. The worker scans chirp lags in order with an FFT block
+ * correlation against the profile's preamble chirp, normalized by the window
+ * energy. The first lag at or above the threshold opens a short peak search,
+ * evaluated with the exact direct correlation the batch decoder uses. The
+ * frame is then decoded by cyrinx_batch_decode_v2 over a window running from
+ * CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES before the peak to
+ * CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES after the frame's last sample. The
+ * decoder repeats its own synchronization inside that window, so the decision
+ * it makes depends only on the frame's samples, as in a batch decode of the
+ * same frame.
+ */
+#include "cyrinx/cyrinx_stream_rx.h"
+
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+#include "cyrinx/cyrinx_batch.h"
+#include "cyrinx/cyrinx_bulk.h"
+#include "cyrinx/cyrinx_fft.h"
+#include "cyrinx_profiles_internal.h"
+#include "cyrinx_stream_rx_internal.h"
+
+_Static_assert(sizeof(cyrinx_stream_rx_config_t) == CYRINX_STREAM_RX_CONFIG_V1_SIZE, "config v1 size");
+_Static_assert(offsetof(cyrinx_stream_rx_config_t, ingress_capacity_frames) == 16, "config v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_config_t, detection_threshold) == 32, "config v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_config_t, reserved1) == 44, "config v1 layout");
+_Static_assert(sizeof(cyrinx_stream_rx_event_t) == CYRINX_STREAM_RX_EVENT_V1_SIZE, "event v1 size");
+_Static_assert(offsetof(cyrinx_stream_rx_event_t, sequence) == 48, "event v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_event_t, payload_bytes) == 104, "event v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_event_t, clipping_evidence) == 112, "event v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_event_t, evm_rms) == 120, "event v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_event_t, profile_identity_sha256) == 144, "event v1 layout");
+_Static_assert(sizeof(cyrinx_stream_rx_snapshot_t) == CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE, "snapshot v1 size");
+_Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, producer_position) == 40, "snapshot v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, detection_threshold) == 176, "snapshot v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, process_blocked) == 184, "snapshot v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_candidates) == 192, "snapshot v1 layout");
+_Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_duplicates) == 200, "snapshot v1 layout");
+
+#define SRX_PI 3.14159265358979323846264338327950288
+#define SRX_CHIRP_LEN ((uint64_t)CYRINX_BULK_CHIRP_LEN)
+#define SRX_DETECT_FFT 16384
+#define SRX_DETECT_HALF (SRX_DETECT_FFT / 2 + 1)
+#define SRX_DETECT_LAGS ((uint64_t)SRX_DETECT_FFT - SRX_CHIRP_LEN + 1)
+/* Fewest new lags worth one detection block. Equal to the guard interval, so
+ * every frame leaves at least this many lags after its chirp. */
+#define SRX_DETECT_MIN_LAGS ((uint64_t)CYRINX_BULK_GUARD)
+#define SRX_LEAD ((uint64_t)CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES)
+#define SRX_TAIL ((uint64_t)CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES)
+#define SRX_PEAK_LAGS ((uint64_t)CYRINX_STREAM_RX_PEAK_SEARCH_LAGS)
+/* Extra lead before a secondary-channel peak the primary did not confirm. */
+#define SRX_PREROLL SRX_PEAK_LAGS
+/* After a decode with no CRC-valid block, the scan resumes this far past the
+ * peak, beyond the chirp's main correlation lobe, so a transmission that
+ * restarted within the peak search span is still found. */
+#define SRX_LOBE_SKIP 64u
+/* Lags between fresh window-energy sums in detection. */
+#define SRX_ENERGY_RESUM 1024u
+#define SRX_HISTORY_SLACK 16384u
+#define SRX_DEFAULT_EVENTS 16u
+#define SRX_GAPS CYRINX_STREAM_RX_GAP_RECORDS
+
+typedef struct {
+    uint64_t stored_index; /* ring frames stored before the gap */
+    uint64_t start;        /* first missing absolute index */
+    uint64_t length;       /* missing frames, possibly 0 */
+    uint32_t causes;
+} srx_gap;
+
+struct cyrinx_stream_rx {
+    /* ---- immutable after create ---- */
+    cyrinx_profile_v2_t profile;
+    cyrinx_stream_rx_allocator_t allocator;
+    int has_allocator;
+    size_t total_bytes;
+    uint32_t channels;
+    uint32_t max_events;
+    uint64_t ingress_cap;
+    uint64_t hist_cap;
+    double threshold;
+    uint64_t frame_samples;
+    uint64_t payload_bytes;
+    uint32_t n_blocks;
+    float *ring;
+    float *hist[2];
+    cyrinx_stream_rx_event_t *events;
+    uint8_t *event_payload;
+    uint8_t *event_validity;
+    uint8_t *last_payload;  /* payload of the frame delivered last */
+    uint8_t *last_validity; /* its ordered validity mask */
+    double *chirp;
+    double chirp_energy;
+    double *det_time;
+    double *det_ref_re;
+    double *det_ref_im;
+    double *det_x_re;
+    double *det_x_im;
+    cyrinx_rfft_plan *fwd;
+    cyrinx_irfft_plan *inv;
+
+    /* ---- shared: producer writes, worker reads (or the reverse for ring_read/gap_read) ---- */
+    _Atomic uint64_t ring_write;
+    _Atomic uint64_t ring_read;
+    srx_gap gaps[SRX_GAPS];
+    _Atomic uint64_t gap_write;
+    _Atomic uint64_t gap_read;
+    _Atomic uint64_t producer_position;
+    _Atomic uint64_t overflow_events;
+    _Atomic uint64_t overflow_dropped;
+    _Atomic uint64_t declared_gaps;
+    _Atomic uint64_t declared_samples;
+    _Atomic uint64_t ingress_high_water;
+    _Atomic uint32_t rt_inside;
+    _Atomic uintptr_t rt_thread;
+    _Atomic uint32_t rt_violations;
+    _Atomic uint32_t rt_site;
+    _Atomic uint32_t fault_flags;
+
+    /* ---- producer private ---- */
+    uint64_t prod_abs;
+    int pending_active;
+    srx_gap pending;
+
+    /* ---- worker private ---- */
+    uint64_t hist_start; /* absolute index of hist[c][0] */
+    uint64_t hist_len;
+    uint32_t state;
+    uint64_t search_pos;
+    uint64_t trigger_lag;
+    uint32_t trigger_channel;
+    uint64_t peak;
+    int secondary_peak; /* PEAK_PENDING: peak found on a secondary channel, primary check due */
+    uint64_t preroll;   /* FRAME_PENDING: extra decode lead, SRX_PREROLL when the primary did not confirm */
+    uint64_t last_frame_start;
+    uint64_t last_frame_end;
+    uint64_t suppressed_candidates;
+    uint64_t suppressed_duplicates;
+    uint32_t reacquiring;
+    uint64_t reacquire_from;
+    uint32_t ev_head;
+    uint32_t ev_count;
+    uint64_t sequence;
+    uint32_t generation;
+    uint64_t frames_delivered;
+    uint64_t frames_abandoned;
+    uint64_t hist_high_water;
+    uint64_t ev_high_water;
+    uint64_t detection_blocks;
+    uint64_t process_blocked;
+};
+
+/* ---------------- Real-time-path guard ----------------
+ * While a producer call runs, the context holds rt_inside = 1 and the calling
+ * thread's token. Every guarded operation (allocation, FFT, correlation,
+ * decode) checks both on entry and records a violation when it is running
+ * inside a producer call on that thread, so a forbidden operation that reaches
+ * the producer path is observed rather than silently tolerated; the worker,
+ * running concurrently on another thread, does not match the token.
+ *
+ * The marker is deliberately not thread-local storage: on Android below API 29
+ * a _Thread_local variable compiles to __emutls_get_address, whose first use on
+ * a thread allocates, which is what the producer path must not do. */
+static uintptr_t srx_thread_token(void) {
+#if defined(_WIN32)
+    return (uintptr_t)GetCurrentThreadId();
+#else
+    return (uintptr_t)pthread_self();
+#endif
+}
+
+static void srx_rt_check(cyrinx_stream_rx_t *rx, uint32_t site) {
+    if (rx == NULL || atomic_load_explicit(&rx->rt_inside, memory_order_relaxed) == 0 ||
+        atomic_load_explicit(&rx->rt_thread, memory_order_relaxed) != srx_thread_token()) {
+        return;
+    }
+    uint32_t previous = atomic_fetch_add_explicit(&rx->rt_violations, 1u, memory_order_relaxed);
+    if (previous == 0) {
+        atomic_store_explicit(&rx->rt_site, site, memory_order_relaxed);
+    }
+}
+
+static void *srx_allocate(cyrinx_stream_rx_t *rx, const cyrinx_stream_rx_allocator_t *allocator,
+                          size_t bytes) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_ALLOCATE);
+    if (allocator != NULL && allocator->allocate != NULL) {
+        return allocator->allocate(allocator->user, bytes);
+    }
+    return malloc(bytes);
+}
+
+static void srx_deallocate(cyrinx_stream_rx_t *rx, const cyrinx_stream_rx_allocator_t *allocator,
+                           void *pointer, size_t bytes) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DEALLOCATE);
+    if (allocator != NULL && allocator->deallocate != NULL) {
+        allocator->deallocate(allocator->user, pointer, bytes);
+        return;
+    }
+    free(pointer);
+}
+
+/* ---------------- Layout planning ---------------- */
+
+typedef struct {
+    uint32_t channels;
+    uint32_t max_events;
+    uint64_t ingress_cap;
+    uint64_t hist_cap;
+    double threshold;
+    uint64_t frame_samples;
+    uint64_t payload_bytes;
+    uint32_t n_blocks;
+    double chirp_f0;
+    double chirp_f1;
+    size_t off_ring, off_hist, off_events, off_payload, off_validity, off_last, off_chirp, off_det;
+    size_t total;
+} srx_plan;
+
+static size_t srx_align8(size_t value) {
+    return (value + 7u) & ~(size_t)7u;
+}
+
+/* Append `bytes` to a running layout total; 0 on overflow beyond the declared bound. */
+static int srx_layout_add(size_t *total, size_t *offset, uint64_t bytes) {
+    *offset = srx_align8(*total);
+    if (bytes > CYRINX_STREAM_RX_MAX_CONTEXT_BYTES || *offset > CYRINX_STREAM_RX_MAX_CONTEXT_BYTES) {
+        return 0;
+    }
+    uint64_t end = (uint64_t)*offset + bytes;
+    if (end > CYRINX_STREAM_RX_MAX_CONTEXT_BYTES) {
+        return 0;
+    }
+    *total = (size_t)end;
+    return 1;
+}
+
+static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *profile,
+                                           const cyrinx_stream_rx_config_t *config, srx_plan *plan) {
+    if (profile == NULL || config == NULL || plan == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    cyrinx_abi_status_t status = cyrinx_profile_v2_validate(profile);
+    if (status != CYRINX_STATUS_OK) {
+        return status;
+    }
+    if (!cyrinx_abi_accepts(config, CYRINX_STREAM_RX_CONFIG_V1_SIZE, CYRINX_STREAM_RX_CONFIG_ABI_VERSION) ||
+        config->reserved0 != 0 || config->reserved1 != 0 || config->channel_count < 1 ||
+        config->channel_count > CYRINX_STREAM_RX_MAX_CHANNELS ||
+        config->max_queued_events > CYRINX_STREAM_RX_MAX_QUEUED_EVENTS ||
+        config->ingress_capacity_frames > CYRINX_STREAM_RX_MAX_INGRESS_FRAMES ||
+        config->history_capacity_frames > CYRINX_STREAM_RX_MAX_HISTORY_FRAMES) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    double threshold = config->detection_threshold;
+    if (threshold == 0.0) {
+        threshold = CYRINX_STREAM_RX_DEFAULT_DETECTION_THRESHOLD;
+    } else if (!isfinite(threshold) || threshold < 0.0 || threshold > 1.0) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+
+    cyrinx_profile_t view;
+    cyrinx_internal_profile_v1_view(profile, &view);
+    cyrinx_bulk_config cfg;
+    status = cyrinx_internal_profile_to_bulk_config(&view, &cfg);
+    if (status != CYRINX_STATUS_OK) {
+        return status;
+    }
+    cyrinx_bulk_geometry geometry;
+    if (cyrinx_bulk_compute_geometry(&cfg, &geometry) != 0 || geometry.frame_samples <= 0 ||
+        geometry.payload_bytes < 0 || geometry.n_blocks <= 0) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+
+    memset(plan, 0, sizeof(*plan));
+    plan->channels = config->channel_count;
+    plan->max_events = config->max_queued_events == 0 ? SRX_DEFAULT_EVENTS : config->max_queued_events;
+    plan->threshold = threshold;
+    plan->frame_samples = (uint64_t)geometry.frame_samples;
+    plan->payload_bytes = (uint64_t)geometry.payload_bytes;
+    plan->n_blocks = (uint32_t)geometry.n_blocks;
+    plan->chirp_f0 = cfg.chirp_f0 > 0 ? cfg.chirp_f0 : CYRINX_BULK_CHIRP_F0;
+    plan->chirp_f1 = cfg.chirp_f1 > 0 ? cfg.chirp_f1 : CYRINX_BULK_CHIRP_F1;
+
+    /* Lead (plus the secondary-trigger pre-roll), the peak search span, the
+     * frame and its tail (plus a late-primary allowance), and one chirp of
+     * correlation context. */
+    uint64_t min_history = plan->frame_samples + SRX_LEAD + SRX_PREROLL + SRX_TAIL + SRX_PEAK_LAGS +
+                           SRX_PEAK_LAGS + SRX_CHIRP_LEN;
+    if (min_history > CYRINX_STREAM_RX_MAX_HISTORY_FRAMES) {
+        return CYRINX_STATUS_ERR_UNSUPPORTED;
+    }
+    if (config->history_capacity_frames == 0) {
+        plan->hist_cap = min_history + SRX_HISTORY_SLACK;
+        if (plan->hist_cap > CYRINX_STREAM_RX_MAX_HISTORY_FRAMES) {
+            plan->hist_cap = CYRINX_STREAM_RX_MAX_HISTORY_FRAMES;
+        }
+    } else if (config->history_capacity_frames < min_history) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    } else {
+        plan->hist_cap = config->history_capacity_frames;
+    }
+    if (config->ingress_capacity_frames == 0) {
+        plan->ingress_cap = 2u * (uint64_t)profile->sample_rate;
+        if (plan->ingress_cap > CYRINX_STREAM_RX_MAX_INGRESS_FRAMES) {
+            plan->ingress_cap = CYRINX_STREAM_RX_MAX_INGRESS_FRAMES;
+        }
+    } else {
+        plan->ingress_cap = config->ingress_capacity_frames;
+    }
+
+    size_t total = sizeof(struct cyrinx_stream_rx);
+    size_t unused = 0;
+    int ok = srx_layout_add(&total, &unused, 0) &&
+             srx_layout_add(&total, &plan->off_ring, plan->ingress_cap * plan->channels * sizeof(float)) &&
+             srx_layout_add(&total, &plan->off_hist, plan->hist_cap * plan->channels * sizeof(float)) &&
+             srx_layout_add(&total, &plan->off_events,
+                            (uint64_t)plan->max_events * sizeof(cyrinx_stream_rx_event_t)) &&
+             srx_layout_add(&total, &plan->off_payload, (uint64_t)plan->max_events * plan->payload_bytes) &&
+             srx_layout_add(&total, &plan->off_validity, (uint64_t)plan->max_events * plan->n_blocks) &&
+             srx_layout_add(&total, &plan->off_last, plan->payload_bytes + plan->n_blocks) &&
+             srx_layout_add(&total, &plan->off_chirp, SRX_CHIRP_LEN * sizeof(double)) &&
+             srx_layout_add(&total, &plan->off_det,
+                            ((uint64_t)SRX_DETECT_FFT + 4u * SRX_DETECT_HALF) * sizeof(double));
+    if (!ok) {
+        return CYRINX_STATUS_ERR_UNSUPPORTED;
+    }
+    plan->total = srx_align8(total);
+    return CYRINX_STATUS_OK;
+}
+
+/* modem.py:make_chirp, as cyrinx_bulk.c builds the preamble: a linear chirp
+ * f0..f1 with 128-sample raised-cosine ramps. A copy, because the encoder's
+ * is static to cyrinx_bulk.c; the stream suites locate every registered
+ * profile's frames at their exact encoded offsets through it. */
+static void srx_make_chirp(double *out, int n, double sr, double f0, double f1) {
+    double duration = (double)n / sr;
+    int ramp = 128;
+    for (int i = 0; i < n; ++i) {
+        double t = (double)i / sr;
+        double phase = 2.0 * SRX_PI * (f0 * t + 0.5 * (f1 - f0) * t * t / duration);
+        double envelope = 1.0;
+        if (i < ramp) {
+            envelope = 0.5 - 0.5 * cos(SRX_PI * (double)i / (double)ramp);
+        } else if (i >= n - ramp) {
+            int j = n - 1 - i;
+            envelope = 0.5 - 0.5 * cos(SRX_PI * (double)j / (double)ramp);
+        }
+        out[i] = sin(phase) * envelope;
+    }
+}
+
+static void srx_reset_state(cyrinx_stream_rx_t *rx) {
+    atomic_store_explicit(&rx->ring_write, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->ring_read, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->gap_write, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->gap_read, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->producer_position, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->overflow_events, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->overflow_dropped, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->declared_gaps, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->declared_samples, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->ingress_high_water, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->rt_inside, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->rt_thread, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->rt_violations, 0, memory_order_relaxed);
+    atomic_store_explicit(&rx->rt_site, CYRINX_STREAM_RX_RT_SITE_NONE, memory_order_relaxed);
+    memset(rx->gaps, 0, sizeof(rx->gaps));
+    rx->prod_abs = 0;
+    rx->pending_active = 0;
+    memset(&rx->pending, 0, sizeof(rx->pending));
+    rx->hist_start = 0;
+    rx->hist_len = 0;
+    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
+    rx->search_pos = 0;
+    rx->trigger_lag = 0;
+    rx->trigger_channel = 0;
+    rx->peak = 0;
+    rx->secondary_peak = 0;
+    rx->preroll = 0;
+    rx->last_frame_start = 0;
+    rx->last_frame_end = 0;
+    rx->suppressed_candidates = 0;
+    rx->suppressed_duplicates = 0;
+    rx->reacquiring = 0;
+    rx->reacquire_from = 0;
+    rx->ev_head = 0;
+    rx->ev_count = 0;
+    rx->sequence = 0;
+    rx->frames_delivered = 0;
+    rx->frames_abandoned = 0;
+    rx->hist_high_water = 0;
+    rx->ev_high_water = 0;
+    rx->detection_blocks = 0;
+    rx->process_blocked = 0;
+}
+
+/* Guarded FFT entry points: everything the detector transforms goes through these. */
+static void srx_fft_forward(cyrinx_stream_rx_t *rx, const double *time_in, double *re, double *im) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_FFT);
+    cyrinx_rfft(rx->fwd, time_in, re, im);
+}
+
+static void srx_fft_inverse(cyrinx_stream_rx_t *rx, const double *re, const double *im, double *time_out) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_FFT);
+    cyrinx_irfft(rx->inv, re, im, time_out);
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_required_bytes(const cyrinx_profile_v2_t *profile,
+                                                    const cyrinx_stream_rx_config_t *config,
+                                                    uint64_t *out_bytes) {
+    if (out_bytes == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    srx_plan plan;
+    cyrinx_abi_status_t status = srx_plan_layout(profile, config, &plan);
+    if (status == CYRINX_STATUS_OK) {
+        *out_bytes = (uint64_t)plan.total;
+    }
+    return status;
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_create(const cyrinx_profile_v2_t *profile,
+                                            const cyrinx_stream_rx_config_t *config,
+                                            const cyrinx_stream_rx_allocator_t *allocator,
+                                            cyrinx_stream_rx_t **out_rx) {
+    if (out_rx == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    if (allocator != NULL && ((allocator->allocate == NULL) != (allocator->deallocate == NULL))) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    srx_plan plan;
+    cyrinx_abi_status_t status = srx_plan_layout(profile, config, &plan);
+    if (status != CYRINX_STATUS_OK) {
+        return status;
+    }
+    /* The producer and worker share 64-bit counters; on a target where they
+     * are not lock-free an atomic access could take a lock on the audio thread. */
+    if (!__atomic_always_lock_free(sizeof(uint64_t), 0)) {
+        return CYRINX_STATUS_ERR_UNSUPPORTED;
+    }
+
+    uint8_t *base = (uint8_t *)srx_allocate(NULL, allocator, plan.total);
+    if (base == NULL) {
+        return CYRINX_STATUS_ERR_INTERNAL;
+    }
+    if (((uintptr_t)base & 7u) != 0) {
+        srx_deallocate(NULL, allocator, base, plan.total);
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    memset(base, 0, plan.total);
+    cyrinx_stream_rx_t *rx = (cyrinx_stream_rx_t *)base;
+    rx->profile = *profile;
+    rx->profile.struct_size = CYRINX_PROFILE_V2_SIZE;
+    if (allocator != NULL && allocator->allocate != NULL) {
+        rx->allocator = *allocator;
+        rx->has_allocator = 1;
+    }
+    rx->total_bytes = plan.total;
+    rx->channels = plan.channels;
+    rx->max_events = plan.max_events;
+    rx->ingress_cap = plan.ingress_cap;
+    rx->hist_cap = plan.hist_cap;
+    rx->threshold = plan.threshold;
+    rx->frame_samples = plan.frame_samples;
+    rx->payload_bytes = plan.payload_bytes;
+    rx->n_blocks = plan.n_blocks;
+    rx->ring = (float *)(base + plan.off_ring);
+    rx->hist[0] = (float *)(base + plan.off_hist);
+    rx->hist[1] = plan.channels == 2 ? rx->hist[0] + plan.hist_cap : NULL;
+    rx->events = (cyrinx_stream_rx_event_t *)(base + plan.off_events);
+    rx->event_payload = base + plan.off_payload;
+    rx->event_validity = base + plan.off_validity;
+    rx->last_payload = base + plan.off_last;
+    rx->last_validity = rx->last_payload + plan.payload_bytes;
+    rx->chirp = (double *)(base + plan.off_chirp);
+    double *det = (double *)(base + plan.off_det);
+    rx->det_time = det;
+    rx->det_ref_re = det + SRX_DETECT_FFT;
+    rx->det_ref_im = rx->det_ref_re + SRX_DETECT_HALF;
+    rx->det_x_re = rx->det_ref_im + SRX_DETECT_HALF;
+    rx->det_x_im = rx->det_x_re + SRX_DETECT_HALF;
+
+    rx->fwd = cyrinx_rfft_create(SRX_DETECT_FFT);
+    rx->inv = cyrinx_irfft_create(SRX_DETECT_FFT);
+    if (rx->fwd == NULL || rx->inv == NULL) {
+        cyrinx_rfft_destroy(rx->fwd);
+        cyrinx_irfft_destroy(rx->inv);
+        srx_deallocate(NULL, allocator, base, plan.total);
+        return CYRINX_STATUS_ERR_INTERNAL;
+    }
+
+    srx_make_chirp(rx->chirp, (int)SRX_CHIRP_LEN, (double)profile->sample_rate, plan.chirp_f0, plan.chirp_f1);
+    double energy = 0.0;
+    memset(rx->det_time, 0, (size_t)SRX_DETECT_FFT * sizeof(double));
+    for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+        rx->det_time[k] = rx->chirp[k];
+        energy += rx->chirp[k] * rx->chirp[k];
+    }
+    rx->chirp_energy = energy;
+    srx_fft_forward(rx, rx->det_time, rx->det_ref_re, rx->det_ref_im);
+
+    srx_reset_state(rx);
+    rx->generation = 0;
+    *out_rx = rx;
+    return CYRINX_STATUS_OK;
+}
+
+void cyrinx_stream_rx_destroy(cyrinx_stream_rx_t *rx) {
+    if (rx == NULL) {
+        return;
+    }
+    cyrinx_rfft_destroy(rx->fwd);
+    cyrinx_irfft_destroy(rx->inv);
+    cyrinx_stream_rx_allocator_t allocator = rx->allocator;
+    int has_allocator = rx->has_allocator;
+    size_t total = rx->total_bytes;
+    srx_deallocate(NULL, has_allocator ? &allocator : NULL, rx, total);
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_reset(cyrinx_stream_rx_t *rx) {
+    if (rx == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    srx_reset_state(rx);
+    rx->generation += 1;
+    return CYRINX_STATUS_OK;
+}
+
+void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags) {
+    if (rx != NULL) {
+        atomic_store_explicit(&rx->fault_flags, flags, memory_order_relaxed);
+    }
+}
+
+static double srx_finite(float sample) {
+    double value = (double)sample;
+    return isfinite(value) ? value : 0.0; /* detection only; the decoder sees the raw sample */
+}
+
+/* Direct correlation of `count` lags against the chirp, the batch decoder's
+ * definition (argmax of |sum x[i+k] chirp[k]|, earliest lag on a tie), with
+ * non-finite samples read as zero as in the FFT detector. Returns the offset
+ * of the best lag and writes its normalized correlation to *out_score. */
+static uint64_t srx_direct_peak(cyrinx_stream_rx_t *rx, const float *x, uint64_t count, double *out_score) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_CORRELATION);
+    uint64_t best_i = 0;
+    double best = -1.0;
+    for (uint64_t i = 0; i < count; ++i) {
+        double acc = 0.0;
+        for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+            acc += srx_finite(x[i + k]) * rx->chirp[k];
+        }
+        double a = fabs(acc);
+        if (a > best) {
+            best = a;
+            best_i = i;
+        }
+    }
+    double energy = 0.0;
+    for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+        double v = srx_finite(x[best_i + k]);
+        energy += v * v;
+    }
+    *out_score = energy > 0.0 ? best / sqrt(rx->chirp_energy * energy) : 0.0;
+    return best_i;
+}
+
+/* Fault injection for the real-time negative controls. Outside the producer
+ * region on purpose: the static audit allows exactly this one call. */
+static void srx_inject_faults(cyrinx_stream_rx_t *rx, uint32_t flags, const float *samples, size_t frames) {
+    if ((flags & CYRINX_STREAM_RX_FAULT_ALLOCATE_IN_PUSH) != 0) {
+        const cyrinx_stream_rx_allocator_t *allocator = rx->has_allocator ? &rx->allocator : NULL;
+        void *probe = srx_allocate(rx, allocator, 64);
+        if (probe != NULL) {
+            srx_deallocate(rx, allocator, probe, 64);
+        }
+    }
+    if ((flags & CYRINX_STREAM_RX_FAULT_CORRELATE_IN_PUSH) != 0 && samples != NULL &&
+        frames * rx->channels >= SRX_CHIRP_LEN) {
+        double score = 0.0;
+        (void)srx_direct_peak(rx, samples, 1, &score);
+    }
+    if ((flags & CYRINX_STREAM_RX_FAULT_FFT_IN_PUSH) != 0) {
+        srx_fft_forward(rx, rx->det_time, rx->det_x_re, rx->det_x_im);
+    }
+}
+
+/* BEGIN REAL-TIME PRODUCER PATH
+ * Everything between this marker and the matching END marker runs on the
+ * audio thread. A test reads this region and rejects any call outside its
+ * allowlist (docs/STREAM_RX.md, Real-time proof). */
+
+static void srx_rt_enter(cyrinx_stream_rx_t *rx) {
+    atomic_store_explicit(&rx->rt_thread, srx_thread_token(), memory_order_relaxed);
+    atomic_store_explicit(&rx->rt_inside, 1u, memory_order_relaxed);
+}
+
+static void srx_rt_leave(cyrinx_stream_rx_t *rx) {
+    atomic_store_explicit(&rx->rt_inside, 0u, memory_order_relaxed);
+}
+
+static void srx_publish_pending(cyrinx_stream_rx_t *rx) {
+    if (!rx->pending_active) {
+        return;
+    }
+    uint64_t write = atomic_load_explicit(&rx->gap_write, memory_order_relaxed);
+    uint64_t read = atomic_load_explicit(&rx->gap_read, memory_order_acquire);
+    if (write - read >= SRX_GAPS) {
+        return;
+    }
+    rx->gaps[write % SRX_GAPS] = rx->pending;
+    atomic_store_explicit(&rx->gap_write, write + 1, memory_order_release);
+    rx->pending_active = 0;
+}
+
+/* Record `length` missing frames starting at the producer's current position.
+ * Returns 1 when the gap went into a published record, 0 when it is pending. */
+static int srx_record_gap(cyrinx_stream_rx_t *rx, uint64_t length, uint32_t cause) {
+    if (rx->pending_active) {
+        rx->pending.length += length;
+        rx->pending.causes |= cause;
+    } else {
+        rx->pending.stored_index = atomic_load_explicit(&rx->ring_write, memory_order_relaxed);
+        rx->pending.start = rx->prod_abs;
+        rx->pending.length = length;
+        rx->pending.causes = cause;
+        rx->pending_active = 1;
+    }
+    srx_publish_pending(rx);
+    return !rx->pending_active;
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_push(cyrinx_stream_rx_t *rx, const float *interleaved, size_t frames) {
+    if (rx == NULL || (interleaved == NULL && frames != 0) || (uint64_t)frames > UINT64_MAX - rx->prod_abs) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    if (frames == 0) {
+        /* Stores nothing, but hands over a gap still pending for want of a free
+         * record, so a stream that has stopped can still report its last gap. */
+        srx_rt_enter(rx);
+        srx_publish_pending(rx);
+        cyrinx_abi_status_t pending = rx->pending_active ? CYRINX_STATUS_ERR_BUSY : CYRINX_STATUS_OK;
+        srx_rt_leave(rx);
+        return pending;
+    }
+    srx_rt_enter(rx);
+    uint32_t faults = atomic_load_explicit(&rx->fault_flags, memory_order_relaxed);
+    if (faults != 0) {
+        srx_inject_faults(rx, faults, interleaved, frames);
+    }
+    srx_publish_pending(rx);
+    uint64_t write = atomic_load_explicit(&rx->ring_write, memory_order_relaxed);
+    uint64_t read = atomic_load_explicit(&rx->ring_read, memory_order_acquire);
+    uint64_t space = rx->ingress_cap - (write - read);
+    uint64_t store = rx->pending_active ? 0 : (uint64_t)frames;
+    if (store > space) {
+        store = space;
+    }
+    uint32_t channels = rx->channels;
+    uint64_t slot = write % rx->ingress_cap;
+    uint64_t first = rx->ingress_cap - slot;
+    if (first > store) {
+        first = store;
+    }
+    float *ring = rx->ring;
+    for (uint64_t i = 0; i < first * channels; ++i) {
+        ring[slot * channels + i] = interleaved[i];
+    }
+    for (uint64_t i = first * channels; i < store * channels; ++i) {
+        ring[i - first * channels] = interleaved[i];
+    }
+    /* The producer position covers this whole call (stored and dropped frames)
+     * before the release store below makes any of it consumable, so the worker
+     * can never have consumed an index the snapshot's producer position lacks. */
+    atomic_store_explicit(&rx->producer_position, rx->prod_abs + (uint64_t)frames, memory_order_relaxed);
+    atomic_store_explicit(&rx->ring_write, write + store, memory_order_release);
+    uint64_t fill = write + store - read;
+    if (fill > atomic_load_explicit(&rx->ingress_high_water, memory_order_relaxed)) {
+        atomic_store_explicit(&rx->ingress_high_water, fill, memory_order_relaxed);
+    }
+    rx->prod_abs += store;
+    cyrinx_abi_status_t status = CYRINX_STATUS_OK;
+    uint64_t dropped = (uint64_t)frames - store;
+    if (dropped > 0) {
+        atomic_fetch_add_explicit(&rx->overflow_events, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&rx->overflow_dropped, dropped, memory_order_relaxed);
+        (void)srx_record_gap(rx, dropped, CYRINX_STREAM_RX_GAP_OVERFLOW);
+        rx->prod_abs += dropped;
+        status = CYRINX_STATUS_ERR_BUSY;
+    }
+    srx_rt_leave(rx);
+    return status;
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_declare_gap(cyrinx_stream_rx_t *rx, uint64_t missing_frames) {
+    if (rx == NULL || missing_frames > UINT64_MAX - rx->prod_abs) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    srx_rt_enter(rx);
+    srx_publish_pending(rx);
+    atomic_fetch_add_explicit(&rx->declared_gaps, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&rx->declared_samples, missing_frames, memory_order_relaxed);
+    /* Before the gap record's release makes the gap consumable (see push). */
+    atomic_store_explicit(&rx->producer_position, rx->prod_abs + missing_frames, memory_order_relaxed);
+    int published = srx_record_gap(rx, missing_frames, CYRINX_STREAM_RX_GAP_DECLARED);
+    rx->prod_abs += missing_frames;
+    srx_rt_leave(rx);
+    return published ? CYRINX_STATUS_OK : CYRINX_STATUS_ERR_BUSY;
+}
+
+/* END REAL-TIME PRODUCER PATH */
+
+/* ---------------- Worker ---------------- */
+
+static uint64_t srx_hist_end(const cyrinx_stream_rx_t *rx) {
+    return rx->hist_start + rx->hist_len;
+}
+
+/* Oldest absolute index the worker still needs. */
+static uint64_t srx_keep_from(const cyrinx_stream_rx_t *rx) {
+    uint64_t anchor = rx->search_pos;
+    /* In stereo, a frame triggered on the secondary may be decoded from
+     * SRX_PREROLL further back, so that much is kept while searching too. */
+    uint64_t lead = SRX_LEAD + (rx->channels > 1 ? SRX_PREROLL : 0);
+    if (rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING) {
+        anchor = rx->trigger_lag;
+    } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
+        anchor = rx->peak;
+        lead = SRX_LEAD + rx->preroll;
+    }
+    uint64_t keep = anchor > lead ? anchor - lead : 0;
+    if (keep < rx->hist_start) {
+        keep = rx->hist_start;
+    }
+    uint64_t end = srx_hist_end(rx);
+    return keep > end ? end : keep;
+}
+
+static void srx_compact(cyrinx_stream_rx_t *rx) {
+    uint64_t keep = srx_keep_from(rx);
+    uint64_t drop = keep - rx->hist_start;
+    if (drop == 0) {
+        return;
+    }
+    uint64_t remain = rx->hist_len - drop;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        memmove(rx->hist[c], rx->hist[c] + drop, (size_t)remain * sizeof(float));
+    }
+    rx->hist_start = keep;
+    rx->hist_len = remain;
+}
+
+static int srx_queue_full(const cyrinx_stream_rx_t *rx) {
+    return rx->ev_count >= rx->max_events;
+}
+
+static cyrinx_stream_rx_event_t *srx_queue_tail(cyrinx_stream_rx_t *rx, uint32_t *out_slot) {
+    uint32_t slot = (rx->ev_head + rx->ev_count) % rx->max_events;
+    *out_slot = slot;
+    cyrinx_stream_rx_event_t *event = &rx->events[slot];
+    memset(event, 0, sizeof(*event));
+    event->struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE;
+    event->abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION;
+    event->generation = rx->generation;
+    event->sequence = rx->sequence;
+    event->profile_id = rx->profile.id;
+    memcpy(event->profile_identity_sha256, rx->profile.identity_sha256, 32);
+    return event;
+}
+
+static void srx_queue_commit(cyrinx_stream_rx_t *rx) {
+    rx->ev_count += 1;
+    rx->sequence += 1;
+    if (rx->ev_count > rx->ev_high_water) {
+        rx->ev_high_water = rx->ev_count;
+    }
+}
+
+static double srx_square(float sample) {
+    double v = (double)sample;
+    return isfinite(v) ? v * v : 0.0;
+}
+
+/* Energy of the chirp-length window at x[0], summed directly. */
+static double srx_window_energy(const float *x) {
+    double e = 0.0;
+    for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+        e += srx_square(x[k]);
+    }
+    return e;
+}
+
+/* Normalized chirp correlation of `n_lags` lags from search_pos on one
+ * channel. Returns the offset of the first lag at or above the threshold
+ * among the first `limit` lags, or `limit` when none is. */
+static uint64_t srx_detect_channel(cyrinx_stream_rx_t *rx, uint32_t channel, uint64_t n_lags,
+                                   uint64_t limit) {
+    const float *x = rx->hist[channel] + (rx->search_pos - rx->hist_start);
+    uint64_t take = n_lags + SRX_CHIRP_LEN - 1;
+    double *t = rx->det_time;
+    for (uint64_t j = 0; j < take; ++j) {
+        double v = (double)x[j];
+        if (!isfinite(v)) {
+            v = 0.0; /* detection only; the decoder still sees the raw sample */
+        }
+        t[j] = v;
+    }
+    if (take < SRX_DETECT_FFT) {
+        memset(t + take, 0, (size_t)(SRX_DETECT_FFT - take) * sizeof(double));
+    }
+    srx_fft_forward(rx, t, rx->det_x_re, rx->det_x_im);
+    for (int b = 0; b < SRX_DETECT_HALF; ++b) { /* X * conj(R) */
+        double re = rx->det_x_re[b] * rx->det_ref_re[b] + rx->det_x_im[b] * rx->det_ref_im[b];
+        double im = rx->det_x_im[b] * rx->det_ref_re[b] - rx->det_x_re[b] * rx->det_ref_im[b];
+        rx->det_x_re[b] = re;
+        rx->det_x_im[b] = im;
+    }
+    srx_fft_inverse(rx, rx->det_x_re, rx->det_x_im, t);
+    double threshold2 = rx->threshold * rx->threshold * rx->chirp_energy;
+    /* Window energy by a sliding sum, summed afresh every SRX_ENERGY_RESUM lags
+     * and whenever the sliding value falls below a millionth of the last fresh
+     * sum: after loud samples leave the window, cancellation would otherwise
+     * lose a quiet window's energy entirely (a prefix-sum difference did, so a
+     * frame at 1e-6 after a 0.8 prefix was never detected in one push). */
+    double energy = 0.0;
+    double fresh = 0.0;
+    uint64_t since = SRX_ENERGY_RESUM;
+    for (uint64_t j = 0; j < limit; ++j) {
+        if (j > 0 && since < SRX_ENERGY_RESUM) {
+            energy += srx_square(x[j + SRX_CHIRP_LEN - 1]) - srx_square(x[j - 1]);
+        }
+        if (since >= SRX_ENERGY_RESUM || energy < 1e-6 * fresh) {
+            energy = srx_window_energy(x + j);
+            fresh = energy;
+            since = 0;
+        }
+        since += 1;
+        if (!(energy > 0.0)) {
+            continue;
+        }
+        double c = t[j];
+        if (c * c >= threshold2 * energy) {
+            return j;
+        }
+    }
+    return limit;
+}
+
+/* Scan up to one block of lags from search_pos on every channel. The earliest
+ * threshold crossing on any channel sets PEAK_PENDING on that channel, so a
+ * frame the primary microphone barely hears is still found when the second
+ * one hears it; the decoder then synchronizes as the batch decoder does. */
+static void srx_detect_block(cyrinx_stream_rx_t *rx, uint64_t n_lags) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_CORRELATION);
+    uint64_t first = n_lags;
+    uint32_t channel = 0;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        uint64_t found = srx_detect_channel(rx, c, n_lags, first);
+        if (found < first) {
+            first = found;
+            channel = c;
+        }
+    }
+    rx->detection_blocks += 1;
+    if (first < n_lags) {
+        rx->trigger_lag = rx->search_pos + first;
+        rx->trigger_channel = channel;
+        rx->search_pos = rx->trigger_lag;
+        rx->state = CYRINX_STREAM_RX_STATE_PEAK_PENDING;
+        return;
+    }
+    rx->search_pos += n_lags;
+}
+
+/* Leave a pending candidate and resume the scan at `pos`, but never at or
+ * before the lag that triggered the candidate. The scan was already there when
+ * it triggered, and a peak re-anchored on the primary can lie up to
+ * SRX_LEAD + SRX_PREROLL before that lag, so resuming from the peak alone could
+ * re-trigger on the same audio forever. This keeps search_pos strictly
+ * increasing across every candidate. */
+static void srx_resume_after(cyrinx_stream_rx_t *rx, uint64_t pos) {
+    /* A peak re-anchored behind its trigger: skip the trigger's whole lobe too,
+     * so the same chirp on the other channel does not trigger lag by lag. */
+    uint64_t floor = rx->trigger_lag + (rx->peak < rx->trigger_lag ? SRX_LOBE_SKIP : 1);
+    rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
+    rx->search_pos = pos > floor ? pos : floor;
+    rx->secondary_peak = 0;
+    rx->preroll = 0;
+}
+
+/* Whether a decoded candidate duplicates the frame delivered last: every one of
+ * its CRC-valid blocks (at least one) was also valid there and carries the same
+ * bytes. A candidate with a valid block the delivered frame lacked brings data
+ * the caller has not had, so it is not a duplicate and is delivered, even if
+ * that means an echo is occasionally reported twice. Payload bytes are compared
+ * after descrambling, as the decoder returns them. */
+static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, const uint8_t *payload,
+                               const uint8_t *validity) {
+    uint32_t shared = 0;
+    for (uint32_t b = 0; b < rx->n_blocks; ++b) {
+        if (validity[b] == 0) {
+            continue;
+        }
+        if (rx->last_validity[b] == 0) {
+            return 0;
+        }
+        size_t offset = (size_t)b * CYRINX_BULK_CRC_BLOCK;
+        if (memcmp(payload + offset, rx->last_payload + offset, CYRINX_BULK_CRC_BLOCK) != 0) {
+            return 0;
+        }
+        shared += 1;
+    }
+    return shared > 0;
+}
+
+/* Decode the pending frame over [peak - LEAD, end) and queue the FRAME event.
+ * A status other than OK or ERR_DECODE (the decoder could not run, for example
+ * for want of memory) is returned without queuing anything or moving on, so
+ * the caller can retry the same frame. */
+static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
+    uint64_t lead = SRX_LEAD + rx->preroll;
+    uint64_t start = rx->peak > lead ? rx->peak - lead : 0;
+    if (start < rx->hist_start) {
+        start = rx->hist_start;
+    }
+    uint32_t slot = 0;
+    cyrinx_stream_rx_event_t *event = srx_queue_tail(rx, &slot);
+    uint8_t *payload = rx->event_payload + (size_t)slot * rx->payload_bytes;
+    uint8_t *validity = rx->event_validity + (size_t)slot * rx->n_blocks;
+
+    cyrinx_batch_input_t input;
+    memset(&input, 0, sizeof(input));
+    input.struct_size = CYRINX_BATCH_INPUT_V1_SIZE;
+    input.abi_version = CYRINX_BATCH_INPUT_ABI_VERSION;
+    input.channel_count = rx->channels;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        input.channels[c].samples = rx->hist[c] + (start - rx->hist_start);
+        input.channels[c].sample_count = end - start;
+        input.channels[c].first_sample = 0;
+        input.channels[c].stride = 1;
+        input.channels[c].role = c == 0 ? CYRINX_BATCH_ROLE_PRIMARY : CYRINX_BATCH_ROLE_SECONDARY;
+    }
+    cyrinx_batch_result_t result;
+    memset(&result, 0, sizeof(result));
+    result.struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
+    result.abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
+    memset(validity, 0, rx->n_blocks);
+    cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
+        &rx->profile, &input, payload, (size_t)rx->payload_bytes, validity, rx->n_blocks, &result);
+    if ((atomic_load_explicit(&rx->fault_flags, memory_order_relaxed) &
+         CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE) != 0) {
+        atomic_fetch_and_explicit(&rx->fault_flags, ~CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE,
+                                  memory_order_relaxed);
+        status = CYRINX_STATUS_ERR_DECODE;
+        result.selection_reason = CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE;
+    }
+    if (status != CYRINX_STATUS_OK && status != CYRINX_STATUS_ERR_DECODE) {
+        return status;
+    }
+    if (status == CYRINX_STATUS_ERR_DECODE &&
+        result.selection_reason == CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE) {
+        /* The decoder could not get its work buffers: that says nothing about
+         * the frame. Nothing is queued and the candidate stays pending, so the
+         * next process call decodes it again. */
+        return CYRINX_STATUS_ERR_INTERNAL;
+    }
+    /* The scan resumes just past this chirp's peak search, not at the frame's
+     * nominal end: a transmission can stop early and the next frame start
+     * inside the nominal span. */
+    uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
+    srx_resume_after(rx, rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
+    if (rx->frames_delivered > 0 && rx->peak >= rx->last_frame_start &&
+        rx->peak + SRX_LEAD < rx->last_frame_end) {
+        if (valid == 0) {
+            /* Inside the span of a delivered frame with no CRC-valid block of
+             * its own: an echo of that frame (or a correlation in its data),
+             * which no later evidence can turn into a frame. Nothing is queued. */
+            rx->suppressed_candidates += 1;
+            return CYRINX_STATUS_OK;
+        }
+        if (srx_duplicates_last(rx, payload, validity)) {
+            /* A reflection that decodes, or the same payload sent again, that
+             * recovers nothing the delivered frame did not already carry. */
+            rx->suppressed_duplicates += 1;
+            return CYRINX_STATUS_OK;
+        }
+    }
+
+    event->kind = CYRINX_STREAM_RX_EVENT_FRAME;
+    event->status = status;
+    event->selected_receiver = result.selected_receiver;
+    event->selection_reason = result.selection_reason;
+    event->blocks_total = rx->n_blocks;
+    event->blocks_ok = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
+    event->frame_start_sample = rx->peak;
+    event->frame_end_sample = rx->peak + rx->frame_samples;
+    event->window_start_sample = start;
+    event->window_end_sample = end;
+    event->payload_bytes = status == CYRINX_STATUS_OK ? result.payload_bytes_produced : 0;
+    event->clipping_evidence = result.clipping_evidence;
+    event->nonfinite_evidence = result.nonfinite_evidence;
+    event->evm_rms = result.evm_rms;
+    event->primary_holdout_pilot_rms = result.primary_holdout_pilot_rms;
+    event->mrc_holdout_pilot_rms = result.mrc_holdout_pilot_rms;
+    if (status != CYRINX_STATUS_OK) {
+        memset(payload, 0, (size_t)rx->payload_bytes);
+        memset(validity, 0, rx->n_blocks);
+    }
+    srx_queue_commit(rx);
+    rx->frames_delivered += 1;
+    if (rx->reacquiring && rx->peak >= rx->reacquire_from) {
+        rx->reacquiring = 0;
+    }
+    rx->last_frame_start = rx->peak;
+    rx->last_frame_end = rx->peak + rx->frame_samples;
+    memcpy(rx->last_payload, payload, (size_t)rx->payload_bytes);
+    memcpy(rx->last_validity, validity, rx->n_blocks);
+    return CYRINX_STATUS_OK;
+}
+
+/* PEAK_PENDING: locate the chirp once its lags are in history. Returns 1 when
+ * it made progress. A peak found on a secondary channel is checked against the
+ * primary, which is the channel the batch decoder synchronizes on: when the
+ * primary carries the chirp above the detection threshold within the search
+ * span, the frame is anchored on the primary's peak, so a primary arriving
+ * later than the secondary still lies inside the decode window. */
+static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
+    uint64_t available = hist_end - rx->trigger_lag; /* trigger_lag <= hist_end in this state */
+    if (!rx->secondary_peak) {
+        if (available < SRX_PEAK_LAGS - 1 + SRX_CHIRP_LEN) {
+            return 0;
+        }
+        const float *x = rx->hist[rx->trigger_channel] + (rx->trigger_lag - rx->hist_start);
+        double score = 0.0;
+        rx->peak = rx->trigger_lag + srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score);
+        if (rx->trigger_channel == 0) {
+            rx->preroll = 0;
+            rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
+        } else {
+            rx->secondary_peak = 1;
+        }
+        return 1;
+    }
+    uint64_t back = SRX_LEAD + SRX_PREROLL;
+    uint64_t lo = rx->trigger_lag > back ? rx->trigger_lag - back : 0;
+    if (lo < rx->hist_start) {
+        lo = rx->hist_start;
+    }
+    uint64_t count = rx->peak - lo + SRX_PEAK_LAGS;
+    if (hist_end - lo < count - 1 + SRX_CHIRP_LEN) {
+        return 0;
+    }
+    double score = 0.0;
+    uint64_t primary = lo + srx_direct_peak(rx, rx->hist[0] + (lo - rx->hist_start), count, &score);
+    if (score >= rx->threshold) {
+        rx->peak = primary;
+        rx->preroll = 0;
+    } else {
+        /* The primary does not confirm the chirp: decode from further back, so a
+         * weak primary chirp earlier than the secondary's is still in the window. */
+        rx->preroll = SRX_PREROLL;
+    }
+    rx->secondary_peak = 0;
+    rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
+    return 1;
+}
+
+/* Give up a pending detection, keeping the scan moving past it. */
+static void srx_abandon_pending(cyrinx_stream_rx_t *rx) {
+    if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
+        return;
+    }
+    uint64_t anchor = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
+    rx->frames_abandoned += 1;
+    srx_resume_after(rx, anchor + 1);
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
+    if (rx == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    for (;;) {
+        uint64_t hist_end = srx_hist_end(rx);
+        uint64_t read = atomic_load_explicit(&rx->ring_read, memory_order_relaxed);
+        uint64_t write = atomic_load_explicit(&rx->ring_write, memory_order_acquire);
+        uint64_t gap_read = atomic_load_explicit(&rx->gap_read, memory_order_relaxed);
+        uint64_t gap_write = atomic_load_explicit(&rx->gap_write, memory_order_acquire);
+        const srx_gap *gap = gap_read != gap_write ? &rx->gaps[gap_read % SRX_GAPS] : NULL;
+        uint64_t limit = write;
+        if (gap != NULL && gap->stored_index < limit) {
+            limit = gap->stored_index;
+        }
+        int at_gap = gap != NULL && read == gap->stored_index;
+
+        if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
+            uint64_t after = hist_end - rx->peak; /* peak <= hist_end in this state */
+            /* An unconfirmed secondary peak can precede the primary's frame by up
+             * to the peak search span, so its tail is that much longer. */
+            uint64_t tail = SRX_TAIL + (rx->preroll > 0 ? SRX_PEAK_LAGS : 0);
+            int full = after >= rx->frame_samples + tail;
+            if (full || (at_gap && after >= rx->frame_samples)) {
+                if (srx_queue_full(rx)) {
+                    rx->process_blocked += 1;
+                    return CYRINX_STATUS_ERR_BUSY;
+                }
+                uint64_t end = full ? rx->peak + rx->frame_samples + tail : hist_end;
+                cyrinx_abi_status_t status = srx_decode_frame(rx, end);
+                if (status != CYRINX_STATUS_OK) {
+                    return status;
+                }
+                continue;
+            }
+        } else if (rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING) {
+            if (srx_peak_step(rx, hist_end)) {
+                continue;
+            }
+        } else if (hist_end >= rx->search_pos && hist_end - rx->search_pos >= SRX_CHIRP_LEN) {
+            uint64_t lags = hist_end - rx->search_pos - SRX_CHIRP_LEN + 1;
+            if (lags >= SRX_DETECT_MIN_LAGS) {
+                srx_detect_block(rx, lags < SRX_DETECT_LAGS ? lags : SRX_DETECT_LAGS);
+                continue;
+            }
+        }
+
+        if (limit > read) {
+            uint64_t avail = limit - read;
+            if (rx->hist_len + avail > rx->hist_cap) {
+                srx_compact(rx);
+            }
+            if (rx->hist_len == rx->hist_cap) {
+                /* Not reachable with the enforced minimum history; kept so a
+                 * logic error degrades to an abandoned frame, not a stall. */
+                srx_abandon_pending(rx);
+                srx_compact(rx);
+                if (rx->hist_len == rx->hist_cap) {
+                    return CYRINX_STATUS_ERR_INTERNAL;
+                }
+            }
+            uint64_t room = rx->hist_cap - rx->hist_len;
+            uint64_t n = avail < room ? avail : room;
+            uint32_t channels = rx->channels;
+            for (uint64_t i = 0; i < n; ++i) {
+                const float *frame = rx->ring + ((read + i) % rx->ingress_cap) * channels;
+                for (uint32_t c = 0; c < channels; ++c) {
+                    rx->hist[c][rx->hist_len + i] = frame[c];
+                }
+            }
+            atomic_store_explicit(&rx->ring_read, read + n, memory_order_release);
+            rx->hist_len += n;
+            if (rx->hist_len > rx->hist_high_water) {
+                rx->hist_high_water = rx->hist_len;
+            }
+            continue;
+        }
+
+        if (at_gap) {
+            if (srx_queue_full(rx)) {
+                rx->process_blocked += 1;
+                return CYRINX_STATUS_ERR_BUSY;
+            }
+            srx_abandon_pending(rx);
+            uint32_t slot = 0;
+            cyrinx_stream_rx_event_t *event = srx_queue_tail(rx, &slot);
+            event->kind = CYRINX_STREAM_RX_EVENT_GAP;
+            event->status = CYRINX_STATUS_OK;
+            event->gap_causes = gap->causes;
+            event->gap_start_sample = gap->start;
+            event->gap_end_sample = gap->start + gap->length;
+            srx_queue_commit(rx);
+            rx->hist_start = gap->start + gap->length;
+            rx->hist_len = 0;
+            rx->state = CYRINX_STREAM_RX_STATE_SEARCHING;
+            rx->search_pos = rx->hist_start;
+            rx->reacquiring = 1;
+            rx->reacquire_from = rx->hist_start;
+            atomic_store_explicit(&rx->gap_read, gap_read + 1, memory_order_release);
+            continue;
+        }
+        return CYRINX_STATUS_OK;
+    }
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_drain(cyrinx_stream_rx_t *rx, cyrinx_stream_rx_event_t *out_event,
+                                           uint8_t *out_payload, size_t out_payload_cap,
+                                           uint8_t *out_block_validity, size_t block_validity_cap) {
+    if (rx == NULL || out_event == NULL ||
+        !cyrinx_abi_accepts(out_event, CYRINX_STREAM_RX_EVENT_V1_SIZE, CYRINX_STREAM_RX_EVENT_ABI_VERSION) ||
+        (out_payload == NULL && out_payload_cap != 0) ||
+        (out_block_validity == NULL && block_validity_cap != 0)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    if (rx->ev_count == 0) {
+        return CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    uint32_t slot = rx->ev_head;
+    const cyrinx_stream_rx_event_t *event = &rx->events[slot];
+    uint32_t caller_size = out_event->struct_size;
+    memcpy(out_event, event, CYRINX_STREAM_RX_EVENT_V1_SIZE);
+    out_event->struct_size = caller_size;
+    if (event->kind == CYRINX_STREAM_RX_EVENT_FRAME) {
+        if (out_payload_cap < event->payload_bytes || block_validity_cap < event->blocks_total) {
+            return CYRINX_STATUS_ERR_BUFFER_TOO_SMALL;
+        }
+        if (event->payload_bytes > 0) {
+            memcpy(out_payload, rx->event_payload + (size_t)slot * rx->payload_bytes,
+                   (size_t)event->payload_bytes);
+        }
+        memcpy(out_block_validity, rx->event_validity + (size_t)slot * rx->n_blocks, event->blocks_total);
+    }
+    rx->ev_head = (rx->ev_head + 1) % rx->max_events;
+    rx->ev_count -= 1;
+    return CYRINX_STATUS_OK;
+}
+
+cyrinx_abi_status_t cyrinx_stream_rx_snapshot(const cyrinx_stream_rx_t *rx,
+                                              cyrinx_stream_rx_snapshot_t *out_snapshot) {
+    if (rx == NULL || !cyrinx_abi_accepts(out_snapshot, CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE,
+                                          CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    cyrinx_stream_rx_t *mutable_rx = (cyrinx_stream_rx_t *)rx; /* atomics need a non-const object */
+    cyrinx_stream_rx_snapshot_t s;
+    memset(&s, 0, sizeof(s));
+    s.struct_size = out_snapshot->struct_size;
+    s.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION;
+    s.acquisition_state = rx->state;
+    s.reacquiring = rx->reacquiring;
+    s.channel_count = rx->channels;
+    s.generation = rx->generation;
+    s.queued_events = rx->ev_count;
+    s.max_queued_events = rx->max_events;
+    s.realtime_violations = atomic_load_explicit(&mutable_rx->rt_violations, memory_order_relaxed);
+    s.realtime_violation_site = atomic_load_explicit(&mutable_rx->rt_site, memory_order_relaxed);
+    s.producer_position = atomic_load_explicit(&mutable_rx->producer_position, memory_order_relaxed);
+    s.consumer_position = srx_hist_end(rx);
+    s.search_position = rx->search_pos;
+    s.reacquire_from_sample = rx->reacquire_from;
+    s.overflow_events = atomic_load_explicit(&mutable_rx->overflow_events, memory_order_relaxed);
+    s.overflow_dropped_samples = atomic_load_explicit(&mutable_rx->overflow_dropped, memory_order_relaxed);
+    s.declared_gaps = atomic_load_explicit(&mutable_rx->declared_gaps, memory_order_relaxed);
+    s.declared_gap_samples = atomic_load_explicit(&mutable_rx->declared_samples, memory_order_relaxed);
+    s.frames_delivered = rx->frames_delivered;
+    s.frames_abandoned = rx->frames_abandoned;
+    s.ingress_capacity_frames = rx->ingress_cap;
+    s.ingress_high_water_frames = atomic_load_explicit(&mutable_rx->ingress_high_water, memory_order_relaxed);
+    s.history_capacity_frames = rx->hist_cap;
+    s.history_high_water_frames = rx->hist_high_water;
+    s.event_queue_high_water = rx->ev_high_water;
+    s.context_bytes = (uint64_t)rx->total_bytes;
+    s.detection_blocks = rx->detection_blocks;
+    s.detection_threshold = rx->threshold;
+    s.process_blocked = rx->process_blocked;
+    s.suppressed_candidates = rx->suppressed_candidates;
+    s.suppressed_duplicates = rx->suppressed_duplicates;
+    memcpy(out_snapshot, &s, CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE);
+    return CYRINX_STATUS_OK;
+}
