@@ -59,7 +59,7 @@ CYRINX_V2_SAME_OFFSET(chirp_f0);
 CYRINX_V2_SAME_OFFSET(chirp_f1);
 CYRINX_V2_SAME_OFFSET(identity_sha256);
 _Static_assert(offsetof(cyrinx_profile_v2_t, payload_scrambler) == 128, "profile v2 layout");
-_Static_assert(offsetof(cyrinx_profile_v2_t, reserved0) == 132, "profile v2 layout");
+_Static_assert(offsetof(cyrinx_profile_v2_t, receiver) == 132, "profile v2 layout");
 
 const char *cyrinx_internal_code_rate_string(cyrinx_code_rate_t code_rate) {
     switch (code_rate) {
@@ -233,12 +233,15 @@ cyrinx_abi_status_t cyrinx_profile_v2_serialize_identity(const cyrinx_profile_v2
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (!cyrinx_abi_accepts(profile, CYRINX_PROFILE_V2_SIZE, CYRINX_PROFILE_V2_ABI_VERSION) ||
-        !cyrinx_internal_payload_scrambler_supported(profile->payload_scrambler)) {
+        !cyrinx_internal_payload_scrambler_supported(profile->payload_scrambler) ||
+        !cyrinx_internal_receiver_supported(profile->receiver)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     bool scrambled = profile->payload_scrambler != CYRINX_PAYLOAD_SCRAMBLER_NONE;
-    size_t needed =
-        scrambled ? CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE : CYRINX_PROFILE_IDENTITY_V1_SERIALIZED_SIZE;
+    bool other_receiver = profile->receiver != CYRINX_RECEIVER_RELEASED_V1;
+    size_t needed = other_receiver ? CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE
+                    : scrambled    ? CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE
+                                   : CYRINX_PROFILE_IDENTITY_V1_SERIALIZED_SIZE;
     if (out_cap < needed) {
         return CYRINX_STATUS_ERR_BUFFER_TOO_SMALL;
     }
@@ -247,7 +250,13 @@ cyrinx_abi_status_t cyrinx_profile_v2_serialize_identity(const cyrinx_profile_v2
     if (!identity_doubles_finite(&view)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    if (scrambled) {
+    if (other_receiver) {
+        /* Profiles made before receivers existed have the released one and
+         * never reach this stream, so their digests are unchanged. */
+        write_identity_fields(&view, CYRINX_PROFILE_IDENTITY_V3_DOMAIN, out);
+        write_u32_be(out + CYRINX_PROFILE_IDENTITY_V1_SERIALIZED_SIZE, profile->payload_scrambler);
+        write_u32_be(out + CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE, profile->receiver);
+    } else if (scrambled) {
         write_identity_fields(&view, CYRINX_PROFILE_IDENTITY_V2_DOMAIN, out);
         write_u32_be(out + CYRINX_PROFILE_IDENTITY_V1_SERIALIZED_SIZE, profile->payload_scrambler);
     } else {
@@ -262,7 +271,7 @@ cyrinx_abi_status_t cyrinx_profile_v2_compute_identity(const cyrinx_profile_v2_t
     if (profile == NULL || out_digest32 == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    uint8_t serialized[CYRINX_PROFILE_IDENTITY_V2_SERIALIZED_SIZE];
+    uint8_t serialized[CYRINX_PROFILE_IDENTITY_V3_SERIALIZED_SIZE];
     size_t length = 0;
     cyrinx_abi_status_t status =
         cyrinx_profile_v2_serialize_identity(profile, serialized, sizeof(serialized), &length);
@@ -280,9 +289,10 @@ cyrinx_abi_status_t cyrinx_profile_v2_compute_identity(const cyrinx_profile_v2_t
  * and digest-for-digest. block_count and identity_sha256 are derived at
  * lookup, never hand-maintained here.
  *
- * One table backs both views. The unscrambled rows come first and are the v1
- * view; the v2 view is the whole table. Each row's scrambler mode selects its
- * identity scheme. */
+ * One table backs every view. The unscrambled rows come first and are the v1
+ * view; with the scrambled twins after them they are the v2 view; the whole
+ * table, with the desk profiles last, is the all view. Each row's scrambler
+ * mode and receiver select its identity scheme. */
 
 typedef struct {
     uint32_t id;
@@ -301,50 +311,79 @@ typedef struct {
     double chirp_f0;
     double chirp_f1;
     uint32_t payload_scrambler;
+    uint32_t receiver;
 } registry_row;
 
 #define UNSCRAMBLED CYRINX_PAYLOAD_SCRAMBLER_NONE
 #define SCRAMBLED CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1
+#define RELEASED CYRINX_RECEIVER_RELEASED_V1
+#define CLOCK_CORRECTED CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1
 #define CYRINX_REGISTRY_V1_COUNT 5u
+#define CYRINX_REGISTRY_V2_COUNT 10u
 
 static const registry_row g_registry[] = {
     /* 1. Cyrinx 1.x compatibility control geometry (CP768/p8/16-QAM r3/4). */
     {1, CYRINX_CLASSIFICATION_COMPATIBILITY, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_3_4, 1100.0, 23000.0,
-     2048, 768, 48000, 8, 64, 0.5, 3.3, 2000.0, 16000.0, UNSCRAMBLED},
+     2048, 768, 48000, 8, 64, 0.5, 3.3, 2000.0, 16000.0, UNSCRAMBLED, RELEASED},
     /* 2. Moto G 2026 near-field high-goodput route (16-QAM r3/4, CP 240). */
     {2, CYRINX_CLASSIFICATION_QUALIFIED, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_3_4, 1100.0, 23000.0, 2048,
-     240, 48000, 8, 64, 0.13, 3.3, 2000.0, 16000.0, UNSCRAMBLED},
+     240, 48000, 8, 64, 0.13, 3.3, 2000.0, 16000.0, UNSCRAMBLED, RELEASED},
     /* 3. Pixel 7a near-field flagship route (64-QAM r2/3, CP 96, pilots/16). */
     {3, CYRINX_CLASSIFICATION_QUALIFIED, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_2_3, 1100.0, 23000.0, 2048,
-     96, 48000, 16, 64, 0.18, 3.3, 2000.0, 16000.0, UNSCRAMBLED},
+     96, 48000, 16, 64, 0.18, 3.3, 2000.0, 16000.0, UNSCRAMBLED, RELEASED},
     /* 4. Pixel 7a peak-goodput research profile (pilots/64, 96 symbols). */
     {4, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_2_3, 1100.0, 23000.0,
-     2048, 96, 48000, 64, 96, 0.18, 3.3, 2000.0, 16000.0, UNSCRAMBLED},
+     2048, 96, 48000, 64, 96, 0.18, 3.3, 2000.0, 16000.0, UNSCRAMBLED, RELEASED},
     /* 5. Cyrinx 2.x experimental rate-5/6 profile. */
     {5, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_5_6, 1100.0, 23000.0,
-     2048, 96, 48000, 16, 64, 0.13, 3.3, 2000.0, 16000.0, UNSCRAMBLED},
+     2048, 96, 48000, 16, 64, 0.13, 3.3, 2000.0, 16000.0, UNSCRAMBLED, RELEASED},
     /* 6 to 10. Profiles 1 to 5 with the payload scrambler on. All experimental:
      * none has its own over-the-air qualification. */
     {6, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_3_4, 1100.0, 23000.0,
-     2048, 768, 48000, 8, 64, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED},
+     2048, 768, 48000, 8, 64, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
     {7, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_3_4, 1100.0, 23000.0,
-     2048, 240, 48000, 8, 64, 0.13, 3.3, 2000.0, 16000.0, SCRAMBLED},
+     2048, 240, 48000, 8, 64, 0.13, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
     {8, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_2_3, 1100.0, 23000.0,
-     2048, 96, 48000, 16, 64, 0.18, 3.3, 2000.0, 16000.0, SCRAMBLED},
+     2048, 96, 48000, 16, 64, 0.18, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
     {9, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_2_3, 1100.0, 23000.0,
-     2048, 96, 48000, 64, 96, 0.18, 3.3, 2000.0, 16000.0, SCRAMBLED},
+     2048, 96, 48000, 64, 96, 0.18, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
     {10, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_5_6, 1100.0, 23000.0,
-     2048, 96, 48000, 16, 64, 0.13, 3.3, 2000.0, 16000.0, SCRAMBLED}};
+     2048, 96, 48000, 16, 64, 0.13, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
+    /* 11 to 15. Desk profiles (docs/DESK_PROFILES.md): long guards for a room's
+     * late echo, scrambled, decoded by the clock-corrected receiver. The
+     * geometry, amplitude, clip and chirp of each are those of a 2026-11-30
+     * ladder cell (scratch/garage/ladder.py). All experimental. */
+    /* 11. Desk QPSK: QPSK r1/2, 300 to 23000 Hz, CP 4096 (ladder qpsk-full-g85). */
+    {11, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_QPSK, CYRINX_CODE_RATE_1_2, 300.0, 23000.0,
+     8192, 4096, 48000, 8, 13, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED},
+    /* 12. Desk 16-QAM: 16-QAM r1/2, 300 to 23000 Hz, CP 4096 (16qam-full-g85). */
+    {12, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_1_2, 300.0, 23000.0,
+     8192, 4096, 48000, 8, 13, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED},
+    /* 13. Desk 16-QAM, long guard: CP 8192 (16qam-full-g171). */
+    {13, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_1_2, 300.0, 23000.0,
+     8192, 8192, 48000, 8, 10, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED},
+    /* 14. Desk QPSK, narrow band: 300 to 17000 Hz, CP 8192 (uplink qpsk-full-g171). */
+    {14, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_QPSK, CYRINX_CODE_RATE_1_2, 300.0, 17000.0,
+     8192, 8192, 48000, 8, 10, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED},
+    /* 15. Desk 16-QAM, narrow band: 300 to 17000 Hz, CP 8192 (uplink 16qam-full-g171). */
+    {15, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_1_2, 300.0, 17000.0,
+     8192, 8192, 48000, 8, 10, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED}};
 
 #define CYRINX_REGISTRY_COUNT (sizeof(g_registry) / sizeof(g_registry[0]))
-_Static_assert(CYRINX_REGISTRY_COUNT == 2 * CYRINX_REGISTRY_V1_COUNT,
+_Static_assert(CYRINX_REGISTRY_V2_COUNT == 2 * CYRINX_REGISTRY_V1_COUNT,
                "every v1 profile has a scrambled twin");
+_Static_assert(CYRINX_REGISTRY_COUNT == CYRINX_REGISTRY_V2_COUNT + 5u,
+               "five desk profiles follow the v2 view");
 
 size_t cyrinx_profile_get_count(void) {
     return CYRINX_REGISTRY_V1_COUNT;
 }
 
 size_t cyrinx_profile_v2_get_count(void) {
+    return CYRINX_REGISTRY_V2_COUNT;
+}
+
+size_t cyrinx_profile_v2_get_count_all(void) {
     return CYRINX_REGISTRY_COUNT;
 }
 
@@ -368,6 +407,7 @@ static cyrinx_abi_status_t materialize_row(const registry_row *row, cyrinx_profi
     out_full->chirp_f0 = row->chirp_f0;
     out_full->chirp_f1 = row->chirp_f1;
     out_full->payload_scrambler = row->payload_scrambler;
+    out_full->receiver = row->receiver;
 
     cyrinx_profile_t view;
     cyrinx_internal_profile_v1_view(out_full, &view);
@@ -429,14 +469,15 @@ cyrinx_abi_status_t cyrinx_profile_get_by_id(uint32_t id, cyrinx_profile_t *out_
     return CYRINX_STATUS_ERR_NOT_FOUND;
 }
 
-cyrinx_abi_status_t cyrinx_profile_v2_get_by_index(size_t index, cyrinx_profile_v2_t *out_profile) {
+/* Lookup over the first `count` rows of the table: the v2 view or the whole. */
+static cyrinx_abi_status_t v2_get_by_index(size_t count, size_t index, cyrinx_profile_v2_t *out_profile) {
     if (out_profile == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (!cyrinx_abi_accepts(out_profile, CYRINX_PROFILE_V2_SIZE, CYRINX_PROFILE_V2_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    if (index >= CYRINX_REGISTRY_COUNT) {
+    if (index >= count) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
     }
     cyrinx_profile_v2_t full;
@@ -448,19 +489,36 @@ cyrinx_abi_status_t cyrinx_profile_v2_get_by_index(size_t index, cyrinx_profile_
     return CYRINX_STATUS_OK;
 }
 
-cyrinx_abi_status_t cyrinx_profile_v2_get_by_id(uint32_t id, cyrinx_profile_v2_t *out_profile) {
+static cyrinx_abi_status_t v2_get_by_id(size_t count, uint32_t id, cyrinx_profile_v2_t *out_profile) {
     if (out_profile == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (!cyrinx_abi_accepts(out_profile, CYRINX_PROFILE_V2_SIZE, CYRINX_PROFILE_V2_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    for (size_t i = 0; i < CYRINX_REGISTRY_COUNT; ++i) {
+    for (size_t i = 0; i < count; ++i) {
         if (g_registry[i].id == id) {
-            return cyrinx_profile_v2_get_by_index(i, out_profile);
+            return v2_get_by_index(count, i, out_profile);
         }
     }
     return CYRINX_STATUS_ERR_NOT_FOUND;
+}
+
+cyrinx_abi_status_t cyrinx_profile_v2_get_by_index(size_t index, cyrinx_profile_v2_t *out_profile) {
+    return v2_get_by_index(CYRINX_REGISTRY_V2_COUNT, index, out_profile);
+}
+
+/* Only the v2 view: a desk profile's ID is not found here. */
+cyrinx_abi_status_t cyrinx_profile_v2_get_by_id(uint32_t id, cyrinx_profile_v2_t *out_profile) {
+    return v2_get_by_id(CYRINX_REGISTRY_V2_COUNT, id, out_profile);
+}
+
+cyrinx_abi_status_t cyrinx_profile_v2_get_by_index_all(size_t index, cyrinx_profile_v2_t *out_profile) {
+    return v2_get_by_index(CYRINX_REGISTRY_COUNT, index, out_profile);
+}
+
+cyrinx_abi_status_t cyrinx_profile_v2_get_by_id_all(uint32_t id, cyrinx_profile_v2_t *out_profile) {
+    return v2_get_by_id(CYRINX_REGISTRY_COUNT, id, out_profile);
 }
 
 /* Everything validation checks except the ABI prefix and the identity digest,
@@ -529,7 +587,8 @@ cyrinx_abi_status_t cyrinx_profile_v2_validate(const cyrinx_profile_v2_t *profil
     if (!cyrinx_abi_accepts(profile, CYRINX_PROFILE_V2_SIZE, CYRINX_PROFILE_V2_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    if (profile->reserved0 != 0 || !cyrinx_internal_payload_scrambler_supported(profile->payload_scrambler)) {
+    if (!cyrinx_internal_receiver_supported(profile->receiver) ||
+        !cyrinx_internal_payload_scrambler_supported(profile->payload_scrambler)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     cyrinx_profile_t view;

@@ -16,6 +16,7 @@ object Replay {
 
     external fun profileIDs(): IntArray
     external fun allProfileIDs(): IntArray
+    external fun everyProfileID(): IntArray
     external fun encode(profile: Int, payload: ByteArray): FloatArray
     external fun decode(profile: Int, primary: FloatArray, secondary: FloatArray?, interleaved: Boolean,
                         fixture: Boolean, fault: Int): Decoded
@@ -27,8 +28,11 @@ object Replay {
         if (args[1] == "registry") {
             // The first list is the one callers had before scrambled profiles existed; it must not grow.
             check(profileIDs().contentEquals(intArrayOf(1, 2, 3, 4, 5)))
-            val ids = allProfileIDs()
-            check(ids.contentEquals(IntArray(10) { it + 1 }))
+            // The second, with the scrambled profiles, must not grow either; the third adds the desk
+            // profiles, which name the clock-corrected receiver.
+            check(allProfileIDs().contentEquals(IntArray(10) { it + 1 }))
+            val ids = everyProfileID()
+            check(ids.contentEquals(IntArray(15) { it + 1 }))
             for (id in ids) {
                 val capacity = mono(id, encode(id, byteArrayOf())).payload.size
                 val source = java.util.Random(id.toLong()).let { rng -> ByteArray(capacity).also { rng.nextBytes(it) } }

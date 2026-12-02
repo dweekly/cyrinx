@@ -52,6 +52,10 @@
     "10": {
       "identity": "4bc7586e0073ccd322979b19bcaa521bf276f7e8eaaa4e7f15cb055fc257d9d9",
       "frame_samples": 147648
+    },
+    "13": {
+      "identity": "a20642f8197535459c78bcd955f38773cb01c7c9a13297d48c600cd2f1decf8f",
+      "frame_samples": 202752
     }
   },
   "cases": [
@@ -543,7 +547,7 @@
     },
     {
       "name": "unknown-registered-profile",
-      "registered_profile": 11,
+      "registered_profile": 16,
       "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
       "origin": "generated",
       "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
@@ -975,6 +979,32 @@
       "metrics": {
         "evm_rms": {
           "value": 0.028787995567544328,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "registered-desk-clock-offset",
+      "registered_profile": 13,
+      "path": "Tests/Fixtures/conformance/registered-13-clock-offset.f32",
+      "pcm_sha256": "4ed040b307ae402dc137a1bfd5b9bc7ddf67c01142605087075a0299d2b07940",
+      "mask": "11111111111111111111111111111111",
+      "valid_payload_sha256": "1508f4cabb79d73cb5c88baa977ae08418015ca8175e5c708df5c819486daf79",
+      "receiver": 0,
+      "reason": 6,
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.10256399983291742,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
