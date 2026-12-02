@@ -24,27 +24,27 @@ used to make the checked-in file appear complete.
 ## Inventory totals
 
 <!-- inventory:generated:begin totals -->
-The 2327 classified identities comprise the complete surface emitted by the
+The 2620 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
-| Swift | 53 | 126 | 149 | 115 | 443 |
+| Swift | 53 | 126 | 442 | 115 | 736 |
 | C | 45 | 99 | 1614 | 126 | 1884 |
-| **Total** | **98** | **225** | **1763** | **241** | **2327** |
+| **Total** | **98** | **225** | **2056** | **241** | **2620** |
 <!-- inventory:generated:end totals -->
 
 <!-- inventory:generated:begin swift-surface -->
-The Swift total includes 436 source-declared entries and 7 source-less
-entries. Of the Swift entries, 19 are marked macOS-only and 424 form the
+The Swift total includes 727 source-declared entries and 9 source-less
+entries. Of the Swift entries, 60 are marked macOS-only and 676 form the
 current portable Swift extraction surface.
 <!-- inventory:generated:end swift-surface -->
 
 The source-less entries are protocol-witness initializers emitted even with
 `--skip-synthesized-members`; they are classified with their owning types.
 Public conformance relationships are recorded on their owner entries. The
-macOS-only entries are the raw macOS link/diagnostic surface and four
-system-volume methods.
+macOS-only entries are the raw macOS link/diagnostic surface, four system-volume
+methods, and the 41 entries of the C3-14 device-backed `StreamAudioLink`.
 
 The C total includes all declarations from every header in
 `Sources/CCyrinx/include/cyrinx`, whether or not the declaration currently uses
@@ -124,6 +124,16 @@ adapter in C3-14, lifecycle to `CyrinxTransport`, frame submission to
 - the direct Swift wrapper of prototype sounder bit loading;
 - simulation profiles, options, results, and runner; and
 - `AcousticPHYDebug` and its decode result.
+
+The 293 entries added by C3-14 are new surface classified experimental: the
+`StreamTransmitter`, `StreamReceiver` and `StreamStatusError` bindings of the
+C streaming contexts, and the Apple PCM adapter (`StreamAudioPump`,
+`StreamAudioRoute`, `StreamAudioEvent`, `StreamAudioState`,
+`StreamAudioCounters`, `StreamAudioError`, `SpeakerRouting`, `CaptureLayout`,
+`AudioDeviceDescription`, and the macOS-only `StreamAudioLink`). They stay in
+the `Cyrinx` module because this checker extracts only that module; ADR 0004
+places the adapter in `CyrinxAppleAudio`, a move for when the checker covers a
+second module. See [APPLE_AUDIO.md](APPLE_AUDIO.md).
 
 ### Replace
 
@@ -303,7 +313,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current stable IDs are unique across all 2327 entries.
+Current stable IDs are unique across all 2620 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow
