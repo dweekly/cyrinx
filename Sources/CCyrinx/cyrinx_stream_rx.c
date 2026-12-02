@@ -1064,7 +1064,9 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
     if (lo < rx->hist_start) {
         lo = rx->hist_start;
     }
-    uint64_t count = rx->peak - lo + SRX_PEAK_LAGS;
+    /* Lags lo .. peak + SRX_PEAK_LAGS inclusive: the primary may trail the secondary by
+     * up to SRX_PEAK_LAGS samples. */
+    uint64_t count = rx->peak - lo + SRX_PEAK_LAGS + 1;
     if (hist_end - lo < count - 1 + SRX_CHIRP_LEN) {
         return 0;
     }
