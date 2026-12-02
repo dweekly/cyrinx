@@ -16,9 +16,13 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
-# Swift Testing: "Test name() skipped" / "Suite Name skipped"; XCTest: "Test Case '...' skipped"
-# and the summary "Executed 5 tests, with 1 test skipped and 0 failures".
-SWIFT_SKIP = re.compile(r"(\bTest\b.* skipped\b|\bSuite\b.* skipped\b|with [1-9][0-9]* tests? skipped)")
+# Swift Testing: "Test name() skipped" / "Suite "Display name" skipped"; XCTest:
+# "Test Case '-[A b]' skipped" and the summary "Executed 5 tests, with 1 test skipped and 0 failures".
+# The outcome is the word right after the test's name (an identifier, or a quoted display name), so a
+# passing test whose display name contains "skipped" does not match.
+SWIFT_NAME = r'(?:"(?:[^"\\]|\\.)*"|\S+)'
+SWIFT_SKIP = re.compile(r"(\b(?:Test|Suite) " + SWIFT_NAME + r" skipped\b|\bTest Case '[^']*' skipped\b"
+                        r"|with [1-9][0-9]* tests? skipped)")
 SWIFT_TESTING_RAN = re.compile(r"Test run with ([0-9]+) tests?\b.* passed")
 XCTEST_RAN = re.compile(r"Executed ([0-9]+) tests?, with 0 failures")
 UNITTEST_RAN = re.compile(r"^Ran ([0-9]+) tests? in ")
@@ -83,6 +87,12 @@ def self_test():
     junit_fail = '<testsuite><testcase classname="A" name="b"><failure/></testcase></testsuite>'
     swift_ok = "✔ Test run with 75 tests in 13 suites passed after 1.195 seconds.\n"
     swift_skip = swift_ok + "􀙟 Test disabledOne() skipped.\n"
+    swift_named_skip = swift_ok + '􀙟 Test "a display name" skipped: "not on Linux"\n'
+    xctest_case_skip = swift_ok + "Test Case '-[CyrinxTests.A testB]' skipped (0.001 seconds).\n"
+    # A passing test whose display name says "skipped" (a real title in this repository).
+    swift_name_says_skipped = (
+        '✔ Test "unrelated launch arguments (e.g. Xcode/XCTest injected flags) are skipped harmlessly" '
+        "passed after 0.001 seconds.\n" + swift_ok)
     xctest_skip = "Executed 4 tests, with 1 test skipped and 0 failures (0 unexpected)\n"
     empty = "Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds\n"
     unittest_ok = "Ran 53 tests in 0.011s\n\nOK\n"
@@ -90,7 +100,9 @@ def self_test():
     unittest_none = "Ran 0 tests in 0.000s\n\nOK\n"
     cases = [("junit", junit_ok, True), ("junit", junit_skip, False), ("junit", junit_fail, False),
              ("junit", None, False), ("junit-pair", junit_ok, False), ("swift", swift_ok, True),
-             ("swift", swift_skip, False), ("swift", xctest_skip, False), ("swift", empty, False),
+             ("swift", swift_skip, False), ("swift", swift_named_skip, False),
+             ("swift", xctest_case_skip, False), ("swift", swift_name_says_skipped, True),
+             ("swift", xctest_skip, False), ("swift", empty, False),
              ("unittest", unittest_ok, True), ("unittest", unittest_skip, False),
              ("unittest", unittest_none, False)]
     with tempfile.TemporaryDirectory() as tmp:
