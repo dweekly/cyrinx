@@ -263,6 +263,14 @@ class ResolveTests(SyntheticHistory):
         merged = RESOLVER.merge_symbol(KEEP["id"], KEEP, KEEP, changed)
         self.assertEqual(merged, changed)
 
+    def test_one_sided_change_that_reopens_review_stands(self):
+        # Review of #187: base and ours reviewed, theirs changes only the
+        # decision and marks it pending; the pending change must survive.
+        reopened = c_symbol("cyrinx_keep", "a.h", decision="Reconsider.")
+        reopened["reviewState"] = "changed_unreviewed"
+        self.assertEqual(RESOLVER.merge_symbol(KEEP["id"], KEEP, KEEP, reopened), reopened)
+        self.assertEqual(RESOLVER.merge_symbol(KEEP["id"], KEEP, reopened, KEEP), reopened)
+
     def test_stages_from_a_subdirectory(self):
         repository = self.repository
         repository.git("checkout", "-q", "add-x")

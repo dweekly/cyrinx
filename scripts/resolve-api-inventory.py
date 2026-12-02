@@ -5,8 +5,9 @@ Every branch that adds a public symbol edits both files, so every merge of
 `main` into such a branch used to conflict in both. This script settles those
 conflicts from the data instead of by hand:
 
-1. Union the JSON entries of both sides by stable ID. Where both sides changed
-   the same entry, keep the reviewed one; when both are reviewed and their
+1. Union the JSON entries of both sides by stable ID. Where only one side
+   changed an entry, that change stands, even if it reopens review. Where both
+   sides changed the same entry, keep the reviewed one; when both are reviewed and their
    reviewed metadata (presence, disposition, decision, compatibility,
    replacement, removal target, platforms) differ from each other and neither
    matches the merge base, stop and name the IDs: a person must settle those.
@@ -99,15 +100,17 @@ def merge_symbol(
         return None if base is not None and remaining == base else remaining
     if ours == theirs:
         return ours
-    ours_reviewed = ours.get("reviewState") == CHECKER.REVIEWED
-    theirs_reviewed = theirs.get("reviewState") == CHECKER.REVIEWED
-    if ours_reviewed != theirs_reviewed:
-        return ours if ours_reviewed else theirs
+    # A side that left the record as it was at the base has no say: the other
+    # side's change stands, even when that change reopens review.
     if base is not None:
         if ours == base:
             return theirs
         if theirs == base:
             return ours
+    ours_reviewed = ours.get("reviewState") == CHECKER.REVIEWED
+    theirs_reviewed = theirs.get("reviewState") == CHECKER.REVIEWED
+    if ours_reviewed != theirs_reviewed:
+        return ours if ours_reviewed else theirs
     ours_view, theirs_view = _review_view(ours), _review_view(theirs)
     if ours_view != theirs_view:
         if base is not None:
