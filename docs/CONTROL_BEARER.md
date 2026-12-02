@@ -292,27 +292,28 @@ geometry, starts within 2 samples of the resampled position. At 60 ppm a
 9.17 s frame drifts 26 samples and the tones move under 1 Hz against a
 102 Hz spacing, so this was expected.
 
-**Exponential echo** (a unit direct path plus a Gaussian tail decaying 10 dB in
-T10, scaled to a direct-to-reverberant ratio, cut at -26 dB; 20 dB SNR; a
-start within 2,400 samples of the direct path counts), 8 trials per cell:
+**Exponential echo** (a unit direct path plus a Gaussian tail whose energy
+decays 10 dB in T10, scaled to a direct-to-reverberant ratio, cut at -26 dB;
+20 dB SNR; a start within 2,400 samples of the direct path counts), 8 trials
+per cell:
 
 | T10 | DRR | `S120_K45` | `S240_K165` | `S360_K285` |
 |---|---|---:|---:|---:|
-| 45 ms | -6 dB | 8 | 7 | 7 |
+| 45 ms | -6 dB | 8 | 8 | 8 |
 | 80 ms | -6 dB | 8 | 8 | 8 |
-| 123 ms | -6 dB | 8 | 8 | 8 |
-| 123 ms | -12 dB | 8 | 8 | 8 |
-| 250 ms | -12 dB | 0 | 8 | 8 |
+| 123 ms | -6 dB | 5 | 8 | 8 |
+| 123 ms | -12 dB | 3 | 8 | 8 |
+| 250 ms | -12 dB | 0 | 4 | 8 |
 
-Every trial was detected. At 250 ms the previous symbol's tail still fills the
-120 ms geometry's 75 ms window, and nothing decodes; the longer skips leave it
-behind. That is the direction the spike's post hoc exploration pointed, but
-this synthetic model is kinder than the spike's measured rooms, where the
-120 ms geometry decoded no phone-to-Mac beacon (-10 dB spreads 99 to 123 ms)
-even with the true frame start supplied: the measured responses are not
-exponential Gaussian tails, and they carry room tone. Longer symbols are not uniformly better
-here either (45 ms row): a static tail makes the channel frequency-selective,
-and the same tone can fade at every geometry.
+Every trial was detected. As the tail lengthens, the previous symbol's echo
+reaches each geometry's 75 ms window after its skip: the 120 ms geometry
+degrades at 123 ms and decodes nothing at 250 ms, the 240 ms geometry loses
+half at 250 ms, and the 360 ms geometry decodes every trial. That is the
+direction the spike's post hoc exploration pointed. The spike's measured
+rooms were harsher still for the 120 ms geometry, which decoded no
+phone-to-Mac beacon there (-10 dB spreads 99 to 123 ms) even with the true
+frame start supplied: the measured responses are not exponential Gaussian
+tails, and they carry room tone.
 
 **False detections** at the default threshold (0.12):
 
