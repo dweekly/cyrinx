@@ -180,6 +180,74 @@ import Testing
         #expect(rx.snapshot().realtime_violations == 0)
     }
 
+    // MARK: Validation
+
+    @Test func createRejectsInvalidConfigurations() throws {
+        var profile = try #require(SRX.profile(3))
+        var out: OpaquePointer?
+        typealias Mutation = (String, (inout cyrinx_stream_rx_config_t) -> Void)
+        var mutations: [Mutation] = [("channels 0", { $0.channel_count = 0 })]
+        mutations.append(("channels 3", { $0.channel_count = 3 }))
+        mutations.append(("reserved", { $0.reserved1 = 1 }))
+        mutations.append(("version", { $0.abi_version = 2 }))
+        mutations.append(("size", { $0.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE - 1 }))
+        mutations.append(("threshold", { $0.detection_threshold = 1.5 }))
+        mutations.append(("nan threshold", { $0.detection_threshold = .nan }))
+        mutations.append(("events", { $0.max_queued_events = CYRINX_STREAM_RX_MAX_QUEUED_EVENTS + 1 }))
+        mutations.append(
+            ("ingress", { $0.ingress_capacity_frames = UInt64(CYRINX_STREAM_RX_MAX_INGRESS_FRAMES) + 1 }))
+        mutations.append(("history below minimum", { $0.history_capacity_frames = 1_000 }))
+        for (label, mutate) in mutations {
+            var config = SRX.config(channels: 1)
+            mutate(&config)
+            #expect(
+                cyrinx_stream_rx_create(&profile, &config, nil, &out) == CYRINX_STATUS_ERR_INVALID_ARGUMENT,
+                "\(label)")
+            #expect(out == nil, "\(label): no output")
+        }
+        var config = SRX.config(channels: 1)
+        profile.identity_sha256.0 ^= 1
+        #expect(cyrinx_stream_rx_create(&profile, &config, nil, &out) != CYRINX_STATUS_OK, "stale identity")
+        #expect(cyrinx_stream_rx_create(nil, &config, nil, &out) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+    }
+
+    @Test func drainAndPushReportMisuseWithoutSideEffects() throws {
+        let profile = try #require(SRX.profile(1))
+        let rx = try #require(SRX.Receiver(profile, channels: 1))
+        var event = cyrinx_stream_rx_event_t()
+        event.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE
+        event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
+        #expect(cyrinx_stream_rx_drain(rx.handle, &event, nil, 0, nil, 0) == CYRINX_STATUS_ERR_NOT_FOUND)
+        #expect(
+            cyrinx_stream_rx_drain(rx.handle, &event, nil, 4, nil, 0) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(cyrinx_stream_rx_push(rx.handle, nil, 1) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(cyrinx_stream_rx_push(rx.handle, nil, 0) == CYRINX_STATUS_OK)
+        #expect(cyrinx_stream_rx_process(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(rx.snapshot().producer_position == 0)
+    }
+
+    /// A buffer too small for a queued frame reports the sizes and leaves the frame queued.
+    @Test func undersizedDrainBufferKeepsTheFrame() throws {
+        let fixture = try Equivalence.makeCase(id: 1, channels: 1, silences: [500, 500], seed: 34)
+        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
+        fixture.capture.interleaved.withUnsafeBufferPointer { buffer in
+            _ = rx.push(buffer, from: 0, to: fixture.capture.sampleFrames)
+        }
+        rx.process()
+        var event = cyrinx_stream_rx_event_t()
+        event.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE
+        event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
+        var payload = [UInt8](repeating: 0, count: 8)
+        var mask = [UInt8](repeating: 0, count: 8)
+        let status = cyrinx_stream_rx_drain(rx.handle, &event, &payload, payload.count, &mask, mask.count)
+        #expect(status == CYRINX_STATUS_ERR_BUFFER_TOO_SMALL)
+        #expect(event.payload_bytes == UInt64(rx.payloadBytes) && event.blocks_total == UInt32(rx.blocks))
+        #expect(rx.drainAll().compactMap(\.frame).map(\.decision) == fixture.references)
+    }
+}
+
+/// Producer-position ordering and decoder resource failure.
+extension CyrinxStreamRXRealtimeTests {
     /// A producer thread declaring one-sample gaps and pushing small chunks while the worker
     /// processes, drains and takes snapshots: no snapshot shows the worker past the producer
     /// (the producer position is published before the samples or gap it covers).
@@ -245,70 +313,5 @@ import Testing
         let frames = rx.drainAll().compactMap(\.frame)
         #expect(frames.map(\.frameStart) == fixture.capture.frameStarts.map { UInt64($0) })
         #expect(frames.map(\.decision) == fixture.references)
-    }
-
-    // MARK: Validation
-
-    @Test func createRejectsInvalidConfigurations() throws {
-        var profile = try #require(SRX.profile(3))
-        var out: OpaquePointer?
-        typealias Mutation = (String, (inout cyrinx_stream_rx_config_t) -> Void)
-        var mutations: [Mutation] = [("channels 0", { $0.channel_count = 0 })]
-        mutations.append(("channels 3", { $0.channel_count = 3 }))
-        mutations.append(("reserved", { $0.reserved1 = 1 }))
-        mutations.append(("version", { $0.abi_version = 2 }))
-        mutations.append(("size", { $0.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE - 1 }))
-        mutations.append(("threshold", { $0.detection_threshold = 1.5 }))
-        mutations.append(("nan threshold", { $0.detection_threshold = .nan }))
-        mutations.append(("events", { $0.max_queued_events = CYRINX_STREAM_RX_MAX_QUEUED_EVENTS + 1 }))
-        mutations.append(
-            ("ingress", { $0.ingress_capacity_frames = UInt64(CYRINX_STREAM_RX_MAX_INGRESS_FRAMES) + 1 }))
-        mutations.append(("history below minimum", { $0.history_capacity_frames = 1_000 }))
-        for (label, mutate) in mutations {
-            var config = SRX.config(channels: 1)
-            mutate(&config)
-            #expect(
-                cyrinx_stream_rx_create(&profile, &config, nil, &out) == CYRINX_STATUS_ERR_INVALID_ARGUMENT,
-                "\(label)")
-            #expect(out == nil, "\(label): no output")
-        }
-        var config = SRX.config(channels: 1)
-        profile.identity_sha256.0 ^= 1
-        #expect(cyrinx_stream_rx_create(&profile, &config, nil, &out) != CYRINX_STATUS_OK, "stale identity")
-        #expect(cyrinx_stream_rx_create(nil, &config, nil, &out) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-    }
-
-    @Test func drainAndPushReportMisuseWithoutSideEffects() throws {
-        let profile = try #require(SRX.profile(1))
-        let rx = try #require(SRX.Receiver(profile, channels: 1))
-        var event = cyrinx_stream_rx_event_t()
-        event.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE
-        event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
-        #expect(cyrinx_stream_rx_drain(rx.handle, &event, nil, 0, nil, 0) == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(
-            cyrinx_stream_rx_drain(rx.handle, &event, nil, 4, nil, 0) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_stream_rx_push(rx.handle, nil, 1) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(cyrinx_stream_rx_push(rx.handle, nil, 0) == CYRINX_STATUS_OK)
-        #expect(cyrinx_stream_rx_process(nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
-        #expect(rx.snapshot().producer_position == 0)
-    }
-
-    /// A buffer too small for a queued frame reports the sizes and leaves the frame queued.
-    @Test func undersizedDrainBufferKeepsTheFrame() throws {
-        let fixture = try Equivalence.makeCase(id: 1, channels: 1, silences: [500, 500], seed: 34)
-        let rx = try #require(SRX.receiver(fixture.profile, for: fixture.capture))
-        fixture.capture.interleaved.withUnsafeBufferPointer { buffer in
-            _ = rx.push(buffer, from: 0, to: fixture.capture.sampleFrames)
-        }
-        rx.process()
-        var event = cyrinx_stream_rx_event_t()
-        event.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE
-        event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
-        var payload = [UInt8](repeating: 0, count: 8)
-        var mask = [UInt8](repeating: 0, count: 8)
-        let status = cyrinx_stream_rx_drain(rx.handle, &event, &payload, payload.count, &mask, mask.count)
-        #expect(status == CYRINX_STATUS_ERR_BUFFER_TOO_SMALL)
-        #expect(event.payload_bytes == UInt64(rx.payloadBytes) && event.blocks_total == UInt32(rx.blocks))
-        #expect(rx.drainAll().compactMap(\.frame).map(\.decision) == fixture.references)
     }
 }

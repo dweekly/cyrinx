@@ -197,7 +197,12 @@ delivered frame carries what the batch decoder returns for the decode window. Th
 detected; when the decoder synchronized on a stronger chirp later in the same
 window (a transmission cut off after part of its chirp and restarted at once),
 the payload is the restart's but the start sample is the cut-off chirp's
-(issue #192).
+(issue #203). Also known (issue #203): when a gap is declared right at the end
+of a frame whose peak came from an unconfirmed secondary channel (the
+primary's chirp too weak to confirm, the secondary later), the worker measures
+readiness from the later secondary peak, finds the frame incomplete at the
+gap, and abandons it, although the audio before the gap holds the whole frame
+on the primary and the batch decoder recovers it.
 
 ## Discontinuities and reacquisition
 
@@ -346,6 +351,10 @@ made.
   captures with a real route glitch.
 - A failed frame reported ahead of a stronger reflection that decodes (issue
   #192).
+- The differences from decoding a frame alone listed above: a strong transient
+  in the tail margin and the clock-correction grid (issue #192); frame-start
+  attribution after a restart inside the window, and a frame abandoned at a gap
+  after an unconfirmed secondary peak (issue #203).
 - An over-the-air rerun with the current duplicate rule: the one observed
   duplicate (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
