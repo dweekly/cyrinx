@@ -102,7 +102,8 @@ static void publish(cyrinx_session_engine_t *session, transfer_t *transfer) {
     transfer->end_epoch = session->epoch;
     transfer->end_generation = session->generation + 1u; /* the commit being built */
     uint32_t detail = transfer->direction | (transfer->outcome << 8) |
-                      ((transfer->flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX) != 0 ? 1u << 16 : 0u);
+                      ((transfer->flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX) != 0 ? 1u << 16 : 0u) |
+                      ((transfer->rounds & 0xFFu) << 24);
     session_add_change(session, CYRINX_SESSION_CHANGE_TRANSFER, transfer->state, transfer->reason, detail,
                        transfer->id, (uint64_t)transfer->done | ((uint64_t)transfer->segments << 32));
 }
@@ -117,9 +118,12 @@ static void publish_info(cyrinx_session_engine_t *session, transfer_t *transfer)
 /* A record whose last change the live cursor has not acknowledged: reusing
  * it would hide that change from a cursor that rebases (contract 7.4). */
 static bool unseen(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
-    return session->cursor_id != 0 && (transfer->end_epoch > session->cursor_ack_epoch ||
-                                       (transfer->end_epoch == session->cursor_ack_epoch &&
-                                        transfer->end_generation > session->cursor_ack_generation));
+    /* A cursor whose lease has run out at this input's `now` pins nothing,
+     * even before the timer has released it. */
+    return session->cursor_id != 0 && !session_cursor_expired(session) &&
+           (transfer->end_epoch > session->cursor_ack_epoch ||
+            (transfer->end_epoch == session->cursor_ack_epoch &&
+             transfer->end_generation > session->cursor_ack_generation));
 }
 
 static void set_state(cyrinx_session_engine_t *session, transfer_t *transfer, uint32_t state) {
@@ -280,6 +284,12 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         if (msg->planned) {
             return;
         }
+        if (transfer->message_id == 0 && session->now < msg->boundary_at) {
+            /* The previous message's last frame may still be decoding: an
+             * announcement now could reach the peer first and supersede it.
+             * The next turn (or the timer at boundary_at) plans it. */
+            return;
+        }
         if (transfer->rounds >= session->max_rounds) {
             finish(session, transfer, evidence_outcome(transfer), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
             continue;
@@ -290,6 +300,15 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         frames = frames < left ? frames : left;
         if (frames == 0) {
             return; /* the next turn; no round is spent */
+        }
+        /* What is left of a turn an earlier message used: start here only if
+         * these frames and the message's later rounds can still finish it,
+         * or a fresh turn could not either. */
+        uint64_t unsent = transfer->segments - bit_count(msg->sent);
+        uint64_t needed = (unsent + transfer->blocks_per_frame - 1u) / transfer->blocks_per_frame;
+        uint64_t later = (uint64_t)(session->max_rounds - transfer->rounds - 1u) * session->frames_per_turn;
+        if (msg->turn_frames > 0 && frames + later < needed && later + session->frames_per_turn >= needed) {
+            return;
         }
         uint64_t room = frames * transfer->blocks_per_frame;
         memset(msg->plan, 0, sizeof(msg->plan));
@@ -316,6 +335,8 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             /* Its first transmission is scheduled in this turn (contract
              * section 6.2: rendering starts when a range is scheduled). */
             set_state(session, transfer, CYRINX_SESSION_TRANSFER_RENDERING);
+        } else {
+            publish(session, transfer); /* the round count changed */
         }
         return;
     }
@@ -339,6 +360,8 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
         head->rounds++;
         if (head->rounds >= session->max_rounds) {
             finish(session, head, evidence_outcome(head), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
+        } else {
+            publish(session, head); /* the round count changed */
         }
     }
     msg->asked_full = starved;
@@ -393,9 +416,15 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     uint32_t segments = (length + segment_bytes - 1u) / segment_bytes;
     uint64_t frames = (segments + blocks - 1u) / blocks;
     /* A message that cannot fit in max_rounds full turns is refused rather
-     * than accepted and cut short. */
-    if (segments > SESSION_MAX_SEGMENTS ||
-        frames > (uint64_t)session->frames_per_turn * session->max_rounds) {
+     * than accepted and cut short. A responder's full turn is its own lease
+     * less an announcement and a return. */
+    uint64_t per_round = session->frames_per_turn;
+    if (session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
+        uint64_t fit =
+            (session->turn_lease_ticks - 2u * session->control_airtime_ticks) / session->bulk_airtime_ticks;
+        per_round = fit < per_round ? fit : per_round;
+    }
+    if (segments > SESSION_MAX_SEGMENTS || frames > per_round * session->max_rounds) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_TOO_LARGE);
     }
     uint32_t slot = 0;
@@ -623,6 +652,9 @@ void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status) 
         publish(session, transfer); /* rendering, with progress */
         return;
     }
+    /* The message's last frame: the next one is not announced until it
+     * can have been decoded (turn_latency_ticks). */
+    msg->boundary_at = session_add_ticks(session->now, session->turn_latency_ticks);
     /* Every planned sample range was handed to the sink: rendered now, and
      * bestEffortComplete in the next reducer turn (the timer is armed for
      * now), so a cancellation or failure ordered in between wins (contract
@@ -707,6 +739,9 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
         return;
     }
     session_connection_heard(session);
+    /* An admitted message is as good as a return: the responder is active
+     * under this association, so the initiator may send (turn rule unchanged). */
+    session->conn.confirmed = true;
     if (msg->rx_valid && announce->message_id == msg->rx.message_id) {
         /* Announced again (a later turn): it must say exactly the same. */
         if (!announce_equal(announce, &msg->rx)) {
@@ -883,6 +918,15 @@ void session_transfer_timer(cyrinx_session_engine_t *session) {
                    CYRINX_SESSION_REASON_NONE);
         }
     }
+    session_transfer_expire(session);
+    ensure_plan(session); /* a message held at a boundary may start now */
+}
+
+/* Overdue reassembly only: a received frame applies this before it is
+ * decoded, but never the completion sweep, so a CLOSE in that frame still
+ * finds a rendered message nonterminal. */
+void session_transfer_expire(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
     if (msg->rx_valid &&
         session->now >= session_add_ticks(msg->rx_last_at, session->reassembly_timeout_ticks)) {
         transfer_t *transfer = find_transfer(session, msg->rx_transfer);
@@ -898,17 +942,27 @@ uint64_t session_transfer_deadline(const cyrinx_session_engine_t *session) {
             return session->now != 0 ? session->now : 1u; /* the next reducer turn */
         }
     }
-    return msg->rx_valid ? session_add_ticks(msg->rx_last_at, session->reassembly_timeout_ticks) : 0;
+    uint64_t deadline =
+        msg->rx_valid ? session_add_ticks(msg->rx_last_at, session->reassembly_timeout_ticks) : 0;
+    if (msg->boundary_at > session->now && !msg->planned && open_outbound(session) > 0 &&
+        session->conn.turn == CYRINX_SESSION_TURN_LOCAL && (deadline == 0 || msg->boundary_at < deadline)) {
+        deadline = msg->boundary_at; /* a message held at a boundary */
+    }
+    return deadline;
 }
 
 void session_transfer_connection_ended(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
+    /* A fatal route loss keeps its own reason (contract section 3); any
+     * other end of the connection is CONNECTION_ENDED. */
+    uint32_t reason = session->conn.reason == CYRINX_SESSION_REASON_TRANSPORT_FATAL
+                          ? CYRINX_SESSION_REASON_TRANSPORT_FATAL
+                          : CYRINX_SESSION_REASON_CONNECTION_ENDED;
     transfer_t *inbound = find_transfer(session, msg->rx_transfer);
-    rx_end(session, inbound != NULL ? evidence_outcome(inbound) : CYRINX_SESSION_OUTCOME_FAILED,
-           CYRINX_SESSION_REASON_CONNECTION_ENDED);
+    rx_end(session, inbound != NULL ? evidence_outcome(inbound) : CYRINX_SESSION_OUTCOME_FAILED, reason);
     /* Oldest first, so the commit lists them in queue order. */
     for (transfer_t *transfer = oldest_open(session); transfer != NULL; transfer = oldest_open(session)) {
-        finish(session, transfer, evidence_outcome(transfer), CYRINX_SESSION_REASON_CONNECTION_ENDED);
+        finish(session, transfer, evidence_outcome(transfer), reason);
     }
     msg->rx_seen = false;
     msg->rx_last_message = 0;
