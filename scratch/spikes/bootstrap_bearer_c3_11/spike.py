@@ -7,8 +7,8 @@ tone); none is over-the-air evidence. The contract is preregistration.json,
 committed before this harness ran on the channel set.
 
     spike.py smoke                # clean-channel round trip, no deciding data
-    spike.py run [--workers N]    # the frozen campaign -> results/
-    spike.py report               # re-derive decision.json and REPORT.md from results/
+    spike.py run [--workers N]    # the frozen campaign -> results/run-<stamp>/
+    spike.py report --results D   # re-derive decision.json and REPORT.md in run directory D
 """
 
 import argparse
@@ -20,6 +20,7 @@ import os
 import platform
 import sys
 import time
+from fractions import Fraction
 from multiprocessing import get_context
 
 import numpy as np
@@ -41,7 +42,7 @@ PPM_SET = (-60, -30, -8, 0, 8, 30, 60)
 MASTER_SEED = 2026113011
 ARTIFACTS = os.environ.get("CYRINX_GARAGE_ARTIFACTS", os.path.expanduser("~/dev/cyrinx-artifacts/garage"))
 RESULTS = os.path.join(HERE, "results")
-CACHE = os.path.join("/tmp", "cyrinx-c3-11-channels.npz")
+CACHE = os.environ.get("CYRINX_C3_11_CACHE", os.path.join("/tmp", "cyrinx-c3-11-channels.npz"))
 IR_HORIZON_MS = 500.0
 
 CONFIGS = ("dcss-legacy-band", "dcss-in-band", "mfsk")
@@ -62,8 +63,39 @@ SYNTH = {
     "synth-near-m2p": {"t10_ms": 68.7, "drr_db": 6.0, "bandlimit": False},
 }
 
+SELFCAL = "selfcal-retention-check-20261110T172114"
+FA_ROOM_TONE_ARRAYS = 16    # preregistered: every non-empty retained room-tone array (5 x 3 crosscal + selfcal)
+FA_BULK_ARRAYS = 371
+# The retained ladder recordings that existed when the preregistration was committed (84e9b7f,
+# 2026-12-01T07:38:53Z), pinned by name so a later recording in the archive does not join the corpus.
+LADDERS = ["ladder-desk-2p5ft-" + x for x in (
+    "amp0.06-down-20261110T184627", "amp0.06-up-20261110T184803", "amp0.125-down-20261110T184346",
+    "amp0.125-up-20261110T184526", "amp0.25-down-20261110T184104", "amp0.25-up-20261110T184245",
+    "chirpguard341ms-down-20261110T175044", "chirpguard341ms-up-20261110T175242", "down-20261110T174246",
+    "pass2-down-20261110T175739", "pass2-up-20261110T180424", "pass3-down-20261110T182348",
+    "pass3-up-20261110T182800", "quiet-amp0.125-down-20261110T185249", "quiet-amp0.25-down-20261110T185112",
+    "quiet-amp0.5-down-20261110T184935", "repeat-down-20261110T180727", "repeat-up-20261110T181820",
+    "repeat3-down-20261110T183024", "repeat3-up-20261110T183550", "up-20261110T174746")] + [
+    "ladder-desk-evening-" + x for x in (
+        "pass4-down-20261110T214416", "pass4-up-20261110T214859", "pass5-down-20261110T221440",
+        "pass6-down-20261110T222230", "repeat4-down-20261110T215057", "repeat4-up-20261110T215818",
+        "repeat6-down-20261110T223143", "speakers-down-20261110T231118", "speakers2-down-20261110T233205")] + [
+    "ladder-desk-rotated-repeat6-down-20261111T102846", "ladder-moto-20cm-20261130-down-20261130T230508",
+    "ladder-moto-20cm-20261130-up-20261130T231553", "ladder-moto-20cm-speakers-20261130-down-20261130T231953",
+    "ladder-pixel-63cm-20261130-down-20261130T230901", "ladder-pixel-63cm-20261130-up-20261130T231701",
+    "ladder-pixel-63cm-speakers-20261130-down-20261130T233041"]
+
 _CFG = {}
 _CH = None
+
+
+def npz(stem):
+    return os.path.join(ARTIFACTS, stem + ".npz")
+
+
+def missing_inputs():
+    """Named retained inputs that are absent; a run without them is incomplete, not a crash."""
+    return [s + ".npz" for s in CROSSCAL + [SELFCAL] + LADDERS if not os.path.exists(npz(s))]
 
 
 # ------------------------------------------------------------------ seeds
@@ -104,14 +136,15 @@ def acq_events(rcv):
 
 
 # ------------------------------------------------------------------ channels
-def build_channel_cache(path=CACHE):
+def build_channel_cache(path=None):
     """Deconvolve the retained crosscal recordings once (measured responses + room tone)."""
+    path = path or CACHE                      # run() moves CACHE into its staging directory
     import acquire
     import freqresp as F
     _, inv = F.make_ess(amp=F.AMP)
     arrays, meta = {}, {}
-    for stem in CROSSCAL:
-        z = np.load(os.path.join(ARTIFACTS, stem + ".npz"))
+    for stem in [s for s in CROSSCAL if os.path.exists(npz(s))]:
+        z = np.load(npz(stem))
         short = stem.replace("crosscal-desk-", "").rsplit("-", 1)[0]
         for link, cap, tone in [
             ("m2p", z["mac_to_phone_capture_all_mics"][:, 0], z["mac_to_phone_tone_all_mics"][:, 0]),
@@ -159,9 +192,17 @@ def synth_ir(profile, rng):
     return h / math.sqrt(np.sum(h ** 2))
 
 
-def cell_list():
+# The nine measured links of the preregistered campaign (the after-level-drop crosscal is
+# phone-to-Mac-excluded by the preregistration, so it contributes Mac-to-phone only).
+FROZEN_LINKS = ("2p5ft-after-level-drop-m2p", "2p5ft-run1-m2p", "2p5ft-run1-p2m", "2p5ft-run2-m2p",
+                "2p5ft-run2-p2m", "evening-run1-m2p", "evening-run1-p2m", "rotated-run1-m2p",
+                "rotated-run1-p2m")
+
+
+def cell_list(links=None):
+    """The schedule over `links` (default: the links whose captures loaded)."""
     cells = []
-    links = sorted(channels().keys())
+    links = sorted(channels().keys() if links is None else links)
     for att in (0, 10, 20):
         for link in links:
             cells.append({"id": f"measured-{link}-att{att}", "kind": "measured", "link": link,
@@ -177,7 +218,7 @@ def cell_list():
         cells.append({"id": f"clock-{tag}-synth-near-m2p-snr20", "kind": "synth",
                       "profile": "synth-near-m2p", "snr_db": 20, "ppm": ppm, "required": True,
                       "classes": ["beacon"]})
-    for link in ("2p5ft-run1-m2p", "2p5ft-run1-p2m"):
+    for link in [lk for lk in ("2p5ft-run1-m2p", "2p5ft-run1-p2m") if lk in links]:
         cells.append({"id": f"b2b-{link.replace('2p5ft-', '')}", "kind": "measured", "link": link,
                       "att_db": 0, "b2b": True, "required": True, "classes": ["beacon"]})
     for snr in (10, 0):
@@ -222,28 +263,37 @@ def make_stream(cell, name, msg, seed):
     else:
         h, tap = np.array([1.0]), 0
     y = signal.fftconvolve(x, h)[:len(x)]
+    room = None
+    if cell["kind"] == "measured":
+        # The retained room tone is in the room with the frame, so the receiver clock offset applies
+        # to both: form the received segment at the nominal rate, then resample it once.
+        y = y * 10 ** (-cell["att_db"] / 20)
+        tone = ch["tone"]
+        off = int(noise_rng.integers(len(tone)))
+        room = np.tile(tone, -(-(len(y) + off) // len(tone)))[off:off + len(y)]
+        y = y + room
     ratio = 1.0
     if ppm:
-        n_out = int(round(len(x) * (1 + ppm * 1e-6)))
-        y = signal.resample(y, n_out)
-        ratio = n_out / len(x)          # the ratio signal.resample actually realizes
+        # Resample by exactly 1 + ppm/1e6 whatever the stream length, so both candidates see the
+        # same offset: zero-pad to a multiple of the ratio's denominator, FFT-resample, crop.
+        exact = Fraction(1_000_000 + int(ppm), 1_000_000)
+        padded = -(-len(y) // exact.denominator) * exact.denominator
+        y = signal.resample(np.concatenate([y, np.zeros(padded - len(y))]),
+                            padded * exact.numerator // exact.denominator)[:int(round(len(x) * exact))]
+        ratio = float(exact)
     n_frame = len(tx) if name != "mfsk" else ms.frame_samples(len(msg))
     t_start = (s0 + tap) * ratio
     t_end = (s0 + n_frame + tap) * ratio
     a, b = int(t_start), int(t_end)
-    if cell["kind"] == "measured":
-        y = y * 10 ** (-cell["att_db"] / 20)
-        tone = ch["tone"]
-        off = int(noise_rng.integers(len(tone)))
-        reps = -(-(len(y) + off) // len(tone))
-        noise = np.tile(tone, reps)[off:off + len(y)]
+    if room is not None:
+        noise = 0.0                                # already in y
     else:
         sigma = math.sqrt(0.125 / 10 ** (cell["snr_db"] / 10))
         noise = noise_rng.standard_normal(len(y)) * sigma
     rx = y + noise
     if cell.get("interferer_hz"):
         p_sig = float(np.mean(y[a:b] ** 2))
-        t = np.arange(len(rx)) / SR
+        t = np.arange(len(rx)) / (SR * ratio)     # a tone in the room, sampled on the receiver's clock
         rx = rx + math.sqrt(2 * p_sig) * np.sin(2 * np.pi * cell["interferer_hz"] * t + phase)
     return rx, t_start, t_end, ppm
 
@@ -300,19 +350,17 @@ FA_SEG_S = 360
 
 def fa_corpus_info():
     tones, ladders = [], []
-    for stem in CROSSCAL:
-        z = np.load(os.path.join(ARTIFACTS, stem + ".npz"))
+    for stem in [s for s in CROSSCAL if os.path.exists(npz(s))]:
+        z = np.load(npz(stem))
         for k in ("mac_to_phone_tone_all_mics", "phone_to_mac_tone"):
             a = np.asarray(z[k], float)
             cols = [a] if a.ndim == 1 else [a[:, j] for j in range(a.shape[1])]
-            tones += [(stem, k, j) for j, c in enumerate(cols) if np.any(c)]
-    tones.append(("selfcal-retention-check-20261110T172114", "room_tone", 0))
-    for f in sorted(os.listdir(ARTIFACTS)):
-        if f.startswith("ladder-") and f.endswith(".npz"):
-            z = np.load(os.path.join(ARTIFACTS, f))
-            for k in z.files:
-                if z[k].ndim == 1:
-                    ladders.append((f[:-4], k))
+            tones += [(stem, k, j) for j, c in enumerate(cols) if c.size]   # an all-zero array is an input too
+    if os.path.exists(npz(SELFCAL)):
+        tones.append((SELFCAL, "room_tone", 0))
+    for f in [f for f in LADDERS if os.path.exists(npz(f))]:
+        z = np.load(npz(f))
+        ladders += [(f, k) for k in z.files if z[k].ndim == 1]
     return tones, ladders
 
 
@@ -325,7 +373,7 @@ def _load_tone(entry):
 def fa_segments(corpus):
     """Yield the corpus as consecutive FA_SEG_S-second arrays (deterministic)."""
     n = FA_SEG_S * SR
-    tones, ladders = fa_corpus_info()
+    tones, ladders = fa_corpus_info() if corpus.startswith("retained") else ([], [])
     if corpus == "retained-bulk-ofdm":
         for f, k in ladders:            # one retained array at a time
             yield np.asarray(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k], float)
@@ -386,7 +434,8 @@ FA_HOURS_SYNTH = 1
 def fa_tasks():
     tones, ladders = fa_corpus_info()
     ladder_s = sum(np.load(os.path.join(ARTIFACTS, f + ".npz"))[k].shape[0] for f, k in ladders) / SR
-    tasks = [(c, name) for c in FA_CORPORA for name in CONFIGS]
+    tasks = [(c, name) for c in FA_CORPORA for name in CONFIGS
+             if c != "retained-room-tone" or tones]      # no tones: the corpus stays missing evidence
     unique_tone_s = sum(len(_load_tone(t)) for t in tones) / SR
     return tasks, {"retained_room_tone_unique_s": unique_tone_s, "retained_room_tone_arrays": len(tones),
                    "retained_bulk_ofdm_s": ladder_s, "retained_bulk_ofdm_arrays": len(ladders)}
@@ -477,9 +526,16 @@ def worst_b99(table, name, cls="beacon"):
     return (math.inf if worst["b99_s"] is None else worst["b99_s"]), worst["cell"]
 
 
-def completeness(rows, fa, ci, cells):
-    """What the frozen campaign requires but the evidence lacks (empty list = complete)."""
-    missing = []
+def completeness(rows, fa, ci, cells, fa_meta=None, missing_files=None):
+    """What the frozen campaign requires but the evidence lacks (empty list = complete). A published
+    run passes the absent inputs its manifest recorded, so a report does not depend on this machine."""
+    files = missing_inputs() if missing_files is None else missing_files
+    missing = [f"input file {f} absent" for f in files] + fa_inventory_gaps(fa_meta)
+    # The measured links are frozen independently of which captures loaded: a capture that is
+    # absent or silent drops its cells from the schedule, and must not drop them from this check.
+    ids = {c["id"] for c in cells}
+    missing += [f"measured link {link}: attenuation cell {att} dB not scheduled (capture absent or silent)"
+                for link in FROZEN_LINKS for att in (0, 10, 20) if f"measured-{link}-att{att}" not in ids]
     have = {(r["cell"], r["class"], r["trial"], r["config"]) for r in rows}
     for c in cells:
         for cls in c.get("classes", list(CLASSES)):
@@ -500,20 +556,31 @@ def completeness(rows, fa, ci, cells):
     return missing
 
 
-def coverage(rows, fa, ci, cells, name):
-    """Which constraints have their required observations for one configuration."""
-    want_rows = sum(TRIALS[cls] for c in cells for cls in c.get("classes", list(CLASSES)))
-    rows_ok = sum(1 for r in rows if r["config"] == name) == want_rows
-    want_ci = {(c["id"], i, n, mode) for c, i, n, mode in ci_tasks(cells) if n == name}
+def fa_inventory_gaps(fa_meta):
+    want = {"retained_room_tone_arrays": FA_ROOM_TONE_ARRAYS, "retained_bulk_ofdm_arrays": FA_BULK_ARRAYS}
+    return [f"false-acquisition {k}: {fa_meta.get(k)} of {v}" for k, v in want.items()
+            if fa_meta is not None and fa_meta.get(k) != v]
+
+
+def coverage(rows, fa, ci, cells, name, fa_meta=None):
+    """Which constraints have their required observations for one configuration, judged against the
+    frozen schedule (all nine links), so a link that never loaded cannot make a constraint look passed."""
+    frozen = cell_list(FROZEN_LINKS)
+    want_rows = {(c["id"], cls, i) for c in frozen for cls in c.get("classes", list(CLASSES)) for i in range(TRIALS[cls])}
+    rows_ok = {(r["cell"], r["class"], r["trial"]) for r in rows if r["config"] == name} >= want_rows
+    want_ci = {(c["id"], i, n, mode) for c, i, n, mode in ci_tasks(frozen) if n == name}
     ci_ok = {(c["cell"], c["trial"], c["config"], c["mode"]) for c in ci if c["config"] == name} == want_ci
     fa_ok = all(abs(sum(f["seconds"] for f in fa if f["corpus"] == corpus and f["config"] == name)
-                    - FA_EXPECTED_S[corpus]) <= 1.0 / SR for corpus in FA_CORPORA)
+                    - FA_EXPECTED_S[corpus]) <= 1.0 / SR for corpus in FA_CORPORA) and not fa_inventory_gaps(fa_meta)
     return {"E1": rows_ok, "E2": fa_ok, "E3": rows_ok, "E4": ci_ok, "E5": rows_ok}
 
 
-def decide(table, rows, fa, ci, cells, stop_reason=None):
+def decide(table, rows, fa, ci, cells, stop_reason=None, fa_meta=None, missing_files=None):
+    """The preregistered decision. Only a complete run decides anything: an incomplete one selects
+    the incumbent with a stop reason, and its per-check labels are a progress note, not results
+    (a check can read `untested` although the completed trials already settle it; see #208)."""
     req = {c["id"] for c in cells if c["required"]}
-    missing = completeness(rows, fa, ci, cells)
+    missing = completeness(rows, fa, ci, cells, fa_meta, missing_files)
     summary = {}
     for name in CONFIGS:
         wb, wcell = worst_b99(table, name)
@@ -531,9 +598,11 @@ def decide(table, rows, fa, ci, cells, stop_reason=None):
             "E4_chunk_invariant": ci_ok, "E4": ci_ok,
             "E5_wrong_payload_deliveries": wrong, "E5": wrong == 0,
         }
-        cov = coverage(rows, fa, ci, cells, name)
+        cov = coverage(rows, fa, ci, cells, name, fa_meta)
         for k in ("E1", "E2", "E3", "E4", "E5"):
-            if not cov[k]:
+            # An observed violation of E2, E4 or E5 stands however incomplete the run; only a
+            # check whose observations are missing and that has not failed is untested.
+            if not cov[k] and not (k in ("E2", "E4", "E5") and e[k] is False):
                 e[k] = "untested"
         e["meets_bar"] = not missing and all(e[k] is True for k in ("E1", "E2", "E3", "E4", "E5"))
         summary[name] = e
@@ -586,36 +655,142 @@ def smoke():
 
 
 DEADLINE_S = 6 * 3600
-PUBLISHED = ("manifest.json", "cell_list.json", "trials.jsonl.gz", "chunk_invariance.json",
-             "false_acquisition.json", "cells.json", "decision.json", "REPORT.md", "failures")
+STAGE_ONLY = ("records.jsonl", "progress.json", "progress.json.tmp", "channels.npz")
 
 
-def _collect(pool, fn, tasks, deadline, label, on_item=None, chunksize=1):
-    """Run tasks on the pool with a wall-clock deadline; results in task order; (results, timed_out)."""
-    from multiprocessing import TimeoutError as PoolTimeout
-    out = []
-    pending = [pool.apply_async(fn, (t,)) for t in tasks]
-    for k, res in enumerate(pending, 1):
+def fingerprint():
+    """Code and input hashes of a run, recorded in its manifest."""
+    paths = [npz(s) for s in CROSSCAL + [SELFCAL] + LADDERS]
+    code = ("preregistration.json", "spike.py", "dcss.py", "mfsk_stream.py")
+    code = [f"scratch/spikes/bootstrap_bearer_c3_11/{p}" for p in code] + [
+        "scratch/hw20k/mfsk.py", "scratch/hw20k/rs16.py", "scratch/hw20k/modem.py",
+        "scratch/garage/acquire.py", "scratch/hw20k/freqresp.py"]
+    return {"code_sha256": {p: sha256_file(os.path.join(ROOT, p)) for p in code},
+            "input_sha256": {os.path.basename(p): sha256_file(p) for p in paths if os.path.exists(p)},
+            "missing_inputs": missing_inputs()}
+
+
+def read_records(stage):
+    """Finished task records of a staged run, {(kind, key): result}, for inspecting a run in progress."""
+    out = {}
+    with open(os.path.join(stage, "records.jsonl")) as fh:
+        for line in fh:
+            if not line.endswith("\n"):   # a line still being written
+                break
+            r = json.loads(line)
+            out[(r["kind"], json.dumps(r["key"]))] = r["out"]
+    return out
+
+
+def _timed(job):
+    fn, arg = job
+    out = fn(arg)
+    return time.time(), out
+
+
+def _drain(pool, jobs, deadline, on_done):
+    """Run (kind, key, fn, arg) jobs on the pool until done or the deadline; True if it expired.
+    Every task whose worker finished by the deadline is recorded, however long recording takes."""
+    pending = {pool.apply_async(_timed, ((fn, arg),)): (kind, key) for kind, key, fn, arg in jobs}
+    while True:
+        expired = time.time() >= deadline
+        for res in [r for r in pending if r.ready()]:
+            t_done, out = res.get()
+            if t_done <= deadline:
+                on_done(*pending.pop(res), out)
+        if not pending:
+            return False
+        if expired:
+            print(f"deadline reached with {len(pending)} tasks unfinished", flush=True)
+            return True
+        time.sleep(max(0.0, min(0.2, deadline - time.time())))
+
+
+def run(workers, deadline_s=DEADLINE_S, results=RESULTS):
+    """Run the campaign into a fresh staging directory, one record per finished task so a run can be
+    watched and inspected while it runs; when it has finished, publish it by renaming the staging
+    directory to run-<stamp>, never replacing an earlier run. An interrupted run is rerun from the
+    start. Every task is fixed by its seed, so results do not depend on worker count."""
+    t0 = time.time()                     # the six hours count from here, setup included
+    deadline = t0 + deadline_s
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    stage = os.path.join(results, "staging-" + stamp)
+    os.makedirs(stage)
+    global CACHE
+    CACHE = os.environ["CYRINX_C3_11_CACHE"] = os.path.join(stage, "channels.npz")
+    progress = os.path.join(stage, "progress.json")
+    fp = fingerprint()
+    build_channel_cache()
+    cells = cell_list()
+    _dump(os.path.join(stage, "cell_list.json"), cells)
+    fat, fa_meta = fa_tasks()
+    jobs = [("fa", list(t), fa_task, t) for t in fat]
+    jobs += [("ci", [t[0]["id"], *t[1:]], ci_task, t) for t in ci_tasks(cells)]
+    jobs += [("trial", [c["id"], cls, i], run_trial, (c, cls, i)) for c in cells
+             for cls in c.get("classes", list(CLASSES)) for i in range(TRIALS[cls])]
+    left, beacons, state = {}, {}, {"n": 0}       # unfinished trial tasks per cell; beacon outcomes
+    for kind, key, *_ in jobs:
+        if kind == "trial":
+            left[key[0]] = left.get(key[0], 0) + 1
+    print(f"{len(jobs)} tasks on {workers} workers"
+          + (f"; missing inputs {fp['missing_inputs']}" if fp["missing_inputs"] else ""), flush=True)
+    with open(os.path.join(stage, "records.jsonl"), "w") as fh:
+        def on_done(kind, key, out):
+            fh.write(json.dumps({"kind": kind, "key": key, "out": out}) + "\n")
+            fh.flush()
+            state["n"] += 1
+            el = time.time() - t0
+            eta = el / state["n"] * (len(jobs) - state["n"])
+            msg = f"{kind} {key} done" if kind != "trial" else None
+            if kind == "trial":
+                if key[1] == "beacon":
+                    for r in out:
+                        beacons.setdefault(key[0], {}).setdefault(r["config"], []).append(r["ok"])
+                left[key[0]] -= 1
+                if not left[key[0]]:
+                    b = beacons.get(key[0], {})
+                    msg = f"cell {key[0]} done; beacons " + " ".join(f"{n}={sum(v)}/{len(v)}" for n, v in b.items())
+            if msg:
+                print(f"[{el:7.0f}s] {state['n']}/{len(jobs)} tasks, ETA {eta:6.0f}s  {msg}", flush=True)
+                _dump(progress + ".tmp", {"elapsed_s": round(el), "done": state["n"], "total": len(jobs),
+                                          "eta_s": round(eta)})
+                os.replace(progress + ".tmp", progress)
+        pool = get_context("spawn").Pool(workers)
         try:
-            if time.time() >= deadline:
-                raise PoolTimeout()
-            item = res.get(timeout=deadline - time.time())
-        except PoolTimeout:
-            # keep everything that did finish, whatever its position
-            for later in pending[k - 1:]:
-                if later.ready() and later.successful():
-                    item = later.get()
-                    out.append(item)
-                    if on_item:
-                        on_item(item)
-            print(f"{label}: deadline reached with {len(out)}/{len(tasks)} finished", flush=True)
-            return out, True
-        out.append(item)
-        if on_item:
-            on_item(item)
-        if k % 200 == 0 or k == len(tasks):
-            print(f"{label} {k}/{len(tasks)}  {time.time() - (deadline - DEADLINE_S):.0f}s", flush=True)
-    return out, False
+            late = _drain(pool, jobs, deadline, on_done)
+        finally:
+            pool.terminate()
+            pool.join()
+    elapsed = time.time() - t0
+    rec = read_records(stage)
+    stop = "incomplete" if late or fp["missing_inputs"] or elapsed > deadline_s else None
+    rows = sorted((r for (k, _), out in rec.items() if k == "trial" for r in out),
+                  key=lambda r: (r["cell"], r["class"], r["trial"], CONFIGS.index(r["config"])))
+    with gzip.open(os.path.join(stage, "trials.jsonl.gz"), "wt") as fh:
+        fh.writelines(json.dumps(r) + "\n" for r in rows)
+    _dump(os.path.join(stage, "chunk_invariance.json"),
+          sorted((out for (k, _), out in rec.items() if k == "ci"),
+                 key=lambda c: (c["cell"], c["trial"], CONFIGS.index(c["config"]), c["mode"])))
+    _dump(os.path.join(stage, "false_acquisition.json"),
+          {"meta": fa_meta, "segments": sorted((out for (k, _), out in rec.items() if k == "fa"),
+                                               key=lambda f: (f["corpus"], f["config"]))})
+    manifest = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "wall_s": round(elapsed, 1),
+                "workers": workers, "python": sys.version.split()[0],
+                "numpy": np.__version__, "scipy": __import__("scipy").__version__,
+                "platform": platform.platform(), "host": platform.node(),
+                "evidence_label": "simulated and retained replay; not over-the-air evidence",
+                "master_seed": MASTER_SEED, "trials": sum(1 for k, _ in rec if k == "trial"),
+                "scheduled_trials": sum(1 for j in jobs if j[0] == "trial"), "stop_reason": stop, **fp,
+                "preregistration_commit": "84e9b7f", "preregistration_committed_utc": "2026-12-01T07:38:53Z",
+                "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("ir", "tone")}
+                             for k, v in channels().items()}}
+    _dump(os.path.join(stage, "manifest.json"), manifest)
+    report(stage)
+    for name in STAGE_ONLY:
+        if os.path.exists(os.path.join(stage, name)):
+            os.remove(os.path.join(stage, name))
+    os.rename(stage, os.path.join(results, "run-" + stamp))
+    print(f"published {os.path.join(results, 'run-' + stamp)}", flush=True)
 
 
 def _dump(path, obj):
@@ -623,94 +798,19 @@ def _dump(path, obj):
         json.dump(obj, fh, indent=1, allow_nan=False)
 
 
-def run(workers, deadline_s=DEADLINE_S):
-    """Run the campaign into a staging directory; publish it only when it has finished."""
-    import shutil
-    t0 = time.time()
-    deadline = t0 + deadline_s
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    stage = os.path.join(RESULTS, f"staging-{stamp}")
-    os.makedirs(stage)
-    build_channel_cache()
-    cells = cell_list()
-    _dump(os.path.join(stage, "cell_list.json"), cells)
-    tasks = [(c, cls, i) for c in cells for cls in c.get("classes", list(CLASSES))
-             for i in range(TRIALS[cls])]
-    fat, fa_meta = fa_tasks()
-    ci, fa, stop = [], [], None
-    pool = get_context("spawn").Pool(workers)
-    try:
-        with gzip.open(os.path.join(stage, "trials.jsonl.gz"), "wt") as fh:
-            def write_rows(rs):
-                for r in rs:
-                    fh.write(json.dumps(r) + "\n")
-            _, late = _collect(pool, run_trial, tasks, deadline, "trials", write_rows, chunksize=4)
-        if not late:
-            ci, late = _collect(pool, ci_task, ci_tasks(cells), deadline, "chunk invariance")
-        if not late:
-            fa, late = _collect(pool, fa_task, fat, deadline, "false acquisition")
-        if late:
-            stop = "incomplete"
-    finally:
-        pool.terminate()
-        pool.join()
-    _dump(os.path.join(stage, "chunk_invariance.json"), ci)
-    _dump(os.path.join(stage, "false_acquisition.json"),
-          {"meta": fa_meta, "segments": sorted(fa, key=lambda f: (f["corpus"], f["config"]))})
-    inputs = {s + ".npz": sha256_file(os.path.join(ARTIFACTS, s + ".npz")) for s in CROSSCAL}
-    _, ladders = fa_corpus_info()
-    for f in sorted({f for f, _ in ladders}):
-        inputs[f + ".npz"] = sha256_file(os.path.join(ARTIFACTS, f + ".npz"))
-    inputs["selfcal-retention-check-20261110T172114.npz"] = sha256_file(
-        os.path.join(ARTIFACTS, "selfcal-retention-check-20261110T172114.npz"))
-    code = {p: sha256_file(os.path.join(ROOT, p)) for p in (
-        "scratch/spikes/bootstrap_bearer_c3_11/preregistration.json",
-        "scratch/spikes/bootstrap_bearer_c3_11/spike.py",
-        "scratch/spikes/bootstrap_bearer_c3_11/dcss.py",
-        "scratch/spikes/bootstrap_bearer_c3_11/mfsk_stream.py",
-        "scratch/hw20k/mfsk.py", "scratch/hw20k/rs16.py", "scratch/hw20k/modem.py",
-        "scratch/garage/acquire.py", "scratch/hw20k/freqresp.py")}
-    manifest = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "wall_s": round(time.time() - t0, 1),
-                "workers": workers, "python": sys.version.split()[0], "numpy": np.__version__,
-                "scipy": __import__("scipy").__version__, "platform": platform.platform(),
-                "evidence_label": "simulated and retained replay; not over-the-air evidence",
-                "master_seed": MASTER_SEED, "trials": len(tasks), "stop_reason": stop, "code_sha256": code,
-                "input_sha256": inputs, "channels": {k: {kk: vv for kk, vv in v.items() if kk not in ("ir", "tone")}
-                                                     for k, v in channels().items()}}
-    if time.time() > deadline:
-        stop = manifest["stop_reason"] = "incomplete"
-    _dump(os.path.join(stage, "manifest.json"), manifest)
-    report(stage)
-    # publish: move the previously published run aside, then the staged run into place
-    old_manifest = os.path.join(RESULTS, "manifest.json")
-    if os.path.exists(old_manifest):
-        with open(old_manifest) as fh:
-            old_stamp = json.load(fh)["utc"].replace(":", "").replace("-", "")
-        dest = os.path.join(RESULTS, "superseded", old_stamp)
-        os.makedirs(dest, exist_ok=True)
-        for name in PUBLISHED + ("post_hoc_exploration.json",):
-            src = os.path.join(RESULTS, name)
-            if os.path.exists(src):
-                shutil.move(src, os.path.join(dest, name))
-    for name in PUBLISHED:
-        src = os.path.join(stage, name)
-        if os.path.exists(src):
-            shutil.move(src, os.path.join(RESULTS, name))
-    os.rmdir(stage)
-
-
 def load_rows(where):
     with gzip.open(os.path.join(where, "trials.jsonl.gz"), "rt") as fh:
         return [json.loads(line) for line in fh]
 
 
-def report(where=RESULTS):
+def report(where):
     """Re-derive cells, failures, decision and REPORT.md from retained results only."""
     os.makedirs(os.path.join(where, "failures"), exist_ok=True)
     with open(os.path.join(where, "cell_list.json")) as fh:
         cells = json.load(fh)
     with open(os.path.join(where, "manifest.json")) as fh:
-        stop_reason = json.load(fh).get("stop_reason")
+        man = json.load(fh)
+    stop_reason = man.get("stop_reason")
     rows = load_rows(where)
     with open(os.path.join(where, "chunk_invariance.json")) as fh:
         ci = json.load(fh)
@@ -718,7 +818,10 @@ def report(where=RESULTS):
         fa_doc = json.load(fh)
     fa = fa_doc["segments"]
     table = aggregate(rows, cells)
-    decision = decide(table, rows, fa, ci, cells, stop_reason)
+    # runs before missing_inputs was recorded: what the run hashed is what it had
+    absent = man.get("missing_inputs", [f for f in (s + ".npz" for s in CROSSCAL + [SELFCAL] + LADDERS)
+                                         if f not in man.get("input_sha256", {})])
+    decision = decide(table, rows, fa, ci, cells, stop_reason, fa_doc["meta"], absent)
     cells_out = sorted(table.values(), key=lambda v: (v["config"], v["class"], v["cell"]))
     _dump(os.path.join(where, "cells.json"), cells_out)
     for name in CONFIGS:
@@ -744,7 +847,7 @@ def report(where=RESULTS):
                                                "stop_reason")}))
 
 
-def write_report(table, decision, rows, cells, where=RESULTS):
+def write_report(table, decision, rows, cells, where):
     L = ["# C3-11 bootstrap bearer spike: results", "",
          "Simulated and retained-replay results only; none of this is over-the-air evidence.", "",
          f"Selected: **{decision['selected_bearer']}** (decision step {decision['decision_step']}; "
@@ -793,9 +896,10 @@ def write_report(table, decision, rows, cells, where=RESULTS):
     for f in decision["false_acquisition"]:
         L.append(f"| {f['corpus']} | {f['config']} | {f['hours']} | {f['deliveries']} | {f['acq_events_per_hour']} |")
     m = decision["false_acquisition_meta"]
-    L += ["", f"Retained room tone: {m['retained_room_tone_unique_s']:.0f} s unique from "
-          f"{m['retained_room_tone_arrays']} arrays, tiled to 1 h. Retained bulk OFDM recordings: "
-          f"{m['retained_bulk_ofdm_s'] / 60:.1f} min from {m['retained_bulk_ofdm_arrays']} arrays.", ""]
+    L += ["", f"Inventory available to the run: retained room tone {m['retained_room_tone_unique_s']:.0f} s "
+          f"unique from {m['retained_room_tone_arrays']} arrays (tiled to 1 h when present); retained bulk OFDM "
+          f"recordings {m['retained_bulk_ofdm_s'] / 60:.1f} min from {m['retained_bulk_ofdm_arrays']} arrays. "
+          "The hours each receiver processed are in the table above.", ""]
     with open(os.path.join(where, "REPORT.md"), "w") as fh:
         fh.write("\n".join(L) + "\n")
 
@@ -804,15 +908,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["smoke", "run", "report", "cache"])
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--results", default=RESULTS,
+                    help="run: directory to publish run-<stamp> into (default results/); report: a run directory")
     a = ap.parse_args()
     if a.cmd == "smoke":
         sys.exit(smoke())
     if a.cmd == "cache":
         print(build_channel_cache())
     elif a.cmd == "run":
-        run(a.workers)
+        run(a.workers, results=a.results)
     else:
-        report()
+        report(a.results)
 
 
 if __name__ == "__main__":

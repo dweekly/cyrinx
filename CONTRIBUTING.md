@@ -39,6 +39,78 @@ swift test            # Swift + C unit tests
   swift-format`) are different binaries and can disagree; make sure the one
   on `PATH` is the pinned one (`which swift-format`).
 
+## Continuous integration
+
+`.github/workflows/linux-gates.yml` runs the Linux gates on GitHub-hosted `ubuntu-24.04`
+runners, on every pull request (forks included) and every push to `main`, and on demand. The
+jobs use no secrets and get a read-only token.
+
+The jobs run on hosted runners rather than on a maintainer's own machine because this repository
+is public: a runner registered to it serves any workflow that asks for its labels, including one
+a fork's pull request adds, and a personal-account repository cannot restrict that. The owner
+chose hosted runners on 2026-12-01. Moving the jobs back to a self-hosted machine would need a
+separate private dispatcher repository that runs only commits already on this repository's
+branches.
+
+Every tool version is pinned in `scripts/ci/toolchain.sh`, which checks each downloaded archive
+against a SHA-256 before unpacking it. Each job unpacks its tools into a fresh directory; the
+downloaded archives are kept between runs with `actions/cache` only to save time, and a cached
+archive is checked against its pin on every run like a fresh download. Android SDK packages are
+installed by `sdkmanager` on every run and their revisions checked.
+
+Each CI step and its local equivalent, from the repository root:
+
+| CI job | Step | Local command |
+| --- | --- | --- |
+| static | Claims gate | `./scripts/check-claims.sh --self-test && ./scripts/check-claims.sh` |
+| static | Format and KISS FFT integrity | `PATH="$PWD/.venv/bin:$PATH" ./scripts/format-check.sh` (clang-format from `scripts/ci/requirements.txt`) |
+| static | SwiftLint baseline, ShellCheck | `./scripts/lint.sh` |
+| static | API inventory checker | `./scripts/check-api-inventory.sh --test && ./scripts/check-api-inventory.sh --structural-only` |
+| static | Skipped-test detector | `.venv/bin/python scripts/ci/check-test-results.py --self-test` |
+| c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
+| c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
+| c-core | C layout on four Android ABIs (NDK 27.2) | `.venv/bin/python scripts/check-abi-layout.py` |
+| android | Chat envelope oracle | `.venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test` |
+| android | Chat Gradle | `cd Apps/Chat/android && ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug` |
+| android | HIL Gradle | `cd Apps/HIL/android && ./gradlew --no-daemon testDebugUnitTest assembleDebug` |
+| android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
+| chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
+| chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
+
+On Linux x86_64, to reproduce CI exactly:
+
+```sh
+exports="$(scripts/ci/toolchain.sh shell swift static jdk kotlin android)" && eval "$exports"
+python3 -m venv .venv                                  # if this checkout has none
+.venv/bin/pip install -r scripts/ci/requirements.txt   # the pinned clang-format
+export PATH="$PWD/.venv/bin:$PATH"                     # so format-check.sh uses it
+export GRADLE_USER_HOME="$HOME/.cache/cyrinx-ci/gradle"   # Gradle sees only the pinned JDKs
+mkdir -p "$GRADLE_USER_HOME" && printf '%s\n' org.gradle.java.installations.auto-download=false \
+    org.gradle.java.installations.auto-detect=false \
+    "org.gradle.java.installations.paths=$CYRINX_GRADLE_JDKS" >"$GRADLE_USER_HOME/gradle.properties"
+```
+
+The tools go under `~/.cache/cyrinx-ci`. On macOS use the tools named above.
+
+Two other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
+macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` runs a
+Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change.
+
+**Not run by any CI; run these locally on macOS before merging a change they cover** (a hosted
+macOS job for the first two is proposed in [#188](https://github.com/dweekly/cyrinx/issues/188)):
+
+- `./scripts/check.sh` as a whole, in particular `swift test` for the root package. The library
+  imports CryptoKit and Accelerate, which do not exist on Linux, so the Swift and XCTest suites
+  and the Accelerate FFT backend run only on macOS.
+- `./scripts/test-sanitizers.sh` (ASan and TSan over the Swift and C test suite).
+- `./scripts/test-accelerate.sh`.
+- `./scripts/check-api-inventory.sh` without `--structural-only`: it compares the inventory with
+  the surface extracted by the pinned Apple toolchain.
+- `./scripts/test-research.sh`: the research suites build macOS dynamic libraries.
+- `.venv/bin/python scripts/check-x86-32.py --host <linux host>`: runs the decoder in a 32-bit x86
+  container on a Linux machine with Docker reached over ssh; not yet wired into CI.
+- Anything that needs a phone, a microphone or a speaker.
+
 ## Pull requests
 
 - Branch from `main`; open a PR early as a tracking PR.

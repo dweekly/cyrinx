@@ -15,7 +15,8 @@ let package = Package(
         .executable(name: "cyrinx-example-large-payload", targets: ["ExampleLargePayload"]),
         .executable(name: "cyrinx-example-android-hil", targets: ["ExampleAndroidHIL"]),
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
-        .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"])
+        .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
+        .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
         .target(
@@ -65,6 +66,12 @@ let package = Package(
             dependencies: ["Cyrinx"],
             path: "Examples/SimulationBench"
         ),
+        // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
+        .executableTarget(
+            name: "DiagJSON",
+            dependencies: ["CCyrinx"],
+            path: "Examples/DiagJSON"
+        ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove
         // the portable-C side can read/size the golden artifacts.
@@ -99,10 +106,19 @@ let package = Package(
                 .headerSearchPath(".")
             ]
         ),
+        // Test-support C target: counts allocator calls made by one thread inside a marked
+        // window, to prove the streaming transmitter's render path does not allocate. Not a
+        // product.
+        .target(
+            name: "CRealtimeProbe",
+            path: "Tests/CRealtimeProbe",
+            publicHeadersPath: "include"
+        ),
         .testTarget(
             name: "CyrinxTests",
             dependencies: [
-                "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics"
+                "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics",
+                "CRealtimeProbe"
             ],
             path: "Tests/CyrinxTests"
         )

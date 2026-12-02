@@ -7,10 +7,15 @@ on:
     paths: &inputs
       - 'Sources/CCyrinx/**'
       - 'Sources/Cyrinx/BatchPHY.swift'
+      - 'Tests/CyrinxTests/BatchPHYConcurrencyTests.swift'
+      - 'Package.swift'
       - 'Tests/BatchReplay/**'
+      - 'Tests/BatchJNI/**'
       - 'Tests/Fixtures/conformance/**'
       - 'Tests/Fixtures/golden/**'
+      - 'Tests/Fixtures/profiles/**'
       - 'scripts/check-batch-replay.py'
+      - 'scripts/generate-conformance-replays.py'
       - 'scripts/check-x86-32.py'
       - 'scripts/android_batch_replay.py'
       - '.github/workflows/batch-replay.yml'
@@ -20,7 +25,7 @@ on:
 jobs:
   digital:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,13 +34,17 @@ jobs:
           java-version: '21'
       - name: Locate Kotlin compiler
         run: command -v kotlinc || brew install kotlin
-      - name: Compare C, Swift and Kotlin/JNI with both FFT backends
+      - name: Regenerate the generated replay of every registered profile
         run: |
           python3 -m venv .venv
-          .venv/bin/python scripts/check-batch-replay.py --digital-only
+          .venv/bin/python scripts/generate-conformance-replays.py verify
+      # On macOS a --digital-only run also holds its results to the committed corpus,
+      # Tests/Fixtures/conformance/digital-corpus.json, which this clean checkout must reproduce.
+      - name: Compare C, Swift and Kotlin/JNI with both FFT backends
+        run: .venv/bin/python scripts/check-batch-replay.py --digital-only
       - name: Reject an intentionally reversed Kotlin mask
         run: .venv/bin/python Tests/BatchReplay/check-mask-order.py
-      - name: Refuse input lists the runner would not apply in full
+      - name: Refuse input lists and reports the runner would not apply in full
         run: .venv/bin/python Tests/BatchReplay/check-manifest-validation.py
       - name: Fail, and say where, when one field of one record changes
         run: .venv/bin/python Tests/BatchReplay/check-negative-controls.py
@@ -44,3 +53,24 @@ jobs:
         with:
           name: batch-replay
           path: artifacts/conformance/november-batch.json
+
+  # The replay probes are single-threaded; the Swift binding's concurrency is exercised here, with
+  # the C core it calls, under ThreadSanitizer. ./scripts/test-sanitizers.sh runs the whole suite.
+  swift-tsan:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run concurrent BatchPHY calls under ThreadSanitizer
+        # `swift test` builds every target, examples included, and the image's default Xcode 16.4
+        # (Swift 6.1) refuses one example's concurrency; the newest Xcode on the image builds them.
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: |
+          swift --version
+          set -o pipefail
+          TSAN_OPTIONS=halt_on_error=1 swift test --sanitize=thread --filter BatchPHYConcurrencyTests 2>&1 | tee tsan.log
+          if grep -q "ThreadSanitizer" tsan.log; then echo "ThreadSanitizer reported a defect" >&2; exit 1; fi
+          # A filter that matched nothing would pass; both tests must have run and passed.
+          grep -E "concurrentDecodesOfOneCaptureAgree.*passed" tsan.log
+          grep -E "concurrentEncodesAndLookupsAgree.*passed" tsan.log

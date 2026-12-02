@@ -23,21 +23,21 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
-The 915 classified identities comprise the complete surface emitted by the
+The 2045 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
-| Swift | 53 | 126 | 146 | 115 | 440 |
-| C | 45 | 99 | 205 | 126 | 475 |
-| **Total** | **98** | **225** | **351** | **241** | **915** |
+| Swift | 53 | 126 | 149 | 115 | 443 |
+| C | 45 | 99 | 1332 | 126 | 1602 |
+| **Total** | **98** | **225** | **1481** | **241** | **2045** |
 
-The Swift total includes 433 source-declared entries and seven source-less
+The Swift total includes 436 source-declared entries and seven source-less
 protocol-witness initializers emitted even with
 `--skip-synthesized-members`. Those seven are classified with their owning
 types. Public conformance relationships are recorded on their owner entries.
 Nineteen entries are marked macOS-only: the raw macOS link/diagnostic surface
-and four system-volume methods. The remaining 421 form the current portable
+and four system-volume methods. The remaining 424 form the current portable
 Swift extraction surface.
 
 The C total includes all declarations from every header in
@@ -52,9 +52,16 @@ The C total includes all declarations from every header in
 | `cyrinx_guidance.h` | 0 | 0 | 0 | 21 | 21 |
 | `cyrinx_phy.h` | 0 | 0 | 28 | 0 | 28 |
 | `cyrinx_sounder.h` | 0 | 0 | 1 | 18 | 19 |
-| `cyrinx_base.h` | 0 | 0 | 20 | 0 | 20 |
-| `cyrinx_profiles.h` | 0 | 0 | 47 | 0 | 47 |
-| `cyrinx_batch.h` | 0 | 0 | 43 | 0 | 43 |
+| `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
+| `cyrinx_profiles.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
+| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
+| `cyrinx_control.h` | 0 | 0 | 144 | 0 | 144 |
+| `cyrinx_measure.h` | 0 | 0 | 138 | 0 | 138 |
+| `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
+| `cyrinx_diag_kinds.h` | 0 | 0 | 138 | 0 | 138 |
+| `cyrinx_diag_bundle.h` | 0 | 0 | 110 | 0 | 110 |
 
 ## Reviewed Swift decisions
 
@@ -166,6 +173,23 @@ legacy signature/key/security inputs to explicit `SecurityStatus`.
 - `cyrinx_link_in_memory`; and
 - sounder bit loading.
 
+The 92 entries of `cyrinx_stream_tx.h`, the C3-10 queued streaming
+transmitter ([STREAM_TX.md](STREAM_TX.md)), are new surface classified
+experimental until C3-10 promotes.
+
+The entries of `cyrinx_measure.h`, the C3-20a canonical link measurements
+([MEASUREMENTS.md](MEASUREMENTS.md)), are new surface classified experimental
+until C3-20a promotes.
+
+The entries of `cyrinx_rs16.h`, the C3-12 control bearer's RS(15,11) codec
+over GF(16), and of `cyrinx_control.h`, the C3-12 control bearer itself
+([CONTROL_BEARER.md](CONTROL_BEARER.md)), are new surface classified
+experimental until C3-12 promotes.
+
+The entries of `cyrinx_diag.h`, `cyrinx_diag_kinds.h` and `cyrinx_diag_bundle.h`,
+the C core part of C3-26 structured diagnostics ([DIAGNOSTICS.md](DIAGNOSTICS.md)), are new
+surface classified experimental until C3-26 promotes.
+
 ### Replace
 
 - stream IDs/flags, QoS, frame type, gear, event, channel report, metrics,
@@ -258,7 +282,7 @@ their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
 Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 915 entries. File, line, and declaration spelling
+paths are unique across all 2045 entries. File, line, and declaration spelling
 are not identity. A separate SHA-256 fingerprint covers normalized declaration,
 availability, conformances, enum value/order, field order, and source
 attributes. A signature change therefore preserves the classification while
