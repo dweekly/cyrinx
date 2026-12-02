@@ -21,10 +21,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
-# Inline links, with an optional title in double quotes, single quotes or parentheses.
-LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
-# Reference definitions; the destination may be on the line after the label.
-REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*\n?[ \t]*<?([^\s>]+)>?", re.M)
+# A link destination: <anything but a newline or ">"> (spaces allowed) or a run without spaces.
+DEST = r"(?:<([^<>\n]*)>|([^\s()<>]+))"
+TITLE = r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?"""
+# Inline links and images. The link text may hold one level of brackets, so the outer link of a
+# linked image ([![alt](image.png)](target)) matches too; the lookahead lets the inner image
+# match as well.
+LINK = re.compile(r"(?=\[((?:[^\[\]]|\[[^\]]*\])*)\]\(\s*" + DEST + TITLE + r"\s*\))")
+# Reference definitions, also inside block quotes; the destination may be on the next line.
+REFERENCE = re.compile(r"^ {0,3}(?:>[ \t]?)*[ \t]*\[(?!\^)[^\]]+\]:[ \t]*\n?(?:[ \t]*>)*[ \t]*" + DEST, re.M)
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -57,8 +62,8 @@ def broken_links(root, files, tracked):
     for name in files:
         path = root / name
         text = INLINE_CODE.sub("", strip_fences(path.read_text(errors="replace")))
-        targets = [match.group(1) for match in LINK.finditer(text)]
-        targets += [match.group(1) for match in REFERENCE.finditer(text)]
+        targets = [match.group(2) or match.group(3) for match in LINK.finditer(text)]
+        targets += [match.group(1) or match.group(2) for match in REFERENCE.finditer(text)]
         for target in targets:
             if SCHEME.match(target) or target.startswith("#"):
                 continue
@@ -86,12 +91,18 @@ def self_test():
                                           "   [example](example-in-fence.md)\n   ```\n\n"
                                           "````\n```\n[nested](nested-in-fence.md)\n````\n\n"
                                           "[titled](absent-titled.md 'Title')\n\n"
-                                          "[wrapped]:\n  absent-wrapped.md\n")
+                                          "[wrapped]:\n  absent-wrapped.md\n\n"
+                                          "[spaced](<../present.md copy>) [r][copy]\n\n"
+                                          "[copy]: <../present.md copy>\n\n"
+                                          "[![badge](../present.md)](absent-outer.md)\n\n"
+                                          "> [quoted]: absent-quoted.md\n")
         files = ["present.md", "docs/doc.md"]
         broken, checked = broken_links(root, files, tracked_paths(files))
     expected = ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md", "docs/doc.md: absent-titled.md",
-                "docs/doc.md: ../absent-reference.md", "docs/doc.md: absent-wrapped.md"]
-    if broken != expected or checked != 8:
+                "docs/doc.md: ../present.md copy", "docs/doc.md: absent-outer.md",
+                "docs/doc.md: ../absent-reference.md", "docs/doc.md: absent-wrapped.md",
+                "docs/doc.md: ../present.md copy", "docs/doc.md: absent-quoted.md"]
+    if sorted(broken) != sorted(expected) or checked != 13:
         print(f"self-test failed: broken={broken} checked={checked}", file=sys.stderr)
         return 1
     print("self-test passed: missing, untracked and reference-style targets were reported; links in "
