@@ -34,10 +34,66 @@ import Testing
         return cases
     }()
 
+    /// Every profile the transmitter accepts (`cyrinx_profile_v2_get_by_id_all`) is covered: 1 to
+    /// 10 by the payload cases and the transition run, 11 to 15 by `deskProfilesMatchBatch`. A
+    /// newly registered profile fails here until it is added to one of them.
     @Test func everyRegisteredProfileAndBoundaryIsCovered() {
         #expect(Self.cases.count == 60)
         #expect(Self.cases.filter { $0.length == 0 }.count == 10)
         #expect(Set(Self.cases.map(\.id)) == Set(UInt32(1)...10))
+        let accepted = (UInt32(1)...64).filter { CyrinxDeskProfileTests.deskProfile($0) != nil }
+        #expect(Set(accepted) == Set(Self.cases.map(\.id)).union(Self.deskIDs))
+    }
+
+    /// The desk profiles, 11 to 15: the transmitter takes them from the full registry, so each
+    /// is rendered against the batch reference with an empty, a one-block and a full payload,
+    /// under seeded random call sizes, in one stream entered from profile 10 and left to
+    /// profile 1, so the run also crosses 10 to 11, each desk profile to itself and to the next,
+    /// and 15 to 1. Ordered pairs between desk profiles and profiles 1 to 9 are not run.
+    static let deskIDs = CyrinxDeskProfileTests.deskIDs
+
+    @Test func deskProfilesMatchBatch() throws {
+        let pads = StreamTX.Pads()
+        var messages = [
+            StreamTX.Message(profile: try StreamTX.profile(10), payload: C3V2.varied(257, seed: 10))
+        ]
+        for id in Self.deskIDs {
+            let profile = try #require(CyrinxDeskProfileTests.deskProfile(id))
+            let full = try #require(C3V2.sizes(profile)).payloadBytes
+            for length in [0, 256, full] {
+                messages.append(
+                    StreamTX.Message(
+                        profile: profile, payload: C3V2.varied(length, seed: id &* 31 &+ UInt32(length))))
+            }
+        }
+        messages.append(StreamTX.Message(profile: try StreamTX.profile(1), payload: C3V2.varied(1, seed: 1)))
+        let cache = StreamTX.FrameCache()
+        let expected = try StreamTX.reference(messages, pads: pads, cache: cache)
+        let context = try StreamTX.Context(
+            StreamTX.config(messages: 4, prepared: 2, bytes: 1 << 20, pads: pads))
+        var pending = messages[...]
+        var output: [Float] = []
+        output.reserveCapacity(expected.count)
+        let sizes = StreamTX.randomSizes(seed: 0xDE_5C, maximum: 4_096)
+        var events: [cyrinx_stream_tx_event_t] = []
+        while output.count < expected.count {
+            while let next = pending.first, context.enqueue(next).status == CYRINX_STATUS_OK {
+                pending = pending.dropFirst()
+            }
+            try context.prepareAvailable()
+            let size = min(sizes(), expected.count - output.count)
+            output += try context.render(size) { size }
+            events += context.events()
+        }
+        events += context.events()
+        #expect(pending.isEmpty)
+        #expect(StreamTX.firstDifference(output, expected) == nil)
+        let completed = events.filter { $0.kind == CYRINX_STREAM_TX_EVENT_COMPLETED }
+        #expect(completed.map(\.profile_id) == messages.map(\.id))
+        #expect(completed.map { Int($0.pre_samples) } == StreamTX.preSilence(messages, pads: pads))
+        #expect(context.snapshot().underrun_samples == 0)
+        #expect(context.renderAllocations == 0 && context.renderDeallocations == 0)
+        #expect(context.probeFailures == 0)
     }
 
     /// One message rendered one sample per call, then idle silence.

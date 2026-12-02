@@ -181,14 +181,16 @@ import Testing
         _ = try context.enqueueOrThrow(second)
         let firstSpan = Self.pads.lead + (try cache.frame(first).count) + Self.pads.tail
         var output = [Float](repeating: .nan, count: firstSpan + 1_234)
+        var statuses: [cyrinx_abi_status_t] = []
         output.withUnsafeMutableBufferPointer { buffer in
             var done = 0
             while done < buffer.count {
                 let size = min(500, buffer.count - done)
-                _ = context.render(into: buffer.baseAddress! + done, count: size)
+                statuses.append(context.render(into: buffer.baseAddress! + done, count: size))
                 done += size
             }
         }
+        #expect(statuses.allSatisfy { $0 == CYRINX_STATUS_OK }, "render statuses \(statuses)")
         var snapshot = context.snapshot()
         #expect(snapshot.underrun_samples == 1_234 && snapshot.underrun_episodes == 1)
         #expect(snapshot.render_state == CYRINX_STREAM_TX_RENDER_UNDERRUN)

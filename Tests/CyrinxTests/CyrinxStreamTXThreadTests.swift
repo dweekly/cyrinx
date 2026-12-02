@@ -15,7 +15,7 @@ import Testing
         private var stop = false
         /// nil: render freely. Otherwise the samples render may still produce before it waits.
         private var budget: Int?
-        /// Samples taken from the budget whose render call has not returned yet.
+        /// Samples granted, metered or not, whose render call has not returned yet.
         private var inFlight = 0
         var chunks: [(start: Int, samples: [Float])] = []
         var allocations: UInt64 = 0
@@ -45,7 +45,10 @@ import Testing
         func take(_ wanted: Int) -> Int {
             lock.lock()
             defer { lock.unlock() }
-            guard let left = budget else { return wanted }
+            guard let left = budget else {
+                inFlight += wanted
+                return wanted
+            }
             let granted = min(wanted, left)
             budget = left - granted
             inFlight += granted
@@ -57,6 +60,19 @@ import Testing
             lock.lock()
             inFlight -= min(samples, inFlight)
             lock.unlock()
+        }
+
+        /// Start metering with an empty budget, then wait until every grant made before it,
+        /// metered or not, has been rendered (its call has returned), or the stop is requested.
+        func meterAndDrain() {
+            setBudget(0)
+            while !stopRequested {
+                lock.lock()
+                let drained = inFlight == 0
+                lock.unlock()
+                if drained { return }
+                usleep(20)
+            }
         }
 
         /// Grant `samples` and wait until render has rendered them (the calls have returned), or
@@ -137,6 +153,8 @@ import Testing
         var handles: [UInt64: Int] = [:]
         var terminal = 0
         var targetCancelled = false
+        /// Handles the producer asked to cancel.
+        var cancelRequested: Set<UInt64> = []
     }
 
     /// The message cancelled part-way through its frame on purpose.
@@ -171,7 +189,9 @@ import Testing
                 result.status == CYRINX_STATUS_OK
             {
                 run.handles[result.handle] = next
-                if next == target { state.setBudget(0) }
+                // Meter render from here on, and let any unmetered call already under way
+                // return before the target can be prepared.
+                if next == target { state.meterAndDrain() }
                 next += 1
             }
             try context.prepareAvailable()
@@ -181,6 +201,7 @@ import Testing
                 let index = run.handles[event.message] ?? 0
                 if event.kind == CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE, index % 6 == 5 {
                     _ = cyrinx_stream_tx_cancel(context.tx, event.message)
+                    run.cancelRequested.insert(event.message)
                     if index == target {
                         run.targetCancelled = true
                         state.setBudget(nil)
@@ -253,6 +274,16 @@ import Testing
         let run = try outcome.get()
         #expect(run.terminal == messages.count, "only \(run.terminal) of \(messages.count) messages finished")
         #expect(state.allocations == 0 && state.probeFailures == 0)
+        // Every message ends once; only the ones the producer cancelled may end cancelled.
+        for (handle, index) in run.handles {
+            let ends = run.events.filter { $0.message == handle && Self.isTerminal($0.kind) }
+            #expect(ends.count == 1, "message \(index) ended \(ends.count) times")
+            if !run.cancelRequested.contains(handle) {
+                #expect(
+                    ends.first?.kind == CYRINX_STREAM_TX_EVENT_COMPLETED,
+                    "message \(index) ended without completing and was not cancelled")
+            }
+        }
 
         let frames = try Self.checkFrames(run, messages, state)
         for (earlier, later) in zip(frames, frames.dropFirst()) {

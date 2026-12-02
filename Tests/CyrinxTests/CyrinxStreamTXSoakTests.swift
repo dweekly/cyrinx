@@ -60,7 +60,7 @@ import Testing
             while control.measure({ cyrinx_stream_tx_poll_event(context.tx, &event) }) == CYRINX_STATUS_OK {
                 if event.kind == CYRINX_STREAM_TX_EVENT_COMPLETED { completed += 1 }
             }
-            let snapshot = context.snapshot()
+            let snapshot = control.measure { context.snapshot() }
             withinBounds =
                 withinBounds && snapshot.context_bytes == baseline.context_bytes
                 && snapshot.queued_messages <= 8 && snapshot.prepared_in_use <= 3

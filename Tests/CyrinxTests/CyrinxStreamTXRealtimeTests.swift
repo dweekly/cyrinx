@@ -56,7 +56,8 @@ import Testing
             + "if for while switch return").split(separator: " ").map(String.init))
 
     /// Identifiers used as calls in C source, with comments removed. A call through a
-    /// parenthesized expression, such as `(*tx->callback)(tx)`, is reported as "indirect call".
+    /// parenthesized or indexed expression, such as `(*tx->callback)(tx)` or
+    /// `handlers[kind](tx)`, is reported as "indirect call".
     static func calls(in source: String) -> Set<String> {
         let noBlock = source.replacingOccurrences(
             of: #"/\*[\s\S]*?\*/"#, with: " ", options: .regularExpression)
@@ -69,7 +70,7 @@ import Testing
                 found.insert(String(noLine[name]))
             }
         }
-        if noLine.range(of: #"\)\s*\("#, options: .regularExpression) != nil {
+        if noLine.range(of: #"[\)\]]\s*\("#, options: .regularExpression) != nil {
             found.insert("indirect call")
         }
         return found
@@ -103,6 +104,7 @@ import Testing
         #"malloc(16);=malloc|free(p);=free|pthread_mutex_lock(&m);=pthread_mutex_lock"#
         + #"|pthread_cond_wait(&c, &m);=pthread_cond_wait|printf("x");=printf|os_log(log, "x");=os_log"#
         + #"|tx->callback(tx);=callback|(*tx->callback)(tx);=indirect call"#
+        + #"|handlers[input->kind](session, input);=indirect call"#
         + #"|cyrinx_profile_v2_validate(p);=cyrinx_profile_v2_validate|kiss_fftr(cfg, in, out);=kiss_fftr"#
 
     /// Where to inject: inside the renderer, and inside finish_active, which completes and cancels.
