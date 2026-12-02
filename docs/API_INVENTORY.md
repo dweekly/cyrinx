@@ -258,11 +258,11 @@ inventory. C3-02 must add semantic-value fixtures for retained/deprecated 2.x
 raw enums and public constants before those values may change; C3-24 owns the
 new 3.0 value-contract fixtures.
 
-For C, the checker runs `clang -extract-api` over all six physical public
-headers plus a Clang JSON AST pass. ExtractAPI emits 320 entries and omits or
-collapses opaque `typedef struct tag alias;` identities. The AST restores the
-five separately spellable session/FFT tag or typedef identities present today,
-producing the checked 325 total. It also separates complete same-spelled named
+For C, the checker runs `clang -extract-api` over every physical public header
+in `Sources/CCyrinx/include/cyrinx` plus a Clang JSON AST pass. ExtractAPI omits
+or collapses opaque `typedef struct tag alias;` identities; the AST restores
+those separately spellable tag or typedef identities, producing the checked C
+total in the tables above. It also separates complete same-spelled named
 tag/typedef pairs when introduced, deduplicates their collapsed ExtractAPI
 aggregate, and records evaluated enum values, enum and field ordinals,
 ExtractAPI availability, and explicit attributes on functions, parameters,

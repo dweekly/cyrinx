@@ -1105,6 +1105,40 @@ class SummaryTests(unittest.TestCase):
         )
         self.assertNotIn("Nineteen", upgraded)
 
+    def test_upgrade_handles_the_live_link_wording_and_wrap(self):
+        # Verbatim from origin/feature/live-link and origin/feature/chat-live.
+        legacy = LEGACY_SUMMARY_FIXTURE.replace(
+            "Nineteen entries are marked macOS-only: the raw macOS link/diagnostic surface\n"
+            "and four system-volume methods. The remaining 424 form the current portable\n"
+            "Swift extraction surface.",
+            "Sixty-seven entries are marked macOS-only: the raw macOS link/diagnostic surface,\n"
+            "four system-volume methods, the 41 entries of the C3-14 device-backed\n"
+            "`StreamAudioLink`, and the 7 entries of `LiveLinkAudioIO`. The remaining 679 form\n"
+            "the current portable Swift extraction surface.",
+        )
+        self.assertNotEqual(legacy, LEGACY_SUMMARY_FIXTURE)
+        upgraded = CHECKER.apply_summary(legacy, self.fixture_manifest())
+        self.assertIn("the 7 entries of `LiveLinkAudioIO`.", " ".join(upgraded.split()))
+        self.assertNotIn("Sixty-seven", upgraded)
+
+    def test_upgrade_names_a_paragraph_it_cannot_place(self):
+        legacy = LEGACY_SUMMARY_FIXTURE.replace(
+            "The remaining 424 form the current portable", "The other 424 form the current portable"
+        )
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            CHECKER.apply_summary(legacy, self.fixture_manifest())
+        self.assertIn("'The Swift total includes 1 source-declared", str(context.exception))
+
+    def test_pending_entries_are_counted_apart_from_classified_ones(self):
+        value = self.fixture_manifest()
+        draft = symbol(path="Draft", declaration="struct Draft")
+        draft.update(disposition="UNCLASSIFIED", reviewState="new_unclassified")
+        value["symbols"].append(draft)
+        text = CHECKER.apply_summary(SUMMARY_FIXTURE, value)
+        self.assertIn("The 4 classified identities", text)
+        self.assertIn("1 further present entries await classification.", text)
+        self.assertIn("| **Total** | **1** | **0** | **3** | **0** | **4** |", text)
+
     def test_upgrade_keeps_a_branch_specific_macos_only_description(self):
         # As on feature/c3-14-apple-audio, whose paragraph names its own type.
         legacy = LEGACY_SUMMARY_FIXTURE.replace(

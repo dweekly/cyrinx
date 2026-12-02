@@ -663,12 +663,21 @@ def render_summary_blocks(manifest: dict[str, Any]) -> dict[str, str]:
     c_symbols = [symbol for symbol in present if symbol.get("language") == "c"]
     swift_counts, c_counts = tally(swift), tally(c_symbols)
     overall = [left + right for left, right in zip(swift_counts, c_counts)]
+    classified = sum(overall)
+    pending = len(present) - classified
+    # An entry --write just added is present but not yet classified; the
+    # sentence and the table count classified entries only, and say so.
+    pending_note = (
+        [f"{pending} further present entries await classification.", ""]
+        if pending
+        else [""]
+    )
     totals = "\n".join(
         (
-            f"The {len(present)} classified identities comprise the complete "
+            f"The {classified} classified identities comprise the complete "
             "surface emitted by the",
             "defined extraction policy.",
-            "",
+            *pending_note,
             "| Language | Retain | Deprecate | Experimental | Replace | Total |",
             "|---|---:|---:|---:|---:|---:|",
             row("Swift", swift_counts),
@@ -723,14 +732,9 @@ LEGACY_SUMMARY_PATTERNS = {
         r"\s+defined extraction policy\.\n\n\| Language \|[^\n]*(?:\n\|[^\n]*)*?"
         r"\n\| \*\*Total\*\*[^\n]*"
     ),
+    # Matched as a whole paragraph: branches word and wrap it differently.
     "swift-surface": re.compile(
-        r"The Swift total includes \d+ source-declared entries and \w+ source-less"
-        r"\s+protocol-witness initializers emitted even with"
-        r"\s+`--skip-synthesized-members`\.\s+Those \w+ are classified with their"
-        r"\s+owning\s+types\.\s+Public conformance relationships are recorded on"
-        r"\s+their\s+owner\s+entries\.\s+\w+ entries are marked macOS-only:\s+"
-        r"(?P<macos>(?:[^\n]|\n(?!\n))*?)\.\s+The\s+remaining \d+ form the current"
-        r"\s+portable\s+Swift\s+extraction surface\."
+        r"^The Swift total includes \d+ source-declared(?:[^\n]|\n(?!\n))*", re.MULTILINE
     ),
     "c-headers": re.compile(r"\| C header \|[^\n]*(?:\n\|[^\n]*)+"),
     "paths": re.compile(
@@ -750,6 +754,29 @@ SWIFT_SURFACE_PROSE = (
 def _wrap(paragraph: str) -> str:
     return textwrap.fill(
         " ".join(paragraph.split()), width=80, break_long_words=False, break_on_hyphens=False
+    )
+
+
+LEGACY_MACOS_ONLY = re.compile(
+    r"marked macOS-only: (?P<macos>.+?)\. The remaining \d+ form the current "
+    r"portable Swift extraction surface\.$"
+)
+
+
+def legacy_swift_surface(match: re.Match[str]) -> str:
+    """Replace the old Swift-count paragraph, keeping its macOS-only description."""
+    paragraph = " ".join(match.group(0).split())
+    found = LEGACY_MACOS_ONLY.search(paragraph)
+    if found is None:
+        raise InventoryError(
+            "cannot place the swift-surface block: the paragraph beginning "
+            f"{paragraph[:60]!r} does not end with the expected macOS-only and "
+            "portable counts; move its numbers into the generated block by hand"
+        )
+    return (
+        summary_block("swift-surface", "")
+        + "\n\n"
+        + _wrap(SWIFT_SURFACE_PROSE.format(macos=found["macos"]))
     )
 
 
@@ -775,12 +802,7 @@ def upgrade_legacy_summary(text: str) -> str:
 
     replacements = {
         "totals": lambda _: summary_block("totals", ""),
-        # Keep the branch's own description of its macOS-only entries.
-        "swift-surface": lambda match: (
-            summary_block("swift-surface", "")
-            + "\n\n"
-            + _wrap(SWIFT_SURFACE_PROSE.format(macos=" ".join(match["macos"].split())))
-        ),
+        "swift-surface": legacy_swift_surface,
         "c-headers": lambda _: summary_block("c-headers", ""),
         "paths": paths,
     }

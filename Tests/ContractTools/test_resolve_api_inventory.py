@@ -77,6 +77,13 @@ def working_directory(path):
         os.chdir(previous)
 
 
+PARAGRAPHS = {
+    "add-x": "The entries of `x.h` are new.",
+    "add-y": "The entries of `y.h` are new.",
+    "remove": "`cyrinx_drop` was removed.",
+}
+
+
 class Repository:
     def __init__(self, path):
         self.path = path
@@ -167,13 +174,13 @@ class SyntheticHistory(unittest.TestCase):
         self.repository = Repository(Path(directory.name))
         repository = self.repository
         repository.commit_state("base", [SWIFT, KEEP, DROP])
-        for branch, records, paragraphs in (
-            ("add-x", [SWIFT, KEEP, DROP, ADD_X], ["The entries of `x.h` are new."]),
-            ("add-y", [SWIFT, KEEP, DROP, ADD_Y], ["The entries of `y.h` are new."]),
-            ("remove", [SWIFT, KEEP, removed(DROP)], ["`cyrinx_drop` was removed."]),
+        for branch, records in (
+            ("add-x", [SWIFT, KEEP, DROP, ADD_X]),
+            ("add-y", [SWIFT, KEEP, DROP, ADD_Y]),
+            ("remove", [SWIFT, KEEP, removed(DROP)]),
         ):
             repository.git("checkout", "-q", "-b", branch, "main")
-            repository.commit_state(branch, records, paragraphs)
+            repository.commit_state(branch, records, [PARAGRAPHS[branch]])
         repository.git("checkout", "-q", "main")
 
     def merge_and_resolve(self, ours, theirs):
@@ -195,11 +202,20 @@ class SyntheticHistory(unittest.TestCase):
 
 class ResolveTests(SyntheticHistory):
     def test_branches_adding_and_removing_merge_the_same_both_ways(self):
+        # The inventory is identical either way. In the document, paragraphs
+        # both sides inserted at one spot keep theirs-then-ours order, so the
+        # two directions differ only in that order.
         for left, right in (("add-x", "add-y"), ("add-x", "remove"), ("add-y", "remove")):
             with self.subTest(left=left, right=right):
                 one_way = self.merge_and_resolve(left, right)
                 other_way = self.merge_and_resolve(right, left)
-                self.assertEqual(one_way, other_way)
+                self.assertEqual(one_way[0], other_way[0])
+                self.assertEqual(
+                    sorted(one_way[1].split("\n\n")), sorted(other_way[1].split("\n\n"))
+                )
+                ours_paragraph = one_way[1].index(PARAGRAPHS[left])
+                theirs_paragraph = one_way[1].index(PARAGRAPHS[right])
+                self.assertLess(theirs_paragraph, ours_paragraph)
 
         inventory, document = self.merge_and_resolve("add-x", "add-y")
         identifiers = {s["id"] for s in json.loads(inventory)["symbols"]}
@@ -264,7 +280,74 @@ class ResolveTests(SyntheticHistory):
             handle.write("\nA local rationale.\n")
         with self.assertRaises(CHECKER.InventoryError) as context:
             repository.resolve()
-        self.assertIn("unstaged edits", str(context.exception))
+        self.assertIn("API_INVENTORY.md (unstaged changes)", str(context.exception))
+        self.assertIn("A local rationale.", repository.read("docs/API_INVENTORY.md"))
+
+    def test_refuses_to_overwrite_staged_edits_unless_forced(self):
+        repository = self.repository
+        repository.git("checkout", "-q", "add-x")
+        repository.git("merge", "--no-commit", "add-y", check=False)
+        repository.git("checkout", "--theirs", "--", "docs/API_INVENTORY.md")
+        with (repository.path / "docs" / "API_INVENTORY.md").open("a") as handle:
+            handle.write("\nA staged rationale.\n")
+        repository.git("add", "docs/API_INVENTORY.md")
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            repository.resolve()
+        self.assertIn("API_INVENTORY.md (staged changes)", str(context.exception))
+        self.assertIn(
+            "A staged rationale.", repository.git("show", ":docs/API_INVENTORY.md").stdout
+        )
+        with working_directory(repository.path), contextlib.redirect_stdout(io.StringIO()):
+            code = RESOLVER.resolve(
+                repository.path, "HEAD", "MERGE_HEAD", None, repository.regenerate,
+                repository.check, force_overwrite=True,
+            )
+        self.assertEqual(code, 0)
+
+    def test_refuses_a_hand_edited_conflict(self):
+        repository = self.repository
+        repository.git("checkout", "-q", "add-x")
+        repository.git("merge", "--no-commit", "add-y", check=False)
+        self.assertTrue(repository.git("ls-files", "-u", "--", "docs/API_INVENTORY.md").stdout)
+        (repository.path / "docs" / "API_INVENTORY.md").write_text("hand resolved\n")
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            repository.resolve()
+        self.assertIn("conflict already edited by hand", str(context.exception))
+
+    def test_requires_explicit_refs_outside_a_merge(self):
+        repository = self.repository
+        repository.git("checkout", "-q", "add-x")
+        repository.git("merge", "-q", "--no-edit", "add-y", check=False)
+        repository.git("checkout", "-q", "-f", "add-x")
+        with working_directory(repository.path):
+            with self.assertRaises(CHECKER.InventoryError) as context:
+                RESOLVER.default_refs(None, None)
+            self.assertIn("no merge is in progress", str(context.exception))
+            self.assertEqual(RESOLVER.default_refs("HEAD", "add-y"), ("HEAD", "add-y"))
+
+    def test_refuses_default_refs_during_a_squash_merge(self):
+        repository = self.repository
+        repository.git("checkout", "-q", "add-x")
+        repository.git("merge", "--squash", "add-y", check=False)
+        with working_directory(repository.path):
+            with self.assertRaises(CHECKER.InventoryError) as context:
+                RESOLVER.default_refs(None, None)
+        self.assertIn("squash merge", str(context.exception))
+
+    def test_command_works_in_the_checkout_it_is_run_in(self):
+        # A checkout without the script is refused rather than having the
+        # script's own checkout written.
+        repository = self.repository
+        repository.git("checkout", "-q", "add-x")
+        repository.git("merge", "--no-commit", "add-y", check=False)
+        before = (ROOT / "docs" / "api-inventory.json").read_bytes()
+        result = subprocess.run(
+            [str(DRIVER), "--no-regenerate"],
+            cwd=repository.path, capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has no scripts/resolve-api-inventory.py", result.stderr)
+        self.assertEqual((ROOT / "docs" / "api-inventory.json").read_bytes(), before)
 
     def test_rejects_an_invalid_explicit_base(self):
         repository = self.repository
@@ -296,7 +379,24 @@ class ResolveTests(SyntheticHistory):
         theirs = SUMMARY_FIXTURE.replace("Intro.", "Intro.\n\n## Shared\n\nAbout Y.")
         merged = RESOLVER.merge_prose(SUMMARY_FIXTURE, ours, theirs)
         self.assertEqual(merged.count("## Shared"), 1)
-        self.assertIn("About X.\n\nAbout Y.", merged)
+        self.assertIn("## Shared\n\nAbout Y.\n\nAbout X.", merged)
+
+    def test_inserted_paragraphs_stay_under_their_own_heading(self):
+        ours = SUMMARY_FIXTURE.replace("Intro.", "Intro.\n\nMore about the intro.")
+        theirs = SUMMARY_FIXTURE.replace("Intro.", "Intro.\n\n## New section\n\nIts text.")
+        merged = RESOLVER.merge_prose(SUMMARY_FIXTURE, ours, theirs)
+        self.assertIn(
+            "Intro.\n\nMore about the intro.\n\n## New section\n\nIts text.", merged
+        )
+
+    def test_hard_breaks_and_trailing_spaces_survive(self):
+        base = SUMMARY_FIXTURE.replace("Intro.", "Line one\nline two")
+        ours = SUMMARY_FIXTURE.replace("Intro.", "Line one  \nline two")
+        theirs = base.replace("Stable IDs.", "Stable IDs, revised.")
+        merged = RESOLVER.merge_prose(base, ours, theirs)
+        self.assertIn("Line one  \nline two", merged)
+        self.assertIn("Stable IDs, revised.", merged)
+        self.assertEqual(RESOLVER.merge_prose(ours, ours, ours), ours)
 
     def test_prose_merge_fails_loudly_on_competing_edits(self):
         ours = SUMMARY_FIXTURE.replace("Intro.", "Intro, revised here.")
@@ -347,7 +447,10 @@ class MergeDriverTests(SyntheticHistory):
                     repository.read("docs/API_INVENTORY.md"),
                 )
             )
-        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0][0], results[1][0])
+        self.assertEqual(
+            sorted(results[0][1].split("\n\n")), sorted(results[1][1].split("\n\n"))
+        )
 
     def test_driver_fails_when_text_merges_cleanly_but_reviews_conflict(self):
         self.configure()

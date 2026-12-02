@@ -19,6 +19,11 @@ conflicts from the data instead of by hand:
 4. Run ./scripts/check-api-inventory.sh and `git add` both files only if it
    passes.
 
+It refuses to start when either file holds staged or unstaged edits that git's
+merge did not produce (--force-overwrite overrides), and outside a merge in
+progress it needs explicit --ours/--theirs. It always works in the checkout
+the command is run in.
+
 As a git merge driver (`--merge-driver %O %A %B %P`) it does steps 1 and 3
 only: during a merge the working tree does not yet hold the merged sources, so
 nothing is regenerated and nothing is checked; run the check afterwards.
@@ -195,34 +200,37 @@ def split_units(text: str) -> list[str]:
 
 
 def _paragraphs(segment: str) -> list[str]:
-    return [part.strip("\n") for part in re.split(r"\n[ \t]*\n", segment) if part.strip()]
+    # Split on exactly one blank line so that every byte inside a paragraph
+    # (trailing spaces of a hard break, extra blank lines) survives a rejoin.
+    segment = segment.strip("\n")
+    return segment.split("\n\n") if segment else []
 
 
 def join_units(units: list[str]) -> str:
     return "\n\n".join(units) + "\n"
 
 
-STRUCTURED_LINE = re.compile(r"^(?:\s|[-*+>#|]|\d+[.)]|```|~~~)")
-
-
 def _key(unit: str) -> str:
-    """Compare plain prose ignoring line wrapping; anything else exactly.
+    """Compare paragraphs byte for byte (one line per paragraph for diff3)."""
+    return unit.replace("\n", "\x1f")
 
-    Indentation and line structure carry meaning in lists, tables, headings,
-    quotes, and code, so those units are compared byte for byte.
-    """
-    if any(STRUCTURED_LINE.match(line) for line in unit.splitlines()):
-        return unit.replace("\n", "\x1f")
-    return " ".join(unit.split())
+
+def _split_at_heading(units: list[str]) -> tuple[list[str], list[str]]:
+    for index, unit in enumerate(units):
+        if unit.startswith("#"):
+            return units[:index], units[index:]
+    return units, []
 
 
 def _resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[str]:
     """Settle a paragraph-level conflict where both sides only added text."""
 
     def ordered(left: list[str], right: list[str]) -> list[str]:
-        # Both sides inserted at the same point: keep paragraphs they share
-        # once, and both sides' own paragraphs in an order that does not depend
-        # on which side is "ours".
+        # Both sides inserted at the same point (left is ours, right theirs).
+        # Paragraphs both inserted appear once. Each side keeps its own order,
+        # theirs before ours, and every paragraph stays under the heading it
+        # had: text that continues the preceding section goes before either
+        # side's new headings.
         prefix = 0
         while prefix < min(len(left), len(right)) and left[prefix] == right[prefix]:
             prefix += 1
@@ -234,7 +242,14 @@ def _resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[s
             suffix += 1
         mine = left[prefix : len(left) - suffix]
         other = right[prefix : len(right) - suffix]
-        middle = [*mine, *other] if mine <= other else [*other, *mine]
+        mine_lead, mine_sections = _split_at_heading(mine)
+        other_lead, other_sections = _split_at_heading(other)
+        if (mine_sections or other_sections) and left[len(left) - suffix :]:
+            raise MergeConflict(
+                "docs/API_INVENTORY.md: both sides added a section at the same place "
+                "before shared text; the placement of the shared text is ambiguous"
+            )
+        middle = other_lead + mine_lead + other_sections + mine_sections
         return left[:prefix] + middle + left[len(left) - suffix :]
 
     size = len(base)
@@ -364,42 +379,39 @@ def verify(ref: str) -> str | None:
 
 
 def operation_in_progress() -> str | None:
-    """Name a stopped cherry-pick, revert, or rebase, whose sides are not a merge's."""
+    """Name a stopped operation whose sides are not a merge's HEAD/MERGE_HEAD."""
     for marker, name in (
         ("CHERRY_PICK_HEAD", "cherry-pick"),
         ("REVERT_HEAD", "revert"),
         ("rebase-merge", "rebase"),
         ("rebase-apply", "rebase"),
+        ("SQUASH_MSG", "squash merge"),
     ):
         path = git("rev-parse", "--git-path", marker).stdout.strip()
         if path and Path(path).exists():
             return name
+    if git("ls-files", "-u").stdout.strip():
+        return "conflicted operation (the index has unmerged entries)"
     return None
 
 
 def default_refs(ours: str | None, theirs: str | None) -> tuple[str, str]:
-    if theirs is None and not verify("MERGE_HEAD"):
+    """Use HEAD and MERGE_HEAD during a merge; otherwise require both refs."""
+    if ours is not None and theirs is not None:
+        return ours, theirs
+    if verify("MERGE_HEAD") is None:
         operation = operation_in_progress()
-        if operation is not None:
-            raise CHECKER.InventoryError(
-                f"a {operation} is in progress; its sides are not HEAD's parents. "
-                "Pass --ours REF --theirs REF --base REF explicitly (for a "
-                "cherry-pick: --ours HEAD --theirs CHERRY_PICK_HEAD "
-                "--base CHERRY_PICK_HEAD^)"
-            )
-    if theirs is None:
-        if verify("MERGE_HEAD"):
-            theirs = "MERGE_HEAD"
-        elif ours is None and verify("HEAD^2"):
-            # The merge was already committed (for example by the merge
-            # driver); resolve it again from its two parents.
-            return "HEAD^1", "HEAD^2"
-        else:
-            raise CHECKER.InventoryError(
-                "no merge in progress (no MERGE_HEAD) and HEAD is not a merge "
-                "commit; pass --ours REF --theirs REF"
-            )
-    return ours or "HEAD", theirs
+        state = (
+            f"a {operation} is in progress, and its sides are not HEAD and MERGE_HEAD"
+            if operation
+            else "no merge is in progress"
+        )
+        raise CHECKER.InventoryError(
+            f"{state}; pass --ours REF --theirs REF (and --base REF where the "
+            "merge base is not the right base, e.g. a cherry-pick: --ours HEAD "
+            "--theirs CHERRY_PICK_HEAD --base CHERRY_PICK_HEAD^)"
+        )
+    return ours or "HEAD", theirs or "MERGE_HEAD"
 
 
 def c_headers(manifest: dict[str, Any] | None) -> set[str]:
@@ -414,17 +426,61 @@ def c_headers(manifest: dict[str, Any] | None) -> set[str]:
 # entry points
 
 
-def refuse_to_overwrite_local_edits(root: Path) -> None:
-    """Stop if a target file holds unstaged edits git did not mark as conflicted."""
+def _blob(spec: str, root: Path) -> str | None:
+    result = git("-C", str(root), "show", spec, check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def _clean_text_merge(base: str | None, ours: str, theirs: str) -> str | None:
+    with tempfile.TemporaryDirectory() as directory:
+        files = []
+        for name, text in (("ours", ours), ("base", base or ""), ("theirs", theirs)):
+            path = Path(directory) / name
+            path.write_text(text, encoding="utf-8")
+            files.append(str(path))
+        result = subprocess.run(
+            ["git", "merge-file", "-p", *files], capture_output=True, text=True, check=False
+        )
+    return result.stdout if result.returncode == 0 else None
+
+
+def local_edits(root: Path) -> list[str]:
+    """List target files holding work this script would overwrite.
+
+    A target is safe to rewrite only in a state git itself produced: unmerged
+    with conflict markers still in the file, or (not unmerged) with the index
+    and working tree both holding HEAD's version, the incoming side's version,
+    or git's clean text merge of the two. Anything else is somebody's edit.
+    """
+    merging = verify("MERGE_HEAD") is not None
+    edited: list[str] = []
     for path in (JSON_PATH, DOC_PATH):
-        unmerged = git("-C", str(root), "ls-files", "-u", "--", path).stdout.strip()
-        dirty = git("-C", str(root), "diff", "--quiet", "--", path, check=False).returncode
-        if not unmerged and dirty != 0:
-            raise CHECKER.InventoryError(
-                f"{path} has unstaged edits that are not merge conflicts; "
-                "commit, stage, or discard them first (this script rewrites the file "
-                "from the two sides)"
-            )
+        file_path = root / path
+        worktree = file_path.read_text(encoding="utf-8") if file_path.exists() else None
+        if git("-C", str(root), "ls-files", "-u", "--", path).stdout.strip():
+            if worktree is None or "<<<<<<< " not in worktree:
+                edited.append(f"{path} (conflict already edited by hand, not staged)")
+            continue
+        index = _blob(f":{path}", root)
+        if worktree != index:
+            edited.append(f"{path} (unstaged changes)")
+            continue
+        head = _blob(f"HEAD:{path}", root)
+        accepted = [head]
+        if merging and head is not None:
+            incoming = _blob(f"MERGE_HEAD:{path}", root)
+            if incoming is not None:
+                accepted.append(incoming)
+                base_ref = git("-C", str(root), "merge-base", "HEAD", "MERGE_HEAD", check=False)
+                base = (
+                    _blob(f"{base_ref.stdout.split()[0]}:{path}", root)
+                    if base_ref.returncode == 0 and base_ref.stdout.strip()
+                    else None
+                )
+                accepted.append(_clean_text_merge(base, head, incoming))
+        if index not in accepted:
+            edited.append(f"{path} (staged changes)")
+    return edited
 
 
 def resolve(
@@ -434,11 +490,20 @@ def resolve(
     base_ref: str | None,
     regenerate: Callable[[dict[str, Any]], dict[str, Any]] | None,
     check: Callable[[], bool] | None,
+    force_overwrite: bool = False,
 ) -> int:
     for ref in (ours_ref, theirs_ref, base_ref):
         if ref is not None and verify(ref) is None:
             raise CHECKER.InventoryError(f"not a commit: {ref}")
-    refuse_to_overwrite_local_edits(root)
+    edited = local_edits(root)
+    if edited and not force_overwrite:
+        raise CHECKER.InventoryError(
+            "refusing to overwrite work in progress:\n"
+            + "\n".join(f"  {item}" for item in edited)
+            + "\nCommit it first (and pass --ours/--theirs to include that commit), "
+            "or discard it with git checkout --merge -- <file> during a merge. "
+            "--force-overwrite replaces it."
+        )
     if base_ref is None:
         base_result = git("merge-base", ours_ref, theirs_ref, check=False)
         if base_result.returncode != 0:
@@ -564,6 +629,11 @@ def parse_arguments() -> argparse.Namespace:
         help="do not re-extract technical fields from the working tree",
     )
     parser.add_argument(
+        "--force-overwrite",
+        action="store_true",
+        help="replace staged or unstaged edits to the two files (never the default)",
+    )
+    parser.add_argument(
         "--merge-driver",
         nargs=4,
         metavar=("BASE", "CURRENT", "OTHER", "PATH"),
@@ -576,7 +646,18 @@ def main() -> int:
     arguments = parse_arguments()
     if arguments.merge_driver:
         return merge_driver(*arguments.merge_driver)
-    root = CHECKER.ROOT
+    # Work in the checkout the command was run in, with that checkout's own
+    # copy of the tooling, never in the checkout this script happens to live in.
+    top = git("rev-parse", "--show-toplevel").stdout.strip()
+    root = Path(top).resolve()
+    if root != CHECKER.ROOT.resolve():
+        local = root / "scripts" / "resolve-api-inventory.py"
+        if not local.is_file():
+            raise CHECKER.InventoryError(
+                f"{root} has no scripts/resolve-api-inventory.py; run the script "
+                "from within the checkout whose merge you are resolving"
+            )
+        os.execv(sys.executable, [sys.executable, str(local), *sys.argv[1:]])
     ours_ref, theirs_ref = default_refs(arguments.ours, arguments.theirs)
 
     def regenerate(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -601,6 +682,7 @@ def main() -> int:
         arguments.base,
         None if arguments.no_regenerate else regenerate,
         check,
+        force_overwrite=arguments.force_overwrite,
     )
 
 

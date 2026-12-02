@@ -3,10 +3,11 @@
 # docs/API_INVENTORY.md (see scripts/resolve-api-inventory.py for the rules).
 #
 # Usage:
-#   scripts/resolve-api-inventory.sh [--ours REF] [--theirs REF] [--base REF]
-#                                    [--no-regenerate]
-#       During a stopped merge (defaults: HEAD and MERGE_HEAD), after a
-#       committed merge (defaults: HEAD^1 and HEAD^2), or for any two refs.
+#   scripts/resolve-api-inventory.sh [--ours REF --theirs REF] [--base REF]
+#                                    [--no-regenerate] [--force-overwrite]
+#       During a stopped merge (defaults: HEAD and MERGE_HEAD), or for any two
+#       refs given explicitly. Refuses to replace staged or unstaged edits to
+#       the two files unless --force-overwrite is given.
 #       Writes both files from the two sides, regenerates technical fields from
 #       the working tree, runs scripts/check-api-inventory.sh, and stages both
 #       files only if the check passes.

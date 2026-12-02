@@ -55,8 +55,9 @@ reviewed removals from either side, re-extracts technical fields from the
 working tree, merges the document's prose, re-renders its counts, runs
 `./scripts/check-api-inventory.sh`, and stages both files only if that passes.
 It stops and names the IDs when both sides reviewed the same entry differently;
-settle those by hand. With no merge in progress it re-resolves a merge commit
-at `HEAD`; `--ours REF --theirs REF` works on any two refs.
+settle those by hand. It refuses to overwrite staged or unstaged edits you made
+to either file (commit them first, or pass `--force-overwrite`), and outside a
+merge in progress it needs explicit `--ours REF --theirs REF`.
 
 Optionally, let `git merge` do this itself (local to your clone):
 
@@ -67,8 +68,9 @@ Optionally, let `git merge` do this itself (local to your clone):
 
 The driver merges the data during the merge but cannot re-extract the sources
 or run the check, so run `./scripts/check-api-inventory.sh` after the merge; if
-it fails, `./scripts/resolve-api-inventory.sh` (no arguments) re-resolves the
-merge commit. Without the setting, git merges the two files as plain text.
+it reports changed declarations, `./scripts/check-api-inventory.sh --write`
+refreshes them for review. Without the setting, git merges the two files as
+plain text.
 
 ## Pull requests
 
