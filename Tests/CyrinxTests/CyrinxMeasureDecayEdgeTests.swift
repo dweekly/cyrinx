@@ -143,4 +143,19 @@ import Testing
         #expect(e.ser_validity == CYRINX_MEASURE_VALID && e.signal_to_echo_db.isFinite)
         #expect(e.signal_to_echo_db > 3000)
     }
+
+    /// Review round 7: every output is a ratio, so turning a recording down changes nothing.
+    /// At 1e-8 of the gain, the late samples of exp(-i/23) would square to zero unscaled; the
+    /// late fraction stays positive and every field matches the full-gain result.
+    @Test func theRecordingsGainChangesNothing() {
+        let tail = (0..<24_000).map { exp(-Double($0) / 23.0) }
+        let guards: [UInt32] = [240, 768, 2048, 4096, 8192]
+        let loud = Self.guardEnergy(tail, noise: 0, guards: guards)
+        let quiet = Self.guardEnergy(tail.map { $0 * 1e-8 }, noise: 0, guards: guards)
+        for (a, b) in zip(loud, quiet) {
+            #expect(a.validity == b.validity && a.ser_validity == b.ser_validity, "guard \(a.guard_samples)")
+            #expect(b.late_fraction > 0 && abs(a.late_fraction - b.late_fraction) <= 1e-12 * a.late_fraction)
+            #expect(abs(a.signal_to_echo_db - b.signal_to_echo_db) < 1e-9)
+        }
+    }
 }
