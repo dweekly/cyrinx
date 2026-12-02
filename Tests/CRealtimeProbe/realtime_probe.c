@@ -1,0 +1,135 @@
+/* Test-only allocator probe. See include/realtime_probe.h. */
+#include "realtime_probe.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdlib.h>
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define PROBE_SANITIZER 1
+#endif
+#endif
+
+#ifdef PROBE_SANITIZER
+#include <sanitizer/allocator_interface.h>
+#else
+/* libmalloc's logging hook. Declared in libmalloc's own headers, not the SDK's
+ * public ones; exported by libsystem_malloc on every macOS release. */
+typedef void(probe_malloc_logger_t)(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
+                                    uintptr_t result, uint32_t num_hot_frames_to_skip);
+extern probe_malloc_logger_t *malloc_logger;
+#define PROBE_LOG_TYPE_ALLOCATE 2u
+#define PROBE_LOG_TYPE_DEALLOCATE 4u
+#endif
+
+#define PROBE_SLOTS 64
+
+/* A slot is owned by one thread between begin and end. The hook runs inside
+ * the allocator, so it uses only atomics and pthread_self, never TLS (first
+ * use of a thread-local can itself allocate). */
+static _Atomic(uintptr_t) slot_thread[PROBE_SLOTS];
+static _Atomic uint64_t slot_allocations[PROBE_SLOTS];
+static _Atomic uint64_t slot_deallocations[PROBE_SLOTS];
+static _Atomic int armed_slots;
+static pthread_once_t install_once = PTHREAD_ONCE_INIT;
+
+static void note(bool allocation, bool deallocation) {
+    if (atomic_load_explicit(&armed_slots, memory_order_acquire) == 0) {
+        return;
+    }
+    uintptr_t self = (uintptr_t)pthread_self();
+    for (int i = 0; i < PROBE_SLOTS; ++i) {
+        if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
+            if (allocation) {
+                atomic_fetch_add_explicit(&slot_allocations[i], 1, memory_order_relaxed);
+            }
+            if (deallocation) {
+                atomic_fetch_add_explicit(&slot_deallocations[i], 1, memory_order_relaxed);
+            }
+            return;
+        }
+    }
+}
+
+#ifdef PROBE_SANITIZER
+static void on_malloc(const volatile void *pointer, size_t size) {
+    (void)pointer;
+    (void)size;
+    note(true, false);
+}
+static void on_free(const volatile void *pointer) {
+    (void)pointer;
+    note(false, true);
+}
+static void install(void) {
+    (void)__sanitizer_install_malloc_and_free_hooks(on_malloc, on_free);
+}
+const char *cyrinx_rt_probe_mechanism(void) {
+    return "sanitizer_hooks";
+}
+#else
+static void logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result,
+                   uint32_t skip) {
+    (void)arg1;
+    (void)arg2;
+    (void)arg3;
+    (void)result;
+    (void)skip;
+    note((type & PROBE_LOG_TYPE_ALLOCATE) != 0, (type & PROBE_LOG_TYPE_DEALLOCATE) != 0);
+}
+static void install(void) {
+    malloc_logger = logger;
+}
+const char *cyrinx_rt_probe_mechanism(void) {
+    return "malloc_logger";
+}
+#endif
+
+int cyrinx_rt_probe_begin(void) {
+    pthread_once(&install_once, install);
+    uintptr_t self = (uintptr_t)pthread_self();
+    for (int i = 0; i < PROBE_SLOTS; ++i) {
+        if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
+            return -1;
+        }
+    }
+    for (int i = 0; i < PROBE_SLOTS; ++i) {
+        uintptr_t expected = 0;
+        if (atomic_compare_exchange_strong_explicit(&slot_thread[i], &expected, self, memory_order_acq_rel,
+                                                    memory_order_acquire)) {
+            atomic_store_explicit(&slot_allocations[i], 0, memory_order_relaxed);
+            atomic_store_explicit(&slot_deallocations[i], 0, memory_order_relaxed);
+            atomic_fetch_add_explicit(&armed_slots, 1, memory_order_acq_rel);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int cyrinx_rt_probe_end(uint64_t *out_allocations, uint64_t *out_deallocations) {
+    uintptr_t self = (uintptr_t)pthread_self();
+    for (int i = 0; i < PROBE_SLOTS; ++i) {
+        if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
+            uint64_t allocations = atomic_load_explicit(&slot_allocations[i], memory_order_relaxed);
+            uint64_t deallocations = atomic_load_explicit(&slot_deallocations[i], memory_order_relaxed);
+            atomic_fetch_sub_explicit(&armed_slots, 1, memory_order_acq_rel);
+            atomic_store_explicit(&slot_thread[i], 0, memory_order_release);
+            if (out_allocations != NULL) {
+                *out_allocations = allocations;
+            }
+            if (out_deallocations != NULL) {
+                *out_deallocations = deallocations;
+            }
+            return 0;
+        }
+    }
+    return -1;
+}
+
+void cyrinx_rt_probe_allocate_once(void) {
+    void *volatile block = malloc(24);
+    free(block);
+}

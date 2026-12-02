@@ -94,12 +94,14 @@ static void write_capacity_fields(cyrinx_batch_result_t *out_result, const cyrin
 }
 
 /* Decode against a profile that has already passed its version's validation.
- * `profile` is the v1 view of it; `payload_scrambler` is the mode of a v2
- * profile and CYRINX_PAYLOAD_SCRAMBLER_NONE for a v1 one. */
+ * `profile` is the v1 view of it; `payload_scrambler` and `receiver` are those
+ * of a v2 profile, and CYRINX_PAYLOAD_SCRAMBLER_NONE and
+ * CYRINX_RECEIVER_RELEASED_V1 for a v1 one. */
 static cyrinx_abi_status_t decode_validated(const cyrinx_profile_t *profile, uint32_t payload_scrambler,
-                                            const cyrinx_batch_input_t *input, uint8_t *out_payload,
-                                            size_t out_payload_cap, uint8_t *block_validity,
-                                            size_t block_validity_cap, cyrinx_batch_result_t *out_result) {
+                                            uint32_t receiver, const cyrinx_batch_input_t *input,
+                                            uint8_t *out_payload, size_t out_payload_cap,
+                                            uint8_t *block_validity, size_t block_validity_cap,
+                                            cyrinx_batch_result_t *out_result) {
     cyrinx_abi_status_t status;
     if (!validate_input_layout(input)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
@@ -171,7 +173,7 @@ static cyrinx_abi_status_t decode_validated(const cyrinx_profile_t *profile, uin
     int blocks_total = 0;
     double evm_rms = 0.0;
     long decode_result = cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
-        &cfg, payload_scrambler, primary, (size_t)logical_min, secondary,
+        &cfg, payload_scrambler, receiver, primary, (size_t)logical_min, secondary,
         has_secondary ? (size_t)logical_min : 0, out_payload, out_payload_cap, &blocks_ok, &blocks_total,
         &evm_rms, block_validity, block_validity_cap, &diagnostics);
 
@@ -207,8 +209,8 @@ cyrinx_abi_status_t cyrinx_batch_decode(const cyrinx_profile_t *profile, const c
     if (status != CYRINX_STATUS_OK) {
         return status;
     }
-    return decode_validated(profile, CYRINX_PAYLOAD_SCRAMBLER_NONE, input, out_payload, out_payload_cap,
-                            block_validity, block_validity_cap, out_result);
+    return decode_validated(profile, CYRINX_PAYLOAD_SCRAMBLER_NONE, CYRINX_RECEIVER_RELEASED_V1, input,
+                            out_payload, out_payload_cap, block_validity, block_validity_cap, out_result);
 }
 
 cyrinx_abi_status_t cyrinx_batch_decode_v2(const cyrinx_profile_v2_t *profile,
@@ -224,8 +226,8 @@ cyrinx_abi_status_t cyrinx_batch_decode_v2(const cyrinx_profile_v2_t *profile,
     }
     cyrinx_profile_t view;
     cyrinx_internal_profile_v1_view(profile, &view);
-    return decode_validated(&view, profile->payload_scrambler, input, out_payload, out_payload_cap,
-                            block_validity, block_validity_cap, out_result);
+    return decode_validated(&view, profile->payload_scrambler, profile->receiver, input, out_payload,
+                            out_payload_cap, block_validity, block_validity_cap, out_result);
 }
 
 /* Encode against a profile that has already passed its version's validation;

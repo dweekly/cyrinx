@@ -10,7 +10,17 @@
 # sanitizers are working here, so a clean result below means something.
 #
 # Each sanitizer builds into its own directory under .build, leaving the normal build alone.
+#
+# Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SessionConnectionSupport.swift) run
+# hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
+# hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 100, override by
+# setting it). The memory and race checks still cover every code path those tests reach; the
+# full seed counts, and the convergence bounds measured over them, run in `swift test` and
+# ./scripts/check.sh. Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
+
+export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-100}"
+echo "many-seed tests run their first $CYRINX_TEST_SEED_LIMIT seeds under the sanitizers (CYRINX_TEST_SEED_LIMIT)"
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"

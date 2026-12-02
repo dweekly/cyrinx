@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cyrinx-batch-replay-report/4",
+  "title": "Batch replay report",
+  "description": "What scripts/check-batch-replay.py writes. The runner validates every report it writes, passing or failed, against this file with a validator that refuses any keyword it does not implement.",
+  "type": "object",
+  "required": ["schema", "status", "command", "host", "arch", "results"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "cyrinx-batch-replay-report/4"},
+    "status": {"enum": ["passed", "failed", "observed"]},
+    "command": {"type": "string"},
+    "host": {"type": "string"},
+    "arch": {"type": "string"},
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "worktree_dirty": {"type": "boolean"},
+    "manifest_sha256": {"$ref": "#/$defs/digest"},
+    "tier": {"enum": ["digital", "retained"]},
+    "toolchains": {"type": "object", "additionalProperties": {"type": "string"}},
+    "provenance_not_recorded": {
+      "description": "For each recording read, the provenance fields that were never written down.",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
+    "not_applicable": {
+      "description": "Matrix cells set aside by the checked-in replay list, each with its reason.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["backend", "binding", "fixture", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "backend": {"type": "string"},
+          "binding": {"type": "string"},
+          "fixture": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "jni_registry": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
+    "unknown_profiles_refused": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
+    "jni_binding_tests": {"type": "array", "items": {"enum": ["KISS", "Accelerate"]}},
+    "android": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ro.product.model": {"type": "string"},
+          "ro.build.fingerprint": {"type": "string"},
+          "ro.product.cpu.abi": {"type": "string"},
+          "registry_round_trip": {"type": "boolean"},
+          "binding_tests": {"type": "boolean"}
+        }
+      }
+    },
+    "corpus": {
+      "type": "object",
+      "required": ["path", "rows"],
+      "additionalProperties": false,
+      "properties": {"path": {"type": "string"}, "rows": {"type": "integer", "minimum": 1}}
+    },
+    "checking": {"type": "string"},
+    "error": {"type": "string"},
+    "results": {"type": "array", "items": {"$ref": "#/$defs/row"}}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "metric": {
+      "anyOf": [{"type": "number"}, {"enum": ["inf", "-inf", "nan"]}]
+    },
+    "comparison": {
+      "type": "object",
+      "required": ["observed", "expected", "delta", "tolerance", "passed"],
+      "additionalProperties": false,
+      "properties": {
+        "observed": {"$ref": "#/$defs/metric"},
+        "expected": {"$ref": "#/$defs/metric"},
+        "delta": {"$ref": "#/$defs/metric"},
+        "tolerance": {"type": "number", "minimum": 0},
+        "passed": {"type": "boolean"}
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": ["binding", "backend", "fixture"],
+      "additionalProperties": false,
+      "properties": {
+        "binding": {"type": "string"},
+        "backend": {"type": "string"},
+        "fixture": {"type": "string"},
+        "status": {"type": "integer"},
+        "identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "profile_id": {"$ref": "#/$defs/count"},
+        "receiver": {"$ref": "#/$defs/count"},
+        "reason": {"$ref": "#/$defs/count"},
+        "blocks_total": {"$ref": "#/$defs/count"},
+        "blocks_ok": {"$ref": "#/$defs/count"},
+        "validity_required": {"$ref": "#/$defs/count"},
+        "clipping": {"$ref": "#/$defs/count"},
+        "nonfinite": {"$ref": "#/$defs/count"},
+        "payload_required": {"$ref": "#/$defs/count"},
+        "frame_samples": {"$ref": "#/$defs/count"},
+        "logical_samples": {"$ref": "#/$defs/count"},
+        "payload_bytes": {"$ref": "#/$defs/count"},
+        "mask": {"type": "string", "pattern": "^[01]*$"},
+        "valid_payload_sha256": {"$ref": "#/$defs/digest"},
+        "evm_rms": {"$ref": "#/$defs/metric"},
+        "primary_holdout_pilot_rms": {"$ref": "#/$defs/metric"},
+        "mrc_holdout_pilot_rms": {"$ref": "#/$defs/metric"},
+        "metrics": {
+          "type": "object",
+          "required": ["evm_rms", "primary_holdout_pilot_rms", "mrc_holdout_pilot_rms"],
+          "additionalProperties": false,
+          "properties": {
+            "evm_rms": {"$ref": "#/$defs/comparison"},
+            "primary_holdout_pilot_rms": {"$ref": "#/$defs/comparison"},
+            "mrc_holdout_pilot_rms": {"$ref": "#/$defs/comparison"}
+          }
+        }
+      }
+    }
+  }
+}
