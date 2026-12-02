@@ -89,3 +89,17 @@ Demonstrates:
 ```bash
 swift run -c release cyrinx-stream-rx-bench --profile 3 --channels 1 --chunk 480
 ```
+
+## 8) Over-the-air send and receive (Apple PCM adapter)
+
+Demonstrates:
+- the C streaming transmitter rendering through the Mac's default output, with per-speaker routing
+- the C streaming receiver decoding from the default input, one line and one payload file per frame
+- device, rate and channel reporting, and refusal of a device not at 48 kHz
+
+`--dry-run` renders to, or decodes from, a WAV file through the same real-time bridge and uses no audio IO. Without it these play and record sound; see [docs/APPLE_AUDIO.md](../docs/APPLE_AUDIO.md).
+
+```bash
+swift run cyrinx-air-send --speakers both --bytes 1000 --frames 3 --dry-run /tmp/air-send.wav
+swift run cyrinx-air-receive --out /tmp/air-rx --dry-run /tmp/air-send.wav
+```

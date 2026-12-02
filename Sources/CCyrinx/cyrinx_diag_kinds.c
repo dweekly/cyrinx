@@ -184,13 +184,28 @@ static bool finish_profile(void *decoded) {
     return true;
 }
 
+static bool all_zero(const uint8_t *bytes, size_t length) {
+    uint8_t any = 0;
+    for (size_t i = 0; i < length; ++i) {
+        any |= bytes[i];
+    }
+    return any == 0u;
+}
+
+/* A payload that was not hashed has no length and no digest, as the recorder
+ * writes it; anything else would carry a digest the producer never chose to
+ * record. */
+static bool absent_payload_ok(uint32_t hashed, uint64_t bytes, const uint8_t digest[32]) {
+    return hashed == 1u || (hashed == 0u && bytes == 0u && all_zero(digest, 32));
+}
+
 static bool finish_batch(void *decoded) {
     cyrinx_diag_batch_record_t *record = decoded;
     record->result.struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
     record->result.abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
     if (record->mask_bits > CYRINX_DIAG_MAX_MASK_BITS ||
-        record->mask_length != (record->mask_bits + 7u) / 8u || record->payload_hashed > 1u ||
-        record->mask_truncated > 1u) {
+        record->mask_length != (record->mask_bits + 7u) / 8u || record->mask_truncated > 1u ||
+        !absent_payload_ok(record->payload_hashed, record->payload_bytes, record->payload_sha256)) {
         return false;
     }
     if (record->mask_bits % 8u != 0u) {
@@ -212,15 +227,23 @@ static bool finish_commit(void *decoded) {
 
 static bool finish_step(void *decoded) {
     const cyrinx_diag_session_step_record_t *record = decoded;
-    if (record->input_data_bytes > CYRINX_SESSION_CONTROL_MAX || record->input_data_hashed > 1u) {
+    if (record->input_data_bytes > CYRINX_SESSION_CONTROL_MAX ||
+        !absent_payload_ok(record->input_data_hashed, record->input_data_bytes, record->input_data_sha256)) {
         return false;
     }
     for (uint32_t i = 0; i < record->effect_count; ++i) {
-        if (record->effects[i].length > CYRINX_SESSION_CONTROL_MAX) {
+        const cyrinx_diag_session_effect_t *effect = &record->effects[i];
+        if (effect->length > CYRINX_SESSION_CONTROL_MAX ||
+            (effect->length == 0u && !all_zero(effect->control_sha256, 32))) {
             return false;
         }
     }
     return true;
+}
+
+static bool finish_control(void *decoded) {
+    const cyrinx_diag_control_record_t *record = decoded;
+    return absent_payload_ok(record->payload_hashed, record->payload_bytes, record->payload_sha256);
 }
 
 static bool finish_route(void *decoded) {
@@ -255,7 +278,7 @@ const diag_kind cyrinx_diag_internal_subsystem_kinds[] = {
     KIND(CYRINX_DIAG_KIND_SESSION_COMMIT, "session_commit", kCommitFields,
          cyrinx_diag_session_commit_record_t, CYRINX_DIAG_SESSION_COMMIT_RECORD_ABI_VERSION, finish_commit),
     KIND(CYRINX_DIAG_KIND_CONTROL, "control", kControlFields, cyrinx_diag_control_record_t,
-         CYRINX_DIAG_CONTROL_RECORD_ABI_VERSION, finish_none),
+         CYRINX_DIAG_CONTROL_RECORD_ABI_VERSION, finish_control),
     KIND(CYRINX_DIAG_KIND_ROUTE, "route", kRouteFields, cyrinx_diag_route_record_t,
          CYRINX_DIAG_ROUTE_RECORD_ABI_VERSION, finish_route),
 };
@@ -425,6 +448,17 @@ static void redact_change(cyrinx_session_change_t *change) {
         change->detail = 0;
         return;
     }
+}
+
+bool cyrinx_diag_internal_commit_redacted(const cyrinx_diag_session_commit_record_t *commit) {
+    for (uint32_t i = 0; i < commit->changes_recorded && i < CYRINX_DIAG_MAX_SESSION_CHANGES; ++i) {
+        cyrinx_session_change_t copy = commit->changes[i];
+        redact_change(&copy);
+        if (memcmp(&copy, &commit->changes[i], sizeof(copy)) != 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 cyrinx_abi_status_t cyrinx_diag_record_session_commit(cyrinx_diag_recorder_t *recorder, uint32_t time_domain,

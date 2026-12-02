@@ -58,7 +58,7 @@ _Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V3_S
 #define DEFAULT_BEACON_JITTER_TICKS 6000u
 #define DEFAULT_PEER_EXPIRY_TICKS 45000u
 #define DEFAULT_LBT_GUARD_TICKS 300u
-#define DEFAULT_TURN_LEASE_TICKS 24064u /* 94 lease units: an announcement, four frames and a return */
+#define DEFAULT_TURN_LEASE_TICKS 24576u /* 96 units: an announcement, four frames and a return (24400) */
 #define DEFAULT_TURN_LATENCY_TICKS 2000u
 #define DEFAULT_IDLE_POLL_TICKS 8000u
 #define DEFAULT_LINK_TIMEOUT_TICKS 90000u
@@ -266,6 +266,12 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
         view->observed_at = peer->observed_at;
         view->observed_generation = peer->observed_generation;
     }
+    out->associations_ignored = session->associations_ignored;
+    out->retired_table_full = session->retired_table_full;
+    out->turns_reclaimed = session->turns_reclaimed;
+    out->turn_rejected = session->turn_rejected;
+    session_connection_view(session, out);
+    session_transfer_view(session, out);
 }
 
 session_peer_t *session_find_peer(cyrinx_session_engine_t *session, uint32_t wire_id) {
@@ -395,19 +401,8 @@ session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const sessi
     return peer;
 }
 
-static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
-    session_peer_t *peer = NULL;
-    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
-        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
-            peer = &session->peers[i];
-        }
-    }
-    uint8_t security =
-        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
-    if (peer == NULL) {
-        (void)session_admit_peer(session, beacon);
-        return;
-    }
+static void refresh_peer(cyrinx_session_engine_t *session, session_peer_t *peer,
+                         const session_beacon_t *beacon, uint8_t security) {
     peer->last_heard = session->now;
     peer->beacons += peer->beacons < UINT32_MAX ? 1u : 0u;
     uint64_t bits = security != peer->security ? CYRINX_SESSION_PEER_SECURITY_CHANGED : 0u;
@@ -431,6 +426,26 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, bits);
 }
 
+static void observe_beacon(cyrinx_session_engine_t *session, const session_beacon_t *beacon) {
+    session_peer_t *peer = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && peer == NULL; i++) {
+        if (session->peers[i].used && session->peers[i].wire_id == beacon->sender) {
+            peer = &session->peers[i];
+        }
+    }
+    uint8_t security =
+        (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
+    if (peer == NULL) {
+        (void)session_admit_peer(session, beacon);
+    } else {
+        refresh_peer(session, peer, beacon, security);
+    }
+    /* After the observation's own change. A connection can outlive its
+     * peer's observation and discovery may refuse to admit it again, so the
+     * offer is checked against the connection whatever discovery did. */
+    session_connection_offer(session, beacon->sender, security, beacon->version_min, beacon->version_max);
+}
+
 /* Our wire id with another nonce: two endpoints drew the same id, or someone
  * is replaying it. Renew only after repeated reports within a window, and at
  * most once per beacon interval, so a sender cannot keep churning it. */
@@ -446,7 +461,9 @@ static void handle_collision(cyrinx_session_engine_t *session) {
     bool recent =
         session->identity_renewed_at != 0 &&
         session->now < session_add_ticks(session->identity_renewed_at, session->beacon_interval_ticks);
-    if (session->collision_count < COLLISIONS_BEFORE_RENEWAL || recent) {
+    /* A connection is addressed by our wire id: it is not renewed while one
+     * is in progress. */
+    if (session->collision_count < COLLISIONS_BEFORE_RENEWAL || recent || session_connection_live(session)) {
         session->identity_suppressed++;
         return;
     }
@@ -470,6 +487,19 @@ static bool is_own_identity(const cyrinx_session_engine_t *session, uint32_t wir
     return false;
 }
 
+/* A frame the bearer decoded shows the channel was in use, ours or not.
+ * Overdue timeouts apply before the frame is looked at. */
+static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
+    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+    uint64_t busy = airtime > session->lbt_guard_ticks ? airtime : session->lbt_guard_ticks;
+    uint64_t until = session_add_ticks(
+        session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
+    session->busy_until = until > session->busy_until ? until : session->busy_until;
+    expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
+    session_connection_timer(session); /* so is an overdue connection */
+    session_transfer_expire(session);  /* and an overdue reassembly; completion waits for the timer */
+}
+
 static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *session,
                                                    const cyrinx_session_input_t *input) {
     if ((input->data == NULL && input->data_len != 0) || input->data_len > CYRINX_SESSION_CONTROL_MAX) {
@@ -478,18 +508,16 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
-    session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
-    /* Any frame the bearer decoded shows the channel was in use, ours or not. */
-    uint64_t busy = input->arg0 > session->lbt_guard_ticks ? input->arg0 : session->lbt_guard_ticks;
-    uint64_t until = session_add_ticks(
-        session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
-    session->busy_until = until > session->busy_until ? until : session->busy_until;
-    expire_peers(session); /* an overdue peer is lost before it can be refreshed */
+    channel_heard(session, input->arg0);
     session_beacon_t beacon;
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */
     } else if (!session_beacon_decode((const uint8_t *)input->data, (size_t)input->data_len, &beacon)) {
-        session->control_rejected++;
+        if (!session_connection_receive(session, (const uint8_t *)input->data, (size_t)input->data_len) &&
+            !session_transfer_receive_control(session, (const uint8_t *)input->data,
+                                              (size_t)input->data_len)) {
+            session->control_rejected++;
+        }
     } else if (beacon.service != (uint16_t)session->service_id) {
         /* another service's beacon */
     } else if (is_own_identity(session, beacon.sender, beacon.nonce)) {
@@ -507,12 +535,53 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     return CYRINX_STATUS_OK;
 }
 
+/* BULK_RECEIVED (C3-19): every host-supplied length is bounded before any
+ * byte is read. */
+static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session,
+                                                const cyrinx_session_input_t *input) {
+    uint64_t blocks = input->aux_len;
+    uint64_t block_bytes = input->arg1;
+    if (blocks == 0 || blocks > CYRINX_SESSION_MAX_BLOCKS || input->aux == NULL || input->data == NULL ||
+        block_bytes < SESSION_MIN_BLOCK_BYTES || block_bytes > SESSION_MAX_BLOCK_BYTES ||
+        input->data_len != blocks * block_bytes) {
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
+    }
+    if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        return discard_stale(session); /* heard by another run's bearer */
+    }
+    channel_heard(session, input->arg0);
+    session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
+                                  (uint32_t)blocks, (uint32_t)block_bytes, (uint32_t)input->value);
+    if (session->pending.change_count > 0) {
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+        session_commit(session);
+    }
+    return CYRINX_STATUS_OK;
+}
+
 static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
                                           const cyrinx_session_input_t *input) {
     if (input->token == 0 || input->token != session->tx_token || input->epoch != session->epoch) {
         return discard_stale(session);
     }
     session->tx_token = 0;
+    if (session->tx_kind == SESSION_TX_TRANSFER) {
+        session->tx_kind = SESSION_TX_NONE;
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+        session_transfer_tx_done(session, input->status);
+        if (session->pending.change_count > 0) {
+            session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+            session_commit(session);
+        }
+        return CYRINX_STATUS_OK;
+    }
+    if (session->tx_kind == SESSION_TX_CONNECTION) {
+        session->tx_kind = SESSION_TX_NONE;
+        session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
+        session_connection_tx_done(session); /* may commit */
+        return CYRINX_STATUS_OK;
+    }
+    session->tx_kind = SESSION_TX_NONE;
     /* Sent or not, the next beacon waits a full randomized interval. */
     session->next_beacon_at =
         session_add_ticks(session_add_ticks(session->now, session->beacon_interval_ticks),
@@ -525,8 +594,8 @@ static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
  * every accepted step that was not a discarded stale result. */
 static void discovery_pump(cyrinx_session_engine_t *session) {
     if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING || session->tx_token != 0 ||
-        session->now < session->next_beacon_at) {
-        return;
+        session->now < session->next_beacon_at || session_connection_quiet(session)) {
+        return; /* a connection in progress owns the channel: no beacons */
     }
     if (session->now < session->busy_until && session->deferrals < MAX_LBT_DEFERRALS) {
         /* Listen before talk: move to a random slot after the busy period.
@@ -546,11 +615,15 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     beacon.sender = session->local_wire_id;
     beacon.nonce = session->local_nonce;
     beacon.caps_hash = local_caps_hash();
+    beacon.flags = (session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) != 0
+                       ? SESSION_BEACON_FLAG_ACCEPTING
+                       : 0u;
     session->sent_wire_id[1] = session->sent_wire_id[0];
     session->sent_nonce[1] = session->sent_nonce[0];
     session->sent_wire_id[0] = beacon.sender;
     session->sent_nonce[0] = beacon.nonce;
     session->tx_token = session_issue_token(session);
+    session->tx_kind = SESSION_TX_BEACON;
     session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
     effect->length = SESSION_WIRE_BEACON_SIZE;
@@ -563,7 +636,8 @@ static uint64_t discovery_deadline(const cyrinx_session_engine_t *session) {
     if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return 0;
     }
-    uint64_t deadline = session->tx_token == 0 ? session->next_beacon_at : 0;
+    uint64_t deadline =
+        session->tx_token == 0 && !session_connection_quiet(session) ? session->next_beacon_at : 0;
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         if (session->peers[i].used) {
             uint64_t expiry = session_add_ticks(session->peers[i].last_heard, session->peer_expiry_ticks);
@@ -585,6 +659,15 @@ static void reschedule_timer(cyrinx_session_engine_t *session) {
     uint64_t discovery = discovery_deadline(session);
     if (discovery != 0 && (deadline == 0 || discovery < deadline)) {
         deadline = discovery;
+    }
+    uint64_t connection = session_connection_deadline(session);
+    if (connection != 0 && (deadline == 0 || connection < deadline)) {
+        deadline = connection;
+    }
+    uint64_t transfer =
+        session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING ? session_transfer_deadline(session) : 0;
+    if (transfer != 0 && (deadline == 0 || transfer < deadline)) {
+        deadline = transfer;
     }
     if (session->cursor_id != 0 && cursor_lagging(session) &&
         (deadline == 0 || session->cursor_lease_deadline < deadline)) {
@@ -616,6 +699,12 @@ static void enter_stopping(cyrinx_session_engine_t *session, uint32_t reason) {
     session->open_token = 0;
     session->startup_deadline = 0;
     session->tx_token = 0;
+    session->tx_kind = SESSION_TX_NONE;
+    session_transfer_run_stopping(session); /* unclaimed messages are discarded */
+    /* Immediate close (contract section 3): the connection ends before the
+     * transport leaves running, in the same commit. */
+    session_connection_end(session, CYRINX_SESSION_CONNECTION_CLOSED,
+                           CYRINX_SESSION_REASON_TRANSPORT_STOPPED);
     lose_all_peers(session, CYRINX_SESSION_REASON_RUN_ENDED);
     session->teardown_token = session_issue_token(session);
     set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_STOPPING, reason, session->lifecycle_status);
@@ -626,6 +715,9 @@ static void enter_failed(cyrinx_session_engine_t *session, uint32_t reason, int3
     session->open_token = 0;
     session->startup_deadline = 0;
     session->tx_token = 0; /* discovery stops; observations stay until stopping */
+    session->tx_kind = SESSION_TX_NONE;
+    session_connection_end(session, CYRINX_SESSION_CONNECTION_FAILED,
+                           reason); /* transportFatal, or the reserve */
     set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_FAILED, reason, status);
 }
 
@@ -737,7 +829,9 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     default:
         break;
     }
-    if (!run_record_available(session)) {
+    /* A new run clears the connection: not while the live cursor has yet to
+     * learn how the last one ended (contract section 7.4). */
+    if (!run_record_available(session) || session_connection_outcome_unseen(session)) {
         return session_reject(session, CYRINX_STATUS_ERR_BUSY, CYRINX_SESSION_REASON_HISTORY_FULL);
     }
     if (session->epoch_counter == UINT64_MAX) {
@@ -745,7 +839,10 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     }
     session->epoch = ++session->epoch_counter;
     session->timer_token = 0; /* never carry an arming into a new epoch */
-    session->next_peer_handle = 0;
+    /* Peer and connection handles keep counting across epochs, so a handle
+     * from an earlier run never names something in this one. */
+    memset(&session->conn, 0, sizeof(session->conn));
+    session_transfer_reset(session); /* unclaimed messages of the last run go now */
     session->local_wire_id = 0;
     session->local_nonce = 0;
     session->generation = 0;
@@ -782,6 +879,7 @@ static cyrinx_abi_status_t handle_stop(cyrinx_session_engine_t *session,
         enter_stopping(session, session->lifecycle_reason);
         break;
     default:
+        session_transfer_cancel_all(session, CYRINX_SESSION_REASON_STOP_REQUESTED);
         enter_stopping(session, CYRINX_SESSION_REASON_STOP_REQUESTED);
         break;
     }
@@ -805,6 +903,11 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_RUNNING, CYRINX_SESSION_REASON_NONE,
                           CYRINX_STATUS_OK);
             memset(session->peers, 0, sizeof(session->peers));
+            memset(&session->conn, 0, sizeof(session->conn));
+            memset(session->retired_peer, 0, sizeof(session->retired_peer));
+            memset(session->retired_association, 0, sizeof(session->retired_association));
+            memset(session->retired_until, 0, sizeof(session->retired_until));
+            session->inbound_window_end = 0;
             session->busy_until = 0;
             session->deferrals = 0;
             session->collision_count = 0;
@@ -859,6 +962,8 @@ static cyrinx_abi_status_t handle_timer(cyrinx_session_engine_t *session,
     }
     if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
         expire_peers(session);
+        session_connection_timer(session);
+        session_transfer_timer(session);
     }
     if (session->pending.change_count == 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
@@ -903,6 +1008,14 @@ static cyrinx_abi_status_t handle_reset(cyrinx_session_engine_t *session,
     session->peers_ignored = 0;
     session->peers_evicted = 0;
     session->identity_suppressed = 0;
+    session->associations_ignored = 0;
+    session->retired_table_full = 0;
+    session->turns_reclaimed = 0;
+    session->turn_rejected = 0;
+    session->msg.messages_rejected = 0;
+    session->msg.blocks_duplicate = 0;
+    session->msg.acks_conflicting = 0;
+    session->msg.acks_rejected = 0;
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     return CYRINX_STATUS_OK;
 }
@@ -922,6 +1035,10 @@ static bool cursor_lagging(const cyrinx_session_engine_t *session) {
  * idle cursor never expires. */
 static bool cursor_expired(const cyrinx_session_engine_t *session, uint64_t now) {
     return session->cursor_id != 0 && cursor_lagging(session) && now >= session->cursor_lease_deadline;
+}
+
+bool session_cursor_expired(const cyrinx_session_engine_t *session) {
+    return cursor_expired(session, session->now);
 }
 
 static bool cursor_usable(const cyrinx_session_engine_t *session, uint64_t cursor) {
@@ -1083,6 +1200,20 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
         !duration_valid(config->bulk_airtime_ticks) || !duration_valid(config->reassembly_timeout_ticks)) {
         return false;
     }
+    /* Ended inbound attempts are remembered for the association lifetime and
+     * added at most once per admission window: the table must outlast that
+     * rate. An idle poll and its return, and the first grant after the
+     * hold-off (which may start after a retry's airtime) and its return, must
+     * fit before the link times out. */
+    uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
+    uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
+    if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||
+        config->idle_poll_ticks + 2u * (config->turn_lease_ticks + config->turn_latency_ticks) >=
+            config->link_timeout_ticks ||
+        3u * (config->turn_lease_ticks + config->turn_latency_ticks) + config->control_airtime_ticks >=
+            config->link_timeout_ticks) {
+        return false;
+    }
     /* A lease travels in whole units and must leave room for a return. */
     if (config->turn_lease_ticks % 256u != 0 || config->turn_lease_ticks > MAX_TURN_LEASE_TICKS ||
         config->turn_lease_ticks <= config->control_airtime_ticks) {
@@ -1093,6 +1224,8 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
            config->max_message_bytes >= 1 && config->max_message_bytes <= CYRINX_SESSION_MAX_MESSAGE &&
            config->outbound_capacity >= 1 && config->outbound_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
            config->mailbox_capacity >= 1 && config->mailbox_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
+           /* one inbound message and one terminal record always fit beside them */
+           config->outbound_capacity + config->mailbox_capacity <= CYRINX_SESSION_MAX_TRANSFERS - 2u &&
            config->frames_per_turn >= 1 && config->frames_per_turn <= 16 && config->max_rounds >= 1 &&
            config->max_rounds <= 64 && config->reserved2 == 0 && config->reserved3 == 0;
 }
@@ -1127,6 +1260,20 @@ static bool config_valid(const cyrinx_session_config_t *config) {
     return true;
 }
 
+static void release_storage(const cyrinx_session_allocator_t *allocator, cyrinx_session_engine_t *session) {
+    if (session->shadow_arena != NULL) {
+        allocator->release(allocator->context, session->shadow_arena);
+    }
+    if (session->arena != NULL) {
+        allocator->release(allocator->context, session->arena);
+    }
+    if (session->shadow != NULL) {
+        allocator->release(allocator->context, session->shadow);
+    }
+    allocator->release(allocator->context, session->queue);
+    allocator->release(allocator->context, session);
+}
+
 cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
                                           cyrinx_session_engine_t **out_session) {
     if (out_session == NULL || !config_valid(config)) {
@@ -1150,11 +1297,17 @@ cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
     }
     memset(session->queue, 0, queue_bytes);
     session->shadow = (cyrinx_session_engine_t *)allocator.allocate(allocator.context, sizeof(*session));
-    if (session->shadow == NULL) {
-        allocator.release(allocator.context, session->queue);
-        allocator.release(allocator.context, session);
+    size_t arena_bytes =
+        session_arena_bytes(config->max_message_bytes, config->outbound_capacity, config->mailbox_capacity);
+    session->arena = (uint8_t *)allocator.allocate(allocator.context, arena_bytes);
+    session->shadow_arena = (uint8_t *)allocator.allocate(allocator.context, arena_bytes);
+    if (session->shadow == NULL || session->arena == NULL || session->shadow_arena == NULL) {
+        release_storage(&allocator, session);
         return CYRINX_STATUS_ERR_INTERNAL;
     }
+    memset(session->arena, 0, arena_bytes);
+    memset(session->shadow_arena, 0, arena_bytes);
+    session->arena_bytes = arena_bytes;
     session->allocator = allocator;
     session->startup_timeout_ticks = config->startup_timeout_ticks;
     session->cursor_lease_ticks = config->cursor_lease_ticks;
@@ -1191,9 +1344,8 @@ void cyrinx_session_destroy(cyrinx_session_engine_t *session) {
         return;
     }
     cyrinx_session_allocator_t allocator = session->allocator;
-    allocator.release(allocator.context, session->shadow);
-    allocator.release(allocator.context, session->queue);
-    allocator.release(allocator.context, session);
+    memset(session->arena, 0, session->arena_bytes); /* no message bytes outlive the context */
+    release_storage(&allocator, session);
 }
 
 static void begin_result(cyrinx_session_step_result_t *result) {
@@ -1221,6 +1373,12 @@ static const input_handler_t handlers[] = {
     handle_release,
     handle_control_received,
     handle_tx_done,
+    session_handle_connect,
+    session_handle_disconnect,
+    session_handle_send,
+    session_handle_cancel,
+    session_handle_claim,
+    handle_bulk_received,
 };
 
 static cyrinx_abi_status_t dispatch(cyrinx_session_engine_t *session, const cyrinx_session_input_t *input) {
@@ -1266,6 +1424,7 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
                       session->generation >= generation_ceiling(session) - GENERATION_RESERVE;
     if (at_reserve) {
         memcpy(session->shadow, session, sizeof(*session));
+        memcpy(session->shadow_arena, session->arena, session->arena_bytes);
         session->probing = true;
         session->would_exhaust = false;
     }
@@ -1274,6 +1433,7 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
     if (at_reserve && session->would_exhaust) {
         cyrinx_session_engine_t *shadow = session->shadow;
         memcpy(session, shadow, sizeof(*session));
+        memcpy(session->arena, session->shadow_arena, session->arena_bytes);
         session->shadow = shadow;
         session->probing = false;
         session->result = result;
@@ -1295,7 +1455,10 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
         prune_runs(session);
     }
     if (result->disposition != CYRINX_SESSION_DISPOSITION_DISCARDED_STALE) {
-        discovery_pump(session); /* a stale callback never starts a transmission */
+        /* A stale callback never starts a transmission. The connection goes
+         * first: it pauses beacons while it lasts. */
+        session_connection_pump(session);
+        discovery_pump(session);
     }
     reschedule_timer(session);
     result->status = CYRINX_STATUS_OK;

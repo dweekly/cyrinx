@@ -1,0 +1,244 @@
+import CCyrinx
+import Foundation
+import Testing
+
+/// The TX_CONTROL bytes a step asked for, if any.
+func sentControl(_ step: SessionStep) -> [UInt8]? {
+    step.effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first.map { effect in
+        withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
+    }
+}
+
+/// A running engine that has heard one peer's beacon, driven by hand.
+final class HandPair {
+    let engine: SessionEngine
+    let peerId: UInt32
+    var inFlight: cyrinx_session_effect_t?
+
+    init(
+        heard: Bool = true, peerId: UInt32 = 0x0000_0042,
+        configure: (inout cyrinx_session_config_t) -> Void = { _ in }
+    ) throws {
+        self.peerId = peerId
+        engine = try SessionEngine(configure: configure)
+        let open = engine.step(CYRINX_SESSION_INPUT_START).effects(CYRINX_SESSION_EFFECT_OPEN_BEARER)[0]
+        note(engine.complete(open))
+        if inFlight != nil { done() }  // a beacon due at once
+        if heard {
+            hear(makeBeacon(sender: peerId, nonce: 7))
+            if inFlight != nil { done() }
+        }
+    }
+
+    var local: UInt32 { engine.snapshot().local_wire_id }
+    var connection: cyrinx_session_connection_view_t { engine.snapshot().connection }
+    var tag: UInt32 { connection.tag }
+    /// A turn message from the peer to this engine, or from it to the peer.
+    func turnIn(_ sequence: UInt8, lease: UInt8, close: Bool = false, tag: UInt32? = nil) -> [UInt8] {
+        makeTurn(
+            tag: tag ?? self.tag, sequence: sequence, lease: lease, close: close, from: peerId, to: local)
+    }
+    func turnOut(_ sequence: UInt8, lease: UInt8, close: Bool = false) -> [UInt8] {
+        makeTurn(tag: tag, sequence: sequence, lease: lease, close: close, from: local, to: peerId)
+    }
+
+    /// Remember a transmission a step asked for and return its bytes.
+    @discardableResult
+    func note(_ step: SessionStep) -> [UInt8]? {
+        if let effect = step.effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first { inFlight = effect }
+        return sentControl(step)
+    }
+
+    /// Finish the transmission in flight at `at` (default now).
+    @discardableResult
+    func done(at tick: UInt64? = nil) -> SessionStep {
+        if let tick { engine.now = tick }
+        let effect = inFlight!
+        inFlight = nil
+        let step = engine.step(CYRINX_SESSION_INPUT_TX_DONE) {
+            $0.epoch = effect.epoch
+            $0.token = effect.token
+        }
+        note(step)
+        return step
+    }
+
+    @discardableResult
+    func hear(_ bytes: [UInt8]) -> SessionStep {
+        let step = engine.receive(bytes)
+        note(step)
+        return step
+    }
+
+    /// Fire the armed timer and note any transmission it starts.
+    @discardableResult
+    func fire() -> SessionStep {
+        let step = engine.fireTimer()
+        note(step)
+        return step
+    }
+
+    /// CONNECT to the heard peer and run until the first request is on the air.
+    func connect() -> [UInt8]? {
+        let peer = engine.peers().first!
+        let step = engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
+        if let bytes = note(step) { return bytes }
+        // Listen before talk may defer the first request past the beacon just heard.
+        for _ in 0..<4 {
+            if let bytes = note(engine.fireTimer()) { return bytes }
+        }
+        return nil
+    }
+
+    /// Connect and be accepted: an active initiator holding the turn.
+    func activeInitiator() {
+        _ = connect()
+        done()
+        hear(makeAssociation(request: false, sender: peerId, target: local, tag: tag))
+    }
+}
+
+/// C3-18: association, turns and their wire format, driven by hand-built
+/// messages (independent encoder in SessionConnectionSupport.swift).
+@Suite struct CyrinxSessionAssociationTests {
+    @Test func theInitiatorRequestsHoldsOffGrantsAndAloneReclaims() throws {
+        let pair = try HandPair()
+        let request = try #require(pair.connect())
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+        #expect(
+            request == makeAssociation(request: true, sender: pair.local, target: pair.peerId, tag: pair.tag))
+        let requestDone = pair.engine.now + 1130
+        pair.done(at: requestDone)
+        pair.engine.now += 400
+        let accepted = pair.hear(
+            makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
+        #expect(accepted.commitCount == 1)
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+        #expect(pair.connection.role == CYRINX_SESSION_ROLE_INITIATOR)
+        #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
+        // Nothing before the hold-off: a duplicate request's acceptance could still be on the air.
+        #expect(sentControl(accepted) == nil)
+        // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units).
+        #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256)
+        let grant = try #require(pair.fire().effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first)
+        let idleLease: UInt8 = 13  // 3200 / 256 + 1 units: room for a return only
+        #expect(
+            withUnsafeBytes(of: grant.control) { Array($0.prefix(16)) }
+                == pair.turnOut(1, lease: idleLease))
+        #expect(pair.connection.turn == CYRINX_SESSION_TURN_REMOTE)
+        let grantDone = pair.engine.now + 890
+        pair.done(at: grantDone)
+        // The grant was lost: the turn comes back at lease + two latency bounds
+        // (the grant's delivery, then the return's), after their last tick.
+        #expect(pair.engine.timerDeadline == grantDone + 13 * 256 + 4001)
+        pair.engine.now = grantDone + 13 * 256 + 4000  // a return may still arrive at this tick
+        #expect(
+            sentControl(
+                pair.engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = pair.engine.timerToken })
+                == nil)
+        let reclaimed = pair.fire()
+        #expect(pair.engine.snapshot().turns_reclaimed == 1)
+        // An unanswered idle grant may have been too short for the responder: the next lends the full lease.
+        #expect(sentControl(reclaimed) == pair.turnOut(2, lease: 96))
+        // A late return of grant 1 is stale; the return of grant 2 is taken.
+        pair.done()
+        pair.hear(pair.turnIn(1, lease: 1).returned())
+        #expect(
+            pair.connection.turn == CYRINX_SESSION_TURN_REMOTE && pair.engine.snapshot().turn_rejected == 1)
+        pair.hear(pair.turnIn(2, lease: 1).returned())
+        #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
+    }
+
+}
+
+/// C3-18: commands, invalid transitions, the stop and failure cascades, and
+/// security on every path that adopts a request.
+@Suite struct CyrinxSessionConnectionRulesTests {
+    @Test func activeCloseIsSentInTurnAndRemoteCloseEndsTheConnection() throws {
+        let pair = try HandPair()
+        pair.activeInitiator()
+        let id = pair.connection.id
+        let closing = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = id }
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSING.rawValue)
+        pair.note(closing)
+        let close = pair.inFlight == nil ? sentControl(pair.fire()) : sentControl(closing)
+        #expect(close == pair.turnOut(0, lease: 0, close: true))
+        #expect(
+            pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = id }.disposition
+                == CYRINX_SESSION_DISPOSITION_JOINED.rawValue)
+        #expect(pair.done().commitCount == 1)
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_LOCAL_CLOSE.rawValue)
+        // The other side of the same exchange.
+        let remote = try HandPair()
+        remote.activeInitiator()
+        remote.hear(remote.turnIn(0, lease: 0, close: true, tag: remote.tag &+ 1))
+        #expect(remote.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+        remote.hear(remote.turnIn(0, lease: 0, close: true))
+        #expect(remote.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+        #expect(remote.connection.reason == CYRINX_SESSION_REASON_REMOTE_CLOSE.rawValue)
+        // A terminal connection ignores everything after.
+        remote.hear(
+            makeAssociation(request: false, sender: remote.peerId, target: remote.local, tag: remote.tag))
+        #expect(remote.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+    }
+
+    /// Security review, 2026-12-01: every path that can adopt an association
+    /// request (a new inbound connection, a repeated request, a responder
+    /// following a newer attempt, the crossed-request answer, and a newer
+    /// attempt superseding that answer) refuses a nonzero security field, and a
+    /// peer advertising security, alike.
+    @Test func noPathAdoptsARequestThatRequiresSecurity() throws {
+        enum Path: CaseIterable { case inbound, repeated, newerAttempt, crossed, supersedingCrossed }
+        for path in Path.allCases {
+            for viaPeer in [false, true] {
+                // The crossed case needs our wire id below the peer's.
+                let pair = try HandPair(heard: !viaPeer, peerId: 0xFFFF_FFF0)
+                if viaPeer {
+                    // The peer advertises a mechanism in its beacon; requests carry none.
+                    pair.hear(makeBeacon(sender: pair.peerId, nonce: 7, flags: 1 << 2))
+                    if pair.inFlight != nil { pair.done() }
+                }
+                let me = pair.local
+                let security: UInt8 = viaPeer ? 0 : 1
+                func request(_ tag: UInt32, security: UInt8) -> [UInt8] {
+                    makeAssociation(
+                        request: true, sender: pair.peerId, target: me, tag: tag, security: security)
+                }
+                // Only a new inbound request can meet a peer advertising security: a
+                // beacon change fails a live connection first, and CONNECT refuses it.
+                if viaPeer && path != .inbound { continue }
+                switch path {
+                case .inbound:
+                    pair.hear(request(0x10_0001, security: security))
+                case .repeated, .newerAttempt:
+                    pair.hear(request(0x10_0001, security: 0))
+                    if pair.inFlight != nil { pair.done() }
+                    #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
+                    pair.engine.now += 3000  // a newer attempt comes a retry later
+                    pair.hear(request(path == .repeated ? 0x10_0001 : 0x10_0002, security: security))
+                    // A secure request from the live peer fails it in place (checked before any
+                    // supersession or peer admission).
+                    #expect(pair.connection.id == 1)
+                case .crossed, .supersedingCrossed:
+                    _ = pair.connect()
+                    pair.done()
+                    // Superseding: our request was answered crossed, then a newer attempt replaces it.
+                    let superseding = path == .supersedingCrossed
+                    pair.hear(request(0x10_0003, security: superseding ? 0 : security))
+                    if superseding {
+                        pair.done()  // our acceptance of the crossed request
+                        pair.engine.now += 3000
+                        pair.hear(request(0x10_0004, security: security))
+                        #expect(pair.connection.id == 1 && pair.tag == 0x10_0003)
+                    }
+                }
+                #expect(
+                    pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue, "\(path) \(viaPeer)")
+                #expect(pair.connection.reason == CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY.rawValue)
+                let answered = pair.inFlight.map { effect in withUnsafeBytes(of: effect.control) { $0[0] } }
+                #expect(answered != 0x13, "\(path) \(viaPeer): no acceptance sent")
+            }
+        }
+    }
+}

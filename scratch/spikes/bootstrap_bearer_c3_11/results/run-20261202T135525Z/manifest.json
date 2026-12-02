@@ -1,0 +1,130 @@
+{
+ "utc": "2026-12-02T14:04:18Z",
+ "wall_s": 532.5,
+ "workers": 22,
+ "python": "3.12.3",
+ "numpy": "2.5.4",
+ "scipy": "1.18.1",
+ "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+ "host": "trogdor",
+ "evidence_label": "simulated and retained replay; not over-the-air evidence",
+ "master_seed": 2026113011,
+ "trials": 7600,
+ "scheduled_trials": 7600,
+ "stop_reason": null,
+ "code_sha256": {
+  "scratch/spikes/bootstrap_bearer_c3_11/preregistration.json": "6cab69173da217724b9bdafa3ab983ea0f14aae60c3e8e881449d626e535b0ac",
+  "scratch/spikes/bootstrap_bearer_c3_11/spike.py": "f037e48f514d9eef92e226af55f973973e3232d1bd1f925f39a1f85c7557b0d8",
+  "scratch/spikes/bootstrap_bearer_c3_11/dcss.py": "11d39a8c931eb760739b360605a5bc2a8bfa067a09797af827137f3361c22c1b",
+  "scratch/spikes/bootstrap_bearer_c3_11/mfsk_stream.py": "de4d72144fa5257d59eb53b0056a462e9856fd5753cade0ff607f6395e9771bf",
+  "scratch/hw20k/mfsk.py": "1d56dd45523d986299e996b448a67b48e9a5034936d9948d1d4f91acabf64693",
+  "scratch/hw20k/rs16.py": "9726a9864f42fc93ddb97a14aa614fc535263c41b980e68b259619f6d19401d7",
+  "scratch/hw20k/modem.py": "4f552896d4142f29acc52152431bb92882415cc947f1e54bdf86786c48aecf4d",
+  "scratch/garage/acquire.py": "d74f60119d728d2ae6122ef57ad9338e7dfd19d6ab2c044788f1ac08e546a200",
+  "scratch/hw20k/freqresp.py": "f3563f256c218f188126c215a914ceb505c1d8948964996ac97d490a06e73011"
+ },
+ "input_sha256": {
+  "crosscal-desk-2p5ft-after-level-drop-20261110T185549.npz": "2be91463831b99c1279c7fb092c5e9c651746cfd9f871e0e9d4abec120503f4b",
+  "crosscal-desk-2p5ft-run1-20261110T173516.npz": "2d5562f667481e773998d8f0688530cf6791cae3b8186073261c77d8093c8998",
+  "crosscal-desk-2p5ft-run2-20261110T173626.npz": "942e7e1fe6509cff0923fcd2fb4b1c87611c02497581ee801062e2c0e0697657",
+  "crosscal-desk-evening-run1-20261110T214407.npz": "c96112ac87ccc197de48949c7eba3eb12b7e82d2edd7d2e4a9b933a4021c561b",
+  "crosscal-desk-rotated-run1-20261111T102735.npz": "e4b57a0b8f8ee2314263b31364f1baf937fd680aa8987cbdd4af430db2a8f5bc",
+  "selfcal-retention-check-20261110T172114.npz": "7e9fe445188c9eea581d6b93da4313e6d87d4ede938ddcf2dbbdd3690158e0b3",
+  "ladder-desk-2p5ft-amp0.06-down-20261110T184627.npz": "c60172405509255bb5b2684882f99c57505540c6cb3cd6e94cdbcd3f367dec32",
+  "ladder-desk-2p5ft-amp0.06-up-20261110T184803.npz": "787747a0cdfd2486ee7c3aed70b54dd0f137f0a193e85e7f36a37ba3447f065d",
+  "ladder-desk-2p5ft-amp0.125-down-20261110T184346.npz": "ec4f67aa65b3e43085c7866dfc0388490ab555fa6db857b3a264c537a5934b65",
+  "ladder-desk-2p5ft-amp0.125-up-20261110T184526.npz": "f536a5574f5fd00c2d24eaa69cf6d303ee0b8090e94a80f64a800942b7270e26",
+  "ladder-desk-2p5ft-amp0.25-down-20261110T184104.npz": "fb0783e918fca007596bd0d90ee31fdf7bca12302a70de21ba65e69534b06ade",
+  "ladder-desk-2p5ft-amp0.25-up-20261110T184245.npz": "0df8d2a68d17793cdc0336e47737e8ce7f3f094bdbe4e8730808e37ba56ed679",
+  "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044.npz": "12a690bdbb907692f55096372a3ba3ab989f2f0dcbf9a57ae6263b5445f07aca",
+  "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242.npz": "788657d31fe28d8a5f8e71da0bb58a7cea91fa5e538486cf97faba1d91150ef4",
+  "ladder-desk-2p5ft-down-20261110T174246.npz": "6de1c064573500c5781c01ea8642c9181d65f7514162bda530acba87869c744d",
+  "ladder-desk-2p5ft-pass2-down-20261110T175739.npz": "d8d33efdc41fd0f64311e6d80489c664c05b10cbc7ce282ea6a14291549ff135",
+  "ladder-desk-2p5ft-pass2-up-20261110T180424.npz": "8095aa54b105010778480980840dd1171be4795b1a91dcfe64f2cd4a83e6c7e8",
+  "ladder-desk-2p5ft-pass3-down-20261110T182348.npz": "f7f250efdf6bb1946c0bf9a893525b1aeee40318e9f1eaccf32d186c7ef3e02b",
+  "ladder-desk-2p5ft-pass3-up-20261110T182800.npz": "d3fff5e87a423fb1eeab7735635342c1b4bf6a9b15fbd921afa52055b3329ec4",
+  "ladder-desk-2p5ft-quiet-amp0.125-down-20261110T185249.npz": "bf47b3d9814d7718404b6059f5c23438638089ec14bbe7736bafc7fe2359298d",
+  "ladder-desk-2p5ft-quiet-amp0.25-down-20261110T185112.npz": "401bf914228de7f08f46b96d60fce4e478a695669ff1bcd387f8b812b68ba6fc",
+  "ladder-desk-2p5ft-quiet-amp0.5-down-20261110T184935.npz": "04449571804f2805bf88283dcd92dd274e44573629b1a8b6034d9d754fc7b6e4",
+  "ladder-desk-2p5ft-repeat-down-20261110T180727.npz": "6f2d8b01fb84567303b1d25848339d70d6cf722125cfa1379145e71a5326069d",
+  "ladder-desk-2p5ft-repeat-up-20261110T181820.npz": "8f64a4c02ba964b40a10b2a49236e5e10016db4aa8e5c7d3e6264b9795eeed08",
+  "ladder-desk-2p5ft-repeat3-down-20261110T183024.npz": "b719e1372a5e56e1358d396bc92f1c9dc97c00bf588d85ce91a36815ac0d9516",
+  "ladder-desk-2p5ft-repeat3-up-20261110T183550.npz": "20546ba8ceaf0baddb65aab1a285c0266888b73f81873afe668b723887d841ec",
+  "ladder-desk-2p5ft-up-20261110T174746.npz": "abe475fbb36fbc9ce604910f8c97f0eaf7d06d506b590aac4ea70d1bc5042ef2",
+  "ladder-desk-evening-pass4-down-20261110T214416.npz": "73a159457be0f2899997a2575df6cac137f7415e76a029d4f76767ad9264bd10",
+  "ladder-desk-evening-pass4-up-20261110T214859.npz": "072eb9a60a5e48756397decd302ef938bdc455c66340233abf3f798d0edabe00",
+  "ladder-desk-evening-pass5-down-20261110T221440.npz": "aedb5487f506975308ccce406ff0b18b289ae8e0e32bf3199aba07793f5b2d38",
+  "ladder-desk-evening-pass6-down-20261110T222230.npz": "fb423be60b6968ffaea62e1eabba7e450acd8a8eccd2b2d54f6b5a29cce58077",
+  "ladder-desk-evening-repeat4-down-20261110T215057.npz": "d697f6ab9b4e3dc3e1f7f94ff9cc220bade3c6f872971156924d0ab033a74eb2",
+  "ladder-desk-evening-repeat4-up-20261110T215818.npz": "5ec783322015697aa5c502125473eb634993c70509ef1a210a41d06b455c812f",
+  "ladder-desk-evening-repeat6-down-20261110T223143.npz": "ed60949a862e29af142088195e26b00f2b83f0cf12aa46353674c2df6c610a9e",
+  "ladder-desk-evening-speakers-down-20261110T231118.npz": "9a040e8c85b9f2e4a7aff4e63280b641bfc01bc2a66f2596e28d1f72e2c7bfc8",
+  "ladder-desk-evening-speakers2-down-20261110T233205.npz": "7c9929fec7592772eca6bf74b02910d0f03522568a6dd421e8c4e7bfcf2c085a",
+  "ladder-desk-rotated-repeat6-down-20261111T102846.npz": "73b5c3d4ccd4cb6114420034c36cd103594c2c48d82a4fd42754a974a5fd8167",
+  "ladder-moto-20cm-20261130-down-20261130T230508.npz": "0bfd3511dc59608f8b8c66a80e765fedd3cb873b296362079fa022b8f19f587a",
+  "ladder-moto-20cm-20261130-up-20261130T231553.npz": "827a9bc8da2cbe5b704b45c24bcec50509dfa466d2386ae256ff6cfcc0cae445",
+  "ladder-moto-20cm-speakers-20261130-down-20261130T231953.npz": "dbb8bc14877b5826f3d214059e117f6efd12aceb9c2f26cabaa58fa0e8267191",
+  "ladder-pixel-63cm-20261130-down-20261130T230901.npz": "0584e5ed63487a6568738e6467992736273862a99fffdd178aa92f22c5b9206b",
+  "ladder-pixel-63cm-20261130-up-20261130T231701.npz": "7bb4e35fba58e18918c706305f45a4603c00101d99e32db978a35eb642331b33",
+  "ladder-pixel-63cm-speakers-20261130-down-20261130T233041.npz": "12ff0fc9c717f1dc6d92e304dfac287b9864049321494f020286e771494a5b1d"
+ },
+ "missing_inputs": [],
+ "preregistration_commit": "84e9b7f",
+ "preregistration_committed_utc": "2026-12-01T07:38:53Z",
+ "channels": {
+  "2p5ft-after-level-drop-m2p": {
+   "source": "crosscal-desk-2p5ft-after-level-drop-20261110T185549",
+   "link": "m2p",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "2p5ft-run1-m2p": {
+   "source": "crosscal-desk-2p5ft-run1-20261110T173516",
+   "link": "m2p",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "2p5ft-run1-p2m": {
+   "source": "crosscal-desk-2p5ft-run1-20261110T173516",
+   "link": "p2m",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "2p5ft-run2-m2p": {
+   "source": "crosscal-desk-2p5ft-run2-20261110T173626",
+   "link": "m2p",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "2p5ft-run2-p2m": {
+   "source": "crosscal-desk-2p5ft-run2-20261110T173626",
+   "link": "p2m",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "evening-run1-m2p": {
+   "source": "crosscal-desk-evening-run1-20261110T214407",
+   "link": "m2p",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "evening-run1-p2m": {
+   "source": "crosscal-desk-evening-run1-20261110T214407",
+   "link": "p2m",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "rotated-run1-m2p": {
+   "source": "crosscal-desk-rotated-run1-20261111T102735",
+   "link": "m2p",
+   "main_tap": 240,
+   "support": "ok"
+  },
+  "rotated-run1-p2m": {
+   "source": "crosscal-desk-rotated-run1-20261111T102735",
+   "link": "p2m",
+   "main_tap": 240,
+   "support": "ok"
+  }
+ }
+}
