@@ -7,7 +7,7 @@
 
 // A probe is told its profile in one of two ways: a key naming one of the fixed test geometries
 // below, or "registered:<id>" naming a profile in the library's registry. A registered profile
-// is looked up through the v2 type, so the scrambled ones are reachable.
+// is looked up through the v2 type in the whole registry, so scrambled and desk profiles are reachable.
 #define REPLAY_REGISTERED_PREFIX "registered:"
 
 // Whether the argument is of the "registered:<id>" form at all. An argument of that form that
@@ -27,7 +27,7 @@ static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *
     }
     *out = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                  .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
-    return cyrinx_profile_v2_get_by_id((uint32_t)id, out) == CYRINX_STATUS_OK;
+    return cyrinx_profile_v2_get_by_id_all((uint32_t)id, out) == CYRINX_STATUS_OK;
 }
 
 // The key of a test geometry: decimal digits and nothing else. False for anything that is not,
