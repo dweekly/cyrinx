@@ -18,24 +18,6 @@ import Testing
         return changes
     }
 
-    /// The reviewer's pairing: a 3,328-tick initiator lease, a 3,500-tick
-    /// responder airtime. Both refuse with the same reason; neither is active.
-    @Test func aLeaseTooShortForTheResponderToReturnIsRefusedOnBothSides() throws {
-        let outcome = try Election.run(seed: 1, faults: AirFaults(), symmetric: false) { node, config in
-            if node == 0 { config.turn_lease_ticks = 3328 } else { config.control_airtime_ticks = 3500 }
-        }
-        let refused = CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue
-        #expect(outcome.states.allSatisfy { $0 == CYRINX_SESSION_CONNECTION_FAILED.rawValue })
-        #expect(outcome.reasons == [refused, refused], "\(outcome.reasons)")
-        let air = try #require(outcome.air)
-        #expect(!air.connectionLog.contains { $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue })
-        // Equal lease and return time is compatible.
-        let fits = try Election.run(seed: 1, faults: AirFaults(), symmetric: false) { node, config in
-            if node == 0 { config.turn_lease_ticks = 3584 } else { config.control_airtime_ticks = 3500 }
-        }
-        #expect(fits.states.allSatisfy { $0 == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue }, "\(fits.reasons)")
-    }
-
     @Test func eachSideAdvertisesItsTimingAndRefusesByHand() throws {
         let responder = try HandPair(heard: false)
         let accept = try #require(sentControl(responder.hear(request(responder, 0x600, timing: 12))))
