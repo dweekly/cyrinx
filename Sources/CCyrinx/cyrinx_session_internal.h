@@ -60,11 +60,13 @@ typedef struct session_connection {
 } session_connection_t;
 
 /* Inbound attempts that ended here, so a late retry of one never reopens it
- * after another connection has come and gone. Each is kept until its
- * requester's retries are over, at most SESSION_RETIRED_PER_PEER per sender;
- * a full table replaces its oldest entry. */
-#define SESSION_RETIRED_ATTEMPTS 16u
+ * after another connection has come and gone. Each entry lives until its
+ * requester's retries are over; a sender holds at most
+ * SESSION_RETIRED_PER_PEER live entries (its own oldest gives way) and never
+ * takes another sender's live entry, so a new attempt with no room is refused.
+ * The table holds every observable peer at its limit. */
 #define SESSION_RETIRED_PER_PEER 4u
+#define SESSION_RETIRED_ATTEMPTS (CYRINX_SESSION_MAX_PEERS * SESSION_RETIRED_PER_PEER)
 
 /* The final three generations of an epoch are the shutdown reserve. */
 #define GENERATION_RESERVE 3u

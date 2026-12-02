@@ -49,26 +49,44 @@ static uint64_t retry_span(const cyrinx_session_engine_t *session) {
     return (uint64_t)session->establish_attempts * one;
 }
 
-/* Remember an inbound attempt that ended here. A sender keeps at most
- * SESSION_RETIRED_PER_PEER entries (its oldest is replaced): an honest
- * requester has one attempt at a time, so that covers its retries, and no
- * sender can fill the table to lock others out. Otherwise a free (expired)
- * entry, else the oldest in the table. */
-static void retire(cyrinx_session_engine_t *session, uint32_t peer, uint32_t association) {
-    uint32_t own = 0;
-    uint32_t own_oldest = 0;
-    uint32_t oldest = 0;
+/* Entries `peer` holds that are still live, and the oldest of them. */
+static uint32_t live_entries(const cyrinx_session_engine_t *session, uint32_t peer, uint32_t *oldest) {
+    uint32_t count = 0;
     for (uint32_t i = 0; i < SESSION_RETIRED_ATTEMPTS; i++) {
-        if (session->retired_until[i] < session->retired_until[oldest]) {
-            oldest = i;
-        }
         if (session->retired_peer[i] == peer && session->now < session->retired_until[i]) {
-            own_oldest =
-                own == 0 || session->retired_until[i] < session->retired_until[own_oldest] ? i : own_oldest;
-            own++;
+            *oldest = count == 0 || session->retired_until[i] < session->retired_until[*oldest] ? i : *oldest;
+            count++;
         }
     }
-    uint32_t slot = own >= SESSION_RETIRED_PER_PEER ? own_oldest : oldest;
+    return count;
+}
+
+/* Where an attempt from `peer` would be remembered: its own oldest live
+ * entry when it holds SESSION_RETIRED_PER_PEER, else a free (expired or
+ * empty) one. Never another sender's live entry; SESSION_RETIRED_ATTEMPTS
+ * when there is no room, and admission then refuses the attempt. */
+static uint32_t retire_slot(const cyrinx_session_engine_t *session, uint32_t peer) {
+    uint32_t oldest = 0;
+    if (live_entries(session, peer, &oldest) >= SESSION_RETIRED_PER_PEER) {
+        return oldest;
+    }
+    for (uint32_t i = 0; i < SESSION_RETIRED_ATTEMPTS; i++) {
+        if (session->now >= session->retired_until[i]) {
+            return i;
+        }
+    }
+    return SESSION_RETIRED_ATTEMPTS;
+}
+
+/* Remember an attempt that ended here as its responder, whatever ended it,
+ * for as long as its requester could still retry it. Admission reserved the
+ * room; if a slot was somehow taken since, the sender's own oldest entry
+ * gives way, never another sender's. */
+static void retire(cyrinx_session_engine_t *session, uint32_t peer, uint32_t association) {
+    uint32_t slot = retire_slot(session, peer);
+    if (slot == SESSION_RETIRED_ATTEMPTS && live_entries(session, peer, &slot) == 0) {
+        return; /* unreachable while admission reserves room */
+    }
     session->retired_peer[slot] = peer;
     session->retired_association[slot] = association;
     session->retired_until[slot] = session_add_ticks(session->now, retry_span(session));
@@ -94,13 +112,7 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
         conn->requesting = false;
         conn->accept_pending = false;
         conn->close_pending = false;
-        /* An attempt refused for security, version or timing is refused
-         * again if retried; only one that was or could have been accepted
-         * needs remembering. */
-        if (conn->role == CYRINX_SESSION_ROLE_RESPONDER &&
-            reason != CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY &&
-            reason != CYRINX_SESSION_REASON_VERSION_MISMATCH &&
-            reason != CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE) {
+        if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
             retire(session, conn->peer_wire_id, conn->association);
         }
     }
@@ -311,6 +323,12 @@ static bool inbound_admitted(cyrinx_session_engine_t *session, const session_ass
         session->associations_ignored++;
         return false;
     }
+    if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
+        /* Fail closed: no room to remember this attempt once it ends (every
+         * entry is another sender's, still live). */
+        session->associations_ignored++;
+        return false;
+    }
     session->inbound_window_end = session_add_ticks(session->now, session->establish_retry_ticks);
     return true;
 }
@@ -349,8 +367,10 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         } else if (conn->requesting) {
             /* Both requested (even with equal association ids): the smaller
              * wire id answers, the larger waits for its own answer. */
-            if (retired(session, request)) {
-                session->associations_ignored++; /* the peer's retry of an attempt that ended here */
+            if (retired(session, request) ||
+                retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
+                /* the peer's retry of an attempt that ended here, or no room to remember this one */
+                session->associations_ignored++;
             } else if (session->local_wire_id < request->sender) {
                 adopt_request(session, request, peer);
             } else {
@@ -374,7 +394,11 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
              * never displaces the newer one. */
             if (inbound_admitted(session, request)) {
                 set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_SUPERSEDED);
-                open_inbound(session, request, peer);
+                if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
+                    session->associations_ignored++; /* the abandoned attempt took the last room */
+                } else {
+                    open_inbound(session, request, peer);
+                }
             }
         } else {
             session->associations_ignored++;

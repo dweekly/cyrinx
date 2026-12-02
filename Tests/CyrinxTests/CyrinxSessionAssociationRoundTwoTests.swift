@@ -210,6 +210,42 @@ import Testing
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
     }
 
+    @Test func anAttemptRefusedForTimingIsRememberedToo() throws {
+        let pair = try HandPair(heard: false)
+        pair.hear(request(pair, 0x620, timing: 12))
+        pair.done()
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
+        pair.engine.now += 3000
+        pair.hear(request(pair, 0x620, timing: 12))  // replayed
+        #expect(pair.connection.id == 1 && pair.inFlight == nil)
+    }
+
+    /// Forged senders can fill the table for one lifetime: a new sender is
+    /// then refused, a sender that already holds entries is not, and entries
+    /// free up when their lifetime ends.
+    @Test func aTableFilledByForgedSendersFailsClosedForNewSendersOnly() throws {
+        let pair = try HandPair(heard: false)
+        func attempt(_ sender: UInt32, _ tag: UInt32) {
+            pair.hear(makeAssociation(request: true, sender: sender, target: pair.local, tag: tag))
+            while pair.inFlight != nil { pair.done() }
+            if pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+                pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id }
+            }
+            pair.engine.now += 3000
+        }
+        for round: UInt32 in 0..<4 {
+            for sender: UInt32 in 0x1000..<0x1008 { attempt(sender, round << 8 | (sender & 0xFF) + 1) }
+        }
+        #expect(pair.connection.id == 32, "every entry is live")
+        attempt(0x2000, 0x50)
+        #expect(pair.connection.id == 32, "a new sender is refused")
+        attempt(0x1000, 0x60)
+        #expect(pair.connection.id == 33, "a sender with entries gives up its own oldest")
+        pair.engine.now += 8 * (9 * 3000 + 3200 + 2000)  // one lifetime
+        attempt(0x2000, 0x51)
+        #expect(pair.connection.id == 34 && pair.connection.peer_wire_id == 0x2000)
+    }
+
     @Test func theLastRequestsReplyWindowIncludesItsLastTick() throws {
         let pair = try HandPair { $0.establish_attempts = 1 }
         _ = pair.connect()
