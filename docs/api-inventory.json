@@ -41,7 +41,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 597,
+   "experimental": 614,
    "replace": 126,
    "retain": 45
   },
@@ -2644,6 +2644,30 @@
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
    "fingerprint": "eb9467fe0c0e2b98a1e972e88175c2edac7c87a512f2139fad0719cb941b870f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_measure_clock_offset",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_measure_clock_offset",
+   "declaration": "cyrinx_abi_status_t cyrinx_measure_clock_offset(const cyrinx_profile_v2_t *profile, const cyrinx_measure_channel_t *recording, double max_abs_ppm, const cyrinx_measure_allocator_t *allocator, cyrinx_measure_clock_result_t *out_result);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "f02b3dfdda37b883bc8035ff46773962fd89f831b5f78751bd54ceaad564dc28",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -5445,6 +5469,116 @@
    "replacement": "plan:C3-20a"
   },
   {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_MIN_COHERENCE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_MIN_COHERENCE",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_MIN_COHERENCE 0.5",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "35fd27553c0d7d39890c5a5200d582ae445f50a908748f82355a4e4a412bb439",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_MIN_EFFECTIVE_BIN_FRACTION 0.1",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "84a9ec363579532d9adbb4f93084994b09f473b4b39023f9d12468825fbe14be",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_PASSES",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_PASSES",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_PASSES 2",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "fad782190caa244a4e9f76d80521144cda3b1377a202f3fb5241e3038419b449",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_RESULT_ABI_VERSION",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_RESULT_ABI_VERSION",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_RESULT_ABI_VERSION 1u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "ef1cef579754ae96bc33e024c556a8335ef039db530964c995ab953b9bb6ae0f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE",
+   "declaration": "#define CYRINX_MEASURE_CLOCK_RESULT_V1_SIZE 48u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2f6a1ead93ce7b9a67b6a8b9f6e648d214c7f78050fbee830b745d50124af26f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
    "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_DECAY_MIN_REGRESSION_BLOCKS",
    "language": "c",
    "kind": "c.macro",
@@ -6270,6 +6404,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "e46897b2d910082b23228b7930e6c0d71773f4876e57f8e38cde4ed5b3b11242",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_MEASURE_MAX_CLOCK_PPM",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_MEASURE_MAX_CLOCK_PPM",
+   "declaration": "#define CYRINX_MEASURE_MAX_CLOCK_PPM 1000.0",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "f4bc379fa5c8c954f87d035011103128d8e78e1696b9acdd4fe1fe3e6b5dfbe4",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -12594,6 +12750,190 @@
    "replacement": "plan:C3-20a"
   },
   {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.abi_version",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.abi_version",
+   "declaration": "uint32_t abi_version;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 1,
+   "fingerprint": "043b0ca56051fe40a2d0b458f2f83ae381eaf597665a211101940d75eb07ed7d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.coherence",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.coherence",
+   "declaration": "double coherence;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 6,
+   "fingerprint": "4d71b5bc3cdbdeccfb8465b6696432fb3fe28f9f6b4c0a7a5211a1025f25103f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.effective_bin_fraction",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.effective_bin_fraction",
+   "declaration": "double effective_bin_fraction;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 7,
+   "fingerprint": "3af5f34a7f2771423873c657e7e8c7ca5278a49d4896c77a8acb49c101280aea",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.passes",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.passes",
+   "declaration": "uint32_t passes;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 3,
+   "fingerprint": "fb121e7c4c3c845f01cf0095cd4fdb02c0506a80d1b86c58aba3ac8335fe103b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.ppm",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.ppm",
+   "declaration": "double ppm;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 5,
+   "fingerprint": "a21fefdea7e102bc0de8ada3cd3b2bc9e63b26d65cf16414f3c708326dc868f2",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.recording_samples",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.recording_samples",
+   "declaration": "uint64_t recording_samples;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 4,
+   "fingerprint": "6f6cc10481bcff927fc073c4c4a991b83df2273a6a99c5d031c4f994cda99a7c",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.struct_size",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.struct_size",
+   "declaration": "uint32_t struct_size;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 0,
+   "fingerprint": "f4e735bb0e4216990b63a66cee6478f16e2103ec722f23c8c4bd6a38e532cb91",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_measure_clock_result.validity",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_measure_clock_result.validity",
+   "declaration": "uint32_t validity;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 2,
+   "fingerprint": "72c288c25e29f5fa937ff3f7f825bc6cd73a381c6bb8fa37e80aca3bd631ebff",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
    "id": "c:CCyrinx:c.property:cyrinx_measure_decay_reading.ms",
    "language": "c",
    "kind": "c.property",
@@ -18522,6 +18862,28 @@
    "replacement": "plan:C3-20a"
   },
   {
+   "id": "c:CCyrinx:c.tag.struct:cyrinx_measure_clock_result",
+   "language": "c",
+   "kind": "c.tag.struct",
+   "path": "cyrinx_measure_clock_result",
+   "declaration": "struct cyrinx_measure_clock_result",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "a075c594602e1bc70599110c05dcd451475f685b2a73be4087b71038cf305d02",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
    "id": "c:CCyrinx:c.tag.struct:cyrinx_measure_decay_reading",
    "language": "c",
    "kind": "c.tag.struct",
@@ -19280,6 +19642,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "1796449345009c2839dfd99eaf4cd6164e417e5afe08f11136d14979fe05b261",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-20a canonical link measurements over caller-supplied PCM (docs/MEASUREMENTS.md). Experimental until C3-20a's merge gate, which includes C3-16's on-device evidence, passes.",
+   "compatibility": "No compatibility promise before C3-20a promotes; the v1 input and result layouts are pinned by _Static_asserts in cyrinx_measure*.c and the CyrinxMeasure* Swift tests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-20a"
+  },
+  {
+   "id": "c:CCyrinx:c.typealias:cyrinx_measure_clock_result_t",
+   "language": "c",
+   "kind": "c.typealias",
+   "path": "cyrinx_measure_clock_result_t",
+   "declaration": "typedef struct cyrinx_measure_clock_result cyrinx_measure_clock_result_t;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_measure.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "273a26a8d179faf625ad0a7c87ac0a99daf09046fd69738af7f2d835410968c5",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

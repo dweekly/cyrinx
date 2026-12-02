@@ -6,8 +6,8 @@ Before two devices pick how to talk over sound, each needs to know a few facts
 about the path between them: how loud the room is, whether a recording is
 clipped or broken, whether a phone's two "microphones" are really one, how
 the room echoes a known test sound, how much of that echo arrives too late
-for a given guard interval between symbols, and how far apart two devices are.
-These used to be computed only by Python
+for a given guard interval between symbols, how far apart two devices are, and
+how far apart their sample clocks run. These used to be computed only by Python
 research scripts on a laptop. They are now C functions in the library, which
 take recordings the caller already has and return numbers, each with a stated
 reason whenever the recording cannot support a number.
@@ -42,6 +42,7 @@ interleaved stereo are all accepted without copying.
 | `cyrinx_measure_chirp_arrivals` | measurement | the first-arrival positions of one chirp shape in a recording |
 | `cyrinx_measure_two_way_range` | measurement (arithmetic) | the BeepBeep distance from the four arrival times of one pair of chirps, with the stated assumptions it rests on |
 | `cyrinx_measure_beepbeep` | measurement | the distance from four arrival lists: chirps matched across the two recordings, the median over every usable pair, its spread |
+| `cyrinx_measure_clock_offset` | measurement | the sample-clock offset between the sending and recording devices, from one frame of a registered profile |
 | `cyrinx_measure_guard_policy` | **policy**, version 1 | the smallest candidate guard whose late share is at or below a threshold the caller supplies, or why there is none |
 
 ### Measurements and policy
@@ -62,6 +63,8 @@ interleaved stereo are all accepted without copying.
 | `distance_m`, `spread_m`, `pairs` | measurement | as `rangefind.estimate` |
 | `temperature_c`, `self_distance_a_m`, `self_distance_b_m`, `max_clock_offset_ppm` | stated assumptions | not measured; each bounds the range's accuracy, and the result echoes the speed of sound and self-distance term they imply |
 | `clock_error_bound_m` | derived bound | what the stated clock bound alone could move the range |
+| `ppm`, `coherence`, `effective_bin_fraction` | measurement | the clock-corrected receiver's estimate, two passes, and the evidence it rests on |
+| `CYRINX_MEASURE_CLOCK_MIN_COHERENCE`, `_MIN_EFFECTIVE_BIN_FRACTION` | declared acceptance limits | below either there is no frame to measure, not a small offset |
 | `max_late_fraction` | **policy input** | the threshold; nothing in the library chooses it |
 | `decision`, `guard_samples` | **policy output** | `cyrinx_measure_guard_policy` version 1 |
 
@@ -119,6 +122,20 @@ median distance over every usable pair, as `rangefind.estimate` does. The speed
 of sound (from a stated temperature), each device's speaker-to-own-microphone
 distance and the clocks' offset are assumptions the caller states; they are
 echoed in the result and bound its accuracy.
+
+## Clock offset
+
+`cyrinx_measure_clock_offset` calls the estimator the clock-corrected receiver
+uses (`cyrinx_internal_clock_correct`, in the codec since #132): the slide
+between the frame's two training symbols, found by search within +/-150 ppm in
+two passes. It is the one entry point that also allocates through the codec's
+own `malloc`, inside that estimator; a failure there is reported as an error,
+not as a missing frame. Before an offset is reported the first pass must show
+the frame's training: coherence between the two training symbols of at least
+0.5, spread over at least a tenth of their bins. The 12 retained 2026-11-30
+downlink ladder captures read coherence 0.865 to 0.999 over 0.36 to 0.50 of
+their bins; a single tone has coherence 1 on a handful of bins, and white noise
+spreads over the band with coherence near 0.03. Both are `NOT_APPLICABLE`.
 
 ## Refusals
 
@@ -210,7 +227,12 @@ check that each failure returns an error, writes nothing and leaks nothing.
   28 ppm fast, or with a stronger reflection) giving the same four arrival
   lists, pairs and distance as `rangefind.estimate`, and the true distance
   within 1 to 2 cm. The rendered chirp equals `rangefind.chirp` in float32.
+- Clock offset on a generated frame of registered profile 2, stretched by known
+  offsets, recovered within 1 ppm; noise and a tone refused
+  (`CyrinxMeasureClockTests.swift`).
 - Retained replay: every run and phone microphone of the four retained
   `rangefind-*` recordings (24 cases) gives the same four arrival lists, pairs
-  and distance as `rangefind.estimate`. These are replayed recordings, not new
-  measurements.
+  and distance as `rangefind.estimate`; each of the six cells of the two named
+  2026-11-30 downlink ladder recordings (12 cases) gives the same clock offset as
+  the research decoder's correction: the Moto G 7.3 to 10.1 ppm, the Pixel 7a
+  26.9 to 31.8 ppm. These are replayed recordings, not new measurements.
