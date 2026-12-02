@@ -47,13 +47,14 @@ frame's `TX_DONE` has been applied or the run has ended.
 
 Transfer progress and outcomes are `CHANGE_TRANSFER` commits: `handle` =
 transfer id, `state`, `reason`, `detail` = direction | outcome << 8 | 1 << 16
-while the message waits in the mailbox, `value` = segments done | segments
+while the message waits in the mailbox | rounds << 24 (turns spent sending
+an outbound message, published whenever it changes), `value` = segments done | segments
 total << 32. A `CLAIM` publishes the record again with the mailbox bit clear.
 `CHANGE_TRANSFER_INFO` carries the immutable description, when a record is
 created and again when an outbound message gets its wire id: `state` =
 direction, `detail` = message id | send flags << 16, `value` = bytes |
 profile id << 32. With both, a cursor can rebuild every transfer record from
-commits; `rounds` is a snapshot-only diagnostic.
+commits, round counts included.
 
 ## Replacing the live link layer's stand-in transfer
 
@@ -144,6 +145,15 @@ Sending:
   responder's lease has room for fewer: the lease must hold the
   announcement, the frames and the return). A message that finds no frame
   left waits for the next turn without spending a round.
+- A message is not announced until `turn_latency_ticks` after the previous
+  message's last frame, so that frame can be decoded before a newer
+  announcement supersedes it; a timer plans it then if this endpoint still
+  holds the turn (a responder returns the turn instead).
+- A message that would start in what is left of a turn an earlier message
+  used waits for a fresh turn when those frames plus its later rounds cannot
+  finish it and a fresh turn's rounds could. Rounds are counted at what one
+  full turn of this endpoint carries: `frames_per_turn`, and for a responder
+  no more than its own lease holds after an announcement and a return.
 - Nothing is planned in a turn too short for an announcement and one frame
   (an idle poll's lease); the responder returns it with the pending flag and
   the initiator grants a full lease at once. If that next turn is still too
@@ -154,9 +164,10 @@ Sending:
   keep it alive. A responder refuses `SEND` (`PROFILE_INVALID`)
   when its own `turn_lease_ticks` cannot hold two control airtimes and one
   bulk airtime.
-- The initiator sends no message before a return proved its responder
-  active; then it sends its messages before granting the turn, and grants a
-  full lease at once so the responder can answer or send its own.
+- The initiator sends no message before a return, or an admitted message
+  from the responder, proved its responder active; then it sends its
+  messages before granting the turn, and grants a full lease at once so the
+  responder can answer or send its own.
 - `rendering` is committed when a message is planned for a turn (its first
   transmission is then scheduled, contract section 6.2); `rendered` when
   every segment's frame was handed to the sink, and `bestEffortComplete` in
@@ -168,8 +179,11 @@ Sending:
   played) or `failed` with `RETRIES_EXHAUSTED`.
 - A local `DISCONNECT` or `STOP` cancels every nonterminal transfer at once
   (outbound: `cancelled` with the stage; inbound: `cancelled` with
-  `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close, a link timeout or a
-  fatal route loss ends them `partial` or `failed` with `CONNECTION_ENDED`.
+  `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close or a link timeout ends
+  them `partial` or `failed` with `CONNECTION_ENDED` when the connection
+  becomes terminal (`CLOSED` or `FAILED`, not `CLOSING`); a fatal route loss
+  ends them with `TRANSPORT_FATAL`. A received close is applied before the
+  completion of a message already `rendered`, which then ends `partial`.
 
 Receiving:
 
@@ -255,7 +269,7 @@ Reliable delivery (C3-22):
 | Message length | 1 to `max_message_bytes` (at most 65,536) | `SEND` refused, `TOO_LARGE` |
 | Block size | 9 to 263 bytes (the segment length travels in one byte) | `SEND` refused, `PROFILE_INVALID` |
 | Blocks per frame | 1 to 64 | `SEND` refused, `PROFILE_INVALID` |
-| Segments per message | 1,024; and at most `frames_per_turn * max_rounds` frames | `SEND` refused, `TOO_LARGE` |
+| Segments per message | 1,024; and at most `max_rounds` full turns of frames (`frames_per_turn` each, fewer for a responder whose lease holds fewer) | `SEND` refused, `TOO_LARGE` |
 | Outbound messages not yet terminal | `outbound_capacity` | `SEND` refused, `QUEUE_FULL` |
 | Unclaimed received messages | `mailbox_capacity` | the next complete message ends `failed`, `MAILBOX_FULL` |
 | Transfer records | 16 | the oldest terminal record that is not in the mailbox and whose last change the live cursor acknowledged is reused (also across `START`); when none is, `SEND` is refused `QUEUE_FULL` and a new inbound message is refused until the cursor acknowledges or its lease runs out. `outbound_capacity + mailbox_capacity` must be at most 14. |
@@ -367,7 +381,14 @@ refusals and tampering:
   admission only when active, cancellation on close and stop, a lagging
   cursor keeping terminal records, the mailbox discarded at stop, `rendered`
   committed before completion with the description changes, and wire ids
-  not used by cancelled messages.
+  not used by cancelled messages;
+- regressions from the second review (`CyrinxSessionMessageRoundTwoTests`):
+  the announcement held until the last frame can arrive, the partial-turn
+  deferral, a responder's lease bounding admission, an admitted message
+  confirming the responder, a close before completion, published round
+  counts, an expired cursor, and `TRANSPORT_FATAL` kept on transfers;
+  `CyrinxSessionMessageDeferralTests`: a responder's later rounds counted at
+  what its lease carries.
 
 Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
 
