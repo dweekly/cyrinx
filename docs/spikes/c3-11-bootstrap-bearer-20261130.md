@@ -26,9 +26,12 @@ none in the phone-to-Mac direction, where the room echoes longest. Neither ever 
 invented message in 4.8 hours per configuration of noise, room tone and recorded data signals.
 
 Following the rule written before the run, the multi-tone MFSK floor is the
-selected bootstrap waveform, as the conservative choice: it was better in
-every recorded room, its receiver gave the same answer however the audio was
-cut into pieces, and it is the one with over-the-air evidence. It is not yet
+selected bootstrap waveform because neither candidate passed and the rule then
+keeps the incumbent. It delivered beacons on three of the five recorded
+Mac-to-phone links, where the chirp signal delivered none; on the other two,
+and on every phone-to-Mac link, both delivered nothing. Its receiver gave the
+same answer however the audio was cut into pieces, and it is the candidate with
+over-the-air evidence. It is not yet
 good enough for the phone-to-Mac direction at 2.5 ft; a separate exploration
 after the run (not part of the decision) suggests that longer symbols would
 help, and that needs its own preregistered test.
@@ -78,7 +81,7 @@ on the harness as merged; run 4 is the result. Runs 2 and 3 are kept under
 alongside run 4 in `results/checks-20261202.tar.gz`. Run log:
 [results/RUNS.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/RUNS.md).
 
-**Candidates as built.**
+**Candidates as built** (inventory as of the preregistration commit `84e9b7f`; a C control-frame encoder and streaming receiver landed on `main` later, see `docs/CONTROL_BEARER.md`, and are not what this spike tested).
 
 | | Legacy D-CSS (challenger) | MFSK floor (incumbent) |
 |---|---|---|
@@ -151,8 +154,10 @@ Pooled over the 30 required beacon cells: D-CSS legacy band 26/3000, D-CSS
 of 30. For 8-byte ACKs the counts are 0, 3 and 9 of 26; for 64-byte capability
 fragments 0, 0 and 0 of 26 (MFSK's 3.17 s frame needs at least two attempts,
 so 6.5 s). Median net control goodput at 99% over required cells, MFSK:
-10.5 bit/s for beacons. All cells, ACK and capability tables and per-cell B99:
-[REPORT.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/run-20261202T135525Z/REPORT.md).
+10.5 bit/s for beacons. Per-cell beacon tables:
+[REPORT.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/run-20261202T135525Z/REPORT.md);
+per-cell B99 for all three message classes:
+[cells.json](../../scratch/spikes/bootstrap_bearer_c3_11/results/run-20261202T135525Z/cells.json).
 
 ### False acquisition
 
@@ -212,13 +217,16 @@ OFDM recordings (371 arrays from the ladder sessions). The OFDM preamble chirp
 
 Every change to a D-CSS outcome, the two E3 changes and the E4 change
 reproduce with the harness before this landing's last four fixes (`58f21b8`),
-which also changes 60 MFSK trials against run 3; those differences come from applying the clock offset exactly (run 3
+which also changes 60 MFSK delivery outcomes against run 3 (and 795 MFSK
+trial rows in some field, mostly latency and start position); those
+differences come from applying the clock offset exactly (run 3
 rounded it to whole samples, off by up to about 7 ppm and differently for the
 two candidates) and from the MFSK detector no longer reading roundoff in
 silent windows. Putting the interfering tone on the receiver clock changed 9
-MFSK trials, all in the 7.3 kHz cell (73 → 69 delivered). Resampling the room
-tone with the frame changed 31 MFSK trials in measured Mac→phone and
-back-to-back cells (required-cell beacons 1300 → 1305). The sixteenth
+MFSK delivery outcomes, all in the 7.3 kHz cell (73 → 69 delivered).
+Resampling the room tone with the frame changed 31 MFSK delivery outcomes in
+measured Mac→phone and back-to-back cells (required-cell beacons 1300 → 1305),
+and 100 MFSK trial rows in some field. The sixteenth
 room-tone array changed no false-acquisition count. Run 3's own code rerun on
 trogdor reproduced run 3 exactly. Details:
 [results/RUNS.md](../../scratch/spikes/bootstrap_bearer_c3_11/results/RUNS.md).

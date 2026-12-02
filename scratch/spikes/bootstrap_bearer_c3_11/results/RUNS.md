@@ -172,7 +172,10 @@ the manifest hashes):
   p99 latency 900 → 697 ms (still fails E3); MFSK p99 latency 72.9 → 73.9 ms;
   MFSK required cells with beacon B99 ≤ 5 s unchanged at 8 of 30; room tone
   128 s unique from 16 arrays (was 120 s from 15); every false-acquisition
-  count still zero. Compare with
+  count still zero. Trial rows changed in some field: 538, 277 and 876 of
+  7,600 per configuration; delivery outcomes changed: 179, 43 and 96; four
+  chunk-invariance records changed their deliveries, three of them their
+  pass flag. Compare with
   `compare_runs.py results/superseded/20261201T084038Z results/run-20261202T135525Z`.
 - `explore_post_hoc.py results/run-20261202T135525Z` rerun; output byte-identical
   to run 3's (it applies no clock offset).
@@ -187,17 +190,23 @@ with `compare_runs.py`.
 | Directory | Harness | Purpose | Result |
 |---|---|---|---|
 | `412f717-trogdor-22w` | run 3's code | platform | trial rows, chunk checks and false acquisition identical to run 3 (macOS arm64): no platform effect |
-| `58f21b8-trogdor-22w` | before this landing's last four measurement fixes | attribution | against run 3: every D-CSS outcome change, 60 MFSK rows, E4 and both E3 changes; so these come from the `eed203b` fixes (exact clock offset, silent-window detection) |
-| `aacf30e-trogdor-22w` | interferer clock and 16 arrays fixed | attribution; default BLAS threads | 9 MFSK rows differ from `58f21b8`, all in the 7.3 kHz interferer cell; the 16th room-tone array changes no count |
+| `58f21b8-trogdor-22w` | before this landing's last four measurement fixes | attribution | against run 3: every D-CSS delivery-outcome change (179 in 2–15 kHz, 43 legacy band), 60 MFSK delivery-outcome changes (795 MFSK rows changed in some field, mostly latency and start error), E4 and both E3 changes; so these come from the `eed203b` fixes (exact clock offset, silent-window detection) |
+| `aacf30e-trogdor-22w` | interferer clock and 16 arrays fixed | attribution; default BLAS threads | against `58f21b8`: 9 MFSK delivery outcomes change, all in the 7.3 kHz interferer cell (73 → 69 delivered), and 19 D-CSS 2–15 kHz genie-timing results; the 16th room-tone array changes no false-acquisition total |
 | `8d8ee66-trogdor-22w`, `ae0b891-trogdor-22w`, `fb15ba0-trogdor-22w` | intermediate run-machinery commits | thread count, publication changes | identical rows to `aacf30e` (1 BLAS thread against the default) |
 | `fb15ba0-trogdor-6w`, `891a662-trogdor-6w` | as their 22-worker runs | worker count | identical rows, chunk checks and false acquisition to the 22-worker run of the same commit |
-| (run 4 itself) | room tone resampled with the frame | attribution | 31 MFSK rows differ from `fb15ba0`, all in measured Mac-to-phone and back-to-back cells; required-cell MFSK beacons 1300 → 1305 |
+| (run 4 itself) | room tone resampled with the frame | attribution | against `fb15ba0`: 31 MFSK delivery outcomes change, all in measured Mac-to-phone and back-to-back cells (required-cell MFSK beacons 1300 → 1305); 100 MFSK rows change in some field, 74 of them in genie timing; no D-CSS row changes |
 
 Two further runs were interrupted on purpose while testing the since-removed
 resume option and are not retained; neither reached a decision.
 
 ### Deviations from the preregistration
 
+- Run 1's rows, chunk checks and false-acquisition records were not
+  retained: run 2 replaced them in the working tree before anything was
+  committed, so the preregistration's "every run is retained" does not hold
+  for run 1. What survives is this log's account of it and its code
+  (`eef42d1`); the statement that runs 1 and 2 gave identical rows cannot be
+  re-checked from retained files.
 - The retained artifacts now live in one directory per run
   (`run-<stamp>/`) rather than directly under `results/`; their content is
   the list in `artifacts_retained`.

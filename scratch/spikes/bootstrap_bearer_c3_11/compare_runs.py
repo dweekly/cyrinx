@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare two retained C3-11 run directories (non-deciding): per-trial outcome differences,
-chunk-invariance and false-acquisition differences, per-constraint changes and required-cell
-beacon totals. Per-trial wall time (`sec`) is ignored.
+"""Compare two retained C3-11 run directories (non-deciding): trial rows (everything but per-trial
+wall time `sec`), delivery outcomes, chunk-invariance deliveries, false-acquisition totals,
+per-constraint changes and required-cell beacon totals.
 
     compare_runs.py RUN_A RUN_B
 """
@@ -11,21 +11,27 @@ import json
 import sys
 from collections import Counter
 
-FIELDS = ("ok", "n_deliveries", "wrong", "genie_ok", "start_err", "latency_ms", "acq_events", "ppm")
-
 
 def load(d):
     with gzip.open(f"{d}/trials.jsonl.gz", "rt") as fh:
-        rows = {(r["cell"], r["class"], r["trial"], r["config"]): r for r in map(json.loads, fh)}
+        rows = {(r["cell"], r["class"], r["trial"], r["config"]): {k: v for k, v in r.items() if k != "sec"}
+                for r in map(json.loads, fh)}
     with open(f"{d}/decision.json") as fh:
         dec = json.load(fh)
     with open(f"{d}/chunk_invariance.json") as fh:
-        ci = {(c["cell"], c["trial"], c["config"], c["mode"]): c["equal"] for c in json.load(fh)}
+        ci = {(c["cell"], c["trial"], c["config"], c["mode"]): (c["whole"], c["chunked"], c["equal"])
+              for c in json.load(fh)}
     with open(f"{d}/false_acquisition.json") as fh:
-        fa = json.load(fh)
+        fa_doc = json.load(fh)
+    fa = {}
+    for s in fa_doc["segments"]:                 # summed per corpus and configuration, as report() does
+        t = fa.setdefault((s["corpus"], s["config"]), [0.0, 0, 0])
+        t[0] += s["seconds"]
+        t[1] += s["deliveries"]
+        t[2] += s["acq_events"]
     with open(f"{d}/cells.json") as fh:
         req = {c["cell"] for c in json.load(fh) if c["required"]}
-    return rows, dec, ci, fa, req
+    return rows, dec, ci, fa, fa_doc["meta"], req
 
 
 def beacons(rows, req):
@@ -38,26 +44,23 @@ def beacons(rows, req):
 
 
 def main(a, b):
-    A, dA, ciA, faA, reqA = load(a)
-    B, dB, ciB, faB, reqB = load(b)
-    print(f"rows {len(A)} vs {len(B)}; same trial keys: {set(A) == set(B)}")
-    diff, ex = Counter(), {}
-    for k in sorted(set(A) & set(B)):
-        for f in FIELDS:
-            if A[k].get(f) != B[k].get(f):
-                diff[(f, k[3])] += 1
-                ex.setdefault((f, k[3]), []).append((k, A[k].get(f), B[k].get(f)))
-    for (f, c), n in sorted(diff.items()):
-        print(f"  {f:13s} {c:17s} differs in {n} rows; e.g. {ex[(f, c)][:2]}")
-    print("identical trial rows:", not diff)
-    print("chunk-invariance differences:", [(k, ciA.get(k), ciB.get(k)) for k in sorted(set(ciA) | set(ciB))
-                                            if ciA.get(k) != ciB.get(k)])
-    seg = {(s["corpus"], s["config"]): (s["seconds"], s["deliveries"], s["acq_events"]) for s in faB["segments"]}
-    for s in faA["segments"]:
-        if (s["seconds"], s["deliveries"], s["acq_events"]) != seg.get((s["corpus"], s["config"])):
-            print(f"  false acquisition {s['corpus']}/{s['config']}: "
-                  f"{(s['seconds'], s['deliveries'], s['acq_events'])} vs {seg.get((s['corpus'], s['config']))}")
-    print("false-acquisition inventory:", faA["meta"], "|", faB["meta"])
+    A, dA, ciA, faA, mA, reqA = load(a)
+    B, dB, ciB, faB, mB, reqB = load(b)
+    print(f"rows {len(A)} vs {len(B)}; only in A {len(set(A) - set(B))}, only in B {len(set(B) - set(A))}")
+    common = sorted(set(A) & set(B))
+    for cfg in sorted({k[3] for k in common}):
+        ks = [k for k in common if k[3] == cfg]
+        fields = Counter(f for k in ks for f in A[k] if A[k][f] != B[k].get(f))
+        print(f"  {cfg:17s} changed rows {sum(A[k] != B[k] for k in ks)}, changed delivery outcomes (ok) "
+              f"{sum(A[k]['ok'] != B[k]['ok'] for k in ks)}; by field {dict(fields)}")
+    print("identical trial rows:", A == B)
+    ci_diff = [k for k in sorted(set(ciA) | set(ciB)) if ciA.get(k) != ciB.get(k)]
+    print(f"chunk-invariance records changed: {len(ci_diff)}; `equal` changed: "
+          f"{[(k, ciA.get(k, [None] * 3)[2], ciB.get(k, [None] * 3)[2]) for k in ci_diff if ciA.get(k, [None] * 3)[2] != ciB.get(k, [None] * 3)[2]]}")
+    for k in sorted(set(faA) | set(faB)):
+        if faA.get(k) != faB.get(k):
+            print(f"  false acquisition {k} (seconds, deliveries, events): {faA.get(k)} vs {faB.get(k)}")
+    print("false-acquisition inventory:", mA, "|", mB)
     print("selected:", dA["selected"], "step", dA["decision_step"], "|", dB["selected"], "step", dB["decision_step"])
     for n in dA["per_config"]:
         pa, pb = dA["per_config"][n], dB["per_config"][n]

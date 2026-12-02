@@ -71,9 +71,10 @@ def main(run_dir):
     for name in [s + ".npz" for s in spike.CROSSCAL]:
         if spike.sha256_file(os.path.join(spike.ARTIFACTS, name)) != want.get(name):
             sys.exit(f"{name} differs from the run's recorded input")
-    spike.CACHE = os.path.join(tempfile.mkdtemp(), "channels.npz")
-    spike.build_channel_cache()
-    ch = spike.channels()
+    with tempfile.TemporaryDirectory() as tmp:     # the arrays are in memory once loaded
+        spike.CACHE = os.path.join(tmp, "channels.npz")
+        spike.build_channel_cache()
+        ch = spike.channels()
     out = {"label": "post hoc, non-deciding; simulated through measured responses (retained replay)",
            "symbol_duration": [], "preamble_rho": []}
     for link, c in sorted(ch.items()):
