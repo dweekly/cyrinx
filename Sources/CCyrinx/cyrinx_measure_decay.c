@@ -317,7 +317,11 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
             e.validity = CYRINX_MEASURE_NOISE_LIMITED;
         } else {
             e.validity = CYRINX_MEASURE_VALID;
-            e.late_fraction = late_c > roundoff ? late_c / total_c : 0.0;
+            /* late is summed on its own, so its tolerance scales with the late
+             * energy, not the whole window's (a tiny echo after a strong tap). */
+            const double late_roundoff =
+                CYRINX_MEASURE_ENERGY_ROUNDOFF * (late + noise_power * (double)(n - guard));
+            e.late_fraction = late_c > late_roundoff ? late_c / total_c : 0.0;
             if (e.late_fraction > 1.0)
                 e.late_fraction = 1.0;
         }
@@ -390,7 +394,7 @@ cyrinx_abi_status_t cyrinx_measure_guard_policy(const cyrinx_measure_guard_polic
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     for (uint32_t g = 0; g < input->guard_count; ++g) {
         const cyrinx_measure_guard_energy_t *e = &input->guards[g];
-        if (e->guard_samples < 1)
+        if (e->guard_samples < 1 || e->reserved0 != 0)
             return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
         if (e->validity == CYRINX_MEASURE_VALID &&
             (!isfinite(e->late_fraction) || e->late_fraction < 0.0 || e->late_fraction > 1.0))

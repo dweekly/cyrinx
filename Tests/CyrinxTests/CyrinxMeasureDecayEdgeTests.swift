@@ -83,4 +83,26 @@ import Testing
             #expect(e.ser_validity == CYRINX_MEASURE_NOISE_LIMITED)
         }
     }
+
+    /// Review finding (round 3): a noiseless 1,024-sample tail with a unit main tap and a 2^-15
+    /// echo at sample 500 has a real late share after a 240-sample guard (about 9.3e-10); the
+    /// roundoff margin scales with the late energy, so it is not zeroed.
+    @Test func aSmallEchoAfterAStrongTapIsNotRoundedAway() {
+        var tail = [Double](repeating: 0, count: 1024)
+        tail[0] = 1
+        tail[500] = 1.0 / 32768
+        let guards: [UInt32] = [240, 768]
+        var out = [cyrinx_measure_guard_energy_t](repeating: cyrinx_measure_guard_energy_t(), count: 2)
+        let status = tail.withUnsafeBufferPointer { t in
+            guards.withUnsafeBufferPointer { g in
+                out.withUnsafeMutableBufferPointer {
+                    cyrinx_measure_guard_energy(t.baseAddress, t.count, 0, g.baseAddress, 2, $0.baseAddress)
+                }
+            }
+        }
+        #expect(status == CYRINX_STATUS_OK)
+        #expect(out[0].validity == CYRINX_MEASURE_VALID)
+        #expect(abs(out[0].late_fraction - out[0].late_fraction_raw) < 1e-15 && out[0].late_fraction > 9e-10)
+        #expect(out[1].late_fraction == 0)
+    }
 }
