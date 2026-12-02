@@ -382,7 +382,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_measure_delay_spread(const double *tail, s
  * NOISE_LIMITED rather than read as having no late energy. Each margin is
  * taken against the energy it guards (whole window, late part, inside and
  * outside the best window), and the samples are scaled by an exact power of
- * two before squaring, so the results do not depend on the recording's gain. */
+ * two before squaring, so the results do not depend on the recording's gain.
+ * A sample more than 2^-510 under the peak in amplitude (about 3,070 dB in
+ * energy) is outside the measurable range: a late share made only of such
+ * samples is NOISE_LIMITED, not a valid zero. */
 #define CYRINX_MEASURE_ENERGY_ROUNDOFF 1e-9
 
 typedef struct cyrinx_measure_guard_energy {

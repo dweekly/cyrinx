@@ -120,6 +120,12 @@ def test_malformed_responses_are_refused_like_python(lib):
     assert M.delay_spread(broken, 0.0, M.SUPPORT_OK, 250.0).validity == M.INVALID_NONFINITE
     assert M.delay_spread(np.zeros(1000), 0.0, M.SUPPORT_OK, 250.0).validity == M.INVALID_SILENT
     assert M.delay_spread(np.ones(1), 0.0, M.SUPPORT_OK, 250.0).validity == M.INVALID_TOO_SHORT
+    # Nonzero samples whose squares all underflow have no energy curve: Python calls this silent.
+    tail = 1e-200 * np.exp(-np.arange(24_000) / 23.0)
+    acq = acquire.Acquisition(ir=tail, peak_idx=0, sr=F.SR, horizon_ms=500.0, requested_horizon_ms=500.0,
+                              support=acquire.SUPPORT_OK)
+    assert ds.measure(acq, ds.NoiseReference.negligible()).status == "invalid"
+    assert M.delay_spread(tail, 0.0, M.SUPPORT_OK, 500.0).validity == M.INVALID_SILENT
 
 
 GUARDS = [240, 768, 2048, 4096, 8192]

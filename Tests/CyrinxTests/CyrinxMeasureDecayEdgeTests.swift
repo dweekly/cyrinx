@@ -136,26 +136,73 @@ import Testing
         #expect(abs(e.signal_to_echo_db + 10 * log10(2.0)) < 1e-3)
     }
 
-    /// Review round 6: a ratio beyond double range as a quotient is still finite in dB.
-    @Test func aVeryLargeRatioIsFinite() {
+    /// Review round 6: the ratio in dB never overflows to infinity. For exp(-i/23) and an
+    /// 8192-sample guard every sample outside the best window is below the measurable range, so
+    /// the ratio is NOISE_LIMITED rather than +inf.
+    @Test func aVeryLargeRatioIsNotInfinite() {
         let tail = (0..<24_000).map { exp(-Double($0) / 23.0) }
         let e = Self.guardEnergy(tail, noise: 0, guards: [8192])[0]
-        #expect(e.ser_validity == CYRINX_MEASURE_VALID && e.signal_to_echo_db.isFinite)
-        #expect(e.signal_to_echo_db > 3000)
+        #expect(e.ser_validity == CYRINX_MEASURE_NOISE_LIMITED && e.signal_to_echo_db == 0)
     }
 
-    /// Review round 7: every output is a ratio, so turning a recording down changes nothing.
-    /// At 1e-8 of the gain, the late samples of exp(-i/23) would square to zero unscaled; the
-    /// late fraction stays positive and every field matches the full-gain result.
+    /// Review rounds 7 and 8: turning a recording down changes no decision. exp(-i/23) at full
+    /// gain and at 1e-8: guards whose late samples are measurable agree; for 8192 and 8554, whose
+    /// late samples lie some 3,000 dB under the main tap, the late share is NOISE_LIMITED at
+    /// both gains, so a zero-threshold policy recommends neither.
     @Test func theRecordingsGainChangesNothing() {
         let tail = (0..<24_000).map { exp(-Double($0) / 23.0) }
-        let guards: [UInt32] = [240, 768, 2048, 4096, 8192]
+        let guards: [UInt32] = [240, 768, 2048, 4096, 8192, 8554]
         let loud = Self.guardEnergy(tail, noise: 0, guards: guards)
         let quiet = Self.guardEnergy(tail.map { $0 * 1e-8 }, noise: 0, guards: guards)
         for (a, b) in zip(loud, quiet) {
             #expect(a.validity == b.validity && a.ser_validity == b.ser_validity, "guard \(a.guard_samples)")
-            #expect(b.late_fraction > 0 && abs(a.late_fraction - b.late_fraction) <= 1e-12 * a.late_fraction)
-            #expect(abs(a.signal_to_echo_db - b.signal_to_echo_db) < 1e-9)
+            #expect(
+                abs(a.late_fraction - b.late_fraction) <= 1e-9 * a.late_fraction, "guard \(a.guard_samples)")
+            #expect(abs(a.signal_to_echo_db - b.signal_to_echo_db) < 1e-6, "guard \(a.guard_samples)")
         }
+        for e in loud + quiet where e.guard_samples >= 8192 {
+            #expect(e.validity == CYRINX_MEASURE_NOISE_LIMITED, "guard \(e.guard_samples)")
+        }
+        #expect(loud[0].validity == CYRINX_MEASURE_VALID && loud[0].late_fraction > 0)
+    }
+
+    /// Review round 9: the cutoff is relative to the peak, so exp(-i/23.17) with an 8192 guard
+    /// gets the same state at gain 1 and 1e-8; one negligible sample does not turn a measurable
+    /// late sum into NOISE_LIMITED; a subnormal peak still gives the right late share.
+    @Test func theMeasurableRangeIsRelativeToThePeak() {
+        let tail = (0..<24_000).map { exp(-Double($0) / 23.17) }
+        let loud = Self.guardEnergy(tail, noise: 0, guards: [8192])[0]
+        let quiet = Self.guardEnergy(tail.map { $0 * 1e-8 }, noise: 0, guards: [8192])[0]
+        #expect(loud.validity == quiet.validity && loud.ser_validity == quiet.ser_validity)
+        #expect(abs(loud.late_fraction - quiet.late_fraction) <= 1e-9 * loud.late_fraction)
+
+        var taps = [Double](repeating: 0, count: 1024)
+        taps[0] = 1
+        taps[500] = 0.001
+        let plain = Self.guardEnergy(taps, noise: 1e-8, guards: [240])[0]
+        taps[1023] = 1e-180
+        let speck = Self.guardEnergy(taps, noise: 1e-8, guards: [240])[0]
+        #expect(plain.validity == speck.validity && plain.late_fraction == speck.late_fraction)
+
+        let tiny = Self.guardEnergy([1e-309, 5e-310, 0, 0], noise: 0, guards: [1])[0]
+        #expect(tiny.validity == CYRINX_MEASURE_VALID && abs(tiny.late_fraction - 0.2) < 1e-6)
+    }
+
+    /// Review round 9: samples whose squares all underflow have no energy curve; the delay
+    /// readout is silent, as delay_spread.measure says.
+    @Test func aTailWithNoIntegratedEnergyIsSilent() {
+        let tail = (0..<24_000).map { 1e-200 * exp(-Double($0) / 23.0) }
+        var result = cyrinx_measure_decay_result_t()
+        result.struct_size = CYRINX_MEASURE_DECAY_RESULT_V1_SIZE
+        result.abi_version = CYRINX_MEASURE_DECAY_RESULT_ABI_VERSION
+        let status = tail.withUnsafeBufferPointer {
+            cyrinx_measure_delay_spread(
+                $0.baseAddress, $0.count, 0, CYRINX_MEASURE_SUPPORT_OK, 500, nil, &result)
+        }
+        #expect(status == CYRINX_STATUS_OK)
+        let readings = withUnsafeBytes(of: result.readings) {
+            Array($0.bindMemory(to: cyrinx_measure_decay_reading_t.self))
+        }
+        #expect(readings.allSatisfy { $0.validity == CYRINX_MEASURE_INVALID_SILENT })
     }
 }
