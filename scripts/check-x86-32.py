@@ -35,8 +35,9 @@ cd /work
 gcc -std=c11 -O2 -m32 -march=i686 -msse3 -mfpmath=sse -Dkiss_fft_scalar=double \
     -I core/include -I core/kissfft -I adapters adapters/direct.c SOURCES -lm -o direct
 mkdir -p out
-while read -r index profile channels; do
-    ./direct "$profile" "inputs/$index.f32" "$channels" > "out/$index.bin"
+while read -r index profile layout fault; do
+    # An empty fault adds no argument.
+    ./direct "$profile" "inputs/$index.f32" "$layout" ${fault:+"$fault"} > "out/$index.bin"
 done < cases.txt
 """
 
@@ -81,7 +82,7 @@ def main():
             for index, case in enumerate(cases):
                 inputs.append(replay.fixture_bytes(case, None))
                 (tmp / "inputs" / f"{index}.f32").write_bytes(inputs[-1])
-                lines.append(f"{index} {replay.probe_profile(case)} {2 if 'secondary_path' in case else 1}")
+                lines.append(" ".join([str(index), replay.probe_profile(case), *replay.probe_args(case, "")[2:]]))
             (tmp / "cases.txt").write_text("\n".join(lines) + "\n")
             (tmp / "run.sh").write_text(REMOTE.replace("SOURCES", " ".join("core/" + name for name in SOURCES)))
             local = tmp / "direct"
@@ -102,8 +103,7 @@ def main():
             run([*SSH, args.host, f"cd {remote} && tar xf bundle.tar && docker run --rm --platform linux/386 "
                  f"-v {remote}:/work {IMAGE} sh /work/run.sh"])
             for index, case in enumerate(cases):
-                channels = 2 if "secondary_path" in case else 1
-                here = run([local, replay.probe_profile(case), tmp / "inputs" / f"{index}.f32", channels],
+                here = run([local, *replay.probe_args(case, tmp / "inputs" / f"{index}.f32")],
                            capture_output=True).stdout
                 there = run([*SSH, args.host, "cat", f"{remote}/out/{index}.bin"], capture_output=True).stdout
                 try:

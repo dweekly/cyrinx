@@ -1,14 +1,56 @@
-"""Prove that the replay run fails, and says where, when one field of one record changes."""
+"""Prove that the replay run fails, and says where, when one field of one record changes.
+
+The probes are built and run once. Each control then changes one field of one stored record and
+judges that record again, as the run would have, so a control costs a comparison, not a build.
+"""
 import importlib.util
 import json
 from pathlib import Path
 import sys
 import tempfile
 
-LABEL = "KISS/Swift/periodic-dropout"
-# One of each kind the conformance gate names: a payload byte, a validity position, an exact
-# count, a required capacity, an identity byte, and a floating metric moved beyond its tolerance.
-FIELDS = ["payload", "mask", "blocks_ok", "payload_required", "identity", "evm_rms"]
+# Label, field: one of each kind the conformance gate names (a payload byte, a validity position,
+# an exact count, a required capacity, an identity byte, a floating metric moved beyond its
+# tolerance), then one for each kind of input the list covers, each in a different binding.
+CONTROLS = [
+    ("KISS/Swift/periodic-dropout", "payload"),
+    ("KISS/Swift/periodic-dropout", "mask"),
+    ("KISS/Swift/periodic-dropout", "blocks_ok"),
+    ("KISS/Swift/periodic-dropout", "payload_required"),
+    ("KISS/Swift/periodic-dropout", "identity"),
+    ("KISS/Swift/periodic-dropout", "evm_rms"),
+    # A failed decode still reports which profile it was given, and no measurement it never made.
+    ("KISS/Swift/late-chirp", "identity"),
+    ("KISS/Swift/late-chirp", "evm_rms"),
+    # Faults the probes apply to their own calls: each refusal is a status every binding must share.
+    ("KISS/Kotlin/JNI/unknown-registered-profile", "status"),
+    ("KISS/C/stale-profile-hash", "status"),
+    ("Accelerate/Swift/wrong-profile-abi", "status"),
+    ("KISS/Kotlin/JNI/undersized-profile-prefix", "status"),
+    # A refusal writes nothing: a binding reporting any field of a refused call fails.
+    ("Accelerate/Kotlin/JNI/stale-profile-hash", "blocks_ok"),
+    ("KISS/C (ASan+UBSan)/wrong-profile-abi", "evm_rms"),
+    # The capacity a short buffer reports is compared exactly.
+    ("KISS/Kotlin/JNI/short-payload-capacity", "payload_required"),
+    ("Accelerate/C/short-payload-capacity", "logical_samples"),
+    # Layouts and discontinuities.
+    ("KISS/Swift/odd-interleaved-tail", "logical_samples"),
+    ("KISS/Kotlin/JNI/two-mic-planar", "mask"),
+    ("Accelerate/Swift/spliced-capture", "payload"),
+    # The generated replay of a registered profile.
+    ("KISS/Kotlin/JNI/generated-registered-4", "identity"),
+    ("Accelerate/C/generated-registered-9", "mask"),
+    # The test JNI binding, used only through its public surface: a layout, a refusal, and the
+    # evidence of a failed decode it carries in DecodeFailedException.
+    ("KISS/Kotlin binding/two-mic-planar", "mask"),
+    ("Accelerate/Kotlin binding/stale-profile-hash", "status"),
+    ("KISS/Kotlin binding/late-chirp", "evm_rms"),
+    ("Accelerate/Kotlin binding/generated-registered-7", "payload"),
+]
+# A control aimed at a record the run does not produce, or at a binding the list sets aside, has
+# tested nothing and must be refused, not passed.
+UNMATCHED = [("KISS/C/pixel-desk-frame-1", "identity"), ("KISS/Swift/short-payload-capacity", "status"),
+             ("KISS/Kotlin binding/wrong-profile-abi", "status")]
 
 
 def main():
@@ -18,74 +60,56 @@ def main():
     replay = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(replay)
     with tempfile.TemporaryDirectory(prefix="cyrinx-negative-controls-") as temp:
-        report = Path(temp) / "result.json"
-        for field in FIELDS:
-            sys.argv = [str(runner), "--digital-only", "--report", str(report), "--mutate", f"{LABEL}:{field}"]
+        report_path = Path(temp) / "result.json"
+        report, outcomes = replay.run_replay(["--digital-only", "--report", str(report_path)],
+                                             controls=CONTROLS + UNMATCHED)
+        if report["status"] != "passed":
+            raise RuntimeError("the unchanged run did not pass, so the controls test nothing")
+        for label, field in CONTROLS:
+            error, kept = outcomes[(label, field)]
+            if error is None:
+                raise RuntimeError(f"the replay check passed with a changed {field} in {label}")
+            if not error.startswith(f"{label}: {field}:"):
+                raise RuntimeError(f"a changed {field} in {label} failed without naming the record and field: {error}")
+            print(f"Confirmed that a changed {field} fails and is named: {error[:100]}")
+        # The failed metric comparison of a decoded record is kept, with its verdict, for the report.
+        error, kept = outcomes[("KISS/Swift/periodic-dropout", "evm_rms")]
+        if not (kept and kept[-1]["metrics"]["evm_rms"]["passed"] is False):
+            raise RuntimeError("the failed metric comparison was not kept in the report")
+        for control in UNMATCHED:
+            error, _ = outcomes[control]
+            if error is None or "no record matched" not in error:
+                raise RuntimeError(f"an unmatched negative control {control} was not refused: {error}")
+        # The committed corpus is held to this run's results: one changed decision in it must fail.
+        manifest = json.loads(replay.MANIFEST.read_text())
+        cases = [case for case in manifest["cases"] if "archive" not in case]
+        corpus = json.loads(replay.CORPUS.read_text())
+        row = next(r for r in corpus["rows"] if r["fixture"] == "spliced-capture" and r["binding"] == "Kotlin/JNI")
+        row["mask"] = ("1" if row["mask"][0] == "0" else "0") + row["mask"][1:]
+        tampered = Path(temp) / "corpus.json"
+        tampered.write_text(json.dumps(corpus))
+        try:
+            replay.compare_corpus(tampered, report, manifest, cases)
+        except ValueError as error:
+            if "spliced-capture: mask" not in str(error):
+                raise
+            print(f"Confirmed that a changed committed result fails: {str(error)[:100]}")
+        else:
+            raise RuntimeError("a corpus with a changed mask was reported as reproduced")
+        # Arguments that change nothing, or that change a record while recording observations, are
+        # refused before anything is built.
+        for argv, needle in ((["--mutate", ""], "BACKEND/BINDING/FIXTURE:FIELD"),
+                             (["--observe", "--mutate", "KISS/Swift/periodic-dropout:blocks_ok"], "one at a time")):
+            sys.argv = [str(runner), "--digital-only", "--report", str(report_path), *argv]
             try:
                 replay.main()
-            except ValueError:
-                result = json.loads(report.read_text())
-                error = result.get("error", "")
-                if result["status"] == "failed" and error.startswith(f"{LABEL}: {field}:"):
-                    kept = [row for row in result["results"] if row["binding"] == "Swift"]
-                    if field == "evm_rms" and not (kept and kept[-1]["metrics"][field]["passed"] is False):
-                        raise RuntimeError("the failed metric comparison was not kept in the report")
-                    print(f"Confirmed that a changed {field} fails and is named: {error[:90]}")
-                    continue
-                raise RuntimeError(f"a changed {field} failed without naming the record and field: {error}")
-            raise RuntimeError(f"the replay check passed with a changed {field}")
-        # A failed decode still reports which profile it was given. A wrong identity there must
-        # fail as it does for a decoded record.
-        target = "KISS/Swift/late-chirp"
-        sys.argv = [str(runner), "--digital-only", "--report", str(report), "--mutate", f"{target}:identity"]
-        try:
-            replay.main()
-        except ValueError as error:
-            if not str(error).startswith(f"{target}: identity:"):
-                raise
-            print(f"Confirmed that a changed identity on a failed decode is named: {str(error)[:70]}")
-        else:
-            raise RuntimeError("a failed decode with a changed identity was reported as a pass")
-        # Nor may a failed decode report a quality measurement the decoder never made.
-        sys.argv = [str(runner), "--digital-only", "--report", str(report), "--mutate", f"{target}:evm_rms"]
-        try:
-            replay.main()
-        except ValueError as error:
-            if not str(error).startswith(f"{target}: evm_rms:"):
-                raise
-            print(f"Confirmed that a changed metric on a failed decode is named: {str(error)[:70]}")
-        else:
-            raise RuntimeError("a failed decode with a changed metric was reported as a pass")
-        # A control aimed at a record the run never produces must fail too, not pass untested.
-        sys.argv = [str(runner), "--digital-only", "--report", str(report), "--mutate",
-                    "KISS/C/pixel-desk-frame-1:identity"]
-        try:
-            replay.main()
-        except ValueError as error:
-            if "no record matched" not in str(error):
-                raise
-        else:
-            raise RuntimeError("an unmatched negative control was reported as a pass")
-        # An empty target changes nothing and must not pass either.
-        sys.argv = [str(runner), "--digital-only", "--report", str(report), "--mutate", ""]
-        try:
-            replay.main()
-        except ValueError as error:
-            if "BACKEND/BINDING/FIXTURE:FIELD" not in str(error):
-                raise
-        else:
-            raise RuntimeError("an empty negative control was reported as a pass")
-        # Nor may a control run while observations are being recorded for a new list.
-        sys.argv = [str(runner), "--digital-only", "--report", str(report), "--observe", "--mutate",
-                    f"{LABEL}:blocks_ok"]
-        try:
-            replay.main()
-        except ValueError as error:
-            if "one at a time" not in str(error) or json.loads(report.read_text())["status"] != "failed":
-                raise
-        else:
-            raise RuntimeError("a negative control ran in observation mode")
-    print(f"All {len(FIELDS)} negative controls failed for the intended reason, and an unmatched one is refused.")
+            except ValueError as error:
+                if needle not in str(error) or json.loads(report_path.read_text())["status"] != "failed":
+                    raise
+            else:
+                raise RuntimeError(f"the replay check accepted {argv}")
+    print(f"All {len(CONTROLS)} negative controls failed for the intended reason from one build, "
+          f"{len(UNMATCHED)} unmatched ones were refused, and a changed committed result fails.")
 
 
 if __name__ == "__main__":
