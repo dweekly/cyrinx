@@ -23,6 +23,7 @@ used to make the checked-in file appear complete.
 
 ## Inventory totals
 
+<!-- inventory:generated:begin totals -->
 The 1785 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
@@ -31,36 +32,44 @@ defined extraction policy.
 | Swift | 53 | 126 | 149 | 115 | 443 |
 | C | 45 | 99 | 1072 | 126 | 1342 |
 | **Total** | **98** | **225** | **1221** | **241** | **1785** |
+<!-- inventory:generated:end totals -->
 
-The Swift total includes 436 source-declared entries and seven source-less
-protocol-witness initializers emitted even with
-`--skip-synthesized-members`. Those seven are classified with their owning
-types. Public conformance relationships are recorded on their owner entries.
-Nineteen entries are marked macOS-only: the raw macOS link/diagnostic surface
-and four system-volume methods. The remaining 424 form the current portable
-Swift extraction surface.
+<!-- inventory:generated:begin swift-surface -->
+The Swift total includes 436 source-declared entries and 7 source-less
+entries. Of the Swift entries, 19 are marked macOS-only and 424 form the
+current portable Swift extraction surface.
+<!-- inventory:generated:end swift-surface -->
+
+The source-less entries are protocol-witness initializers emitted even with
+`--skip-synthesized-members`; they are classified with their owning types.
+Public conformance relationships are recorded on their owner entries. The
+macOS-only entries are the raw macOS link/diagnostic surface and four
+system-volume methods.
 
 The C total includes all declarations from every header in
 `Sources/CCyrinx/include/cyrinx`, whether or not the declaration currently uses
 `CYRINX_API`.
 
+<!-- inventory:generated:begin c-headers -->
 | C header | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | `cyrinx.h` | 19 | 36 | 1 | 87 | 143 |
-| `cyrinx_bulk.h` | 26 | 63 | 15 | 0 | 104 |
-| `cyrinx_fft.h` | 0 | 0 | 10 | 0 | 10 |
-| `cyrinx_guidance.h` | 0 | 0 | 0 | 21 | 21 |
-| `cyrinx_phy.h` | 0 | 0 | 28 | 0 | 28 |
-| `cyrinx_sounder.h` | 0 | 0 | 1 | 18 | 19 |
 | `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
-| `cyrinx_profiles.h` | 0 | 0 | 92 | 0 | 92 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
-| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
-| `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
+| `cyrinx_bulk.h` | 26 | 63 | 15 | 0 | 104 |
 | `cyrinx_control.h` | 0 | 0 | 42 | 0 | 42 |
-| `cyrinx_measure.h` | 0 | 0 | 90 | 0 | 90 |
 | `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
 | `cyrinx_diag_kinds.h` | 0 | 0 | 138 | 0 | 138 |
+| `cyrinx_fft.h` | 0 | 0 | 10 | 0 | 10 |
+| `cyrinx_guidance.h` | 0 | 0 | 0 | 21 | 21 |
+| `cyrinx_measure.h` | 0 | 0 | 90 | 0 | 90 |
+| `cyrinx_phy.h` | 0 | 0 | 28 | 0 | 28 |
+| `cyrinx_profiles.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
+| `cyrinx_session.h` | 0 | 0 | 366 | 0 | 366 |
+| `cyrinx_sounder.h` | 0 | 0 | 1 | 18 | 19 |
+| `cyrinx_stream_tx.h` | 0 | 0 | 92 | 0 | 92 |
+<!-- inventory:generated:end c-headers -->
 
 ## Reviewed Swift decisions
 
@@ -280,13 +289,17 @@ preprocessor branches. Conditional macro definitions remain allowed because
 their definitions and predicates are inventoried. This prevents a Windows-only
 function, for example, from remaining invisible to the default Clang pass.
 
-Stable IDs use language, module, declaration kind, and public path. Current
-paths are unique across all 1785 entries. File, line, and declaration spelling
-are not identity. A separate SHA-256 fingerprint covers normalized declaration,
-availability, conformances, enum value/order, field order, and source
-attributes. A signature change therefore preserves the classification while
-requiring explicit review. A future same-path overload collision must add a
-reviewed discriminator based on external labels and canonical parameter types.
+Stable IDs use language, module, declaration kind, and public path. File, line,
+and declaration spelling are not identity. A separate SHA-256 fingerprint covers
+normalized declaration, availability, conformances, enum value/order, field
+order, and source attributes. A signature change therefore preserves the
+classification while requiring explicit review. A future same-path overload
+collision must add a reviewed discriminator based on external labels and
+canonical parameter types.
+
+<!-- inventory:generated:begin paths -->
+Current paths are unique across all 1785 entries.
+<!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow
 
@@ -319,10 +332,20 @@ For an intentional public-surface change:
 `--write` refreshes technical fields and preserves reviewed decisions for
 stable identities. A new identity is `new_unclassified`; a changed fingerprint
 is `changed_unreviewed`; and a missing live identity remains in the file as a
-`removal_unreviewed` tombstone. The normal check rejects every pending review
-state. A reviewer must supply or reaffirm disposition, decision, compatibility,
-replacement/removal target, and then mark the entry `reviewed`. Refresh cannot
-silently erase a C3-35 migration promise.
+`removal_unreviewed` tombstone. A removal record already in the file keeps its
+review state, so a reviewed removal stays reviewed across refreshes; a recorded
+removal that reappears in the live surface becomes `changed_unreviewed`. The
+normal check rejects every pending review state. A reviewer must supply or
+reaffirm disposition, decision, compatibility, replacement/removal target, and
+then mark the entry `reviewed`. Refresh cannot silently erase a C3-35 migration
+promise.
+
+Every count in this document sits between `inventory:generated` markers and is
+rendered from the JSON. `--write` refreshes those blocks too;
+`./scripts/check-api-inventory.sh --write-summary` refreshes only them, and the
+check fails when any block differs from its rendering. Edit the prose around
+the blocks, never the blocks themselves. To resolve a merge that conflicts in
+this document or in the JSON, see `CONTRIBUTING.md`.
 
 `./scripts/check.sh` runs the checker tests and full extraction after formatting
 and linting.

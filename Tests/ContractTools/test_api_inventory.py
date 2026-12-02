@@ -956,6 +956,151 @@ class RefreshTests(unittest.TestCase):
             refreshed = json.loads(destination.read_text(encoding="utf-8"))
         self.assertEqual(refreshed["symbols"][0]["reviewState"], "reviewed")
 
+    @staticmethod
+    def reviewed_removal():
+        removed = symbol(disposition="replace")
+        removed.update(present=False, removalTarget="plan:C3-24")
+        return refresh_fingerprint(removed)
+
+    def test_reviewed_removal_stays_reviewed_across_refresh(self):
+        # Regression: --write used to re-tombstone every absent entry, so each
+        # refresh reset reviewed removals to removal_unreviewed.
+        removed = self.reviewed_removal()
+        refreshed = CHECKER.refreshed_manifest(
+            manifest(removed), [], "macosx", TEST_TOOLCHAIN
+        )
+        self.assertEqual(refreshed["symbols"], [removed])
+        CHECKER.validate_manifest(refreshed)
+
+    def test_resurrected_removal_requires_review(self):
+        removed = self.reviewed_removal()
+        live = {
+            key: removed[key]
+            for key in ("id", *CHECKER.TECHNICAL_FIELDS, "fingerprint")
+            if key in removed
+        }
+        refreshed = CHECKER.refreshed_manifest(
+            manifest(removed), [live], "macosx", TEST_TOOLCHAIN
+        )
+        record = refreshed["symbols"][0]
+        self.assertTrue(record["present"])
+        self.assertEqual(record["reviewState"], "changed_unreviewed")
+
+
+SUMMARY_FIXTURE = """# Inventory
+
+Intro.
+
+<!-- inventory:generated:begin totals -->
+<!-- inventory:generated:end totals -->
+
+<!-- inventory:generated:begin swift-surface -->
+<!-- inventory:generated:end swift-surface -->
+
+<!-- inventory:generated:begin c-headers -->
+<!-- inventory:generated:end c-headers -->
+
+Stable IDs.
+
+<!-- inventory:generated:begin paths -->
+<!-- inventory:generated:end paths -->
+"""
+
+LEGACY_SUMMARY_FIXTURE = """# Inventory
+
+## Inventory totals
+
+The 3 classified identities comprise the complete surface emitted by the
+defined extraction policy.
+
+| Language | Retain | Deprecate | Experimental | Replace | Total |
+|---|---:|---:|---:|---:|---:|
+| Swift | 1 | 0 | 0 | 0 | 1 |
+| C | 0 | 0 | 2 | 0 | 2 |
+| **Total** | **1** | **0** | **2** | **0** | **3** |
+
+The Swift total includes 1 source-declared entries and seven source-less
+protocol-witness initializers emitted even with
+`--skip-synthesized-members`. Those seven are classified with their owning
+types. Public conformance relationships are recorded on their owner entries.
+Nineteen entries are marked macOS-only: the raw macOS link/diagnostic surface
+and four system-volume methods. The remaining 424 form the current portable
+Swift extraction surface.
+
+| C header | Retain | Deprecate | Experimental | Replace | Total |
+|---|---:|---:|---:|---:|---:|
+| `a.h` | 0 | 0 | 2 | 0 | 2 |
+
+## Extraction
+
+Stable IDs use language, module, declaration kind, and public path. Current
+paths are unique across all 3 entries. File, line, and declaration spelling
+are not identity.
+
+## Workflow
+"""
+
+
+class SummaryTests(unittest.TestCase):
+    @staticmethod
+    def fixture_manifest():
+        c_symbols = []
+        for name, header in (("cyrinx_b", "b.h"), ("cyrinx_a", "a.h"), ("cyrinx_a2", "a.h")):
+            value = symbol(
+                language="c",
+                kind="c.func",
+                path=name,
+                declaration=f"void {name}(void)",
+                disposition="experimental",
+            )
+            value["source"] = f"Sources/CCyrinx/include/cyrinx/{header}"
+            c_symbols.append(refresh_fingerprint(value))
+        return manifest(symbol(), *c_symbols)
+
+    def test_renders_every_block_from_the_json(self):
+        text = CHECKER.apply_summary(SUMMARY_FIXTURE, self.fixture_manifest())
+        self.assertIn("| C | 0 | 0 | 3 | 0 | 3 |", text)
+        self.assertIn("| **Total** | **1** | **0** | **3** | **0** | **4** |", text)
+        self.assertIn("| `a.h` | 0 | 0 | 2 | 0 | 2 |\n| `b.h` | 0 | 0 | 1 | 0 | 1 |", text)
+        self.assertIn("Current paths are unique across all 4 entries.", text)
+        self.assertIn("includes 1 source-declared entries and 0 source-less", text)
+        CHECKER.validate_documented_summary(self.fixture_manifest(), text)
+
+    def test_summary_rewrite_is_idempotent(self):
+        value = self.fixture_manifest()
+        once = CHECKER.apply_summary(SUMMARY_FIXTURE, value)
+        self.assertEqual(CHECKER.apply_summary(once, value), once)
+        legacy_once = CHECKER.apply_summary(LEGACY_SUMMARY_FIXTURE, value)
+        self.assertEqual(CHECKER.apply_summary(legacy_once, value), legacy_once)
+        real = (ROOT / "docs" / "API_INVENTORY.md").read_text(encoding="utf-8")
+        real_manifest = json.loads(
+            (ROOT / "docs" / "api-inventory.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(CHECKER.apply_summary(real, real_manifest), real)
+
+    def test_rejects_a_stale_or_missing_block(self):
+        value = self.fixture_manifest()
+        text = CHECKER.apply_summary(SUMMARY_FIXTURE, value)
+        stale = text.replace("| `b.h` | 0 | 0 | 1 | 0 | 1 |\n", "")
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            CHECKER.validate_documented_summary(value, stale)
+        self.assertIn("stale for: c-headers", str(context.exception))
+        missing = text.replace("<!-- inventory:generated:begin paths -->\n", "")
+        with self.assertRaises(CHECKER.InventoryError):
+            CHECKER.validate_documented_summary(value, missing)
+
+    def test_upgrades_the_pre_marker_layout_keeping_prose(self):
+        upgraded = CHECKER.apply_summary(LEGACY_SUMMARY_FIXTURE, self.fixture_manifest())
+        CHECKER.validate_documented_summary(self.fixture_manifest(), upgraded)
+        self.assertIn(CHECKER.SWIFT_SURFACE_PROSE, upgraded)
+        self.assertIn(
+            "Stable IDs use language, module, declaration kind, and public path. File, line,\n"
+            "and declaration spelling are not identity.\n\n"
+            "<!-- inventory:generated:begin paths -->",
+            upgraded,
+        )
+        self.assertNotIn("Nineteen", upgraded)
+
 
 class ExclusivePlatformPolicyTests(unittest.TestCase):
     def test_rejects_i_os_only_public_declaration(self):
