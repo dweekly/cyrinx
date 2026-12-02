@@ -327,17 +327,33 @@ static void guard_energy_core(const double *tail, uint64_t n, double noise_power
         }
         /* band_spread.guard_ratio_db: the best guard-long window against the rest. */
         double window = 0.0, best = 0.0;
+        uint64_t best_start = 0;
         for (uint64_t i = 0; i < guard; ++i)
             window += tail[i] * tail[i];
         best = window;
         for (uint64_t i = guard; i < n; ++i) {
             window += tail[i] * tail[i] - tail[i - guard] * tail[i - guard];
-            if (window > best)
+            if (window > best) {
                 best = window;
+                best_start = i - guard + 1u;
+            }
         }
-        const double inside_c = best - noise_power * (double)guard;
-        const double outside_c = (total - best) - noise_power * (double)(n - guard);
-        if (inside_c <= roundoff || outside_c <= roundoff) {
+        /* The energy outside the best window is summed directly, not taken as
+         * total - best: a quiet echo after a strong tap would otherwise vanish
+         * into the subtraction's roundoff. Its tolerance scales with its own
+         * energy and expected noise. */
+        double inside = 0.0, outside = 0.0;
+        for (uint64_t i = 0; i < n; ++i) {
+            if (i >= best_start && i < best_start + guard)
+                inside += tail[i] * tail[i];
+            else
+                outside += tail[i] * tail[i];
+        }
+        const double inside_c = inside - noise_power * (double)guard;
+        const double outside_c = outside - noise_power * (double)(n - guard);
+        const double outside_roundoff =
+            CYRINX_MEASURE_ENERGY_ROUNDOFF * (outside + noise_power * (double)(n - guard));
+        if (inside_c <= roundoff || outside_c <= outside_roundoff) {
             e.ser_validity = CYRINX_MEASURE_NOISE_LIMITED;
         } else {
             e.ser_validity = CYRINX_MEASURE_VALID;

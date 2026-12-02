@@ -104,5 +104,8 @@ import Testing
         #expect(out[0].validity == CYRINX_MEASURE_VALID)
         #expect(abs(out[0].late_fraction - out[0].late_fraction_raw) < 1e-15 && out[0].late_fraction > 9e-10)
         #expect(out[1].late_fraction == 0)
+        // Review round 4: the signal-to-echo ratio is measurable too: 10 log10(2^30) = 90.309 dB.
+        #expect(out[0].ser_validity == CYRINX_MEASURE_VALID)
+        #expect(abs(out[0].signal_to_echo_db - 10 * log10(Double(1 << 30))) < 1e-9)
     }
 }
