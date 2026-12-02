@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Install, verify and use the pinned Linux x86_64 toolchains the CI gates use, without root.
+# Install and use the pinned Linux x86_64 toolchains the CI gates use, without root.
 #
 #   scripts/ci/toolchain.sh install <component>...   install into $CYRINX_TOOLCHAIN_DIR
-#   scripts/ci/toolchain.sh github <component>...    verify only, then add to $GITHUB_PATH/$GITHUB_ENV
+#   scripts/ci/toolchain.sh github <component>...    install into a fresh $RUNNER_TEMP/cyrinx-tools,
+#                                                    then add to $GITHUB_PATH/$GITHUB_ENV
 #   scripts/ci/toolchain.sh shell <component>...     install, then print `export` lines for eval
 #   scripts/ci/toolchain.sh versions <component>...  print the version of each installed tool
 #
@@ -17,25 +18,26 @@
 #            Runtime 21 (gradle/gradle-daemon-jvm.properties) and Temurin 17 (the chat consumer
 #            check). CYRINX_GRADLE_JDKS lists all three for org.gradle.java.installations.paths.
 #
-# Every download is checked against the SHA-256 below before it is unpacked. The digests were
-# recorded from the publishers' files on 2026-11-30 (Temurin's match Adoptium's API; JetBrains
-# Runtime's matches its published SHA-512). Android SDK packages are fetched by sdkmanager, which
-# checks Google's digests; each package's revision is pinned below and checked after install.
+# Every archive is checked against the SHA-256 below before it is unpacked, every time, including
+# an archive already in the download directory ($CYRINX_DOWNLOAD_DIR, default
+# ~/.cache/cyrinx-ci/downloads, which the CI workflow restores with actions/cache): a cached
+# archive that does not match its pin is discarded and downloaded again, so nothing unverified is
+# ever unpacked. The digests were recorded from the publishers' files on 2026-11-30 (Temurin's
+# match Adoptium's API; JetBrains Runtime's matches its published SHA-512). Android SDK packages
+# are fetched by sdkmanager on every install, which checks Google's digests; each package's
+# revision is pinned below and checked after install. The unpacked SDK is never cached, because
+# it could not be checked again by digest.
 #
-# Installs go to $CYRINX_TOOLCHAIN_DIR (default ~/.cache/cyrinx-ci), one directory per tool and
-# version. A finished directory has two files beside it: <dir>.manifest, the SHA-256 of every file
-# and the target of every link in it, and <dir>.pin, the exact pin (URL and digest, or package
-# revisions) it was installed from, written last. An entry whose pin or manifest is missing or
-# different is reinstalled by `install`, and refused by `github`.
-#
-# On the CI runner the cache belongs to a separate user (cyrinx-tools) and the job user can only
-# read it, so one job cannot change the tools the next job runs. `github` mode never installs: it
-# refuses a cache in which the job user can write anything, an entry whose pin differs from this
-# checkout's, or one whose files differ from its manifest, and says how the owner installs the
-# pins (scripts/ci/register-trogdor-runner.sh, run again).
+# Unpacked tools go to $CYRINX_TOOLCHAIN_DIR (default ~/.cache/cyrinx-ci/tools), one directory per
+# tool and version, each with a <dir>.pin file beside it recording the exact pin (URL and digest,
+# or package revisions) it was installed from, written last. `install` and `shell` reuse an entry
+# whose pin matches this checkout's and reinstall any other. `github` always installs into a
+# directory that did not exist before the call, so a job runs only tools it unpacked itself from
+# verified archives.
 set -euo pipefail
 
-TOOLS="${CYRINX_TOOLCHAIN_DIR:-$HOME/.cache/cyrinx-ci}"
+TOOLS="${CYRINX_TOOLCHAIN_DIR:-$HOME/.cache/cyrinx-ci/tools}"
+DOWNLOADS="${CYRINX_DOWNLOAD_DIR:-$HOME/.cache/cyrinx-ci/downloads}"
 
 SWIFT_VERSION="6.4.2"
 SWIFT_URL="https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz"
@@ -97,73 +99,56 @@ format_pin() { echo "$SWIFT_FORMAT_URL $SWIFT_FORMAT_SHA256 built with $SWIFT_UR
 static_pin() { echo "links to $(format_pin) $SWIFTLINT_SHA256 $SHELLCHECK_SHA256 $RIPGREP_SHA256"; }
 android_pin() { echo "$ANDROID_TOOLS_URL $ANDROID_TOOLS_SHA256 ${ANDROID_PACKAGES[*]}"; }
 
-# entries <component>: one "directory<TAB>pin" line per cache entry the component uses.
-entries() {
-    case "$1" in
-    swift) printf '%s\t%s\n' "$(swift_dir)" "$SWIFT_URL $SWIFT_SHA256" ;;
-    static)
-        entries swift
-        printf '%s\t%s\n' "$(format_dir)" "$(format_pin)" \
-            "$TOOLS/swiftlint-$SWIFTLINT_VERSION" "$SWIFTLINT_URL $SWIFTLINT_SHA256" \
-            "$TOOLS/shellcheck-$SHELLCHECK_VERSION" "$SHELLCHECK_URL $SHELLCHECK_SHA256" \
-            "$TOOLS/ripgrep-$RIPGREP_VERSION" "$RIPGREP_URL $RIPGREP_SHA256" \
-            "$(static_dir)" "$(static_pin)"
-        ;;
-    jdk) printf '%s\t%s\n' "$(jdk_dir)" "$JDK_URL $JDK_SHA256" ;;
-    kotlin) printf '%s\t%s\n' "$(kotlin_dir)" "$KOTLIN_URL $KOTLIN_SHA256" ;;
-    android)
-        entries jdk
-        printf '%s\t%s\n' "$TOOLS/jdk-$JDK17_VERSION" "$JDK17_URL $JDK17_SHA256" \
-            "$TOOLS/jbr-$JBR_VERSION" "$JBR_URL $JBR_SHA256" "$(android_dir)" "$(android_pin)"
-        ;;
-    *)
-        echo "error: unknown component $1" >&2
-        exit 2
-        ;;
-    esac
-}
-
-# manifest_of <directory>: one sorted line per file (its SHA-256) and per link (its target).
-manifest_of() {
-    (
-        cd "$1"
-        find . -type f -print0 | xargs -0 -r -n 256 -P "$(nproc)" sha256sum
-        find . -type l -printf 'link %p -> %l\n'
-    ) | LC_ALL=C sort -k 2
-}
-
-# current <directory> <pin>: installed from exactly this pin, with a manifest.
+# current <directory> <pin>: installed from exactly this pin.
 current() {
-    [ -f "$1.manifest" ] && [ -f "$1.pin" ] && [ "$(cat "$1.pin")" = "$2" ]
+    [ -f "$1.pin" ] && [ "$(cat "$1.pin")" = "$2" ]
 }
 
-# seal <directory> <pin>: record the manifest, then the pin, which marks the entry complete.
+# seal <directory> <pin>: record the pin, which marks the entry complete.
 seal() {
-    manifest_of "$1" >"$1.manifest.tmp"
-    mv "$1.manifest.tmp" "$1.manifest"
     echo "$2" >"$1.pin.tmp"
     mv "$1.pin.tmp" "$1.pin"
 }
 
-# unpack <directory> <url> <sha256>: replace <directory> with the verified archive's contents.
-unpack() {
-    local dir="$1" url="$2" sum="$3" archive
-    rm -rf "$dir" "$dir.tmp" "$dir.pin" "$dir.manifest"
-    mkdir -p "$dir.tmp"
-    archive="$dir.tmp/$(basename "${url%%\?*}")"
-    echo "installing $(basename "$dir") from $url" >&2
-    curl --fail --location --silent --show-error --retry 3 --output "$archive" "$url"
-    if ! echo "$sum  $archive" | sha256sum --check --status; then
-        sha256sum "$archive" >&2
-        rm -rf "$dir.tmp"
+# fetch <url> <sha256>: print the path of a copy of <url> in $DOWNLOADS that matches <sha256>,
+# checking a copy already there and downloading one if it is missing or does not match.
+fetch() {
+    local url="$1" sum="$2" file
+    mkdir -p "$DOWNLOADS"
+    file="$DOWNLOADS/$sum-$(basename "${url%%\?*}")"
+    if [ -f "$file" ]; then
+        if echo "$sum  $file" | sha256sum --check --status; then
+            echo "verified cached $(basename "$file")" >&2
+            echo "$file"
+            return 0
+        fi
+        echo "warning: cached $file does not match its pinned SHA-256; downloading it again" >&2
+        rm -f "$file"
+    fi
+    echo "downloading $url" >&2
+    curl --fail --location --silent --show-error --retry 3 --output "$file.part" "$url"
+    if ! echo "$sum  $file.part" | sha256sum --check --status; then
+        sha256sum "$file.part" >&2
+        rm -f "$file.part"
         fail "$url does not match its pinned SHA-256 $sum"
     fi
+    mv "$file.part" "$file"
+    echo "verified downloaded $(basename "$file")" >&2
+    echo "$file"
+}
+
+# unpack <directory> <url> <sha256>: replace <directory> with the verified archive's contents.
+unpack() {
+    local dir="$1" archive
+    archive="$(fetch "$2" "$3")"
+    rm -rf "$dir" "$dir.tmp" "$dir.pin"
+    mkdir -p "$dir.tmp"
+    echo "unpacking $(basename "$dir")" >&2
     case "$archive" in
     *.zip) unzip -q "$archive" -d "$dir.tmp" ;;
     *.tar.xz) tar --extract --xz --file "$archive" --directory "$dir.tmp" ;;
     *) tar --extract --gzip --file "$archive" --directory "$dir.tmp" ;;
     esac
-    rm -f "$archive"
     mv "$dir.tmp" "$dir"
 }
 
@@ -211,7 +196,7 @@ install_android() {
     archive "$TOOLS/jbr-$JBR_VERSION" "$JBR_URL" "$JBR_SHA256"
     sdk="$(android_dir)"
     current "$sdk" "$(android_pin)" && return 0
-    rm -rf "$sdk" "$sdk.pin" "$sdk.manifest"
+    rm -rf "$sdk" "$sdk.pin"
     unpack "$sdk/cmdline-tools/download" "$ANDROID_TOOLS_URL" "$ANDROID_TOOLS_SHA256"
     mv "$sdk/cmdline-tools/download/cmdline-tools" "$sdk/cmdline-tools/latest"
     rm -rf "$sdk/cmdline-tools/download"
@@ -227,29 +212,6 @@ install_android() {
             fail "sdkmanager installed $package revision '${installed:-none}', pinned $revision"
     done
     seal "$sdk" "$(android_pin)"
-}
-
-# verify <component>...: the cache is read-only to this user, and every entry matches this
-# checkout's pins and its own manifest.
-verify() {
-    local writable dir pin
-    [ -d "$TOOLS" ] || fail "no toolchain cache at $TOOLS"
-    writable="$(find "$TOOLS" -writable -print -quit)"
-    [ -z "$writable" ] || fail "$(id -un) can write $writable; the CI toolchain cache must be read-only to jobs"
-    while IFS=$'\t' read -r dir pin; do
-        if ! current "$dir" "$pin"; then
-            echo "error: $dir is missing or was installed from other pins than this checkout's." >&2
-            echo "The owner installs them with" >&2
-            echo "  ssh -t trogdor sudo /bin/bash <checkout>/scripts/ci/register-trogdor-runner.sh" >&2
-            exit 1
-        fi
-        if ! manifest_of "$dir" | cmp --silent - "$dir.manifest"; then
-            echo "error: $dir differs from $dir.manifest" >&2
-            manifest_of "$dir" | diff "$dir.manifest" - | head -n 20 >&2 || true
-            exit 1
-        fi
-        echo "verified $dir ($(wc -l <"$dir.manifest") entries)" >&2
-    done < <(for component in "$@"; do entries "$component"; done | sort -u)
 }
 
 # emit <mode> <kind> <value>: kind is "path" or NAME for an environment variable.
@@ -306,19 +268,26 @@ main() {
         fail "these pins are for Linux x86_64; on macOS use the tools CONTRIBUTING.md names"
     if [ "$mode" = github ]; then
         : "${GITHUB_PATH:?not running under GitHub Actions}"
-        verify "$@"
-    elif [ "$mode" != versions ]; then
-        mkdir -p "$TOOLS"
+        TOOLS="${RUNNER_TEMP:?not running under GitHub Actions}/cyrinx-tools"
+        [ ! -e "$TOOLS" ] || fail "$TOOLS already exists; a job installs its tools once, into a fresh directory"
+        # Later steps (`versions`) find the same directory.
+        emit github CYRINX_TOOLCHAIN_DIR "$TOOLS"
     fi
+    for component in "$@"; do
+        case "$component" in
+        swift | static | jdk | kotlin | android) ;;
+        *) fail "unknown component $component" ;;
+        esac
+    done
+    [ "$mode" = versions ] || mkdir -p "$TOOLS"
     # A directory added later comes first on PATH, under GitHub Actions and with `shell` alike, so
     # name `static` after `swift`: its swift-format 604.0.0 must shadow the toolchain's own.
     for component in "$@"; do
-        entries "$component" >/dev/null
         if [ "$mode" = versions ]; then
             versions "$component"
             continue
         fi
-        [ "$mode" = github ] || "install_$component"
+        "install_$component"
         [ "$mode" = install ] && continue
         case "$component" in
         swift) emit "$mode" path "$(swift_bin)" ;;

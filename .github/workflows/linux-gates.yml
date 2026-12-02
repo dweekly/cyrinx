@@ -1,49 +1,52 @@
-# The repository's deterministic gates that run on Linux, on the self-hosted runner on trogdor.
+# The repository's deterministic gates that run on Linux, on GitHub-hosted ubuntu-24.04 runners.
 #
-# Every tool is a pinned version from scripts/ci/toolchain.sh, installed once by the owner into a
-# cache the jobs can only read; each job verifies that cache against its manifests before using
-# it. Each job runs with a fresh HOME and Gradle user home under the job's temporary directory
-# (state left by one job cannot reach the next through them), prints its tool
-# versions, keeps every gate's full log under ci-logs/, and uploads those logs (and the gates' own
-# reports) when it fails. A skipped test fails its job. CONTRIBUTING.md lists the local command
-# for each step and the gates that only run on macOS, which this workflow does not cover.
+# Every tool is a pinned version from scripts/ci/toolchain.sh. Each job unpacks its tools into a
+# fresh directory from archives checked against their pinned SHA-256; actions/cache keeps the
+# downloaded archives between runs only to save download time, and the script checks every
+# cached archive against its pin again before unpacking it (a cache hit is never trusted). Each
+# job prints its tool versions, keeps every gate's full log under ci-logs/, and uploads those logs
+# (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
+# its job. CONTRIBUTING.md lists the local command for each step and the gates that only run
+# locally on macOS, which this workflow does not cover.
 #
-# Code from a fork must never reach the self-hosted runner, so this workflow has no
-# pull_request trigger. (That does not stop a pull request's own workflows from asking for the
-# runner's labels; see "Continuous integration" in CONTRIBUTING.md.) It runs on pushes to any branch of this repository, which only people
-# with write access can make, and by hand. A pull request from a branch here shows these checks
-# on its head commit; a pull request from a fork shows none.
-name: trogdor-gates
+# Pull requests from forks run here too. That is safe because these jobs run on GitHub's
+# disposable hosted machines, use no secrets, and get a read-only token (permissions below);
+# there is deliberately no pull_request_target trigger.
+name: linux-gates
 
 on:
   push:
+    branches:
+      - main
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: trogdor-gates-${{ github.ref }}
+  group: linux-gates-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
-  CYRINX_TOOLCHAIN_DIR: /mnt/data/cyrinx-tools/cache
   PIP_NO_CACHE_DIR: "1"
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
   static:
     name: Claims, format, lint, API inventory, doc links
-    runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Use a fresh HOME and Gradle user home for this job
-        run: |
-          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/gradle"
-          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle" >>"$GITHUB_ENV"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Verify the read-only pinned tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift static
       - name: Create the Python environment
         run: |
@@ -78,7 +81,7 @@ jobs:
         run: scripts/ci/step.sh test-results-self-test .venv/bin/python scripts/ci/check-test-results.py --self-test
       - name: Keep logs
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: static-logs
           path: ci-logs/
@@ -86,16 +89,18 @@ jobs:
 
   c-core:
     name: C core replay (KISS FFT, ASan/UBSan), Swift and JNI bindings, Android ABI layout
-    runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: Use a fresh HOME and Gradle user home for this job
-        run: |
-          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/gradle"
-          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle" >>"$GITHUB_ENV"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Verify the read-only pinned tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-c-core-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift jdk kotlin android
       - name: Create the Python environment
         run: python3 -m venv .venv
@@ -116,7 +121,7 @@ jobs:
         run: scripts/ci/step.sh abi-layout .venv/bin/python scripts/check-abi-layout.py
       - name: Keep reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: c-core-reports
           path: artifacts/conformance/
@@ -124,7 +129,7 @@ jobs:
           retention-days: 14
       - name: Keep logs
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: c-core-logs
           path: ci-logs/
@@ -132,25 +137,29 @@ jobs:
 
   android:
     name: Android chat and HIL apps (Gradle unit tests and debug builds)
-    runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Use a fresh HOME and Gradle user home for this job
-        run: |
-          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/gradle"
-          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle" >>"$GITHUB_ENV"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Verify the read-only pinned tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-android-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github jdk android
-      - name: Let Gradle use only the verified JDKs
+      - name: Let Gradle use only the pinned JDKs
         run: |
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
           {
             echo "org.gradle.java.installations.auto-download=false"
             echo "org.gradle.java.installations.auto-detect=false"
             echo "org.gradle.java.installations.paths=$CYRINX_GRADLE_JDKS"
-          } >"$GRADLE_USER_HOME/gradle.properties"
-          cat "$GRADLE_USER_HOME/gradle.properties"
+          } >"$gradle_home/gradle.properties"
+          cat "$gradle_home/gradle.properties"
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
@@ -168,15 +177,16 @@ jobs:
       - name: HIL (unit tests, debug build)
         working-directory: Apps/HIL/android
         run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
-      - name: No skipped or missing tests
+      - name: No skipped or missing tests (every module with a src/test directory)
         run: |
-          scripts/ci/step.sh chat-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
-            Apps/Chat/android/chatkit/build/test-results Apps/Chat/android/app/build/test-results
-          scripts/ci/step.sh hil-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
-            Apps/HIL/android/app/build/test-results
+          mapfile -t modules < <(find Apps/Chat/android Apps/HIL/android -mindepth 3 -maxdepth 3 \
+            -path '*/src/test' -type d | sed 's|/src/test$||' | sort)
+          [ "${#modules[@]}" -gt 0 ] || { echo "error: no Android test modules found" >&2; exit 1; }
+          scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
+            "${modules[@]/%//build/test-results}"
       - name: Keep logs and Gradle reports
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-logs
           path: |
@@ -188,16 +198,18 @@ jobs:
 
   chatkit-swift:
     name: CyrinxChatKit on Linux (Swift Testing, strict concurrency)
-    runs-on: [self-hosted, Linux, X64, trogdor, cyrinx]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Use a fresh HOME and Gradle user home for this job
-        run: |
-          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/gradle"
-          echo "HOME=$RUNNER_TEMP/home" >>"$GITHUB_ENV"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle" >>"$GITHUB_ENV"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Verify the read-only pinned tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-chatkit-swift-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
       - name: Create the Python environment
         run: python3 -m venv .venv
@@ -214,7 +226,7 @@ jobs:
         run: scripts/ci/step.sh chatkit-test-results .venv/bin/python scripts/ci/check-test-results.py swift-log ci-logs/chatkit-swift-test.log
       - name: Keep logs
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chatkit-swift-logs
           path: ci-logs/
