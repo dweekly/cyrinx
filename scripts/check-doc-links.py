@@ -19,7 +19,7 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*<?([^\s>]+)>?", re.M)
@@ -35,11 +35,26 @@ def tracked_paths(files):
     return paths
 
 
+def strip_fences(text):
+    """Drop fenced code blocks, including ones indented inside list items."""
+    kept, fence = [], None
+    for line in text.splitlines(keepends=True):
+        if fence is None:
+            found = FENCE_OPEN.match(line)
+            if found:
+                fence = found.group(1)
+            else:
+                kept.append(line)
+        elif line.strip().startswith(fence) and set(line.strip()) == {fence[0]}:
+            fence = None
+    return "".join(kept)
+
+
 def broken_links(root, files, tracked):
     broken, checked = [], 0
     for name in files:
         path = root / name
-        text = INLINE_CODE.sub("", FENCE.sub("", path.read_text(errors="replace")))
+        text = INLINE_CODE.sub("", strip_fences(path.read_text(errors="replace")))
         targets = [match.group(1) for match in LINK.finditer(text)]
         targets += [match.group(1) for match in REFERENCE.finditer(text)]
         for target in targets:
@@ -64,14 +79,18 @@ def self_test():
         (root / "docs/doc.md").write_text("[fine](../present.md#top) [dir](.) [web](https://example.com) "
                                           "`[code](absent-in-code.md)`\n[gone](absent.md) "
                                           "[local](../untracked.md)\nSee [spec][spec].\n\n"
-                                          "[spec]: ../absent-reference.md\n[ok]: ../present.md\n")
+                                          "[spec]: ../absent-reference.md\n[ok]: ../present.md\n\n"
+                                          "1. A list item with a code sample:\n\n   ```text\n"
+                                          "   [example](example-in-fence.md)\n   ```\n\n"
+                                          "````\n```\n[nested](nested-in-fence.md)\n````\n")
         files = ["present.md", "docs/doc.md"]
         broken, checked = broken_links(root, files, tracked_paths(files))
     expected = ["docs/doc.md: absent.md", "docs/doc.md: ../untracked.md", "docs/doc.md: ../absent-reference.md"]
     if broken != expected or checked != 6:
         print(f"self-test failed: broken={broken} checked={checked}", file=sys.stderr)
         return 1
-    print("self-test passed: missing, untracked and reference-style targets were reported, nothing else")
+    print("self-test passed: missing, untracked and reference-style targets were reported; links in "
+          "code, including indented fences, were not")
     return 0
 
 
