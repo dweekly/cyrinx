@@ -210,7 +210,9 @@ install_android() {
     rm -rf "$sdk/cmdline-tools/download"
     for spec in "${ANDROID_PACKAGES[@]}"; do names+=("${spec%=*}"); done
     echo "installing Android SDK packages: ${names[*]}" >&2
-    # Installing a package accepts its license, as the hosted runner images do.
+    # Accept the SDK licenses, as the hosted runner images do, then install.
+    (yes || true) | JAVA_HOME="$(jdk_home)" "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" \
+        --licenses >/dev/null
     JAVA_HOME="$(jdk_home)" "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "${names[@]}" >&2
     for spec in "${ANDROID_PACKAGES[@]}"; do
         package="${spec%=*}"
