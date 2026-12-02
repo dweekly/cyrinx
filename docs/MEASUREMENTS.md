@@ -5,8 +5,9 @@
 Before two devices pick how to talk over sound, each needs to know a few facts
 about the path between them: how loud the room is, whether a recording is
 clipped or broken, whether a phone's two "microphones" are really one, how
-the room echoes a known test sound, and how much of that echo arrives too late
-for a given guard interval between symbols. These used to be computed only by Python
+the room echoes a known test sound, how much of that echo arrives too late
+for a given guard interval between symbols, and how far apart two devices are.
+These used to be computed only by Python
 research scripts on a laptop. They are now C functions in the library, which
 take recordings the caller already has and return numbers, each with a stated
 reason whenever the recording cannot support a number.
@@ -37,6 +38,10 @@ interleaved stereo are all accepted without copying.
 | `cyrinx_measure_impulse_response_band` | measurement | the same within one frequency band; its peak-to-noise ratio is the band's signal-to-noise ratio |
 | `cyrinx_measure_delay_spread` | measurement | the times at which the room's remaining echo energy falls 10, 15 and 20 dB below the total, each with the range of answers the recording cannot tell apart, or the reason there is none |
 | `cyrinx_measure_guard_energy` | measurement | for each candidate guard, the share of the response's energy arriving after it (noise removed, and raw), and the signal-to-echo ratio of the best guard-long window |
+| `cyrinx_measure_chirp_v1_render` | waveform | the ranging chirp, rising or falling, version 1 |
+| `cyrinx_measure_chirp_arrivals` | measurement | the first-arrival positions of one chirp shape in a recording |
+| `cyrinx_measure_two_way_range` | measurement (arithmetic) | the BeepBeep distance from the four arrival times of one pair of chirps, with the stated assumptions it rests on |
+| `cyrinx_measure_beepbeep` | measurement | the distance from four arrival lists: chirps matched across the two recordings, the median over every usable pair, its spread |
 | `cyrinx_measure_guard_policy` | **policy**, version 1 | the smallest candidate guard whose late share is at or below a threshold the caller supplies, or why there is none |
 
 ### Measurements and policy
@@ -54,6 +59,9 @@ interleaved stereo are all accepted without copying.
 | `readings[].ms`, `ms_low`, `ms_high`, `truncated`, `truncation_ms`, `fit_slope_db_per_ms` | measurement | as `delay_spread.measure`, field for field |
 | `late_fraction`, `late_fraction_raw`, `signal_to_echo_db` | measurement | from the main tap; `signal_to_echo_db` as `band_spread.guard_ratio_db` |
 | `guards` (240, 768, 2048, 4096, 8192 samples) | caller's choice | the default candidates, 5 to 171 ms; 768 is the registered profiles' cyclic prefix |
+| `distance_m`, `spread_m`, `pairs` | measurement | as `rangefind.estimate` |
+| `temperature_c`, `self_distance_a_m`, `self_distance_b_m`, `max_clock_offset_ppm` | stated assumptions | not measured; each bounds the range's accuracy, and the result echoes the speed of sound and self-distance term they imply |
+| `clock_error_bound_m` | derived bound | what the stated clock bound alone could move the range |
 | `max_late_fraction` | **policy input** | the threshold; nothing in the library chooses it |
 | `decision`, `guard_samples` | **policy output** | `cyrinx_measure_guard_policy` version 1 |
 
@@ -91,6 +99,26 @@ that is valid and under the threshold on all of them, or report none. Taking the
 longest of the per-microphone recommendations is not the same: on one retained
 recording a Pixel microphone recommended 8192 samples at 1% while the other had
 1.19% of its energy late at 8192.
+
+## Two-way range
+
+Two devices with no shared clock each play chirps (A rising, B falling, version
+1: 40 ms, 3 to 16 kHz) while both record. In its own recording each hears its
+own chirp almost at once and the other's one flight time later; the difference
+between the two gaps cancels both unknown start times (Peng et al., BeepBeep,
+2007):
+
+    distance = c/2 x (gap on A - gap on B) / 48000 + (self_A + self_B) / 2
+
+`cyrinx_measure_chirp_arrivals` finds each chirp's first arrival with
+`rangefind.py`'s rule: the first local maximum of the matched-filter envelope,
+within 30 ms before the strongest peak, that reaches half of it, since the
+direct sound can be weaker than a reflection after it.
+`cyrinx_measure_beepbeep` matches chirps across the two recordings and takes the
+median distance over every usable pair, as `rangefind.estimate` does. The speed
+of sound (from a stated temperature), each device's speaker-to-own-microphone
+distance and the clocks' offset are assumptions the caller states; they are
+echoed in the result and bound its accuracy.
 
 ## Refusals
 
@@ -173,3 +201,16 @@ check that each failure returns an error, writes nothing and leaks nothing.
   measurable Pixel-to-Mac links (the fifth recording was silent and refused),
   and 768 samples on the Mac's own path. These are replayed
   figures from earlier sessions, not new measurements.
+- Ranging on generated recordings (`Tests/CyrinxTests/CyrinxMeasureRangeTests.swift`,
+  `scratch/garage/test_measure_range_parity.py`): chirps found within half a
+  sample of where they were placed; the direct sound chosen over a stronger
+  reflection 1.5 ms later; the arithmetic exact; arrival lists built from a
+  known 0.76 m geometry giving 0.76 m; and `test_rangefind.py`'s recordings
+  (0.10 to 2.0 m; plain, with the phone's whole recording resampled onto a clock
+  28 ppm fast, or with a stronger reflection) giving the same four arrival
+  lists, pairs and distance as `rangefind.estimate`, and the true distance
+  within 1 to 2 cm. The rendered chirp equals `rangefind.chirp` in float32.
+- Retained replay: every run and phone microphone of the four retained
+  `rangefind-*` recordings (24 cases) gives the same four arrival lists, pairs
+  and distance as `rangefind.estimate`. These are replayed recordings, not new
+  measurements.

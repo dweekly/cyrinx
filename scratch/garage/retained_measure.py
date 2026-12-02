@@ -415,6 +415,48 @@ def test_retained_bands_match_band_spread():
         assert row["ser_max_db_diff"] < 0.1, row
 
 
+def range_rows():
+    """Two-way range per run and phone microphone, C against rangefind.estimate."""
+    import rangefind as Rf
+    from test_measure_range_parity import c_range, py_lists
+
+    rows = []
+    for path in _files("rangefind-*.npz"):
+        z = np.load(path)
+        with open(path[:-4] + ".json") as fh:
+            temp_c = float(json.load(fh)["temp_c"])
+        runs = sorted(int(k.split("#")[1]) for k in z.files if k.startswith("mac#"))
+        for run in runs:
+            mac = np.asarray(z[f"mac#{run}"], np.float64)
+            phone = np.asarray(z[f"phone#{run}"], np.float64)
+            for mic in range(phone.shape[1]):
+                want, detail = Rf.estimate(mac, phone[:, mic], temp_c)
+                got, lists = c_range(mac, phone[:, mic], temp_c)
+                python = py_lists(mac, phone[:, mic])
+                list_diff = max((float(np.max(np.abs(c - p), initial=0.0)) if len(c) == len(p) else float("inf"))
+                                for c, p in zip(lists, python))
+                rows.append({"recording": f"{os.path.basename(path)[:-4]} run {run} mic {mic}",
+                             "distance_m_c": None if got is None or got.validity != M.VALID else got.distance_m,
+                             "distance_m_py": want, "pairs_c": 0 if got is None else got.pairs,
+                             "pairs_py": detail["pairs"],
+                             "spread_m_c": None if got is None else round(got.spread_m, 4),
+                             "spread_m_py": detail.get("spread_m"), "arrival_lists_max_diff": list_diff})
+    return rows
+
+
+def test_retained_ranges_match_rangefind():
+    rows = range_rows()
+    assert len(rows) >= 24
+    for row in rows:
+        # The arrival lists and pair counts are compared for every case, ranged or not.
+        assert row["arrival_lists_max_diff"] < 1e-6, row
+        assert row["pairs_c"] == row["pairs_py"], row
+        if row["distance_m_py"] is None:
+            assert row["distance_m_c"] is None, row
+            continue
+        assert row["distance_m_c"] == pytest.approx(row["distance_m_py"], abs=1e-9), row
+
+
 def _show(title, rows):
     print(f"\n## {title}\n")
     if not rows:
@@ -432,6 +474,7 @@ def _show(title, rows):
 
 
 if __name__ == "__main__":
+    _show("Two-way range, C against rangefind.estimate", range_rows())
     _show("Delay spread, guard energy and policy, C against delay_spread / band_spread", decay_rows())
     _show("Bands, C against band_spread.analyse", band_rows())
     _show("Impulse response and noise floor, C against acquire.deconvolve / NoiseReference", ir_rows())
