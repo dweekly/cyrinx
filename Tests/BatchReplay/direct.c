@@ -77,11 +77,24 @@ int main(int argc, char **argv) {
         memset(mask, REPLAY_SENTINEL, blocks);
     }
     size_t offered = fault == REPLAY_FAULT_SHORT_CAPACITY ? capacity - 1 : capacity;
+    bool rejects = replay_rejects_profile(fault);
+    cyrinx_batch_result_t before;
+    if (rejects) {
+        replay_sentinel_result(&result);
+        before = result;
+    }
     int status = by_id ? cyrinx_batch_decode_v2(&registered, &input, payload, offered, mask, blocks, &result)
                        : cyrinx_batch_decode(&profile, &input, payload, offered, mask, blocks, &result);
     free(samples);
     if (fault != REPLAY_FAULT_NONE && !(replay_untouched(payload, capacity) && replay_untouched(mask, blocks)))
         return 1;
+    if (rejects) {
+        // A rejected profile writes no result field either; the record then carries the status alone.
+        if (memcmp(&before, &result, sizeof result) != 0)
+            return 1;
+        result = (cyrinx_batch_result_t){.struct_size = sizeof(result),
+                                         .abi_version = CYRINX_BATCH_RESULT_ABI_VERSION};
+    }
     // A rejected input is a result too: the header carries the status and nothing follows it.
     replay_header(header, status, &result);
     bool ok = fwrite(header, 1, sizeof header, stdout) == sizeof header;

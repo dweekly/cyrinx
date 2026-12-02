@@ -17,7 +17,8 @@ static inline bool replay_names_registered(const char *argument) {
     return strncmp(argument, REPLAY_REGISTERED_PREFIX, strlen(REPLAY_REGISTERED_PREFIX)) == 0;
 }
 
-// Look up the registered profile a "registered:<id>" argument names. False for a malformed ID.
+// Look up the registered profile a "registered:<id>" argument names. False for a malformed ID,
+// and for a rejected lookup that wrote its output.
 // A well-formed ID is looked up and the registry's status lands in `status`: CYRINX_STATUS_OK, or
 // CYRINX_STATUS_ERR_NOT_FOUND for an ID that is not registered, which every binding reports as a
 // result rather than refusing the argument.
@@ -33,8 +34,11 @@ static inline bool replay_registered(const char *argument, cyrinx_profile_v2_t *
     }
     *out = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                  .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
+    const cyrinx_profile_v2_t before = *out;
     *status = cyrinx_profile_v2_get_by_id_all((uint32_t)id, out);
-    return true;
+    // A rejected lookup leaves its output unchanged (cyrinx_profiles.h); one that wrote it fails
+    // the probe rather than being reported as a clean refusal.
+    return *status == CYRINX_STATUS_OK || memcmp(&before, out, sizeof before) == 0;
 }
 
 // Faults a probe applies to its own call, so that every binding is asked the same wrong question
@@ -80,6 +84,21 @@ static inline bool replay_untouched(const uint8_t *bytes, size_t count) {
         if (bytes[i] != REPLAY_SENTINEL)
             return false;
     return true;
+}
+
+// Whether a fault makes the decoder reject the profile itself, so that it must write nothing,
+// result included. A short capacity is different: it reports the capacity it needed.
+static inline bool replay_rejects_profile(int fault) {
+    return fault == REPLAY_FAULT_STALE_HASH || fault == REPLAY_FAULT_WRONG_ABI ||
+           fault == REPLAY_FAULT_UNDERSIZED_PREFIX;
+}
+
+// A result filled with the sentinel apart from its version header, so a rejected call that wrote
+// any field of it can be told from one that wrote none.
+static inline void replay_sentinel_result(cyrinx_batch_result_t *result) {
+    memset(result, REPLAY_SENTINEL, sizeof *result);
+    result->struct_size = sizeof *result;
+    result->abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
 }
 
 // The key of a test geometry: decimal digits and nothing else. False for anything that is not,
