@@ -141,7 +141,9 @@ enum MessageChaos {
     @Test func removingTheDigestAndConflictChecksProducesFalseDeliveries() throws {
         var engineViolations = 0
         var uncheckedViolations = 0
-        for seed in UInt64(1)...6 {
+        // Forty seeds: a tampered block reaches a complete message in roughly
+        // one seed-endpoint in three, so a handful of seeds can miss it.
+        for seed in UInt64(1)...40 {
             let run = try MessageChaos.run(seed: seed, messages: 2, tamperPerMille: 300)
             engineViolations += run.violations.count
             for node in 0..<2 {
