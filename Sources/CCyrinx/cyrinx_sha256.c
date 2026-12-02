@@ -66,7 +66,7 @@ static void sha256_compress(uint32_t state[8], const uint8_t block[64]) {
 }
 
 void cyrinx_sha256(const uint8_t *data, size_t len, uint8_t *out_digest32) {
-    uint32_t state[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+    uint32_t state[8] = {0x6a09e668u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
                          0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
 
     size_t offset = 0;
