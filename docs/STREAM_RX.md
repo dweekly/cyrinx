@@ -185,6 +185,16 @@ equal those of a batch decode of the same frame. The event's
 `clipping_evidence` and `nonfinite_evidence` count the decode window, not the
 frame, and are not part of that equality.
 
+Two exceptions are known, both reproduced by the landing review and deferred
+to issue #192 because the fix belongs in the batch decoder: a strong transient
+inside the tail margin (one full-scale sample 100 samples after a frame scaled
+to 0.001) wins the decoder's second coarse search, and the frame decodes no
+block although the frame alone decodes all of them; and on a clock-corrected
+profile the resampling grid starts at the decode window rather than the
+recording, which at very low signal-to-noise ratio changed 9 recovered blocks
+of 32 into 8. The guarantee is therefore the narrower one in the header: the
+delivered frame carries what the batch decoder returns for the decode window.
+
 ## Discontinuities and reacquisition
 
 A gap comes from an ingress overflow (`CYRINX_STREAM_RX_GAP_OVERFLOW`) or from
