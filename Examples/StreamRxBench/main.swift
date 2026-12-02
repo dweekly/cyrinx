@@ -33,7 +33,7 @@ struct Options {
                 profile = parsed
             case "--frames": frames = positive()
             case "--channels": channels = positive(2)
-            case "--chunk": chunk = positive()
+            case "--chunk": chunk = positive(Int(CYRINX_STREAM_RX_MAX_CHUNK_FRAMES))
             case "--repeats": repeats = positive()
             default: fail("unknown option \(flag)")
             }
@@ -88,6 +88,9 @@ func streamOnce(
     config.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE
     config.abi_version = CYRINX_STREAM_RX_CONFIG_ABI_VERSION
     config.channel_count = UInt32(options.channels)
+    // Room for two chunks, so a chunk is never dropped while the worker catches up after it.
+    config.ingress_capacity_frames = UInt64(
+        min(max(2 * options.chunk, 96_000), Int(CYRINX_STREAM_RX_MAX_INGRESS_FRAMES)))
     var handle: OpaquePointer?
     guard cyrinx_stream_rx_create(&profile, &config, nil, &handle) == CYRINX_STATUS_OK, let rx = handle else {
         fail("create failed")
@@ -107,7 +110,8 @@ func streamOnce(
         while position < sampleFrames {
             let count = min(options.chunk, sampleFrames - position)
             let pushBegin = threadSeconds()
-            _ = cyrinx_stream_rx_push(rx, buffer.baseAddress! + position * options.channels, count)
+            let pushed = cyrinx_stream_rx_push(rx, buffer.baseAddress! + position * options.channels, count)
+            guard pushed == CYRINX_STATUS_OK else { fail("push dropped audio (status \(pushed))") }
             pushTime += threadSeconds() - pushBegin
             position += count
             _ = cyrinx_stream_rx_process(rx)
