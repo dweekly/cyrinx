@@ -45,6 +45,10 @@ SWIFT_SHA256="2e9ebec040ad459dd89a6d093a02d8314939135104850fae4d5c0f174fb3ba8c"
 SWIFT_FORMAT_VERSION="604.0.0"
 SWIFT_FORMAT_URL="https://github.com/swiftlang/swift-format/archive/refs/tags/${SWIFT_FORMAT_VERSION}.tar.gz"
 SWIFT_FORMAT_SHA256="43f7f4d039dd85733fdb6119dcd29271d08936592ee9904840f0fd743b061894"
+# The 604.0.0 source has no Package.resolved and its manifest takes version ranges, so the build
+# uses this one (resolved 2026-12-02: swift-syntax 604.0.0, swift-argument-parser 1.8.2,
+# swift-markdown 0.9.0, swift-cmark 0.9.0) and may not resolve anything else.
+SWIFT_FORMAT_RESOLVED="$(cd "$(dirname "$0")" && pwd)/swift-format-${SWIFT_FORMAT_VERSION}.Package.resolved"
 SWIFTLINT_VERSION="0.65.1"
 SWIFTLINT_URL="https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip"
 SWIFTLINT_SHA256="caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d"
@@ -66,9 +70,11 @@ JBR_SHA256="255e47175863ed7be108da3eae3133e8f1a78eff47f938d447acec11a5556b14"
 KOTLIN_VERSION="2.4.21"
 KOTLIN_URL="https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip"
 KOTLIN_SHA256="7cc140e76daf416a0424a5557f99afd7ca89ebd463ea1101261e3e01c33e75cd"
-ANDROID_TOOLS_BUILD="16111833"
+# Command-line tools 21.0, the newest whose sdkmanager is the self-contained Java tool: from 22.0
+# on, sdkmanager hands off to an "Android CLI" that it downloads, unpinned, from a "latest" URL.
+ANDROID_TOOLS_BUILD="15641748"
 ANDROID_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_TOOLS_BUILD}_latest.zip"
-ANDROID_TOOLS_SHA256="0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
+ANDROID_TOOLS_SHA256="a66d5ef0238fc0162e9c1446602ce0dd41702d4dd7a94d2ce42d12b7f80baf7e"
 # package=revision. The NDK, CMake and build tools 37.0.0 are the versions
 # scripts/check-abi-layout.py and Tests/BatchReplay/README.md name; android-37.0 is the apps'
 # compileSdk; build tools 36.0.0 are the Android Gradle plugin's default, which it would otherwise
@@ -95,7 +101,7 @@ jbr_home() { echo "$TOOLS/jbr-$JBR_VERSION/jbrsdk-21.0.11-linux-x64-b1163.125"; 
 kotlin_dir() { echo "$TOOLS/kotlin-$KOTLIN_VERSION"; }
 android_dir() { echo "$TOOLS/android-sdk-$ANDROID_TOOLS_BUILD"; }
 
-format_pin() { echo "$SWIFT_FORMAT_URL $SWIFT_FORMAT_SHA256 built with $SWIFT_URL $SWIFT_SHA256"; }
+format_pin() { echo "$SWIFT_FORMAT_URL $SWIFT_FORMAT_SHA256 $(sha256sum <"$SWIFT_FORMAT_RESOLVED" | cut -c1-64) built with $SWIFT_URL $SWIFT_SHA256"; }
 static_pin() { echo "links to $(format_pin) $SWIFTLINT_SHA256 $SHELLCHECK_SHA256 $RIPGREP_SHA256"; }
 android_pin() { echo "$ANDROID_TOOLS_URL $ANDROID_TOOLS_SHA256 ${ANDROID_PACKAGES[*]}"; }
 
@@ -169,8 +175,10 @@ install_static() {
     if ! current "$(format_dir)" "$(format_pin)"; then
         unpack "$(format_dir)" "$SWIFT_FORMAT_URL" "$SWIFT_FORMAT_SHA256"
         echo "building swift-format $SWIFT_FORMAT_VERSION" >&2
+        cp "$SWIFT_FORMAT_RESOLVED" "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION/Package.resolved"
         (cd "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION" &&
-            PATH="$(swift_bin):$PATH" swift build -c release --product swift-format >&2)
+            PATH="$(swift_bin):$PATH" swift build -c release --product swift-format \
+                --only-use-versions-from-resolved-file --disable-experimental-prebuilts >&2)
         seal "$(format_dir)" "$(format_pin)"
     fi
     archive "$TOOLS/swiftlint-$SWIFTLINT_VERSION" "$SWIFTLINT_URL" "$SWIFTLINT_SHA256"
