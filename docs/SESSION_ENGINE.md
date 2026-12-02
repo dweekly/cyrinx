@@ -63,7 +63,7 @@ wake at the earliest one; each new arming replaces the previous token.
 | `SUBSCRIBE`, `ACKNOWLEDGE`, `REBASE`, `RELEASE_CURSOR` | any | Observation only; see below. Never advance the generation. |
 | `CONTROL_RECEIVED` | any | One control message the bearer decoded (`data`, `data_len`). Used only while `running`; see Discovery and Connections. |
 | `TX_DONE` | any | Ends the transmission with that epoch and token; anything else is stale. |
-| `CONNECT` | `running` | `handle`: a peer handle. Opens a connection (`establishing`) and returns its id in the result `handle`. Joins (`JOINED`) a live connection to the same peer; `ERR_BUSY` (`CONNECTION_BUSY`) while another is live; `ERR_NOT_FOUND` (`PEER_UNKNOWN`); `ERR_UNSUPPORTED` for a peer advertising security (`UNSUPPORTED_SECURITY`) or no common version (`VERSION_MISMATCH`); `ERR_STATE` outside `running`. |
+| `CONNECT` | `running` | `handle`: a peer handle. Opens a connection (`establishing`) and returns its id in the result `handle`. Joins (`JOINED`) an establishing or active connection to the same peer; `ERR_BUSY` (`CONNECTION_BUSY`) while another is live or the same peer's is closing; `ERR_NOT_FOUND` (`PEER_UNKNOWN`) for an unknown handle or an observation already past its expiry; `ERR_UNSUPPORTED` for a peer advertising security (`UNSUPPORTED_SECURITY`) or no common version (`VERSION_MISMATCH`); `ERR_STATE` outside `running`. |
 | `DISCONNECT` | any | `handle`: the connection id; `arg0` must be 0 (immediate close; graceful is `ERR_UNSUPPORTED`). See Connections. |
 | `SEND`, `CANCEL`, `CLAIM`, `BULK_RECEIVED` | — | Declared for C3-19; this version refuses them with `ERR_UNSUPPORTED`. |
 
@@ -169,7 +169,9 @@ zero). Connection ids are unique within an epoch.
   `establish_retry_ticks` and doubles after each unanswered request, up to
   eight times, so two requesters whose requests collided drift apart) until one
   is accepted, failing with `ASSOCIATION_TIMEOUT` after
-  `establish_attempts`. The endpoint that accepts a request becomes the
+  `establish_attempts`, or once another request could not be delivered
+  within the association lifetime (300,000 ticks from `CONNECT`, the same on
+  every endpoint). The endpoint that accepts a request becomes the
   *responder*; the requester whose request was accepted becomes the
   *initiator*. The acceptance repeats the request's association id, so the roles are
   complementary by construction. When both endpoints request at once, only
@@ -181,6 +183,15 @@ zero). Connection ids are unique within an epoch.
   since a requester stops beaconing. Beacons pause while a connection is
   live and resume when it ends; the connection's own traffic keeps its peer
   observation from expiring.
+- **Timing.** A request carries the requester's longest lease
+  (`turn_lease_ticks`) and an acceptance the responder's return time (the
+  next whole lease unit above its `control_airtime_ticks`). If the
+  responder's return time is longer than the requester's lease, the pairing
+  is refused on both sides before either reports `active`: the responder
+  still sends its acceptance, so the initiator learns why, then fails with
+  `TIMING_INCOMPATIBLE`; the initiator fails with the same reason on reading
+  the acceptance and never grants. Every pair using the default
+  configuration is compatible (96 units of lease against a 13-unit return).
 - **Turns.** After the election the initiator holds the turn. It grants the
   turn with a lease and stays silent until the turn comes back; the
   responder transmits only while it holds an unexpired lease, starts nothing
@@ -189,27 +200,51 @@ zero). Connection ids are unique within an epoch.
   accepted), so a duplicated or delayed grant cannot extend a lease, and a
   grant never lends more than the responder's own `turn_lease_ticks`. Only
   the initiator may reclaim the turn, at the grant's `TX_DONE` plus the lease
-  plus `turn_latency_ticks`: the responder's lease started when it decoded
-  the grant, no earlier than that `TX_DONE`, so as long as delivery takes at
-  most `turn_latency_ticks` the responder is silent by its own rule before
-  the initiator speaks again. After becoming active the initiator also holds
-  off until its last request's `TX_DONE` plus `turn_latency_ticks` plus
-  `control_airtime_ticks`, because a duplicate of that request can still draw
-  an acceptance. An idle grant lends just enough for a return (the next
+  plus twice `turn_latency_ticks`: the responder's lease started when it
+  decoded the grant, no earlier than that `TX_DONE`, so as long as delivery
+  takes at most `turn_latency_ticks` the responder is silent by its own rule
+  before the initiator speaks again, and a return sent at the end of the
+  lease is decoded before the turn is reclaimed (a return that arrives after
+  reclaim is stale). A duplicate return is not evidence of liveness. After
+  becoming active the initiator also holds off until its last request's
+  `TX_DONE` plus `turn_latency_ticks` plus the longer of its own
+  `control_airtime_ticks` and the responder's stated return time, because a
+  duplicate of that request can still draw an acceptance. A responder that
+  refused the timing takes no grant. An idle grant lends just enough for a return (the next
   whole lease unit above `control_airtime_ticks`), so a lost grant costs
-  about five seconds; a return flagged "more to send" earns the next grant
+  about five seconds; it is never shorter than the responder's stated
+  return time. A return flagged "more to send" earns the next grant
   the full `turn_lease_ticks`. The initiator offers an idle turn every
   `idle_poll_ticks`.
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
   expired connection. A responder keeps the association it adopted until it
-  is confirmed or abandoned: a request with another association id is
-  adopted only `turn_latency_ticks` or more after the last adoption (an
-  older request delivered late arrives within that bound), and a retry of an
-  association that already ended here is ignored. A repeated request while
+  is confirmed or abandoned: a request with another association id
+  replaces it only `turn_latency_ticks` or more after the last adoption (an
+  older request delivered late arrives within that bound) and only if it
+  passes the same admission as a fresh inbound request (accepting inbound,
+  one per `establish_retry_ticks`, not a retired attempt); the abandoned
+  attempt then fails (`SUPERSEDED`) and the newer one gets a new connection
+  id. A retry of an inbound attempt that already ended here is ignored, also
+  after other connections in between, for the association lifetime plus a
+  latency bound, whatever ended it (a refusal for security, version or timing included). A sender
+  holds at most four live entries (its own oldest gives way to its newest);
+  another sender's live entry is never taken. Entries are added at most once
+  per inbound admission window (`establish_retry_ticks`, which a crossed
+  answer to our own `CONNECT` also uses), and the table (128 entries) is
+  sized so that rate cannot fill it: a configuration is refused at create
+  unless the lifetime plus a latency bound, divided by the window and
+  rounded up, plus five fits (the defaults need 106; `establish_retry_ticks`
+  below about 2,440 is refused). Should the table ever have no room, the
+  attempt is refused and counted in `retired_table_full`, which the
+  configuration check keeps at zero. A repeated request while
   our acceptance is still on the air is not answered twice. When both
   endpoints requested, the smaller wire id answers even if the two drew the
-  same association id, and the larger asks again at once. An idle grant that
+  same association id, and the larger asks again at once if it has a
+  request left; the last request's failure deadline is the first tick after
+  two `turn_latency_ticks` plus `turn_lease_ticks` from its end, time for any
+  compatible responder's acceptance. No transmission starts once a deadline the timer would act on has
+  passed, whatever input runs first. An idle grant that
   went unanswered is followed by one with the full lease, in case the
   responder's airtime bound needed more.
 - **Liveness.** Nothing valid from the peer under the association for
@@ -227,8 +262,9 @@ zero). Connection ids are unique within an epoch.
   stopping commit, before the lifecycle change; a transport-fatal failure
   commits it `failed` (`TRANSPORT_FATAL`) in the failing commit, before the
   lifecycle change.
-- **Security and version.** Every beacon from the connected peer, also one
-  that re-creates an expired observation, is checked: a security offer fails
+- **Security and version.** Every beacon from the connected peer is
+  checked, also one that re-creates an expired observation and one that
+  discovery's admission limit refuses to observe: a security offer fails
   the connection with `UNSUPPORTED_SECURITY`, a version range without ours
   with `VERSION_MISMATCH`. A request that requires security from a sender
   not yet heard is not observed at all. A peer whose beacon advertises a security
@@ -251,10 +287,11 @@ closes only once a negotiated mechanism's MAC (see the wire format) is checked.
 
 | Abuse | Limit | What still gets through |
 |---|---|---|
-| Creating connections with invented requests | New inbound associations at most one per `establish_retry_ticks`; senders not yet heard are admitted only at the beacon admission rate; one connection at a time | A sender that knows our wire id can occupy our one connection slot until it times out |
+| Creating connections with invented requests | New inbound associations, including one replacing an abandoned attempt, at most one per `establish_retry_ticks` and only while accepting inbound; senders not yet heard are admitted only at the beacon admission rate; one connection at a time | A sender that knows our wire id can occupy our one connection slot until it times out |
 | Ending a connection | `CLOSE` must come from the peer's wire id, to ours, with the association id | A sender that heard an exchange and copies all three |
 | Breaking turn-taking | Turn messages addressed as above; a grant is accepted once and must be newer (8-bit serial sequence); a grant never lends more than this endpoint's own `turn_lease_ticks`; a return must match the grant in force | A copying sender can give a responder a (bounded) lease while the real initiator may also transmit, or give the initiator the turn early |
-| Requiring or offering security | Every path that adopts a request (new inbound connection, repeated request, a responder following a newer attempt, the crossed-request answer) fails the connection with `UNSUPPORTED_SECURITY` when the request or the peer's beacon carries a mechanism | Nothing: 3.0 never runs a connection that claims one |
+| Requiring or offering security | Every path that adopts a request (new inbound connection, repeated request, a newer attempt replacing an abandoned one, the crossed-request answer) fails the connection with `UNSUPPORTED_SECURITY` when the request or the peer's beacon carries a mechanism | Nothing: 3.0 never runs a connection that claims one |
+| Reopening an attempt this endpoint ended | Every ended inbound attempt is remembered for its retry span, at most four per sender; another sender's entry is never taken; the table is sized so the admission rate cannot fill it | Replay protection never weakens and remembered attempts cannot be evicted or used to lock admission out. A forged request can consume the admission window, which delays an honest newcomer by at most one window per forged request admitted. A sender spoofing another's wire id can end attempts in its name and so push out that sender's own oldest entries, which an honest requester (one attempt at a time) does not need |
 | Replacing an active association | A request never replaces an active connection; it waits for the link timeout | A silent peer holds the connection for `link_timeout_ticks` |
 
 ### Connection message wire formats, version 1
@@ -271,7 +308,7 @@ Association request (type 2) and acceptance (type 3):
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
-| 13 | 1 | Reserved, 0 |
+| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time |
 | 14 | 2 | CRC-16 of the service id (2 bytes, big-endian, not sent) followed by bytes 0 to 13 |
 
 Turn grant (type 4), close (type 5) and turn return (type 6):
@@ -375,7 +412,8 @@ single cursor:
 | Peer observations | 8 (`CYRINX_SESSION_MAX_PEERS`) | The peer silent longest is evicted; new peers are admitted at most four per beacon interval |
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
-| Connections | 1 live at a time | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored |
+| Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored (a retry opens them later) |
+| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return cannot fit inside `link_timeout_ticks`. Should it fill, the attempt is refused and counted in `retired_table_full` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
@@ -393,6 +431,11 @@ outbound and four mailbox slots (1 to 8), four frames per turn (1 to 16),
 sixteen reliable rounds (1 to 64). The beacon schedule was set
 for the control bearer's real beacon airtime (about 1.1 s); see Tests for the
 discovery times it gives in simulation.
+
+Known limit of the remembered-attempt table (issue #198): a sender's fifth
+ended attempt within one lifetime replaces its first, so a replay of that
+first one can open a connection again; an honest requester has one attempt
+at a time.
 
 Memory is allocated only in `cyrinx_session_create`, through the injected
 allocator when one is given: the context, a same-sized copy used only at the generation reserve, and the event queue. The engine has
@@ -451,6 +494,10 @@ no globals and starts no threads.
     observation. A failure at the generation reserve gives the connection
     the lifecycle's reason, not `transportFatal` (section 3). A request never
     replaces an `active` connection, which must time out first.
+12. **Incompatible timing.** Section 5's `establishing --> failed` edge is
+    taken with `TIMING_INCOMPATIBLE` when the initiator's longest lease cannot
+    cover the responder's return time, and a responder attempt abandoned for
+    a newer one ends `failed` with `SUPERSEDED`.
 
 ## Tests
 
@@ -488,7 +535,11 @@ with every delivered frame corrupted, no peer is ever found or updated. A
 hand-built beacon (independent encoder and CRC in Swift) checks the layout,
 the receive rules and each abuse limit above.
 
-Connection tests (`CyrinxSessionConnectionTests.swift`) use the same air;
+Connection tests (`CyrinxSessionElectionTests.swift` over the air; the
+hand-driven ones in `CyrinxSessionConnectionTests.swift`,
+`CyrinxSessionConnectionReviewTests.swift`,
+`CyrinxSessionHostileConnectionTests.swift` and
+`CyrinxSessionAssociationLandingTests.swift`) use the same air;
 every connection message is in the 16-byte class (1.13 s). With 10% loss, 5%
 duplication, 5% corruption and up to 50 ticks of delay, both endpoints
 sending `CONNECT` in the same tick once each has heard the other: 999 of
@@ -510,8 +561,14 @@ ids, all four request-adopting paths refusing security, and one regression
 test per finding of the first review (coalesced acceptances, equal ids,
 reordered attempts, closed attempts, service and security of unheard
 senders, beacons after expiry, version changes, stale handles, late
-timers, airtime mismatch). Removing a guarded check makes its test fail
-(checked by hand for the security, addressing, coalescing and lease fixes).
+timers, airtime mismatch) and of the second (timing refused on both sides,
+including the reviewer's 3,328-tick lease against a 3,500-tick airtime over
+the air; beacons checked when admission is rate-limited; retired attempts;
+the last request's reply window; a new id for a newer attempt; expired
+observations; nothing sent past a deadline; `CONNECT` while closing; and
+supersession passing inbound admission). Removing a guarded check makes its
+test fail (checked by hand for the security, addressing, coalescing and lease
+fixes, and for every second-review fix).
 A facade rebuilt from `CONNECTION` changes matches the snapshot; a seed gives
 byte-identical traces.
 
