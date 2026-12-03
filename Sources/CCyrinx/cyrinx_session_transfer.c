@@ -942,27 +942,38 @@ static bool announce_equal(const session_announce_t *a, const session_announce_t
            memcmp(a->digest, b->digest, 4) == 0;
 }
 
+/* A message from the peer was accepted or recognized as a repeat: it is
+ * alive, and (for the initiator) its responder is active under this
+ * association, as good as a return; the turn rule is unchanged. */
+static void peer_heard(cyrinx_session_engine_t *session) {
+    session_connection_heard(session);
+    session->conn.confirmed = true;
+}
+
 static void receive_announce(cyrinx_session_engine_t *session, const session_announce_t *announce) {
     session_messages_t *msg = &session->msg;
     if (!from_peer(session, announce->association, announce->message_id)) {
         msg->messages_rejected++; /* another association, or our own heard back */
         return;
     }
-    session_connection_heard(session);
-    /* An admitted message is as good as a return: the responder is active
-     * under this association, so the initiator may send (turn rule unchanged). */
-    session->conn.confirmed = true;
+    /* Liveness (and, for the initiator, proof the responder is active) is
+     * credited only for an announcement accepted or recognized as a repeat
+     * (#220): a rejected one says nothing about the peer. */
     if (msg->rx_valid && announce->message_id == msg->rx.message_id) {
         /* Announced again (a later turn): it must say exactly the same. */
         if (!announce_equal(announce, &msg->rx)) {
             msg->messages_rejected++;
-        } else if (msg->rx.reliable) {
+            return;
+        }
+        peer_heard(session);
+        if (msg->rx.reliable) {
             msg->ack_due = true; /* the sender asks where we are */
         }
         return;
     }
     if (announce->reliable && msg->done_valid && announce->message_id == msg->done_message &&
         memcmp(announce->digest, msg->done_digest, 4) == 0) {
+        peer_heard(session);
         msg->ack_due = true; /* it ended here: repeat the receipt, never deliver again */
         return;
     }
@@ -975,6 +986,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
         msg->messages_rejected++;
         return;
     }
+    peer_heard(session);
     /* A newer message supersedes the one in progress. */
     transfer_t *previous = find_transfer(session, msg->rx_transfer);
     rx_end(session, previous != NULL ? evidence_outcome(previous) : CYRINX_SESSION_OUTCOME_FAILED,
@@ -1017,7 +1029,6 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         msg->acks_rejected++; /* another association, or the peer's own message */
         return;
     }
-    session_connection_heard(session);
     transfer_t *transfer = find_transfer(session, msg->head);
     if (transfer == NULL || terminal(transfer) || (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) == 0 ||
         transfer->message_id != ack->message_id || memcmp(transfer->digest, ack->digest, 2) != 0) {
@@ -1032,7 +1043,14 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
             msg->acks_rejected++; /* a receipt for a message not yet wholly sent */
             return;
         }
+        session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
         msg->ack_seen = true;
+        if (transfer->state == CYRINX_SESSION_TRANSFER_RENDERED) {
+            /* Every frame was handed to the sink in an earlier step and the
+             * timer has not yet published awaitingReceipt: publish it first,
+             * so no observer sees rendered jump to a receipt (#220). */
+            set_state(session, transfer, CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT);
+        }
         if ((ack->flags & SESSION_ACK_COMPLETE) != 0) {
             transfer->done = transfer->segments;
             finish(session, transfer, CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED, CYRINX_SESSION_REASON_NONE);
@@ -1074,6 +1092,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
             return;
         }
     }
+    session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
     msg->acks_conflicting += conflict ? 1u : 0u;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
         msg->acked[i] |= claims[i];
@@ -1129,27 +1148,33 @@ static void rx_complete(cyrinx_session_engine_t *session, transfer_t *transfer) 
     finish(session, transfer, CYRINX_SESSION_OUTCOME_RECEIVED, CYRINX_SESSION_REASON_NONE);
 }
 
-/* One CRC-valid data block: admitted only at its exact place. Returns true
- * when it added a segment. */
-static bool receive_block(cyrinx_session_engine_t *session, const session_block_t *header,
-                          const uint8_t *block, uint32_t block_bytes, uint32_t profile) {
+/* What one block was: rejected, a recognized repeat, or a new segment. */
+#define BLOCK_REJECTED 0
+#define BLOCK_REPEAT 1
+#define BLOCK_ADDED 2
+
+/* One CRC-valid data block: admitted only at its exact place. */
+static int receive_block(cyrinx_session_engine_t *session, const session_block_t *header,
+                         const uint8_t *block, uint32_t block_bytes, uint32_t profile) {
     session_messages_t *msg = &session->msg;
     if (!msg->rx_valid || header->message_id != msg->rx.message_id) {
         if (msg->done_valid && header->message_id == msg->done_message) {
             msg->blocks_duplicate++; /* it ended here: the sender missed the receipt */
             msg->ack_due = true;
-        } else if (msg->rx_seen && message_stale(header->message_id, msg->rx_last_message)) {
-            msg->blocks_duplicate++; /* a finished or superseded message */
-        } else {
-            msg->messages_rejected++; /* never announced: nothing to check it against */
+            return BLOCK_REPEAT;
         }
-        return false;
+        if (msg->rx_seen && message_stale(header->message_id, msg->rx_last_message)) {
+            msg->blocks_duplicate++; /* a finished or superseded message */
+            return BLOCK_REPEAT;
+        }
+        msg->messages_rejected++; /* never announced: nothing to check it against */
+        return BLOCK_REJECTED;
     }
     const session_announce_t *expect = &msg->rx;
     uint32_t index = header->index;
     if (block_bytes - SESSION_WIRE_BLOCK_HEADER != expect->segment_bytes || index >= msg->rx_segments) {
         msg->messages_rejected++; /* another geometry, or past the end of the message */
-        return false;
+        return BLOCK_REJECTED;
     }
     uint32_t length = segment_length(expect->length, expect->segment_bytes, index);
     uint8_t *place = rx_bytes(session) + (size_t)index * expect->segment_bytes;
@@ -1158,7 +1183,7 @@ static bool receive_block(cyrinx_session_engine_t *session, const session_block_
     if (bit_get(msg->rx_held, index)) {
         if (memcmp(place, payload, length) == 0) {
             msg->blocks_duplicate++;
-            return false;
+            return BLOCK_REPEAT;
         }
         /* A held block is never overwritten: the message cannot be trusted. */
         msg->messages_rejected++;
@@ -1168,14 +1193,14 @@ static bool receive_block(cyrinx_session_engine_t *session, const session_block_
         } else {
             rx_clear(session);
         }
-        return false;
+        return BLOCK_REJECTED;
     }
     transfer_t *transfer = find_transfer(session, msg->rx_transfer);
     if (transfer == NULL) {
         transfer = new_record(session);
         if (transfer == NULL) {
             msg->messages_rejected++; /* unreachable: configuration keeps a record free */
-            return false;
+            return BLOCK_REJECTED;
         }
         transfer->direction = CYRINX_SESSION_DIRECTION_INBOUND;
         transfer->message_id = expect->message_id;
@@ -1193,7 +1218,7 @@ static bool receive_block(cyrinx_session_engine_t *session, const session_block_
     memcpy(place, payload, length);
     bit_set(msg->rx_held, index);
     transfer->done++;
-    return true;
+    return BLOCK_ADDED;
 }
 
 void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8_t *data,
@@ -1216,10 +1241,12 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
             msg->messages_rejected++;
             continue;
         }
-        heard = true;
-        progressed = receive_block(session, &header, block, block_bytes, profile) || progressed;
+        int kind = receive_block(session, &header, block, block_bytes, profile);
+        heard = heard || kind != BLOCK_REJECTED;
+        progressed = progressed || kind == BLOCK_ADDED;
     }
     if (heard) {
+        /* Only accepted blocks or recognized repeats show the peer is alive (#220). */
         session_connection_heard(session);
     }
     transfer_t *transfer = find_transfer(session, msg->rx_transfer);

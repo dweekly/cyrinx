@@ -46,7 +46,7 @@ experimental.
 | `CLOSE_BEARER` | Close them (teardown token) | `EFFECT_RESULT`, which commits `stopped` |
 | `ARM_TIMER` | Wake the engine at absolute tick `deadline` | `TIMER_FIRED` with the token at or after the deadline |
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
-| `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink |
+| `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink (it may still be playing: see "Playout against enqueue time") |
 
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
@@ -271,10 +271,36 @@ zero). Connection ids are unique within an epoch.
   passed, whatever input runs first. An idle grant that
   went unanswered is followed by one with the full lease, in case the
   responder's airtime bound needed more.
-- **Liveness.** Nothing valid from the peer under the association for
-  `link_timeout_ticks` fails the connection (`LINK_TIMEOUT`); a responder
-  that accepted but never received a grant fails after the same time
-  (`ASSOCIATION_TIMEOUT`).
+- **Playout against enqueue time (the rule since #220).** `TX_DONE` means
+  the sink took the last sample, not that it has played. A transmission has
+  four moments: the engine asks for it, the sink takes its last sample
+  (`TX_DONE`), its last sample plays, and the peer's decoder hands it over.
+  `turn_latency_ticks` bounds the time from `TX_DONE` to that hand-over,
+  sink buffering and playout included, not only decoding; every deadline the
+  engine counts from a `TX_DONE` (the reclaim, the request's reply window,
+  the hold-off, the message boundary) adds it. A host sets it to its output
+  buffering plus its decode and service delay. With that bound the reclaim
+  at the grant's `TX_DONE` plus the lease plus twice the bound plus one is
+  never early: the grant is decoded within one bound, the return ends inside
+  the lease, and it is decoded within one more. The engine code did not
+  change; the reviewer's case (200 ticks of buffering and 2,000 of decoding
+  against a 2,000-tick bound) is outside the stated bound, and the test
+  keeps it as the negative control.
+- **Liveness (the rule since #220).** Nothing valid from the peer under the
+  association for `link_timeout_ticks` fails the connection
+  (`LINK_TIMEOUT`); a responder that accepted but never received a grant
+  fails after the same time (`ASSOCIATION_TIMEOUT`). Only traffic that is
+  accepted, or recognized as a repeat of something accepted, counts as
+  hearing the peer: an acknowledgement after every check passed, an
+  announcement admitted or repeated exactly, a block admitted or a copy of
+  one held or of a message that ended here. A stale receipt, a refused
+  announcement or a block no announcement covers does not postpone the
+  timeout, and a refused announcement does not prove the responder active.
+- **Last request (the rule since #220).** When the request just sent is the
+  last one (by count or by the association lifetime), the attempt records
+  that no retry remains: its reply window is only the time to accept the
+  final reply, and at its end the attempt fails `ASSOCIATION_TIMEOUT`; it is
+  never read as the time of another request.
 - **Close.** `DISCONNECT` on an `establishing` connection commits `closing`
   and `closed` together and sends nothing. On an `active` one it commits
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at

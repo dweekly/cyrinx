@@ -50,7 +50,8 @@ static bool lifetime_over(const cyrinx_session_engine_t *session) {
 }
 
 static bool requests_spent(const cyrinx_session_engine_t *session) {
-    return session->conn.attempts >= session->establish_attempts || lifetime_over(session);
+    return session->conn.last_request || session->conn.attempts >= session->establish_attempts ||
+           lifetime_over(session);
 }
 
 /* Entries `peer` holds that are still live, and the oldest of them. */
@@ -460,7 +461,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
                     session_add_ticks(session->now, session_jitter(session, session->lbt_guard_ticks));
                 uint64_t lands =
                     session_add_ticks(soon, session->control_airtime_ticks + session->turn_latency_ticks);
-                if (conn->attempts < session->establish_attempts && soon < conn->next_request_at &&
+                if (!requests_spent(session) && soon < conn->next_request_at &&
                     lands <= session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
                     conn->next_request_at = soon;
                 }
@@ -839,8 +840,10 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
                               session->control_airtime_ticks + session->turn_latency_ticks) >
                 session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
             /* The last request (by count or by lifetime): no retry follows,
-             * so only its reply window is armed, not an unused backoff. */
+             * so only its reply window is armed, not an unused backoff, and
+             * the attempt ends there unless the reply comes (#220). */
             conn->next_request_at = conn->reply_by;
+            conn->last_request = true;
         }
     } else if (message == SESSION_WIRE_ASSOC_ACCEPT && conn->timing_refused) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE);

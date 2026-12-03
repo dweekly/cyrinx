@@ -122,6 +122,7 @@ typedef struct session_connection {
     uint32_t association;  /* 24-bit association id */
     uint8_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
     bool requesting;       /* this endpoint sends association requests */
+    bool last_request;     /* requester: the request on the air or sent last is the final one */
     bool accept_pending;   /* responder: an acceptance is owed */
     bool close_pending;    /* closing: CLOSE not yet sent */
     bool peer_pending;     /* initiator: the responder's last return said it has more to send */
