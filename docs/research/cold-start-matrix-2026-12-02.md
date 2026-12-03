@@ -521,9 +521,9 @@ What the table shows, on this desk, in this round:
   -44 dBFS whole-band, against -69 to -73 at the Moto and -79 to -83 at the Pixel. Most of it is
   below 300 Hz (next section). Its source was not identified; fan noise from the other work on this
   Mac is a candidate, not a finding.
-- **Echo beyond the long guards is small on most paths but not all.** On the paths that carried
-  every desk profile, under 2 % of the impulse response's energy arrives more than 85.3 ms after the
-  direct sound from the Mac to the Moto, and under 8 % from the Mac to the Pixel. From the Pixel to
+- **Echo beyond the long guards is small on most paths but not all.** With both Mac speakers
+  playing, 1.4 % of the impulse response's energy arrives more than 85.3 ms after the direct sound
+  at the Moto and 7.1 to 7.6 % at the Pixel (up to 10 % with one speaker). From the Pixel to
   the Mac it is 24 to 26 %, and more than 78 % of the energy arrives later than 16 ms after the
   direct sound, with a peak only 45 to 50 dB over the noise; that is the path on which the
   wide-band profiles recovered nothing. One output channel can behave very differently from the
