@@ -407,6 +407,63 @@ One unscored shakedown at 240 ms with 10 s idle (`shakedown-mfsk240-mac-pixel-20
 both ends found each other (6.4 and 14.8 s), no connection formed in 150 s, and the Mac
 transmitted 3 times in all.
 
+## The compact OFDM control frame over the air
+
+### Why
+
+Block 1's failures were mostly late, not lost, because every control message rides a 4-second
+frame. An offline comparison (PR #241, `docs/spikes/c2-compact-control-frame-20261202.md` on its
+branch) found in **simulation** that a compact coded OFDM control frame of 0.64 s (16-byte slot)
+or 0.81 s (64-byte slot) delivered every trial message and completed every beacon-reply and
+grant-receipt exchange in one round, where the C MFSK bearer at 240 and 360 ms, a hopped MFSK
+and the 4-second frame bearer did not meet its bar. That simulation passed computed waveforms
+through room responses **measured at this same desk**, so this trial is not independent of it in
+room, devices or placement: it tests whether the simulation's prediction holds on real air here,
+nothing about any other room.
+
+### Method, fixed at 22:15 PST before the first scored play
+
+`scratch/garage/compact_air.py record`, one session per volume, under the bench audio lock, run
+after block 2 and matrix round 2. The candidate and its receiver are the spike's own code, copied
+unchanged from `research/c2-control-frame` at 283a31b8 (`compact_ofdm.py`, `bearer.py`,
+`clib_core.py`; each session records their SHA-256); the frame-bearer baseline is the spike's
+`bearer.py` over this commit's C batch codec. File playback and recording only; the live link is
+not involved.
+
+- **Every device records continuously** throughout the session (Mac microphone; both phone
+  microphones through `rec_pcm`; each transmitter also records itself).
+- **Each device transmits in turn** (Mac, Pixel, Moto) after a minute in which nothing plays.
+  Five repetitions of four messages, a 16-byte beacon, a 16-byte grant, a 13-byte receipt and a
+  64-byte acknowledgement, each sent once as a compact frame and once as a frame-bearer frame
+  carrying the same fresh random bytes (profile 12 from the Mac, profile 14 from a phone, as in
+  the live link). Within a repetition the eight transmissions are in seeded random order, 1 s
+  apart: 40 transmissions per transmitter. Compact frames are scaled to the frame-bearer frame's
+  digital peak (0.5).
+- **First after idle**: the first transmission of each segment is a beacon, compact for the Mac
+  and the Moto and frame-bearer for the Pixel in the first session, the other way round in the
+  second; it is reported apart and left out of the per-message counts.
+- **Sessions**: `ca-found` at the volume as found; `ca-lower` at the scoreboard's lower volume
+  (Mac 50 %, Pixel 13 of 25, Moto 8 of 15), restored and read back after.
+- **Scoring, blind**: the spike's compact receiver runs over each whole continuous recording
+  with no start times; frame-bearer frames are found by their chirp over the whole recording and
+  each candidate decoded by the batch codec. A delivery is a decoded message equal to one that
+  transmitter sent in that segment as that kind; anything else decoded is a false message.
+  **Microphone 0 is the primary score**; each microphone is also scored alone. False detections
+  are also counted on each recording's idle minute (the compact receiver's threshold crossings
+  and messages).
+- **Transactions** as observed sequences under the spike's rule: consecutive trials of the
+  request direction and of the reply direction, a round costing both airtimes plus 2 x 0.65 s,
+  retried until both arrive in one round, failed once the next round would end after 20 s;
+  reported as the number finished within 10 s. Beacon-reply is a beacon each way; grant-ack is a
+  16-byte grant out and the 64-byte acknowledgement back. With five trials per message per
+  direction, at most five sequences per cell can form, so these counts are indicative, not a
+  test of the spike's 143-of-150 bar.
+
+| Cell | Pairs covered | Volume | Transmissions |
+|---|---|---|---:|
+| ca-found | every ordered pair of Mac, Pixel and Moto | as found | 120 (40 per transmitter, 20 compact and 20 frame-bearer) |
+| ca-lower | the same | lower | 120 |
+
 ## Device-pair matrix
 
 ### Method
