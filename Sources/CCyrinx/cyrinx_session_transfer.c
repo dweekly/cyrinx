@@ -366,7 +366,11 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
              * returning the turn); then a receipt sent just before this
              * turn began can still be decoded within the latency bound, so
              * the message ends that much later (in the timer). */
-            if (!transfer->grace_given || msg->grace_this_turn) {
+            bool reliable_head = (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0;
+            if (reliable_head &&
+                (!transfer->grace_given || msg->grace_this_turn || session->now < msg->decoded_by)) {
+                /* The grace turn counts only once it starts after the last
+                 * frame can have been decoded (#253 review). */
                 transfer->grace_given = true;
                 msg->grace_this_turn = true;
                 return;
@@ -892,6 +896,7 @@ void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status) 
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
         msg->sent[i] |= flight[i];
     }
+    msg->decoded_by = session_add_ticks(session->now, session->turn_latency_ticks);
     if ((transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0) {
         /* Reliable progress counts acknowledged segments; rendering every
          * segment once moves it to awaitingReceipt (contract section 6.2). */
