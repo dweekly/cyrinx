@@ -114,7 +114,8 @@ final class VirtualAir {
     /// (true) or after (false) other events of that tick; nil: the seeded
     /// delay.
     var deliveryOverride: (_ index: Int, _ receiver: Int) -> (at: UInt64, first: Bool)? = { _, _ in nil }
-    /// Air time of every timer firing scheduled, per node, in order.
+    /// Air time of every timer firing the node acted on (not a stale or
+    /// replaced arming), per node, in order.
     private(set) var timerLog: [(node: Int, at: UInt64)] = []
 
     init(
@@ -168,7 +169,11 @@ final class VirtualAir {
         switch event {
         case .input(var input):
             input.now = engine.now
-            execute(node, engine.step(input))
+            let outcome = engine.step(input)
+            if input.kind == CYRINX_SESSION_INPUT_TIMER_FIRED.rawValue && !outcome.stale {
+                timerLog.append((node, now))
+            }
+            execute(node, outcome)
         case .frameStart(let index):
             frames[index].listeners = runningListeners(except: frames[index].sender)
         case .frameEnd(let index):
@@ -231,7 +236,6 @@ final class VirtualAir {
                 var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TIMER_FIRED)
                 input.token = effect.token
                 let at = max(now, clock(node).air(effect.deadline))
-                timerLog.append((node, at))
                 schedule(at: at, node: node, event: .input(input))
             case CYRINX_SESSION_EFFECT_DISARM_TIMER.rawValue:
                 cancelTimer(node)
@@ -294,7 +298,7 @@ final class VirtualAir {
                 var delivery = BulkDelivery(
                     bytes: frame.bytes, valid: blockFaults(&random, count).map { $0 ? 1 : 0 },
                     blockBytes: bulk.blockBytes, profile: bulk.profile, epoch: epoch,
-                    airtime: frame.end - frame.start)
+                    airtime: clock(receiver).local(frame.end) - clock(receiver).local(frame.start))
                 tamper(&random, &delivery)
                 let copies = random.below(1000) < faults.duplicatePerMille ? 2 : 1
                 for _ in 0..<copies {
@@ -313,7 +317,10 @@ final class VirtualAir {
                 let (at, first) = arrival(index, receiver, frame)
                 schedule(
                     at: at, node: receiver,
-                    event: .deliver(bytes, epoch: epoch, airtime: frame.end - frame.start), first: first)
+                    event: .deliver(
+                        bytes, epoch: epoch,
+                        airtime: clock(receiver).local(frame.end) - clock(receiver).local(frame.start)),
+                    first: first)
             }
         }
     }
