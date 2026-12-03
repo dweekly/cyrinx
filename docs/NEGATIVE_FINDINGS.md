@@ -408,6 +408,26 @@ loopback; numbers are quoted as measured.
     something else in the path is at fault, is untested. Archive:
     `scrambler-air-20261130-a`; the same two commands reproduce it.
 
+29. **A receive-side channel-shortening filter did not reliably replace a long guard on the
+    desk's retained recordings, and its training did not carry across recordings.** In a
+    preregistered replay on 2026-12-02 ([write-up](spikes/c1-channel-shortening-20261202.md)),
+    a 65,536-tap filter trained on a known frame a few seconds earlier in the same recording
+    recovered 1,150 of 2,328 short-guard blocks pooled, against 42 decoded as they were, and
+    below the 90% the preregistration required. It recovered almost everything on the Pixel 7a
+    with two microphones at 16 and 21 ms guards (for example 596 of 600 on 2026-11-22), and
+    almost nothing on the Moto G that day (13 of 600) or on either phone at the 5 ms guard
+    (0 of 450). Trained instead on the frame's own preamble and two training symbols, it
+    helped only where those span about 0.5 s (448 of 580 at a 21 ms guard with an 8,192-point
+    FFT) and not where they span 0.22 to 0.33 s. Trained on a frame from a different recording
+    (minutes earlier in the same session, other sessions, or across the 2026-11-11 pose
+    change), it recovered 42 of 678 and then nothing, although every such probe fitted its own
+    recording at 14 dB or better: the estimated response changed between recordings (post hoc
+    similarity 0.17 to 0.88 between recordings against 0.87 to 0.96 within one). Filters
+    shorter than 16,384 taps did not work (4,096: 80 of 678; 1,024: 0). Retained replay only;
+    the room, the phone's capture path and the Mac's output were not separated as causes of the
+    change between recordings. Reproduce with
+    `scratch/spikes/channel_shortening_c1/spike.py run` (README there).
+
 ## Measurement-integrity reminders (process, not physics)
 
 - **Set-membership block verification overstates correctness.** Counting any

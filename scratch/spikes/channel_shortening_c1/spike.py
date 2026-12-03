@@ -278,14 +278,30 @@ AGE_BINS = [(0, 10, "under 10 s"), (10, 120, "10 s to 2 min"), (120, 1800, "2 to
 
 
 def age_bin(row):
+    """The probe's relation to the test frame.
+
+    Ladder rows carry no timestamp, so within one session file only the capture is known: a
+    probe from the same capture is about 4 s older; one from another capture of the same session
+    is minutes older (not timestamped). Between session files the stems' start times give hours."""
     if row["probe_family"] != row["test_family"]:
         if row["probe_family"] == "evening" and row["test_family"] == "rotated":
-            return "evening to rotated (pose change)"
-        return f"{row['probe_family']} to {row['test_family']}"
+            return "evening to rotated (pose change, about 12 h)"
+        return f"{row['probe_family']} to {row['test_family']} session"
+    if row["probe"].rsplit("/", 1)[0] == row["key"].rsplit("/", 1)[0]:
+        return "same capture (about 4 s)"
+    if row["probe"].split("/")[0] == row["key"].split("/")[0]:
+        return "same session, earlier capture (minutes)"
     for lo, hi, label in AGE_BINS:
         if lo <= row["age_s"] < hi:
-            return label
-    return "over 6 h"
+            return f"earlier session, {label}"
+    return "earlier session, over 6 h"
+
+
+def _rows_file(out):
+    """rows.jsonl, or rows.jsonl.gz once a run is retained in the repository."""
+    import gzip
+    plain = Path(out) / "rows.jsonl"
+    return open(plain) if plain.exists() else gzip.open(str(plain) + ".gz", "rt")
 
 
 def goodput(row, k=None):
@@ -296,7 +312,7 @@ def goodput(row, k=None):
 
 def report(out):
     out = Path(out)
-    rows = [json.loads(line) for line in open(out / "rows.jsonl")]
+    rows = [json.loads(line) for line in _rows_file(out)]
     lines = ["# Comparison 1 scored run", "", f"Run directory `{out.name}`. Retained-replay evidence from recordings; "
              "not an over-the-air run.", ""]
     summary = {}

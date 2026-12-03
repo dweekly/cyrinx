@@ -184,12 +184,13 @@ S3 long-guard arm, quoted: {'source': 'docs/research/receiver-tracking-and-acous
 
 | Probe age / relation | Route | Test frames | Verified | Blocks | Recovery |
 |---|---|---:|---:|---:|---:|
-| under 10 s | mac>pixel | 24 | 225 | 1356 | 16.6% |
-| 2 to 30 min | mac>pixel | 4 | 0 | 226 | 0.0% |
-| 30 min to 6 h | mac>pixel | 8 | 0 | 452 | 0.0% |
-| afternoon 2.5 ft to evening | mac>pixel | 24 | 0 | 1356 | 0.0% |
-| afternoon 2.5 ft to rotated | mac>pixel | 120 | 0 | 6780 | 0.0% |
-| evening to rotated (pose change) | mac>pixel | 100 | 0 | 5650 | 0.0% |
+| afternoon 2.5 ft to evening session | mac>pixel | 24 | 0 | 1356 | 0.0% |
+| afternoon 2.5 ft to rotated session | mac>pixel | 120 | 0 | 6780 | 0.0% |
+| earlier session, 2 to 30 min | mac>pixel | 4 | 0 | 226 | 0.0% |
+| earlier session, 30 min to 6 h | mac>pixel | 8 | 0 | 452 | 0.0% |
+| evening to rotated (pose change, about 12 h) | mac>pixel | 100 | 0 | 5650 | 0.0% |
+| same capture (about 4 s) | mac>pixel | 12 | 225 | 678 | 33.2% |
+| same session, earlier capture (minutes) | mac>pixel | 12 | 0 | 678 | 0.0% |
 
 ## Excluded sessions
 

@@ -55,3 +55,19 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
 - While fixing it the ladder loader was changed to take each frame's transmitted samples and
   airtime from the encoder rather than the geometry, with a check that the rebuilt frames tile
   the transmission; on every session used the two agree, so this changes no row.
+
+## Run 2 (the result, `run-20261203T031622Z/`)
+
+- Code at `d8644d4`, macOS (M4), niced, about 25 min. Same inputs as run 1 by SHA-256
+  (`inputs.json`). S1 excluded again by the integrity check.
+- Against run 1: the A2 primary result of the S2 evening 21 ms frame changed from 0 to 58 of
+  58 and the S3 results now exist with the correct clock; pooled A2 went from 1,092 to 1,150 of
+  2,328. Probe fits in the age analysis are now 14 to 24 dB (except the two invalid 341 ms-guard
+  probes) and the cross-session rows are still 0.
+- After the run, `report` was changed to label the age analysis by the probe's relation to the
+  test frame (same recording, same session, earlier session, pose change) instead of seconds:
+  ladder rows carry no per-recording timestamp, so a probe from another recording of the same
+  session had been given its in-recording offset (about 4 s) as its age. The rows are unchanged;
+  `spike.py report` regenerates the corrected table.
+- Post hoc, not deciding: `diag_stationarity.py` on the rotated session (16qam-full-g21) and a
+  2.5 ft session (qpsk-full-g85), output quoted in the write-up.
