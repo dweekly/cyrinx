@@ -50,7 +50,8 @@ static bool lifetime_over(const cyrinx_session_engine_t *session) {
 }
 
 static bool requests_spent(const cyrinx_session_engine_t *session) {
-    return session->conn.attempts >= session->establish_attempts || lifetime_over(session);
+    return session->conn.last_request || session->conn.attempts >= session->establish_attempts ||
+           lifetime_over(session);
 }
 
 /* Entries `peer` holds that are still live, and the oldest of them. */
@@ -171,6 +172,8 @@ static uint64_t return_ticks(const cyrinx_session_engine_t *session) {
     return (session->control_airtime_ticks + SESSION_WIRE_LEASE_UNIT - 1u) / SESSION_WIRE_LEASE_UNIT *
            SESSION_WIRE_LEASE_UNIT;
 }
+
+static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t *request);
 
 /* Initiator: how long after our request ends a duplicate of it can still
  * draw an acceptance that is on the air: its delivery, then the acceptance's
@@ -322,7 +325,7 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
     }
-    conn->timing_refused = (uint64_t)request->timing * SESSION_WIRE_LEASE_UNIT < return_ticks(session);
+    judge_timing(session, request);
     /* A repeat while our acceptance is still on the air needs no second one:
      * the initiator's hold-off covers only one. */
     if (!repeated || !accept_on_air(session)) {
@@ -339,6 +342,30 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
 
 static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t *request,
                          const session_peer_t *peer);
+
+/* Responder: take the initiator's stated lease and decide whether the
+ * pairing's timing can work (docs/SESSION_ENGINE.md, "Timing"). The lent
+ * lease must hold a return (else the initiator refuses too, reading our
+ * return time). Our own lease, which caps every grant, must hold an
+ * acknowledgement and a return, or no reliable message could ever be
+ * confirmed; and our link timeout must outlast the longest silence the
+ * initiator may leave between our turns (the turn it lends, then its longest
+ * idle poll), whatever that poll is. Only this endpoint can see those two, so
+ * its acceptance states the refusal. Whether the initiator's own lease holds
+ * an acknowledgement the initiator can see: it refuses reliable sends then. */
+static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t *request) {
+    session_connection_t *conn = &session->conn;
+    uint64_t lent = (uint64_t)request->timing * SESSION_WIRE_LEASE_UNIT;
+    uint64_t lease = lent < session->turn_lease_ticks ? lent : session->turn_lease_ticks;
+    uint64_t silence = lease + CYRINX_SESSION_MAX_IDLE_POLL_TICKS + 2u * session->turn_latency_ticks +
+                       session->control_airtime_ticks;
+    conn->peer_lease_ticks = lent;
+    conn->timing_refused = lent < return_ticks(session);
+    conn->refusal_stated =
+        !conn->timing_refused && (session->turn_lease_ticks < 2u * session->control_airtime_ticks ||
+                                  session->link_timeout_ticks <= silence);
+    conn->timing_refused = conn->timing_refused || conn->refusal_stated;
+}
 
 /* Admission for every path that opens an inbound connection, fresh or
  * replacing an abandoned attempt: never a retry of an attempt that ended
@@ -435,7 +462,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
                     session_add_ticks(session->now, session_jitter(session, session->lbt_guard_ticks));
                 uint64_t lands =
                     session_add_ticks(soon, session->control_airtime_ticks + session->turn_latency_ticks);
-                if (conn->attempts < session->establish_attempts && soon < conn->next_request_at &&
+                if (!requests_spent(session) && soon < conn->next_request_at &&
                     lands <= session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
                     conn->next_request_at = soon;
                 }
@@ -483,7 +510,7 @@ static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_VERSION_MISMATCH);
         return;
     }
-    conn->timing_refused = (uint64_t)request->timing * SESSION_WIRE_LEASE_UNIT < return_ticks(session);
+    judge_timing(session, request);
     conn->accept_pending = true;
     conn->adopted_at = session->now;
     conn->deadline = session_add_ticks(session->now, session->link_timeout_ticks);
@@ -503,9 +530,11 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
         return;
     }
     conn->peer_return_ticks = (uint64_t)accept->timing * SESSION_WIRE_LEASE_UNIT;
-    if (conn->peer_return_ticks > session->turn_lease_ticks) {
+    if (conn->peer_return_ticks > session->turn_lease_ticks ||
+        accept->timing == SESSION_WIRE_TIMING_REFUSED) {
         /* Our longest lease is too short for the responder to hand a turn
-         * back: refused before either side is active (it refuses too). */
+         * back, or the responder refused the timing for a reason only it can
+         * see: refused before either side is active (it refuses too). */
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE);
         return;
     }
@@ -624,12 +653,11 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
 static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     session_connection_t *conn = &session->conn;
     uint64_t timing = type == SESSION_WIRE_ASSOC_REQUEST ? session->turn_lease_ticks : return_ticks(session);
-    session_assoc_t assoc = {type,
-                             0,
-                             session->local_wire_id,
-                             conn->peer_wire_id,
-                             conn->association,
-                             (uint8_t)(timing / SESSION_WIRE_LEASE_UNIT)};
+    uint8_t units = (uint8_t)(timing / SESSION_WIRE_LEASE_UNIT);
+    if (type == SESSION_WIRE_ASSOC_ACCEPT && conn->refusal_stated) {
+        units = SESSION_WIRE_TIMING_REFUSED;
+    }
+    session_assoc_t assoc = {type, 0, session->local_wire_id, conn->peer_wire_id, conn->association, units};
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
@@ -708,7 +736,7 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
-        (conn->data_turn || session->now >= conn->next_poll_at)) {
+        (conn->data_turn || session->now >= conn->next_poll_at || session_transfer_grace(session))) {
         conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
         if (conn->turn_sequence == 0) {
             conn->turn_sequence = 1;
@@ -718,8 +746,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         /* An idle poll lends only enough for a return, so a lost grant costs
          * little; a peer that said it has something to send gets the full
          * lease. */
-        conn->granted_lease =
-            conn->peer_pending || conn->data_turn ? session->turn_lease_ticks : idle_lease(session);
+        conn->granted_lease = conn->peer_pending || conn->data_turn || session_transfer_grace(session)
+                                  ? session->turn_lease_ticks
+                                  : idle_lease(session);
         conn->data_turn = false;
         transmit_turn(session, SESSION_WIRE_GRANT, (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT),
                       conn->turn_sequence);
@@ -813,8 +842,10 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
                               session->control_airtime_ticks + session->turn_latency_ticks) >
                 session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
             /* The last request (by count or by lifetime): no retry follows,
-             * so only its reply window is armed, not an unused backoff. */
+             * so only its reply window is armed, not an unused backoff, and
+             * the attempt ends there unless the reply comes (#220). */
             conn->next_request_at = conn->reply_by;
+            conn->last_request = true;
         }
     } else if (message == SESSION_WIRE_ASSOC_ACCEPT && conn->timing_refused) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE);

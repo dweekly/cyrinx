@@ -158,7 +158,7 @@ typedef struct cyrinx_session_config {
     /* ---- Version 3: connections, turns and messages (docs/SESSION_ENGINE.md).
      * Durations are ticks, each 1 to CYRINX_SESSION_MAX_DURATION_TICKS. */
     uint64_t turn_lease_ticks;         /* a granted turn's length: a multiple of 256, at most 65280 */
-    uint64_t turn_latency_ticks;       /* bound on frame end to delivery, added before reclaiming */
+    uint64_t turn_latency_ticks;       /* bound on TX_DONE to the peer's decode, sink buffering included */
     uint64_t idle_poll_ticks;          /* initiator: an idle turn is offered this often */
     uint64_t link_timeout_ticks;       /* nothing valid from the peer this long fails the connection */
     uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter */
@@ -177,6 +177,12 @@ typedef struct cyrinx_session_config {
 } cyrinx_session_config_t;
 
 #define CYRINX_SESSION_MAX_DURATION_TICKS (1ull << 40)
+
+/* The longest idle poll any initiator uses (a protocol bound, the same on
+ * every endpoint): a responder refuses a pairing whose link timeout cannot
+ * outlast it (docs/SESSION_ENGINE.md, "Timing"), and create refuses a larger
+ * idle_poll_ticks. */
+#define CYRINX_SESSION_MAX_IDLE_POLL_TICKS 30000u
 
 /* Fill a version-3 configuration with the documented defaults
  * (docs/SESSION_ENGINE.md), including the ABI prefix; random_seed is left 0
