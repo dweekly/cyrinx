@@ -52,7 +52,7 @@
   attenuation on the scoring links, 60 trials per cell; output
   `score-20261203T032931Z/post_hoc_attenuation.md`.
 
-## Landing review and scored run 2 (`score-20261203T045454Z/`, the result)
+## Landing review and scored run 2 (superseded, kept in `superseded/score-20261203T045454Z/`)
 
 - Codex review (`--base main`, on `f055a5d`), verdict FIX; receipt
   `~/.claude/codex-reviews/dweekly-cyrinx__research-c2-control-frame__f055a5d.md`.
@@ -71,3 +71,19 @@
   deliveries, the claim limited to the two slot sizes sent, the hopped variant's two Pixel
   counts and the cells that moved at 10 dB, the Moto difference not attributed to the tail, and
   what the 10 s target is.
+
+## Second review and scored run 3 (`score-20261203T051533Z/`, the result)
+
+- Codex review at `88f8a67` (needed for the merge gate's receipt at the head), verdict ESCALATE;
+  receipt and brief `~/.claude/codex-reviews/dweekly-cyrinx__research-c2-control-frame__88f8a67*`.
+  The decision it asks for: test every start position in the negative audio, or report only the
+  starts sampled. Its recommended course, taken here: amend the scan and repeat the run.
+- Changed what was measured: run 2's bearer windows (one frame plus 1 s, every half frame) did
+  not hold a frame starting 1.25 s into silence. Amendment, in `f6e8c67`: windows of one frame plus
+  one stride plus 1 s at the preregistered stride, plus an end-aligned last window; regression
+  test at offsets 0, 1.25, 2.2 and 3.7 s. Also there: a scored run refuses a corpus whose array
+  count or bulk duration falls short (the file check alone missed a truncated archive), and a
+  standalone run builds the codec it uses to rebuild the scoring links' reference frames.
+- Run 3: code at `f6e8c67`, macOS (M4), 10 workers, niced, 17 minutes. All 24,000 trial outcomes
+  identical to runs 1 and 2; no false delivery from any candidate. Not reviewed again: the
+  wrapper waits for David's decision on the escalation.

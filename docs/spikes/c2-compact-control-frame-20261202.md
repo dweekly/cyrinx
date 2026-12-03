@@ -68,12 +68,16 @@ plus jitter, and defers it while the channel is busy); a pass needs a lower boun
 cell at 0 dB. At 5 s the arithmetic alone rules out every candidate whose one round exceeds 5 s,
 so 5 s is reported but cannot rank those.
 
-## Results (scored run 2, `score-20261203T045454Z`, simulated)
+## Results (scored run 3, `score-20261203T051533Z`, simulated)
 
-Run 1 (`superseded/score-20261203T032931Z`) scanned the negative audio for the frame bearer at
-a coarser stride than preregistered; run 2 repeats the whole campaign from the corrected commit.
-Every one of the 24,000 trial outcomes is identical between the two runs, and the frame bearer
-still delivered nothing from negative audio.
+Runs 1 and 2 are kept under `results/superseded/`. Both reviews of this comparison found the
+frame bearer's negative-audio scan could step over a frame (run 1 used a coarser stride than
+preregistered; run 2's windows, at the preregistered stride, still left blind intervals); run 3
+uses windows of a frame plus one stride plus 1 s, so every start position is covered, and
+refuses an incomplete negative corpus. All 24,000 trial outcomes are identical in the three
+runs, and the frame bearer delivered nothing from negative audio in any of them. The second
+review's verdict was ESCALATE (cover every start or narrow the claim); its recommended course,
+the amended scan and a repeated run, is run 3, which has not itself been reviewed.
 
 ### Messages delivered (of 300), 0 dB / 10 dB extra attenuation
 
@@ -200,8 +204,8 @@ ln -s /path/to/main/checkout/.venv .venv          # in a worktree
 ./scripts/test-research.sh                          # includes this spike's tests (synthetic only)
 cd scratch/spikes/control_frame_c2
 ../../../.venv/bin/python spike.py run --split score --trials 300 --workers 10
-                                                    # ~13 min on an M4, needs ~/dev/cyrinx-artifacts/garage
-../../../.venv/bin/python spike.py report results/score-20261203T045454Z
+                                                    # ~13 to 17 min on an M4, needs ~/dev/cyrinx-artifacts/garage
+../../../.venv/bin/python spike.py report results/score-20261203T051533Z
 ../../../.venv/bin/python explore_post_hoc.py /tmp/post_hoc.jsonl --trials 60
 ```
 
