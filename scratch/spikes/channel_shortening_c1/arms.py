@@ -59,7 +59,9 @@ def train(x, rx, cfg, p):
 
 
 def own(frame, p):
-    t = train(frame.tx[:frame.known_prefix], frame.rx, frame.cfg, p)
+    """A1: the payload-independent reference prefix (corpus.reference_prefix), not the
+    transmitted frame's own prefix, whose clipping depends on the frame's payload."""
+    t = train(frame.ref_prefix, frame.rx, frame.cfg, p)
     return t.apply(frame), t
 
 
@@ -68,31 +70,29 @@ def probe(train_frame, p, ppm):
     return train(x, train_frame.rx, train_frame.cfg, p)
 
 
-def _similar(a, b, minimum=0.99):
-    return float(np.dot(a, b) / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-30)) >= minimum
-
-
-def capture_ppm(frames):
+def capture_ppm(frames, upto=None):
     """Clock offset of a capture from the spacing of its frames' received known prefixes.
 
-    The preamble and training symbols of every frame of one profile are the same, so the
-    received copies of two frames correlate at their true spacing whatever the room does.
-    Returns ppm in the decoder's convention (resampling the capture by +ppm removes it), or 0
-    when the capture has no second frame with the same known prefix. Uses received audio and the
-    schedule's nominal spacing only.
+    The preamble and training symbols of every frame of one geometry are known, so the received
+    copies of two frames correlate at their true spacing whatever the room does. Only frames up
+    to and including `upto` (the frame being decoded) are used, since later frames have not
+    arrived when it is decoded, and only received samples up to the end of each frame's training
+    symbols, so no payload sample enters. Returns ppm in the decoder's convention (resampling
+    the capture by +ppm removes it), or 0 with no second usable frame. Uses received audio and
+    the schedule's nominal spacing only.
     """
-    frames = sorted(frames, key=lambda f: f.offset_s)
+    frames = sorted(frames, key=lambda f: f.extra["schedule_index"])
+    if upto is not None:
+        frames = [f for f in frames if f.extra["schedule_index"] <= upto.extra["schedule_index"]]
     if len(frames) < 2:
         return 0.0
     first = frames[0]
-    # The transmitter's clip depends on each frame's own payload, so known prefixes of one
-    # geometry agree closely but not exactly; a correlation coefficient decides.
     same = [f for f in frames[1:] if f.known_prefix == first.known_prefix
-            and _similar(first.tx[:first.known_prefix], f.tx[:f.known_prefix])]
+            and np.array_equal(f.ref_prefix, first.ref_prefix)]
     if not same:
         return 0.0
     last = same[-1]
-    n = first.known_prefix + 4096
+    n = first.known_prefix
     a = first.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
     b = last.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
     size = next_fast_len(2 * len(a))

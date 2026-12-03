@@ -80,6 +80,9 @@ class Frame:
     airtime_s: float
     payload_bits_per_block: int = 256 * 8
     extra: dict = field(default_factory=dict)
+    ref_prefix: np.ndarray = None  # the known prefix from a fixed reference payload (what A1 may use)
+    app_bytes: int = 0             # application bytes the frame carries (the rest is padding)
+    order: tuple = ()              # acquisition order within a session file: (capture row, frame)
 
     @property
     def time(self):
@@ -136,9 +139,22 @@ def codec():
     return _CODEC["c"]
 
 
+REFERENCE_SEED = 4242
+
+
+def reference_prefix(encode, capacity, known_prefix):
+    """The preamble and two training symbols as a receiver can know them: the encoder clips and
+    scales the whole frame by its own statistics, so the prefix of the transmitted frame depends
+    slightly on its payload. A1 is given the prefix of a frame with a fixed dense reference
+    payload instead (Codex review of run 2)."""
+    ref = np.random.default_rng(REFERENCE_SEED).integers(0, 256, capacity, dtype=np.uint8).tobytes()
+    return np.asarray(encode(ref), dtype=float)[:known_prefix]
+
+
 def screen_frames(name, inventory):
     """Frames of one scrambler_air_screen run, both phones."""
     folder = archive_dir() / name
+    inventory[f"{name}/trial.json"] = sha256_file(folder / "trial.json")
     trial = json.loads((folder / "trial.json").read_text())
     c = codec()
     profiles, data, wave, facts = screen.transmission(c, trial["candidate_profile"], trial["schedule"])
@@ -151,6 +167,7 @@ def screen_frames(name, inventory):
     for serial, model in models.items():
         pcm = folder / f"{serial}.pcm"
         inventory[str(pcm.relative_to(archive_dir()))] = sha256_file(pcm)
+        inventory[f"{name}/{serial}.record.txt"] = sha256_file(folder / f"{serial}.record.txt")
         device = "moto" if "moto" in model.lower() else "pixel"
         raw = np.fromfile(pcm, "<i2").reshape(-1, 2).T.astype(float) / 32768
         mono = np.array_equal(raw[0], raw[1])
@@ -168,7 +185,10 @@ def screen_frames(name, inventory):
                 win = np.pad(win, ((0, 0), (LEAD - at, 0)))
             tx = wave[slot * step:slot * step + frame]
             expected = data[pname] + bytes(facts["blocks"] * 256 - len(data[pname]))
+            kp = PREAMBLE + 2 * (prof.fft_size + prof.cyclic_prefix)
+            ref = reference_prefix(lambda p, prof=prof: c.encode(prof, p), facts["blocks"] * 256, kp)
             frames.append(Frame(
+                ref_prefix=ref, app_bytes=len(data[pname]), order=(0, slot),
                 key=f"{name}/{device}/{slot}", archive=name, route=f"mac>{device}", device=device,
                 direction="down", session_time=t0, offset_s=at / SR, cell=f"profile{pid}:{pname}",
                 guard_samples=prof.cyclic_prefix, nfft=prof.fft_size, rx=win, tx=tx,
@@ -194,7 +214,7 @@ def ladder_frames(stem, cells, inventory, mics="all"):
             device = d
     frames = []
     t0 = _stamp(stem)
-    for row in rows:
+    for row_index, row in enumerate(rows):
         if row["name"] not in cells or "error" in row:
             continue
         cfg = clib.make_cfg(bits_per_bin=row["bits_per_bin"], rate=row["rate"], n_sym=row["n_sym"],
@@ -216,6 +236,8 @@ def ladder_frames(stem, cells, inventory, mics="all"):
             raise ValueError(f"{stem}/{row['name']}: rebuilt frames do not tile the transmission")
         starts = _arrivals(raw[0], wave, step, len(payloads))
         direction = row["direction"]
+        kp = PREAMBLE + 2 * (row["nfft"] + row["cp"])
+        ref = reference_prefix(lambda p: clib.encode(cfg, p), geom.payload_bytes, kp)
         for i, payload in enumerate(payloads):
             at = starts[i]
             win = raw[:, max(0, at - LEAD):at + len(encoded[i]) + TAIL]
@@ -223,6 +245,7 @@ def ladder_frames(stem, cells, inventory, mics="all"):
                 win = np.pad(win, ((0, 0), (LEAD - at, 0)))
             tx = encoded[i]
             frames.append(Frame(
+                ref_prefix=ref, app_bytes=len(payload), order=(row_index, i),
                 key=f"{stem}/{row['name']}#{row.get('run', 0)}/{i}", archive=stem,
                 route=f"mac>{device}" if direction == "down" else f"{device}>mac", device=device,
                 direction=direction, session_time=t0, offset_s=at / SR, cell=row["name"],
@@ -232,6 +255,11 @@ def ladder_frames(stem, cells, inventory, mics="all"):
                 extra=dict(run=row.get("run", 0), seed=row["seed"], index=i, schedule_index=i, step=step,
                                 capture=f"{stem}/{key}")))
     return frames
+
+
+def delivered_bits(mask, app_bytes):
+    """Application bits in verified blocks (padding after the application bytes counts nothing)."""
+    return 8 * sum(min(256, max(0, app_bytes - 256 * i)) for i, ok in enumerate(mask) if ok)
 
 
 def verified_blocks(decoded, expected):

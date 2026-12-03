@@ -34,6 +34,8 @@ def profile2():
     prof = c.profile(2)
     payloads = [np.random.default_rng(s).bytes(75 * 256) for s in (7, 8)]
     txs = [c.encode(prof, p).astype(float) for p in payloads]
+    REF[:] = [np.concatenate([corpus.reference_prefix(lambda p: c.encode(prof, p), 75 * 256,
+                                                      corpus.PREAMBLE + 2 * (2048 + 240)), np.zeros(1)])]
     return prof, payloads, txs
 
 
@@ -50,7 +52,12 @@ def make_frame(prof, payload, tx, rx, slot=0):
                         cell="profile2", guard_samples=240, nfft=2048, rx=rx, tx=tx,
                         known_prefix=corpus.PREAMBLE + 2 * (2048 + 240), cfg=corpus.profile_cfg(prof), scrambler=0,
                         expected=payload, blocks=75, airtime_s=len(tx) / SR,
-                        extra=dict(schedule_index=slot, step=len(tx) + 12000, capture="synthetic"))
+                        extra=dict(schedule_index=slot, step=len(tx) + 12000, capture="synthetic"),
+                        ref_prefix=REF[0][:corpus.PREAMBLE + 2 * (2048 + 240)], app_bytes=len(payload),
+                        order=(0, slot))
+
+
+REF = []  # the payload-independent reference prefix, filled by the fixture
 
 
 def through(tx, h, snr_db, seed):
@@ -144,3 +151,24 @@ def test_capture_ppm_from_frame_spacing(profile2, lock_offset):
         f.offset_s = at / SR
         frames.append(f)
     assert arms.capture_ppm(frames) == pytest.approx(ppm, abs=1.0)
+    # Payload samples after the known prefix must not move the estimate (Codex review of run 2).
+    for f in frames:
+        f.rx = f.rx.copy()
+        tail = f.rx.shape[1] - corpus.LEAD - f.known_prefix
+        f.rx[0, corpus.LEAD + f.known_prefix:] = np.random.default_rng(5).normal(size=tail)
+    assert arms.capture_ppm(frames) == pytest.approx(ppm, abs=1.0)
+    # A frame not yet received by decode time is not used: decoding the first frame has no estimate.
+    assert arms.capture_ppm(frames, upto=frames[0]) == 0.0
+
+
+def test_delivered_bits_count_application_bytes_only():
+    assert corpus.delivered_bits([True] * 75, 128) == 1024
+    assert corpus.delivered_bits([False] + [True] * 74, 128) == 0
+    assert corpus.delivered_bits([True, True, False], 600) == 8 * 512
+
+
+def test_own_training_uses_the_payload_independent_reference(profile2):
+    prof, payloads, txs = profile2
+    f = make_frame(prof, payloads[0], txs[0], through(txs[0], room(5), 30.0, 13))
+    assert not np.array_equal(f.ref_prefix, txs[0][:f.known_prefix])  # clipping makes them differ
+    assert np.corrcoef(f.ref_prefix, txs[0][:f.known_prefix])[0, 1] > 0.99

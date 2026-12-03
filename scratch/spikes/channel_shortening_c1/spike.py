@@ -84,9 +84,14 @@ def harness_manifest():
 def decode_row(frame, rx, arm, extra=None):
     out = {}
     for receiver, label in ((1, "clock_corrected"), (0, "released")):
-        n, evm, _ = corpus.decode(frame, rx, receiver)
+        n, evm, mask = corpus.decode(frame, rx, receiver)
         out[label] = n
         out[label + "_evm"] = evm
+        if receiver == 1:
+            out["mask"] = "".join("1" if m else "0" for m in mask)
+            out["delivered_bits"] = corpus.delivered_bits(mask, frame.app_bytes)
+    out["app_bytes"] = frame.app_bytes
+    out["band"] = [frame.cfg.f_lo, frame.cfg.f_hi]
     row = dict(arm=arm, key=frame.key, archive=frame.archive, route=frame.route, device=frame.device,
                direction=frame.direction, cell=frame.cell, guard=frame.guard_samples, nfft=frame.nfft,
                blocks=frame.blocks, airtime_s=frame.airtime_s, time=frame.time, mics=int(frame.rx.shape[0]),
@@ -111,7 +116,7 @@ class Probes:
         self.cache = {}
 
     def get(self, probe, ppm, params, label):
-        k = (probe.key, label, probe.rx.shape[0])
+        k = (probe.key, label, probe.rx.shape[0], round(float(ppm), 6))
         if k not in self.cache:
             self.cache[k] = arms.probe(probe, params, ppm)
         return self.cache[k]
@@ -122,7 +127,7 @@ def capture_groups(frames):
     for f in frames:
         groups[f.extra["capture"]].append(f)
     for g in groups.values():
-        g.sort(key=lambda f: f.offset_s)
+        g.sort(key=lambda f: f.extra["schedule_index"])
     return groups
 
 
@@ -130,13 +135,16 @@ def integrity_ladder(frames):
     """Fit SNR of own training on every frame (the waveform-regeneration check)."""
     bad = []
     for f in frames:
-        t = arms.train(f.tx[:f.known_prefix], f.rx[:1], f.cfg, OWN)
+        t = arms.train(f.ref_prefix, f.rx[:1], f.cfg, OWN)
         if t.fits[0] < 3.0:
             bad.append((f.key, round(t.fits[0], 2)))
     return bad
 
 
 def run(a):
+    unknown = set(a.only.split(",")) - {"S1", "S2", "S3", "DEV"}
+    if unknown:
+        raise SystemExit(f"unknown session sets {sorted(unknown)}; choose from S1, S2, S3, DEV")
     started = time.time()
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     out = Path(a.out) / f"run-{stamp}"
@@ -170,6 +178,7 @@ def run(a):
         frames = corpus.screen_frames("scrambler-air-20261130-a", inventory)
         sessions["DEV-S3-1130"] = ([f for f in frames if f.extra["dense"] or f.scrambler], [])
     probe_frames = defaultdict(list)
+    probe_exclusions = []
     if only & {"S1", "S2", "DEV"}:
         for route, stems in PROBE_SESSIONS.items():
             for stem in stems:
@@ -177,6 +186,11 @@ def run(a):
                 first = next(r for r in rows if "error" not in r)
                 fr = corpus.ladder_frames(stem, [first["name"]], inventory)
                 run0 = [f for f in fr if f.extra["run"] == first.get("run", 0)]
+                # A probe whose rebuilt waveform does not match its recording is not a probe.
+                bad = integrity_ladder(run0[:1])
+                if bad:
+                    probe_exclusions.append(dict(stem=stem, frame=run0[0].key, fit_snr_db=bad[0][1]))
+                    continue
                 probe_frames[route].append((stem, run0))
     if a.inputs:
         expected = json.loads(Path(a.inputs).read_text())
@@ -196,8 +210,9 @@ def run(a):
             continue
         bad = integrity_ladder(tests + longs)
         integrity[name] = "ok" if not bad else bad
+    integrity["probe sources excluded"] = probe_exclusions
     (out / "integrity.json").write_text(json.dumps(integrity, indent=1))
-    excluded = {k for k, v in integrity.items() if v not in ("ok",) and not ("S3" in k)}
+    excluded = {k for k in sessions if integrity[k] != "ok" and "S3" not in k}
     print("integrity:", integrity, flush=True)
 
     probes = Probes()
@@ -212,8 +227,8 @@ def run(a):
                 emit(fh, decode_row(f, f.rx, "A3", dict(session=name)))
             groups = capture_groups(tests)
             for cap, group in groups.items():
-                ppm = arms.capture_ppm(group)
                 for i, f in enumerate(group):
+                    ppm = arms.capture_ppm(group, upto=f)  # frames that have arrived by decode time
                     t0 = time.time()
                     base = dict(session=name, capture=cap, capture_ppm=ppm)
                     emit(fh, decode_row(f, f.rx, "A0", base))
@@ -254,21 +269,30 @@ def age_rows(fh, f, earlier_in_capture, ppm, session, probes, probe_frames):
     if earlier_in_capture:
         candidates.append(("nearest in capture", earlier_in_capture[-1], ppm))
     for stem, frames in probe_frames.get(f.route, []):
-        if not frames or frames[0].time >= f.time:
+        if not frames or not earlier(frames[0], f):
             continue
         pr = frames[0]
         label = "first frame of this session" if stem == f.archive else f"first frame of {family(stem)} session"
-        candidates.append((label, pr, arms.capture_ppm(frames)))
+        same_capture = pr.extra["capture"] == f.extra["capture"]
+        candidates.append((label, pr, arms.capture_ppm(frames, upto=f if same_capture else None)))
     seen = set()
     for label, pr, pppm in candidates:
-        if pr.key in seen or pr.time >= f.time:
+        if pr.key in seen or not earlier(pr, f):
             continue
         seen.add(pr.key)
         tr = probes.get(mic0(pr), pppm, PROBE, "primary")
         age = f.time - pr.time
         emit(fh, decode_row(test, tr.apply(test), "A2-age", dict(
             session=session, probe=pr.key, probe_label=label, age_s=age, probe_family=family(pr.archive),
-            test_family=family(f.archive), **tr.figures())))
+            test_family=family(f.archive), probe_band=[pr.cfg.f_lo, pr.cfg.f_hi], **tr.figures())))
+
+
+def earlier(a, b):
+    """Was frame a recorded before frame b? Within one session file by acquisition order (row,
+    then frame; ladder rows carry no timestamp of their own); otherwise by session start time."""
+    if a.archive == b.archive:
+        return a.order < b.order
+    return a.session_time < b.session_time
 
 
 # ------------------------------------------------------------------------------------------ report
@@ -305,7 +329,8 @@ def _rows_file(out):
 
 
 def goodput(row, k=None):
-    bits = row["clock_corrected"] * 256 * 8
+    """Application bits delivered (padding blocks count nothing) over airtime, probe charged 1/k."""
+    bits = row["delivered_bits"] if "delivered_bits" in row else row["clock_corrected"] * 256 * 8
     air = row["airtime_s"] + (row.get("probe_airtime_s", 0.0) / k if k else 0.0)
     return bits / air
 
@@ -338,6 +363,12 @@ def report(out):
                 lines.append(f"| {s} | {arm} | {fr} | {v}/{n} ({100 * v / n:.1f}%) | {v0}/{n} |")
                 summary[f"E1/{s}/{arm}"] = dict(verified=v, released=v0, blocks=n, frames=fr)
     untested = [r for r in rows if r.get("untested")]
+    a2keys = {r["key"] for r in short if r["arm"] == "A2"}
+    for arm in ("A0", "A1", "A2"):
+        v, v0, n, fr = pooled(arm, [r for r in short if r["key"] in a2keys])
+        if fr:
+            lines.append(f"| all, frames with an A2 result | {arm} | {fr} | {v}/{n} ({100 * v / n:.1f}%) | {v0}/{n} |")
+            summary[f"E1/paired/{arm}"] = dict(verified=v, released=v0, blocks=n, frames=fr)
     lines += ["", f"A2 untested frames (no earlier frame in the capture): {len(untested)}.", ""]
 
     lines += ["## Per frame", "", "| Session | Frame | Guard | A0 | A1 | A2 | A2 age (s) | A2 shortening dB | "
@@ -358,7 +389,12 @@ def report(out):
             f"{a1['clock_corrected'] if a1 else '-'} | untested | - | - | - | {a1['fit_snr_db'] if a1 else '-'} |")
 
     lines += ["", "## E2: goodput against the long guard as recorded (kbit/s of frame airtime)", "",
-              "A2 counts the probe's airtime once per K frames. A3 is a different recording of the same session.", "",
+              "Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's "
+              "airtime once per K frames: K = 1 is what each recording measured (one probe, one tested frame); "
+              "K = 8 assumes a probe reused for eight frames, which no recording tested. A3 rows name the "
+              "recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 "
+              "only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like "
+              "arm; S2-rotated's A3 rows are other modulations, context only.", "",
               "| Session | Arm / cell | Frames | Median | Minimum |", "|---|---|---:|---:|---:|"]
     a3 = [r for r in rows if r.get("arm") == "A3"]
     for s in sorted({r["session"] for r in short} | {r["session"] for r in a3}):
@@ -375,7 +411,10 @@ def report(out):
             g = [goodput(r) / 1000 for r in rs]
             v = sum(r["clock_corrected"] for r in rs)
             n = sum(r["blocks"] for r in rs)
-            lines.append(f"| {s} | A3 {cell} ({v}/{n} blocks) | {len(g)} | {np.median(g):.2f} | {min(g):.2f} |")
+            src = rs[0]["archive"].replace("ladder-desk-", "")
+            status = "like-for-like (preregistered)" if s == "S2-evening" else "context only"
+            lines.append(f"| {s} | A3 {cell}, `{src}`, {rs[0]['mics']} mic, {status} ({v}/{n} blocks) | {len(g)} | "
+                         f"{np.median(g):.2f} | {min(g):.2f} |")
             summary[f"E2/{s}/A3 {cell}"] = dict(median=float(np.median(g)), minimum=float(min(g)), frames=len(g),
                                                 verified=v, blocks=n)
     lines += ["", f"S3 long-guard arm, quoted: {S3_LONG_QUOTED}", ""]
@@ -401,16 +440,19 @@ def report(out):
     ages = [r for r in rows if r.get("arm") == "A2-age"]
     if ages:
         lines += ["## A2 by age of the probe (microphone 0 only)", "",
-                  "| Probe age / relation | Route | Test frames | Verified | Blocks | Recovery |", "|---|---|---:|---:|---:|---:|"]
+                  "A probe whose band differs from the tested frame's (an 8 to 23 kHz probe for a 0.3 to 23 kHz "
+                  "frame) removes the frame's other carriers whatever the room does; those pairs are listed apart.", "",
+                  "| Probe relation | Band | Route | Distinct test frames | Probe-frame pairs | Verified | Blocks | Recovery |",
+                  "|---|---|---|---:|---:|---:|---:|---:|"]
         groups = defaultdict(list)
         for r in ages:
-            groups[(age_bin(r), r["route"])].append(r)
-        order = [b[2] for b in AGE_BINS] + ["over 6 h"]
-        for (b, route), rs in sorted(groups.items(), key=lambda kv: (order.index(kv[0][0]) if kv[0][0] in order
-                                                                      else 99, kv[0][0], kv[0][1])):
+            same_band = r.get("probe_band") == r.get("band")
+            groups[(age_bin(r), "same" if same_band else "probe narrower", r["route"])].append(r)
+        for (b, band, route), rs in sorted(groups.items()):
             v, n = sum(r["clock_corrected"] for r in rs), sum(r["blocks"] for r in rs)
-            lines.append(f"| {b} | {route} | {len(rs)} | {v} | {n} | {100 * v / n:.1f}% |")
-            summary[f"age/{b}/{route}"] = dict(verified=v, blocks=n, frames=len(rs))
+            uniq = len({r["key"] for r in rs})
+            lines.append(f"| {b} | {band} | {route} | {uniq} | {len(rs)} | {v} | {n} | {100 * v / n:.1f}% |")
+            summary[f"age/{b}/{band}/{route}"] = dict(verified=v, blocks=n, pairs=len(rs), frames=uniq)
         lines.append("")
     excluded = [r for r in rows if r.get("arm") == "excluded"]
     if excluded:
