@@ -740,7 +740,7 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
-        (conn->data_turn || session->now >= conn->next_poll_at)) {
+        (conn->data_turn || session->now >= conn->next_poll_at || session_transfer_grace(session))) {
         conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
         if (conn->turn_sequence == 0) {
             conn->turn_sequence = 1;
@@ -750,8 +750,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         /* An idle poll lends only enough for a return, so a lost grant costs
          * little; a peer that said it has something to send gets the full
          * lease. */
-        conn->granted_lease =
-            conn->peer_pending || conn->data_turn ? session->turn_lease_ticks : idle_lease(session);
+        conn->granted_lease = conn->peer_pending || conn->data_turn || session_transfer_grace(session)
+                                  ? session->turn_lease_ticks
+                                  : idle_lease(session);
         conn->data_turn = false;
         transmit_turn(session, SESSION_WIRE_GRANT, (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT),
                       conn->turn_sequence);
