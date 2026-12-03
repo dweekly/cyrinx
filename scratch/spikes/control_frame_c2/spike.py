@@ -159,6 +159,16 @@ def run_trial(task):
 
 
 # --------------------------------------------------------------------------- false acquisition
+def bearer_scan(x, d):
+    """The frame bearer over long audio: windows of one frame plus 1 s, every half frame (the
+    preregistered stride; run 1 stepped by half the window, 2.48 s for profile 12, which could
+    step over a frame). Returns the start of each window that delivered a control message."""
+    import bearer
+    n = bearer.frame_samples(d) + SR
+    return [a for a in range(0, max(1, len(x) - n + 1), bearer.frame_samples(d) // 2)
+            if bearer.decode(x[a:a + n], d) is not None]
+
+
 def fa_task(task):
     corpus, cand, d = task
     import channels
@@ -170,10 +180,7 @@ def fa_task(task):
         x = np.asarray(x, float)
         total += len(x)
         if cand == "frame-bearer":
-            n = bearer.frame_samples(d) + SR
-            for a in range(0, max(1, len(x) - n + 1), n // 2):
-                if bearer.decode(x[a:a + n], d) is not None:
-                    deliveries += 1
+            deliveries += len(bearer_scan(x, d))
         elif cand.startswith("mfsk-"):
             import clib_core
             r = clib_core.Receiver(cand.split("-")[1].upper())
@@ -213,6 +220,15 @@ def harness_hashes():
 def run(a):
     import clib_core
     clib_core.lib()  # build once; workers inherit the path through the environment
+    fa_inputs = {}
+    if not a.no_fa:
+        import channels
+        c311 = channels.c311()
+        absent = c311.missing_inputs()
+        if absent:
+            raise SystemExit(f"false-acquisition corpora incomplete, refusing to score: {absent}")
+        for stem in c311.CROSSCAL + [c311.SELFCAL] + c311.LADDERS:
+            fa_inputs[Path(c311.npz(stem)).name] = channels.sha256(c311.npz(stem))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     out = Path(a.out) / f"{a.split}-{stamp}"
     out.mkdir(parents=True)
@@ -220,7 +236,7 @@ def run(a):
     meta = {k: {kk: (vv if not isinstance(vv, np.ndarray) else len(vv)) for kk, vv in v.items()} for k, v in chans.items()}
     (out / "manifest.json").write_text(json.dumps(dict(
         split=a.split, trials=a.trials, inputs=inv, links=meta, harness=harness_hashes(), master_seed=MASTER_SEED,
-        candidates=CANDIDATES, peak=PEAK, ppm_set=PPM_SET, attenuations=ATTENUATIONS, sizes=SIZES,
+        fa_inputs=fa_inputs, candidates=CANDIDATES, peak=PEAK, ppm_set=PPM_SET, attenuations=ATTENUATIONS, sizes=SIZES,
         overhead_s=OVERHEAD_S, python=sys.version, numpy=np.__version__, machine=platform.platform(),
         started_utc=stamp), indent=1, default=float))
     tasks = [(a.split, lk, att, size, i, CANDIDATES) for lk in sorted(chans) for att in ATTENUATIONS
@@ -292,6 +308,30 @@ def sequences(out_pool, back_pool, t_round, limit, give_up_s=None):
     return times
 
 
+def order_statistic(times, q):
+    """The empirical q-quantile (the ceil(q n)-th smallest), inf when it is a sequence that ran
+    past the deadline: no interpolation between censored values."""
+    if not times:
+        return float("nan")
+    t = sorted(times)
+    return t[max(0, int(np.ceil(q * len(t))) - 1)]
+
+
+def finite(obj):
+    """JSON-safe: an infinite time (a sequence that ran past 20 s) or an undefined figure is null."""
+    if isinstance(obj, dict):
+        return {k: finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [finite(v) for v in obj]
+    if isinstance(obj, float) and not np.isfinite(obj):
+        return None
+    return obj
+
+
+def fmt_s(v):
+    return "-" if v != v else (">20" if v == float("inf") else f"{v:.2f}")
+
+
 def report(out):
     out = Path(out)
     import gzip
@@ -354,10 +394,10 @@ def report(out):
                         within = [sum(t <= d + 1e-9 for t in times) for d in DEADLINES_S]
                         k = within[DEADLINES_S.index(PRIMARY_DEADLINE_S)]
                         lo, hi = wilson(k, n)
-                        med = float(np.median(times)) if times else float("nan")
-                        p90 = float(np.percentile(times, 90)) if times else float("nan")
-                        lines.append(f"| {cand} | {tname} | {sess} | {init} | {att} | {t_round:.2f} | {n} | {med:.2f} | "
-                                     f"{p90:.2f} | " + " | ".join(f"{w}/{n}" for w in within) +
+                        med = order_statistic(times, 0.5)
+                        p90 = order_statistic(times, 0.9)
+                        lines.append(f"| {cand} | {tname} | {sess} | {init} | {att} | {t_round:.2f} | {n} | {fmt_s(med)} | "
+                                     f"{fmt_s(p90)} | " + " | ".join(f"{w}/{n}" for w in within) +
                                      f" | {lo:.3f} to {hi:.3f} |")
                         summary[f"txn/{cand}/{tname}/{sess}/{init}/{att}"] = dict(
                             round_s=t_round, sequences=n, median_s=med, p90_s=p90,
@@ -376,7 +416,7 @@ def report(out):
                                                                                   deliveries=r["deliveries"])
         lines.append("")
     (out / "REPORT.md").write_text("\n".join(lines))
-    (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    (out / "summary.json").write_text(json.dumps(finite(summary), indent=1, allow_nan=False))
     print("\n".join(lines[:40]))
 
 

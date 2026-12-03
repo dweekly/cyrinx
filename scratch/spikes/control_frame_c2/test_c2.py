@@ -57,3 +57,17 @@ def test_qpsk_mapping_is_signed():
     import compact_ofdm
     v = compact_ofdm._qpsk(np.array([0, 1, 1, 0], dtype=np.uint8))
     assert np.allclose(v * np.sqrt(2), [1 - 1j, -1 + 1j])
+
+
+def test_bearer_scan_finds_a_frame_between_window_starts():
+    """Review of run 1: a frame 2.2 s into silence was stepped over by the old stride."""
+    w = spike.tx("frame-bearer", bytes(range(16)), "m2p")
+    x = np.concatenate([np.zeros(int(2.2 * SR)), w, np.zeros(3 * SR)])
+    assert spike.bearer_scan(x, "m2p")
+
+
+def test_order_statistic_does_not_interpolate_censored_times():
+    inf = float("inf")
+    assert spike.order_statistic([1.0, 2.0, inf, inf], 0.9) == inf
+    assert spike.order_statistic([1.0, 2.0, 3.0, inf], 0.5) == 2.0
+    assert spike.finite({"a": inf, "b": [float("nan"), 1.0]}) == {"a": None, "b": [None, 1.0]}
