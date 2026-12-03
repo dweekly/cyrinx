@@ -162,6 +162,7 @@ static transfer_t *new_record(cyrinx_session_engine_t *session) {
 
 static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->head = id;
+    msg->acked_since_data = false;
     memset(msg->sent, 0, sizeof(msg->sent));
     memset(msg->acked, 0, sizeof(msg->acked));
     msg->ack_seen = false;
@@ -196,6 +197,21 @@ static uint32_t cancel_reason(const transfer_t *transfer) {
 /* Partial when positive evidence exists for some segments, else failed. */
 static uint32_t evidence_outcome(const transfer_t *transfer) {
     return transfer->done > 0 ? CYRINX_SESSION_OUTCOME_PARTIAL : CYRINX_SESSION_OUTCOME_FAILED;
+}
+
+/* How an outbound message ends without a receipt or refusal: unconfirmed
+ * when it is reliable, every segment was handed to the sink, and no
+ * acknowledgement came after its last frame (the receiver may hold all of
+ * it, #220); otherwise by the evidence. */
+static uint32_t unanswered_outcome(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    bool sent_whole = transfer->state == CYRINX_SESSION_TRANSFER_RENDERED ||
+                      transfer->state == CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT;
+    if (transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
+        (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0 && sent_whole &&
+        (session->msg.head != transfer->id || !session->msg.acked_since_data)) {
+        return CYRINX_SESSION_OUTCOME_UNCONFIRMED;
+    }
+    return evidence_outcome(transfer);
 }
 
 static uint32_t open_outbound(const cyrinx_session_engine_t *session) {
@@ -388,7 +404,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
                 msg->deferred = true;
                 transfer->starved++;
                 if (transfer->starved > session->max_rounds) {
-                    finish(session, transfer, evidence_outcome(transfer),
+                    finish(session, transfer, unanswered_outcome(session, transfer),
                            CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
                     continue;
                 }
@@ -457,7 +473,7 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
          * owed does not spend a data round; bounded all the same. */
         head->starved++;
         if (head->starved > session->max_rounds) {
-            finish(session, head, evidence_outcome(head), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
+            finish(session, head, unanswered_outcome(session, head), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
         }
     }
     msg->asked_full = starved;
@@ -846,6 +862,7 @@ void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status) 
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
         msg->sent[i] |= flight[i];
     }
+    msg->acked_since_data = false;
     if ((transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0) {
         /* Reliable progress counts acknowledged segments; rendering every
          * segment once moves it to awaitingReceipt (contract section 6.2). */
@@ -1093,6 +1110,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         }
     }
     session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
+    msg->acked_since_data = true;
     msg->acks_conflicting += conflict ? 1u : 0u;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
         msg->acked[i] |= claims[i];
@@ -1277,7 +1295,8 @@ void session_transfer_timer(cyrinx_session_engine_t *session) {
             set_state(session, transfer, CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT); /* reliable */
         } else if (transfer->id != 0 && !terminal(transfer) && transfer->exhaust_at != 0 &&
                    session->now >= transfer->exhaust_at) {
-            finish(session, transfer, evidence_outcome(transfer), CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
+            finish(session, transfer, unanswered_outcome(session, transfer),
+                   CYRINX_SESSION_REASON_RETRIES_EXHAUSTED);
             ensure_plan(session);
         }
     }
@@ -1335,7 +1354,7 @@ void session_transfer_connection_ended(cyrinx_session_engine_t *session) {
     rx_end(session, inbound != NULL ? evidence_outcome(inbound) : CYRINX_SESSION_OUTCOME_FAILED, reason);
     /* Oldest first, so the commit lists them in queue order. */
     for (transfer_t *transfer = oldest_open(session); transfer != NULL; transfer = oldest_open(session)) {
-        finish(session, transfer, evidence_outcome(transfer), reason);
+        finish(session, transfer, unanswered_outcome(session, transfer), reason);
     }
     msg->rx_seen = false;
     msg->rx_last_message = 0;
@@ -1356,8 +1375,24 @@ void session_transfer_cancel_all(cyrinx_session_engine_t *session, uint32_t inbo
     }
     rx_clear(session);
     for (transfer_t *transfer = oldest_open(session); transfer != NULL; transfer = oldest_open(session)) {
-        finish(session, transfer, CYRINX_SESSION_OUTCOME_CANCELLED, cancel_reason(transfer));
+        if (unanswered_outcome(session, transfer) == CYRINX_SESSION_OUTCOME_UNCONFIRMED) {
+            /* Sent in full and waiting for its receipt: the close or stop
+             * ends the wait, not the message, which may have arrived. */
+            finish(session, transfer, CYRINX_SESSION_OUTCOME_UNCONFIRMED, inbound_reason);
+        } else {
+            finish(session, transfer, CYRINX_SESSION_OUTCOME_CANCELLED, cancel_reason(transfer));
+        }
     }
+}
+
+bool session_transfer_flush_receipt(cyrinx_session_engine_t *session, uint64_t budget) {
+    session_messages_t *msg = &session->msg;
+    /* A receipt or refusal owed for a message that ended here goes out
+     * before a local CLOSE, so its sender learns the outcome (#205). */
+    if (!msg->ack_due || !msg->done_valid || msg->rx_valid || budget < session->control_airtime_ticks) {
+        return false;
+    }
+    return transmit_ack(session);
 }
 
 void session_transfer_run_stopping(cyrinx_session_engine_t *session) {

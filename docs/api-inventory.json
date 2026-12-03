@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1798,
+   "experimental": 1801,
    "replace": 126,
    "retain": 45
   },
@@ -13424,6 +13424,28 @@
    "replacement": "plan:C3-19"
   },
   {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_OUTCOME_UNCONFIRMED",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_OUTCOME_UNCONFIRMED",
+   "declaration": "#define CYRINX_LINK_OUTCOME_UNCONFIRMED 7u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2c86d358eb4ee26d4cfdc235b07122d243eaa0bf1756afae4541c756391ae909",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "c:CCyrinx:c.macro:CYRINX_LINK_REASON_ALREADY_TERMINAL",
    "language": "c",
    "kind": "c.macro",
@@ -16836,6 +16858,28 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_MAX_IDLE_POLL_TICKS",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_MAX_IDLE_POLL_TICKS",
+   "declaration": "#define CYRINX_SESSION_MAX_IDLE_POLL_TICKS 30000u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "46982bf54e6b86718f0e2982fdaca7b832415860673006bb2dcf88ff0b76be3e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
    "id": "c:CCyrinx:c.macro:CYRINX_SESSION_MAX_MESSAGE",
    "language": "c",
    "kind": "c.macro",
@@ -17089,6 +17133,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "ef1edf65e0264b2369a09347acd7db2f60111e0fb71011779f2064dd77a0d589",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_OUTCOME_UNCONFIRMED",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_OUTCOME_UNCONFIRMED",
+   "declaration": "#define CYRINX_SESSION_OUTCOME_UNCONFIRMED 7u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8ebe1c007e868e8ed983da69a53ceff0c29acd0ab3bbddbcef605699806d0c2c",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

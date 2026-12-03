@@ -72,6 +72,7 @@ typedef struct session_messages {
     uint64_t flight[SESSION_SEGMENT_WORDS]; /* carried by the frame on the air */
     uint64_t acked[SESSION_SEGMENT_WORDS];  /* reliable: segments the receiver acknowledged */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
+    bool acked_since_data;                  /* reliable: an acknowledgement arrived after the last frame */
     bool planned;                           /* the head's plan for this turn is made */
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
@@ -381,6 +382,9 @@ void session_transfer_connection_ended(cyrinx_session_engine_t *session);
 /* A local DISCONNECT or STOP was accepted: every nonterminal transfer is
  * cancelled now (inbound ones with `inbound_reason`). */
 void session_transfer_cancel_all(cyrinx_session_engine_t *session, uint32_t inbound_reason);
+/* Closing: send a receipt or refusal still owed, if `budget` ticks hold it;
+ * true when one was requested. */
+bool session_transfer_flush_receipt(cyrinx_session_engine_t *session, uint64_t budget);
 /* The run is stopping: unclaimed mailbox entries are discarded and zeroed. */
 void session_transfer_run_stopping(cyrinx_session_engine_t *session);
 /* A new run: every record, slot and buffer is dropped and zeroed. */

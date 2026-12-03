@@ -138,7 +138,10 @@ enum Reliable {
         let lost = try Reliable.run(seed: 63, size: 3000, maxRounds: 4) { air in
             air.dropFrame = { _, _, bulk in bulk }
         }
-        #expect(lost.sender?.outcome == CYRINX_SESSION_OUTCOME_FAILED && lost.sender?.rounds == 4)
+        // Every segment was handed to the sink and the last round's frames drew
+        // no acknowledgement: the sender cannot tell whether they completed the
+        // message, so it reports unconfirmed, not failed (#220).
+        #expect(lost.sender?.outcome == CYRINX_SESSION_OUTCOME_UNCONFIRMED && lost.sender?.rounds == 4)
         #expect(lost.sender?.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
         // Every frame loses its first block: the rest is acknowledged, so the outcome is partial.
         let stuck = try Reliable.run(seed: 64, size: 3000, maxRounds: 4) { air in

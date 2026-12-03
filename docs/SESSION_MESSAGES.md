@@ -181,9 +181,11 @@ Sending:
   still incomplete after `max_rounds` rounds ends `partial` (some segments
   played) or `failed` with `RETRIES_EXHAUSTED`.
 - A local `DISCONNECT` or `STOP` cancels every nonterminal transfer at once
-  (outbound: `cancelled` with the stage; inbound: `cancelled` with
-  `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close or a link timeout ends
-  them `partial` or `failed` with `CONNECTION_ENDED` when the connection
+  (outbound: `cancelled` with the stage, except a reliable message sent in
+  full and awaiting its receipt, which ends `unconfirmed`; inbound:
+  `cancelled` with `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close or a
+  link timeout ends them `partial`, `failed` or (sent in full, unanswered)
+  `unconfirmed` with `CONNECTION_ENDED` when the connection
   becomes terminal (`CLOSED` or `FAILED`, not `CLOSING`); a fatal route loss
   ends them with `TRANSPORT_FATAL`. A received close is applied before the
   completion of a message already `rendered`, which then ends `partial`.
@@ -278,6 +280,24 @@ Reliable delivery (C3-22):
 - **A lost final receipt** is not a failure: the sender's next round (within
   `max_rounds`) is the announcement, the receiver answers it with the
   receipt again.
+- **Unconfirmed is a result (since #220).** `CYRINX_SESSION_OUTCOME_UNCONFIRMED`
+  (7; the six earlier codes keep their values) ends a reliable outbound
+  message whose every segment was handed to the sink when no acknowledgement
+  arrived after its last frame before it ended: rounds spent
+  (`RETRIES_EXHAUSTED`), the connection ended (`CONNECTION_ENDED`,
+  `TRANSPORT_FATAL`), or a local `DISCONNECT` or `STOP` (`LOCAL_CLOSE`,
+  `STOP_REQUESTED`, where it was `cancelled` before). The message may have
+  arrived. `failed` and `partial` now mean the acknowledgements after the
+  last frame showed that some or all of it is missing; an explicit `CANCEL`
+  stays `cancelled`. On 2026-12-01 over the air three of five short-text
+  runs reported `failed` for messages that had arrived, because the receiver
+  stopped while it owed the receipt; they would now report unconfirmed. The
+  live link passes the code through (`CYRINX_LINK_OUTCOME_UNCONFIRMED`).
+- **A receipt owed at a graceful close (#205).** A `DISCONNECT` of an active
+  connection sends a receipt or refusal still owed for a message that ended
+  here before its `CLOSE`, in this endpoint's turn (the close deadline allows
+  one more control airtime for it), so the sender is confirmed. `STOP` stays
+  an immediate close and sends nothing: its peer reports unconfirmed.
 - **Checks on every acknowledgement**, before any of it is applied: the live
   association; a message id whose direction bit is ours; the head message,
   reliable and not terminal, with that id and the first two digest bytes; a

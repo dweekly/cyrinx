@@ -420,6 +420,13 @@ typedef enum {
 #define CYRINX_SESSION_OUTCOME_PARTIAL 4u
 #define CYRINX_SESSION_OUTCOME_FAILED 5u
 #define CYRINX_SESSION_OUTCOME_CANCELLED 6u
+/* Outbound, reliable: every segment was handed to the sink and no
+ * acknowledgement arrived after the last of them before the transfer ended
+ * (rounds spent, the connection ended, or a local DISCONNECT or STOP). The
+ * message may or may not have been delivered; the reason says why it ended.
+ * Distinct from FAILED, which the sender reports only with evidence that it
+ * was not delivered (#220). */
+#define CYRINX_SESSION_OUTCOME_UNCONFIRMED 7u
 
 #define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u /* the advertised security mechanism changed */
 #define CYRINX_SESSION_PEER_LIVENESS 2u         /* nothing advertised changed; heard again */
