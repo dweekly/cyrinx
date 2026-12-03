@@ -1,0 +1,92 @@
+{
+ "inputs": {
+  "matrix-20261202/m1-20261202-210531/seg-mac.rx-pixel.pcm": "884a7fdcdfeddd4a460b9a58626610ba21213f10b2050da67676025dd527a967",
+  "matrix-20261202/m1-20261202-210531/tx-mac.npz": "94a4e580dc83c8062c0447d618c0c7e8cee7fefa7494e7998339e0cf82d9edc9",
+  "matrix-20261202/m1-20261202-210531/record.json": "ff8b21cdb1898c15533baf8c75a10c0fc9ee7851c8d62c2abe10a3e4e576b862",
+  "matrix-20261202/m1-20261202-210531/seg-mac.rx-moto.pcm": "3546e66f2eb0a6e06c0e6cf0d53d7fc5d8145ffecf1e9b560603cd67a5ba5ece",
+  "matrix-20261202/m1-20261202-210531/seg-pixel.rx-mac.npy": "90fd25fc8b3ac75d27fbfa5aaf390f40fa1702fedfd095d285ff975f1e83aea0",
+  "matrix-20261202/m1-20261202-210531/tx-pixel.npz": "492a4259d33bf6fbf197a421d733441846b8cde0daa13ea0c7964ad9868e9cce",
+  "matrix-20261202/m1-20261202-210531/seg-pixel.rx-moto.pcm": "2c77b1535470c08eb9eae4955a7ac8194b1fc4a1736b07449b45b561413b18e4",
+  "matrix-20261202/m1-20261202-210531/seg-moto.rx-mac.npy": "de8f9077ffd0d0638e3eafd59559e8133473b626ca6bbeea691944db94c2669e",
+  "matrix-20261202/m1-20261202-210531/tx-moto.npz": "307887ccbdeee3a0defecf3c1fcd46581ae0153e6994ffe816678d092d070322",
+  "matrix-20261202/m1-20261202-210531/seg-moto.rx-pixel.pcm": "6263c45ee149a1062f75cf3a56bddfd4553990bb08fff044261f28f78a24a8eb"
+ },
+ "links": {
+  "mac>pixel": {
+   "ir": 25000,
+   "tone": 2688000,
+   "main_tap": 1000,
+   "cut_tap": 18311,
+   "gain_db": -37.668086461956854,
+   "source": "seg-mac.rx-pixel.pcm",
+   "tone_rms_dbfs": -81.47274963586595
+  },
+  "mac>moto": {
+   "ir": 25000,
+   "tone": 2688000,
+   "main_tap": 1000,
+   "cut_tap": 18365,
+   "gain_db": -20.208243670775317,
+   "source": "seg-mac.rx-moto.pcm",
+   "tone_rms_dbfs": -69.01168224921356
+  },
+  "pixel>mac": {
+   "ir": 25000,
+   "tone": 2688000,
+   "main_tap": 1000,
+   "cut_tap": 18437,
+   "gain_db": -23.32584379436004,
+   "source": "seg-pixel.rx-mac.npy",
+   "tone_rms_dbfs": -43.694077714532824
+  },
+  "pixel>moto": {
+   "ir": 25000,
+   "tone": 2688000,
+   "main_tap": 1000,
+   "cut_tap": 17674,
+   "gain_db": -26.433590986722457,
+   "source": "seg-pixel.rx-moto.pcm",
+   "tone_rms_dbfs": -73.40092806644732
+  },
+  "moto>mac": {
+   "ir": 25000,
+   "tone": 2688000,
+   "main_tap": 1000,
+   "cut_tap": 18438,
+   "gain_db": -8.652445852515095,
+   "source": "seg-moto.rx-mac.npy",
+   "tone_rms_dbfs": -39.32124227111436
+  },
+  "moto>pixel": {
+   "ir": 25000,
+   "tone": 2688000,
+   "main_tap": 1000,
+   "cut_tap": 17688,
+   "gain_db": -33.475731641529016,
+   "source": "seg-moto.rx-pixel.pcm",
+   "tone_rms_dbfs": -83.38226600665492
+  }
+ },
+ "candidate": "compact-ofdm",
+ "trials": 300,
+ "attenuations": [
+  0,
+  10
+ ],
+ "sizes": [
+  16,
+  64
+ ],
+ "harness": {
+  "addendum_matrix.py": "e4bfb371990cf533cc342154070fe55c0fef02ed041bb5ac9131c7d7c34cbda2",
+  "bearer.py": "49b0bcbc8019a1c8fe18241578a85f4859a91752134c73250815ea97ba55044d",
+  "channels.py": "d445765969a15c8c00812e2d89b5cf57ad9b047a4c7308f1bfa35f1e65c7eea1",
+  "clib_core.py": "3fd9ecc51d8feaa72398f27c9936fb26c64648e038536b68a2570fec204c691d",
+  "compact_ofdm.py": "ddda91c76b2f8e0c951b6f3632901ac3922f9cbc47badaa35ec3ce048924950b",
+  "explore_post_hoc.py": "c5eab9c690b47092c17cb27b042a697e54fea5eb5e44f8c40fd92eb29e7987fd",
+  "hopped_mfsk.py": "95845edb388628a040a7ec367b12a2b4b2191db768cfdf7c671e72adff0b05e1",
+  "spike.py": "e37c252059276f5930dadd0361ec3cc22222c327094cbef8534dcba43bf8c17f",
+  "test_c2.py": "7462746affea236698ca514b403280b91d8ad3855b5271d8173d848d98f3dd2f"
+ },
+ "started_utc": "20261203T073944Z"
+}

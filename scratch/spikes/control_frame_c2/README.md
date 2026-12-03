@@ -24,6 +24,7 @@ the air.
 | `channels.py` | Development links (C3-11's) and scoring links (estimated from 2026-11-30 ladder frames) |
 | `spike.py` | Trials, transactions, false acquisition, report (`run`, `report`) |
 | `explore_post_hoc.py` | Post hoc, non-deciding: extra attenuation margin |
+| `addendum_matrix.py` | Amendment 1: the compact frame through the device-pair matrix's swept responses |
 | `test_c2.py` | Synthetic tests with positive and negative controls, run by `scripts/test-research.sh` |
 
 ## Documents
@@ -34,3 +35,4 @@ the air.
 - [Scored run 2 tables (superseded)](results/superseded/score-20261203T045454Z/REPORT.md): the same tables with the frame-bearer negative scan's blind intervals; kept as history. (updated 2026-12-02; update when: never)
 - [Scored run 1 tables (superseded)](results/superseded/score-20261203T032931Z/REPORT.md): the same tables before the frame-bearer negative scan was corrected; kept as history. (updated 2026-12-02; update when: never)
 - [Post hoc attenuation margin](results/superseded/score-20261203T032931Z/post_hoc_attenuation.md): generated table of 16-byte delivery at 20, 30 and 40 dB of extra attenuation; not part of the decision. (updated 2026-12-02; update when: never)
+- [Matrix addendum tables](results/matrix-addendum-20261203/REPORT.md): generated per-link delivery and per-pair transaction tables of the compact frame through the six device-pair responses swept on 2026-12-02. (updated 2026-12-03; update when: never; a rerun publishes its own directory)

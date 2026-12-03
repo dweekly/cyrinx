@@ -158,6 +158,38 @@ scored 10 dB:
 Output: `results/superseded/score-20261203T032931Z/post_hoc_attenuation.md` (made beside run 1; the
 trial code it uses did not change in run 2).
 
+## Addendum: the device-pair matrix (2026-12-03, simulated)
+
+The cold-start agent's matrix round `m1-20261202-210531` swept every ordered pair of the Mac,
+Pixel 7a and Moto G at the volumes as found, including phone to phone. Those responses were
+recorded after this comparison's design was frozen, so they are a fresh scoring set; the compact
+frame was run through them unchanged and not retuned (preregistration amendment 1,
+`addendum_matrix.py`, `results/matrix-addendum-20261203/`). Each link is the `both`-output sweep on
+microphone 0, at absolute gain, with that receiver's idle-minute room tone; 300 trials per link,
+attenuation and size, as in the main run. This addendum has not been reviewed.
+
+| Link | Gain dB | Room tone dBFS | 16 B, 0 / 10 dB | 64 B, 0 / 10 dB |
+|---|---:|---:|---|---|
+| Mac to Pixel | -37.7 | -81.5 | 300 / 300 | 300 / 300 |
+| Mac to Moto | -20.2 | -69.0 | 300 / 300 | 300 / 300 |
+| Pixel to Mac | -23.3 | -43.7 | 300 / 300 | 300 / 298 |
+| Pixel to Moto | -26.4 | -73.4 | 300 / 300 | 300 / 300 |
+| Moto to Mac | -8.7 | -39.3 | 300 / 300 | 300 / 300 |
+| Moto to Pixel | -33.5 | -83.4 | 300 / 300 | 300 / 300 |
+
+No wrong payload. Every beacon-and-reply and grant-and-receipt exchange, for each of the three
+device pairs in both initiator directions, finished within 10 s in 150 of 150 sequences at 0 and
+10 dB (Wilson lower bound 0.975); all but 2 of 3,600 also within 5 s.
+
+This is the same linear model as the main run, and the matrix's own over-the-air recordings show
+what such a model can miss: in the same round the desk profiles 11 to 13, with 85 to 171 ms
+guards, recovered none of their blocks from the Pixel to the Mac; and at the lower volume the Mac
+and Pixel passed 1 of 5 cold starts, the Mac's recording of attempt D1 holding four of the Pixel's
+frames found by their chirps with no block recovered (failure at demodulation, not acquisition;
+`docs/research/cold-start-matrix-2026-12-02.md` on branch `research/cold-start-matrix`). Whether
+the compact frame would fare differently there is exactly what the over-the-air trial below has to
+show; the simulation cannot.
+
 ## What this does and does not show
 
 - On linear models of two placements of this desk, with retained room tone and realistic

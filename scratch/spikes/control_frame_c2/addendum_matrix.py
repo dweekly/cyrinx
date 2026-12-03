@@ -109,7 +109,10 @@ def run_trial(task):
 
 
 def report(out):
-    rows = [json.loads(line) for line in open(out / "trials.jsonl")]
+    import gzip
+    plain = out / "trials.jsonl"
+    fh = open(plain) if plain.exists() else gzip.open(str(plain) + ".gz", "rt")  # retained runs are gzipped
+    rows = [json.loads(line) for line in fh]
     by = {}
     for r in rows:
         by.setdefault((r["link"], r["att"], r["size"]), []).append(r)

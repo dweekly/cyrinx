@@ -87,3 +87,13 @@
 - Run 3: code at `f6e8c67`, macOS (M4), 10 workers, niced, 17 minutes. All 24,000 trial outcomes
   identical to runs 1 and 2; no false delivery from any candidate. Not reviewed again: the
   wrapper waits for David's decision on the escalation.
+
+## Addendum run on the device-pair matrix (`matrix-addendum-20261203/`)
+
+- Preregistered as amendment 1 in `a682530` before the run; code at that commit, macOS (M4),
+  10 workers, 36 s. Compact OFDM only, unchanged.
+- Inputs: the matrix round's six receiver recordings, the three transmit archives and
+  `record.json`, by SHA-256 in `manifest.json`.
+- Result: 7,198 of 7,200 messages delivered (Pixel to Mac, 64 bytes at 10 dB: 298 of 300); every
+  transaction cell 150 of 150 within 10 s. Not reviewed before landing beyond the pull request's
+  review.

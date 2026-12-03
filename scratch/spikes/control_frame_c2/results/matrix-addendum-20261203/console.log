@@ -1,0 +1,78 @@
+[200/7200] 0.2 min, about 6.8 min left
+[400/7200] 0.2 min, about 3.5 min left
+[600/7200] 0.2 min, about 2.4 min left
+[800/7200] 0.2 min, about 1.8 min left
+[1000/7200] 0.2 min, about 1.5 min left
+[1200/7200] 0.3 min, about 1.3 min left
+[1400/7200] 0.3 min, about 1.1 min left
+[1600/7200] 0.3 min, about 1.0 min left
+[1800/7200] 0.3 min, about 0.9 min left
+[2000/7200] 0.3 min, about 0.8 min left
+[2200/7200] 0.3 min, about 0.7 min left
+[2400/7200] 0.3 min, about 0.6 min left
+[2600/7200] 0.3 min, about 0.6 min left
+[2800/7200] 0.3 min, about 0.5 min left
+[3000/7200] 0.4 min, about 0.5 min left
+[3200/7200] 0.4 min, about 0.5 min left
+[3400/7200] 0.4 min, about 0.4 min left
+[3600/7200] 0.4 min, about 0.4 min left
+[3800/7200] 0.4 min, about 0.4 min left
+[4000/7200] 0.4 min, about 0.3 min left
+[4200/7200] 0.4 min, about 0.3 min left
+[4400/7200] 0.4 min, about 0.3 min left
+[4600/7200] 0.5 min, about 0.3 min left
+[4800/7200] 0.5 min, about 0.2 min left
+[5000/7200] 0.5 min, about 0.2 min left
+[5200/7200] 0.5 min, about 0.2 min left
+[5400/7200] 0.5 min, about 0.2 min left
+[5600/7200] 0.5 min, about 0.1 min left
+[5800/7200] 0.5 min, about 0.1 min left
+[6000/7200] 0.5 min, about 0.1 min left
+[6200/7200] 0.5 min, about 0.1 min left
+[6400/7200] 0.6 min, about 0.1 min left
+[6600/7200] 0.6 min, about 0.1 min left
+[6800/7200] 0.6 min, about 0.0 min left
+[7000/7200] 0.6 min, about 0.0 min left
+[7200/7200] 0.6 min, about 0.0 min left
+# Comparison 2 addendum: compact OFDM through the device-pair matrix
+
+Simulated through responses swept on 2026-12-02 (`m1-20261202-210531`), after the design was frozen; not retuned. Not an over-the-air result.
+
+| Link | Gain dB | Response cut (ms) | Room tone dBFS | 16 B, 0 dB | 16 B, 10 dB | 64 B, 0 dB | 64 B, 10 dB | Wrong |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| mac>pixel | -37.7 | 361 | -81.5 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+| mac>moto | -20.2 | 362 | -69.0 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+| pixel>mac | -23.3 | 363 | -43.7 | 300/300 | 300/300 | 300/300 | 298/300 | 0 |
+| pixel>moto | -26.4 | 347 | -73.4 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+| moto>mac | -8.7 | 363 | -39.3 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+| moto>pixel | -33.5 | 348 | -83.4 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+
+## Transactions within 10 s (observed sequences, as `spike.py`)
+
+| Pair | Initiator | Transaction | Att dB | Sequences | Within 5 s | Within 10 s | Wilson 95% |
+|---|---|---|---:|---:|---:|---:|---|
+| mac-pixel | mac | beacon-reply | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | mac | beacon-reply | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | mac | grant-receipt | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | mac | grant-receipt | 10 | 150 | 148/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | pixel | beacon-reply | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | pixel | beacon-reply | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | pixel | grant-receipt | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-pixel | pixel | grant-receipt | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | mac | beacon-reply | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | mac | beacon-reply | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | mac | grant-receipt | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | mac | grant-receipt | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | moto | beacon-reply | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | moto | beacon-reply | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | moto | grant-receipt | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| mac-moto | moto | grant-receipt | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | pixel | beacon-reply | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | pixel | beacon-reply | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | pixel | grant-receipt | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | pixel | grant-receipt | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | moto | beacon-reply | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | moto | beacon-reply | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | moto | grant-receipt | 0 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| pixel-moto | moto | grant-receipt | 10 | 150 | 150/150 | 150/150 | 0.975 to 1.000 |
+exit 0
