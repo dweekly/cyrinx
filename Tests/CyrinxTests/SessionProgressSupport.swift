@@ -25,7 +25,10 @@ enum Progress {
         var refusedReasons: [UInt32] = []
         var pairingRefused = false
         var createRefused = false
+        /// Truth: safety, required everywhere.
         var violations: [String] = []
+        /// Progress: lossless only (admitted sends confirmed, delivered once, links kept).
+        var progress: [String] = []
         var rounds: [UInt32] = []
         var profile = ""
     }
@@ -100,7 +103,7 @@ enum Progress {
                 $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
             }
             run.pairingRefused = reasons.contains(timing) && !everActive
-            if !run.pairingRefused && !lossy { run.violations.append("never connected: reasons \(reasons)") }
+            if !run.pairingRefused && !lossy { run.progress.append("never connected: reasons \(reasons)") }
             return run
         }
         var admitted: [[(id: UInt64, bytes: [UInt8])]] = [[], []]
@@ -127,6 +130,16 @@ enum Progress {
         return run
     }
 
+    /// Admitted sends with no terminal record (truth: every one must end).
+    static func unended(_ link: MessageLink, _ node: Int, _ admitted: [(id: UInt64, bytes: [UInt8])])
+        -> [String]
+    {
+        admitted.filter { link.transfer(node, $0.id)?.state != CYRINX_SESSION_TRANSFER_TERMINAL.rawValue }.map
+        {
+            "node \(node): admitted transfer \($0.id) has no terminal record"
+        }
+    }
+
     static func audit(
         _ link: MessageLink, _ admitted: [[(id: UInt64, bytes: [UInt8])]], lossy: Bool, _ run: inout Run
     ) {
@@ -144,23 +157,24 @@ enum Progress {
                         "node \(node): transfer \(view.id) on connection \(view.connection)")
                 }
             }
+            run.violations += unended(link, node, admitted[node])
             if lossy { continue }
             for message in admitted[node] {
                 let view = link.transfer(node, message.id)
                 run.rounds.append(view?.rounds ?? 0)
                 if view?.outcome != CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED {
-                    run.violations.append(
+                    run.progress.append(
                         "node \(node): \(message.bytes.count) bytes ended \(view?.outcome ?? 0) "
                             + "reason \(view?.reason ?? 0) rounds \(view?.rounds ?? 0)")
                 }
             }
             if link.claimed[1 - node] != admitted[node].map(\.bytes) {
-                run.violations.append(
+                run.progress.append(
                     "node \(1 - node) claimed \(link.claimed[1 - node].count) of \(admitted[node].count)")
             }
             let state = link.nodes[node].snapshot().connection
             if state.state != CYRINX_SESSION_CONNECTION_ACTIVE.rawValue {
-                run.violations.append("node \(node): connection ended, reason \(state.reason)")
+                run.progress.append("node \(node): connection ended, reason \(state.reason)")
             }
         }
         if !lossy && !link.air.overlappingFrames(from: link.establishedAt).isEmpty {
@@ -215,6 +229,11 @@ enum Boundary {
         let table = Dictionary(
             moves.map { ($0.frame * 8 + $0.receiver, $0) }, uniquingKeysWith: { first, _ in first })
         let air = link.air
+        defer {
+            air.deliveryOverride = { _, _ in nil }  // the closures hold the channel
+            air.afterEvent = { _ in }
+            air.dropFrame = { _, _, _ in false }
+        }
         air.deliveryOverride = { index, receiver in
             record?(index, receiver, air.frames[index].end)
             return table[index * 8 + receiver].map { ($0.at, $0.first) }
@@ -235,32 +254,50 @@ enum Boundary {
                     "node \(node): \(view.turns_reclaimed) reclaimed, \(view.turn_rejected) rejected")
             }
         }
-        return (Outcome(violations: progress.violations, events: events), link.air)
+        return (Outcome(violations: progress.violations + progress.progress, events: events), link.air)
     }
 
     /// Every move of one delivery to a deadline of its receiver within the
     /// latency bound (2,000 ticks after the frame ends).
-    static func candidates(_ scenario: Scenario) -> [Move] {
-        var deliveries: [Move] = []  // `at`: the frame's end
+    /// Moves of one delivery, within the latency bound (2,000 ticks after
+    /// its frame ends): to one tick before, onto (before and after that
+    /// tick's other events) and one tick after each timer of its receiver
+    /// that really fired in the baseline (`timerRaces` counts these), and each
+    /// other delivery to the same receiver that lands in that window.
+    static func candidates(_ scenario: Scenario) -> (moves: [Move], timerRaces: Int) {
+        var deliveries: [Move] = []  // `at`: the frame's end; delay 0, so also the arrival
         let (_, air) = run(scenario, []) {
             deliveries.append(Move(frame: $0, receiver: $1, at: $2, first: false))
         }
         var moves: Set<Move> = []
-        for delivery in deliveries {
-            let (frame, receiver, end) = (delivery.frame, delivery.receiver, delivery.at)
-            for timer in air.timerLog
-            where timer.node == receiver && timer.at > end && timer.at + 1 <= end + 2000 {
-                moves.insert(Move(frame: frame, receiver: receiver, at: timer.at - 1, first: false))
-                moves.insert(Move(frame: frame, receiver: receiver, at: timer.at, first: true))
-                moves.insert(Move(frame: frame, receiver: receiver, at: timer.at, first: false))
-                moves.insert(Move(frame: frame, receiver: receiver, at: timer.at + 1, first: false))
+        func around(_ delivery: Move, _ tick: UInt64) {
+            for (at, first) in [(tick - 1, false), (tick, true), (tick, false), (tick + 1, false)]
+            where at >= delivery.at {
+                moves.insert(Move(frame: delivery.frame, receiver: delivery.receiver, at: at, first: first))
             }
         }
-        return moves.sorted {
+        let inWindow = { (delivery: Move, tick: UInt64) in
+            tick > delivery.at && tick + 1 <= delivery.at + 2000
+        }
+        var timerRaces = 0
+        for delivery in deliveries {
+            for timer in air.timerLog where timer.node == delivery.receiver && inWindow(delivery, timer.at) {
+                around(delivery, timer.at)
+                timerRaces += 1
+            }
+            for other in deliveries
+            where other.receiver == delivery.receiver && other.frame != delivery.frame
+                && inWindow(delivery, other.at)
+            {
+                around(delivery, other.at)
+            }
+        }
+        let sorted = moves.sorted {
             ($0.frame, $0.receiver, $0.at, $0.first ? 0 : 1) < (
                 $1.frame, $1.receiver, $1.at, $1.first ? 0 : 1
             )
         }
+        return (sorted, timerRaces)
     }
 
     /// The smallest subset of `moves` that still fails (one-at-a-time removal).
