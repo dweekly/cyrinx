@@ -17,6 +17,7 @@ import Testing
     /// admitted reliable send is confirmed and delivered exactly once.
     @Test(.tags(.manySeeds)) func everyAdmittedReliableSendIsConfirmedOnALosslessLink() {
         var failures: [String] = []
+        var truth: [String] = []
         var counts = Counts()
         var reasons: [UInt32: Int] = [:]
         var rounds: [UInt32: Int] = [:]
@@ -29,8 +30,9 @@ import Testing
             counts.refused += run.refusedReasons.count
             run.refusedReasons.forEach { reasons[$0, default: 0] += 1 }
             run.rounds.forEach { rounds[$0, default: 0] += 1 }
-            if !run.violations.isEmpty { failures.append("seed \(seed): \(run.profile)") }
-            failures += run.violations.map { "seed \(seed): \($0)" }
+            if !(run.violations + run.progress).isEmpty { failures.append("seed \(seed): \(run.profile)") }
+            failures += run.progress.map { "seed \(seed): \($0)" }
+            truth += run.violations.map { "seed \(seed): \($0)" }
         }
         print(
             "progress: \(counts.runs) seeds, \(counts.created) created, \(counts.paired) pairings refused, "
@@ -38,8 +40,10 @@ import Testing
                 + "\(reasons.sorted { $0.key < $1.key }), rounds \(rounds.sorted { $0.key < $1.key }), "
                 + "\(failures.count) violations")
         for failure in failures.prefix(40) { print("progress violation: \(failure)") }
-        #expect(counts.admitted > 100)
-        withKnownIssue("#220: admitted sends that are not confirmed on a lossless link") {
+        #expect(counts.admitted > counts.runs / 3)  // most seeds admit something, at any seed limit
+        #expect(truth.isEmpty, "\(truth.prefix(10))")
+        withKnownIssue("#220: admitted sends that are not confirmed on a lossless link", isIntermittent: true)
+        {
             #expect(failures.isEmpty)
         }
     }
@@ -55,7 +59,7 @@ import Testing
             failures += run.violations.map { "seed \(seed): \($0)" }
         }
         for failure in failures.prefix(20) { print("truth violation: \(failure)") }
-        #expect(admitted > 100)
+        #expect(admitted > testSeeds(200).count / 3)
         #expect(failures.isEmpty)
     }
 
@@ -65,18 +69,30 @@ import Testing
     @Test(.tags(.manySeeds)) func boundaryOrderingsKeepProgress() {
         var failing: [(moves: [Boundary.Move], outcome: Boundary.Outcome)] = []
         var total = 0
+        var timerRaces = 0
         var random = TestRandom(state: 0xB0DA)
         for scenario in Boundary.Scenario.all {
             let baseline = Boundary.run(scenario, []).0
             #expect(baseline.violations.isEmpty, "\(scenario) baseline: \(baseline.violations)")
-            let candidates = Boundary.candidates(scenario)
+            let (candidates, races) = Boundary.candidates(scenario)
             total += candidates.count
+            timerRaces += races
             for move in candidates {
                 let outcome = Boundary.run(scenario, [move]).0
                 if !outcome.violations.isEmpty { failing.append(([move], outcome)) }
             }
             for _ in testSeeds(15) where !candidates.isEmpty {
-                let moves = (0..<3).map { _ in candidates[Int(random.below(UInt64(candidates.count)))] }
+                // Distinct deliveries (a move per frame and receiver), one ordering each.
+                var byDelivery: [Int: [Boundary.Move]] = [:]
+                for move in candidates {
+                    byDelivery[move.frame * 8 + move.receiver, default: []].append(move)
+                }
+                var keys = byDelivery.keys.sorted()
+                var moves: [Boundary.Move] = []
+                while moves.count < 3 && !keys.isEmpty {
+                    let options = byDelivery[keys.remove(at: Int(random.below(UInt64(keys.count))))]!
+                    moves.append(options[Int(random.below(UInt64(options.count)))])
+                }
                 if !Boundary.run(scenario, moves).0.violations.isEmpty {
                     let shrunk = Boundary.shrink(scenario, moves)
                     failing.append((shrunk, Boundary.run(scenario, shrunk).0))
@@ -87,7 +103,10 @@ import Testing
         let described = shortest.map {
             "\($0.moves) in \($0.outcome.events) events: \($0.outcome.violations)"
         }
-        print("boundary: \(total) single moves, \(failing.count) failing; shortest: \(described ?? "none")")
+        print(
+            "boundary: \(total) single moves (\(timerRaces) delivery-timer pairs), \(failing.count) failing; "
+                + "shortest: \(described ?? "none")"
+        )
         #expect(total > 20)
         #expect(failing.isEmpty)
     }
