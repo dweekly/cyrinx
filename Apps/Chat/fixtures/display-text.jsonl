@@ -1,0 +1,43 @@
+{"name": "plain", "input_utf8_hex": "68656c6c6f", "expected_utf8_hex": "68656c6c6f"}
+{"name": "newline and tab kept", "input_utf8_hex": "6c696e650a616e6409746162", "expected_utf8_hex": "6c696e650a616e6409746162"}
+{"name": "carriage return", "input_utf8_hex": "610d62", "expected_utf8_hex": "615c757b303030447d62"}
+{"name": "terminal escape", "input_utf8_hex": "1b5b324a", "expected_utf8_hex": "5c757b303031427d5b324a"}
+{"name": "delete", "input_utf8_hex": "7f", "expected_utf8_hex": "5c757b303037467d"}
+{"name": "C1 CSI", "input_utf8_hex": "c29b33316d", "expected_utf8_hex": "5c757b303039427d33316d"}
+{"name": "right-to-left override", "input_utf8_hex": "78e280ae676e702e657865", "expected_utf8_hex": "785c757b323032457d676e702e657865"}
+{"name": "bidi isolates and marks", "input_utf8_hex": "e281a6e281a9e2808ee2808fd89c", "expected_utf8_hex": "5c757b323036367d5c757b323036397d5c757b323030457d5c757b323030467d5c757b303631437d"}
+{"name": "zero width space", "input_utf8_hex": "61e2808b62", "expected_utf8_hex": "615c757b323030427d62"}
+{"name": "soft hyphen", "input_utf8_hex": "61c2ad62", "expected_utf8_hex": "615c757b303041447d62"}
+{"name": "byte order mark", "input_utf8_hex": "efbbbf6869", "expected_utf8_hex": "5c757b464546467d6869"}
+{"name": "line and paragraph separators", "input_utf8_hex": "61e280a862e280a963", "expected_utf8_hex": "615c757b323032387d625c757b323032397d63"}
+{"name": "private use", "input_utf8_hex": "ee8080f3b08080", "expected_utf8_hex": "5c757b453030307d5c757b46303030307d"}
+{"name": "tag characters", "input_utf8_hex": "61f3a08081f3a08181f3a081bf", "expected_utf8_hex": "615c757b45303030317d5c757b45303034317d5c757b45303037467d"}
+{"name": "unassigned", "input_utf8_hex": "cdb8f48fbfbf", "expected_utf8_hex": "5c757b303337387d5c757b3130464646467d"}
+{"name": "non-Latin scripts", "input_utf8_hex": "d0bfd180d0b8d0b2d0b5d18220e4bda0e5a5bd20d985d8b1d8add8a8d8a7", "expected_utf8_hex": "d0bfd180d0b8d0b2d0b5d18220e4bda0e5a5bd20d985d8b1d8add8a8d8a7"}
+{"name": "markdown is text", "input_utf8_hex": "2a2a626f6c642a2a205b785d28687474703a2f2f7929", "expected_utf8_hex": "2a2a626f6c642a2a205b785d28687474703a2f2f7929"}
+{"name": "family emoji with ZWJ", "input_utf8_hex": "f09f91a8e2808df09f91a9e2808df09f91a7", "expected_utf8_hex": "f09f91a8e2808df09f91a9e2808df09f91a7"}
+{"name": "heart with VS16", "input_utf8_hex": "e29da4efb88f", "expected_utf8_hex": "e29da4efb88f"}
+{"name": "keycap", "input_utf8_hex": "31efb88fe283a3", "expected_utf8_hex": "31efb88fe283a3"}
+{"name": "rainbow flag", "input_utf8_hex": "f09f8fb3efb88fe2808df09f8c88", "expected_utf8_hex": "f09f8fb3efb88fe2808df09f8c88"}
+{"name": "skin tone modifier", "input_utf8_hex": "f09f918df09f8fbd", "expected_utf8_hex": "f09f918df09f8fbd"}
+{"name": "ZWJ between letters", "input_utf8_hex": "61e2808d62", "expected_utf8_hex": "615c757b323030447d62"}
+{"name": "ZWJ after emoji at end", "input_utf8_hex": "f09f91a8e2808d", "expected_utf8_hex": "f09f91a85c757b323030447d"}
+{"name": "ZWJ before emoji only", "input_utf8_hex": "61e2808df09f91a8", "expected_utf8_hex": "615c757b323030447df09f91a8"}
+{"name": "VS16 after a letter", "input_utf8_hex": "61efb88f", "expected_utf8_hex": "615c757b464530467d"}
+{"name": "variation selectors 1 to 15 after a letter", "input_utf8_hex": "61efb88062efb88e", "expected_utf8_hex": "615c757b464530307d625c757b464530457d"}
+{"name": "variation selectors 1 and 15 after an emoji", "input_utf8_hex": "e29da4efb880e29da4efb88e", "expected_utf8_hex": "e29da45c757b464530307de29da45c757b464530457d"}
+{"name": "supplementary variation selectors", "input_utf8_hex": "e8bebbf3a0848078f3a087af", "expected_utf8_hex": "e8bebb5c757b45303130307d785c757b45303145467d"}
+{"name": "VS16 at the start", "input_utf8_hex": "efb88f61", "expected_utf8_hex": "5c757b464530467d61"}
+{"name": "VS16 after VS16 after an emoji", "input_utf8_hex": "e29da4efb88fefb88f", "expected_utf8_hex": "e29da4efb88f5c757b464530467d"}
+{"name": "combining grapheme joiner", "input_utf8_hex": "61cd8f62", "expected_utf8_hex": "615c757b303334467d62"}
+{"name": "Khmer inherent vowels", "input_utf8_hex": "e19eb4e19eb5", "expected_utf8_hex": "5c757b313742347d5c757b313742357d"}
+{"name": "Mongolian free variation selector", "input_utf8_hex": "e1a0a0e1a08b", "expected_utf8_hex": "e1a0a05c757b313830427d"}
+{"name": "word joiner and invisible operators", "input_utf8_hex": "61e281a062e281a463", "expected_utf8_hex": "615c757b323036307d625c757b323036347d63"}
+{"name": "blank Hangul fillers", "input_utf8_hex": "e1859fe185a0e385a4efbea0", "expected_utf8_hex": "5c757b313135467d5c757b313136307d5c757b333136347d5c757b464641307d"}
+{"name": "shorthand format controls", "input_utf8_hex": "f09bb2a0f09bb2a3", "expected_utf8_hex": "5c757b31424341307d5c757b31424341337d"}
+{"name": "musical format controls", "input_utf8_hex": "f09d85b3f09d85ba", "expected_utf8_hex": "5c757b31443137337d5c757b31443137417d"}
+{"name": "emoji outside the old blocks keeps VS16", "input_utf8_hex": "e29780efb88f", "expected_utf8_hex": "e29780efb88f"}
+{"name": "non-emoji symbol escapes VS16", "input_utf8_hex": "e28c98efb88f", "expected_utf8_hex": "e28c985c757b464530467d"}
+{"name": "ZWJ after an escaped second VS16", "input_utf8_hex": "e29da4efb88fefb88fe2808df09f94a5", "expected_utf8_hex": "e29da4efb88f5c757b464530467d5c757b323030447df09f94a5"}
+{"name": "heart on fire", "input_utf8_hex": "e29da4efb88fe2808df09f94a5", "expected_utf8_hex": "e29da4efb88fe2808df09f94a5"}
+{"name": "subdivision flag tags escaped", "input_utf8_hex": "f09f8fb4f3a081a7f3a081a2f3a081bf", "expected_utf8_hex": "f09f8fb45c757b45303036377d5c757b45303036327d5c757b45303037467d"}

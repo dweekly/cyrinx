@@ -18,11 +18,21 @@ import SwiftUI
 struct ConversationView: View {
     let model: ChatModel
     @Binding var composerText: String
+    /// Live mode hides the budget badge until the transport reports a budget (the live link
+    /// reports none); the simulated scenarios always show it.
+    var isLive = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                LinkBudgetBadgeView(budget: model.budget)
+                if !isLive || model.budgetObserved {
+                    LinkBudgetBadgeView(budget: model.budget)
+                }
+                if model.connection == .connecting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Connecting")
+                }
                 Spacer()
             }
             .padding(.horizontal)

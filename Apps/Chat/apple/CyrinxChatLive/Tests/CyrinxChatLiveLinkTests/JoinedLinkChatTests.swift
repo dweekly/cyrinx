@@ -1,0 +1,110 @@
+import CCyrinx
+import CyrinxChatKit
+import CyrinxChatLive
+import CyrinxChatLiveLink
+import Foundation
+import Testing
+
+/// Real C links, no sound: two `LiveChatTransportClient`s over `JoinedLinkPair` exchange chat
+/// envelopes both ways with receipts. Simulation only; not over-the-air evidence.
+@Suite("Live chat over two joined C links (no audio)")
+struct JoinedLinkChatTests {
+    @Test("the mirrored constants equal cyrinx_link.h")
+    func constants() {
+        #expect(LinkConstants.eventLifecycle == CYRINX_LINK_EVENT_LIFECYCLE)
+        #expect(LinkConstants.eventPeerFound == CYRINX_LINK_EVENT_PEER_FOUND)
+        #expect(LinkConstants.eventPeerLost == CYRINX_LINK_EVENT_PEER_LOST)
+        #expect(LinkConstants.eventConnection == CYRINX_LINK_EVENT_CONNECTION)
+        #expect(LinkConstants.eventTransfer == CYRINX_LINK_EVENT_TRANSFER)
+        #expect(LinkConstants.eventCommandRejected == CYRINX_LINK_EVENT_COMMAND_REJECTED)
+        #expect(LinkConstants.eventEventsLost == CYRINX_LINK_EVENT_EVENTS_LOST)
+        #expect(LinkConstants.connectionEstablishing == CYRINX_LINK_CONNECTION_ESTABLISHING)
+        #expect(LinkConstants.connectionActive == CYRINX_LINK_CONNECTION_ACTIVE)
+        #expect(LinkConstants.connectionClosed == CYRINX_LINK_CONNECTION_CLOSED)
+        #expect(LinkConstants.connectionFailed == CYRINX_LINK_CONNECTION_FAILED)
+        #expect(LinkConstants.directionOutbound == CYRINX_LINK_DIRECTION_OUTBOUND)
+        #expect(LinkConstants.directionInbound == CYRINX_LINK_DIRECTION_INBOUND)
+        #expect(LinkConstants.transferAccepted == CYRINX_LINK_TRANSFER_ACCEPTED)
+        #expect(LinkConstants.transferRendering == CYRINX_LINK_TRANSFER_RENDERING)
+        #expect(LinkConstants.transferRendered == CYRINX_LINK_TRANSFER_RENDERED)
+        #expect(LinkConstants.transferAwaitingReceipt == CYRINX_LINK_TRANSFER_AWAITING_RECEIPT)
+        #expect(LinkConstants.transferReceiving == CYRINX_LINK_TRANSFER_RECEIVING)
+        #expect(LinkConstants.transferTerminal == CYRINX_LINK_TRANSFER_TERMINAL)
+        #expect(LinkConstants.outcomeBestEffortComplete == CYRINX_LINK_OUTCOME_BEST_EFFORT_COMPLETE)
+        #expect(LinkConstants.outcomeReceiptConfirmed == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED)
+        #expect(LinkConstants.outcomeReceived == CYRINX_LINK_OUTCOME_RECEIVED)
+        #expect(LinkConstants.outcomePartial == CYRINX_LINK_OUTCOME_PARTIAL)
+        #expect(LinkConstants.outcomeFailed == CYRINX_LINK_OUTCOME_FAILED)
+        #expect(LinkConstants.outcomeCancelled == CYRINX_LINK_OUTCOME_CANCELLED)
+        #expect(LinkConstants.lifecycleStopped == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue)
+        #expect(LinkConstants.lifecycleFailed == CYRINX_SESSION_LIFECYCLE_FAILED.rawValue)
+        #expect(LinkConstants.reasonName(CYRINX_LINK_REASON_TIMEOUT) == "timeout")
+        #expect(LinkConstants.reasonName(CYRINX_LINK_REASON_QUEUE_FULL) == "queueFull")
+        #expect(LinkConstants.reasonName(CYRINX_LINK_REASON_RENDER_FAILED) == "renderFailed")
+        #expect(LinkConstants.sessionReasonName(CYRINX_SESSION_REASON_PEER_EXPIRED.rawValue) == "peerExpired")
+    }
+
+    @Test("an envelope each way, delivered with receipts, hashes equal at both ends", .timeLimit(.minutes(3)))
+    func exchange() async throws {
+        let pair = try JoinedLinkPair(seed: 3)
+        let a = LiveChatTransportClient(port: pair.a, pumpInterval: nil)
+        let b = LiveChatTransportClient(port: pair.b, pumpInterval: nil)
+        try await a.start()
+        try await b.start()
+        pair.start {
+            a.pumpOnce()
+            b.pumpOnce()
+        }
+
+        let connected = await waitFor(seconds: 60) {
+            a.connectionState == .connected && b.connectionState == .connected
+        }
+        try #require(connected, "both ends connected")
+        let idA = try await a.send(body: "hello from A \u{1B}[31m")
+        let idB = try await b.send(body: "hello from B")
+        let done = await waitFor(seconds: 120) {
+            let da = a.diagnostics()
+            let db = b.diagnostics()
+            return da.outbound.allSatisfy { $0.status != "queued" && $0.status != "transmitting" }
+                && db.outbound.allSatisfy { $0.status != "queued" && $0.status != "transmitting" }
+                && !da.inbound.isEmpty && !db.inbound.isEmpty
+        }
+        let da = a.diagnostics()
+        let db = b.diagnostics()
+        await a.stop()
+        await b.stop()
+        pair.stop()
+        try #require(done, "both messages ended and both arrived")
+        #expect(da.outbound.map(\.status) == ["delivered"])
+        #expect(db.outbound.map(\.status) == ["delivered"])
+        #expect(da.outbound.first?.messageIdHex == idA)
+        #expect(db.outbound.first?.messageIdHex == idB)
+        #expect(db.inbound.map(\.envelopeSHA256) == da.outbound.map(\.envelopeSHA256))
+        #expect(da.inbound.map(\.envelopeSHA256) == db.outbound.map(\.envelopeSHA256))
+        #expect(da.droppedEnvelopes.isEmpty && db.droppedEnvelopes.isEmpty)
+
+        let receivedByB = await bodies(b)
+        let receivedByA = await bodies(a)
+        #expect(receivedByB == ["hello from A \u{1B}[31m"])
+        #expect(receivedByA == ["hello from B"])
+    }
+
+    private func bodies(_ client: LiveChatTransportClient) async -> [String] {
+        var out: [String] = []
+        for await event in client.events {
+            if case .messageReceived(let message) = event.kind { out.append(message.body) }
+        }
+        return out
+    }
+
+    /// Polls `condition` until true or the wall-clock budget runs out; returns the last result so a
+    /// timeout fails the caller's `#require`.
+    private func waitFor(seconds: Double, _ condition: @escaping @Sendable () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return condition()
+    }
+}

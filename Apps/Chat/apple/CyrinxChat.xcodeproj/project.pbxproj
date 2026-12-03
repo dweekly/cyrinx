@@ -11,6 +11,7 @@
 		0883A9E556A0F3623D40E1C0 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711C137314C972604E98D500 /* ComposerView.swift */; };
 		1699EAFB3F590A648D9283FF /* PeerBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45B5F478775CCA87FCF9C988 /* PeerBrowserView.swift */; };
 		2145E94AAC29C5B72577F253 /* CyrinxChatKit in Frameworks */ = {isa = PBXBuildFile; productRef = 73E6606F850825E9E25A04AC /* CyrinxChatKit */; };
+		2C98437BCD1A7C3338CD89C8 /* CyrinxChatLiveLink in Frameworks */ = {isa = PBXBuildFile; productRef = 7EDC22857FBE557CDC286EEA /* CyrinxChatLiveLink */; };
 		3BF85875E271A5A7713C036B /* UnauthenticatedNoticeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 309CFA06653737546A44A674 /* UnauthenticatedNoticeView.swift */; };
 		3E62EEFE96B4A550094ECE09 /* CyrinxChatApp in Frameworks */ = {isa = PBXBuildFile; productRef = 5B5D99A708B6A5400184CFF9 /* CyrinxChatApp */; };
 		4372B2DBE165C692BE6209C1 /* ChatAppOnlyLaunchArgs.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7CBEFFF4AE98526FA8AABC3 /* ChatAppOnlyLaunchArgs.swift */; };
@@ -24,7 +25,9 @@
 		6757E2B069A744DB9B031B4B /* PeerBrowserPageObject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40C94925FCB641CDC8462A4B /* PeerBrowserPageObject.swift */; };
 		675DB536BE661482E61BABF0 /* UnauthenticatedNoticeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 309CFA06653737546A44A674 /* UnauthenticatedNoticeView.swift */; };
 		70946C0A8C467600DE12CA2C /* ConnectionBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FEB43FD760981854B9F366B /* ConnectionBannerView.swift */; };
+		70DAA4E7AD4D42D78C91A7E0 /* ChatLiveSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 524D02710D92F1CCFF890EE2 /* ChatLiveSupport.swift */; };
 		75D0814C27F54CCA0C7BF627 /* CyrinxChatMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 798085580D69EF96615AD474 /* CyrinxChatMacApp.swift */; };
+		84A2CF6C2D6BAE6BBDD5FA5D /* ChatLiveSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 524D02710D92F1CCFF890EE2 /* ChatLiveSupport.swift */; };
 		85CFC6ABC9AF4F7A63AF27D6 /* CyrinxChatKit in Frameworks */ = {isa = PBXBuildFile; productRef = EBBFDC43BD3E0F3ED8DC8C85 /* CyrinxChatKit */; };
 		8D910D7AC269988D0F55D4E8 /* ChatAppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1AB45DA867C96862E3770A /* ChatAppSession.swift */; };
 		8E4919C7E17CD66EA903C472 /* DiagnosticsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 891FB1B20753A4B59A6F1B24 /* DiagnosticsSheetView.swift */; };
@@ -41,6 +44,7 @@
 		CC76CBCD871DD5FBEC10A0EC /* ConversationPageObject.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6E0500B706AA6B2752E078 /* ConversationPageObject.swift */; };
 		CCEE409E6FA1FDA34A1406E6 /* DiagnosticsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 891FB1B20753A4B59A6F1B24 /* DiagnosticsSheetView.swift */; };
 		D54044D0F581ED5CBCF31FD2 /* ChatRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54DE062215AC6FABB71F2EB2 /* ChatRootView.swift */; };
+		D5CC57B82A112B9302A3101A /* CyrinxChatLive in Frameworks */ = {isa = PBXBuildFile; productRef = 1D6593D555C45FA590206BFD /* CyrinxChatLive */; };
 		D6CD71BBCCBA1E88D588C1BB /* MessageGapNoticeRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF146CA181FADC8E09561BB /* MessageGapNoticeRowView.swift */; };
 		DEF18A857FEFA54296341DDA /* DiscoveryConnectSendReceiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F70C366A98C2A210E50818D /* DiscoveryConnectSendReceiveTests.swift */; };
 		E6DC56051D73FC05561B33A6 /* ChatUITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D5EF61BC31D586F7583869 /* ChatUITestSupport.swift */; };
@@ -76,9 +80,11 @@
 		3FE045B66D991F44813AB540 /* ChatUITestsiOSSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatUITestsiOSSmokeTests.swift; sourceTree = "<group>"; };
 		40C94925FCB641CDC8462A4B /* PeerBrowserPageObject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerBrowserPageObject.swift; sourceTree = "<group>"; };
 		45B5F478775CCA87FCF9C988 /* PeerBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerBrowserView.swift; sourceTree = "<group>"; };
+		524D02710D92F1CCFF890EE2 /* ChatLiveSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatLiveSupport.swift; sourceTree = "<group>"; };
 		54DE062215AC6FABB71F2EB2 /* ChatRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRootView.swift; sourceTree = "<group>"; };
 		5C1AB45DA867C96862E3770A /* ChatAppSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAppSession.swift; sourceTree = "<group>"; };
 		667BD281F68D219D1AB70179 /* MessageRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRowView.swift; sourceTree = "<group>"; };
+		7031B7708F1E222B0CE31F24 /* CyrinxChatLive */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CyrinxChatLive; path = CyrinxChatLive; sourceTree = SOURCE_ROOT; };
 		711C137314C972604E98D500 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		75D5EF61BC31D586F7583869 /* ChatUITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatUITestSupport.swift; sourceTree = "<group>"; };
 		798085580D69EF96615AD474 /* CyrinxChatMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CyrinxChatMacApp.swift; sourceTree = "<group>"; };
@@ -103,6 +109,8 @@
 			files = (
 				C9F89B04932092188F2A6E3B /* CyrinxChatKit in Frameworks */,
 				92571815101AC37BCC6B4C94 /* CyrinxChatApp in Frameworks */,
+				D5CC57B82A112B9302A3101A /* CyrinxChatLive in Frameworks */,
+				2C98437BCD1A7C3338CD89C8 /* CyrinxChatLiveLink in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -139,6 +147,7 @@
 			children = (
 				C7CBEFFF4AE98526FA8AABC3 /* ChatAppOnlyLaunchArgs.swift */,
 				5C1AB45DA867C96862E3770A /* ChatAppSession.swift */,
+				524D02710D92F1CCFF890EE2 /* ChatLiveSupport.swift */,
 				54DE062215AC6FABB71F2EB2 /* ChatRootView.swift */,
 				711C137314C972604E98D500 /* ComposerView.swift */,
 				2FEB43FD760981854B9F366B /* ConnectionBannerView.swift */,
@@ -159,6 +168,7 @@
 			children = (
 				280BFA0E306E37F000CC9CEC /* CyrinxChatApp */,
 				881460D373B16FD8CEDD1D25 /* CyrinxChatKit */,
+				7031B7708F1E222B0CE31F24 /* CyrinxChatLive */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -283,6 +293,8 @@
 			packageProductDependencies = (
 				07161D3CB4BE9B51F56B2025 /* CyrinxChatKit */,
 				6EAB6A717612FB1C6770EE95 /* CyrinxChatApp */,
+				1D6593D555C45FA590206BFD /* CyrinxChatLive */,
+				7EDC22857FBE557CDC286EEA /* CyrinxChatLiveLink */,
 			);
 			productName = "CyrinxChat-macOS";
 			productReference = 109311C5FA031364F727515A /* CyrinxChat-macOS.app */;
@@ -315,7 +327,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					4912E864D967E4FA55D64B8F = {
 						TestTargetID = C64F32CAEC76C5CBC3B04859;
@@ -347,6 +359,7 @@
 			packageReferences = (
 				6E14B05C7B3794084259FA3C /* XCLocalSwiftPackageReference "CyrinxChatApp" */,
 				9CD821AF8ABF344250A48F32 /* XCLocalSwiftPackageReference "../CyrinxChatKit" */,
+				F98801D497CA2A7D70739B27 /* XCLocalSwiftPackageReference "CyrinxChatLive" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 6C8F25C32CFACFBC71FFFA56 /* Products */;
@@ -380,6 +393,7 @@
 			files = (
 				4372B2DBE165C692BE6209C1 /* ChatAppOnlyLaunchArgs.swift in Sources */,
 				55896D63856E6BC68DA727C3 /* ChatAppSession.swift in Sources */,
+				84A2CF6C2D6BAE6BBDD5FA5D /* ChatLiveSupport.swift in Sources */,
 				D54044D0F581ED5CBCF31FD2 /* ChatRootView.swift in Sources */,
 				F7A8F384E81F879C99B8AD50 /* ComposerView.swift in Sources */,
 				A0DE73C0C5CEE47441056D50 /* ConnectionBannerView.swift in Sources */,
@@ -409,6 +423,7 @@
 			files = (
 				4BA856C361B66353AF32B662 /* ChatAppOnlyLaunchArgs.swift in Sources */,
 				8D910D7AC269988D0F55D4E8 /* ChatAppSession.swift in Sources */,
+				70DAA4E7AD4D42D78C91A7E0 /* ChatLiveSupport.swift in Sources */,
 				BF6D1A0E0C8BD6DA13B9D12C /* ChatRootView.swift in Sources */,
 				0883A9E556A0F3623D40E1C0 /* ComposerView.swift in Sources */,
 				70946C0A8C467600DE12CA2C /* ConnectionBannerView.swift in Sources */,
@@ -444,6 +459,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = macOS/CyrinxChat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = V83C69HYSQ;
@@ -463,6 +479,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = macOS/CyrinxChat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = V83C69HYSQ;
@@ -562,6 +579,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -601,6 +619,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = V83C69HYSQ;
+				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -671,6 +690,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -691,6 +711,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = V83C69HYSQ;
+				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -762,12 +783,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../CyrinxChatKit;
 		};
+		F98801D497CA2A7D70739B27 /* XCLocalSwiftPackageReference "CyrinxChatLive" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = CyrinxChatLive;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		07161D3CB4BE9B51F56B2025 /* CyrinxChatKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CyrinxChatKit;
+		};
+		1D6593D555C45FA590206BFD /* CyrinxChatLive */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CyrinxChatLive;
 		};
 		29E1C433C94E57AB0CFF4A21 /* CyrinxChatKit */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -784,6 +813,10 @@
 		73E6606F850825E9E25A04AC /* CyrinxChatKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CyrinxChatKit;
+		};
+		7EDC22857FBE557CDC286EEA /* CyrinxChatLiveLink */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CyrinxChatLiveLink;
 		};
 		EBBFDC43BD3E0F3ED8DC8C85 /* CyrinxChatKit */ = {
 			isa = XCSwiftPackageProductDependency;

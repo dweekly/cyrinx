@@ -1,3 +1,4 @@
+import CyrinxChatApp
 import CyrinxChatKit
 import SwiftUI
 
@@ -18,7 +19,9 @@ struct MessageRowView: View {
         HStack {
             if message.direction == .outgoing { Spacer(minLength: 32) }
             VStack(alignment: message.direction == .outgoing ? .trailing : .leading, spacing: 2) {
-                Text(message.body)
+                // Verbatim: peer text is never Markdown, and controls that could hide or reorder
+                // it are shown (ChatDisplayText).
+                Text(verbatim: ChatDisplayText.visible(message.body))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(bubbleBackground, in: RoundedRectangle(cornerRadius: 12))
@@ -46,7 +49,13 @@ struct MessageRowView: View {
 
     @ViewBuilder
     private var statusLabel: some View {
-        Label(statusText, systemImage: statusSymbol)
+        Label {
+            Text(statusText)
+        } icon: {
+            // A live transfer can stay in flight for tens of seconds: keep it visibly moving.
+            Image(systemName: statusSymbol)
+                .symbolEffect(.pulse, options: .repeating, isActive: isInFlight)
+        }
             .font(.caption2)
             .foregroundStyle(statusColor)
             .labelStyle(.titleAndIcon)
@@ -56,7 +65,7 @@ struct MessageRowView: View {
 
     private var bubbleAccessibilityLabel: String {
         let directionWord = message.direction == .outgoing ? "You" : "Peer"
-        return "\(directionWord): \(message.body)."
+        return "\(directionWord): \(ChatDisplayText.visible(message.body))."
     }
 
     private var statusText: String {
@@ -65,6 +74,13 @@ struct MessageRowView: View {
         case .transmitting: return "Sending"
         case .delivered: return "Delivered"
         case .failed(let reason): return "Failed: \(reason)"
+        }
+    }
+
+    private var isInFlight: Bool {
+        switch message.status {
+        case .queued, .transmitting: return true
+        case .delivered, .failed: return false
         }
     }
 

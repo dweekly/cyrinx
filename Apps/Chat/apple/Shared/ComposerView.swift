@@ -11,6 +11,15 @@ struct ComposerView: View {
     @Binding var text: String
     @FocusState private var isFocused: Bool
 
+    /// Sends are accepted only while connected; a live handshake takes seconds, so the draft
+    /// stays in the field until then.
+    private var canSend: Bool {
+        switch model.connection {
+        case .connected, .degraded: return true
+        case .connecting, .disconnected: return false
+        }
+    }
+
     private var trimmedText: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -29,7 +38,7 @@ struct ComposerView: View {
                 Image(systemName: "paperplane.fill")
                     .accessibilityHidden(true)
             }
-            .disabled(trimmedText.isEmpty)
+            .disabled(trimmedText.isEmpty || !canSend)
             .accessibilityIdentifier(ChatAccessibilityID.sendButton)
             .accessibilityLabel("Send")
         }
@@ -38,7 +47,7 @@ struct ComposerView: View {
 
     private func send() {
         let body = trimmedText
-        guard !body.isEmpty else { return }
+        guard !body.isEmpty, canSend else { return }
         text = ""
         Task { await model.send(body) }
     }

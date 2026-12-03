@@ -21,5 +21,7 @@ plugins {
     // directly; checked current against
     // https://plugins.gradle.org/plugin/org.jetbrains.kotlin.plugin.compose).
     id("com.android.application") version "9.2.1" apply false
+    // For :cyrinx-audio (Apps/HIL/android/cyrinx-audio), same AGP pin as the HIL build.
+    id("com.android.library") version "9.2.1" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.10" apply false
 }

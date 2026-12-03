@@ -1,6 +1,12 @@
 package com.dweekly.cyrinx.chat.app.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -77,7 +83,21 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                 ErrorBanner(text = error, onDismiss = { viewModel.dismissTransientError() })
             }
 
-            LinkBudgetBadge(budget = uiState.budget, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Live mode shows no badge until the transport reports a budget (the live link
+                // reports none); the simulated scenarios always show it.
+                if (!uiState.liveTransport || uiState.budgetObserved) {
+                    LinkBudgetBadge(budget = uiState.budget, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
+                if (uiState.connection == ChatConnectionState.Connecting) {
+                    CircularProgressIndicator(
+                        modifier =
+                            Modifier.padding(horizontal = 16.dp, vertical = 6.dp).size(16.dp)
+                                .semantics { contentDescription = "Connecting" },
+                        strokeWidth = 2.dp,
+                    )
+                }
+            }
 
             if (showingConversation) {
                 MessageList(

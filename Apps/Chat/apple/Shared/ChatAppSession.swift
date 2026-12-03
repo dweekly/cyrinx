@@ -3,6 +3,14 @@ import CyrinxChatKit
 import Foundation
 import Observation
 
+#if os(macOS)
+    import AVFoundation
+    import AppKit
+    import Cyrinx
+    import CyrinxChatLive
+    import CyrinxChatLiveLink
+#endif
+
 /// Owns one simulated `ChatTransportClient` pair (`SimulatedChatTransportClient
 /// .makePair`) and the `ChatModel` wrapping client A, and continuously
 /// advances the shared `VirtualClock` in step with real elapsed wall-clock
@@ -51,11 +59,31 @@ final class ChatAppSession {
     /// session (always driven on `@MainActor`, per this class's own
     /// isolation) is that single caller.
     private nonisolated(unsafe) let clock: VirtualClock
-    private nonisolated(unsafe) let clientA: SimulatedChatTransportClient
-    private nonisolated(unsafe) let clientB: SimulatedChatTransportClient
+    private nonisolated(unsafe) let clientA: SimulatedChatTransportClient?
+    private nonisolated(unsafe) let clientB: SimulatedChatTransportClient?
     /// The client this session's `model` is NOT attached to -- see the
     /// "Narrator send" section of this type's own doc comment.
-    private nonisolated(unsafe) let narratorClient: SimulatedChatTransportClient
+    private nonisolated(unsafe) let narratorClient: SimulatedChatTransportClient?
+
+    /// True when `-chat.simulated false` selected the live acoustic link
+    /// (macOS only; Apps/Chat/LIVE.md). The simulated pair is then not created.
+    let isLive: Bool
+
+    /// Whether this launch asked for the live link (macOS only).
+    static var liveRequested: Bool {
+        #if os(macOS)
+            return !ChatLaunchArgParsing.parse().simulated
+        #else
+            return false
+        #endif
+    }
+    #if os(macOS)
+        private nonisolated(unsafe) var liveClient: LiveChatTransportClient?
+        private let liveBench: ChatLiveLaunchArgs.Bench?
+        private var liveFailure: String?
+        private var benchTask: Task<Void, Never>?
+        let speakers: SpeakerRouting
+    #endif
 
     private var tickTask: Task<Void, Never>?
     private var narratorSendTask: Task<Void, Never>?
@@ -80,13 +108,67 @@ final class ChatAppSession {
     /// arbitrary.
     private static let narratorSendDelay = Duration.milliseconds(150)
 
+    /// Live mode only: asks for (or reads) microphone permission before any audio opens, then
+    /// builds the session. A denial gives a session that shows why and opens nothing.
+    static func makeLive() async -> ChatAppSession {
+        #if os(macOS)
+            var granted: Bool
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: granted = true
+            case .notDetermined: granted = await AVCaptureDevice.requestAccess(for: .audio)
+            default: granted = false
+            }
+            return ChatAppSession(microphoneGranted: granted)
+        #else
+            return ChatAppSession()
+        #endif
+    }
+
+    /// True while a bench run (launch arguments) drives this session; the route stays fixed then.
+    var isBench: Bool {
+        #if os(macOS)
+            return isLive && liveBench != nil
+        #else
+            return false
+        #endif
+    }
+
     init(
         options: ChatLaunchArgOptions = ChatLaunchArgParsing.parse(),
-        attachToB: Bool = ChatAppOnlyLaunchArgs.parseAttachToB()
+        attachToB: Bool = ChatAppOnlyLaunchArgs.parseAttachToB(),
+        microphoneGranted: Bool = false
     ) {
         self.options = options
         let clock = VirtualClock()
         self.clock = clock
+        #if os(macOS)
+            speakers = ChatLiveLaunchArgs.speakers()
+            liveBench = ChatLiveLaunchArgs.bench()
+            if !options.simulated {
+                isLive = true
+                clientA = nil
+                clientB = nil
+                narratorClient = nil
+                guard microphoneGranted else {
+                    liveClient = nil
+                    liveFailure = "Microphone access denied."
+                    model = ChatModel(transport: UnavailableTransport(reason: "Microphone access denied."))
+                    return
+                }
+                do {
+                    let port = try MacLiveLink.makePort(.init(speakers: speakers))
+                    let client = LiveChatTransportClient(port: port)
+                    liveClient = client
+                    model = ChatModel(transport: client)
+                } catch {
+                    liveClient = nil
+                    liveFailure = "Audio unavailable."
+                    model = ChatModel(transport: UnavailableTransport(reason: "Audio unavailable."))
+                }
+                return
+            }
+        #endif
+        isLive = false
         let pair = SimulatedChatTransportClient.makePair(
             scenario: options.scenario, seed: options.seed, clock: clock
         )
@@ -108,11 +190,15 @@ final class ChatAppSession {
         model.start()
         let referenceInstant = Date()
 
+        if isLive {
+            startLive()
+            return
+        }
         tickTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, let clientA = self.clientA, let clientB = self.clientB else { return }
             do {
-                try await self.clientA.start()
-                try await self.clientB.start()
+                try await clientA.start()
+                try await clientB.start()
             } catch {
                 // `start()` only throws for an already-terminal client
                 // (CONTRACT.md §2), which a freshly constructed pair never
@@ -142,7 +228,7 @@ final class ChatAppSession {
             guard let self else { return }
             try? await Task.sleep(for: Self.narratorSendDelay)
             guard !Task.isCancelled else { return }
-            _ = try? await self.narratorClient.send(body: facts.sendBody)
+            _ = try? await self.narratorClient?.send(body: facts.sendBody)
         }
     }
 
@@ -153,6 +239,53 @@ final class ChatAppSession {
         tickTask = nil
         narratorSendTask?.cancel()
         narratorSendTask = nil
+        #if os(macOS)
+            benchTask?.cancel()
+            benchTask = nil
+        #endif
         await model.teardown()
+    }
+
+    #if os(macOS)
+        /// Writes a failed bench result (never over an existing file) and exits unsuccessfully.
+        private static func failBench(_ bench: ChatLiveLaunchArgs.Bench, reason: String) -> Never {
+            if let path = bench.resultPath {
+                let result: [String: Any] = ["end": "mac-app", "pass": false, "error": reason, "messages": []]
+                if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
+                    try? data.write(to: URL(fileURLWithPath: path), options: [.withoutOverwriting])
+                }
+            }
+            FileHandle.standardError.write(Data("chat bench: \(reason)\n".utf8))
+            exit(1)
+        }
+    #endif
+
+    /// Live mode: starts the link, then, with the bench launch arguments, sends one message once
+    /// connected, writes the result file and quits (`LiveChatBenchDriver`).
+    private func startLive() {
+        #if os(macOS)
+            tickTask = Task { [weak self] in
+                guard let self else { return }
+                let bench = self.liveBench
+                guard let client = self.liveClient else {
+                    // A bench run whose audio never opened still ends, with a failed result.
+                    if let bench { Self.failBench(bench, reason: self.liveFailure ?? "audioUnavailable") }
+                    return
+                }
+                do { try await client.start() } catch {
+                    if let bench { Self.failBench(bench, reason: "linkStartFailed") }
+                    return
+                }
+                guard let bench else { return }
+                let driver = LiveChatBenchDriver(
+                    model: self.model, client: client,
+                    options: .init(sendText: bench.sendText, resultPath: bench.resultPath, seconds: bench.seconds),
+                    label: "mac-app")
+                let passed = await driver.run()
+                // Cancelled (the session was replaced): neither publish nor quit.
+                guard !Task.isCancelled else { return }
+                exit(passed ? 0 : 1)
+            }
+        #endif
     }
 }

@@ -14,6 +14,10 @@ packages:
     path: ../CyrinxChatKit
   CyrinxChatApp:
     path: CyrinxChatApp
+  # The live transport (C3-31 pre-packaging integration, macOS only): the
+  # adapter over the C live link and the Mac audio. Apps/Chat/LIVE.md.
+  CyrinxChatLive:
+    path: CyrinxChatLive
 targets:
   CyrinxChat-iOS:
     type: application
@@ -70,24 +74,29 @@ targets:
       path: macOS/Info.plist
       properties:
         CFBundleDisplayName: Cyrinx Chat
-        # See the identical note on CyrinxChat-iOS's `NSMicrophoneUsageDescription`
-        # above -- same rationale, same regeneration caveat.
+        # The macOS app can run the live acoustic link (`-chat.simulated
+        # false`, Apps/Chat/LIVE.md); the simulated transport stays the
+        # default. Same regeneration caveat as the iOS note above.
         NSMicrophoneUsageDescription: >-
-          Cyrinx Chat will need microphone access to send and receive
-          messages over the acoustic link once the live transport is
-          enabled. This build uses only a simulated transport and does not
-          access the microphone.
+          Cyrinx Chat listens through the microphone to receive messages
+          over sound when the live link is selected.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.macos
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: V83C69HYSQ
         ENABLE_HARDENED_RUNTIME: true
+        # Hardened runtime blocks audio input without this entitlement.
+        CODE_SIGN_ENTITLEMENTS: macOS/CyrinxChat.entitlements
     dependencies:
       - package: CyrinxChatKit
         product: CyrinxChatKit
       - package: CyrinxChatApp
         product: CyrinxChatApp
+      - package: CyrinxChatLive
+        product: CyrinxChatLive
+      - package: CyrinxChatLive
+        product: CyrinxChatLiveLink
     scheme:
       testTargets:
         - CyrinxChatUITests-macOS
@@ -110,6 +119,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.uitests.macos
+        # Current Xcode refuses to sign a bundle with no Info.plist.
+        GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: V83C69HYSQ
     dependencies:
@@ -136,6 +147,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.uitests.ios
+        GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: CyrinxChat-iOS
       - package: CyrinxChatKit

@@ -91,9 +91,16 @@ code does not change shape when that lands.
 | [`CONTRACT.md`](CONTRACT.md) | Platform-neutral app contracts (`ChatPeer`, `ChatEvent`, `ChatTransportClient`, ...), the simulated client, the six scenario scripts, the trace schema, and the accessibility-ID/launch-argument registry. | present |
 | `fixtures/chat-envelope-golden.json` | Committed golden vectors for the envelope v1 codec (22 vectors: 6 decode, 16 error, including the sender-local sequence field frozen by C3-01). Diffed in review, not a build artifact — see `ENVELOPE.md` §9. | present |
 | `fixtures/tools/generate_golden.py` | Python-stdlib-only reference codec + fixture generator + `--self-test`. The third independent implementation of the codec, kept permanently as a diagnostic ("ship the spike"). | present |
+| `fixtures/display-text.jsonl` | Peer-text display cases (input and expected visible form, as UTF-8 hex) read by both platforms' `ChatDisplayText` tests; written by `fixtures/tools/generate_display_text.py`. See `LIVE.md`. | committed — regenerate only with a change to the display rule |
+| `fixtures/emoji-ranges.txt` | The Unicode Emoji property as hex ranges, embedded identically in both `ChatDisplayText` implementations and checked by their tests; written by `fixtures/tools/emoji_ranges.swift`. | committed — regenerate only with a change to the display rule |
 | `fixtures/traces/` | Golden JSON-lines traces for the `happyPair` and `peerLoss` scenarios (`CONTRACT.md` §4), generated from the Swift implementation in the verify stage and checked byte-identical from Kotlin. | committed — seed 1; regenerate only together with a `CONTRACT.md` change |
 | `CyrinxChatKit/` | Standalone Swift package (Swift Testing tests). Must not depend on the Cyrinx SDK package. | implemented — `swift test --package-path Apps/Chat/CyrinxChatKit` |
 | `android/` | Gradle project, pure-JVM Kotlin module `chatkit` (JUnit tests), following `Apps/HIL/android`'s wrapper/toolchain conventions. Must not depend on Android APIs. | implemented — `cd Apps/Chat/android && ./gradlew check` |
+| [`LIVE.md`](LIVE.md) | Both apps on the experimental live link: what is connected, the event mapping, where it differs from the contract, how to run it. | pre-packaging integration on `feature/chat-live`; no over-the-air result yet |
+
+### Live transport
+
+- [The chat sample on the live link](LIVE.md): which pieces connect the Mac and Android chat apps to the C live link, how link events map to chat states, where the link and the contract differ, and the test and bench commands. (updated 2026-12-01; update when: the live link's protocol moves into the session engine, the packaged SDK (C3-27) replaces the repository-internal link, or a bench run crosses the air)
 
 ## Test commands
 

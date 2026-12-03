@@ -121,4 +121,9 @@ data class ChatUiState(
      * very first event (`eventSeq == 0`). Internal bookkeeping, not
      * user-facing. */
     val lastAppliedEventSeq: Long = -1,
+    /** True once a linkBudgetChanged arrived; until then [budget] is a placeholder (the live link
+     * reports no budget, Apps/Chat/LIVE.md). */
+    val budgetObserved: Boolean = false,
+    /** Live mode (`chat.simulated false`): the live link, not the simulated pair. */
+    val liveTransport: Boolean = false,
 )

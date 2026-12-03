@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      Debug builds only: the live acoustic transport (`-e chat.simulated false`,
+      Apps/Chat/LIVE.md) listens through the microphone. MainActivity asks for it
+      with the system permission dialog before any audio opens. Release builds
+      do not request it and run the simulated transport only.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <application>
+        <!-- The only entry point that may start live mode (MainActivity.fromLiveLaunch). DUMP is
+             held by the adb shell, not by ordinary apps. -->
+        <activity-alias
+            android:name=".LiveLaunch"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:targetActivity=".MainActivity" />
+    </application>
+
+</manifest>

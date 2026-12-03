@@ -2,6 +2,10 @@ import CyrinxChatApp
 import CyrinxChatKit
 import SwiftUI
 
+#if os(macOS)
+    import Cyrinx
+#endif
+
 /// The chat sample's single root screen. Shows `PeerBrowserView` while
 /// there is no active/attempted connection, `ConversationView` once the
 /// user has asked to connect -- both wrapped in the persistent connection
@@ -14,23 +18,37 @@ import SwiftUI
 /// bound here via a hidden button so it works regardless of which subview
 /// currently has focus.
 struct ChatRootView: View {
-    @State private var session: ChatAppSession
+    @State private var session: ChatAppSession?
     @State private var showDiagnostics = false
     @State private var composerText = ""
 
-    init(session: ChatAppSession = ChatAppSession()) {
-        _session = State(initialValue: session)
+    /// The simulated session is created here, as before. A live session opens the Mac's audio
+    /// devices, and SwiftUI may run this initializer more than once, so it is created once, in
+    /// `.task`, instead.
+    init(session: ChatAppSession? = nil) {
+        _session = State(initialValue: session ?? (ChatAppSession.liveRequested ? nil : ChatAppSession()))
     }
 
     var body: some View {
+        if let session {
+            content(session)
+        } else {
+            ProgressView()
+                .task {
+                    session = await ChatAppSession.makeLive()
+                }
+        }
+    }
+
+    private func content(_ session: ChatAppSession) -> some View {
         NavigationStack {
             VStack(spacing: 0) {
                 if let banner = session.model.banner {
                     ConnectionBannerView(text: banner)
                 }
                 Group {
-                    if isConversationActive {
-                        ConversationView(model: session.model, composerText: $composerText)
+                    if isConversationActive(session) {
+                        ConversationView(model: session.model, composerText: $composerText, isLive: session.isLive)
                     } else {
                         PeerBrowserView(model: session.model)
                     }
@@ -40,6 +58,13 @@ struct ChatRootView: View {
             }
             .navigationTitle("Cyrinx Chat")
             .toolbar {
+                #if os(macOS)
+                    if session.isLive {
+                        ToolbarItem {
+                            speakerMenu(session)
+                        }
+                    }
+                #endif
                 ToolbarItem {
                     Button {
                         showDiagnostics = true
@@ -52,26 +77,67 @@ struct ChatRootView: View {
             .sheet(isPresented: $showDiagnostics) {
                 DiagnosticsSheetView()
             }
-            .background(reconnectShortcut)
+            .background(reconnectShortcut(session))
         }
         .task { session.start() }
     }
 
-    private var isConversationActive: Bool {
+    private func isConversationActive(_ session: ChatAppSession) -> Bool {
         switch session.model.connection {
         case .disconnected: return false
         case .connecting, .connected, .degraded: return true
         }
     }
 
+    #if os(macOS)
+        /// Live mode: which Mac speaker plays. Changing it restarts the live session on the new
+        /// route (the link and its audio are rebuilt; the conversation starts over).
+        private func speakerMenu(_ session: ChatAppSession) -> some View {
+            Menu {
+                Picker(
+                    "Speakers",
+                    selection: Binding(
+                        get: { session.speakers },
+                        set: { choice in
+                            guard choice != session.speakers, !session.isBench else { return }
+                            ChatLiveLaunchArgs.chosenSpeakers = choice
+                            UserDefaults.standard.set(choice.rawValue, forKey: ChatLiveLaunchArgs.speakersKey)
+                            Task {
+                                await session.stop()
+                                self.session = nil  // the placeholder's task creates the new session
+                            }
+                        })
+                ) {
+                    Label("Left", systemImage: "speaker.wave.1").tag(SpeakerRouting.left)
+                    Label("Both", systemImage: "speaker.wave.2").tag(SpeakerRouting.both)
+                    Label("Right", systemImage: "speaker.wave.3").tag(SpeakerRouting.right)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("Speakers", systemImage: "hifispeaker.2")
+            }
+            .disabled(session.isBench)
+            .accessibilityIdentifier("chat.speakerMenu")
+        }
+    #endif
+
     /// An invisible button carrying the Cmd-N keyboard shortcut so it
     /// fires regardless of which control currently has focus -- SwiftUI
     /// only routes a `.keyboardShortcut` to a button that is part of the
     /// active view hierarchy, so this cannot simply live as a dangling
     /// modifier with no view.
-    private var reconnectShortcut: some View {
+    private func reconnectShortcut(_ session: ChatAppSession) -> some View {
         Button("Reconnect") {
-            Task { await session.model.disconnect() }
+            if session.isLive {
+                // A live disconnect ends the link for good: start a fresh session instead.
+                guard !session.isBench else { return }
+                Task {
+                    await session.stop()
+                    self.session = nil
+                }
+            } else {
+                Task { await session.model.disconnect() }
+            }
         }
         .keyboardShortcut("n", modifiers: .command)
         .accessibilityHidden(true)

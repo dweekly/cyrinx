@@ -79,6 +79,10 @@ dependencies {
     // see ../../CONTRACT.md and ../../README.md.
     implementation(project(":chatkit"))
 
+    // The live link (JNI + AudioRecord/AudioTrack); used only in debuggable builds, see
+    // live/LiveChatTransport.kt and Apps/Chat/LIVE.md.
+    implementation(project(":cyrinx-audio"))
+
     // Version pins checked current against
     // https://dl.google.com/dl/android/maven2/.../maven-metadata.xml for each
     // artifact (per AGENTS.md's "use latest available versions, verify, don't
@@ -128,4 +132,8 @@ tasks.withType<Test>().configureEach {
     // subproject's own directory (Apps/Chat/android/app/), which is Gradle's
     // default Test.workingDir.
     workingDir = rootDir
+    // Fixtures the tests read by path: a change to one must rerun the tests.
+    inputs.file(rootProject.file("../fixtures/display-text.jsonl"))
+    inputs.file(rootProject.file("../fixtures/emoji-ranges.txt"))
+    inputs.file(rootProject.file("../fixtures/model-traces/happyPair.jsonl"))
 }
