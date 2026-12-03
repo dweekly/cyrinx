@@ -196,8 +196,9 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_OUTCOME_PARTIAL 4u  /* some segments arrived (fragments_valid of fragments_total) */
 #define CYRINX_LINK_OUTCOME_FAILED 5u
 #define CYRINX_LINK_OUTCOME_CANCELLED 6u
-#define CYRINX_LINK_OUTCOME_UNCONFIRMED 7u /* outbound, reliable: sent in full, no receipt before it ended   \
-                                            */
+#define CYRINX_LINK_OUTCOME_UNCONFIRMED                                                                      \
+    7u /* outbound, reliable: sent in full, no receipt before it ended                                       \
+        */
 
 /* Reasons for a terminal outcome, a rejection or a connection end. */
 #define CYRINX_LINK_REASON_NONE 0u

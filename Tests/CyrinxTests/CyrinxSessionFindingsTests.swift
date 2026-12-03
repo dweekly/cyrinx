@@ -427,6 +427,15 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         expectConfirmed(link, 0, link.send(0, bytes, reliable: true), bytes)
     }
 
+    /// Review of #253: the grace turn is granted before the only frame can
+    /// decode; it does not count, so the receipt owed after decoding still
+    /// gets its turn.
+    @Test func anEarlyGraceTurnDoesNotCount() throws {
+        let link = try shortTurns(timeout: 90_000, latency: 5500, rounds: [1, 16], ordinal: 1, delay: 5000)
+        defer { link.air.deliveryOverride = { _, _ in nil } }
+        expectConfirmed(link, 0, link.send(0, [9], reliable: true), [9])
+    }
+
     /// An acknowledgement arriving while round two's data frame is on the
     /// air is kept for round three (no slot was left to use it in round two).
     @Test func aLateAcknowledgementWithNoSlotLeftIsKept() throws {
