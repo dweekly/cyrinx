@@ -12,7 +12,9 @@
     /// appDataContainer`.
     ///
     /// Recognized env keys (all strings, per devicectl's JSON dictionary contract):
-    ///   CYRINX_CMD        = rec_pcm | play_pcm | bulk_decode | noop
+    ///   CYRINX_CMD        = rec_pcm | play_pcm | bulk_decode | noop, or a stream or link
+    ///                       command (session_probe, stream_tx, stream_rx, stream_file, link,
+    ///                       link_selftest; see StreamCommands.swift and LinkCommands.swift)
     ///   CYRINX_OUT        = output file name in Documents (rec_pcm)
     ///   CYRINX_IN         = input file name in Documents (play_pcm, bulk_decode)
     ///   CYRINX_DURATION   = seconds (rec_pcm)
@@ -59,6 +61,15 @@
             DispatchQueue.global(qos: .userInitiated).async {
                 var result: [String: Any] = ["cmd": cmd, "ok": false]
                 do {
+                    // Stream and link commands (StreamCommands.swift, LinkCommands.swift): the C
+                    // streaming path and live link on RemoteIO. Debug builds only.
+                    if let stream = try StreamCommands.run(cmd, env: env, log: { log($0) }) {
+                        result.merge(stream) { $1 }
+                        result["ok"] = (stream["refused"] as? Bool) != true
+                        result["log"] = logLines
+                        writeResult(result)
+                        return
+                    }
                     switch cmd {
                     case "rec_pcm":
                         let dur = Double(env["CYRINX_DURATION"] ?? "5") ?? 5
@@ -128,8 +139,8 @@
                         result["err"] = "unknown cmd"
                     }
                 } catch {
-                    log("automation \(cmd) failed: \(error.localizedDescription)")
-                    result["err"] = error.localizedDescription
+                    log("automation \(cmd) failed: \(String(describing: error))")
+                    result["err"] = String(describing: error)
                 }
                 result["log"] = logLines
                 writeResult(result)

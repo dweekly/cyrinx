@@ -1,3 +1,4 @@
+import AVFAudio
 import SwiftUI
 
 @main
@@ -23,6 +24,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // If launched with a CYRINX_CMD env var (devicectl --environment-variables),
         // run the HIL automation primitive instead of the interactive UI.
         HILAutomation.automationActive = HILAutomation.runIfRequested()
+        // Capture needs record permission, which only a person can grant, once, in the system
+        // dialog. Ask at launch so the dialog is up before any stream command needs it; a
+        // command that finds permission undetermined or denied fails with permissionDenied.
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            AVAudioApplication.requestRecordPermission { granted in
+                NSLog("CyrinxHILiOS record permission granted=%@", granted ? "true" : "false")
+            }
+        }
         return true
     }
 }

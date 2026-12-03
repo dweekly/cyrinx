@@ -38,6 +38,9 @@ targets:
     dependencies:
       - package: Cyrinx
         product: Cyrinx
+      # The live-link commands (LinkCommands.swift) call the C link API directly.
+      - package: Cyrinx
+        product: CCyrinx
 
   CyrinxHILMac:
     type: application
