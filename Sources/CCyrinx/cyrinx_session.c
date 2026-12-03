@@ -178,8 +178,13 @@ void session_commit(cyrinx_session_engine_t *session) {
     if (session->output_overflow) {
         /* A change of this commit was not recorded: publishing the rest
          * would show an observer a state that never existed. The step
-         * fails the run instead (output_fault). */
+         * fails the run instead (output_fault), and the live cursor must
+         * rebase to learn the state it could not be told (#257 review). */
         pending->change_count = 0;
+        if (session->cursor_id != 0) {
+            session->cursor_overflow = true;
+            session->events_dropped++;
+        }
         return;
     }
     if (session->probing && session->lifecycle != CYRINX_SESSION_LIFECYCLE_STOPPED) {
@@ -1383,6 +1388,11 @@ static void output_fault(cyrinx_session_engine_t *session) {
         session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
         enter_failed(session, CYRINX_SESSION_REASON_INTERNAL_LIMIT, CYRINX_STATUS_ERR_INTERNAL);
         session_commit(session);
+    } else if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_FAILED) {
+        /* The step had already failed the run, but its commit was lost:
+         * the retained reason is the limit (#257 review). */
+        session->lifecycle_reason = CYRINX_SESSION_REASON_INTERNAL_LIMIT;
+        session->lifecycle_status = CYRINX_STATUS_ERR_INTERNAL;
     } else if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPING && session->teardown_token != 0) {
         session_emit(session, CYRINX_SESSION_EFFECT_CLOSE_BEARER, 0, session->teardown_token, 0);
     }
