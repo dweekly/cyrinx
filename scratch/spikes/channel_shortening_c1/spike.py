@@ -26,7 +26,9 @@ import corpus
 
 HERE = Path(__file__).resolve().parent
 
-OWN = dict(precursor=800, tail=8000, ridge=1e-3, target_len=200, lam=1e-2, filt_len=65536)
+# margin (review of run 4): the last 2,400 received samples of the known prefix are not used, so
+# payload on a path up to 50 ms earlier than the alignment cannot enter the fit.
+OWN = dict(precursor=800, tail=8000, ridge=1e-3, target_len=200, lam=1e-2, filt_len=65536, margin=2400)
 PROBE = dict(precursor=1000, tail=12000, ridge=3e-4, target_len=200, lam=1e-2, filt_len=65536)
 SENSITIVITY = [("lam", 1e-3), ("lam", 1e-1), ("target_len", 1), ("target_len", "cp-40"), ("filt_len", 1024),
                ("filt_len", 4096), ("filt_len", 16384), ("tail", 4800), ("ridge", 3e-3)]
@@ -53,10 +55,18 @@ PROBE_SESSIONS = {
     "mac>pixel": [
         "ladder-desk-2p5ft-down-20261110T174246", S1["down"], "ladder-desk-2p5ft-pass2-down-20261110T175739",
         "ladder-desk-2p5ft-repeat-down-20261110T180727", "ladder-desk-2p5ft-pass3-down-20261110T182348",
-        "ladder-desk-2p5ft-repeat3-down-20261110T183024", "ladder-desk-evening-pass4-down-20261110T214416",
+        "ladder-desk-2p5ft-repeat3-down-20261110T183024", "ladder-desk-2p5ft-amp0.25-down-20261110T184104",
+        "ladder-desk-2p5ft-amp0.125-down-20261110T184346", "ladder-desk-2p5ft-amp0.06-down-20261110T184627",
+        "ladder-desk-2p5ft-quiet-amp0.5-down-20261110T184935", "ladder-desk-2p5ft-quiet-amp0.25-down-20261110T185112",
+        "ladder-desk-2p5ft-quiet-amp0.125-down-20261110T185249", "ladder-desk-evening-pass4-down-20261110T214416",
         S2_LONG_EVENING[0], "ladder-desk-evening-pass5-down-20261110T221440", S2_EVENING,
         "ladder-desk-evening-repeat6-down-20261110T223143", S2_ROTATED],
     "pixel>mac": ["ladder-desk-2p5ft-up-20261110T174746", S1["up"]],
+}
+# Sessions on the route left out as probe sources, with the reason (review of run 4 asked for them).
+PROBE_SESSIONS_EXCLUDED = {
+    "ladder-desk-evening-speakers-down-20261110T231118": "Mac speaker arrangement varied (left, right, delayed)",
+    "ladder-desk-evening-speakers2-down-20261110T233205": "Mac speaker arrangement varied (right, both)",
 }
 FAMILY = {"2p5ft": "afternoon 2.5 ft", "evening": "evening", "rotated": "rotated"}
 
@@ -210,7 +220,8 @@ def run(a):
             continue
         bad = integrity_ladder(tests + longs)
         integrity[name] = "ok" if not bad else bad
-    integrity["probe sources excluded"] = probe_exclusions
+    integrity["probe sources excluded"] = probe_exclusions + [
+        dict(stem=k, reason=v) for k, v in PROBE_SESSIONS_EXCLUDED.items()]
     (out / "integrity.json").write_text(json.dumps(integrity, indent=1))
     excluded = {k for k in sessions if integrity[k] != "ok" and "S3" not in k}
     print("integrity:", integrity, flush=True)
@@ -341,6 +352,8 @@ def goodput(row, k=None):
 
 def report(out):
     out = Path(out)
+    if not (out / "done.json").exists():
+        raise SystemExit(f"{out} has no done.json: the run did not finish, so no scored report is made from it")
     rows = [json.loads(line) for line in _rows_file(out)]
     lines = ["# Comparison 1 scored run", "", f"Run directory `{out.name}`. Retained-replay evidence from recordings; "
              "not an over-the-air run.", ""]
@@ -399,8 +412,9 @@ def report(out):
 
     lines += ["", "## E2: goodput against the long guard as recorded (kbit/s of frame airtime)", "",
               "Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's "
-              "airtime once per K frames: K = 1 is what each recording measured (one probe, one tested frame); "
-              "K = 8 assumes a probe reused for eight frames, which no recording tested. A3 rows name the "
+              "airtime once per K frames: K = 1 charges a full probe to each tested frame, which matches the S2 "
+              "recordings (one probe, one tested frame) while S3 reused one probe for several frames; "
+              "K = 8 is a projection no recording tested. A3 rows name the "
               "recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 "
               "only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like "
               "arm; S2-rotated's A3 rows are other modulations, context only.", "",
@@ -455,11 +469,15 @@ def report(out):
                   "|---|---|---|---:|---:|---:|---:|---:|"]
         groups = defaultdict(list)
         for r in ages:
-            same_band = r.get("probe_band") == r.get("band")
+            if r.get("probe_band") is None or r.get("band") is None:
+                same_band = "unknown"
+            else:
+                same_band = r["probe_band"] == r["band"]
             label = age_bin(r)
             if min(r.get("fit_snr_db") or [99.0]) < 3.0:
                 label = "invalid probe (fit below 3 dB: waveform not rebuilt), " + label
-            groups[(label, "same" if same_band else "probe narrower", r["route"])].append(r)
+            groups[(label, same_band if same_band == "unknown" else ("same" if same_band else "probe narrower"),
+                     r["route"])].append(r)
         for (b, band, route), rs in sorted(groups.items()):
             v, n = sum(r["clock_corrected"] for r in rs), sum(r["blocks"] for r in rs)
             uniq = len({r["key"] for r in rs})

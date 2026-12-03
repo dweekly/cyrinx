@@ -208,3 +208,51 @@ def test_own_training_uses_the_payload_independent_reference(profile2):
     f = make_frame(prof, payloads[0], txs[0], through(txs[0], room(5), 30.0, 13))
     assert not np.array_equal(f.ref_prefix, txs[0][:f.known_prefix])  # clipping makes them differ
     assert np.corrcoef(f.ref_prefix, txs[0][:f.known_prefix])[0, 1] > 0.99
+    # The arm itself must not read the transmitted frame: changing only frame.tx changes nothing.
+    import spike
+    _, a = arms.own(f, spike.OWN)
+    f.tx = np.zeros_like(f.tx)
+    _, b = arms.own(f, spike.OWN)
+    assert np.array_equal(a.filters[0]["w"], b.filters[0]["w"])
+
+
+def test_own_training_ignores_payload_on_an_earlier_path(profile2):
+    """Review of run 4: a path 878 samples before the alignment brought payload into the last
+    received samples of the known prefix. With the margin, changing only the payload after the
+    prefix leaves the filter unchanged."""
+    import spike
+    prof, payloads, txs = profile2
+    h = np.zeros(1200)
+    h[0], h[878] = 0.6, 1.0
+    filters = []
+    for other in (payloads[0], np.random.default_rng(42).bytes(75 * 256)):
+        tx = corpus.codec().encode(prof, other).astype(float)
+        x = np.concatenate([np.zeros(corpus.LEAD - 878), tx, np.zeros(corpus.TAIL + 878)])
+        rx = np.convolve(x, h)[:len(x)][None, :]
+        f = make_frame(prof, other, tx, rx)
+        _, tr = arms.own(f, spike.OWN)
+        filters.append(tr.filters[0]["w"])
+    rel = np.max(np.abs(filters[0] - filters[1])) / np.max(np.abs(filters[0]))
+    print("relative difference", rel)
+    assert rel < 1e-3  # the transmitter clip still scales the received prefix by the payload slightly
+
+
+def test_capture_ppm_uses_a_scrambled_and_unscrambled_pair():
+    """Review of run 4: the pairing must be exercised through capture_ppm, not only the correlation."""
+    c = corpus.codec()
+    kp = corpus.PREAMBLE + 2 * (2048 + 768)
+    profs = [c.profile(6), c.profile(1)]
+    pays = [np.random.default_rng(s).bytes(75 * 256) for s in (1, 2)]
+    txs = [c.encode(p, d).astype(float) for p, d in zip(profs, pays)]
+    refs = [corpus.reference_prefix(lambda d, pr=p: c.encode(pr, d), 75 * 256, kp) for p in profs]
+    ppm, gap = 25.0, np.zeros(12000)
+    stream = teq.to_receiver_clock(np.concatenate([np.zeros(5000), txs[0], gap, txs[1], gap]), ppm)
+    step = len(txs[0]) + 12000
+    frames = []
+    for slot in range(2):
+        at = int(round((5000 + slot * step) * (1 + ppm * 1e-6)))
+        win = stream[at - corpus.LEAD:at + len(txs[0]) + corpus.TAIL][None, :]
+        f = make_frame(profs[slot], pays[slot], txs[slot], win, slot)
+        f.known_prefix, f.ref_prefix, f.offset_s = kp, refs[slot], at / SR
+        frames.append(f)
+    assert arms.capture_ppm(frames, upto=frames[1]) == pytest.approx(ppm, abs=1.0)

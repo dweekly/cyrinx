@@ -30,7 +30,7 @@ from scipy.sparse.linalg import LinearOperator, cg
 SR = 48000
 
 
-def estimate_channel(x, y, precursor, tail, ridge_rel=3e-4, maxiter=80):
+def estimate_channel(x, y, precursor, tail, ridge_rel=3e-4, maxiter=80, margin=0):
     """Least-squares response over delays [-precursor, tail) from known x and aligned y.
 
     x: known transmitted samples, x[0] is the first sample of the frame. Samples of the frame
@@ -51,9 +51,11 @@ def estimate_channel(x, y, precursor, tail, ridge_rel=3e-4, maxiter=80):
     size = next_fast_len(len(x) + count + 16)
     X = rfft(x, size)
     mask = np.zeros(size)
-    mask[precursor:len(x)] = 1.0
+    # `margin` drops the last received samples too: a path earlier than the alignment (another
+    # microphone, or a direct path before a stronger reflection) brings payload into them.
+    mask[precursor:len(x) - margin] = 1.0
     obs = np.zeros(size)
-    obs[precursor:len(x)] = y[:len(x) - precursor]
+    obs[precursor:len(x) - margin] = y[:len(x) - precursor - margin]
     power = np.abs(X) ** 2
     smooth = np.convolve(power, np.ones(51) / 51, mode="same")
     ridge = ridge_rel * float(np.median(smooth))

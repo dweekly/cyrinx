@@ -49,7 +49,8 @@ class Trained:
 def train(x, rx, cfg, p):
     hs, noises, fits = [], [], []
     for ch in rx:
-        h, resid, sig = teq.estimate_channel(x, ch[corpus.LEAD:], p["precursor"], p["tail"], ridge_rel=p["ridge"])
+        h, resid, sig = teq.estimate_channel(x, ch[corpus.LEAD:], p["precursor"], p["tail"], ridge_rel=p["ridge"],
+                                             margin=p.get("margin", 0))
         hs.append(h)
         noises.append(resid)
         fits.append(10 * np.log10(sig / max(resid, 1e-30)))
