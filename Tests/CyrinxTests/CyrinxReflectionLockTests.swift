@@ -65,12 +65,17 @@ import Testing
 
     /// Every lag is at most the guard less the decoder's 24-sample back-off, so the earliest
     /// arrival and the reflection both start inside the guard of a window timed to the direct path.
-    static let cases: [Case] = [
-        Case(id: 2, lags: [50, 100, 200]),
-        Case(id: 11, lags: [100, 400, 1000, 2000, 4000]),
-        Case(id: 12, lags: [100, 400, 1000, 2000, 4000]),
-        Case(id: 13, lags: [100, 400, 1000, 2000, 4000, 8000]),
-    ]
+    static let longGuardLags = [100, 400, 1000, 2000, 4000]
+    static let cases =
+        [Case(id: 2, lags: [50, 100, 200])]
+        + [UInt32(11), 12].map {
+            Case(id: $0, lags: longGuardLags)
+        } + [Case(id: 13, lags: longGuardLags + [8000])]
+
+    /// Streaming cases: lags inside and beyond the receiver's 256-sample window lead and its
+    /// 512-lag peak search.
+    static let streamIDs: [UInt32] = [13, 13, 12, 2, 13, 13, 13, 12, 13, 2]
+    static let streamLags = [1000, 400, 300, 100, 300, 500, 511, 2000, 4000, 200]
 
     /// Direct path 0.6 or 0.95 of the reflection, at every lag in the guard: every block.
     @Test(arguments: cases)
@@ -98,10 +103,7 @@ import Testing
     /// The streaming receiver runs the batch decoder on a window it crops around its own chirp
     /// detection, so it must keep the direct path in that window: a frame through the same
     /// channel, streamed in irregular chunks, is delivered whole.
-    @Test(arguments: [
-        (UInt32(13), 1000), (UInt32(13), 400), (UInt32(12), 300), (UInt32(2), 100), (UInt32(13), 300),
-        (UInt32(13), 500), (UInt32(13), 511), (UInt32(12), 2000), (UInt32(13), 4000), (UInt32(2), 200),
-    ])
+    @Test(arguments: zip(streamIDs, streamLags))
     func streamingReceiverDeliversAFrameWithAStrongerReflection(id: UInt32, lag: Int) throws {
         let profile = try Self.profile(id)
         let sizes = try #require(C3V2.sizes(profile))
