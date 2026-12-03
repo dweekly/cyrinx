@@ -47,7 +47,7 @@ struct Options {
                 guard let routing = SpeakerRouting(rawValue: text) else { throw Usage("--speakers left|right|both") }
                 speakers = routing
             case "--file": file = try value()
-            case "--bytes": bytes = try number(Int.self, positive: true)
+            case "--bytes": bytes = try number(Int.self)  // 0 is a valid payload; payloads() checks the range
             case "--frames": frames = try number(Int.self, positive: true)
             case "--seed": seed = try number(UInt64.self)
             case "--allow-resample": allowResample = true
