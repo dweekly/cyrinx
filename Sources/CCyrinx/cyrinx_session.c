@@ -1208,6 +1208,7 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
     uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
     uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
     if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||
+        config->idle_poll_ticks > CYRINX_SESSION_MAX_IDLE_POLL_TICKS ||
         config->idle_poll_ticks + 2u * (config->turn_lease_ticks + config->turn_latency_ticks) >=
             config->link_timeout_ticks ||
         3u * (config->turn_lease_ticks + config->turn_latency_ticks) + config->control_airtime_ticks >=
