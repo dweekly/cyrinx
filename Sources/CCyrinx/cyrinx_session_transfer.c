@@ -385,9 +385,10 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             bool reliable_head = (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0;
             if (reliable_head &&
                 (!transfer->grace_given || msg->grace_this_turn || session->now < msg->decoded_by)) {
-                /* The grace turn counts only once it starts after the last
-                 * frame can have been decoded (#253 review). */
-                transfer->grace_given = true;
+                /* The grace turn counts only if it is granted once the last
+                 * frame can have been decoded; an earlier one is granted but
+                 * not counted (#253 review). */
+                transfer->grace_given = transfer->grace_given || session->now >= msg->decoded_by;
                 msg->grace_this_turn = true;
                 return;
             }
