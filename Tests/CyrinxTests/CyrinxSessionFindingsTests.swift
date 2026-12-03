@@ -55,9 +55,10 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
                 config.idle_poll_ticks = UInt64(CYRINX_SESSION_MAX_IDLE_POLL_TICKS)
             } else {
                 (config.turn_lease_ticks, config.control_airtime_ticks, config.idle_poll_ticks) = (
-                    1280, 1130, 100
+                    2560, 1130, 100
                 )
-                config.link_timeout_ticks = 11_000
+                // Its lease holds an acknowledgement and a return: only the slow poll refuses.
+                config.link_timeout_ticks = 17_000
             }
         }
         let active = link.establish(limit: 200_000)

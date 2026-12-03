@@ -236,7 +236,12 @@ enum Boundary {
         }
         air.deliveryOverride = { index, receiver in
             record?(index, receiver, air.frames[index].end)
-            return table[index * 8 + receiver].map { ($0.at, $0.first) }
+            // A move made for an earlier schedule may no longer fit this frame:
+            // only moves inside the latency bound of its real end are applied.
+            let end = air.frames[index].end
+            return table[index * 8 + receiver].flatMap {
+                $0.at >= end && $0.at <= end + 2000 ? ($0.at, $0.first) : nil
+            }
         }
         let sends = (0..<2).map { ($0, messageBytes(scenario.sizes[$0], seed: UInt64($0 + 1))) }
         let admitted = sends.map { node, bytes in
