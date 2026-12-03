@@ -281,6 +281,24 @@ failures:
 So the load cannot be ruled out as a cause of any result, but no failure coincides with an audio
 fault either end reported.
 
+**No block 1 attempt can be cleared of this.** Load was measured only once near block 1 (248 at
+21:07); later readings were 331 to 736 during the MFSK cells (21:52 to 23:13), 323 to 436 during
+the first compact-frame session, and about 950 at 00:12, with memory nearly exhausted for a time
+(the coordinator's report). Of block 1's late attempts, C3, E3 and F2, none shows a capture gap,
+overflow or capture error at either end, and the Mac's passive recorder reported no discontinuity
+in any of them; E3 has the Moto's 1,920 underrun samples, as do E4 and F5, which passed. So
+nothing either end reports ties a late attempt to the load, but nothing clears it either. A late
+attempt on this Mac tonight is a statement about this bench under this load, not about the modem.
+
+**From 00:13 on (block 2 from its third attempt, matrix round 2, the compact-frame session at
+lower volume),** every attempt and every segment first waits until the Mac's one-minute load
+average is at most 24, checking every 30 s for up to 20 minutes, and logs the wait
+(`load_gate`). If it never drops, it runs anyway and is marked **under load**. Attempts under load
+(start load above 24) are labelled in every table and counted apart from clean ones; block 2's
+first two attempts (A1 at 424 and B1 at 568) ran before the gate and are labelled so. By the same
+rule, all 20 MFSK attempts (G to J) and the whole `ca-found` compact-frame session ran under load;
+they are kept and labelled, not pooled with clean runs, and are to be re-run when the load allows.
+
 **Room tone per attempt.** Each attempt's recordings include its idle minute, so the noise each
 microphone heard just before the link started can be measured
 (`scratch/garage/cold_start_roomtone.py`). The Mac's in-band noise (300 Hz to 17 kHz) varied over
