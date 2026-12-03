@@ -124,8 +124,9 @@ struct CyrinxLinkEngineTests {
         try expectDelivered(fromA, from: pair.a, to: pair.b)
         try expectDelivered(fromB, from: pair.b, to: pair.a)
         print(
-            "20 kB each way, one block damaged per frame: B heard \(damageB.frames) frames from A (2 needed), "
-                + "A heard \(damageA.frames) frames from B (8 needed), audio \(pair.position / 48000) s")
+            "20 kB each way, one block damaged per frame: B heard \(damageB.frames) frames from A "
+                + "(2 needed), A heard \(damageA.frames) frames from B (8 needed), "
+                + "audio \(pair.position / 48000) s")
     }
 
     @Test("With one block damaged in every frame, best effort reports partial and never delivers")

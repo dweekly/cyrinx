@@ -56,22 +56,21 @@ direction, `detail` = message id | send flags << 16, `value` = bytes |
 profile id << 32. With both, a cursor can rebuild every transfer record from
 commits, round counts included.
 
-## Replacing the live link layer's stand-in transfer
+## How the live link carries messages through the engine
 
-`origin/feature/live-link` (`cyrinx_link_transfer.h`) moves messages with its
-own framing. To use the engine's instead, the link layer:
+The live link (`Sources/CCyrinx/cyrinx_link.c`, [LIVE_LINK.md](LIVE_LINK.md))
+has no message framing of its own; the stand-in it once had was removed. It:
 
 1. Runs the session engine for discovery and `CONNECT` as it would for any
    connection, and waits for `CHANGE_CONNECTION` active.
-2. Submits each message with `SEND` (profile 12 or 14 as tonight's bench
-   used, `value = (UINT64_C(256) << 32) | 42` or `(UINT64_C(256) << 32) | 11`) instead of its own
-   fragmenter.
+2. Submits each message with `SEND` (profile 12 or 14,
+   `value = (UINT64_C(256) << 32) | 42` or `(UINT64_C(256) << 32) | 11`).
 3. Executes `TX_CONTROL` through its control bearer and `TX_BULK` by reading
    the frame with `cyrinx_session_read_tx` and modulating it with
    `cyrinx_stream_tx` for that profile, then reports `TX_DONE`.
 4. Passes every decoded control frame to `CONTROL_RECEIVED` and every decoded
-   bulk frame, with its per-block CRC results, to `BULK_RECEIVED`. It no
-   longer reassembles anything itself.
+   bulk frame, with its per-block CRC results, to `BULK_RECEIVED`; it
+   reassembles nothing itself.
 5. Reads outcomes from the commit cursor and collects messages with `CLAIM`.
 
 ## Wire formats (session wire version 1)

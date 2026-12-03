@@ -17,9 +17,11 @@ let package = Package(
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
         .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
         .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
+        .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"]),
         .executable(name: "cyrinx-air-send", targets: ["AirSend"]),
         .executable(name: "cyrinx-air-receive", targets: ["AirReceive"]),
-        .executable(name: "cyrinx-air-link", targets: ["AirLink"])
+        .executable(name: "cyrinx-air-link", targets: ["AirLink"]),
+        .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
         .target(
@@ -83,8 +85,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "StreamRxBench",
-            dependencies: ["CCyrinx"],
+            dependencies: ["CCyrinx", "CRealtimeProbe"],
             path: "Examples/StreamRxBench"
+        ),
+        .executableTarget(
+            name: "StreamTxBench",
+            dependencies: ["CCyrinx", "CRealtimeProbe"],
+            path: "Examples/StreamTxBench"
         ),
         .executableTarget(
             name: "AirSend",
@@ -100,6 +107,12 @@ let package = Package(
             name: "AirLink",
             dependencies: ["Cyrinx"],
             path: "Examples/AirLink"
+        ),
+        // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
+        .executableTarget(
+            name: "DiagJSON",
+            dependencies: ["CCyrinx"],
+            path: "Examples/DiagJSON"
         ),
         // Test-support C target: a minimal loader for the bulk-PHY golden
         // vectors (PR 1.1). Not a product — used only by CyrinxTests to prove

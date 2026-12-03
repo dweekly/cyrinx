@@ -6,8 +6,9 @@ A Cyrinx session has to keep track of many things at once. Today the engine
 in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
 which nearby devices it has heard, what an observer has seen, and one
 connection to another device: which of the two leads, and whose turn it is
-to make sound, so that the two never talk over each other. Message tracking
-is planned separately and will live in the same place. It
+to make sound, so that the two never talk over each other. It also carries
+application messages over a connection, best effort or with a receipt
+(docs/SESSION_MESSAGES.md), tested in simulation only. It
 works like a ledger: the app or platform layer hands it one event at a time
 (a command, a timer firing, a result from the audio side) and it answers with
 the new state and a short list of things to do next, such as "open the audio
@@ -65,7 +66,7 @@ wake at the earliest one; each new arming replaces the previous token.
 | `TX_DONE` | any | Ends the transmission with that epoch and token; anything else is stale. |
 | `CONNECT` | `running` | `handle`: a peer handle. Opens a connection (`establishing`) and returns its id in the result `handle`. Joins (`JOINED`) an establishing or active connection to the same peer; `ERR_BUSY` (`CONNECTION_BUSY`) while another is live or the same peer's is closing; `ERR_NOT_FOUND` (`PEER_UNKNOWN`) for an unknown handle or an observation already past its expiry; `ERR_UNSUPPORTED` for a peer advertising security (`UNSUPPORTED_SECURITY`) or no common version (`VERSION_MISMATCH`); `ERR_STATE` outside `running`. |
 | `DISCONNECT` | any | `handle`: the connection id; `arg0` must be 0 (immediate close; graceful is `ERR_UNSUPPORTED`). See Connections. |
-| `SEND`, `CANCEL`, `CLAIM`, `BULK_RECEIVED` | — | Declared for C3-19; this version refuses them with `ERR_UNSUPPORTED`. |
+| `SEND`, `CANCEL`, `CLAIM`, `BULK_RECEIVED` | — | Message transfers (C3-19) and reliable delivery (C3-22); see [SESSION_MESSAGES.md](SESSION_MESSAGES.md) for their arguments, results and limits. |
 
 ## Discovery
 
@@ -581,8 +582,9 @@ sanitizer pass runs their first 100 seeds while `swift test` and
 
 ## Not yet built
 
-Message transfers and the mailbox (C3-19) and reliable delivery (C3-22)
-come next. Physical demonstrations, the long noise corpus run, and wiring to
+Message transfers, the mailbox (C3-19) and reliable delivery (C3-22) are
+built and tested in simulation (docs/SESSION_MESSAGES.md). Physical
+demonstrations, the long noise corpus run, and wiring to
 the control bearer (`cyrinx_control.h`) stay open; the turn rule's safety
 over the air depends on the real decode latency staying within
 `turn_latency_ticks`, which has not been measured.

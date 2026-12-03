@@ -8,8 +8,9 @@ core now has a streaming receiver: the audio callback hands it each small chunk
 of samples, and a separate worker thread finds frames in the accumulated audio
 and decodes them. The callback side only copies samples into a fixed-size
 buffer, so it never waits, allocates memory or does signal processing. The
-worker side decodes each frame with the same batch decoder, so a frame decoded
-from a stream gets exactly the answer the batch decoder gives for that frame.
+worker gives the batch decoder a short window around each detected frame. Its
+result is the batch result for those samples, which can differ from decoding
+the frame alone.
 When audio is lost, because the worker fell behind or the platform reported a
 glitch, the receiver says exactly which samples were lost and never delivers a
 frame that spans the hole.

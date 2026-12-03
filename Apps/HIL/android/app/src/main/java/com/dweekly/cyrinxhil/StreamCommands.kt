@@ -45,7 +45,8 @@ import java.util.concurrent.Executors
  * that every log line carries:
  *
  *   stream_rx action=start|stop   decode the microphone continuously
- *   stream_tx                     send generated or file payloads to the speaker or a file
+ *   stream_tx                     send generated or file payloads to the speaker, a file, or a
+ *                                 null sink that times the writer loop (sink=null, no audio)
  *   stream_file                   decode a float32 file through the same JNI path (no audio)
  *   stream_selftest               lifecycle checks on the native path with a file source
  *   stream_profiles               list the registered profiles
@@ -314,7 +315,9 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         val render = when (sinkName) {
             "speaker" -> AudioTrackRender.open(RenderRequest(profile.sampleRate))
             "file" -> FilePcmRender(AppFiles.resolve(context.filesDir, "$outName.f32"), profile.sampleRate, pace = intent.getFloatExtra("pace", 4f).toDouble())
-            else -> throw IllegalArgumentException("sink must be speaker or file")
+            // Discards samples and times each writer-loop pass (C3-10 gate evidence; not audio).
+            "null" -> NullTimingRender(profile.sampleRate, pace = intent.getFloatExtra("pace", 20f).toDouble())
+            else -> throw IllegalArgumentException("sink must be speaker, file or null")
         }
         val volumeIndex = intent.getIntExtra("media_volume", -1)
         val volume = VolumeTransaction(MediaVolumeControl(context))
@@ -402,6 +405,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
             .put("cancelled", cancelled)
             .put("wall_s", wall)
             .put("report", toJson(report))
+        if (render is NullTimingRender) summary.put("render_timing", render.timing(stream.options.writeFrames))
         AppFiles.resolve(context.filesDir, "$outName.tx.summary.json").writeText(summary.toString(1))
         log(
             "stream_tx done: request=$requestId state=${report["state"]} completed=$completed cancelled=$cancelled " +
@@ -459,7 +463,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
     companion object {
         val COMMANDS = setOf("stream_rx", "stream_tx", "stream_file", "stream_selftest", "stream_profiles")
 
-        /** A registered ID that exists today; the desk profiles (11 to 15) will replace it. */
+        /** The default profile until a desk profile (11 to 15) is chosen as the default. */
         const val DEFAULT_PROFILE = 8
 
         fun flat(map: Map<String, String>): String = map.entries.joinToString(" ") { (k, v) ->

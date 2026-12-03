@@ -1,5 +1,6 @@
 package com.dweekly.cyrinxhil
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -78,6 +79,8 @@ class BasicToneAndroidBackend(
     @Volatile
     private var txThread: Thread? = null
 
+    // MainActivity checks RECORD_AUDIO before constructing this backend and starting it.
+    @SuppressLint("MissingPermission")
     fun start(): Int {
         if (running.get()) {
             return CyrinxStatus.OK
