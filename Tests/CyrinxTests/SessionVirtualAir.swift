@@ -26,6 +26,8 @@ final class VirtualAir {
     enum Event {
         case input(cyrinx_session_input_t)
         case frameEnd(Int)
+        /// A buffered frame's first sample plays: who can hear it is decided now.
+        case frameStart(Int)
         case deliver([UInt8], epoch: UInt64, airtime: UInt64)
         case deliverBulk(BulkDelivery)
     }
@@ -60,7 +62,7 @@ final class VirtualAir {
         var bulk: (blockBytes: UInt32, profile: UInt32)?
         /// Nodes running when the frame began, with their epoch: only they
         /// can hear it, and only if still in that run when it ends.
-        let listeners: [Int: UInt64]
+        var listeners: [Int: UInt64]
     }
 
     let nodes: [SessionEngine]
@@ -155,6 +157,8 @@ final class VirtualAir {
         case .input(var input):
             input.now = engine.now
             execute(node, engine.step(input))
+        case .frameStart(let index):
+            frames[index].listeners = runningListeners(except: frames[index].sender)
         case .frameEnd(let index):
             endFrame(index)
         case .deliver(let bytes, let epoch, let airtime):
@@ -254,19 +258,15 @@ final class VirtualAir {
             refuse(node, effect)
             return
         }
-        var listeners: [Int: UInt64] = [:]
-        for (index, engine) in nodes.enumerated() where index != node {
-            let snapshot = engine.snapshot()
-            if snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue {
-                listeners[index] = snapshot.epoch
-            }
-        }
+        // Who can hear it is decided when its first sample plays.
+        let listeners = outputLatency == 0 ? runningListeners(except: node) : [:]
         let airtime =
             effect.control_class == CYRINX_CONTROL_CLASS_BEACON
             ? faults.airtime : controlAirtimeTicks(effect.control_class)
         let start = now + outputLatency
         frames.append(
             Frame(sender: node, start: start, end: start + airtime, bytes: bytes, listeners: listeners))
+        if outputLatency > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
         schedule(at: start + airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
@@ -322,6 +322,18 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    /// Nodes running now, other than `sender`, with their epoch.
+    fileprivate func runningListeners(except sender: Int) -> [Int: UInt64] {
+        var listeners: [Int: UInt64] = [:]
+        for (index, engine) in nodes.enumerated() where index != sender {
+            let snapshot = engine.snapshot()
+            if snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue {
+                listeners[index] = snapshot.epoch
+            }
+        }
+        return listeners
+    }
+
     /// One delivery delay; with minDelay 0 the same draw as before.
     fileprivate func delay() -> UInt64 {
         faults.minDelay + random.below(faults.maxDelay - min(faults.minDelay, faults.maxDelay) + 1)
@@ -364,18 +376,14 @@ extension VirtualAir {
             refuse(node, effect)
             return
         }
-        var listeners: [Int: UInt64] = [:]
-        for (index, engine) in nodes.enumerated() where index != node {
-            let snapshot = engine.snapshot()
-            if snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING.rawValue {
-                listeners[index] = snapshot.epoch
-            }
-        }
+        // Who can hear it is decided when its first sample plays.
+        let listeners = outputLatency == 0 ? runningListeners(except: node) : [:]
         let start = now + outputLatency
         frames.append(
             Frame(
                 sender: node, start: start, end: start + bulkAirtime, bytes: bytes,
                 bulk: (effect.block_bytes, effect.profile_id), listeners: listeners))
+        if outputLatency > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
         schedule(at: start + bulkAirtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
