@@ -1,24 +1,10 @@
-#if os(macOS)
+#if os(macOS) || os(iOS)
     import CCyrinx
     internal import CCyrinxAudioBridge
 
-    /// A device the link drives. The real one is `CoreAudioDevice`; tests supply doubles. A device
-    /// calls the bridge's C capture and render functions from its own threads and posts notices
-    /// with `cyrinx_audio_bridge_post_notice`.
-    protocol StreamAudioDevice: AnyObject {
-        func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription?
-        func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription?
-        /// Starts IO for the planned route. `bridge` is the pump's C bridge.
-        func start(bridge: OpaquePointer, route: StreamAudioRoute, input: Bool, output: Bool)
-            throws(StreamAudioError)
-        /// Stops IO. When it returns no capture or render call is in progress or will start.
-        func stop()
-        /// True while the system holds audio interrupted.
-        var isInterrupted: Bool { get }
-    }
-
-    /// The Apple audio adapter for macOS: the default input and output devices joined to the C
-    /// streaming receiver and transmitter. Experimental.
+    /// The Apple audio adapter: on macOS the default input and output devices, on iOS the
+    /// built-in microphone and speaker through RemoteIO, joined to the C streaming receiver and
+    /// transmitter. Experimental.
     ///
     /// The audio callbacks only copy PCM through the C bridge. Decoding, encoding and event
     /// delivery run on this actor every `serviceInterval`, never on an audio thread. Events,
@@ -44,13 +30,17 @@
             public var serviceInterval: Duration
             /// Frames per bridge copy piece; any callback length is accepted.
             public var scratchFrames: Int
+            /// iOS audio-session choices (microphone data source, polar pattern, IO buffer).
+            /// Ignored on macOS.
+            public var session: AudioSessionPreferences
 
             public init(
                 receiveProfileID: UInt32? = nil, transmit: Bool = false, speakers: SpeakerRouting = .default,
                 capture: CaptureLayout = .automatic, sampleRate: Double = 48_000,
                 allowOutputResampling: Bool = false, receiver: StreamReceiver.Configuration = .init(),
                 transmitter: StreamTransmitter.Configuration = .init(), eventBufferLimit: Int = 256,
-                serviceInterval: Duration = .milliseconds(10), scratchFrames: Int = 4_096
+                serviceInterval: Duration = .milliseconds(10), scratchFrames: Int = 4_096,
+                session: AudioSessionPreferences = .init()
             ) {
                 self.receiveProfileID = receiveProfileID
                 self.transmit = transmit
@@ -63,6 +53,7 @@
                 self.eventBufferLimit = eventBufferLimit
                 self.serviceInterval = serviceInterval
                 self.scratchFrames = scratchFrames
+                self.session = session
             }
 
             /// The route preferences this configuration implies.
@@ -89,6 +80,11 @@
             public let deviceLosses: Int
             public let eventsDropped: Int
             public let consumerGone: Bool
+            /// Latest callback anchors and the latencies the platform reports (see
+            /// `StreamAudioTiming.predictedEchoOffsetSamples`).
+            public let timing: StreamAudioTiming?
+            /// What the iOS audio session granted; nil on macOS.
+            public let session: AudioSessionReport?
         }
 
         public nonisolated let events: AsyncStream<StreamAudioEvent>
@@ -110,9 +106,20 @@
         private var eventsDropped = 0
         private var consumerGone = false
 
-        /// A link on the system's default input and output devices.
+        /// A link on the system's default input and output devices (macOS), or the built-in
+        /// microphone and speaker (iOS).
         public init(configuration: Configuration) {
-            self.init(configuration: configuration, device: CoreAudioDevice())
+            self.init(configuration: configuration, device: Self.platformDevice(configuration))
+        }
+
+        static func platformDevice(_ configuration: Configuration) -> any StreamAudioDevice {
+            #if os(macOS)
+                CoreAudioDevice()
+            #else
+                RemoteIOAudioDevice(
+                    preferences: configuration.session, capture: configuration.capture,
+                    sampleRate: configuration.sampleRate)
+            #endif
         }
 
         /// `receiveProfile` replaces the registry lookup of `receiveProfileID` (test fixtures).
@@ -132,11 +139,23 @@
         }
 
         /// The route `start()` would use, from the current default devices, without starting
-        /// any audio IO.
+        /// any audio IO. On iOS this configures and activates the audio session, because the
+        /// granted rate, channels and route exist only for an active session.
         public static func plannedRoute(_ configuration: Configuration) throws(StreamAudioError)
             -> StreamAudioRoute
         {
-            try plan(configuration, device: CoreAudioDevice())
+            try plan(configuration, device: platformDevice(configuration))
+        }
+
+        /// As `plannedRoute`, also returning what the iOS audio session granted (nil on macOS).
+        /// Starts no audio IO; on iOS the session is deactivated again before this returns.
+        public static func probe(_ configuration: Configuration) throws(StreamAudioError)
+            -> (route: StreamAudioRoute, session: AudioSessionReport?)
+        {
+            let device = platformDevice(configuration)
+            defer { device.relinquish() }
+            let route = try plan(configuration, device: device)
+            return (route, device.sessionReport())
         }
 
         static func plan(_ configuration: Configuration, device: any StreamAudioDevice)
@@ -162,7 +181,16 @@
         @discardableResult
         public func start() throws(StreamAudioError) -> StreamAudioRoute {
             guard state != .closed else { throw .notRunning }
-            if state == .running || state == .interrupted { return route! }
+            if state == .running { return route! }
+            if state == .interrupted {
+                // An interruption that ended without the system's should-resume hint leaves the
+                // link interrupted until the caller starts it.
+                if !device.isInterrupted, let pump { restart(pump: pump) }
+                if case .failed(let reason) = state { throw .layoutUnavailable(reason) }
+                return route!
+            }
+            // Notices posted while stopped describe a route this start re-plans anyway.
+            _ = pump?.takeNotices()
             let planned = try Self.plan(configuration, device: device)
             let pump = try preparePump(for: planned)
             try startDevice(pump: pump, route: planned)
@@ -188,8 +216,10 @@
             stopDevice()
             serviceTask?.cancel()
             serviceTask = nil
-            tick()
+            // Drain modem events only: a notice handled here could restart IO during shutdown.
+            tick(handlingNotices: false)
             if !isFailed { transition(.stopped) }
+            device.relinquish()
         }
 
         /// Stops and ends the event stream.
@@ -234,7 +264,9 @@
                 receiver: (try? pump?.receiverSnapshot()) ?? nil,
                 transmitter: (try? pump?.transmitterSnapshot()) ?? nil, routeChanges: routeChanges,
                 rateChanges: rateChanges, overloads: overloads, interruptions: interruptions,
-                deviceLosses: deviceLosses, eventsDropped: eventsDropped, consumerGone: consumerGone)
+                deviceLosses: deviceLosses, eventsDropped: eventsDropped, consumerGone: consumerGone,
+                timing: pump?.timing(sampleRate: configuration.sampleRate, latency: device.latency()),
+                session: device.sessionReport())
         }
 
         /// Runs one service pass now (the loop also runs every `serviceInterval`).
@@ -328,9 +360,9 @@
             if case .dropped = continuation.yield(event) { eventsDropped += 1 }
         }
 
-        private func tick() {
+        private func tick(handlingNotices: Bool = true) {
             guard let pump else { return }
-            handleNotices(pump.takeNotices(), pump: pump)
+            if handlingNotices { handleNotices(pump.takeNotices(), pump: pump) }
             do {
                 for event in try pump.service() { emit(event) }
             } catch {
@@ -363,7 +395,7 @@
                 interruptions += 1
                 stopDevice()
                 transition(.interrupted)
-            } else if state == .interrupted {
+            } else if state == .interrupted, device.resumesAfterInterruption {
                 restart(pump: pump)
             }
         }

@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) || os(iOS)
     import CCyrinx
     import CCyrinxAudioBridge
     import Foundation
@@ -237,6 +237,90 @@
     }
 
     extension StreamAudioLinkTests {
+        /// An interruption that ends without the system's should-resume hint (iOS) leaves the
+        /// link interrupted; the caller's `start()` resumes it.
+        @Test func interruptionWithoutResumeWaitsForTheCaller() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            let watchdog = Self.watchdog(link)
+            var reader = EventReader(link)
+            try await link.start()
+            wire.state.withLock { $0.interrupted = true }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+            _ = await reader.read { $0.states.contains(.interrupted) }
+            wire.state.withLock {
+                $0.interrupted = false
+                $0.resumes = false
+            }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+            await link.service()
+            #expect(await link.report().state == .interrupted)
+            #expect(wire.state.withLock { $0.starts } == 1)
+            try await link.start()
+            #expect(await link.report().state == .running)
+            #expect(wire.state.withLock { $0.starts } == 2)
+            await link.close()
+            watchdog.cancel()
+            #expect(
+                await link.report().lifecycle == [.idle, .running, .interrupted, .running, .stopped, .closed])
+        }
+
+        /// A route notice pending when the caller stops does not restart IO during shutdown
+        /// (issue #219, item 1); the session is relinquished on stop, not on internal restarts.
+        @Test func stopDoesNotRestartAndRelinquishesOnce() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            try await link.start()
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            await link.close()
+            #expect(wire.state.withLock { ($0.starts, $0.stops, $0.relinquishes) } == (1, 1, 1))
+            #expect(await link.report().lifecycle == [.idle, .running, .stopped, .closed])
+
+            let restarted = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let other = try Self.link(wire: restarted)
+            var reader = EventReader(other)
+            try await other.start()
+            restarted.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            _ = await reader.read { batch in
+                batch.contains { if case .routeChanged = $0 { return true } else { return false } }
+            }
+            #expect(restarted.state.withLock { ($0.starts, $0.relinquishes) } == (2, 0))
+            await other.stop()
+            #expect(restarted.state.withLock { $0.relinquishes } == 1)
+            await other.close()
+        }
+
+        /// The report carries the latest callback anchors and the device's reported latencies.
+        @Test func reportCarriesTiming() async throws {
+            let wire = FakeWire(
+                input: Fixture.description(channels: 1), output: Fixture.description(channels: 2))
+            wire.state.withLock {
+                $0.latency = StreamAudioLatency(
+                    inputSeconds: 0.002, outputSeconds: 0.004, ioBufferSeconds: 0.005, source: "fake")
+            }
+            let link = try Self.link(wire: wire, transmit: true)
+            try await link.start()
+            let bridge = Int(bitPattern: try #require(wire.bridge))
+            await Fixture.onAudioThread {
+                let pointer = OpaquePointer(bitPattern: bridge)!
+                let samples = [Float](repeating: 0, count: 480)
+                let buffer = UnsafeMutablePointer<Float>.allocate(capacity: 480)
+                defer { buffer.deallocate() }
+                samples.withUnsafeBufferPointer { input in
+                    var channel: UnsafePointer<Float>? = input.baseAddress
+                    _ = cyrinx_audio_bridge_capture_timed(pointer, &channel, 1, 480, 0, 1, 1_000)
+                }
+                var outputs: [UnsafeMutablePointer<Float>?] = [buffer, nil]
+                _ = cyrinx_audio_bridge_render_timed(pointer, &outputs, 2, 480, 0, 1, 2_000)
+            }
+            let timing = try #require(await link.report().timing)
+            #expect(timing.capture?.frames == 480 && timing.render?.frames == 480)
+            #expect(timing.latency?.source == "fake")
+            #expect(timing.predictedEchoOffsetSamples != nil)
+            #expect(await link.report().session == nil)
+            await link.close()
+        }
+
         /// Layout refusals: a stereo request on a mono microphone, and a restart onto a device
         /// with fewer channels than the receiver was built for.
         @Test func layoutRefusals() async throws {

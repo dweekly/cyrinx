@@ -114,6 +114,8 @@ final class FakeWire: Sendable {
         var input: AudioDeviceDescription?
         var output: AudioDeviceDescription?
         var interrupted = false
+        /// What the device says about resuming once `interrupted` clears.
+        var resumes = true
         var failStart = false
         /// The bridge while IO runs; nil when stopped.
         var bridgeAddress: Int?
@@ -121,7 +123,9 @@ final class FakeWire: Sendable {
         var noticeAddress: Int?
         var starts = 0
         var stops = 0
+        var relinquishes = 0
         var lastRoute: StreamAudioRoute?
+        var latency: StreamAudioLatency?
     }
 
     let state: OSAllocatedUnfairLock<State>
@@ -156,6 +160,9 @@ final class FakeAudioDevice: StreamAudioDevice {
         wire.state.withLock { $0.output }
     }
     var isInterrupted: Bool { wire.state.withLock { $0.interrupted } }
+    var resumesAfterInterruption: Bool { wire.state.withLock { $0.resumes } }
+    func latency() -> StreamAudioLatency? { wire.state.withLock { $0.latency } }
+    func relinquish() { wire.state.withLock { $0.relinquishes += 1 } }
 
     func start(bridge: OpaquePointer, route: StreamAudioRoute, input: Bool, output: Bool)
         throws(StreamAudioError)
@@ -218,4 +225,11 @@ final class OutputBox: Sendable {
     private let lock = OSAllocatedUnfairLock<[[Float]]>(initialState: [])
     func set(_ value: [[Float]]) { lock.withLock { $0 = value } }
     func get() -> [[Float]] { lock.withLock { $0 } }
+}
+
+/// A flag one thread sets once and another polls.
+final class Atomicish: Sendable {
+    private let flag = OSAllocatedUnfairLock(initialState: false)
+    func set() { flag.withLock { $0 = true } }
+    func get() -> Bool { flag.withLock { $0 } }
 }

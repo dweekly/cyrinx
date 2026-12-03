@@ -57,6 +57,13 @@ void cyrinx_audio_bridge_unit_destroy(cyrinx_audio_bridge_unit_t *context) {
 
 /* ---- BEGIN REAL-TIME CAPTURE PATH ---- */
 
+/* The host time the audio system attached to a callback, 0 when it gave none. */
+static uint64_t host_time_of(const AudioTimeStamp *timestamp) {
+    if (timestamp == NULL || (timestamp->mFlags & kAudioTimeStampHostTimeValid) == 0)
+        return 0;
+    return timestamp->mHostTime;
+}
+
 OSStatus cyrinx_audio_bridge_input_proc(void *refCon, AudioUnitRenderActionFlags *flags,
                                         const AudioTimeStamp *timestamp, UInt32 bus, UInt32 frames,
                                         AudioBufferList *data) {
@@ -64,6 +71,7 @@ OSStatus cyrinx_audio_bridge_input_proc(void *refCon, AudioUnitRenderActionFlags
     cyrinx_audio_bridge_unit_t *context = refCon;
     int has_time = timestamp != NULL && (timestamp->mFlags & kAudioTimeStampSampleTimeValid) != 0;
     double sample_time = has_time ? timestamp->mSampleTime : 0.0;
+    uint64_t host_time = host_time_of(timestamp);
     OSStatus status = noErr;
     if (frames > context->max_frames || context->list == NULL) {
         status = kAudioUnitErr_TooManyFramesToProcess;
@@ -78,11 +86,12 @@ OSStatus cyrinx_audio_bridge_input_proc(void *refCon, AudioUnitRenderActionFlags
     }
     if (status != noErr) {
         cyrinx_audio_bridge_note_device_error(context->bridge);
-        (void)cyrinx_audio_bridge_capture(context->bridge, NULL, 0, frames, sample_time, has_time);
+        (void)cyrinx_audio_bridge_capture_timed(context->bridge, NULL, 0, frames, sample_time, has_time,
+                                                host_time);
         return noErr;
     }
-    (void)cyrinx_audio_bridge_capture(context->bridge, context->channels, context->channel_count, frames,
-                                      sample_time, has_time);
+    (void)cyrinx_audio_bridge_capture_timed(context->bridge, context->channels, context->channel_count,
+                                            frames, sample_time, has_time, host_time);
     return noErr;
 }
 
@@ -94,11 +103,13 @@ OSStatus cyrinx_audio_bridge_output_proc(void *refCon, AudioUnitRenderActionFlag
                                          const AudioTimeStamp *timestamp, UInt32 bus, UInt32 frames,
                                          AudioBufferList *data) {
     (void)flags;
-    (void)timestamp;
     (void)bus;
     cyrinx_audio_bridge_unit_t *context = refCon;
     if (data == NULL)
         return noErr;
+    int has_time = timestamp != NULL && (timestamp->mFlags & kAudioTimeStampSampleTimeValid) != 0;
+    double sample_time = has_time ? timestamp->mSampleTime : 0.0;
+    uint64_t host_time = host_time_of(timestamp);
     float *channels[CYRINX_AUDIO_BRIDGE_MAX_OUTPUT_CHANNELS];
     uint32_t count = data->mNumberBuffers;
     if (count > CYRINX_AUDIO_BRIDGE_MAX_OUTPUT_CHANNELS)
@@ -108,7 +119,8 @@ OSStatus cyrinx_audio_bridge_output_proc(void *refCon, AudioUnitRenderActionFlag
         int usable = buffer->mData != NULL && buffer->mDataByteSize >= frames * sizeof(float);
         channels[c] = usable ? (float *)buffer->mData : NULL;
     }
-    (void)cyrinx_audio_bridge_render(context->bridge, channels, count, frames);
+    (void)cyrinx_audio_bridge_render_timed(context->bridge, channels, count, frames, sample_time, has_time,
+                                           host_time);
     return noErr;
 }
 

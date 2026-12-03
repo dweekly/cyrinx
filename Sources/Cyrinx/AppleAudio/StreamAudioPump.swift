@@ -26,6 +26,12 @@ public enum StreamAudioError: Error, Equatable, Sendable {
     /// A Core Audio call failed.
     case coreAudio(call: String, status: Int32)
     case notRunning
+    /// An audio session call (iOS `AVAudioSession`) failed, or the session did not grant what
+    /// capture or playback needs. `call` names the step; `message` is the system's error text or
+    /// what was granted instead.
+    case audioSession(call: String, message: String)
+    /// The user has not granted access the link needs ("microphone").
+    case permissionDenied(String)
 }
 
 /// What the real-time bridge counted. Each value is exact; together they are not one instant.
@@ -274,6 +280,13 @@ public final class StreamAudioPump {
         var raw = cyrinx_audio_bridge_counters_t()
         cyrinx_audio_bridge_counters(bridge, &raw)
         return StreamAudioCounters(raw)
+    }
+
+    /// The latest capture and render callback anchors, with `latency` attached (see
+    /// `StreamAudioTiming`). nil only when a consistent copy could not be read.
+    public func timing(sampleRate: Double = 48_000, latency: StreamAudioLatency? = nil) -> StreamAudioTiming?
+    {
+        StreamAudioTiming.read(bridge: bridge, sampleRate: sampleRate, latency: latency)
     }
 
     public func receiverSnapshot() throws(StreamAudioError) -> StreamReceiver.Snapshot? {

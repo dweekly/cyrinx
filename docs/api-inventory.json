@@ -50,7 +50,7 @@
   },
   "swift": {
    "deprecate": 126,
-   "experimental": 452,
+   "experimental": 540,
    "replace": 115,
    "retain": 53
   }
@@ -48433,6 +48433,204 @@
    "replacement": "plan:C3-04"
   },
   {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophoneDataSource.back",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophoneDataSource.back",
+   "declaration": "case back",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "0c293292e43f113a7da8d3eb217c2a4148aad08427279c856de22c625b44903a",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophoneDataSource.bottom",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophoneDataSource.bottom",
+   "declaration": "case bottom",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2a5c8782c781ce76095ad5d14c6b3b2b620b935bf150bd592995403a30b68d90",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophoneDataSource.front",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophoneDataSource.front",
+   "declaration": "case front",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b18d91c27affe519d90ef23a7abfbd3907092b8305045054891ebc490d88d3e2",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophoneDataSource.systemDefault",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophoneDataSource.systemDefault",
+   "declaration": "case systemDefault",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "21515cb6db4fe1679f818e2f5c317ccc1930a8993ec3c9abf02cf577ab71a412",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophonePolarPattern.cardioid",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophonePolarPattern.cardioid",
+   "declaration": "case cardioid",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "a78a5d8af34c865070756cdc34e91138451259a8c39e64c62e48f793a2f366e7",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophonePolarPattern.omnidirectional",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophonePolarPattern.omnidirectional",
+   "declaration": "case omnidirectional",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "63c009321dd342aaf07d4280d49ade0b8d8a67354b8fa3c52f118c9c9af8d41f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophonePolarPattern.stereo",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophonePolarPattern.stereo",
+   "declaration": "case stereo",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "472164fb918468779bc85e64b32c0e4ceb9208acd3d49665db53409bd8c84593",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophonePolarPattern.subcardioid",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophonePolarPattern.subcardioid",
+   "declaration": "case subcardioid",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "f8874bdf31329ce0581264fca0798677c7f73acb5257dc97261966374d186d82",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:MicrophonePolarPattern.systemDefault",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "MicrophonePolarPattern.systemDefault",
+   "declaration": "case systemDefault",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "f1cd3896bb1de696ecbe06ae9e23b7160bffb3e5af63b9a0d3fd443e99341a4b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.enum.case:PHYStubMode.dcss",
    "language": "swift",
    "kind": "swift.enum.case",
@@ -48983,6 +49181,28 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.enum.case:StreamAudioError.audioSession(call:message:)",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "StreamAudioError.audioSession(call:message:)",
+   "declaration": "case audioSession(call: String, message: String)",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioPump.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "65c18af085f7eec9e7d6b40efc93d1cafbc26d3710aeb23dc409e92a0bced6a5",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.enum.case:StreamAudioError.bridgeUnavailable",
    "language": "swift",
    "kind": "swift.enum.case",
@@ -49152,6 +49372,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum.case:StreamAudioError.permissionDenied(_:)",
+   "language": "swift",
+   "kind": "swift.enum.case",
+   "path": "StreamAudioError.permissionDenied(_:)",
+   "declaration": "case permissionDenied(String)",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioPump.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b2d64fca9937f8d35a6cdeae1de91b70bbccecbaa8c1d4a37f2ac2eeac098e6d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "all"
@@ -50227,6 +50469,62 @@
    "replacement": "plan:C3-04"
   },
   {
+   "id": "swift:Cyrinx:swift.enum:MicrophoneDataSource",
+   "language": "swift",
+   "kind": "swift.enum",
+   "path": "MicrophoneDataSource",
+   "declaration": "enum MicrophoneDataSource",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.CaseIterable",
+    "Swift.Equatable",
+    "Swift.Hashable",
+    "Swift.RawRepresentable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "1d3a6a487140e2f6234aa31f168d7222c6be5e4d7427ede95867c1eb295962e5",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.enum:MicrophonePolarPattern",
+   "language": "swift",
+   "kind": "swift.enum",
+   "path": "MicrophonePolarPattern",
+   "declaration": "enum MicrophonePolarPattern",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.CaseIterable",
+    "Swift.Equatable",
+    "Swift.Hashable",
+    "Swift.RawRepresentable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "c71f70db228b3495718daccba55f55c1327c3f3c3312eb9141b1ba15d4d80fe3",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.enum:PHYStub",
    "language": "swift",
    "kind": "swift.enum",
@@ -50887,6 +51185,28 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.init:AudioSessionPreferences.init(microphone:polarPattern:ioBufferDuration:prefersNoInterruptionsFromSystemAlerts:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "AudioSessionPreferences.init(microphone:polarPattern:ioBufferDuration:prefersNoInterruptionsFromSystemAlerts:)",
+   "declaration": "init(microphone: MicrophoneDataSource = .bottom, polarPattern: MicrophonePolarPattern = .omnidirectional, ioBufferDuration: Double = 0.001, prefersNoInterruptionsFromSystemAlerts: Bool = true)",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c5e8ee6012b3e8af5edcacfb5f196da03d21a53930a30220b1badec4aa125853",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.init:BatchPHY.Channel.init(_:firstSample:stride:)",
    "language": "swift",
    "kind": "swift.init",
@@ -51118,15 +51438,82 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "ba5696aa2fdb60b443c6cec0816636640ea893679f9dcbef9133800f9bd2eb15",
-   "present": true,
+   "present": false,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "decision": "Replaced by the same declaration with an added defaulted `session:` parameter (iOS audio-session preferences); experimental, no compatibility promise.",
    "compatibility": "No compatibility promise; may move with the C3-24 facade.",
    "platforms": [
     "macosx"
    ],
-   "replacement": "plan:C3-19"
+   "replacement": "plan:C3-19",
+   "removalTarget": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.init:LiveLinkAudioIO.init(link:route:scratchFrames:session:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "LiveLinkAudioIO.init(link:route:scratchFrames:session:)",
+   "declaration": "convenience init(link: OpaquePointer, route: StreamAudioRoute, scratchFrames: Int = 4096, session: AudioSessionPreferences = .init()) throws(StreamAudioError)",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "407fa6003fa7688b25b8b23d058edeaf5a37e669aa725767af542dcaa1919804",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.init:MicrophoneDataSource.init(rawValue:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "MicrophoneDataSource.init(rawValue:)",
+   "declaration": "init?(rawValue: String)",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "synthesized",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "dfbc94cf4783bf7974bcf1796b0abdb7ef28374818dcd98014b96bb1854385ba",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.init:MicrophonePolarPattern.init(rawValue:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "MicrophonePolarPattern.init(rawValue:)",
+   "declaration": "init?(rawValue: String)",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "synthesized",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "a4e2aae8a2ff296bcea9b3825eb5cc328957bce2478e2d0942aa9d8389eaa493",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
   },
   {
    "id": "swift:Cyrinx:swift.init:PHYComplex.init(re:im:)",
@@ -51327,6 +51714,28 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.init:StreamAudioLatency.init(inputSeconds:outputSeconds:ioBufferSeconds:source:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "StreamAudioLatency.init(inputSeconds:outputSeconds:ioBufferSeconds:source:)",
+   "declaration": "init(inputSeconds: Double?, outputSeconds: Double?, ioBufferSeconds: Double?, source: String)",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "0646583621e3abc217e8b165e85897c067d23ef78b8c13a0f4a254efc43d82bb",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.init:StreamAudioLink.Configuration.init(receiveProfileID:transmit:speakers:capture:sampleRate:allowOutputResampling:receiver:transmitter:eventBufferLimit:serviceInterval:scratchFrames:)",
    "language": "swift",
    "kind": "swift.init",
@@ -51338,10 +51747,33 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "458fe7c44b18d26da05c6098bbf6ebfb06d457471b9a1b6c871fce356ffacf5f",
+   "present": false,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Replaced by the same declaration with an added defaulted `session:` parameter (iOS audio-session preferences); experimental, no compatibility promise.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14",
+   "removalTarget": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.init:StreamAudioLink.Configuration.init(receiveProfileID:transmit:speakers:capture:sampleRate:allowOutputResampling:receiver:transmitter:eventBufferLimit:serviceInterval:scratchFrames:session:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "StreamAudioLink.Configuration.init(receiveProfileID:transmit:speakers:capture:sampleRate:allowOutputResampling:receiver:transmitter:eventBufferLimit:serviceInterval:scratchFrames:session:)",
+   "declaration": "init(receiveProfileID: UInt32? = nil, transmit: Bool = false, speakers: SpeakerRouting = .default, capture: CaptureLayout = .automatic, sampleRate: Double = 48_000, allowOutputResampling: Bool = false, receiver: StreamReceiver.Configuration = .init(), transmitter: StreamTransmitter.Configuration = .init(), eventBufferLimit: Int = 256, serviceInterval: Duration = .milliseconds(10), scratchFrames: Int = 4_096, session: AudioSessionPreferences = .init())",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioLink.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4d9bc806fa8f7c5823690156bdf1b38d3e00b375c9716c9b07900160268ac6ef",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "macosx"
@@ -51430,6 +51862,50 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.init:StreamAudioTiming.init(sampleRate:capture:render:latency:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "StreamAudioTiming.init(sampleRate:capture:render:latency:)",
+   "declaration": "init(sampleRate: Double, capture: StreamAudioTimingAnchor?, render: StreamAudioTimingAnchor?, latency: StreamAudioLatency?)",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "a20a8b15486890460f51f293666f2736a3a4b848c7c192891375090cfeec47b1",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.init:StreamAudioTimingAnchor.init(calls:position:hostSeconds:deviceSampleTime:frames:)",
+   "language": "swift",
+   "kind": "swift.init",
+   "path": "StreamAudioTimingAnchor.init(calls:position:hostSeconds:deviceSampleTime:frames:)",
+   "declaration": "init(calls: UInt64, position: UInt64, hostSeconds: Double?, deviceSampleTime: Double?, frames: UInt32)",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "055552acbe8df0651c197564e3d873b3a07f4bb2088d2674b50e85fa03ffccc9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "all"
@@ -51920,6 +52396,28 @@
    "replacement": "plan:C3-19"
   },
   {
+   "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.sessionReport()",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "LiveLinkAudioIO.sessionReport()",
+   "declaration": "func sessionReport() -> AudioSessionReport?",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "5cdacd8861314c09d001461c984ad9cf48603940110b31f2ac0e2cd8bcd4f326",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.start()",
    "language": "swift",
    "kind": "swift.method",
@@ -51962,6 +52460,50 @@
     "macosx"
    ],
    "replacement": "plan:C3-19"
+  },
+  {
+   "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.takeNotices()",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "LiveLinkAudioIO.takeNotices()",
+   "declaration": "func takeNotices() -> UInt32",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "d4bf198bd2fbdbcad3b351f5f167f104ad31b128d8654e234472d5abd72d6803",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.method:LiveLinkAudioIO.timing()",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "LiveLinkAudioIO.timing()",
+   "declaration": "func timing() -> StreamAudioTiming?",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b8f5cb287fbbe2931f1a30e430938b358b5df260413281ae0156be37c15668c9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
   },
   {
    "id": "swift:Cyrinx:swift.method:PHYStubSequentialState.reset(mode:)",
@@ -52507,6 +53049,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.method:StreamAudioPump.timing(sampleRate:latency:)",
+   "language": "swift",
+   "kind": "swift.method",
+   "path": "StreamAudioPump.timing(sampleRate:latency:)",
+   "declaration": "func timing(sampleRate: Double = 48_000, latency: StreamAudioLatency? = nil) -> StreamAudioTiming?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioPump.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "351ab70572c0a148acd62a65f07620cf9e9868c4715a275dcb78512e6410e298",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "all"
@@ -53442,6 +54006,864 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionPreferences.ioBufferDuration",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionPreferences.ioBufferDuration",
+   "declaration": "var ioBufferDuration: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "370be41448f93e02a1503f76e117cc8897da69e09032ba6729e950252d5e801f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionPreferences.microphone",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionPreferences.microphone",
+   "declaration": "var microphone: MicrophoneDataSource",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "7d615ca58bb766646c181119c43b0c8b0594e34a34a8d15d98d949a9071773d0",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionPreferences.polarPattern",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionPreferences.polarPattern",
+   "declaration": "var polarPattern: MicrophonePolarPattern",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4e97a77880ccc1ea38b8b06f274e659edebaebf24c89ee998effdf4bbf2b4039",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionPreferences.prefersNoInterruptionsFromSystemAlerts",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionPreferences.prefersNoInterruptionsFromSystemAlerts",
+   "declaration": "var prefersNoInterruptionsFromSystemAlerts: Bool",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "bce2fcd8922f63d9a4032a53ddecbebaa446b6290a51f65787d092dd8cba823c",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.DataSource.id",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.DataSource.id",
+   "declaration": "let id: Int",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "6ef09afc6b8e7c9354469f8d2f66a5a0bb486cdd73fa89b4b3b0219cef8cd56f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.DataSource.location",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.DataSource.location",
+   "declaration": "let location: String?",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "cc72ceb64d4d2de5a311e02be568d786496d4d72613ca2163f30e3107326f43b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.DataSource.name",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.DataSource.name",
+   "declaration": "let name: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "6b481592505585be1d74325be5750648f0564af2b82a483d6eac0747704c9baf",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.DataSource.orientation",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.DataSource.orientation",
+   "declaration": "let orientation: String?",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "efeb963d4031913093f39fb84107772803eef8863108e8329d86a09c46cb3952",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.DataSource.selectedPolarPattern",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.DataSource.selectedPolarPattern",
+   "declaration": "let selectedPolarPattern: String?",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "a0d590ad9787161513c3e2c2a8d8c42cf260c70cfe4c8cf3f941d98cf6166cc8",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.DataSource.supportedPolarPatterns",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.DataSource.supportedPolarPatterns",
+   "declaration": "let supportedPolarPatterns: [String]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "35c596e60d894e72dbd4df1732891c8ab7c3a73e101ce14838037d8b113b617b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.channels",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.channels",
+   "declaration": "let channels: [String]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "7c6662c52fe3bdbcc2d3ce92200fe84942fd9be5f67ee32fcf1bab5c69506e1e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.dataSources",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.dataSources",
+   "declaration": "let dataSources: [DataSource]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "a7a86a5fedb47136a891dfb28e1b5d49e20c387e98b3702811b7be16e3ef5de1",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.kind",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.kind",
+   "declaration": "let kind: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "feef7026ad03070a842a1dd7d35714a0b07d49aadaddf4c3b157386a8bf79699",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.name",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.name",
+   "declaration": "let name: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "6da5eab9556180248174b6fe6e02ec4770b62c7be1ff6c0151aba4eb4f496783",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.selectedDataSource",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.selectedDataSource",
+   "declaration": "var selectedDataSource: DataSource? { get }",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "19ab4fb5fe3f7f15b15cdf55e1dd220058a82716d5e24b0fc831b8d4c0e79862",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.selectedDataSourceID",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.selectedDataSourceID",
+   "declaration": "let selectedDataSourceID: Int?",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "d444aa5d2af4427973242634e32ebe3e874dcc70420cc0fcf3568013139d743a",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.Port.uid",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.Port.uid",
+   "declaration": "let uid: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "1dc4964d4e26b3bd5cffccb721f326f4904abb7ffbb7f1e6f5b864f8130d0156",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.category",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.category",
+   "declaration": "let category: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "e10fbda60769efb0c43a4e7fb4e49dbf69d778829f06cd7e701422362c058aee",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.echoCancelledInput",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.echoCancelledInput",
+   "declaration": "let echoCancelledInput: Bool?",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8067d1d390b0e9f5f5d556c86c74f5b3b5d7f7410b93b5427bc6702cfb8848ab",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.inputChannels",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.inputChannels",
+   "declaration": "let inputChannels: Int",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4a8eb78d03dae6d227c2f5102658ac7c82e633b924169bcdb39784094890704f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.inputLatency",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.inputLatency",
+   "declaration": "let inputLatency: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "71141b4eae66e3e951319ece08f0a9df102586adf399f35e27715a8ea3ad608b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.inputs",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.inputs",
+   "declaration": "let inputs: [Port]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "68ca6c9d49fcc7ec2b7404d5af5e0ff91deeb9abca64669ebca54b809375c4ca",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.ioBufferDuration",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.ioBufferDuration",
+   "declaration": "let ioBufferDuration: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "1a9f5c731b992f12c0cb1c4729409cadf29565a3fb2230d8167b30dac84f8d8d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.latency",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.latency",
+   "declaration": "var latency: StreamAudioLatency { get }",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8a3336d225ba582ad1706f1dc1b657c151829e2fc1496a89b4ddf45a7e90d34b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.maximumInputChannels",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.maximumInputChannels",
+   "declaration": "let maximumInputChannels: Int",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c875e77634c2c60dadd01b150bfb9ae9529ca27ca0ecbaab62256a0edb86d29b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.maximumOutputChannels",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.maximumOutputChannels",
+   "declaration": "let maximumOutputChannels: Int",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "5738918b413880875aa75f86e3a05598bf5c1932d992b5ea9a833e4df1881053",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.mode",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.mode",
+   "declaration": "let mode: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "e29eb75c78cfee24eb0339dfb2870308b790450413ba36aa32594f03c5f32718",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.options",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.options",
+   "declaration": "let options: [String]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "eedd72b54b915caddd3e97c2626e1851ecc88ee06b4e8483753134c2a412b4d7",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.otherAudioPlaying",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.otherAudioPlaying",
+   "declaration": "let otherAudioPlaying: Bool",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "f7557c74d080b4eb286cbd7abbf48fe806fae99f99b8bdd9cc3b42dc08392001",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.outputChannels",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.outputChannels",
+   "declaration": "let outputChannels: Int",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "c7567211a200d07f77fa4df987bc11b564b394d71f2d824ca373688da6b3d999",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.outputLatency",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.outputLatency",
+   "declaration": "let outputLatency: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8581505f161a3539da36f679cc17216b147d81f578922a1ee2655cf584950d94",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.outputVolume",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.outputVolume",
+   "declaration": "let outputVolume: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "d681da8beec3d9aa686d31f38e9d08ad7b7667e3d6cc6006da728876f8920b2f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.outputs",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.outputs",
+   "declaration": "let outputs: [Port]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "1bc1cd69dfe559adf99f3b7bc9a6f7d5629e373a63128f76d5501cb9f0679085",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.preferredIOBufferDuration",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.preferredIOBufferDuration",
+   "declaration": "let preferredIOBufferDuration: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "119dabd6cc8c5a0c033a3a0c12b5f498f9e2879e3f4aa671a91279ab3de16450",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.preferredSampleRate",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.preferredSampleRate",
+   "declaration": "let preferredSampleRate: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2b81c9f1d5132f944cdca0f7204b5cac0512addba5245d0e5416cba446b5ca52",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.recordPermission",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.recordPermission",
+   "declaration": "let recordPermission: String",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "465ddfebbc6bef38f7012760d4bc725b62129d2f2ce087b00e55a4baf0abb65f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.sampleRate",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.sampleRate",
+   "declaration": "let sampleRate: Double",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8b38d304b8433e0b517faada08bc56c2c1ccc51cd4b0d5bf2435ae9b29f3efc7",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.steps",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.steps",
+   "declaration": "let steps: [String]",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "764cb29d4dd30b79aad82e2cebde09f64aac523781209b0423f4c3eee9399baf",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:AudioSessionReport.summary",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "AudioSessionReport.summary",
+   "declaration": "var summary: String { get }",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "d05938399f1c38bacb0164ce7d9f3a685130cc5b0462285053a82c8a1f849fbc",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "all"
@@ -56105,6 +57527,28 @@
    "replacement": "plan:C3-26"
   },
   {
+   "id": "swift:Cyrinx:swift.property:LiveLinkAudioIO.isInterrupted",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "LiveLinkAudioIO.isInterrupted",
+   "declaration": "var isInterrupted: Bool { get }",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "772905a5c7f5cfeb687ea7f2620dbe52848dd768d96a9b343acd0c8df492af6b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.property:LiveLinkAudioIO.route",
    "language": "swift",
    "kind": "swift.property",
@@ -58151,6 +59595,94 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLatency.inputSeconds",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLatency.inputSeconds",
+   "declaration": "let inputSeconds: Double?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "5089b35620ec5a54df0a55e6447fc62ede3476fe05b1e21f3065c9f53815e7b4",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLatency.ioBufferSeconds",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLatency.ioBufferSeconds",
+   "declaration": "let ioBufferSeconds: Double?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "18479647b4477f810819b21065a4e89e883d999bf98cc174c154cbf92b74a36d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLatency.outputSeconds",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLatency.outputSeconds",
+   "declaration": "let outputSeconds: Double?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "3acafd6b009fa119af26e793ea8d72c40d7c81bedb3eeafe8e917934da7f137e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLatency.source",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLatency.source",
+   "declaration": "let source: String",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4eaf8cea208222c16537c98714569f72b36d2a6cdcf3f79c4af6e125e2166b77",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.property:StreamAudioLink.Configuration.allowOutputResampling",
    "language": "swift",
    "kind": "swift.property",
@@ -58342,6 +59874,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLink.Configuration.session",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLink.Configuration.session",
+   "declaration": "var session: AudioSessionPreferences",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioLink.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "7604f3580a8e6f8a2ecb794c80700e953a0acd106e90e6f16853f392622dd12a",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "macosx"
@@ -58657,6 +60211,28 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLink.Report.session",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLink.Report.session",
+   "declaration": "let session: AudioSessionReport?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioLink.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "0bfe9c986ec92fcc9a0970db5468e099d9deb5484d710b1e77f5d93af587633c",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.property:StreamAudioLink.Report.state",
    "language": "swift",
    "kind": "swift.property",
@@ -58672,6 +60248,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioLink.Report.timing",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioLink.Report.timing",
+   "declaration": "let timing: StreamAudioTiming?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioLink.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "0ff8646ef7e9e18a129f45955c69bfe7fa4b54b0de58445e84b407e2d78ef716",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "macosx"
@@ -59178,6 +60776,226 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTiming.capture",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTiming.capture",
+   "declaration": "let capture: StreamAudioTimingAnchor?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "6560d769e703d6e5a06d46c2f068e2ae7d1ea99767c5ac88c3971aa98095ec60",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTiming.latency",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTiming.latency",
+   "declaration": "let latency: StreamAudioLatency?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "1cee53b72c7e7a114aa4c6838b2d73b451a234772c8cc84ede45dc378ca9368b",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTiming.predictedEchoOffsetSamples",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTiming.predictedEchoOffsetSamples",
+   "declaration": "var predictedEchoOffsetSamples: Double? { get }",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "fd0ee930f6b37e013f2d40369e69bfef83f54d19fc7d26e6a05239d656c3c1a4",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTiming.render",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTiming.render",
+   "declaration": "let render: StreamAudioTimingAnchor?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "4a50b9e18286e8ce8528875624c7e5c798f5dd06e25b5ab98de9ff7d888c8097",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTiming.sampleRate",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTiming.sampleRate",
+   "declaration": "let sampleRate: Double",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "174824a4d9473e610b3f46200c61d683c5e844f52a054228824a37710128aaac",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTimingAnchor.calls",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTimingAnchor.calls",
+   "declaration": "let calls: UInt64",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2e21d04e6f15dc8399d8e96a13efec988513aad370b1db7f6fe8724388995edb",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTimingAnchor.deviceSampleTime",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTimingAnchor.deviceSampleTime",
+   "declaration": "let deviceSampleTime: Double?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b1536a7fd65d3bcc9f84cba01cf88891364b57555efca756382c780b75bc7cc4",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTimingAnchor.frames",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTimingAnchor.frames",
+   "declaration": "let frames: UInt32",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "1b02d93e8447e8a2c3343085124ed20f6c6738bfb4c5e17193ea637c231b7967",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTimingAnchor.hostSeconds",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTimingAnchor.hostSeconds",
+   "declaration": "let hostSeconds: Double?",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "2695fd3529406f3166f4f6dff7ac73585094c96ed40e2763ca7c5aff5995c429",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.property:StreamAudioTimingAnchor.position",
+   "language": "swift",
+   "kind": "swift.property",
+   "path": "StreamAudioTimingAnchor.position",
+   "declaration": "let position: UInt64",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "331f5394dffb9df92754e6bbbcd0b173da17854ead7251783c1b83d89495a18d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "all"
@@ -61765,6 +63583,106 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.struct:AudioSessionPreferences",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "AudioSessionPreferences",
+   "declaration": "struct AudioSessionPreferences",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "592cdbfc129c461621c63a067f87daa6e80f0fdb0bd98003eefb80380dd5604f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.struct:AudioSessionReport",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "AudioSessionReport",
+   "declaration": "struct AudioSessionReport",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "27fffe5b46cf5ca59518d50221e27c89dbce846198764828ee9c77971f1c008a",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.struct:AudioSessionReport.DataSource",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "AudioSessionReport.DataSource",
+   "declaration": "struct DataSource",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "f4b933a6c55eba390452299a114e937b2551d876600d2a91a3c88ac4d4621fd2",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.struct:AudioSessionReport.Port",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "AudioSessionReport.Port",
+   "declaration": "struct Port",
+   "source": "Sources/Cyrinx/AppleAudio/AudioSessionPolicy.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "eaf2e890231f26f18974b522a307e05291d95226310d8c99dd6a618909f5be37",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.struct:BatchPHY.Channel",
    "language": "swift",
    "kind": "swift.struct",
@@ -62315,6 +64233,31 @@
    "replacement": "plan:C3-14"
   },
   {
+   "id": "swift:Cyrinx:swift.struct:StreamAudioLatency",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "StreamAudioLatency",
+   "declaration": "struct StreamAudioLatency",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "0bd053abe2c179e23268b6f5fc02f438d9f1f470421e25c71b976da0de3a30ca",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
    "id": "swift:Cyrinx:swift.struct:StreamAudioLink.Configuration",
    "language": "swift",
    "kind": "swift.struct",
@@ -62406,6 +64349,56 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.struct:StreamAudioTiming",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "StreamAudioTiming",
+   "declaration": "struct StreamAudioTiming",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "811bc107f1f5e054c87d39b195db31920d4a5d6fb9fb790a110ff3fbbe41afd8",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.struct:StreamAudioTimingAnchor",
+   "language": "swift",
+   "kind": "swift.struct",
+   "path": "StreamAudioTimingAnchor",
+   "declaration": "struct StreamAudioTimingAnchor",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioTiming.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [
+    "Swift.Equatable",
+    "Swift.Sendable"
+   ],
+   "attributes": [],
+   "fingerprint": "91733500beb0c6a9855f247957e5f426f15ba22aaa5305f89c5ee4e0483d3495",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "all"
@@ -63253,15 +65246,38 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "7e3b4a23ff7dddc02f3c72824076e4ce40c7f45a172da85979b22cc08b521c78",
-   "present": true,
+   "present": false,
    "reviewState": "reviewed",
    "disposition": "experimental",
-   "decision": "Live link on the Mac default audio devices (docs/LIVE_LINK.md): the C bridge carries a cyrinx_link_t. Experimental: used by cyrinx-air-link; not measured over the air by this change.",
+   "decision": "Replaced by the same declaration with an added defaulted `session:` parameter (iOS audio-session preferences); experimental, no compatibility promise.",
    "compatibility": "No compatibility promise; may move with the C3-24 facade.",
    "platforms": [
     "macosx"
    ],
-   "replacement": "plan:C3-19"
+   "replacement": "plan:C3-19",
+   "removalTarget": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.type.method:LiveLinkAudioIO.plan(speakers:capture:session:)",
+   "language": "swift",
+   "kind": "swift.type.method",
+   "path": "LiveLinkAudioIO.plan(speakers:capture:session:)",
+   "declaration": "static func plan(speakers: SpeakerRouting, capture: CaptureLayout, session: AudioSessionPreferences = .init()) throws(StreamAudioError) -> StreamAudioRoute",
+   "source": "Sources/Cyrinx/AppleAudio/LiveLinkAudioIO.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "0b7114a9d41dc61d13fb968fd9c2783fe3fc3692a770741d4d6cdc498e626226",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
   },
   {
    "id": "swift:Cyrinx:swift.type.method:LiveLinkText.terminalSafe(_:)",
@@ -63521,6 +65537,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-14 Apple PCM adapter: real-time bridge, route planning and device link feeding the C streaming contexts.",
+   "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
+   "platforms": [
+    "macosx"
+   ],
+   "replacement": "plan:C3-14"
+  },
+  {
+   "id": "swift:Cyrinx:swift.type.method:StreamAudioLink.probe(_:)",
+   "language": "swift",
+   "kind": "swift.type.method",
+   "path": "StreamAudioLink.probe(_:)",
+   "declaration": "static func probe(_ configuration: Configuration) throws(StreamAudioError) -> (route: StreamAudioRoute, session: AudioSessionReport?)",
+   "source": "Sources/Cyrinx/AppleAudio/StreamAudioLink.swift",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "245054df06b192dbfc3857651cddff0b966571322f7d557f61133128ad2afcab",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-14 Apple PCM adapter, iOS path: audio-session policy and report, playout and capture timing anchors, and the device link on iOS (RemoteIO).",
    "compatibility": "Experimental 3.x surface until C3-16 on-device parity and the C3-24 Swift public API.",
    "platforms": [
     "macosx"

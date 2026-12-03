@@ -7,6 +7,11 @@
  * time, frames dropped while disarmed) is plain data owned by that thread.
  * The receiver and transmitter pointers are written only while disarmed with
  * no call in progress, and published by the release store in arm.
+ *
+ * Timing anchors are written by one real-time thread each, under a sequence
+ * counter that is odd while a write is in progress. Every field is an atomic,
+ * so a reader on another thread never races; it retries until it sees the
+ * same even counter before and after reading.
  */
 #include "cyrinx_audio_bridge.h"
 
@@ -46,6 +51,16 @@ enum {
     C_COUNT
 };
 
+typedef struct anchor_slot {
+    _Atomic uint64_t sequence; /* odd while the owning real-time thread writes */
+    _Atomic uint64_t calls;
+    _Atomic uint64_t position;
+    _Atomic uint64_t host_time;
+    _Atomic uint64_t sample_time_bits; /* a double's bits */
+    _Atomic uint32_t has_sample_time;
+    _Atomic uint32_t frames;
+} anchor_slot_t;
+
 struct cyrinx_audio_bridge {
     uint32_t scratch_frames;
     float *capture_scratch; /* scratch_frames * 2, interleaved */
@@ -63,13 +78,81 @@ struct cyrinx_audio_bridge {
     _Atomic uint32_t notices;
     _Atomic uint32_t active_calls;
     _Atomic uint64_t counters[C_COUNT];
+    anchor_slot_t capture_anchor;
+    anchor_slot_t render_anchor;
 
     /* Capture-thread state. */
-    int capture_started;     /* an armed capture has pushed since attach */
-    int has_expected_time;   /* expected_time is meaningful */
-    double expected_time;    /* device time of the next frame */
-    uint64_t missing_frames; /* dropped while disarmed, not yet declared */
+    int capture_started;       /* an armed capture has pushed since attach */
+    int has_expected_time;     /* expected_time is meaningful */
+    double expected_time;      /* device time of the next frame */
+    uint64_t missing_frames;   /* dropped while disarmed, not yet declared */
+    uint64_t capture_position; /* the sink's capture clock: frames pushed or declared since attach */
+
+    /* Render-thread state. */
+    uint64_t render_position; /* the sink's render clock: frames it rendered since attach */
 };
+
+static void anchor_reset(anchor_slot_t *slot) {
+    atomic_store_explicit(&slot->calls, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->position, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->host_time, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->sample_time_bits, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->has_sample_time, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->frames, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->sequence, 0, memory_order_release);
+}
+
+/* ---- BEGIN REAL-TIME ANCHOR WRITE ---- */
+
+static void anchor_write(anchor_slot_t *slot, uint64_t position, uint64_t host_time, double sample_time,
+                         int has_sample_time, size_t frames) {
+    uint64_t sequence = atomic_load_explicit(&slot->sequence, memory_order_relaxed);
+    atomic_store_explicit(&slot->sequence, sequence + 1u, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    uint64_t bits = 0;
+    double value = has_sample_time ? sample_time : 0.0;
+    memcpy(&bits, &value, sizeof bits);
+    uint64_t calls = atomic_load_explicit(&slot->calls, memory_order_relaxed);
+    atomic_store_explicit(&slot->calls, calls + 1u, memory_order_relaxed);
+    atomic_store_explicit(&slot->position, position, memory_order_relaxed);
+    atomic_store_explicit(&slot->host_time, host_time, memory_order_relaxed);
+    atomic_store_explicit(&slot->sample_time_bits, bits, memory_order_relaxed);
+    atomic_store_explicit(&slot->has_sample_time, has_sample_time ? 1u : 0u, memory_order_relaxed);
+    atomic_store_explicit(&slot->frames, frames > UINT32_MAX ? UINT32_MAX : (uint32_t)frames,
+                          memory_order_relaxed);
+    atomic_store_explicit(&slot->sequence, sequence + 2u, memory_order_release);
+}
+
+/* ---- END REAL-TIME ANCHOR WRITE ---- */
+
+/* Bounded retries: a writer holds a slot for a few stores per audio callback. */
+#define ANCHOR_READ_TRIES 4096
+
+static int anchor_read(const anchor_slot_t *const_slot, cyrinx_audio_bridge_anchor_t *out) {
+    anchor_slot_t *slot = (anchor_slot_t *)const_slot;
+    for (int attempt = 0; attempt < ANCHOR_READ_TRIES; attempt++) {
+        uint64_t before = atomic_load_explicit(&slot->sequence, memory_order_acquire);
+        if (before & 1u)
+            continue;
+        cyrinx_audio_bridge_anchor_t copy;
+        memset(&copy, 0, sizeof copy);
+        copy.calls = atomic_load_explicit(&slot->calls, memory_order_relaxed);
+        copy.position = atomic_load_explicit(&slot->position, memory_order_relaxed);
+        copy.host_time = atomic_load_explicit(&slot->host_time, memory_order_relaxed);
+        uint64_t bits = atomic_load_explicit(&slot->sample_time_bits, memory_order_relaxed);
+        memcpy(&copy.sample_time, &bits, sizeof bits);
+        copy.has_sample_time = atomic_load_explicit(&slot->has_sample_time, memory_order_relaxed);
+        copy.frames = atomic_load_explicit(&slot->frames, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
+        uint64_t after = atomic_load_explicit(&slot->sequence, memory_order_relaxed);
+        if (before == after) {
+            *out = copy;
+            return 0;
+        }
+    }
+    memset(out, 0, sizeof(*out));
+    return -1;
+}
 
 static void bump(cyrinx_audio_bridge_t *bridge, int index, uint64_t value) {
     atomic_fetch_add_explicit(&bridge->counters[index], value, memory_order_relaxed);
@@ -106,6 +189,8 @@ cyrinx_audio_bridge_t *cyrinx_audio_bridge_create(uint32_t scratch_frames) {
     atomic_init(&bridge->active_calls, 0);
     for (int i = 0; i < C_COUNT; i++)
         atomic_init(&bridge->counters[i], 0);
+    anchor_reset(&bridge->capture_anchor);
+    anchor_reset(&bridge->render_anchor);
     return bridge;
 }
 
@@ -117,18 +202,30 @@ void cyrinx_audio_bridge_destroy(cyrinx_audio_bridge_t *bridge) {
     free(bridge);
 }
 
-void cyrinx_audio_bridge_attach_rx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx) {
-    bridge->rx = rx;
+/* Exclusive: a new capture sink starts its clock at zero. */
+static void reset_capture(cyrinx_audio_bridge_t *bridge) {
     bridge->capture_started = 0;
     bridge->has_expected_time = 0;
     bridge->missing_frames = 0;
+    bridge->capture_position = 0;
+    anchor_reset(&bridge->capture_anchor);
+}
+
+/* Exclusive: a new render source starts its clock at zero. */
+static void reset_render(cyrinx_audio_bridge_t *bridge) {
+    bridge->render_position = 0;
+    anchor_reset(&bridge->render_anchor);
+}
+
+void cyrinx_audio_bridge_attach_rx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx) {
+    bridge->rx = rx;
+    reset_capture(bridge);
 }
 
 void cyrinx_audio_bridge_attach_link(cyrinx_audio_bridge_t *bridge, cyrinx_link_t *link) {
     bridge->link = link;
-    bridge->capture_started = 0;
-    bridge->has_expected_time = 0;
-    bridge->missing_frames = 0;
+    reset_capture(bridge);
+    reset_render(bridge);
 }
 
 /* The capture sink: the link when one is attached, else the receiver. */
@@ -145,6 +242,7 @@ static int sink_push(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx, cons
 
 void cyrinx_audio_bridge_attach_tx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_tx_t *tx) {
     bridge->tx = tx;
+    reset_render(bridge);
 }
 
 int cyrinx_audio_bridge_set_input_map(cyrinx_audio_bridge_t *bridge, uint32_t primary, uint32_t secondary) {
@@ -182,6 +280,16 @@ void cyrinx_audio_bridge_post_notice(cyrinx_audio_bridge_t *bridge, uint32_t bit
 
 uint32_t cyrinx_audio_bridge_take_notices(cyrinx_audio_bridge_t *bridge) {
     return atomic_exchange_explicit(&bridge->notices, 0u, memory_order_acq_rel);
+}
+
+int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *bridge, cyrinx_audio_bridge_timing_t *out) {
+    int capture = anchor_read(&bridge->capture_anchor, &out->capture);
+    int render = anchor_read(&bridge->render_anchor, &out->render);
+    if (capture != 0 || render != 0) {
+        memset(out, 0, sizeof(*out));
+        return -1;
+    }
+    return 0;
 }
 
 uint32_t cyrinx_audio_bridge_active_calls(const cyrinx_audio_bridge_t *bridge) {
@@ -249,6 +357,13 @@ static uint64_t advance_time(cyrinx_audio_bridge_t *bridge, size_t frames, doubl
 int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *const *channels,
                                 uint32_t channel_count, size_t frames, double sample_time,
                                 int has_sample_time) {
+    return cyrinx_audio_bridge_capture_timed(bridge, channels, channel_count, frames, sample_time,
+                                             has_sample_time, 0);
+}
+
+int cyrinx_audio_bridge_capture_timed(cyrinx_audio_bridge_t *bridge, const float *const *channels,
+                                      uint32_t channel_count, size_t frames, double sample_time,
+                                      int has_sample_time, uint64_t host_time) {
     atomic_fetch_add_explicit(&bridge->active_calls, 1u, memory_order_acq_rel);
     bump(bridge, C_CAPTURE_CALLBACKS, 1);
     bump(bridge, C_CAPTURE_FRAMES, frames);
@@ -283,6 +398,7 @@ int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *cons
         if (missing > 0 || backstep || requested)
             (void)sink_declare_gap(bridge, rx, missing);
         bridge->missing_frames = 0;
+        bridge->capture_position += missing;
     } else {
         /* Index 0 of the receiver is the first armed sample; a break requested
          * before then has nothing to break. */
@@ -295,6 +411,9 @@ int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *bridge, const float *cons
     int stereo = secondary != CYRINX_AUDIO_BRIDGE_NO_CHANNEL;
     if (frames == 0)
         goto done;
+    anchor_write(&bridge->capture_anchor, bridge->capture_position, host_time, sample_time, has_sample_time,
+                 frames);
+    bridge->capture_position += frames;
     if (channels == NULL || primary >= channel_count || channels[primary] == NULL ||
         (stereo && (secondary >= channel_count || channels[secondary] == NULL))) {
         /* The layout the receiver was built for is not here: say the samples
@@ -368,6 +487,12 @@ static void write_silence(float *const *channels, uint32_t channel_count, size_t
 
 int cyrinx_audio_bridge_render(cyrinx_audio_bridge_t *bridge, float *const *channels, uint32_t channel_count,
                                size_t frames) {
+    return cyrinx_audio_bridge_render_timed(bridge, channels, channel_count, frames, 0.0, 0, 0);
+}
+
+int cyrinx_audio_bridge_render_timed(cyrinx_audio_bridge_t *bridge, float *const *channels,
+                                     uint32_t channel_count, size_t frames, double sample_time,
+                                     int has_sample_time, uint64_t host_time) {
     atomic_fetch_add_explicit(&bridge->active_calls, 1u, memory_order_acq_rel);
     bump(bridge, C_RENDER_CALLBACKS, 1);
     bump(bridge, C_RENDER_FRAMES, frames);
@@ -384,6 +509,8 @@ int cyrinx_audio_bridge_render(cyrinx_audio_bridge_t *bridge, float *const *chan
         result = 1;
         goto done;
     }
+    anchor_write(&bridge->render_anchor, bridge->render_position, host_time, sample_time, has_sample_time,
+                 frames);
     uint32_t mask = atomic_load_explicit(&bridge->routing, memory_order_relaxed);
     uint64_t clipped = 0;
     size_t offset = 0;
@@ -401,6 +528,7 @@ int cyrinx_audio_bridge_render(cyrinx_audio_bridge_t *bridge, float *const *chan
             result = 1;
             break;
         }
+        bridge->render_position += piece;
         for (size_t i = 0; i < piece; i++)
             clipped += fabsf(mono[i]) > 1.0f;
         for (uint32_t c = 0; c < channel_count; c++) {
