@@ -380,6 +380,33 @@ not measure.
 | F4 | pass | 6.9 | 0 pixel + 1 moto | 29.7 | 2 pixel + 1 moto | 54.6 | 3 pixel + 2 moto | 73.1 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
 | F5 | pass | 5.9 | 0 pixel + 1 moto | 29.3 | 2 pixel + 1 moto | 54.2 | 3 pixel + 2 moto | 72.7 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
 
+## The MFSK control bearer from cold (item 4)
+
+### Method, fixed at 21:55 PST before its first scored attempt
+
+The same attempt script and scoring as the scoreboard (60 s idle, 90 s deadline, 150 s run, 45 s
+linger, volume as found), with the link's control messages on the MFSK control bearer
+(`--bearer mfsk`) instead of whole profile frames; the short texts still travel as profile frames
+(Mac 12, phone 14). Block 1's cells A and B are the frame-bearer comparison. The Mac runs
+`cyrinx-air-link` built in release from PR #247's head (2121034, which adds `--geometry`; the C
+library is unchanged from `main`), SHA-256
+`6346956694d201726577faa6a6802c9cb1973caf08d101eb62e4daee5d2a4cdf`; the phones run the same APK as
+block 1, whose `link` command already takes a geometry.
+
+| Cell | Pair | Control geometry | Attempts |
+|---|---|---|---:|
+| G | Mac with Pixel | 240 ms symbols (S240_K165, the link's default) | 5 |
+| H | Mac with Moto | 240 ms | 5 |
+| I | Mac with Pixel | 120 ms symbols (S120_K45) | 5 |
+| J | Mac with Moto | 120 ms | 5 |
+
+Order G1, H1, I1, J1, G2, and so on. The 360 ms geometry cannot run: the link refuses its own
+default configuration at that geometry (issue #246, found in a dry run while adding the option).
+
+One unscored shakedown at 240 ms with 10 s idle (`shakedown-mfsk240-mac-pixel-20261202-214829`):
+both ends found each other (6.4 and 14.8 s), no connection formed in 150 s, and the Mac
+transmitted 3 times in all.
+
 ## Device-pair matrix
 
 ### Method

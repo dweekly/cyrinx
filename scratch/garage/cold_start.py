@@ -269,6 +269,7 @@ def main():
                    help="hand-chosen: the phone end transmits this profile and the Mac listens for it")
     p.add_argument("--bearer", choices=["frame", "mfsk"], default="frame")
     p.add_argument("--geometry", type=int, default=0, help="MFSK control geometry (1, 2 or 3); 0 = default")
+    p.add_argument("--mac-tool", default=None, help="run this cyrinx-air-link instead of building this checkout's")
     p.add_argument("--outdir", default=None)
     args = p.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9._-]+", args.label):
@@ -299,7 +300,7 @@ def main():
         prof[b_name] = (args.phone_tx_profile, prof[b_name][1])
         prof["mac"] = (prof["mac"][0], args.phone_tx_profile)
     texts = {name: f"cold {args.label} from {name} {stamp}" for name in ends}
-    tool = build_mac_tool() if "mac" in ends else None
+    tool = (Path(args.mac_tool) if args.mac_tool else build_mac_tool()) if "mac" in ends else None
     facts = {
         "label": args.label, "pair": args.pair, "deadline_s": args.deadline, "idle_s": args.idle,
         "seconds": args.seconds, "linger_s": args.linger, "broken_rx_profile": args.break_rx_profile,
@@ -368,7 +369,7 @@ def main():
                     mac_proc = subprocess.Popen(
                         [str(tool), "--send-text", texts["mac"], "--seconds", str(args.seconds),
                          "--bearer", args.bearer,
-                         *(["--geometry", str(args.geometry)] if args.geometry else []),
+                         *(["--geometry", {1: "s120", 2: "s240", 3: "s360"}[args.geometry]] if args.geometry else []),
                          "--linger", str(args.linger), "--tx-profile", str(prof["mac"][0]),
                          "--rx-profile", str(prof["mac"][1]), "--out", str(mac_dir)],
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
