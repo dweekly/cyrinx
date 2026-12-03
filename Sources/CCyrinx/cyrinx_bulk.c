@@ -2257,6 +2257,41 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
     return n;
 }
 
+/* One decode with the profile's receiver, synchronized on `rx` (rx2 optional). */
+static long cyrinx_bulk_demod_receiver(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                       uint32_t receiver, const float *rx, size_t rx_len, const float *rx2,
+                                       size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok,
+                                       int *blocks_total, double *evm_rms, uint8_t *block_valid_out,
+                                       size_t block_valid_cap,
+                                       cyrinx_bulk_diversity_diagnostics *diagnostics) {
+    if (receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1)
+        return cyrinx_bulk_demod_clock_corrected(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
+                                                 out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
+                                                 block_valid_out, block_valid_cap, diagnostics);
+    return cyrinx_bulk_demod_impl(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len, out_payload, out_cap,
+                                  blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap, 1, 0,
+                                  diagnostics);
+}
+
+/* Held-out pilot RMS of the path a decode selected, or infinity. */
+static double cyrinx_selected_holdout_rms(const cyrinx_bulk_diversity_diagnostics *d) {
+    if (!d->scores_valid)
+        return INFINITY;
+    return d->selected_receiver == CYRINX_BULK_DIVERSITY_MRC ? d->mrc_holdout_pilot_rms
+                                                             : d->primary_holdout_pilot_rms;
+}
+
+/* Two inputs: the decoder synchronizes on one channel and compares that
+ * channel alone with both combined. Run once synchronized on the primary, as
+ * released, and once synchronized on the secondary (the inputs swapped, so
+ * the second run's "primary alone" is the secondary alone). The second run's
+ * result replaces the first only when its selected path's held-out pilot RMS
+ * is below CYRINX_BULK_AUTO_SECONDARY_PILOT_RMS_RATIO of the first's, or the
+ * first found no frame: the same margin the released policy asks of MRC over
+ * the primary. Otherwise every output is the first run's, unchanged
+ * (docs/research/decoder-defect-tests-2026-12-02.md, claim 2; issue #143). */
+#define CYRINX_BULK_AUTO_SECONDARY_PILOT_RMS_RATIO CYRINX_BULK_AUTO_V1_MAX_MRC_PILOT_RMS_RATIO
+
 long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
     const cyrinx_bulk_config *cfg, uint32_t payload_scrambler, uint32_t receiver, const float *rx,
     size_t rx_len, const float *rx2, size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok,
@@ -2265,11 +2300,65 @@ long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
     if (!cyrinx_internal_payload_scrambler_supported(payload_scrambler) ||
         !cyrinx_internal_receiver_supported(receiver))
         return -1;
-    if (receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1)
-        return cyrinx_bulk_demod_clock_corrected(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
-                                                 out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
-                                                 block_valid_out, block_valid_cap, diagnostics);
-    return cyrinx_bulk_demod_impl(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len, out_payload, out_cap,
-                                  blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap, 1, 0,
-                                  diagnostics);
+    cyrinx_bulk_diversity_diagnostics first;
+    memset(&first, 0, sizeof(first));
+    long a = cyrinx_bulk_demod_receiver(cfg, payload_scrambler, receiver, rx, rx_len, rx2, rx2_len,
+                                        out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
+                                        block_valid_out, block_valid_cap, &first);
+    if (diagnostics != NULL)
+        *diagnostics = first;
+    cyrinx_bulk_geometry g;
+    if (rx == NULL || rx2 == NULL || rx2_len == 0 || out_payload == NULL ||
+        cyrinx_bulk_compute_geometry(cfg, &g) != 0 || g.payload_bytes < 0 ||
+        (size_t)g.payload_bytes > out_cap || g.n_blocks < 0)
+        return a;
+    size_t payload_bytes = (size_t)g.payload_bytes;
+    size_t n_blocks = block_valid_out != NULL ? (size_t)g.n_blocks : 0;
+    uint8_t *payload2 = (uint8_t *)malloc(payload_bytes > 0 ? payload_bytes : 1);
+    uint8_t *valid2 = n_blocks > 0 ? (uint8_t *)malloc(n_blocks) : NULL;
+    if (payload2 == NULL || (n_blocks > 0 && valid2 == NULL)) {
+        free(payload2);
+        free(valid2);
+        return a;
+    }
+    cyrinx_bulk_diversity_diagnostics second;
+    memset(&second, 0, sizeof(second));
+    int ok2 = 0, total2 = 0;
+    double evm2 = 0.0;
+    long b = cyrinx_bulk_demod_receiver(cfg, payload_scrambler, receiver, rx2, rx2_len, rx, rx_len, payload2,
+                                        payload_bytes, &ok2, &total2, &evm2, valid2, n_blocks, &second);
+    double rms_a = a >= 0 ? cyrinx_selected_holdout_rms(&first) : INFINITY;
+    double rms_b = b >= 0 ? cyrinx_selected_holdout_rms(&second) : INFINITY;
+    int take_second =
+        b >= 0 && (a < 0 || (isfinite(rms_b) && rms_b < CYRINX_BULK_AUTO_SECONDARY_PILOT_RMS_RATIO * rms_a));
+    if (take_second) {
+        memcpy(out_payload, payload2, payload_bytes);
+        if (n_blocks > 0)
+            memcpy(block_valid_out, valid2, n_blocks);
+        if (blocks_ok != NULL)
+            *blocks_ok = ok2;
+        if (blocks_total != NULL)
+            *blocks_total = total2;
+        if (evm_rms != NULL)
+            *evm_rms = evm2;
+        if (diagnostics != NULL) {
+            int alone = second.selected_receiver != CYRINX_BULK_DIVERSITY_MRC;
+            *diagnostics = second;
+            diagnostics->selected_receiver =
+                alone ? CYRINX_BULK_DIVERSITY_SECONDARY : CYRINX_BULK_DIVERSITY_MRC;
+            diagnostics->selection_reason = alone ? CYRINX_BULK_AUTO_REASON_SECONDARY_IMPROVED
+                                                  : CYRINX_BULK_AUTO_REASON_MRC_ON_SECONDARY_IMPROVED;
+            /* primary_holdout_pilot_rms keeps its meaning: the primary channel alone, from the first run */
+            diagnostics->primary_holdout_pilot_rms = a >= 0 ? first.primary_holdout_pilot_rms : INFINITY;
+            diagnostics->observed_mrc_to_primary_pilot_rms_ratio =
+                isfinite(diagnostics->primary_holdout_pilot_rms) &&
+                        diagnostics->primary_holdout_pilot_rms > 0.0
+                    ? second.mrc_holdout_pilot_rms / diagnostics->primary_holdout_pilot_rms
+                    : INFINITY;
+        }
+        a = b;
+    }
+    free(payload2);
+    free(valid2);
+    return a;
 }

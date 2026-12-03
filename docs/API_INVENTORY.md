@@ -24,14 +24,14 @@ used to make the checked-in file appear complete.
 ## Inventory totals
 
 <!-- inventory:generated:begin totals -->
-The 2815 classified identities comprise the complete surface emitted by the
+The 2818 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 452 | 115 | 746 |
-| C | 45 | 99 | 1799 | 126 | 2069 |
-| **Total** | **98** | **225** | **2251** | **241** | **2815** |
+| C | 45 | 99 | 1802 | 126 | 2072 |
+| **Total** | **98** | **225** | **2254** | **241** | **2818** |
 <!-- inventory:generated:end totals -->
 
 <!-- inventory:generated:begin swift-surface -->
@@ -57,7 +57,7 @@ The C total includes all declarations from every header in
 | `cyrinx.h` | 19 | 36 | 1 | 87 | 143 |
 | `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
-| `cyrinx_bulk.h` | 26 | 63 | 15 | 0 | 104 |
+| `cyrinx_bulk.h` | 26 | 63 | 18 | 0 | 107 |
 | `cyrinx_control.h` | 0 | 0 | 144 | 0 | 144 |
 | `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
 | `cyrinx_diag_bundle.h` | 0 | 0 | 110 | 0 | 110 |
@@ -315,7 +315,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current stable IDs are unique across all 2815 entries.
+Current stable IDs are unique across all 2818 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow

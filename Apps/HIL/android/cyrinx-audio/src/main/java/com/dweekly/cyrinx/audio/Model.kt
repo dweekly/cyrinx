@@ -103,6 +103,7 @@ object CyrinxProfiles {
 enum class SelectedReceiver(val code: Int) {
     PRIMARY(0),
     MRC(1),
+    SECONDARY(2),
     UNKNOWN(-1);
 
     companion object {
@@ -119,6 +120,8 @@ enum class SelectionReason(val code: Int) {
     NONFINITE_SCORE(4),
     RESOURCE_FAILURE(5),
     SECOND_UNAVAILABLE(6),
+    SECONDARY_IMPROVED(7),
+    MRC_ON_SECONDARY_IMPROVED(8),
     UNKNOWN(-1);
 
     companion object {

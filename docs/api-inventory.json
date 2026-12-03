@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1799,
+   "experimental": 1802,
    "replace": 126,
    "retain": 45
   },
@@ -8881,6 +8881,28 @@
    "replacement": "plan:C3-05"
   },
   {
+   "id": "c:CCyrinx:c.macro:CYRINX_BULK_AUTO_REASON_MRC_ON_SECONDARY_IMPROVED",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_BULK_AUTO_REASON_MRC_ON_SECONDARY_IMPROVED",
+   "declaration": "#define CYRINX_BULK_AUTO_REASON_MRC_ON_SECONDARY_IMPROVED 8",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "ba8f1b2d52e161ddafe3106a66006e399faeeae7ed20772f9b4806120f3d50c4",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Two-channel selection codes in the batch result (cyrinx_batch_result_t.selected_receiver and selection_reason): the decode synchronized on the secondary input was kept, alone or combined (docs/BATCH_PHY.md). Experimental: measured in digital loopback only.",
+   "compatibility": "No compatibility promise before a two-channel decode choosing the secondary is measured over the air.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
    "id": "c:CCyrinx:c.macro:CYRINX_BULK_AUTO_REASON_NONFINITE_SCORE",
    "language": "c",
    "kind": "c.macro",
@@ -8963,6 +8985,28 @@
    "disposition": "deprecate",
    "decision": "Preserve the 2.x bulk batch surface as a replay-compatible shim.",
    "compatibility": "The 2.x declaration remains available through C3-35; any removal requires the reviewed migration step.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_BULK_AUTO_REASON_SECONDARY_IMPROVED",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_BULK_AUTO_REASON_SECONDARY_IMPROVED",
+   "declaration": "#define CYRINX_BULK_AUTO_REASON_SECONDARY_IMPROVED 7",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "36ca3d75afc28c723e450935f5afaf7a2fb08f949ba3051ae07e12f3b240f811",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Two-channel selection codes in the batch result (cyrinx_batch_result_t.selected_receiver and selection_reason): the decode synchronized on the secondary input was kept, alone or combined (docs/BATCH_PHY.md). Experimental: measured in digital loopback only.",
+   "compatibility": "No compatibility promise before a two-channel decode choosing the secondary is measured over the air.",
    "platforms": [
     "all"
    ],
@@ -9183,6 +9227,28 @@
    "disposition": "deprecate",
    "decision": "Preserve the 2.x bulk batch surface as a replay-compatible shim.",
    "compatibility": "The 2.x declaration remains available through C3-35; any removal requires the reviewed migration step.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_BULK_DIVERSITY_SECONDARY",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_BULK_DIVERSITY_SECONDARY",
+   "declaration": "#define CYRINX_BULK_DIVERSITY_SECONDARY 2",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "b9591ea833a4d9e2e70b538079e09b33b1e94409543fa2159d14820df6154cbc",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Two-channel selection codes in the batch result (cyrinx_batch_result_t.selected_receiver and selection_reason): the decode synchronized on the secondary input was kept, alone or combined (docs/BATCH_PHY.md). Experimental: measured in digital loopback only.",
+   "compatibility": "No compatibility promise before a two-channel decode choosing the secondary is measured over the air.",
    "platforms": [
     "all"
    ],
