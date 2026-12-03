@@ -245,7 +245,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
     @Test func aReceiptBeforeTheAwaitingTimerStillPublishesAwaitingReceipt() throws {
         let link = try MessageLink(seed: 12)
         #expect(link.establish())
-        let cursor = link.nodes[0].subscribe().0.handle
+        let subscribed = link.nodes[0].subscribe().0
+        try #require(subscribed.status == CYRINX_STATUS_OK)
+        let cursor = subscribed.handle
         var states: [UInt32] = []
         var id: UInt64 = 0
         var injected = false
@@ -273,6 +275,7 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         id = link.send(0, bytes, reliable: true).handle
         link.run(until: link.air.now + 100_000) { link.transfer(0, id)?.state == terminal }
         #expect(injected && link.transfer(0, id)?.outcome == confirmed)
+        #expect(states.contains(3) && states.last == terminal)  // the cursor saw both ends
         #expect(states.suffix(3) == [3, 4, terminal])
     }
 
