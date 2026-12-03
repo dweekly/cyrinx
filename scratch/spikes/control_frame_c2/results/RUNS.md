@@ -22,3 +22,32 @@
   its own noise floor. The development links (sweep deconvolutions) are used as C3-11 used them.
 - The transaction scorer was changed before the freeze to charge a sequence that runs past
   20 s as failed instead of dropping it when the trial pool runs out.
+
+## Freeze
+
+- Preregistration and harness committed in `991ecb4` (branch `research/c2-control-frame`,
+  parent `origin/main`), before the scored run.
+
+## Scored run (`score-20261203T032931Z/`)
+
+- Code identical to `991ecb4` (harness hashes in `manifest.json`), macOS (M4), 10 worker
+  processes, niced, 13 minutes including the false-acquisition corpora, so it ran locally
+  rather than on trogdor.
+- 4,800 trial tasks x 5 candidates; 24 false-acquisition tasks. No stop condition met, no
+  missing input.
+- Result: compact OFDM met the preregistered bar in every cell; the other candidates did not.
+- Sanity check against a recording: the frame bearer's 0 of 300 on the Pixel's downlink with
+  microphone 0 agrees with the retained 2026-11-30 ladder recording at that placement, where
+  microphone 0 alone recovered none of profile 12's geometry.
+
+## After the scored run
+
+- `channels.py` now loads the C3-11 harness under its own module name instead of putting
+  C3-11's directory first on `sys.path`. With the old arrangement a worker process that
+  imported this spike's `spike` module by name got C3-11's (`explore_post_hoc.py` failed on
+  it). The scored run was not affected: its trials ran from the script's own module
+  (`__main__`), and its false-acquisition tasks were meant to import C3-11's module and did.
+  No trial's code path changed.
+- `explore_post_hoc.py` (not deciding): 16-byte messages at 20, 30 and 40 dB of extra
+  attenuation on the scoring links, 60 trials per cell; output
+  `score-20261203T032931Z/post_hoc_attenuation.md`.

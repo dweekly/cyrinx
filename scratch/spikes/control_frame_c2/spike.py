@@ -161,8 +161,8 @@ def run_trial(task):
 # --------------------------------------------------------------------------- false acquisition
 def fa_task(task):
     corpus, cand, d = task
-    sys.path.insert(0, str(HERE.parents[0] / "bootstrap_bearer_c3_11"))
-    import spike as c311  # noqa: E402  (the C3-11 corpora, unchanged)
+    import channels
+    c311 = channels.c311()  # the C3-11 corpora, unchanged
     import bearer
     total, deliveries, detections = 0, 0, 0
     t0 = time.perf_counter()
@@ -294,7 +294,10 @@ def sequences(out_pool, back_pool, t_round, limit, give_up_s=None):
 
 def report(out):
     out = Path(out)
-    rows = [json.loads(line) for line in open(out / "trials.jsonl")]
+    import gzip
+    plain = out / "trials.jsonl"
+    fh = open(plain) if plain.exists() else gzip.open(str(plain) + ".gz", "rt")  # retained runs are gzipped
+    rows = [json.loads(line) for line in fh]
     split = rows[0]["split"]
     by = defaultdict(list)
     for r in rows:

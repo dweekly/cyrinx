@@ -94,4 +94,6 @@ if [ "$RETAINED" -eq 1 ]; then
 fi
 # The C3-11 bootstrap bearer spike needs no codec library; its tests use synthetic channels only.
 run_suite scratch/spikes/bootstrap_bearer_c3_11
+# Comparison 2 (control frame) builds the C core from this checkout itself; synthetic channels only.
+run_suite scratch/spikes/control_frame_c2
 echo "Research suites passed with no test skipped."

@@ -408,6 +408,26 @@ loopback; numbers are quoted as measured.
     something else in the path is at fault, is untested. Archive:
     `scrambler-air-20261130-a`; the same two commands reproduce it.
 
+29. **In simulation through the 2026-11-30 placements' measured responses, the C control
+    bearer at 240 and 360 ms symbols, a frequency-hopped variant of it, and the four-second
+    frame bearer each failed the preregistered control-transaction bar; a compact OFDM frame
+    passed.** In a preregistered comparison on 2026-12-02
+    ([write-up](spikes/c2-compact-control-frame-20261202.md)), beacon-and-reply and
+    grant-and-receipt exchanges were built from observed sequences of simulated trials (each
+    transmission plus the live link's 0.65 s overhead), with completion within 10 s in at least
+    143 of 150 sequences required in every cell. The C bearer lost 16 to 43% of messages phone
+    to Mac on the Moto G link (16 and 64 bytes, both geometries); at 240 ms it finished 91 to
+    139 of 150 exchanges in 10 s, and at 360 ms 127 to 141 beacon exchanges and no
+    grant-and-receipt, whose one round alone takes 13.5 s. The hopped variant, four
+    disjoint tone banks with 60 ms symbols, helped where the tail was the problem (Moto phone to
+    Mac, 291 of 300 beacons against 239 for the 240 ms C bearer) and failed on the Pixel's
+    uplink (102 of 300 beacons, 8 of 300 64-byte messages), where the unhopped C bearer delivered
+    285 and 273. The frame bearer delivered nothing to the Pixel on microphone 0 alone (the
+    retained recording at that placement agrees; with both microphones the recorded frames
+    decoded), and one round takes 9.5 s. Simulated only: linear responses with additive room
+    tone, no device nonlinearity or motion. Reproduce with
+    `scratch/spikes/control_frame_c2/spike.py run --split score` (README there).
+
 ## Measurement-integrity reminders (process, not physics)
 
 - **Set-membership block verification overstates correctness.** Counting any

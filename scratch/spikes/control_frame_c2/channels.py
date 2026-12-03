@@ -26,7 +26,22 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "scratch/hw20k"))
 sys.path.insert(0, str(ROOT / "scratch/garage"))
-sys.path.insert(0, str(ROOT / "scratch/spikes/bootstrap_bearer_c3_11"))
+C3_11 = ROOT / "scratch/spikes/bootstrap_bearer_c3_11"
+
+
+def c311():
+    """The merged C3-11 harness, loaded under its own module name: this spike also has a
+    `spike.py`, and putting C3-11's directory first on sys.path would shadow it in worker
+    processes, which inherit the parent's path."""
+    import importlib.util
+    if "c3_11_spike" not in sys.modules:
+        if str(C3_11) not in sys.path:
+            sys.path.append(str(C3_11))
+        spec = importlib.util.spec_from_file_location("c3_11_spike", C3_11 / "spike.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["c3_11_spike"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["c3_11_spike"]
 
 SR = 48000
 ARCHIVE = Path(os.environ.get("CYRINX_GARAGE_ARTIFACTS", Path.home() / "dev/cyrinx-artifacts/garage")).expanduser()
@@ -57,7 +72,7 @@ def sha256(path):
 
 
 def dev_links(inventory):
-    import spike as c311  # the merged C3-11 harness
+    c311 = globals()["c311"]()  # the merged C3-11 harness
     for stem in c311.CROSSCAL:
         p = Path(c311.npz(stem))
         inventory[p.name] = sha256(p)
