@@ -1,0 +1,142 @@
+"""Tests for the shortening filter and its harness, on synthetic channels only.
+
+Positive control: a registered 5 ms-guard frame through a synthetic room whose late energy lies
+far beyond the guard decodes almost nothing as it is, and decodes in full after a filter trained
+on a different frame through the same room used as a known probe (arm A2).
+Negative controls: a filter trained on a different room does not rescue it; no arm reads the
+scoring payload.
+"""
+import numpy as np
+import pytest
+
+import arms
+import corpus
+import teq
+
+SR = 48000
+PRIMARY_PROBE = dict(precursor=1000, tail=12000, ridge=3e-4, target_len=200, lam=1e-2, filt_len=65536)
+
+
+def room(seed, tail_ms=60.0, drr_db=0.0, n=int(0.2 * SR)):
+    """Direct path at delay 0, then a white Gaussian tail from 1 ms whose envelope falls 20 dB in tail_ms."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / SR
+    h = rng.normal(size=n) * 10 ** (-t / (tail_ms / 1000))
+    h[:48] = 0.0
+    h *= np.sqrt(10 ** (-drr_db / 10) / np.sum(h ** 2))
+    h[0] = 1.0
+    return h
+
+
+@pytest.fixture(scope="module")
+def profile2():
+    c = corpus.codec()
+    prof = c.profile(2)
+    payloads = [np.random.default_rng(s).bytes(75 * 256) for s in (7, 8)]
+    txs = [c.encode(prof, p).astype(float) for p in payloads]
+    return prof, payloads, txs
+
+
+class Sealed(bytes):
+    """A payload that fails the test if an arm reads it."""
+
+    def __getitem__(self, item):
+        raise AssertionError("an arm read the scoring payload")
+
+
+def make_frame(prof, payload, tx, rx, slot=0):
+    return corpus.Frame(key=f"synthetic/{slot}", archive="synthetic", route="mac>synthetic", device="synthetic",
+                        direction="down", session_time=0.0, offset_s=slot * (len(tx) + 12000) / SR,
+                        cell="profile2", guard_samples=240, nfft=2048, rx=rx, tx=tx,
+                        known_prefix=corpus.PREAMBLE + 2 * (2048 + 240), cfg=corpus.profile_cfg(prof), scrambler=0,
+                        expected=payload, blocks=75, airtime_s=len(tx) / SR,
+                        extra=dict(schedule_index=slot, step=len(tx) + 12000, capture="synthetic"))
+
+
+def through(tx, h, snr_db, seed):
+    rng = np.random.default_rng(seed)
+    x = np.concatenate([np.zeros(corpus.LEAD), tx, np.zeros(corpus.TAIL)])
+    y = np.convolve(x, h)[:len(x)]
+    p = np.mean(y[corpus.LEAD:corpus.LEAD + len(tx)] ** 2)
+    return (y + rng.normal(size=len(y)) * np.sqrt(p * 10 ** (-snr_db / 10)))[None, :]
+
+
+def test_profile_cfg_encodes_like_the_registered_profile(profile2):
+    prof, payloads, txs = profile2
+    import clib
+    ours = np.asarray(clib.encode(corpus.profile_cfg(prof), payloads[0]), dtype=float)
+    assert len(ours) == len(txs[0])
+    assert np.max(np.abs(ours - txs[0])) < 1e-5
+
+
+def test_apply_delays_by_first_delay():
+    y = np.zeros(100)
+    y[10] = 1.0
+    for first in (-5, 0, 7):
+        z = teq.apply(y, np.array([1.0, 0.5]), first)
+        assert z[10 + first] == pytest.approx(1.0)
+        assert z[11 + first] == pytest.approx(0.5)
+
+
+def test_estimate_recovers_a_known_response(profile2):
+    _, _, txs = profile2
+    h = room(1, n=2000)
+    y = np.convolve(txs[0], h)[:len(txs[0])]
+    est, resid, sig = teq.estimate_channel(txs[0][:20000], y, 0, 2000, ridge_rel=1e-6, maxiter=200)
+    assert 10 * np.log10(sig / resid) > 30
+    assert np.max(np.abs(est - h)) < 0.05
+
+
+def test_receiver_clock_resampling_matches_the_decoder_convention():
+    x = np.sin(2 * np.pi * 1000 * np.arange(48000) / SR)
+    y = teq.to_receiver_clock(x, 100.0)
+    # A receiver clock 100 ppm fast records the 1 kHz tone at 1000 / (1 + 1e-4) cycles per sample.
+    f = np.fft.rfft(y[1000:-1000] * np.hanning(len(y) - 2000), 1 << 22)
+    peak = np.argmax(np.abs(f)) * SR / (1 << 22)
+    assert peak == pytest.approx(1000 / (1 + 1e-4), abs=0.02)
+
+
+def _probe_case(profile2, train_room, test_room):
+    prof, payloads, txs = profile2
+    train = make_frame(prof, Sealed(payloads[0]), txs[0], through(txs[0], train_room, 30.0, 11), slot=0)
+    test_rx = through(txs[1], test_room, 30.0, 12)
+    test = make_frame(prof, payloads[1], txs[1], test_rx, slot=1)
+    trained = arms.probe(train, PRIMARY_PROBE, 0.0)
+    return test, trained
+
+
+def test_probe_filter_rescues_a_short_guard_frame(profile2):
+    test, trained = _probe_case(profile2, room(2), room(2))
+    assert corpus.decode(test, test.rx, 1)[0] < 10
+    assert corpus.decode(test, trained.apply(test), 1)[0] >= 73
+    assert trained.figures()["shortening_db"] > 10
+
+
+def test_probe_from_another_room_does_not_rescue(profile2):
+    test, trained = _probe_case(profile2, room(3), room(4))
+    assert corpus.decode(test, trained.apply(test), 1)[0] < 10
+
+
+def test_own_training_never_reads_the_payload(profile2):
+    prof, payloads, txs = profile2
+    f = make_frame(prof, Sealed(payloads[0]), txs[0], through(txs[0], room(5), 30.0, 13))
+    z, trained = arms.own(f, dict(PRIMARY_PROBE, precursor=800, tail=8000, ridge=1e-3))
+    assert z.shape == (1, f.rx.shape[1])
+
+
+def test_capture_ppm_from_frame_spacing(profile2):
+    prof, payloads, txs = profile2
+    ppm = 40.0
+    gap = np.zeros(12000)
+    stream = np.concatenate([np.zeros(5000), txs[0], gap, txs[1], gap])
+    rx = teq.to_receiver_clock(stream, ppm)
+    step = len(txs[0]) + 12000
+    frames = []
+    for slot in range(2):
+        at_nominal = 5000 + slot * step
+        at = int(round(at_nominal * (1 + ppm * 1e-6)))
+        win = rx[at - corpus.LEAD:at + len(txs[0]) + corpus.TAIL][None, :]
+        f = make_frame(prof, payloads[slot], txs[slot], win, slot)
+        f.offset_s = at / SR
+        frames.append(f)
+    assert arms.capture_ppm(frames) == pytest.approx(ppm, abs=1.0)

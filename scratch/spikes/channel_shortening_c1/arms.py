@@ -1,0 +1,104 @@
+"""The arms of comparison 1, as functions of what each arm is given.
+
+- as_is(frame): the frame's received audio, unchanged; with two microphones the decoder's own
+  automatic two-input selection runs on both.
+- own(frame, p): a filter trained only on the frame's own preamble and two training symbols
+  (frame.known_prefix samples of frame.tx), applied to that frame.
+- probe(train, p, ppm): a filter trained on an earlier frame used as a known probe (its whole
+  transmitted waveform: a receiver knows a probe's waveform, or a frame's once every block of it
+  has verified), returned for application to later frames on the same route.
+
+With two microphones the filter is one filter per microphone whose outputs are summed
+(teq.design_multi), and the decoder receives that one channel.
+
+Parameters p (dict): precursor, tail, ridge, target_len, lam, filt_len. Nothing here reads
+frame.expected.
+"""
+
+import numpy as np
+from scipy.fft import irfft, next_fast_len, rfft
+
+import corpus
+import teq
+
+
+def as_is(frame):
+    return frame.rx
+
+
+class Trained:
+    """A trained filter set and its figures."""
+
+    def __init__(self, filters, summary, fits):
+        self.filters = filters
+        self.summary = summary
+        self.fits = fits
+
+    def apply(self, frame):
+        if len(self.filters) != frame.rx.shape[0]:
+            raise ValueError("a filter per microphone is required")
+        return teq.apply_multi(frame.rx, self.filters)
+
+    def figures(self):
+        return dict(shortening_db=round(float(self.summary["shortening_db"]), 2),
+                    noise_enhancement_db=round(float(self.summary["noise_enhancement_db"]), 2),
+                    fit_snr_db=[round(float(v), 2) for v in self.fits],
+                    first_delay=int(self.filters[0]["first_delay"]), filt_len=int(self.summary["filt_len"]))
+
+
+def train(x, rx, cfg, p):
+    hs, noises, fits = [], [], []
+    for ch in rx:
+        h, resid, sig = teq.estimate_channel(x, ch[corpus.LEAD:], p["precursor"], p["tail"], ridge_rel=p["ridge"])
+        hs.append(h)
+        noises.append(resid)
+        fits.append(10 * np.log10(sig / max(resid, 1e-30)))
+    filters, summary = teq.design_multi(hs, noises, p["precursor"], cfg.f_lo, cfg.f_hi, p["target_len"],
+                                        p["lam"], p["filt_len"])
+    return Trained(filters, summary, fits)
+
+
+def own(frame, p):
+    t = train(frame.tx[:frame.known_prefix], frame.rx, frame.cfg, p)
+    return t.apply(frame), t
+
+
+def probe(train_frame, p, ppm):
+    x = teq.to_receiver_clock(train_frame.tx, ppm)
+    return train(x, train_frame.rx, train_frame.cfg, p)
+
+
+def capture_ppm(frames):
+    """Clock offset of a capture from the spacing of its frames' received known prefixes.
+
+    The preamble and training symbols of every frame of one profile are the same, so the
+    received copies of two frames correlate at their true spacing whatever the room does.
+    Returns ppm in the decoder's convention (resampling the capture by +ppm removes it), or 0
+    when the capture has no second frame with the same known prefix. Uses received audio and the
+    schedule's nominal spacing only.
+    """
+    frames = sorted(frames, key=lambda f: f.offset_s)
+    if len(frames) < 2:
+        return 0.0
+    first = frames[0]
+    same = [f for f in frames[1:] if f.known_prefix == first.known_prefix
+            and np.max(np.abs(first.tx[:first.known_prefix] - f.tx[:f.known_prefix])) < 1e-3]
+    if not same:
+        return 0.0
+    last = same[-1]
+    n = first.known_prefix + 4096
+    a = first.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
+    b = last.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
+    size = next_fast_len(2 * len(a))
+    xc = irfft(rfft(b, size) * np.conj(rfft(a, size)), size)
+    lags = np.r_[np.arange(0, 400), np.arange(size - 400, size)]
+    k = int(lags[int(np.argmax(xc[lags]))])
+    y0, y1, y2 = xc[(k - 1) % size], xc[k], xc[(k + 1) % size]
+    den = y0 - 2 * y1 + y2
+    frac = 0.5 * (y0 - y2) / den if den != 0 else 0.0
+    shift = (k if k < size // 2 else k - size) + frac
+    # Windows were cut at each frame's strongest-chirp arrival (whole samples), so the spacing is
+    # the difference of those arrivals plus the residual shift between the two windows.
+    measured = (last.offset_s - first.offset_s) * corpus.SR + shift
+    nominal = (last.extra["schedule_index"] - first.extra["schedule_index"]) * first.extra["step"]
+    return (measured / nominal - 1.0) * 1e6
