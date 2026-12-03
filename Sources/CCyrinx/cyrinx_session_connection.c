@@ -662,8 +662,8 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
-    session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
-    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    cyrinx_session_effect_t *effect =
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     effect->length = SESSION_WIRE_CONNECTION_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
     session_assoc_encode(&assoc, (uint16_t)session->service_id, effect->control);
@@ -676,8 +676,8 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
-    session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
-    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    cyrinx_session_effect_t *effect =
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     effect->length = SESSION_WIRE_CONNECTION_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
     session_turn_encode(&turn, (uint16_t)session->service_id, effect->control);
