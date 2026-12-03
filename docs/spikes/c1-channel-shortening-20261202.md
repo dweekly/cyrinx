@@ -26,7 +26,10 @@ between recordings. Under the rule written before the run, the result is "no": 4
 blocks pooled, against 90% required.
 
 Everything here is retained-replay evidence: recorded audio decoded again offline. None of it
-is an over-the-air result for the filter.
+is an over-the-air result for the filter. The result is run 4, made after two review rounds
+found defects in how earlier runs measured; run 4 itself was reviewed once more after that
+correction, before merging, and anything that review raised without changing the measurement is
+in the follow-up issue linked from the pull request (#233).
 
 ## What was asked
 
