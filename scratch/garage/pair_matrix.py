@@ -330,17 +330,64 @@ def locate(rx, ref, start=0, stop=None):
     return start + k, float(m[k] / (np.median(m) + 1e-12))
 
 
-def score_frames(codec, rx, chunk, wave, search_from):
+def chirp_peaks(rx, head, own=False):
+    """(sample, peak over median) of every frame preamble in rx; every profile shares the chirp.
+
+    A receiver's recording is mostly idle, so a peak is anything over 20 times the median. A
+    transmitter's own recording is almost all loud frames, which lifts the median; there a peak is
+    anything within 26 dB of the loudest (profiles 2 and 7 play 12 dB below the others)."""
+    from scipy.signal import fftconvolve
+    m = np.abs(fftconvolve(rx.sum(axis=1).astype(np.float64), head[::-1].astype(np.float64), mode="valid"))
+    med = np.median(m) + 1e-12
+    floor = m.max() / 20 if own else 20 * med
+    work = m.copy()
+    out = []
+    while True:
+        k = int(np.argmax(work))
+        if work[k] < floor:
+            break
+        out.append((k, float(m[k] / med)))
+        work[max(0, k - 2 * SR):k + 2 * SR] = 0
+    return sorted(out)
+
+
+def place_chunk(peaks, chunk, search_from, tolerance=int(0.05 * SR)):
+    """Start of each frame of a chunk: the chirp peaks after search_from that best fit the chunk's
+    known frame spacing (each frame takes its own peak, which absorbs clock drift between devices;
+    a frame with no peak in place takes the spacing). A whole-chunk correlation fails here: over
+    12 s a clock offset of tens of ppm smears a coherent match at the upper band."""
+    offsets = [f["offset"] for f in chunk["frames"]]
+    best = None
+    # Any peak may stand for any frame of the chunk (the first frame's own peak may be missing).
+    anchors = sorted({k - o for k, _ in peaks for o in offsets if k - o >= search_from})
+    for anchor in anchors:
+        hits = []
+        for o in offsets:
+            near = [k for k, _ in peaks if abs(k - (anchor + o)) <= tolerance]
+            hits.append(near[0] if near else None)
+        score = sum(h is not None for h in hits)
+        if best is None or score > best[0]:
+            best = (score, anchor, hits)
+        if score == len(offsets):
+            break
+    if best is None:
+        return None, 0
+    _, anchor, hits = best
+    return [h if h is not None else anchor + o for h, o in zip(hits, offsets)], best[0]
+
+
+def score_frames(codec, rx, chunk, wave, search_from, peaks):
     """Decode every frame of one chunk found in rx; one row per frame and microphone selection."""
-    ref = wave[:min(len(wave), 4 * SR), 0]
-    at, quality = locate(rx, ref, search_from)
+    starts, matched = place_chunk(peaks, chunk, search_from)
     rows = []
-    if at is None:
+    if starts is None:
         return rows, search_from
-    for f in chunk["frames"]:
+    quality = matched / len(starts)
+    at = starts[0]
+    for f, start in zip(chunk["frames"], starts):
         prof = codec.profile(f["profile"])
-        lo = max(0, at + f["offset"] - LEAD)
-        window = rx[lo:at + f["offset"] + f["samples"] + TAIL]
+        lo = max(0, start - LEAD)
+        window = rx[lo:start + f["samples"] + TAIL]
         expected = bytes.fromhex(f["payload_hex"])
         selections = {"mic0": (window[:, 0], 1)} if rx.shape[1] == 1 else {
             "mic0": (window[:, 0], 1), "mic1": (window[:, 1], 1), "both": (window.reshape(-1), 2)}
@@ -355,7 +402,7 @@ def score_frames(codec, rx, chunk, wave, search_from):
                              evm=None if not np.isfinite(d["evm_rms"]) else round(d["evm_rms"], 4),
                              clipping=d["clipping"], align_quality=round(quality, 1),
                              level_dbfs=round(20 * np.log10(np.sqrt(np.mean(cap.astype(np.float64) ** 2)) + 1e-12), 1)))
-    return rows, at + len(wave) - 2 * SR
+    return rows, starts[-1] + chunk["frames"][-1]["samples"]
 
 
 def score_sweeps(rx, chunk, wave, search_from):
@@ -426,12 +473,13 @@ def score(folder):
                 out["rx"][r] = {"missing": str(path.name)}
                 continue
             rx = load_rx(path)
+            peaks = chirp_peaks(rx, txw["chunk0"][:4096, 0])
             entry = {"room_tone": room_tone(rx, seg["idle_s"]), "frames": [], "sweeps": {}}
             pos = int((seg["idle_s"] - 5) * SR)
             for c, chunk in enumerate(seg["chunks"]):
                 wave = txw[f"chunk{c}"]
                 if chunk["kind"] == "frames":
-                    rows, pos = score_frames(codec, rx, chunk, wave, pos)
+                    rows, pos = score_frames(codec, rx, chunk, wave, pos, peaks)
                     for row in rows:
                         row["chunk"] = c
                     entry["frames"] += rows
@@ -448,7 +496,7 @@ def score(folder):
             rx = load_rx(p)
             wave = txw[f"chunk{c}"]
             if chunk["kind"] == "frames":
-                rows, _ = score_frames(codec, rx, chunk, wave, 0)
+                rows, _ = score_frames(codec, rx, chunk, wave, 0, chirp_peaks(rx, txw["chunk0"][:4096, 0], own=True))
                 for row in rows:
                     row["chunk"] = c
                 own["frames"] += rows
