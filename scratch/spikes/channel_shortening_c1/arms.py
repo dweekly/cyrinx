@@ -70,14 +70,18 @@ def probe(train_frame, p, ppm):
     return train(x, train_frame.rx, train_frame.cfg, p)
 
 
+def _correlation(a, b):
+    return float(np.dot(a, b) / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-30))
+
+
 def capture_ppm(frames, upto=None):
     """Clock offset of a capture from the spacing of its frames' received known prefixes.
 
     The preamble and training symbols of every frame of one geometry are known, so the received
     copies of two frames correlate at their true spacing whatever the room does. Only frames up
     to and including `upto` (the frame being decoded) are used, since later frames have not
-    arrived when it is decoded, and only received samples up to the end of each frame's training
-    symbols, so no payload sample enters. Returns ppm in the decoder's convention (resampling
+    arrived when it is decoded, and only received samples up to the end of each frame's first training
+    symbol, so no payload sample enters on a path up to one symbol early. Returns ppm in the decoder's convention (resampling
     the capture by +ppm removes it), or 0 with no second usable frame. Uses received audio and
     the schedule's nominal spacing only.
     """
@@ -87,12 +91,18 @@ def capture_ppm(frames, upto=None):
     if len(frames) < 2:
         return 0.0
     first = frames[0]
+    # Frames of one geometry share their preamble and training symbols; a scrambled and an
+    # unscrambled profile of one geometry differ only in the encoder's clip scale (references
+    # correlate at 0.99999), so compatibility is a correlation, not byte equality (review round 2).
     same = [f for f in frames[1:] if f.known_prefix == first.known_prefix
-            and np.array_equal(f.ref_prefix, first.ref_prefix)]
+            and _correlation(f.ref_prefix, first.ref_prefix) >= 0.999]
     if not same:
         return 0.0
     last = same[-1]
-    n = first.known_prefix
+    # Stop one training symbol before the payload: LEAD is the strongest arrival, and an earlier
+    # path (up to one symbol earlier) must not bring payload into the window (review round 2).
+    symbol = (first.known_prefix - corpus.PREAMBLE) // 2
+    n = first.known_prefix - symbol
     a = first.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
     b = last.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
     size = next_fast_len(2 * len(a))

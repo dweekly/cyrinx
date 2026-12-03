@@ -281,8 +281,12 @@ def age_rows(fh, f, earlier_in_capture, ppm, session, probes, probe_frames):
             continue
         seen.add(pr.key)
         tr = probes.get(mic0(pr), pppm, PROBE, "primary")
-        age = f.time - pr.time
+        # Recordings within one session file have no timestamp of their own, so elapsed seconds
+        # between two of them are unknown (None); their order is in `probe_order`/`order`.
+        unknown = pr.archive == f.archive and pr.extra["capture"] != f.extra["capture"]
+        age = None if unknown else f.time - pr.time
         emit(fh, decode_row(test, tr.apply(test), "A2-age", dict(
+            probe_order=list(pr.order), order=list(f.order),
             session=session, probe=pr.key, probe_label=label, age_s=age, probe_family=family(pr.archive),
             test_family=family(f.archive), probe_band=[pr.cfg.f_lo, pr.cfg.f_hi], **tr.figures())))
 
@@ -316,7 +320,7 @@ def age_bin(row):
     if row["probe"].split("/")[0] == row["key"].split("/")[0]:
         return "same session, earlier capture (minutes)"
     for lo, hi, label in AGE_BINS:
-        if lo <= row["age_s"] < hi:
+        if row["age_s"] is not None and lo <= row["age_s"] < hi:
             return f"earlier session, {label}"
     return "earlier session, over 6 h"
 
@@ -340,6 +344,11 @@ def report(out):
     rows = [json.loads(line) for line in _rows_file(out)]
     lines = ["# Comparison 1 scored run", "", f"Run directory `{out.name}`. Retained-replay evidence from recordings; "
              "not an over-the-air run.", ""]
+    if any(r.get("arm") in ("A0", "A1", "A2", "A3") and "untested" not in r and "delivered_bits" not in r
+           for r in rows):
+        lines += ["**Legacy run:** these rows predate the verification mask, so the goodput tables below are "
+                  "padded block throughput (every verified block counted as 256 bytes), not delivered "
+                  "application bits. Superseded; kept as history.", ""]
     summary = {}
     scored = [r for r in rows if r.get("arm") in ("A0", "A1", "A2") and "untested" not in r]
     short = [r for r in scored if r["guard"] < 4096]

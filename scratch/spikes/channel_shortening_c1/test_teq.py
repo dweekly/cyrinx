@@ -161,6 +161,42 @@ def test_capture_ppm_from_frame_spacing(profile2, lock_offset):
     assert arms.capture_ppm(frames, upto=frames[0]) == 0.0
 
 
+def test_capture_ppm_ignores_payload_on_an_earlier_path(profile2):
+    """A direct path 450 samples before a stronger reflection: the window is cut at the
+    reflection, so payload on the direct path must not reach the clock estimate (review round 2)."""
+    prof, payloads, txs = profile2
+    ppm = 30.0
+    h = np.zeros(1200)
+    h[0], h[450] = 0.5, 1.0
+    estimates = []
+    for other in (payloads[1], np.random.default_rng(99).bytes(75 * 256)):
+        tx1 = corpus.codec().encode(prof, other).astype(float)
+        gap = np.zeros(12000)
+        stream = np.concatenate([np.zeros(5000), txs[0], gap, tx1, gap])
+        rx = teq.to_receiver_clock(np.convolve(stream, h)[:len(stream)], ppm)
+        step = len(txs[0]) + 12000
+        frames = []
+        for slot, tx in enumerate((txs[0], tx1)):
+            at = int(round((5000 + 450 + slot * step) * (1 + ppm * 1e-6)))
+            win = rx[at - corpus.LEAD:at + len(tx) + corpus.TAIL][None, :]
+            f = make_frame(prof, other if slot else payloads[0], tx, win, slot)
+            f.offset_s = at / SR
+            frames.append(f)
+        estimates.append(arms.capture_ppm(frames, upto=frames[1]))
+    assert estimates[0] == pytest.approx(ppm, abs=1.0)
+    # Equal up to the transmitter clip, which scales the transmitted prefix by the payload slightly.
+    assert estimates[0] == pytest.approx(estimates[1], abs=1e-3)
+
+
+def test_capture_ppm_pairs_scrambled_and_unscrambled_profiles_of_one_geometry():
+    """Profiles 6 and 1 share a geometry; their reference prefixes differ only in clip scale."""
+    c = corpus.codec()
+    kp = corpus.PREAMBLE + 2 * (2048 + 768)
+    refs = [corpus.reference_prefix(lambda p, pr=c.profile(i): c.encode(pr, p), 75 * 256, kp) for i in (6, 1)]
+    assert not np.array_equal(*refs)
+    assert arms._correlation(*refs) >= 0.999
+
+
 def test_delivered_bits_count_application_bytes_only():
     assert corpus.delivered_bits([True] * 75, 128) == 1024
     assert corpus.delivered_bits([False] + [True] * 74, 128) == 0

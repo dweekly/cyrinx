@@ -51,15 +51,18 @@ def main():
         captures[f.extra["capture"]].append(f)
     shown = 0
     for cap, group in captures.items():
-        ppm = arms.capture_ppm(group)
-        print(f"capture {cap}: {len(group)} frames, ppm from frame spacing {ppm:+.2f}", flush=True)
+        # Before the freeze this used one clock estimate from the whole capture (results/RUNS.md,
+        # development observations); it now uses only frames received by each frame's decode time,
+        # as the scored driver does.
+        print(f"capture {cap}: {len(group)} frames", flush=True)
         trained = None
         if a.mode == "probe":
-            train = group[0]
-            trained = (train, arms.probe(train, p, ppm))
+            trained = (group[0], None)
         for f in group:
             if trained and f is trained[0]:
                 continue
+            if trained:
+                trained = (trained[0], arms.probe(trained[0], p, arms.capture_ppm(group, upto=f)))
             if a.limit is not None and shown >= a.limit:
                 return
             shown += 1
