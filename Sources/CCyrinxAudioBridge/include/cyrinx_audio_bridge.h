@@ -31,6 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cyrinx/cyrinx_link.h"
 #include "cyrinx/cyrinx_stream_rx.h"
 #include "cyrinx/cyrinx_stream_tx.h"
 
@@ -92,6 +93,14 @@ void cyrinx_audio_bridge_destroy(cyrinx_audio_bridge_t *_Nullable bridge);
  * input channels; the bridge does not own either context. NULL detaches. */
 void cyrinx_audio_bridge_attach_rx(cyrinx_audio_bridge_t *_Nonnull bridge, cyrinx_stream_rx_t *_Nullable rx);
 void cyrinx_audio_bridge_attach_tx(cyrinx_audio_bridge_t *_Nonnull bridge, cyrinx_stream_tx_t *_Nullable tx);
+
+/* Exclusive. Attach a live link (cyrinx_link.h) instead of a receiver and a
+ * transmitter: capture then goes to cyrinx_link_push_capture and
+ * cyrinx_link_declare_gap, render comes from cyrinx_link_render. While a link
+ * is attached, attached rx and tx contexts are not used. The link's
+ * channel_count must equal the number of mapped input channels; the bridge
+ * does not own it. NULL detaches. */
+void cyrinx_audio_bridge_attach_link(cyrinx_audio_bridge_t *_Nonnull bridge, cyrinx_link_t *_Nullable link);
 
 /* Exclusive. Device channel index feeding receiver channel 0 (primary) and 1
  * (secondary, or CYRINX_AUDIO_BRIDGE_NO_CHANNEL for mono). Returns 0, or -1 if

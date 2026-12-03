@@ -1,0 +1,362 @@
+# The live link
+
+## In plain English
+
+The pieces that turn audio into messages exist separately: a transmitter that
+plays frames, a receiver that finds and decodes them, and a session engine
+that decides who talks when and what each message looks like on the air. The
+live link puts them in one C object, `cyrinx_link_t`
+(`Sources/CCyrinx/cyrinx_link.c`), so that two devices can find each other,
+connect, and send each other messages, and say exactly what happened to each
+one: whether every frame was played, whether the other side confirmed it holds
+the whole message, or that it arrived only in part.
+
+The session engine is the one protocol authority. It decides roles, turns,
+how a message is cut into pieces, which pieces to send again after a loss, and
+when a message is complete. The link only does what the engine asks (play this
+frame, arm this timer) and tells the engine what it heard. By default a message
+is sent reliably: the receiver reports which pieces it holds after every burst
+of frames, and the sender plays only the missing ones again until the receiver
+confirms the whole message.
+
+It runs the same way on a Mac (`cyrinx-air-link`) and on an Android phone (the
+HIL app's `link` command), with all decoding and encoding on the device that
+plays or records the sound.
+
+What is shown so far is simulation and file-fed runs only. Two links joined by
+a simulated acoustic channel deliver messages both ways, still deliver
+reliably when one block of every frame is damaged, report partial delivery in
+best-effort mode, and give the same bytes every time for the same seed. On
+both bench phones, two links inside the app, with no audio, did the same. No
+message has crossed real air through the engine path yet;
+`scratch/garage/link_smoke.py` is the bench run that would show it. Nothing
+here is qualified.
+
+This builds on two stacks that are not merged: the live link
+(`feature/live-link`, #156 to #161) and the session engine's connections and
+messages (`feature/c3-22-arq`, #166, #170, #171, #172). The live link's
+original stand-in protocol for election, association and transfers is gone;
+`git log` on `feature/live-link` has it.
+
+## What is connected to what
+
+```text
+ application (cyrinx-air-link, the Android link command, tests)
+   | commands: start, stop, send, cancel      events, mailbox claims
+   v                                          ^
+ cyrinx_link_t  (worker thread: cyrinx_link_service)
+   |-- session engine (cyrinx_session.h, ABI 3): lifecycle, discovery, association,
+   |     roles, turns, messages, reliable delivery
+   |     effects executed by the link: OPEN/CLOSE_BEARER, ARM/DISARM_TIMER, TX_CONTROL, TX_BULK
+   |     inputs fed by the link: EFFECT_RESULT, TIMER_FIRED, CONTROL_RECEIVED, BULK_RECEIVED,
+   |       TX_DONE, CONNECT, SEND, CANCEL, CLAIM
+   |-- transmit queue -> streaming transmitter (cyrinx_stream_tx.h)
+   |                     [MFSK bearer: control frames rendered from a link buffer]
+   '-- receive path <- streaming receiver (cyrinx_stream_rx.h)
+                       [MFSK bearer: + control receiver (cyrinx_control.h)]
+   ^ real time: cyrinx_link_push_capture / cyrinx_link_render (audio threads)
+ Apple: CCyrinxAudioBridge -> LiveLinkAudioIO     Android: LinkNative JNI -> LiveLinkAudio
+```
+
+The link owns one engine, one transmitter, one bulk receiver and, for the MFSK
+bearer, one control receiver. It holds the engine's single observation cursor,
+drains and acknowledges every commit as soon as it is made, and turns commits
+into link events.
+
+How each engine interaction is carried out:
+
+| Engine side | What the link does |
+|---|---|
+| `PEER_FOUND` or `PEER_UPDATED` with no live connection | after the step, `CONNECT` with that peer handle. Both ends may ask; the engine elects (the endpoint whose request is answered is the initiator; on a crossing, the smaller wire id answers). A refused `CONNECT` is retried on the next report |
+| `cyrinx_link_send` | `SEND` with `arg0` = the transmit profile, `arg1` = `CYRINX_SESSION_SEND_RELIABLE` unless `CYRINX_LINK_SEND_BEST_EFFORT`, `value` = `256 << 32 \| blocks` (42 for profile 12, 11 for profile 14) |
+| `cyrinx_link_cancel` | `CANCEL` on the engine's transfer id |
+| `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks |
+| `TX_CONTROL` | queued in emission order; on the frame bearer sent as one frame with the control envelope below, on the MFSK bearer in the class the engine names (beacon or capability) |
+| `TX_BULK` | queued in emission order; when its turn comes the bytes are read with `cyrinx_session_read_tx` into a zeroed buffer, checked to be the transmit profile and its whole payload, and enqueued on the transmitter with that profile |
+| `TX_DONE` | reported when the transmitter says the frame's last sample was handed to the sink (completed), or with a failure when it was cancelled or could not be queued |
+| decoded control message | `CONTROL_RECEIVED` with its airtime in ticks |
+| decoded bulk frame | `BULK_RECEIVED`: `data` = blocks x 256 bytes, `aux` = one validity byte per block, `arg1` = 256, `value` = the profile, `arg0` = airtime. The block count is the smaller of the decoder's count and the receive profile's, and the decoder must have written at least that many bytes; both buffers are zeroed before every decode |
+| `CHANGE_CONNECTION` | link `connection` event (states mapped below; the engine's reason in `value`) |
+| `CHANGE_TRANSFER_INFO`, `CHANGE_TRANSFER` | link `transfer` events, one per state change |
+| an inbound transfer `received` with the mailbox bit | `CLAIM` into a free slot of the link's mailbox (zeroed first), then the `received` event with the SHA-256 of the claimed bytes. With no free slot it waits in the engine's mailbox; the engine's own bound then refuses further messages (`MAILBOX_FULL`) |
+
+## Threads and the clock
+
+| Role | Calls | Restrictions |
+|---|---|---|
+| Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
+| Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
+| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one thread of the caller's choosing |
+| Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
+
+Time is the sample clock: the larger of the frames captured (gaps included) and
+the samples rendered, divided by 48 (one tick is 1 ms at 48 kHz). The link never
+reads a wall clock; every engine input carries this tick. A test that drives
+two links with the same samples and the same call pattern gets byte-identical
+events.
+
+Commands only enqueue; `cyrinx_link_service` applies them in order with every
+other input, so a send is admitted, or refused with a reason, at one point in
+the event order. Stopping needs the audio to keep running until the link is
+`stopped`, because the transmitter's flush takes effect in its next render
+call. Wait for the lifecycle in `cyrinx_link_snapshot`, not only the event,
+which a full event queue can drop.
+
+Half-duplex. The engine decides turns; the link adds only a guard: it starts
+nothing while a receiver has found a preamble that is not its own (carrier
+sense) or within `turn_guard_ticks` after a frame. The link does not decode its
+own transmissions as a peer's: it remembers the sample ranges of its last 16
+transmissions and drops any received frame that overlaps one, widened by
+`self_gate_margin_samples` (default 9600, 200 ms) on each side
+(`self_frames_gated`). A beacon that escapes the position gate is dropped by
+sender id and nonce (`self_frames_by_id`); other own messages that escape it
+are refused by the engine (message ids carry the sender's direction, and
+association messages name their sender).
+
+## Bearer mapping and airtime
+
+Chosen at create (`config.bearer`). The default is the frame bearer, because
+desk OFDM frames are what has crossed 20 cm and 63 cm of air in both directions
+(docs/research/desk-distance-2026-11-30.md), while the MFSK control bearer did
+not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
+(docs/CONTROL_BEARER.md).
+
+| Bearer | What carries a control message | Airtime per control message | Receiver |
+|---|---|---|---|
+| `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receiver |
+| `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receiver, both classes |
+
+Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
+(at most 64), the engine's message, then a CRC-32 (zlib) over everything before
+it. Any frame whose first block is valid and starts with `C7` is a control
+frame; anything else is handed to the engine as a bulk frame. Every block of an
+engine bulk frame starts with the engine's data-block header, whose first byte
+is `0x19` or `0x1A` (docs/SESSION_MESSAGES.md), so the two cannot be confused.
+The bulk frame's bytes are the engine's own wire format; the link adds nothing.
+
+The engine needs upper bounds on airtime to plan turns. The link computes them
+at create from the actual profiles and bearer, in ticks:
+
+- bulk airtime = the longer of the two profiles' frames (the peer transmits the
+  other one), plus lead-in, tail and gap padding, `turn_guard_ticks` and a
+  250-tick margin. For profiles 12 and 14 with the defaults: 4,225 + 200 + 500 +
+  250 = 5,175 ticks.
+- control airtime = the same on the frame bearer; on the MFSK bearer the
+  capability-class frame of the chosen geometry plus the same padding.
+- turn lease = 3 control airtimes (announcement and two acknowledgement
+  fragments) plus 4 bulk airtimes, rounded up to a multiple of 256 and capped
+  at 65,280: 36,352 ticks (36.4 s) for profiles 12 and 14 on the frame bearer.
+
+With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
+the price of using the signal that is known to work.
+
+### Engine configuration
+
+| Engine field | Value |
+|---|---|
+| `random_seed` | `config.random_seed` (must be nonzero and distinct per endpoint) |
+| `beacon_interval_ticks`, `beacon_jitter_ticks`, `peer_expiry_ticks` | passed through (defaults 10,000, 10,000, 90,000) |
+| `lbt_guard_ticks` | `turn_guard_ticks` (500) |
+| `turn_lease_ticks`, `control_airtime_ticks`, `bulk_airtime_ticks` | computed as above |
+| `turn_latency_ticks` | 3,000 |
+| `idle_poll_ticks` | `responder_holdoff_ticks` (default now 8,000) |
+| `link_timeout_ticks` | `establish_timeout_ticks` (default now 150,000: the engine refuses a link timeout that does not exceed three turn leases plus latency and a control airtime, 123,231 ticks for profiles 12 and 14 on the frame bearer) |
+| `establish_retry_ticks` | `connect_timeout_ticks` (16,000) |
+| `establish_attempts` | `connect_attempts` (default now 8) |
+| `reassembly_timeout_ticks` | passed through (default now 60,000) |
+| `max_message_bytes` | passed through |
+| `outbound_capacity`, `mailbox_capacity` | the link's, capped at 7 each (the engine requires their sum to be at most 14) |
+| `frames_per_turn`, `max_rounds` | 4 and 16 |
+| `association_flags` | `CYRINX_SESSION_ACCEPT_INBOUND` |
+| `cursor_lease_ticks` | 2^40: the link acknowledges every commit as it is made |
+
+`receipt_timeout_ticks` is no longer used (it must still be nonzero).
+
+### Transfer states and outcomes
+
+Link states and outcomes have the engine's numbering (contract section 6). A
+link transfer id is the link's own, never reused; `value` carries the engine's
+message id; `fragments_total` and `fragments_valid` are the engine's segment
+count and segments done (sent, or acknowledged when reliable, for outbound;
+held, for inbound); `fragment_mask` is all ones (up to 32 segments) when every
+segment is done and 0 otherwise.
+
+| Situation | Sender | Receiver |
+|---|---|---|
+| Delivered, reliable (default) | accepted, rendering, rendered, awaiting receipt, terminal `receipt-confirmed` | (receiving, for more than one segment), terminal `received`, message in the mailbox |
+| Lost blocks, reliable | the same, after the missing segments are played again in later rounds | the same; a message is never delivered with a missing piece |
+| Lost final receipt, reliable | the next round is the announcement alone; the receiver repeats the receipt; `receipt-confirmed` | one `received` and one mailbox entry |
+| No receipt within 16 rounds | terminal `partial` (some segments acknowledged) or `failed`, reason `retries-exhausted` | `partial` or `failed` after its reassembly timeout |
+| Best effort (`CYRINX_LINK_SEND_BEST_EFFORT`) | terminal `best-effort-complete` once every frame was played | `received` when every segment arrived, otherwise `partial` (reason `timeout`) after `reassembly_timeout_ticks`; nothing in the mailbox |
+| Cancelled | `cancelled` with the stage (before, during or after render) | as the engine's rules say (docs/SESSION_MESSAGES.md); not tested through the link |
+| Disconnect | every open transfer `cancelled`, connection `closed` (`value` = the engine's `LOCAL_CLOSE`) | connection `closed`, reason `remote-close` |
+| Stop | every open transfer `cancelled`, connection `closed`, then `stopped` | not tested through the link: the peer's connection ends on the engine's close message if it was played before the flush, otherwise by its link timeout. Disconnect first for an orderly close |
+
+Link reasons map engine reasons: association, link and reassembly timeouts are
+`timeout`; local close, stop and run end are `stopped`; new reasons
+`retries-exhausted` (19), `connection-ended` (20), `block-conflict` (21),
+`remote-close` (22) and `engine` (23, any other engine reason; the connection
+event's `value` and a rejection's `value` carry the engine's own reason).
+
+Partial bytes are never handed to the application as a message.
+
+### Unauthenticated input
+
+Everything a peer sends is unauthenticated. Since the engine reassembles,
+docs/SESSION_MESSAGES.md ("What an unauthenticated peer can still do") is the
+account of what a forger can and cannot do, including forged receipts. The link
+adds: every buffer handed to the engine is zeroed before use and bounded by
+the decoder's counts; the mailbox slot is zeroed before a claim and after a
+failed one; received text is escaped before either tool prints or logs it
+(`LiveLinkText.terminalSafe`, `LinkText.terminalSafe`); the JSON logs keep the
+raw text.
+
+## Limits
+
+| Resource | Limit | When full |
+|---|---|---|
+| Message | `max_message_bytes`, 1 to 65,536; the engine also refuses more than 1,024 segments (248 bytes each) or more than 64 frames | `send` refused with `INVALID_ARGUMENT` over the configured size; an empty message or one the engine refuses gets a `rejected` event, `too-large` |
+| Accepted outbound messages | `outbound_capacity`, 1 to 16 (default 4); the engine holds at most 7 | `rejected` event, `queue-full` |
+| Mailbox | `mailbox_capacity`, 1 to 16 (default 4), plus the engine's (at most 7) | inbound `failed(mailbox-full)`; a reliable sender ends `partial` or `failed` with `remote-refused` |
+| Commands | `command_capacity`, 1 to 64 (default 16) | the command call returns `ERR_BUSY` |
+| Events | `event_capacity`, 1 to 256 (default 64) | dropped and counted; one `events-lost` event follows as soon as a slot is free. Mailbox entries are unaffected, and `cyrinx_link_mailbox_peek` finds one whose events were lost |
+| Pending transmissions | 32 | the engine gets `TX_DONE` with a failure |
+| Own-transmission history | 16 ranges | the oldest is forgotten |
+| Clock positions | below 2^62 samples | the real-time call is refused and changes nothing |
+| Profiles | 48 kHz, payload 1 to 64 whole 256-byte blocks | `create` returns `UNSUPPORTED` |
+
+Memory: the link allocates only in `cyrinx_link_create`, through the injected
+allocator when one is given, which also goes to the engine and the bulk
+receiver. The transmitter and the control receiver take no allocator and use
+the C library's at create. After create the link itself allocates nothing; the
+transmitter's prepare and the receivers' decode allocate transient memory on the
+worker, as their own documents say. The engine's message memory is
+`max_message_bytes * (1 + outbound + mailbox)` plus 16,832 bytes, allocated
+twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
+mailbox buffers, each `max_message_bytes`. The total has not been measured.
+
+## Tests
+
+All in Swift Testing, under `Tests/CyrinxTests`, and run by
+`./scripts/test-sanitizers.sh` like the rest of the suite.
+
+- `LinkVirtualChannel.swift` joins two links: each end hears the other after a
+  delay, with one echo, seeded noise, an optional clock offset by linear
+  resampling, and optional silenced spans. It also hears its own output. Only
+  the sample clock drives it. Profile 12 from A, 14 from B.
+- `CyrinxLinkEngineTests`:
+  - one block of every bulk frame damaged after the real decoder (bits flipped
+    inside the block and its validity byte cleared, through the test hook
+    `cyrinx_link_set_rx_filter`), a four-frame message each way, reliable: both
+    delivered hash-correct and claimed byte for byte. Each end heard 5 frames
+    (4 plus one retransmission), 131 s of simulated audio for both exchanges;
+  - 20,000 bytes each way (81 segments: 2 frames of profile 12 from A, 8 of
+    profile 14 from B) with the same damage: both delivered hash-correct; A's
+    message took 3 frames, B's 9, 151 s of simulated audio in all;
+  - the same damage, best effort, two frames: the sender reports
+    `best-effort-complete`, the receiver `partial` with fewer segments than the
+    total, nothing in the mailbox, no `received` and no `receipt-confirmed`;
+  - a lost final receipt (everything the receiver plays from its `received`
+    event until its first transmission ends is silenced): the sender still ends
+    `receipt-confirmed`, the receiver has exactly one `received`, and the claim
+    matches;
+  - a disconnect: this end `closed`, the peer `closed` with `remote-close`,
+    and a second disconnect refused;
+  - two seeds with damage, each run twice: identical events and audio.
+- `CyrinxLinkExchangeTests`: delivery with receipts both ways for 1 byte, one
+  full frame and three frames' worth; a 40 ppm clock offset with stronger echo
+  and noise; simultaneous and staggered starts converging on complementary
+  roles; 1.5 s of silence inside a one-frame reliable message (sent again and
+  delivered once); 1.5 s of silence inside the middle frame of a best-effort
+  message (`partial`, nothing in the mailbox); cancel during render; the MFSK
+  bearer at S120_K45; stop mid-session; two sends after 7 s idle.
+- `CyrinxLinkHostileTests`: frames in the retired stand-in's format, forged
+  after a real message, create no transfer and deliver nothing.
+- `CyrinxLinkContractTests`: layouts, every configuration refusal, NULL and
+  out-of-range arguments, command and event queue limits, allocator calls only
+  at create, noise, NaN and infinities, and self-reception with and without the
+  position gate.
+- `CyrinxLinkDeterminismTests`: 100 seeds each run twice over their first 20 s,
+  compared byte for byte over every event and every rendered sample; three
+  seeds the same way through a whole exchange (200 s budget).
+- `LiveLinkTextTests` and the Android `LinkTextTest`: escape sequences, C1
+  controls and bidirectional overrides become visible.
+
+## Tools
+
+```sh
+# No sound: two links in one process through a simulated channel.
+swift run cyrinx-air-link --dry-run --send-text "hello" --out /tmp/link-dry
+swift run cyrinx-air-link --dry-run --send-file /tmp/msg20k.bin --seconds 400 --out /tmp/link-dry-20k
+
+# Acoustic bench only: plays and records.
+swift run -c release cyrinx-air-link --send-text "hello from the Mac" --speakers right --seconds 240 --out /tmp/link
+
+# Android, debug build: no audio, two links on the phone.
+adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link_selftest --es request_id selftest-1 \
+    --ei seconds 300
+# Android, acoustic bench only: plays and records.
+adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id link-1 \
+    --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2
+
+# The bench exchange: takes the audio lock, starts both ends, prints a pass/fail table.
+.venv/bin/python scratch/garage/link_smoke.py --serial 38291JEHN00306 --speakers both
+# 20,000 bytes each way: a file from the Mac, generated bytes from the phone.
+.venv/bin/python scratch/garage/link_smoke.py --serial 38291JEHN00306 --mac-file /tmp/msg20k.bin \
+    --phone-size 20000 --seconds 360
+```
+
+`cyrinx-air-link` prints one line per event with the message's SHA-256. It
+writes `events.jsonl`, `received-<transfer>.bin` and `summary.json`, and exits
+0 only when at least one message was delivered. The Android `link` command
+logs `link event:` lines and writes `<out_name>.events.jsonl`,
+`<out_name>.received-<transfer>.bin` and `<out_name>.summary.json` in the app's
+files directory. Neither changes a volume. The phone's `link` command sends
+`send_text`, or with `--ei send_size N` N generated bytes (a fixed LCG,
+`LinkCommands.generatedMessage`, which `link_smoke.py --phone-size` computes
+too), reliably unless `--ez best_effort true`. `link_smoke.py --mac-file` sends
+a file of up to 32,768 bytes from the Mac. The phone's `send_size` and
+`best_effort` options have been built and unit-tested but not run on a phone,
+since they need audio.
+
+## What has and has not been shown
+
+Shown, in simulation and file-fed runs only:
+
+- Discovery, the engine's association and role election, reliable delivery
+  with receipts in both directions, recovery from one damaged block per frame
+  and from a lost receipt, best-effort partial outcomes, cancellation and stop,
+  through the C link, the session engine and the streaming contexts on a
+  simulated channel.
+- Byte-identical runs per seed.
+- The Mac dry run (`--dry-run`, 2026-12-01): a short text each way delivered
+  and confirmed with matching hashes in 77.2 s of simulated audio; a 20,000-byte
+  file from the Mac (81 segments, 2 frames of profile 12) with a short reply,
+  both confirmed, in 81.4 s.
+- On a Pixel 7a and a Moto G (2026), `link_selftest` (2026-12-01): two links
+  inside the app exchanged and confirmed a message each way through the JNI
+  binding and the engine, with no audio: 73.2 s of simulated audio in 6.1 s
+  and 10.4 s respectively. The Pixel's first launch after the install produced
+  no log line for the command at all; a second launch passed. The cause was
+  not found.
+
+Not shown:
+
+- Any exchange over the air through the engine path. `link_smoke.py` has not
+  been run on it.
+- Whether the computed airtimes, the 3,000-tick turn latency, carrier sense and
+  the self-gate margin suit real devices, whose capture and render clocks are
+  offset by an unknown latency.
+- Block loss as the real decoder reports it on a real channel. The damage
+  tests clear validity bytes after decoding; the PCM channel itself did not
+  produce single-block losses (silencing up to 1,024 samples of a frame damaged
+  no block).
+- More than one peer at a time, route-loss handling, or iOS.
+
+## What should change elsewhere
+
+- The engine's open review items (#170, #172) apply here unchanged; the link
+  does not decide them.
+- The bulk receiver could expose the start of a pending frame, so that carrier
+  sense could tell an own echo from a peer's frame by position instead of by
+  whether the link is transmitting.

@@ -20,6 +20,7 @@ let package = Package(
         .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"]),
         .executable(name: "cyrinx-air-send", targets: ["AirSend"]),
         .executable(name: "cyrinx-air-receive", targets: ["AirReceive"]),
+        .executable(name: "cyrinx-air-link", targets: ["AirLink"]),
         .executable(name: "cyrinx-diag-json", targets: ["DiagJSON"])
     ],
     targets: [
@@ -101,6 +102,11 @@ let package = Package(
             name: "AirReceive",
             dependencies: ["Cyrinx"],
             path: "Examples/AirReceive"
+        ),
+        .executableTarget(
+            name: "AirLink",
+            dependencies: ["Cyrinx"],
+            path: "Examples/AirLink"
         ),
         // Prints a diagnostic support bundle as JSON (docs/DIAGNOSTICS.md).
         .executableTarget(
