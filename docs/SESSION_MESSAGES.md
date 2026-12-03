@@ -264,9 +264,12 @@ Reliable delivery (C3-22):
   `turn_latency_ticks` after its last round would have been planned, so a
   receipt sent just before the turn came back still counts. Planning
   reserves the airtime of the acknowledgements owed.
-- **States.** `rendering` at the first `TX_DONE`; `rendered` and
-  `awaitingReceipt` together once every segment was played once; progress
-  (`segments_done`) counts acknowledged segments. A receipt ends it
+- **States.** `rendering` at the first `TX_DONE`; `rendered` once every
+  segment was handed to the sink, and `awaitingReceipt` in the next reducer
+  turn; progress (`segments_done`) counts acknowledged segments. A receipt
+  or refusal that arrives before that turn publishes `awaitingReceipt` first,
+  in the same commit, so an observer always sees rendered, awaitingReceipt,
+  then the outcome (contract section 6.2; the rule since #220). A receipt ends it
   `receiptConfirmed`; a refusal ends it `partial` or `failed`,
   `REMOTE_REFUSED`; `CANCEL` while awaiting is `cancelled`,
   `CANCEL_AFTER_RENDER`.

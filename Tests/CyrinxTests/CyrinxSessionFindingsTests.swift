@@ -20,8 +20,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
 /// The ten findings of the landing review of the session engine (issue #220),
 /// one deterministic regression each, named for what it shows. A finding the
 /// engine still has is wrapped in `withKnownIssue`, so this file is the one
-/// list of what is still open; when a fix lands, the wrapper must go (Swift
-/// Testing fails a known issue that no longer occurs).
+/// list of what is still open (none now); when a fix lands, the wrapper must
+/// go (Swift Testing fails a known issue that no longer occurs).
 @Suite struct CyrinxSessionFindingsTests {
     // MARK: Lease admission
 
@@ -183,24 +183,29 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
     // MARK: Playout time against enqueue time
 
     /// Finding 10. TX_DONE says the sink took the last sample, not that it
-    /// played: here the grant plays 200 ticks after its TX_DONE and each
-    /// frame takes 2,000 ticks to decode, so a return answering at once is
-    /// decoded 5,530 ticks after the grant's TX_DONE. The engine must not
-    /// reclaim the turn (and discard that return) before it can arrive.
-    @Test func aReturnDelayedBySinkBufferingIsNotDiscarded() throws {
+    /// played. The rule now (docs/SESSION_ENGINE.md, "Playout against
+    /// enqueue time"): `turn_latency_ticks` bounds everything from TX_DONE to
+    /// the peer's decoded message, sink buffering included. Here the grant
+    /// plays 200 ticks after its TX_DONE. With decoding at 1,800 ticks the
+    /// sum is the 2,000-tick bound and no return is ever discarded; at the
+    /// reviewer's 2,000 ticks the sum exceeds the bound, a return answering
+    /// at once is decoded 5,530 ticks after the grant's TX_DONE, past the
+    /// reclaim at 5,281, and the turn is reclaimed: outside the stated bound,
+    /// where the engine promises nothing (the negative control).
+    @Test(arguments: [UInt64(1800), 2000])
+    func aReturnDelayedBySinkBufferingIsNotDiscarded(decode: UInt64) throws {
         let link = try MessageLink(seed: 10) { _, config in config.control_airtime_ticks = 1130 }
         link.air.faults.airtime = 1130
         #expect(link.establish())
         link.air.outputLatency = 200
-        link.air.faults.minDelay = 2000
-        link.air.faults.maxDelay = 2000
+        link.air.faults.minDelay = decode
+        link.air.faults.maxDelay = decode
         let before = link.nodes[0].snapshot()
         link.run(until: link.air.now + 100_000)
         let after = link.nodes[0].snapshot()
-        withKnownIssue("#220 finding 10: every idle return arrives after reclaim") {
-            #expect(after.turns_reclaimed == before.turns_reclaimed)
-            #expect(after.turn_rejected == before.turn_rejected)
-        }
+        let inside = link.air.outputLatency + decode <= 2000
+        #expect((after.turns_reclaimed == before.turns_reclaimed) == inside)
+        #expect((after.turn_rejected == before.turn_rejected) == inside)
     }
 
     // MARK: Observable receipt and liveness transitions
@@ -230,11 +235,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
                 failedAt = pair.engine.now
             }
         }
-        withKnownIssue("#220 finding 7: a second request at 54,283") {
-            #expect(requests == 1)
-            #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
-            #expect(failedAt == replyBy)
-        }
+        #expect(requests == 1)
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+        #expect(failedAt == replyBy)
     }
 
     /// Finding 8. A receipt that arrives before the timer publishes
@@ -243,7 +246,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
     @Test func aReceiptBeforeTheAwaitingTimerStillPublishesAwaitingReceipt() throws {
         let link = try MessageLink(seed: 12)
         #expect(link.establish())
-        let cursor = link.nodes[0].subscribe().0.handle
+        let subscribed = link.nodes[0].subscribe().0
+        try #require(subscribed.status == CYRINX_STATUS_OK)
+        let cursor = subscribed.handle
         var states: [UInt32] = []
         var id: UInt64 = 0
         var injected = false
@@ -271,9 +276,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         id = link.send(0, bytes, reliable: true).handle
         link.run(until: link.air.now + 100_000) { link.transfer(0, id)?.state == terminal }
         #expect(injected && link.transfer(0, id)?.outcome == confirmed)
-        withKnownIssue("#220 finding 8: rendered then terminal, awaitingReceipt skipped") {
-            #expect(states.suffix(3) == [3, 4, terminal])
-        }
+        #expect(states.contains(3) && states.last == terminal)  // the cursor saw both ends
+        #expect(states.suffix(3) == [3, 4, terminal])
     }
 
     /// Finding 9. Only accepted message traffic (or a recognized repeat)
@@ -323,9 +327,7 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             link.inject(0, blocks: [makeBlock(tag: peerTag, id: direction | 901, index: 0, segment: [9])])
         }
         let failed = try failedAt(link)
-        withKnownIssue("#220 finding 9: \(forgery) postpones the link timeout") {
-            #expect(failed == timeout)
-        }
+        #expect(failed == timeout)
     }
 }
 

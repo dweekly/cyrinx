@@ -84,6 +84,7 @@ typedef struct session_messages {
     bool grace_this_turn;                   /* the head's grace turn was granted from this turn */
     bool refill;                            /* an acknowledgement came during an announcement-only round */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
+    uint64_t decoded_by;  /* the head's last data frame can have been decoded by this tick */
     /* The transmission in flight. */
     uint64_t tx_transfer;
     uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE or SESSION_WIRE_DATA */
@@ -126,6 +127,7 @@ typedef struct session_connection {
     uint32_t association;  /* 24-bit association id */
     uint8_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
     bool requesting;       /* this endpoint sends association requests */
+    bool last_request;     /* requester: the request on the air or sent last is the final one */
     bool accept_pending;   /* responder: an acceptance is owed */
     bool close_pending;    /* closing: CLOSE not yet sent */
     bool peer_pending;     /* initiator: the responder's last return said it has more to send */
