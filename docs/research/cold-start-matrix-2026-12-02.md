@@ -223,6 +223,17 @@ Per attempt:
 | F5 | Pixel with Moto | lower | pass | pixel->moto | 16.3 | 29.3 | 44.4 | 54.2 | pass | `b1-F5-20261202-205815` |
 | | | | | moto->pixel | 5.9 | 21.6 | 63.0 | 72.7 | pass |  |
 
+### Would a longer guard rescue the Pixel-to-Mac direction?
+
+Asked after block 1 (the coordinator's suggestion: repeat cell D with the Pixel sending desk profile
+13 or 14). The Pixel already sends profile 14 by default: of the five desk profiles it has the
+longest guard (8,192 samples, 170.7 ms, shared with 13 and 15) and the lowest-order modulation
+(QPSK). Profile 13 has the same guard over the full 300 Hz to 23 kHz band, and at full volume in
+matrix round 1 it recovered 0 of 32 blocks from the Pixel at the Mac, where profile 14 recovered 11
+of 11. So no registered profile offers this direction a longer guard than it already had, and the
+repeat was not run. The evidence above points elsewhere: the noise at the Mac's microphone (below, under
+other work on the same Mac) and the level the Pixel puts out at 13 of 25.
+
 ### Recordings of the low-volume Mac-with-Pixel failures
 
 For anyone testing receive-side processing offline (channel shortening, for example): the five
