@@ -19,11 +19,12 @@ over-the-air evidence. Written 2026-12-02 by an agent.
   Pixel 7a across the desk, all for the better (lower error everywhere, one more block on one
   frame, checked against the bytes sent). Because it changes results on real recordings, it waits
   for the owner (pull request #231).
-- **A dead first microphone lost the frame (reproduced, fixed).** With two microphones, the receiver
-  synchronized on the first one only and chose between the first alone and both combined, never
-  the second alone. A frame that only the second microphone heard was lost. The receiver now also
-  tries synchronizing on the second microphone and keeps that result when its known pilot tones
-  fit clearly better, and says so in the result.
+- **A dead first microphone lost the frame (reproduced; fix in pull request #238).** With two
+  microphones, the receiver synchronized on the first one only and chose between the first alone
+  and both combined, never the second alone. A frame that only the second microphone heard was
+  lost. Pull request #238 makes the receiver also try synchronizing on the second microphone and
+  keep that result when its known pilot tones fit clearly better, and say so in the result; a
+  decoder without that change still loses such a frame.
 - **The chirp's own echo spills into the first training symbol (reproduced, small; issue filed).** The
   silence after the opening chirp is the same 43 ms for every profile. In a simulated reverberant
   room the chirp's echo does reach the first of the two training symbols far more than the
@@ -126,7 +127,7 @@ with a silent primary decoded, because a window timed on silence started early b
 guard. Swapping channels changed the result. The streaming receiver delivered the frame with no
 valid block. Attenuated primaries (-20, -40 dB) decoded through the combined path.
 
-**Fix.** With two inputs the decoder decodes twice, synchronized on each input in turn (the second
+**Fix (pull request #238).** With two inputs the decoder decodes twice, synchronized on each input in turn (the second
 run swaps the inputs), each run choosing alone-or-combined as released. The second run's result is
 kept only when the held-out pilot error of the path it chose is below 0.95 of the first's (the same
 margin the released policy asks of combining over the primary), or the first found no frame.
@@ -196,11 +197,15 @@ checks use it:
   receiver's 512-sample tail arrive, which is after the gate ends once the delay exceeds about 189
   ms (9600 - 512 samples).
 
-**Test.** `Tests/CyrinxTests/CyrinxSelfEchoGateTests.swift`: one link alone, hearing its own output at
-gain 0.4 after a playout delay plus a 100 ms tail (five taps 20 ms apart, each half the last), for
-60 s; and two links exchanging one 100-byte message each way with the delay on both the own and
-the peer path. 321 and 342 ms are AudioTrack buffer capacities when full, not measured playout
-delays, so the delays here are hypothetical: 0, 100, 150, 200, 250, 350 ms.
+**Test.** Exploratory runs (numbers below): one link alone, hearing its own output at gain 0.4
+after a playout delay plus a 100 ms tail (five taps 20 ms apart, each half the last), for 60 s at
+0, 100, 150, 200, 250 and 350 ms; and two links exchanging one 100-byte message each way with the
+delay on both the own and the peer path, at 2, 150 and 350 ms. 321 and 342 ms are AudioTrack buffer
+capacities when full, not measured playout delays, so the delays are hypothetical. The committed
+guard, `Tests/CyrinxTests/CyrinxSelfEchoGateTests.swift`, is a shorter rerun: 30 s alone at 0, 150,
+200 and 350 ms, requiring at least one transmission, every own frame dropped by position and none
+reaching the sender-id check; and the exchange at 2 and 350 ms, requiring both messages delivered
+byte for byte. It does not include the carrier-sense trace.
 
 **Result.** Own frames dropped by the position gate: 5 of 5 at every delay; none reached the
 sender-id check; no peer was ever reported. With a temporary trace at the carrier-sense transition
@@ -245,5 +250,12 @@ The reviewer's comb-filter consequence was not tested.
 
 ## Reproduce
 
-- `swift test --filter "CyrinxReflectionLockTests|CyrinxSecondaryMicrophoneTests|CyrinxSelfEchoGateTests"`
-- `.venv/bin/python scripts/check-batch-replay.py` (with the retained archive) for the replay table.
+- Claim 1, on the branch of pull request #231 (`fix/earliest-arrival-lock`):
+  `swift test --filter CyrinxReflectionLockTests`, and `.venv/bin/python scripts/check-batch-replay.py`
+  with the retained archive for the replay table (compare with the same command on `main`).
+- Claim 2, on the branch of pull request #238 (`fix/secondary-microphone`), or on `main` once it is
+  merged: `swift test --filter CyrinxSecondaryMicrophoneTests`.
+- Claim 4, here: `swift test --filter CyrinxSelfEchoGateTests` (the shorter guard; the carrier-sense
+  trace was a temporary `fprintf` in `sense_carrier` and is not in the repository).
+- Claim 3 was measured with an exploratory C program that is not committed; its method is in that
+  section.

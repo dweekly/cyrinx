@@ -59,6 +59,7 @@ struct CyrinxSelfEchoGateTests {
             let run = try Self.runAlone(delayMs: delayMs, seconds: 30)
             // Every own frame overlaps its own transmission, so the position gate drops it at
             // any of these delays and none reaches the sender-id check.
+            #expect(!run.starts.isEmpty, "delay \(delayMs) ms: it transmitted")
             #expect(run.gated == UInt64(run.starts.count) && run.byID == 0, "delay \(delayMs) ms")
             lines.append(
                 "delay \(delayMs) ms: transmissions at \(run.starts) ms, gated \(run.gated), "
@@ -70,7 +71,7 @@ struct CyrinxSelfEchoGateTests {
 
     /// Two links exchanging one short message each way, where each device's own output reaches
     /// its own microphone, and the peer's, `delayMs` after it is handed to the device (the playout
-    /// delay applies to both paths). Reports whether both messages completed and when.
+    /// delay applies to both paths). Both messages are delivered byte for byte.
     @Test func exchangeAgainstPlayoutDelay() throws {
         var lines: [String] = []
         for delayMs in [2, 350] {
@@ -78,10 +79,12 @@ struct CyrinxSelfEchoGateTests {
             options.selfDelay = delayMs * 48
             options.delay = delayMs * 48 + 96
             let pair = try makeLinkPair(seed: 41, options: options)
-            let done = exchange(
-                pair, fromA: linkTestPayload(100, seed: 1), fromB: linkTestPayload(100, seed: 2), seconds: 200
-            )
+            let fromA = linkTestPayload(100, seed: 1)
+            let fromB = linkTestPayload(100, seed: 2)
+            let done = exchange(pair, fromA: fromA, fromB: fromB, seconds: 200)
             #expect(done, "delay \(delayMs) ms")
+            try expectDelivered(fromA, from: pair.a, to: pair.b)
+            try expectDelivered(fromB, from: pair.b, to: pair.a)
             let a = pair.a.snapshot()
             let b = pair.b.snapshot()
             lines.append(
