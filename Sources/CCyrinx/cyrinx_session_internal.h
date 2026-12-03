@@ -294,6 +294,13 @@ struct cyrinx_session_engine {
     uint32_t queue_head;
     uint32_t queue_count;
 
+    /* Per-step ceilings (CYRINX_SESSION_MAX_EFFECTS and _CHANGES unless a
+     * test lowered them) and whether this step reached one. */
+    uint32_t max_effects;
+    uint32_t max_changes;
+    bool output_overflow;
+    cyrinx_session_effect_t scratch_effect; /* written instead of an effect over the ceiling */
+
     /* Per-step scratch. */
     cyrinx_session_event_t pending;
     cyrinx_session_step_result_t *result;
@@ -305,8 +312,10 @@ uint64_t session_add_ticks(uint64_t now, uint64_t ticks);
 uint64_t session_issue_token(cyrinx_session_engine_t *session);
 uint64_t session_jitter(cyrinx_session_engine_t *session, uint64_t span);
 uint64_t session_next_random(cyrinx_session_engine_t *session);
-void session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flags, uint64_t token,
-                  uint64_t deadline);
+/* Request an effect; returns it for the caller to fill in (a scratch effect,
+ * never NULL, when the step's ceiling is reached: the step then fails). */
+cyrinx_session_effect_t *session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flags,
+                                      uint64_t token, uint64_t deadline);
 void session_add_change(cyrinx_session_engine_t *session, uint32_t kind, uint32_t state, uint32_t reason,
                         uint32_t detail, uint64_t handle, uint64_t value);
 void session_commit(cyrinx_session_engine_t *session);

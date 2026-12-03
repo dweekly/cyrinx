@@ -455,7 +455,7 @@ single cursor:
 
 | Resource | Limit | When full |
 |---|---|---|
-| Effects per step, changes per commit | 16, 64 (`CYRINX_SESSION_MAX_EFFECTS`, `_CHANGES`) | Cannot happen by construction; the engine aborts rather than drop one |
+| Effects per step, changes per commit | 16, 64 (`CYRINX_SESSION_MAX_EFFECTS`, `_CHANGES`) | Not reached by design. Should a step reach one, the library does not abort (since #220): the commit that lost a change is not published, the step's effects are withdrawn, and a starting or running run fails with `INTERNAL_LIMIT` (host status `ERR_INTERNAL`, also the step's `reason`); a stopping run is asked again to close its bearer. `cyrinx_session_set_output_limits` (a test hook) lowers the ceilings so tests reach both paths |
 | Retained commits per cursor | `event_queue_capacity`, 1 to 64, default 32 | Sticky overflow, counted in `events_dropped`, cleared only by rebase |
 | Completed-run records | 4 (`CYRINX_SESSION_MAX_RUN_RECORDS`) | `START` refused with `HISTORY_FULL` until acknowledged or lease expiry |
 | Live cursors | 1 | `SUBSCRIBE` refused with `ERR_BUSY` until release or lease expiry |

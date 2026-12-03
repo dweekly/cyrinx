@@ -643,8 +643,8 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
     session->tx_kind = SESSION_TX_TRANSFER;
     session->msg.tx_transfer = transfer->id;
     session->msg.tx_message = SESSION_WIRE_ANNOUNCE;
-    session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
-    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    cyrinx_session_effect_t *effect =
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     effect->length = SESSION_WIRE_ANNOUNCE_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
     session_announce_encode(&announce, (uint16_t)session->service_id, effect->control);
@@ -685,8 +685,8 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     msg->turn_frames++;
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_TRANSFER;
-    session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token, 0);
-    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    cyrinx_session_effect_t *effect =
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token, 0);
     effect->length = msg->tx_frame_length;
     effect->profile_id = transfer->profile_id;
     effect->block_bytes = transfer->block_bytes;
@@ -776,8 +776,8 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
     msg->tx_message = SESSION_WIRE_ACK;
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_TRANSFER;
-    session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
-    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    cyrinx_session_effect_t *effect =
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     effect->length = (uint32_t)session_ack_encode(&ack, (uint16_t)session->service_id, effect->control);
     effect->control_class = effect->length <= SESSION_WIRE_ANNOUNCE_SIZE ? CYRINX_CONTROL_CLASS_BEACON
                                                                          : CYRINX_CONTROL_CLASS_CAPABILITY;

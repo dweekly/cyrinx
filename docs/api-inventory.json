@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1801,
+   "experimental": 1803,
    "replace": 126,
    "retain": 45
   },
@@ -2834,6 +2834,30 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_session_reason_t.CYRINX_SESSION_REASON_INTERNAL_LIMIT",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_session_reason_t.CYRINX_SESSION_REASON_INTERNAL_LIMIT",
+   "declaration": "CYRINX_SESSION_REASON_INTERNAL_LIMIT",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 47,
+   "ordinal": 47,
+   "fingerprint": "748d1b576df9348bed45fc7c33391e3653caa72212a5cfafda8c89bd655190b9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Added with manual-profile best-effort messages (C3-19, docs/SESSION_MESSAGES.md): the host reads the bytes of the bulk frame a TX_BULK effect asks it to send; experimental, no compatibility promise.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"
@@ -7893,6 +7917,30 @@
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
    "fingerprint": "eb6fd0e3eed9135fb844f3b9f5f5ca7c2b199b31740fad6fa71bd959f1e367c9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Added with manual-profile best-effort messages (C3-19, docs/SESSION_MESSAGES.md): the host reads the bytes of the bulk frame a TX_BULK effect asks it to send; experimental, no compatibility promise.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_session_set_output_limits",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_session_set_output_limits",
+   "declaration": "cyrinx_abi_status_t cyrinx_session_set_output_limits(cyrinx_session_engine_t *session, uint32_t max_effects, uint32_t max_changes);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "e690ce3679f3b7d41444ab889a881c872cd3c6d7db8b9ec105c19d52f4640dd4",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

@@ -100,8 +100,12 @@ typedef enum {
     CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
     CYRINX_SESSION_REASON_BLOCK_CONFLICT = 45,     /* inbound: a held block arrived again with other bytes */
     /* Connections (C3-18): */
-    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46 /* the leader's longest lease is shorter than the
-                                                      follower's return time */
+    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46, /* the leader's longest lease is shorter than the
+                                                       follower's return time */
+    /* A per-step ceiling (CYRINX_SESSION_MAX_EFFECTS or _CHANGES) was reached:
+     * the run failed rather than drop an effect or a change (never expected;
+     * the host status is CYRINX_STATUS_ERR_INTERNAL). */
+    CYRINX_SESSION_REASON_INTERNAL_LIMIT = 47
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -608,6 +612,14 @@ CYRINX_API cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engi
  * (overflow reached) or is no longer valid. */
 CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session,
                                                          uint64_t cursor, cyrinx_session_event_t *out_event);
+
+/* Test hook: lower the per-step ceilings on effects (1 to
+ * CYRINX_SESSION_MAX_EFFECTS) and changes per commit (1 to
+ * CYRINX_SESSION_MAX_CHANGES), 0 restoring each, so a test can reach the
+ * INTERNAL_LIMIT failure the full ceilings are designed never to reach.
+ * Applications never call it. Reaching a ceiling restores both. */
+CYRINX_API cyrinx_abi_status_t cyrinx_session_set_output_limits(cyrinx_session_engine_t *session,
+                                                                uint32_t max_effects, uint32_t max_changes);
 
 /* Copy the bytes of the bulk frame in flight, the TX_BULK effect with this
  * epoch and token, into out[0..capacity); *out_length receives the effect's

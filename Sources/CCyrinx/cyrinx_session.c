@@ -110,13 +110,17 @@ static bool after(uint64_t epoch_a, uint64_t generation_a, uint64_t epoch_b, uin
     return epoch_a > epoch_b || (epoch_a == epoch_b && generation_a > generation_b);
 }
 
-void session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flags, uint64_t token,
-                  uint64_t deadline) {
+cyrinx_session_effect_t *session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flags,
+                                      uint64_t token, uint64_t deadline) {
     cyrinx_session_step_result_t *result = session->result;
     /* The per-step ceiling is a design bound that the handlers never exceed.
-     * Dropping an effect silently would hide a defect, so abort instead. */
-    if (result->effect_count >= CYRINX_SESSION_MAX_EFFECTS) {
-        abort();
+     * Should one be reached, nothing is dropped silently and the library
+     * never aborts: the step fails the run with INTERNAL_LIMIT instead
+     * (output_fault), and the caller writes into a scratch effect. */
+    if (result->effect_count >= session->max_effects) {
+        session->output_overflow = true;
+        memset(&session->scratch_effect, 0, sizeof(session->scratch_effect));
+        return &session->scratch_effect;
     }
     cyrinx_session_effect_t *effect = &result->effects[result->effect_count++];
     effect->kind = kind;
@@ -124,13 +128,15 @@ void session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flag
     effect->epoch = session->epoch;
     effect->token = token;
     effect->deadline = deadline;
+    return effect;
 }
 
 void session_add_change(cyrinx_session_engine_t *session, uint32_t kind, uint32_t state, uint32_t reason,
                         uint32_t detail, uint64_t handle, uint64_t value) {
     cyrinx_session_event_t *pending = &session->pending;
-    if (pending->change_count >= CYRINX_SESSION_MAX_CHANGES) {
-        abort(); /* bounded by design: see CYRINX_SESSION_MAX_CHANGES */
+    if (pending->change_count >= session->max_changes) {
+        session->output_overflow = true; /* bounded by design; see session_emit */
+        return;
     }
     cyrinx_session_change_t *change = &pending->changes[pending->change_count++];
     change->kind = kind;
@@ -167,6 +173,13 @@ static void retain_for_cursor(cyrinx_session_engine_t *session) {
 void session_commit(cyrinx_session_engine_t *session) {
     cyrinx_session_event_t *pending = &session->pending;
     if (pending->change_count == 0) {
+        return;
+    }
+    if (session->output_overflow) {
+        /* A change of this commit was not recorded: publishing the rest
+         * would show an observer a state that never existed. The step
+         * fails the run instead (output_fault). */
+        pending->change_count = 0;
         return;
     }
     if (session->probing && session->lifecycle != CYRINX_SESSION_LIFECYCLE_STOPPED) {
@@ -624,8 +637,8 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     session->sent_nonce[0] = beacon.nonce;
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_BEACON;
-    session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
-    cyrinx_session_effect_t *effect = &session->result->effects[session->result->effect_count - 1];
+    cyrinx_session_effect_t *effect =
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     effect->length = SESSION_WIRE_BEACON_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
     session_beacon_encode(&beacon, effect->control);
@@ -1335,6 +1348,8 @@ cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
     session->frames_per_turn = config->frames_per_turn;
     session->max_rounds = config->max_rounds;
     session->random_state = config->random_seed;
+    session->max_effects = CYRINX_SESSION_MAX_EFFECTS;
+    session->max_changes = CYRINX_SESSION_MAX_CHANGES;
     session->lifecycle = CYRINX_SESSION_LIFECYCLE_STOPPED;
     *out_session = session;
     return CYRINX_STATUS_OK;
@@ -1347,6 +1362,43 @@ void cyrinx_session_destroy(cyrinx_session_engine_t *session) {
     cyrinx_session_allocator_t allocator = session->allocator;
     memset(session->arena, 0, session->arena_bytes); /* no message bytes outlive the context */
     release_storage(&allocator, session);
+}
+
+/* A per-step ceiling was reached (session_emit, session_add_change): an
+ * effect or change was not recorded, so the step's output is incomplete.
+ * Its effects are withdrawn, and a running or starting run fails with
+ * INTERNAL_LIMIT under the full ceilings (the host sees the failed commit,
+ * lifecycle_status ERR_INTERNAL and the step's reason); a stopping run is
+ * asked again to close its bearer, so teardown still completes. */
+static void output_fault(cyrinx_session_engine_t *session) {
+    cyrinx_session_step_result_t *result = session->result;
+    session->output_overflow = false;
+    session->max_effects = CYRINX_SESSION_MAX_EFFECTS;
+    session->max_changes = CYRINX_SESSION_MAX_CHANGES;
+    result->effect_count = 0;
+    session->pending.change_count = 0;
+    session->timer_token = 0; /* its arming may have been withdrawn: arm again */
+    session->timer_deadline = 0;
+    if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STARTING ||
+        session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        enter_failed(session, CYRINX_SESSION_REASON_INTERNAL_LIMIT, CYRINX_STATUS_ERR_INTERNAL);
+        session_commit(session);
+    } else if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPING && session->teardown_token != 0) {
+        session_emit(session, CYRINX_SESSION_EFFECT_CLOSE_BEARER, 0, session->teardown_token, 0);
+    }
+    result->reason = CYRINX_SESSION_REASON_INTERNAL_LIMIT;
+    result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
+}
+
+cyrinx_abi_status_t cyrinx_session_set_output_limits(cyrinx_session_engine_t *session, uint32_t max_effects,
+                                                     uint32_t max_changes) {
+    if (session == NULL || max_effects > CYRINX_SESSION_MAX_EFFECTS ||
+        max_changes > CYRINX_SESSION_MAX_CHANGES) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    session->max_effects = max_effects == 0 ? CYRINX_SESSION_MAX_EFFECTS : max_effects;
+    session->max_changes = max_changes == 0 ? CYRINX_SESSION_MAX_CHANGES : max_changes;
+    return CYRINX_STATUS_OK;
 }
 
 static void begin_result(cyrinx_session_step_result_t *result) {
@@ -1462,6 +1514,10 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
         discovery_pump(session);
     }
     reschedule_timer(session);
+    if (session->output_overflow) {
+        output_fault(session);
+        reschedule_timer(session);
+    }
     result->status = CYRINX_STATUS_OK;
     session->result = NULL;
     return CYRINX_STATUS_OK;
