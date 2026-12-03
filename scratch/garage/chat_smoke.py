@@ -123,12 +123,19 @@ def direction(sender, receiver, text):
            "receiver_state": "missing", "envelope_matches_text": False}
     if not out:
         return row
-    m = out[0]
+
+    def matches(m):
+        """Whether this row's envelope is the requested text, rebuilt from the row's own identity."""
+        if not (sender.get("local_wire_id") and m.get("message_id")):
+            return False
+        rebuilt = envelope(m["message_id"], sender["local_wire_id"], m.get("sequence", 0), text)
+        return hashlib.sha256(rebuilt).hexdigest() == m.get("envelope_sha256")
+
+    # The requested message, not whichever was sent first: someone may have typed another one.
+    m = next((candidate for candidate in out if matches(candidate)), out[0])
     row.update(sender_status=m.get("status"), failure_reason=m.get("failure_reason"),
                envelope_sha256=m.get("envelope_sha256"), link_outcome=m.get("link_outcome"))
-    if sender.get("local_wire_id") and m.get("message_id"):
-        rebuilt = envelope(m["message_id"], sender["local_wire_id"], m.get("sequence", 0), text)
-        row["envelope_matches_text"] = hashlib.sha256(rebuilt).hexdigest() == m.get("envelope_sha256")
+    row["envelope_matches_text"] = matches(m)
     incoming = [i for i in receiver.get("messages", []) if i.get("direction") == "incoming"]
     if any(i.get("envelope_sha256") == m.get("envelope_sha256") for i in incoming):
         row["receiver_state"] = "received"
@@ -298,6 +305,20 @@ def report(facts, folder, mac_text, phone_text):
         print(f"{name:11} {state:28} {row['receiver_state']:14} {'yes' if row['envelope_matches_text'] else 'no':7} "
               f"{row['envelope_sha256'] or '-'}")
     print(f"mac client exit {facts.get('mac_exit')}")
+    # The two messages are not enough: each end must say it passed, the Mac client must exit 0, both
+    # results must have been collected and the phone cleanup must have succeeded.
+    problems = [f"{name} end did not pass" for name, end in (("mac", mac_end), ("phone", phone_end))
+                if end.get("pass") is not True]
+    problems += [f"{key}: {value}" for key, value in facts.items() if key.endswith(".json_error")]
+    if facts.get("mac_exit") != 0:
+        problems.append(f"mac client exit {facts.get('mac_exit')}")
+    if facts.get("phone_result_pull") != 0:
+        problems.append(f"phone result pull {facts.get('phone_result_pull')}")
+    if any((facts.get("cleanup") or {"missing": 1}).values()):
+        problems.append(f"phone cleanup {facts.get('cleanup')}")
+    for problem in problems:
+        print(f"failed: {problem}")
+    passed &= not problems
     print(f"retained: {folder}")
     print("result: " + ("PASS" if passed else "FAIL"))
     sys.exit(0 if passed else 1)
