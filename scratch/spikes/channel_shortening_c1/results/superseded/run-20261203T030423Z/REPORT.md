@@ -2,6 +2,8 @@
 
 Run directory `run-20261203T030423Z`. Retained-replay evidence from recordings; not an over-the-air run.
 
+**Legacy run:** these rows predate the verification mask, so the goodput tables below are padded block throughput (every verified block counted as 256 bytes), not delivered application bits. Superseded; kept as history.
+
 ## E1: pooled verified blocks, short-guard frames (guard under 85 ms)
 
 | Session | Arm | Frames | Verified, clock-corrected receiver | Verified, released receiver |

@@ -89,7 +89,7 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
   listed apart, unknown `--only` names refused. Documentation findings (K = 1 against K = 8,
   own-training wording, the 4,096-tap exception) are corrected in the write-up.
 
-## Run 3 (the result, `run-20261203T034302Z/`)
+## Run 3 (superseded, kept in `superseded/run-20261203T034302Z/`)
 
 - Code at `62f9f16`, macOS (M4), niced, 12 minutes. Same recordings as runs 1 and 2 by
   SHA-256, plus the screen runs' metadata files now in `inputs.json`.
@@ -101,3 +101,25 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
 - After the run, `report` lists age rows whose probe fit is below 3 dB apart as invalid (the
   first frames of the two 341 ms-guard sessions, whose prefix passes the integrity check but
   whose whole frame cannot be rebuilt). No row's data changed.
+
+- Superseded by run 4 after a second Codex review on `a5a3fc6` (run because the merge gate needs a
+  receipt at the head; verdict ESCALATE, receipt and escalation brief
+  `~/.claude/codex-reviews/dweekly-cyrinx__research-c1-channel-shortening__a5a3fc6*`). Its
+  recommended course was one corrected offline run, which run 4 is. Findings that changed what
+  was measured, fixed in `44ca155` with regression tests:
+  - the causal clock estimate refused to pair frames of one geometry from a scrambled and an
+    unscrambled profile (their reference prefixes differ only in clip scale), so `-d` slot 1 on
+    both phones had no clock estimate and recovered nothing;
+  - the clock window ended at the end of the training symbols on the strongest path, so a path
+    up to that much earlier brought payload into it; it now ends one training symbol earlier.
+  Also fixed: per-decode rows give `age_s` as unknown (null) between recordings of one session;
+  `report` labels legacy runs' goodput as padded block throughput; the development driver uses
+  the decode-time clock. Documented, not changed: the filter is applied to the decoder's window,
+  not the whole recording (the review measured one block of difference on two frames).
+
+## Run 4 (the result, `run-20261203T042513Z/`)
+
+- Code at `44ca155`, macOS (M4), niced, 6 minutes. Same inputs by SHA-256 as run 3.
+- Against run 3: A2 1,071 to 1,149 of 2,328 (the Pixel's `-d` frames: 298 to 373 of 375; the
+  Moto's 9 to 11), rotated 21 ms 266 to 267; A0 and A1 unchanged; every age row unchanged.
+- Not reviewed again: the reviewer's cap and the one-round rule for this task.

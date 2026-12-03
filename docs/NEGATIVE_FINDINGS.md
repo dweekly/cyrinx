@@ -412,19 +412,19 @@ loopback; numbers are quoted as measured.
     desk's retained recordings, and its training did not carry across recordings.** In a
     preregistered replay on 2026-12-02 ([write-up](spikes/c1-channel-shortening-20261202.md)),
     a 65,536-tap filter trained on a known frame a few seconds earlier in the same recording
-    recovered 1,071 of 2,328 short-guard blocks pooled, where the same frames decoded as they
+    recovered 1,149 of 2,328 short-guard blocks pooled, where the same frames decoded as they
     were recovered 24, and below the 90% the preregistration required. It recovered most blocks
-    on the Pixel 7a with two microphones at 16 and 21 ms guards (for example 522 of 600 on
-    2026-11-22), almost nothing on the Moto G that day (9 of 600) and nothing on either phone at
+    on the Pixel 7a with two microphones at 16 and 21 ms guards (for example 597 of 600 on
+    2026-11-22), almost nothing on the Moto G that day (11 of 600) and nothing on either phone at
     the 5 ms guard (0 of 450). Charging the training frame to each tested frame, as recorded, it
     delivered about 15 kbit/s against about 19 kbit/s for the same evening's long-guard frame.
-    Trained instead on the frame's own preamble and two training symbols, it helped on the
-    scoring split only for 21 ms, 8,192-point frames (448 of 580). Trained on a frame from a
+    Trained instead on the frame's own preamble and two training symbols, it helped
+    substantially on the scoring split only for 21 ms, 8,192-point frames (448 of 580). Trained on a frame from a
     different recording (minutes earlier in the same session, other sessions, or across the
-    2026-11-11 pose change), it recovered 76 of 1,356 and then nothing, although every valid
+    2026-11-11 pose change), it recovered 76 of 1,356 (33 and 39 of 58 on two frames, little elsewhere) and then nothing, although every valid
     such probe fitted its own recording at 13 dB or better: the estimated response changed
     between recordings (post hoc similarity 0.17 to 0.88 between recordings against 0.87 to
-    0.96 within one). Pooled recovery fell steeply below 16,384 taps (4,096: 80 of 678, 54 of
+    0.96 within one). Pooled recovery fell steeply below 16,384 taps (4,096: 78 of 678, 53 of
     them on one frame; 1,024: 0). Retained replay only;
     the room, the phone's capture path and the Mac's output were not separated as causes of the
     change between recordings. Reproduce with
