@@ -9,8 +9,7 @@
     @testable import Cyrinx
 
     /// A pump with a mono receiver and a transmitter holding one queued frame, armed, and the two
-    /// callback contexts on an output unit of the platform's kind that is created but never
-    /// initialized or started (HAL output on macOS, RemoteIO on iOS): no audio IO happens.
+    /// callback contexts the macOS and iOS devices create, with an input context of 256 frames.
     final class CallbackRig {
         let pump: StreamAudioPump
         let unit: AudioUnit
@@ -29,23 +28,11 @@
             _ = try pump.send([7, 7, 7], profile: try BatchPHY.Profile(id: 8))
             _ = try pump.service()
             pump.arm()
-            #if os(macOS)
-                let subtype = kAudioUnitSubType_HALOutput
-            #else
-                let subtype = kAudioUnitSubType_RemoteIO
-            #endif
-            var description = AudioComponentDescription(
-                componentType: kAudioUnitType_Output, componentSubType: subtype,
-                componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
-            guard let component = AudioComponentFindNext(nil, &description) else {
-                throw AudioFixture.Failure(description: "no output unit component")
-            }
-            var created: AudioUnit?
-            guard AudioComponentInstanceNew(component, &created) == noErr, let unit = created else {
-                throw AudioFixture.Failure(description: "AudioComponentInstanceNew failed")
-            }
-            self.unit = unit
-            guard let input = cyrinx_audio_bridge_unit_create(pump.bridge, unit, 1, 512),
+            // Never dereferenced: the output callback does not use the unit, and the input
+            // callback is given more frames than its context holds, so it takes its error path
+            // without calling AudioUnitRender. No audio unit or audio IO is involved.
+            unit = AudioUnit(bitPattern: 0x1000)!
+            guard let input = cyrinx_audio_bridge_unit_create(pump.bridge, unit, 1, 256),
                 let output = cyrinx_audio_bridge_unit_create(pump.bridge, unit, 0, 0)
             else { throw AudioFixture.Failure(description: "cyrinx_audio_bridge_unit_create failed") }
             self.input = input
@@ -58,7 +45,6 @@
         deinit {
             cyrinx_audio_bridge_unit_destroy(input)
             cyrinx_audio_bridge_unit_destroy(output)
-            AudioComponentInstanceDispose(unit)
             free(list.unsafeMutablePointer)
             storage.forEach { $0.deallocate() }
         }
@@ -96,23 +82,23 @@
     /// audio unit calls them.
     @Suite struct AppleAudioCallbackTests {
         /// `cyrinx_audio_bridge_output_proc` renders the transmitter into the unit's buffers and
-        /// records a render anchor with the callback's host and sample times, with no allocator
-        /// call on the calling thread. `cyrinx_audio_bridge_input_proc`, with a unit that cannot
-        /// render (never initialized), counts a device error, declares the frames missing and
-        /// records a capture anchor.
+        /// records a render anchor with the callback's host and sample times;
+        /// `cyrinx_audio_bridge_input_proc`, given more frames than its context holds, counts a
+        /// device error, declares the frames missing and records a capture anchor. Neither makes
+        /// an allocator call on the calling thread.
         @Test func callbacksDoNotAllocateAndRecordTimestamps() throws {
             let rig = try CallbackRig()
+            // Negative control: the probe sees an allocation on this thread.
+            var allocations: UInt64 = 0
+            var deallocations: UInt64 = 0
+            #expect(cyrinx_rt_probe_begin() == 0)
+            cyrinx_rt_probe_allocate_once()
+            #expect(cyrinx_rt_probe_end(&allocations, &deallocations) == 0)
+            #expect(allocations >= 1)
             let output = try #require(rig.probe(input: false))
             #expect(output.allocations == 0 && output.deallocations == 0, "output callback")
-            // The input callback's own work is the bridge capture, covered with the probe in
-            // StreamAudioAdapterTests. Here AudioUnitRender fails on a unit that was never
-            // initialized: on macOS that failure made no allocator call, while on the iOS 27.2
-            // simulator the window with it was measured to allocate (an error path a running unit
-            // does not take), so the count is asserted on macOS only.
             let input = try #require(rig.probe(input: true))
-            #if os(macOS)
-                #expect(input.allocations == 0 && input.deallocations == 0, "input callback")
-            #endif
+            #expect(input.allocations == 0 && input.deallocations == 0, "input callback")
 
             let counters = rig.pump.counters()
             #expect(counters.renderCallbacks == 40 && counters.renderFrames == 40 * 512)

@@ -66,6 +66,22 @@ import Testing
         #expect(try pump.transmitterSnapshot()?.samplesRendered == 384)
     }
 
+    /// Anchors continue from an attached context's own clock: a transmitter that already
+    /// rendered 480 samples, attached to a new pump, anchors its next call at 480.
+    @Test func anchorsStartFromTheAttachedClock() throws {
+        let transmitter = try StreamTransmitter()
+        var scratch = [Float](repeating: 0, count: 480)
+        try scratch.withUnsafeMutableBufferPointer { try transmitter.render(into: $0) }
+        let pump = try StreamAudioPump(receiver: nil, transmitter: transmitter, scratchFrames: 64)
+        pump.arm()
+        let buffer = UnsafeMutablePointer<Float>.allocate(capacity: 480)
+        defer { buffer.deallocate() }
+        var channel: UnsafeMutablePointer<Float>? = buffer
+        _ = cyrinx_audio_bridge_render_timed(pump.bridge, &channel, 1, 480, 0, 0, 7)
+        #expect(pump.timing()?.render?.position == 480)
+        #expect(try pump.transmitterSnapshot()?.samplesRendered == 960)
+    }
+
     /// The derived offset: d = (C - R) + (Hr - Hc) * fs + (Lo + Li) * fs.
     @Test func predictedEchoOffset() {
         let capture = StreamAudioTimingAnchor(
@@ -94,6 +110,7 @@ import Testing
         pump.arm()
         let address = Int(bitPattern: pump.bridge)
         let done = Atomicish()
+        let seen = Atomicish()
         async let writer: Void = Fixture.onAudioThread {
             let bridge = OpaquePointer(bitPattern: address)!
             let buffer = UnsafeMutablePointer<Float>.allocate(capacity: 1_000)
@@ -109,6 +126,9 @@ import Testing
                 }
                 position += UInt64(frames)
                 calls += 1
+                // After the first write, wait until the reader has seen an anchor, so reads
+                // overlap the remaining writes whatever the scheduler does.
+                if calls == 1 { while !seen.get() {} }
             }
             done.set()
         }
@@ -124,13 +144,15 @@ import Testing
                     torn += 1
                 }
                 reads += 1
+                seen.set()
                 if positions.count < 64 { positions.insert(r.position) }
             }
         }
         await writer
         #expect(reads > 0)
-        // Reads landed while the writer ran, not only after it finished.
-        #expect(positions.count > 1)
         #expect(torn == 0)
+        var last = cyrinx_audio_bridge_timing_t()
+        #expect(cyrinx_audio_bridge_timing(pump.bridge, &last) == 0)
+        #expect(last.render.calls == 20_000)
     }
 }

@@ -86,9 +86,11 @@
             listenerBridge = nil
         }
 
-        /// Reported latencies of the running devices: (device latency + safety offset + latency
-        /// of the first stream) / nominal rate per direction, and the IO buffer frame size. Read
-        /// from Core Audio properties, not measured.
+        /// Reported latencies of the running devices: (device latency + latency of the first
+        /// stream) / nominal rate per direction, and the IO buffer frame size. The safety offset is
+        /// left out: it is a scheduling distance from the hardware position, and the callback
+        /// timestamps (input and output time, not the time the callback ran) already exclude it.
+        /// Read from Core Audio properties, not measured.
         func latency() -> StreamAudioLatency? {
             guard inputDevice != nil || outputDevice != nil else { return nil }
             func seconds(_ id: AudioObjectID?, _ scope: AudioObjectPropertyScope) -> Double? {
@@ -97,15 +99,13 @@
                     rate > 0
                 else { return nil }
                 let device: UInt32 = (try? Self.property(id, kAudioDevicePropertyLatency, scope: scope)) ?? 0
-                let safety: UInt32 =
-                    (try? Self.property(id, kAudioDevicePropertySafetyOffset, scope: scope)) ?? 0
                 var stream: UInt32 = 0
                 if let first: AudioStreamID = try? Self.property(
                     id, kAudioDevicePropertyStreams, scope: scope)
                 {
                     stream = (try? Self.property(first, kAudioStreamPropertyLatency)) ?? 0
                 }
-                return (Double(device) + Double(safety) + Double(stream)) / rate
+                return (Double(device) + Double(stream)) / rate
             }
             var buffer: Double?
             if let id = outputDevice ?? inputDevice,
@@ -118,7 +118,7 @@
                 inputSeconds: seconds(inputDevice, kAudioObjectPropertyScopeInput),
                 outputSeconds: seconds(outputDevice, kAudioObjectPropertyScopeOutput),
                 ioBufferSeconds: buffer,
-                source: "Core Audio device latency + safety offset + stream latency, buffer frame size")
+                source: "Core Audio device latency + stream latency, buffer frame size")
         }
 
         // MARK: - Units

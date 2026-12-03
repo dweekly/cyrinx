@@ -90,7 +90,10 @@
         public nonisolated let events: AsyncStream<StreamAudioEvent>
         public let configuration: Configuration
         private let continuation: AsyncStream<StreamAudioEvent>.Continuation
-        private let device: any StreamAudioDevice
+        // nonisolated(unsafe) only so that deinit, which has exclusive access, can detach the
+        // device's session observers from the pump's bridge before the bridge is released; every
+        // other use is on the actor.
+        nonisolated(unsafe) private let device: any StreamAudioDevice
         private let receiveProfileOverride: BatchPHY.Profile?
         private var pump: StreamAudioPump?
         private var route: StreamAudioRoute?
@@ -105,6 +108,11 @@
         private var deviceLosses = 0
         private var eventsDropped = 0
         private var consumerGone = false
+
+        deinit {
+            // Detach session observers from the pump's bridge before it is released.
+            device.relinquish()
+        }
 
         /// A link on the system's default input and output devices (macOS), or the built-in
         /// microphone and speaker (iOS).
@@ -172,8 +180,13 @@
                 guard let found = try device.defaultOutput() else { throw .noDevice("output") }
                 output = found
             }
-            return try StreamAudioRoute.plan(
+            let route = try StreamAudioRoute.plan(
                 input: input, output: output, preferences: configuration.preferences)
+            #if os(iOS)
+                // RemoteIO runs at the session's rate; the iOS device does not resample.
+                if route.outputResampledTo != nil { throw .resamplingUnsupported("output on iOS") }
+            #endif
+            return route
         }
 
         /// Plans the route, builds the C contexts on first start, starts device IO and the
@@ -191,9 +204,17 @@
             }
             // Notices posted while stopped describe a route this start re-plans anyway.
             _ = pump?.takeNotices()
-            let planned = try Self.plan(configuration, device: device)
-            let pump = try preparePump(for: planned)
-            try startDevice(pump: pump, route: planned)
+            let planned: StreamAudioRoute
+            let pump: StreamAudioPump
+            do {
+                planned = try Self.plan(configuration, device: device)
+                pump = try preparePump(for: planned)
+                try startDevice(pump: pump, route: planned)
+            } catch {
+                // Planning may have acquired the iOS session; a refused start does not keep it.
+                device.relinquish()
+                throw error
+            }
             route = planned
             transition(.running)
             if serviceTask == nil {
@@ -397,6 +418,17 @@
                 transition(.interrupted)
             } else if state == .interrupted, device.resumesAfterInterruption {
                 restart(pump: pump)
+            } else if state == .running {
+                // An interruption began and ended between two service passes: the system
+                // deactivated the session meanwhile, so IO restarts, or stays interrupted when the
+                // system said not to resume.
+                interruptions += 1
+                if device.resumesAfterInterruption {
+                    restart(pump: pump)
+                } else {
+                    stopDevice()
+                    transition(.interrupted)
+                }
             }
         }
 
@@ -413,6 +445,7 @@
                 transition(.running)
             } catch {
                 transition(.failed("route: \(error)"))
+                device.relinquish()
             }
         }
     }
