@@ -47,8 +47,11 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
     /// return: one frame at 12,288 ticks, so a two-frame message cannot fit
     /// in one round and is refused at SEND.
     @Test func aResponderRefusesWhatItsOwnLeaseCannotCarryInItsRounds() throws {
+        // 15,360 ticks hold an announcement, an acknowledgement owed, one
+        // frame and a return: one frame per round (#220: rounds are counted
+        // at what a turn carries while it owes an acknowledgement).
         let link = try connected(102) { _, config in
-            config.turn_lease_ticks = 12288
+            config.turn_lease_ticks = 15360
             config.max_rounds = 1
         }
         let refused = link.send(1, messageBytes(11 * 248 + 1, seed: 3))

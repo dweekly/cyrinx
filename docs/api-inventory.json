@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1801,
+   "experimental": 1802,
    "replace": 126,
    "retain": 45
   },
@@ -16895,6 +16895,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_MAX_IDLE_POLL_TICKS",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_MAX_IDLE_POLL_TICKS",
+   "declaration": "#define CYRINX_SESSION_MAX_IDLE_POLL_TICKS 30000u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "46982bf54e6b86718f0e2982fdaca7b832415860673006bb2dcf88ff0b76be3e",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"

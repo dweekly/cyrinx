@@ -55,6 +55,7 @@ typedef struct session_transfer {
     uint64_t end_epoch;      /* the commit of its last published change: the record is */
     uint64_t end_generation; /* not reused before the live cursor acknowledged it */
     uint64_t exhaust_at;     /* rounds spent: it ends here unless a receipt comes first (C3-22) */
+    bool grace_given;        /* rounds spent: the peer was given one more turn for a late receipt */
 } session_transfer_t;
 
 /* Message state: outbound progress of the head of the queue, the one inbound
@@ -77,7 +78,13 @@ typedef struct session_messages {
     uint32_t turn_frames;                   /* frames sent in this turn */
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
+    bool deferred;                          /* the head waited for a fuller turn in this one (counted once) */
+    bool announce_only;                     /* this turn's round planned no frame: the announcement alone */
+    bool acked_this_turn;                   /* receiver: this turn's acknowledgement went out */
+    bool grace_this_turn;                   /* the head's grace turn was granted from this turn */
+    bool refill;                            /* an acknowledgement came during an announcement-only round */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
+    uint64_t decoded_by;  /* the head's last data frame can have been decoded by this tick */
     /* The transmission in flight. */
     uint64_t tx_transfer;
     uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE or SESSION_WIRE_DATA */
@@ -120,6 +127,7 @@ typedef struct session_connection {
     uint32_t association;  /* 24-bit association id */
     uint8_t turn_sequence; /* initiator: last grant sent; responder: last grant accepted */
     bool requesting;       /* this endpoint sends association requests */
+    bool last_request;     /* requester: the request on the air or sent last is the final one */
     bool accept_pending;   /* responder: an acceptance is owed */
     bool close_pending;    /* closing: CLOSE not yet sent */
     bool peer_pending;     /* initiator: the responder's last return said it has more to send */
@@ -139,7 +147,9 @@ typedef struct session_connection {
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
     uint64_t reply_by;          /* requester: the last request sent can be answered until here */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
-    bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
+    bool timing_refused;        /* responder: the pairing's timing is refused; fail once accepted */
+    bool refusal_stated;        /* responder: the acceptance states SESSION_WIRE_TIMING_REFUSED */
+    uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
     bool confirmed;             /* initiator: a return proved the responder active; messages may go */
@@ -364,6 +374,9 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session);
 /* Request this endpoint's next transfer transmission if one fits in `budget`
  * ticks of airtime; true when one was requested. */
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
+/* The head's rounds are spent and its peer is owed one more turn for a late
+ * receipt: the initiator lends it in full. */
+bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);
