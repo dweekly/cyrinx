@@ -277,9 +277,10 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
         /* Tell the peer, in our turn; give up after one lease and latency
          * (the responder may have to wait for a grant). */
         conn->close_pending = true;
-        conn->deadline = session_add_ticks(
-            session->now, session_add_ticks(session->turn_lease_ticks,
-                                            session->turn_latency_ticks + session->control_airtime_ticks));
+        conn->deadline =
+            session_add_ticks(session->now, session_add_ticks(session->turn_lease_ticks,
+                                                              session->turn_latency_ticks +
+                                                                  2u * session->control_airtime_ticks));
     } else {
         /* Still establishing: nothing to tell; the peer's attempt times out. */
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, CYRINX_SESSION_REASON_LOCAL_CLOSE);
@@ -725,6 +726,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->close_pending) {
+        if (session_transfer_flush_receipt(session, UINT64_MAX)) {
+            return; /* the receipt owed first, then CLOSE (#205) */
+        }
         conn->close_pending = false;
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
         return;
@@ -771,6 +775,9 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->close_pending) {
+        if (session_transfer_flush_receipt(session, left - session->control_airtime_ticks)) {
+            return; /* the receipt owed first, then CLOSE if the lease still holds it (#205) */
+        }
         conn->close_pending = false;
         conn->turn = CYRINX_SESSION_TURN_REMOTE;
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
