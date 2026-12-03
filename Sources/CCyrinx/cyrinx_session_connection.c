@@ -360,8 +360,9 @@ static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t
                        session->control_airtime_ticks;
     conn->peer_lease_ticks = lent;
     conn->timing_refused = lent < return_ticks(session);
-    conn->refusal_stated = !conn->timing_refused && (session->turn_lease_ticks < 2u * return_ticks(session) ||
-                                                     session->link_timeout_ticks <= silence);
+    conn->refusal_stated =
+        !conn->timing_refused && (session->turn_lease_ticks < 2u * session->control_airtime_ticks ||
+                                  session->link_timeout_ticks <= silence);
     conn->timing_refused = conn->timing_refused || conn->refusal_stated;
 }
 
