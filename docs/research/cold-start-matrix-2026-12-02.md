@@ -270,6 +270,48 @@ failures:
 So the load cannot be ruled out as a cause of any result, but no failure coincides with an audio
 fault either end reported.
 
+**Room tone per attempt.** Each attempt's recordings include its idle minute, so the noise each
+microphone heard just before the link started can be measured
+(`scratch/garage/cold_start_roomtone.py`). The Mac's in-band noise (300 Hz to 17 kHz) varied over
+about 22 dB across the block, from -48.6 to -70.5 dBFS. **D4, the only lower-volume Mac-with-Pixel
+attempt that passed, had the quietest Mac of that cell by about 14 dB** (-70.5 dBFS against -52.6
+to -56.2 in D1, D2, D3 and D5). With five attempts that is a coincidence worth testing, not a
+demonstrated cause; it is consistent with the Pixel's frames failing at the Mac's demodulator on
+signal-to-noise, and with the Mac's own noise varying with something outside this experiment.
+
+| Attempt | Result | Mac idle dBFS (whole, 300-17k) | Phone idle dBFS (whole, 300-17k) | Load at start |
+|---|---|---|---|---|
+| A1 | pass | -34.8, -50.6 | pixel -79.1, -83.5 | not logged |
+| A2 | pass | -37.5, -55.5 | pixel -82.0, -87.5 | not logged |
+| A3 | pass | -44.8, -63.2 | pixel -82.5, -85.6 | not logged |
+| A4 | pass | -36.6, -49.3 | pixel -80.2, -82.5 | not logged |
+| A5 | pass | -40.9, -58.4 | pixel -83.0, -89.6 | not logged |
+| B1 | pass | -35.5, -51.2 | moto -67.0, -67.6 | not logged |
+| B2 | pass | -35.3, -48.7 | moto -64.3, -65.0 | not logged |
+| B3 | pass | -37.9, -54.8 | moto -70.3, -71.2 | not logged |
+| B4 | pass | -38.2, -53.8 | moto -69.4, -70.3 | not logged |
+| B5 | pass | -38.1, -58.0 | moto -72.5, -74.3 | not logged |
+| C1 | pass | -36.8, -54.2 | pixel -80.9, -84.3; moto -69.8, -70.7 | not logged |
+| C2 | pass | -40.5, -60.6 | pixel -81.5, -85.0; moto -73.5, -75.7 | not logged |
+| C3 | FAIL | -35.6, -48.6 | pixel -80.3, -81.9; moto -64.7, -64.9 | not logged |
+| C4 | pass | -43.0, -61.4 | pixel -66.8, -66.9; moto -71.6, -73.2 | not logged |
+| C5 | pass | -38.1, -54.2 | pixel -82.1, -86.4; moto -70.0, -70.9 | not logged |
+| D1 | FAIL | -37.1, -52.6 | pixel -76.5, -83.6 | not logged |
+| D2 | FAIL | -38.2, -54.0 | pixel -80.7, -84.2 | not logged |
+| D3 | FAIL | -37.9, -56.2 | pixel -80.9, -88.3 | not logged |
+| D4 | pass | -59.5, -70.5 | pixel -84.4, -92.7 | not logged |
+| D5 | FAIL | -38.0, -54.9 | pixel -81.7, -87.3 | not logged |
+| E1 | pass | -38.0, -54.9 | moto -70.4, -71.5 | not logged |
+| E2 | pass | -38.8, -58.0 | moto -72.8, -74.7 | not logged |
+| E3 | FAIL | -41.6, -61.3 | moto -74.5, -77.7 | not logged |
+| E4 | pass | -39.4, -59.6 | moto -73.5, -76.3 | not logged |
+| E5 | pass | -55.0, -68.4 | moto -75.6, -81.4 | not logged |
+| F1 | pass | -38.1, -54.1 | pixel -80.7, -84.4; moto -69.7, -70.5 | not logged |
+| F2 | FAIL | -38.8, -57.5 | pixel -83.0, -88.7; moto -72.5, -74.1 | not logged |
+| F3 | pass | -37.8, -54.3 | pixel -82.4, -86.7; moto -70.0, -70.9 | not logged |
+| F4 | pass | -37.4, -52.4 | pixel -81.2, -85.1; moto -68.0, -68.7 | not logged |
+| F5 | pass | -37.1, -51.6 | pixel -81.0, -84.4; moto -67.5, -68.0 | not logged |
+
 ### Where the seconds went
 
 `scratch/garage/cold_start_airtime.py` finds every frame each end played in that end's own
@@ -329,7 +371,166 @@ not measure.
 
 ## Device-pair matrix
 
-*Not yet run.*
+### Method
+
+`scratch/garage/pair_matrix.py record`, one round under the bench audio lock, phones and Mac at
+the volume as found. Every device that is not transmitting records throughout; the transmitter
+records itself.
+
+1. **Ranging** for each pair: both devices play chirp trains at once while both record
+   (`rangefind.py`'s two-way method).
+2. For each transmitter in turn (Mac, Pixel, Moto): **a minute of idle**, then **known frames**,
+   each with a fresh random payload, the same signal on both output channels: profile 14 first
+   (the first frame after the idle minute), then 1, 2, 7, 11, 12, 13, 14 again and 15; then
+   **exponential sweeps**, 40 Hz to 22 kHz over 3 s, on output channel 0 alone, channel 1 alone and
+   both. A phone plays through the HIL app's `playrec_pcm` in four calls ([14, 1, 2, 7], [11, 12,
+   13], [14, 15], sweeps); the Mac plays the same four pieces through Core Audio.
+3. `pair_matrix.py score` finds each frame by its chirp preamble, decodes it with this commit's
+   batch decoder (`cyrinx_batch_decode_v2` with the profile it was sent with, so with that profile's
+   own receiver) on each microphone alone and on both, and counts blocks whose bytes equal the
+   bytes sent. Sweeps are deconvolved into impulse responses.
+
+Every transmitted sample is kept beside the recordings (`tx-<device>.npz`, with every payload in
+`record.json`). The scorer was checked on synthetic recordings (a delay, one echo, noise) before
+use. Its first version placed frames by correlating a whole 12-second piece; in the Pixel's
+recording of the Mac it locked onto the wrong piece, and the clock offset between devices smears
+such a match. It now places each frame at its own chirp and was rerun on round 1; the numbers
+below are from that run.
+
+### Round 1, 21:05 to 21:21 PST (`matrix-20261202/m1-20261202-210531`)
+
+Ranging: Mac to Moto 20.0 cm, Pixel to Moto 38.0 to 41.2 cm (by microphone pair); Mac to Pixel
+failed (below, under what could not be run).
+
+Blocks recovered, round `m1-20261202-210531` (verified against the bytes sent; `14*` is the first frame after a minute of idle, `14` the same profile later in the same segment):
+
+| From | To | Microphones | 14* | 1 | 2 | 7 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| mac | pixel | mic0 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 0/42 | 28/32 | 11/11 | 16/23 |
+| mac | pixel | mic1 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 3/42 | 23/32 | 11/11 | 13/23 |
+| mac | pixel | both | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| mac | moto | mic0 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| mac | moto | mic1 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| mac | moto | both | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| mac | mac (self) | one | 0/11 | 75/75 | 75/75 | 75/75 | 0/21 | 42/42 | 32/32 | 0/11 | 23/23 |
+| pixel | mac | one | 11/11 | 0/75 | 0/75 | 0/75 | 0/21 | 0/42 | 0/32 | 11/11 | 19/23 |
+| pixel | moto | mic0 | 11/11 | 0/75 | 0/75 | 0/75 | 3/21 | 16/42 | 0/32 | 11/11 | 23/23 |
+| pixel | moto | mic1 | 11/11 | 0/75 | 0/75 | 0/75 | 3/21 | 16/42 | 0/32 | 11/11 | 23/23 |
+| pixel | moto | both | 11/11 | 0/75 | 0/75 | 0/75 | 3/21 | 16/42 | 0/32 | 11/11 | 23/23 |
+| pixel | pixel (self) | mic0 | 11/11 | 2/75 | 0/75 | 9/75 | 21/21 | 41/42 | 32/32 | 11/11 | 23/23 |
+| pixel | pixel (self) | mic1 | 11/11 | 0/75 | 0/75 | 5/75 | 21/21 | 39/42 | 32/32 | 11/11 | 23/23 |
+| pixel | pixel (self) | both | 11/11 | 33/75 | 46/75 | 49/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| moto | mac | one | 11/11 | 0/75 | 0/75 | 0/75 | 20/21 | 12/42 | 0/32 | 11/11 | 23/23 |
+| moto | pixel | mic0 | 11/11 | 0/75 | 0/75 | 0/75 | 17/21 | 5/42 | 19/32 | 11/11 | 23/23 |
+| moto | pixel | mic1 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 6/42 | 16/32 | 11/11 | 23/23 |
+| moto | pixel | both | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| moto | moto (self) | mic0 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| moto | moto (self) | mic1 | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+| moto | moto (self) | both | 11/11 | 0/75 | 0/75 | 0/75 | 21/21 | 42/42 | 32/32 | 11/11 | 23/23 |
+
+Room tone during the minute of idle (whole-band RMS, dBFS):
+
+| Recording during | Receiver | Microphone | RMS (dBFS) |
+|---|---|---|---:|
+| mac idle | pixel | mic0 | -81.5 |
+| mac idle | pixel | mic1 | -79.0 |
+| mac idle | moto | mic0 | -69.0 |
+| mac idle | moto | mic1 | -69.0 |
+| pixel idle | mac | mic0 | -43.7 |
+| pixel idle | moto | mic0 | -73.4 |
+| pixel idle | moto | mic1 | -73.4 |
+| moto idle | mac | mic0 | -39.3 |
+| moto idle | pixel | mic0 | -83.4 |
+| moto idle | pixel | mic1 | -82.0 |
+
+Sweeps (impulse response per output arrangement and receiving microphone):
+
+| From | Output | To | Microphone | Peak over noise (dB) | Energy after 16 ms | Energy after 85.3 ms |
+|---|---|---|---|---:|---:|---:|
+| mac | both | pixel | mic0 | 73.8 | 0.594 | 0.076 |
+| mac | both | pixel | mic1 | 75.0 | 0.524 | 0.071 |
+| mac | ch0 | pixel | mic0 | 76.4 | 0.510 | 0.061 |
+| mac | ch0 | pixel | mic1 | 71.5 | 0.675 | 0.100 |
+| mac | ch1 | pixel | mic0 | 74.9 | 0.421 | 0.054 |
+| mac | ch1 | pixel | mic1 | 73.2 | 0.484 | 0.061 |
+| mac | both | moto | mic0 | 82.9 | 0.092 | 0.014 |
+| mac | both | moto | mic1 | 82.9 | 0.092 | 0.014 |
+| mac | ch0 | moto | mic0 | 70.8 | 0.448 | 0.070 |
+| mac | ch0 | moto | mic1 | 70.8 | 0.448 | 0.070 |
+| mac | ch1 | moto | mic0 | 83.4 | 0.056 | 0.008 |
+| mac | ch1 | moto | mic1 | 83.4 | 0.056 | 0.008 |
+| mac | both | mac (self) | mic0 | 83.3 | 0.009 | 0.002 |
+| mac | ch0 | mac (self) | mic0 | 83.8 | 0.005 | 0.001 |
+| mac | ch1 | mac (self) | mic0 | 77.5 | 0.064 | 0.012 |
+| pixel | both | mac | mic0 | 50.1 | 0.781 | 0.243 |
+| pixel | ch0 | mac | mic0 | 45.4 | 0.838 | 0.260 |
+| pixel | ch1 | mac | mic0 | 48.1 | 0.812 | 0.257 |
+| pixel | both | moto | mic0 | 63.3 | 0.100 | 0.018 |
+| pixel | both | moto | mic1 | 63.3 | 0.100 | 0.018 |
+| pixel | ch0 | moto | mic0 | 54.9 | 0.180 | 0.027 |
+| pixel | ch0 | moto | mic1 | 54.9 | 0.180 | 0.027 |
+| pixel | ch1 | moto | mic0 | 63.2 | 0.089 | 0.020 |
+| pixel | ch1 | moto | mic1 | 63.2 | 0.089 | 0.020 |
+| pixel | both | pixel (self) | mic0 | 64.3 | 0.006 | 0.001 |
+| pixel | both | pixel (self) | mic1 | 64.6 | 0.001 | 0.000 |
+| pixel | ch0 | pixel (self) | mic0 | 61.3 | 0.033 | 0.006 |
+| pixel | ch0 | pixel (self) | mic1 | 63.8 | 0.001 | 0.000 |
+| pixel | ch1 | pixel (self) | mic0 | 64.6 | 0.004 | 0.001 |
+| pixel | ch1 | pixel (self) | mic1 | 62.3 | 0.021 | 0.004 |
+| moto | both | mac | mic0 | 62.4 | 0.141 | 0.046 |
+| moto | ch0 | mac | mic0 | 63.6 | 0.076 | 0.020 |
+| moto | ch1 | mac | mic0 | 56.1 | 0.486 | 0.169 |
+| moto | both | pixel | mic0 | 57.8 | 0.116 | 0.033 |
+| moto | both | pixel | mic1 | 54.5 | 0.122 | 0.025 |
+| moto | ch0 | pixel | mic0 | 12.2 | 0.970 | 0.829 |
+| moto | ch0 | pixel | mic1 | 13.4 | 0.968 | 0.836 |
+| moto | ch1 | pixel | mic0 | 55.8 | 0.565 | 0.168 |
+| moto | ch1 | pixel | mic1 | 54.1 | 0.543 | 0.181 |
+| moto | both | moto (self) | mic0 | 58.0 | 0.006 | 0.002 |
+| moto | both | moto (self) | mic1 | 58.0 | 0.006 | 0.002 |
+| moto | ch0 | moto (self) | mic0 | 56.1 | 0.193 | 0.048 |
+| moto | ch0 | moto (self) | mic1 | 56.1 | 0.193 | 0.048 |
+| moto | ch1 | moto (self) | mic0 | 57.6 | 0.004 | 0.001 |
+| moto | ch1 | moto (self) | mic1 | 57.6 | 0.004 | 0.001 |
+
+What the table shows, on this desk, in this round:
+
+- **Released profiles 1, 2 and 7 recovered no block on any path between two devices.** Profile 1,
+  with its 16 ms guard, had never been sent at this desk; it fails here too, including at 20 cm
+  from the Mac. The Mac's own microphone decodes all three from its own speakers (75 of 75 each),
+  so the Mac's frames left its speakers decodable; the Pixel's own microphones recover 33 to 49 of
+  75 of its own with both combined, and the Moto's own recording none.
+- **Desk profile 14 recovered every block on every path**, and profile 15 on every path but
+  Pixel to Mac (19 of 23). The wide-band desk profiles 11 to 13 crossed every path from the Mac, but **from either phone
+  to the Mac recovered 0 to 20 of their blocks** (from the Pixel, none at all), and from the Pixel
+  to the Moto 0 to 16.
+- **Two microphones matter on the Pixel.** Mac to Pixel, profile 12: 0 and 3 of 42 blocks on each
+  microphone alone, 42 of 42 combined; Moto to Pixel the same pattern (5, 6, 42). The Moto delivers
+  the same signal on both channels in every recording here (identical results and sweep figures),
+  so it has effectively one microphone in this capture mode.
+- **No first-frame penalty was seen.** The frame after a minute of idle (`14*`) recovered exactly
+  what the same profile did later, on every path, including from the Moto. This tests a phone
+  opening a new playback after idle, which is how `playrec_pcm` plays; the live link instead plays
+  digital silence continuously between frames. The reviewer's report concerned the Moto; it is
+  not reproduced in this form.
+- **The Mac's own recordings lose the first frame of each piece** (14, 11 and the second 14: the
+  three pieces' first frames), while the Moto and the Pixel decoded those same frames in full. The
+  loss is at the Mac's input as a capture opens, not in what it played; it does not affect the
+  continuous recordings of the cold-start attempts.
+- **The Mac's microphone is far noisier than either phone's.** Over the idle minute it read -39 to
+  -44 dBFS whole-band, against -69 to -73 at the Moto and -79 to -83 at the Pixel. Most of it is
+  below 300 Hz (next section). Its source was not identified; fan noise from the other work on this
+  Mac is a candidate, not a finding.
+- **Echo beyond the long guards is small on most paths but not all.** On the paths that carried
+  every desk profile, under 2 % of the impulse response's energy arrives more than 85.3 ms after the
+  direct sound from the Mac to the Moto, and under 8 % from the Mac to the Pixel. From the Pixel to
+  the Mac it is 24 to 26 %, and more than 78 % of the energy arrives later than 16 ms after the
+  direct sound, with a peak only 45 to 50 dB over the noise; that is the path on which the
+  wide-band profiles recovered nothing. One output channel can behave very differently from the
+  other: the Moto's channel 0 alone reached the Pixel 12 to 13 dB over noise against 54 to 56 dB
+  for channel 1, and the Mac's channel 0 alone reached the Moto with 45 % of the energy after
+  16 ms against 6 % for channel 1. Which physical speaker each channel drives was not established.
+
 
 ## What could not be run, and why
 
