@@ -1090,16 +1090,22 @@ static int cyrinx_matched_filter_direct(const double *sig, int sig_len, const do
  * direct loop then decides, so the answer never depends on FFT rounding. */
 #define CYRINX_MF_MAX_CANDIDATES 64
 
-/* Same result as cyrinx_matched_filter_direct, computed by block FFT
- * cross-correlation: the FFT finds the few lags that could be the maximum and
- * those are then evaluated exactly, so the returned lag is the direct loop's.
- * Cost per second of audio drops from ref_len multiply-adds per sample to a
- * few transforms. */
-static int cyrinx_matched_filter(const double *sig, int sig_len, const double *ref, int ref_len, int start) {
-    int n_lags = sig_len - ref_len - start + 1;
-    if (n_lags <= 1 || ref_len <= 0 || (double)n_lags * (double)ref_len <= CYRINX_MF_DIRECT_MAX_WORK)
-        return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
+/* |correlation| of ref with sig at one lag, evaluated exactly. */
+static double cyrinx_correlation_at(const double *sig, const double *ref, int ref_len, int lag) {
+    double acc = 0.0;
+    const double *s = sig + lag;
+    for (int k = 0; k < ref_len; ++k)
+        acc += s[k] * ref[k];
+    return fabs(acc);
+}
 
+/* Estimates of |correlation| at lags start .. start + n_lags - 1 by block FFT
+ * cross-correlation, into est[n_lags]. *tol_out bounds their error: a lag
+ * whose exact value could reach some level v has an estimate of at least
+ * v - tol. Returns 0, or 1 for an all-zero input (every estimate 0), or -1 on
+ * allocation failure or a non-finite sample, when est is not usable. */
+static int cyrinx_correlation_estimates(const double *sig, int sig_len, const double *ref, int ref_len,
+                                        int start, int n_lags, double *est, double *tol_out) {
     int nfft = 1;
     while (nfft < 4 * ref_len)
         nfft <<= 1;
@@ -1113,9 +1119,8 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
     double *ref_im = (double *)malloc((size_t)half * sizeof(double));
     double *x_re = (double *)malloc((size_t)half * sizeof(double));
     double *x_im = (double *)malloc((size_t)half * sizeof(double));
-    double *est = (double *)malloc((size_t)n_lags * sizeof(double));
     int result = -1;
-    if (fwd && inv && tbuf && ref_re && ref_im && x_re && x_im && est) {
+    if (fwd && inv && tbuf && ref_re && ref_im && x_re && x_im) {
         double ref_energy = 0.0;
         memset(tbuf, 0, (size_t)nfft * sizeof(double));
         for (int k = 0; k < ref_len; ++k) {
@@ -1124,7 +1129,6 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
         }
         cyrinx_rfft(fwd, tbuf, ref_re, ref_im);
 
-        double best_est = -1.0;
         double max_block_energy = 0.0;
         int finite = 1; /* a NaN or Inf sample poisons a whole FFT block */
         for (int lag0 = 0; lag0 < n_lags; lag0 += block_lags) {
@@ -1153,44 +1157,12 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
             }
             cyrinx_irfft(inv, x_re, x_im, tbuf);
             int n_here = n_lags - lag0 < block_lags ? n_lags - lag0 : block_lags;
-            for (int j = 0; j < n_here; ++j) {
-                double a = fabs(tbuf[j]);
-                est[lag0 + j] = a;
-                if (a > best_est)
-                    best_est = a;
-            }
+            for (int j = 0; j < n_here; ++j)
+                est[lag0 + j] = fabs(tbuf[j]);
         }
-
-        if (!finite) {
-            /* The direct loop skips only the lags that touch the bad sample,
-             * so it still finds a frame elsewhere in the capture. */
-            result = -1;
-        } else if (max_block_energy == 0.0) {
-            result = start; /* all-zero input: every lag ties at 0, earliest wins */
-        } else {
-            double tol = CYRINX_MF_TIE_TOLERANCE * sqrt(ref_energy * max_block_energy);
-            double floor_est = best_est - 2.0 * tol;
-            int n_candidates = 0;
-            for (int i = 0; i < n_lags && n_candidates <= CYRINX_MF_MAX_CANDIDATES; ++i) {
-                if (est[i] >= floor_est)
-                    ++n_candidates;
-            }
-            if (n_candidates <= CYRINX_MF_MAX_CANDIDATES) {
-                double best = -1.0;
-                for (int i = 0; i < n_lags; ++i) {
-                    if (est[i] < floor_est)
-                        continue;
-                    double acc = 0.0;
-                    const double *s = sig + start + i;
-                    for (int k = 0; k < ref_len; ++k)
-                        acc += s[k] * ref[k];
-                    double a = fabs(acc);
-                    if (a > best) {
-                        best = a;
-                        result = start + i;
-                    }
-                }
-            }
+        if (finite) {
+            *tol_out = CYRINX_MF_TIE_TOLERANCE * sqrt(ref_energy * max_block_energy);
+            result = max_block_energy == 0.0 ? 1 : 0;
         }
     }
     cyrinx_rfft_destroy(fwd);
@@ -1200,9 +1172,129 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
     free(ref_im);
     free(x_re);
     free(x_im);
+    return result;
+}
+
+/* Same result as cyrinx_matched_filter_direct, computed by block FFT
+ * cross-correlation: the FFT finds the few lags that could be the maximum and
+ * those are then evaluated exactly, so the returned lag is the direct loop's.
+ * Cost per second of audio drops from ref_len multiply-adds per sample to a
+ * few transforms. */
+static int cyrinx_matched_filter(const double *sig, int sig_len, const double *ref, int ref_len, int start) {
+    int n_lags = sig_len - ref_len - start + 1;
+    if (n_lags <= 1 || ref_len <= 0 || (double)n_lags * (double)ref_len <= CYRINX_MF_DIRECT_MAX_WORK)
+        return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
+    double *est = (double *)malloc((size_t)n_lags * sizeof(double));
+    double tol = 0.0;
+    int result = -1;
+    int status =
+        est == NULL ? -1 : cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, start, n_lags, est, &tol);
+    if (status == 1) {
+        result = start; /* all-zero input: every lag ties at 0, earliest wins */
+    } else if (status == 0) {
+        double best_est = -1.0;
+        for (int i = 0; i < n_lags; ++i)
+            if (est[i] > best_est)
+                best_est = est[i];
+        double floor_est = best_est - 2.0 * tol;
+        int n_candidates = 0;
+        for (int i = 0; i < n_lags && n_candidates <= CYRINX_MF_MAX_CANDIDATES; ++i) {
+            if (est[i] >= floor_est)
+                ++n_candidates;
+        }
+        if (n_candidates <= CYRINX_MF_MAX_CANDIDATES) {
+            double best = -1.0;
+            for (int i = 0; i < n_lags; ++i) {
+                if (est[i] < floor_est)
+                    continue;
+                double a = cyrinx_correlation_at(sig, ref, ref_len, start + i);
+                if (a > best) {
+                    best = a;
+                    result = start + i;
+                }
+            }
+        }
+    }
+    /* A non-finite sample: the direct loop skips only the lags that touch the
+     * bad sample, so it still finds a frame elsewhere in the capture. */
     free(est);
     if (result < 0) /* allocation failure, non-finite or degenerate input */
         return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
+    return result;
+}
+
+/* Earliest-arrival timing. The matched filter returns the strongest arrival.
+ * When a reflection is stronger than the direct path, a window timed to it
+ * sits late: the earlier path's next symbol enters the end of every FFT
+ * window, and no guard length removes that. So, from the strongest peak, look
+ * back over lags [lo, peak - CYRINX_SYNC_MIN_LEAD] for the earliest local
+ * maximum of |correlation| that is at least CYRINX_SYNC_EARLY_FRACTION of the
+ * peak's and at least CYRINX_SYNC_NOISE_RATIO times the median |correlation|
+ * over those lags (the floor that keeps a noise lag of a faint frame from
+ * being taken), and time the frame from that. An arrival closer to the peak
+ * than the decoder's 24-sample back-off is already inside the guard. The
+ * floor ratio and the local-maximum rule are those of the measurement code's
+ * chirp arrivals (CYRINX_MEASURE_CHIRP_FLOOR_RATIO). The fraction is lower
+ * than that code's 0.5: on the retained Pixel 7a desk captures an arrival
+ * about 10 ms before the strongest sits at 0.49 to 0.65 of it, and 0.35 takes
+ * it on all six where 0.5 takes five; it was chosen with that corpus in view.
+ * A candidate is confirmed by exact evaluation; the median comes from the FFT
+ * estimate when the look-back is long
+ * (docs/research/decoder-defect-tests-2026-12-02.md, claim 1). */
+#define CYRINX_SYNC_EARLY_FRACTION 0.35
+#define CYRINX_SYNC_NOISE_RATIO 8.0
+#define CYRINX_SYNC_MIN_LEAD 24
+
+static int cyrinx_earliest_arrival(const double *sig, int sig_len, const double *ref, int ref_len, int peak,
+                                   int lo) {
+    if (lo < 0)
+        lo = 0;
+    int hi = peak - CYRINX_SYNC_MIN_LEAD;
+    if (ref_len <= 0 || peak + ref_len > sig_len || hi < lo)
+        return peak;
+    const double peak_value = cyrinx_correlation_at(sig, ref, ref_len, peak);
+    if (!(peak_value > 0.0) || !isfinite(peak_value))
+        return peak;
+    /* |correlation| over first .. hi + 1, so every candidate has its
+     * neighbours (lag 0 has only a right one): exact when cheap, else the FFT
+     * estimate within +/- tol. */
+    int first = lo > 0 ? lo - 1 : 0;
+    int n_lags = hi + 2 - first;
+    double *est = (double *)malloc((size_t)n_lags * sizeof(double));
+    double *sorted = (double *)malloc((size_t)n_lags * sizeof(double));
+    double tol = 0.0;
+    int result = peak;
+    if (est == NULL || sorted == NULL)
+        goto done;
+    if ((double)n_lags * (double)ref_len > CYRINX_MF_DIRECT_MAX_WORK) {
+        if (cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, first, n_lags, est, &tol) != 0)
+            goto done;
+    } else {
+        for (int i = 0; i < n_lags; ++i)
+            est[i] = cyrinx_correlation_at(sig, ref, ref_len, first + i);
+    }
+    int n_back = hi - lo + 1; /* the look-back lags lo .. hi */
+    memcpy(sorted, est + (lo - first), (size_t)n_back * sizeof(double));
+    qsort(sorted, (size_t)n_back, sizeof(double), cyrinx_compare_double);
+    double median = sorted[n_back / 2];
+    double level = CYRINX_SYNC_EARLY_FRACTION * peak_value;
+    if (CYRINX_SYNC_NOISE_RATIO * median > level)
+        level = CYRINX_SYNC_NOISE_RATIO * median;
+    for (int lag = lo; lag <= hi; ++lag) {
+        if (est[lag - first] < level - 2.0 * tol)
+            continue; /* cannot reach the level */
+        double v = cyrinx_correlation_at(sig, ref, ref_len, lag);
+        if (v < level || !isfinite(v))
+            continue;
+        if ((lag == 0 || v >= cyrinx_correlation_at(sig, ref, ref_len, lag - 1)) &&
+            v >= cyrinx_correlation_at(sig, ref, ref_len, lag + 1)) {
+            result = lag;
+            break;
+        }
+    }
+done:
+    free(est);
+    free(sorted);
     return result;
 }
 
@@ -1486,6 +1578,7 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     double cf1 = cfg->chirp_f1 > 0 ? cfg->chirp_f1 : CYRINX_BULK_CHIRP_F1;
     cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
     int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
+    start = cyrinx_earliest_arrival(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, start, start - cp);
     int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
 
     /* ---- fine sync: correlate against the first sync OFDM symbol ---- */
@@ -1521,7 +1614,7 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     int stop = desired_stop < (int64_t)rx_len ? (int)desired_stop : (int)rx_len;
     int seg_len = stop - lo;
     int off = cyrinx_matched_filter(sig + lo, seg_len, ref, sym, 0);
-    int base = lo + off;
+    int base = cyrinx_earliest_arrival(sig, stop, ref, sym, lo + off, lo);
     base -= 24; /* bias early so pre-cursor taps stay in the CP */
     cyrinx_irfft_destroy(iplan);
 
@@ -2044,6 +2137,7 @@ static int cyrinx_clock_locate(const cyrinx_bulk_config *cfg, const cyrinx_bulk_
     double cf1 = cfg->chirp_f1 > 0 ? cfg->chirp_f1 : CYRINX_BULK_CHIRP_F1;
     cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
     int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
+    start = cyrinx_earliest_arrival(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, start, start - cp);
     int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
     cyrinx_ofdm_mod_symbol(iplan, nfft, cp, g->bin_lo, g->n_used, sync0_re, sync0_im, spec_re, spec_im, tbuf,
                            ref);
@@ -2056,7 +2150,8 @@ static int cyrinx_clock_locate(const cyrinx_bulk_config *cfg, const cyrinx_bulk_
     int lo = (int)lo64;
     int64_t desired_stop = coarse_base + fine_window + sym;
     int stop = desired_stop < (int64_t)rx_len ? (int)desired_stop : (int)rx_len;
-    int base = lo + cyrinx_matched_filter(sig + lo, stop - lo, ref, sym, 0) - 24;
+    int peak = lo + cyrinx_matched_filter(sig + lo, stop - lo, ref, sym, 0);
+    int base = cyrinx_earliest_arrival(sig, stop, ref, sym, peak, lo) - 24;
     if (base < 0 || (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym > (int64_t)rx_len)
         goto done;
     *base_out = base;

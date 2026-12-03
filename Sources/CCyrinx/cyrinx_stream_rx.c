@@ -558,6 +558,49 @@ static double srx_finite(float sample) {
  * definition (argmax of |sum x[i+k] chirp[k]|, earliest lag on a tie), with
  * non-finite samples read as zero as in the FFT detector. Returns the offset
  * of the best lag and writes its normalized correlation to *out_score. */
+static double srx_correlation_at(const cyrinx_stream_rx_t *rx, const float *x, uint64_t i) {
+    double acc = 0.0;
+    for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+        acc += srx_finite(x[i + k]) * rx->chirp[k];
+    }
+    return fabs(acc);
+}
+
+/* The earliest arrival at or before lag `peak` (strongest |correlation| `best`)
+ * among lags 0 .. peak - SRX_EARLY_MIN_LEAD: the first local maximum of at
+ * least SRX_EARLY_FRACTION of the peak whose own normalized correlation passes
+ * the detection threshold (so a noise lag of a faint channel is not taken),
+ * else `peak`. The batch decoder applies
+ * the same rule (cyrinx_bulk.c, cyrinx_earliest_arrival); anchoring the window
+ * on the strongest arrival would leave an earlier direct path more than
+ * SRX_LEAD samples before it outside the window, where the decoder cannot
+ * find it. */
+#define SRX_EARLY_FRACTION 0.35
+#define SRX_EARLY_MIN_LEAD 24u
+static uint64_t srx_earliest_arrival(const cyrinx_stream_rx_t *rx, const float *x, uint64_t peak,
+                                     double best) {
+    const double level = SRX_EARLY_FRACTION * best;
+    if (!(level > 0.0) || peak < SRX_EARLY_MIN_LEAD) {
+        return peak;
+    }
+    for (uint64_t i = 0; i + SRX_EARLY_MIN_LEAD <= peak; ++i) {
+        double v = srx_correlation_at(rx, x, i);
+        if (v < level || (i > 0 && v < srx_correlation_at(rx, x, i - 1)) ||
+            v < srx_correlation_at(rx, x, i + 1)) {
+            continue;
+        }
+        double energy = 0.0;
+        for (uint64_t k = 0; k < SRX_CHIRP_LEN; ++k) {
+            double s = srx_finite(x[i + k]);
+            energy += s * s;
+        }
+        if (energy > 0.0 && v / sqrt(rx->chirp_energy * energy) >= rx->threshold) {
+            return i;
+        }
+    }
+    return peak;
+}
+
 static uint64_t srx_direct_peak(cyrinx_stream_rx_t *rx, const float *x, uint64_t count, double *out_score) {
     srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_CORRELATION);
     uint64_t best_i = 0;
@@ -579,7 +622,7 @@ static uint64_t srx_direct_peak(cyrinx_stream_rx_t *rx, const float *x, uint64_t
         energy += v * v;
     }
     *out_score = energy > 0.0 ? best / sqrt(rx->chirp_energy * energy) : 0.0;
-    return best_i;
+    return srx_earliest_arrival(rx, x, best_i, best);
 }
 
 /* Fault injection for the real-time negative controls. Outside the producer
