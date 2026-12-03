@@ -1,0 +1,81 @@
+{
+ "harness": {
+  "scratch/spikes/channel_shortening_c1/arms.py": "48b72bfc4390516a04d5e31e43bb311f05f67a9afbb8910a400a011610357dcf",
+  "scratch/spikes/channel_shortening_c1/corpus.py": "7a592cc3a1320fb1e45f520b9049dafb510c9aff08422f7833a40c7bea26d37d",
+  "scratch/spikes/channel_shortening_c1/dev_explore.py": "2afc1bebf32af90c040748d1ced2079a656b4fc49ce358152ed4df2eb7b01a5a",
+  "scratch/spikes/channel_shortening_c1/diag_stationarity.py": "b1b0b07542edf2b1ad5c6b3f471c1ee712c54e918c33790788f938b04b38b989",
+  "scratch/spikes/channel_shortening_c1/spike.py": "5fff40d475fe390f8cadfdc0ed4987f6309e06d9ed42ee4a063ade085661d111",
+  "scratch/spikes/channel_shortening_c1/teq.py": "bba960641785c9bab18ab72808f4dc4ec73d8be8dd5f28059d23821623ade1e4",
+  "scratch/spikes/channel_shortening_c1/test_teq.py": "fc4f2216f95f793545dfebdb62c0a019d3139ac01150188fb4a333b11bcceb8f",
+  "scratch/garage/desk_receiver.py": "2420ba95fd81485980f976250cb4d41d32caaec2bc713a64e2355058bef03228",
+  "scratch/garage/linkprobe.py": "98d16177a2c612cd9779e0c7bce96be5a086d0bf1e0de929d5751f596d49275b",
+  "scratch/garage/scrambler_air_screen.py": "cf1f577b6985af7eb0af0be5602737ef0c4c80d63a419bfc4ac0f0573ef374ba",
+  "scratch/garage/resample_replay.py": "88a316c0bdee30aaa7743d9cc340937ca96ca33a2875c5c7106d8a247278fed5",
+  "scratch/hw20k/clib.py": "96aaff7f1b53d916822b296afb7144722fedc80dcb724d1a9497550415014173"
+ },
+ "own": {
+  "precursor": 800,
+  "tail": 8000,
+  "ridge": 0.001,
+  "target_len": 200,
+  "lam": 0.01,
+  "filt_len": 65536
+ },
+ "probe": {
+  "precursor": 1000,
+  "tail": 12000,
+  "ridge": 0.0003,
+  "target_len": 200,
+  "lam": 0.01,
+  "filt_len": 65536
+ },
+ "sensitivity": [
+  [
+   "lam",
+   0.001
+  ],
+  [
+   "lam",
+   0.1
+  ],
+  [
+   "target_len",
+   1
+  ],
+  [
+   "target_len",
+   "cp-40"
+  ],
+  [
+   "filt_len",
+   1024
+  ],
+  [
+   "filt_len",
+   4096
+  ],
+  [
+   "filt_len",
+   16384
+  ],
+  [
+   "tail",
+   4800
+  ],
+  [
+   "ridge",
+   0.003
+  ]
+ ],
+ "python": "3.15.2 (main, Oct 25 2026, 16:57:51) [Clang 21.0.0 (clang-2100.3.34.2)]",
+ "numpy": "2.5.4",
+ "machine": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+ "started_utc": "20261203T042513Z",
+ "args": {
+  "cmd": "run",
+  "archive": null,
+  "out": "/Users/dew/dev/cyrinx/.claude/worktrees/agent-a465a1e55f3829736/scratch/spikes/channel_shortening_c1/results",
+  "only": "S1,S2,S3",
+  "inputs": null
+ }
+}

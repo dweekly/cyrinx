@@ -1,0 +1,115 @@
+run -> /Users/dew/dev/cyrinx/.claude/worktrees/agent-a465a1e55f3829736/scratch/spikes/channel_shortening_c1/results/run-20261203T042513Z
+integrity: {'S1-down': [('ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g43#0/1', np.float64(0.96)), ('ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g85#0/1', np.float64(0.6)), ('ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g171#0/0', np.float64(2.56)), ('ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g171#0/1', np.float64(0.71))], 'S1-up': [('ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g43#0/1', np.float64(1.65)), ('ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g85#0/0', np.float64(2.59)), ('ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g85#0/1', np.float64(1.13)), ('ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g171#0/0', np.float64(1.98)), ('ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g171#0/1', np.float64(0.89))], 'S2-evening': 'ok', 'S2-rotated': 'ok', 'S3-a': 'transmission SHA-256 matched (corpus.screen_frames)', 'S3-c': 'transmission SHA-256 matched (corpus.screen_frames)', 'S3-d': 'transmission SHA-256 matched (corpus.screen_frames)', 'probe sources excluded': []}
+[1/52] ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g21#0/0 12.7s; elapsed 0.8 min, about 40.8 min left
+[2/52] ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g21#0/1 19.4s; elapsed 1.1 min, about 28.1 min left
+[3/52] ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g16-n4k#0/0 4.0s; elapsed 1.2 min, about 19.4 min left
+[4/52] ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g16-n4k#0/1 19.5s; elapsed 1.5 min, about 18.2 min left
+[5/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#0/0 4.4s; elapsed 1.8 min, about 16.5 min left
+[6/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#0/1 12.8s; elapsed 2.0 min, about 15.1 min left
+[7/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#0/0 2.9s; elapsed 2.0 min, about 13.0 min left
+[8/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#0/1 26.6s; elapsed 2.5 min, about 13.6 min left
+[9/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#1/0 5.6s; elapsed 2.6 min, about 12.2 min left
+[10/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#1/1 14.3s; elapsed 2.8 min, about 11.7 min left
+[11/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#1/0 3.3s; elapsed 2.9 min, about 10.6 min left
+[12/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#1/1 17.1s; elapsed 3.1 min, about 10.5 min left
+[13/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#2/0 3.6s; elapsed 3.2 min, about 9.6 min left
+[14/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#2/1 14.3s; elapsed 3.4 min, about 9.3 min left
+[15/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#2/0 3.0s; elapsed 3.5 min, about 8.6 min left
+[16/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#2/1 16.6s; elapsed 3.8 min, about 8.5 min left
+[17/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#3/0 3.1s; elapsed 3.8 min, about 7.9 min left
+[18/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#3/1 13.2s; elapsed 4.0 min, about 7.6 min left
+[19/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#3/0 2.5s; elapsed 4.1 min, about 7.1 min left
+[20/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#3/1 15.2s; elapsed 4.3 min, about 6.9 min left
+[21/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#4/0 2.9s; elapsed 4.4 min, about 6.5 min left
+[22/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#4/1 13.2s; elapsed 4.6 min, about 6.3 min left
+[23/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#4/0 2.8s; elapsed 4.6 min, about 5.9 min left
+[24/52] ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#4/1 16.8s; elapsed 4.9 min, about 5.7 min left
+[25/52] scrambler-air-20261122-a/pixel/0 0.5s; elapsed 4.9 min, about 5.3 min left
+[26/52] scrambler-air-20261122-a/pixel/2 2.5s; elapsed 5.0 min, about 5.0 min left
+[27/52] scrambler-air-20261122-a/pixel/3 2.1s; elapsed 5.0 min, about 4.6 min left
+[28/52] scrambler-air-20261122-a/pixel/5 2.2s; elapsed 5.0 min, about 4.3 min left
+[29/52] scrambler-air-20261122-a/moto/0 0.6s; elapsed 5.1 min, about 4.0 min left
+[30/52] scrambler-air-20261122-a/moto/2 1.5s; elapsed 5.1 min, about 3.7 min left
+[31/52] scrambler-air-20261122-a/moto/3 1.5s; elapsed 5.1 min, about 3.5 min left
+[32/52] scrambler-air-20261122-a/moto/5 1.5s; elapsed 5.1 min, about 3.2 min left
+[33/52] scrambler-air-20261122-c/pixel/0 0.7s; elapsed 5.1 min, about 3.0 min left
+[34/52] scrambler-air-20261122-c/pixel/2 2.6s; elapsed 5.2 min, about 2.7 min left
+[35/52] scrambler-air-20261122-c/pixel/3 2.8s; elapsed 5.2 min, about 2.5 min left
+[36/52] scrambler-air-20261122-c/pixel/5 2.2s; elapsed 5.3 min, about 2.3 min left
+[37/52] scrambler-air-20261122-c/moto/0 0.5s; elapsed 5.3 min, about 2.1 min left
+[38/52] scrambler-air-20261122-c/moto/2 1.5s; elapsed 5.3 min, about 2.0 min left
+[39/52] scrambler-air-20261122-c/moto/3 1.5s; elapsed 5.3 min, about 1.8 min left
+[40/52] scrambler-air-20261122-c/moto/5 1.4s; elapsed 5.3 min, about 1.6 min left
+[41/52] scrambler-air-20261122-d/pixel/0 0.6s; elapsed 5.4 min, about 1.4 min left
+[42/52] scrambler-air-20261122-d/pixel/1 2.6s; elapsed 5.4 min, about 1.3 min left
+[43/52] scrambler-air-20261122-d/pixel/3 2.5s; elapsed 5.4 min, about 1.1 min left
+[44/52] scrambler-air-20261122-d/pixel/4 2.6s; elapsed 5.5 min, about 1.0 min left
+[45/52] scrambler-air-20261122-d/pixel/6 2.0s; elapsed 5.5 min, about 0.9 min left
+[46/52] scrambler-air-20261122-d/pixel/7 2.4s; elapsed 5.6 min, about 0.7 min left
+[47/52] scrambler-air-20261122-d/moto/0 0.4s; elapsed 5.6 min, about 0.6 min left
+[48/52] scrambler-air-20261122-d/moto/1 1.5s; elapsed 5.6 min, about 0.5 min left
+[49/52] scrambler-air-20261122-d/moto/3 1.5s; elapsed 5.6 min, about 0.3 min left
+[50/52] scrambler-air-20261122-d/moto/4 1.4s; elapsed 5.6 min, about 0.2 min left
+[51/52] scrambler-air-20261122-d/moto/6 1.5s; elapsed 5.7 min, about 0.1 min left
+[52/52] scrambler-air-20261122-d/moto/7 1.6s; elapsed 5.7 min, about 0.0 min left
+# Comparison 1 scored run
+
+Run directory `run-20261203T042513Z`. Retained-replay evidence from recordings; not an over-the-air run.
+
+## E1: pooled verified blocks, short-guard frames (guard under 85 ms)
+
+| Session | Arm | Frames | Verified, clock-corrected receiver | Verified, released receiver |
+|---|---|---:|---:|---:|
+| S2-evening | A0 | 4 | 36/226 (15.9%) | 0/226 |
+| S2-evening | A1 | 4 | 58/226 (25.7%) | 3/226 |
+| S2-evening | A2 | 2 | 113/113 (100.0%) | 111/113 |
+| S2-rotated | A0 | 20 | 6/1130 (0.5%) | 0/1130 |
+| S2-rotated | A1 | 20 | 453/1130 (40.1%) | 9/1130 |
+| S2-rotated | A2 | 10 | 428/565 (75.8%) | 54/565 |
+| S3-a | A0 | 8 | 0/600 (0.0%) | 0/600 |
+| S3-a | A1 | 8 | 0/600 (0.0%) | 0/600 |
+| S3-a | A2 | 6 | 0/450 (0.0%) | 0/450 |
+| S3-c | A0 | 8 | 0/600 (0.0%) | 0/600 |
+| S3-c | A1 | 8 | 0/600 (0.0%) | 0/600 |
+| S3-c | A2 | 6 | 224/450 (49.8%) | 221/450 |
+| S3-d | A0 | 12 | 0/900 (0.0%) | 0/900 |
+| S3-d | A1 | 12 | 0/900 (0.0%) | 0/900 |
+| S3-d | A2 | 10 | 384/750 (51.2%) | 370/750 |
+| all | A0 | 52 | 42/3456 (1.2%) | 0/3456 |
+| all | A1 | 52 | 511/3456 (14.8%) | 12/3456 |
+| all | A2 | 34 | 1149/2328 (49.4%) | 756/2328 |
+| all, frames with an A2 result | A0 | 34 | 24/2328 (1.0%) | 0/2328 |
+| all, frames with an A2 result | A1 | 34 | 284/2328 (12.2%) | 3/2328 |
+| all, frames with an A2 result | A2 | 34 | 1149/2328 (49.4%) | 756/2328 |
+
+A2 untested frames (no earlier frame in the capture): 18.
+
+## Per frame
+
+| Session | Frame | Guard | A0 | A1 | A2 | A2 age (s) | A2 shortening dB | A2 noise enh. dB | A1 fit SNR dB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| S2-evening | `ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g16-n4k#0/0` | 768 | 0/55 | 0 | untested | - | - | - | [10.37, 4.55] |
+| S2-evening | `ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g16-n4k#0/1` | 768 | 0/55 | 0 | 55 | 4.0 | 30.83 | -0.8 | [10.25, 4.45] |
+| S2-evening | `ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g21#0/0` | 1024 | 17/58 | 0 | untested | - | - | - | [8.36, 4.05] |
+| S2-evening | `ladder-desk-evening-pass6-down-20261110T222230/16qam-full-g21#0/1` | 1024 | 19/58 | 58 | 58 | 4.2 | 30.62 | -0.92 | [11.99, 11.78] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#0/0` | 768 | 0/55 | 0 | untested | - | - | - | [17.28, 17.4] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#0/1` | 768 | 0/55 | 0 | 1 | 4.0 | 27.31 | -0.88 | [17.59, 17.59] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#1/0` | 768 | 0/55 | 0 | untested | - | - | - | [17.7, 17.51] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#1/1` | 768 | 0/55 | 0 | 0 | 4.0 | 30.08 | 0.19 | [17.52, 16.87] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#2/0` | 768 | 0/55 | 5 | untested | - | - | - | [17.71, 17.45] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#2/1` | 768 | 0/55 | 0 | 55 | 4.0 | 28.65 | -0.4 | [17.84, 17.69] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#3/0` | 768 | 0/55 | 0 | untested | - | - | - | [17.38, 17.29] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#3/1` | 768 | 0/55 | 0 | 54 | 4.0 | 28.3 | -0.89 | [17.56, 17.42] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#4/0` | 768 | 0/55 | 0 | untested | - | - | - | [17.48, 17.24] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g16-n4k#4/1` | 768 | 0/55 | 0 | 51 | 4.0 | 29.4 | -0.67 | [17.66, 17.45] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#0/0` | 1024 | 0/58 | 31 | untested | - | - | - | [11.69, 11.61] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#0/1` | 1024 | 3/58 | 51 | 55 | 4.2 | 27.22 | -0.77 | [12.06, 11.89] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#1/0` | 1024 | 0/58 | 54 | untested | - | - | - | [11.62, 11.4] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#1/1` | 1024 | 0/58 | 43 | 57 | 4.2 | 31.83 | -2.02 | [11.48, 11.2] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#2/0` | 1024 | 0/58 | 54 | untested | - | - | - | [11.68, 11.22] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#2/1` | 1024 | 0/58 | 51 | 58 | 4.2 | 32.01 | -0.53 | [11.49, 10.88] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#3/0` | 1024 | 1/58 | 52 | untested | - | - | - | [11.73, 11.42] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#3/1` | 1024 | 2/58 | 51 | 58 | 4.2 | 28.86 | -0.94 | [11.75, 11.4] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#4/0` | 1024 | 0/58 | 31 | untested | - | - | - | [11.8, 11.47] |
+| S2-rotated | `ladder-desk-rotated-repeat6-down-20261111T102846/16qam-full-g21#4/1` | 1024 | 0/58 | 30 | 39 | 4.2 | 28.7 | -0.31 | [11.84, 11.51] |
+exit 0
