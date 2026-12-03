@@ -90,6 +90,16 @@ def am(request, cmd, **extras):
         raise RuntimeError(f"am start {cmd} failed: {result.stderr}")
 
 
+def set_phone_volume(steps):
+    """Set the media stream's volume index and return it as read back; fail if it differs."""
+    harness.adb(["shell", "cmd", "media_session", "volume", "--stream", "3", "--set", str(int(steps))])
+    out = harness.adb(["shell", "cmd", "media_session", "volume", "--stream", "3", "--get"]).stdout
+    m = re.search(r"volume is (\d+)", out)
+    if not m or int(m.group(1)) != int(steps):
+        raise RuntimeError(f"phone volume not realized: wanted {steps}, read {out!r}")
+    return int(m.group(1))
+
+
 def device_offset():
     """Host time minus device time, from one bracketed `date` call (seconds), and its uncertainty."""
     best = None
@@ -307,10 +317,7 @@ def main():
                     m = re.search(r"volume is (\d+)", out)
                     prior_phone_vol[n] = int(m.group(1)) if m else None
                     if n in phone_vol:
-                        harness.adb(["shell", "media", "volume", "--stream", "3", "--set", phone_vol[n]])
-                        out = harness.adb(["shell", "cmd", "media_session", "volume", "--stream", "3",
-                                           "--get"]).stdout
-                        facts[f"{n}_volume_set"] = re.search(r"volume is (\d+)", out).group(1)
+                        facts[f"{n}_volume_set"] = set_phone_volume(phone_vol[n])
                     harness.android_prepare()
                     facts[f"{n}_clock"] = device_offset()
             facts["phone_volume_before"] = prior_phone_vol
@@ -401,10 +408,7 @@ def main():
             for n, v in prior_phone_vol.items():
                 if n in phone_vol and v is not None:
                     with serial(n):
-                        harness.adb(["shell", "media", "volume", "--stream", "3", "--set", str(v)])
-                        out = harness.adb(["shell", "cmd", "media_session", "volume", "--stream", "3",
-                                           "--get"]).stdout
-                        facts[f"{n}_volume_restored"] = re.search(r"volume is (\d+)", out).group(1)
+                        facts[f"{n}_volume_restored"] = set_phone_volume(v)
     facts["mac_output_after"] = harness.mac_get_output_state()
     if "mac" in ends:
         (folder / "mac.stdout.txt").write_text("\n".join(f"{t:.3f} {l}" for t, l in mac_lines) + "\n")
