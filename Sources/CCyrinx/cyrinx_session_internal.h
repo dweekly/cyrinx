@@ -139,7 +139,9 @@ typedef struct session_connection {
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
     uint64_t reply_by;          /* requester: the last request sent can be answered until here */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
-    bool timing_refused;        /* responder: the initiator's lease is too short; fail once accepted */
+    bool timing_refused;        /* responder: the pairing's timing is refused; fail once accepted */
+    bool refusal_stated;        /* responder: the acceptance states SESSION_WIRE_TIMING_REFUSED */
+    uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
     bool confirmed;             /* initiator: a return proved the responder active; messages may go */

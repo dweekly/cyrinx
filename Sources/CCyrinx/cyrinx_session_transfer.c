@@ -249,8 +249,23 @@ static bool connection_active(const cyrinx_session_engine_t *session) {
            session->conn.state == CYRINX_SESSION_CONNECTION_ACTIVE;
 }
 
-/* What this endpoint may still transmit in the turn it holds: unbounded for
- * the initiator, the rest of the lease less a return for the responder. */
+/* Initiator: what a turn must leave before its link deadline so the peer
+ * can still answer: a grant, the full lease it may lend, and the two
+ * latency bounds of the grant's and the return's delivery. */
+static uint64_t initiator_reserve(const cyrinx_session_engine_t *session) {
+    return session->control_airtime_ticks + session->turn_lease_ticks + 2u * session->turn_latency_ticks + 1u;
+}
+
+/* Responder: the longest turn it can be lent, the shorter of its own lease
+ * and the initiator's stated one. */
+static uint64_t responder_lease(const cyrinx_session_engine_t *session) {
+    uint64_t lent = session->conn.peer_lease_ticks;
+    return lent != 0 && lent < session->turn_lease_ticks ? lent : session->turn_lease_ticks;
+}
+
+/* What this endpoint may still transmit in the turn it holds: for the
+ * initiator, what its link deadline leaves after the peer's answer; for the
+ * responder, the rest of the lease less a return. */
 static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
     const session_connection_t *conn = &session->conn;
     if (!connection_active(session) || conn->turn != CYRINX_SESSION_TURN_LOCAL) {
@@ -258,23 +273,35 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
         /* Not before a return proved the responder active. */
-        return conn->confirmed ? UINT64_MAX : 0;
+        if (!conn->confirmed) {
+            return 0;
+        }
+        uint64_t deadline = session_add_ticks(conn->last_heard, session->link_timeout_ticks);
+        uint64_t keep = session_add_ticks(session->now, initiator_reserve(session));
+        return deadline > keep ? deadline - keep : 0;
     }
     uint64_t left = session->now < conn->lease_end ? conn->lease_end - session->now : 0;
     return left > session->control_airtime_ticks ? left - session->control_airtime_ticks : 0;
 }
 
-/* Frames one full turn of this endpoint carries: frames_per_turn, and for a
- * responder no more than its own lease holds after an announcement and a
- * return. Admission and the partial-turn deferral both count rounds at it. */
+/* Frames one full turn of this endpoint carries: frames_per_turn, and no
+ * more than fit: for a responder, in the lease it can be lent after an
+ * announcement and a return; for the initiator, in a turn that begins as
+ * the peer is heard and keeps the reserve for its answer. Admission and the
+ * partial-turn deferral both count rounds at it. */
 static uint64_t frames_per_round(const cyrinx_session_engine_t *session) {
     uint64_t per_round = session->frames_per_turn;
+    uint64_t room = 0;
     if (session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
-        uint64_t fit =
-            (session->turn_lease_ticks - 2u * session->control_airtime_ticks) / session->bulk_airtime_ticks;
-        per_round = fit < per_round ? fit : per_round;
+        uint64_t lease = responder_lease(session);
+        uint64_t spent = 2u * session->control_airtime_ticks;
+        room = lease > spent ? lease - spent : 0;
+    } else {
+        uint64_t spent = initiator_reserve(session) + session->control_airtime_ticks;
+        room = session->link_timeout_ticks > spent ? session->link_timeout_ticks - spent : 0;
     }
-    return per_round;
+    uint64_t fit = room / session->bulk_airtime_ticks;
+    return fit < per_round ? fit : per_round;
 }
 
 /* ---------------- Planning a turn ---------------- */
@@ -444,15 +471,22 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     if (input->data == NULL) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
     }
-    /* A responder's own full lease must hold an announcement, a frame and
-     * its return, or it could never send. */
-    bool unfit =
-        session->conn.role == CYRINX_SESSION_ROLE_RESPONDER &&
-        session->turn_lease_ticks < 2u * session->control_airtime_ticks + session->bulk_airtime_ticks;
+    /* A full turn must hold an announcement and a frame (and for a
+     * responder its return), or this endpoint could never send. */
     if (block_bytes < SESSION_MIN_BLOCK_BYTES || block_bytes > SESSION_MAX_BLOCK_BYTES || blocks == 0 ||
-        blocks > CYRINX_SESSION_MAX_BLOCKS || unfit) {
+        blocks > CYRINX_SESSION_MAX_BLOCKS || frames_per_round(session) == 0) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT,
                               CYRINX_SESSION_REASON_PROFILE_INVALID);
+    }
+    /* A receipt comes back in a turn this initiator lends: its longest
+     * lease must hold the responder's acknowledgement and return (each at
+     * most the responder's stated return time), or no reliable message in
+     * this direction could ever be confirmed. */
+    if ((input->arg1 & CYRINX_SESSION_SEND_RELIABLE) != 0 &&
+        session->conn.role == CYRINX_SESSION_ROLE_INITIATOR &&
+        session->turn_lease_ticks < 2u * session->conn.peer_return_ticks) {
+        return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT,
+                              CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE);
     }
     uint32_t length = (uint32_t)input->data_len;
     uint32_t segment_bytes = block_bytes - SESSION_WIRE_BLOCK_HEADER;

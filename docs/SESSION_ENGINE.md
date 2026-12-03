@@ -193,6 +193,27 @@ zero). Connection ids are unique within an epoch.
   `TIMING_INCOMPATIBLE`; the initiator fails with the same reason on reading
   the acceptance and never grants. Every pair using the default
   configuration is compatible (96 units of lease against a 13-unit return).
+- **Lease admission (the rule since #220).** A pairing, and then a send, is
+  admitted only if the turns it implies can carry it; otherwise it is refused
+  before anything is accepted, never accepted and then failed. The responder
+  also refuses the timing (`TIMING_INCOMPATIBLE` on both sides, before either
+  is active) when its own `turn_lease_ticks`, which caps every grant, cannot
+  hold an acknowledgement and a return (twice its return time), or when its
+  `link_timeout_ticks` does not exceed the longest silence an initiator may
+  leave it: the turn it is lent (the shorter of the two leases), the
+  protocol's longest idle poll (`CYRINX_SESSION_MAX_IDLE_POLL_TICKS`, 30,000;
+  `cyrinx_session_create` refuses a larger `idle_poll_ticks`), two latency
+  bounds and a control airtime. The initiator cannot see either, so the
+  acceptance says so: a timing byte of 0 (never valid otherwise, so an endpoint built before this rule rejects the acceptance) refuses the pairing. The initiator
+  refuses a reliable `SEND` (`TIMING_INCOMPATIBLE`) when its own lease cannot
+  hold the responder's acknowledgement and return (twice the stated return
+  time); best effort is still carried. A responder counts its rounds, and
+  refuses a `SEND` its turns can never carry (`PROFILE_INVALID`), at the
+  shorter of its own lease and the initiator's stated one. The initiator
+  sends in its own turn only while its link deadline still leaves a grant,
+  the full lease and two latency bounds for the peer's answer, and counts its
+  rounds at what such a turn holds. This keeps the shared timing profile:
+  nothing is negotiated beyond the two existing timing bytes.
 - **Turns.** After the election the initiator holds the turn. It grants the
   turn with a lease and stays silent until the turn comes back; the
   responder transmits only while it holds an unexpired lease, starts nothing
@@ -311,7 +332,7 @@ Association request (type 2) and acceptance (type 3):
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
-| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time |
+| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time, or 0 when it refuses the pairing's timing (accepted only in an acceptance) |
 | 14 | 2 | CRC-16 of the service id (2 bytes, big-endian, not sent) followed by bytes 0 to 13 |
 
 Turn grant (type 4), close (type 5) and turn return (type 6):
@@ -416,7 +437,7 @@ single cursor:
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
 | Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored (a retry opens them later) |
-| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`. Should it fill, the attempt is refused and counted in `retired_table_full` |
+| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`, or whose `idle_poll_ticks` exceeds `CYRINX_SESSION_MAX_IDLE_POLL_TICKS` (30,000). Should it fill, the attempt is refused and counted in `retired_table_full` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
