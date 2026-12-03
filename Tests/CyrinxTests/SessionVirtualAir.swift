@@ -6,8 +6,10 @@ struct AirFaults {
     var lossPerMille: UInt64 = 0
     var duplicatePerMille: UInt64 = 0
     var corruptPerMille: UInt64 = 0
-    /// Extra delivery delay, uniformly 0...maxDelay ticks after the frame ends.
+    /// Extra delivery delay (decode and service time), uniformly
+    /// minDelay...maxDelay ticks after the frame's last sample has played.
     var maxDelay: UInt64 = 0
+    var minDelay: UInt64 = 0
     /// Airtime of one control frame in ticks (milliseconds): the beacon class
     /// at the shortest control-bearer geometry, from the bearer itself.
     var airtime: UInt64 = beaconAirtimeTicks
@@ -92,6 +94,15 @@ final class VirtualAir {
     var sinkRefuses: (_ sender: Int, _ bulk: Bool) -> Bool = { _, _ in false }
     /// Every bulk frame delivered, with its receiver, in delivery order.
     private(set) var bulkLog: [(node: Int, delivery: BulkDelivery)] = []
+    /// Sink buffering: a frame's first sample plays this long after the
+    /// engine asked for it, while TX_DONE (the sink accepted the last
+    /// sample) still comes one airtime after the request. So TX_DONE
+    /// precedes the end of playout by this much. Default 0: TX_DONE at the
+    /// frame's end, as before.
+    var outputLatency: UInt64 = 0
+    /// Called after every event or command a node handled (an observer, not
+    /// a host: it may inject inputs of its own).
+    var afterEvent: (Int) -> Void = { _ in }
 
     init(
         count: Int, seed: UInt64, faults: AirFaults,
@@ -129,6 +140,7 @@ final class VirtualAir {
             now = item.at
             nodes[item.node].now = max(nodes[item.node].now, item.at)
             handle(item.node, item.event)
+            afterEvent(item.node)
         }
         now = tick
     }
@@ -169,6 +181,7 @@ final class VirtualAir {
         let outcome = engine.step(input)
         execute(node, outcome)
         logConnection(node)
+        afterEvent(node)
         return outcome
     }
 
@@ -251,8 +264,10 @@ final class VirtualAir {
         let airtime =
             effect.control_class == CYRINX_CONTROL_CLASS_BEACON
             ? faults.airtime : controlAirtimeTicks(effect.control_class)
-        frames.append(Frame(sender: node, start: now, end: now + airtime, bytes: bytes, listeners: listeners))
-        schedule(at: now + airtime, node: node, event: .frameEnd(frames.count - 1))
+        let start = now + outputLatency
+        frames.append(
+            Frame(sender: node, start: start, end: start + airtime, bytes: bytes, listeners: listeners))
+        schedule(at: start + airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
         done.token = effect.token
@@ -285,7 +300,7 @@ final class VirtualAir {
                 tamper(&random, &delivery)
                 let copies = random.below(1000) < faults.duplicatePerMille ? 2 : 1
                 for _ in 0..<copies {
-                    let at = frame.end + random.below(faults.maxDelay + 1)
+                    let at = frame.end + delay()
                     schedule(at: at, node: receiver, event: .deliverBulk(delivery))
                 }
                 continue
@@ -297,7 +312,7 @@ final class VirtualAir {
                     let bit = Int(random.below(UInt64(bytes.count * 8)))
                     bytes[bit / 8] ^= UInt8(1 << (bit % 8))
                 }
-                let at = frame.end + random.below(faults.maxDelay + 1)
+                let at = frame.end + delay()
                 schedule(
                     at: at, node: receiver,
                     event: .deliver(bytes, epoch: epoch, airtime: frame.end - frame.start))
@@ -307,6 +322,11 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    /// One delivery delay; with minDelay 0 the same draw as before.
+    fileprivate func delay() -> UInt64 {
+        faults.minDelay + random.below(faults.maxDelay - min(faults.minDelay, faults.maxDelay) + 1)
+    }
+
     /// Frames from different senders that shared air, both begun before
     /// `end` and at least one at or after `tick`. Empty: the two never
     /// transmitted at once in that window.
@@ -351,11 +371,12 @@ extension VirtualAir {
                 listeners[index] = snapshot.epoch
             }
         }
+        let start = now + outputLatency
         frames.append(
             Frame(
-                sender: node, start: now, end: now + bulkAirtime, bytes: bytes,
+                sender: node, start: start, end: start + bulkAirtime, bytes: bytes,
                 bulk: (effect.block_bytes, effect.profile_id), listeners: listeners))
-        schedule(at: now + bulkAirtime, node: node, event: .frameEnd(frames.count - 1))
+        schedule(at: start + bulkAirtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
         done.token = effect.token

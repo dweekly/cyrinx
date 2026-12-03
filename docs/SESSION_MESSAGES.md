@@ -418,3 +418,12 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
   a responder plans, a peer that keeps acknowledgements owed every turn
   (ends within the bound; a quiet control delivers), an early refusal, and a
   reused id after other messages.
+
+The ten findings of the engine's landing review (issue #220) are one
+deterministic regression each in
+`Tests/CyrinxTests/CyrinxSessionFindingsTests.swift`. A finding the engine
+still has is wrapped in `withKnownIssue`, so that file is the list of what is
+open: the suite stays green, and a fix that makes a wrapped expectation pass
+fails the suite until the wrapper is removed. `SessionVirtualAir.swift` can
+now hold a frame's playout back from its `TX_DONE` (sink buffering,
+`outputLatency`) and give every delivery a minimum delay (`minDelay`).
