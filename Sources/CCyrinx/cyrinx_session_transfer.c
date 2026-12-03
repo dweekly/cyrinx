@@ -169,6 +169,7 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     memset(msg->plan, 0, sizeof(msg->plan));
     msg->planned = false;
     msg->announce_due = false;
+    msg->refill = false; /* a refill belongs to the head that asked for it (#248 review) */
 }
 
 /* Terminal outcome; an outbound message's bytes are zeroed and its slot freed. */
@@ -851,15 +852,21 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
          * goes out now, in the frames the turn still holds, in this round.
          * With no frame slot left the acknowledgement stays for the next. */
         msg->refill = false;
-        msg->ack_seen = false;
         msg->announce_only = false;
         uint64_t room = slots * transfer->blocks_per_frame;
-        for (uint32_t index = 0; index < transfer->segments && room > 0; index++) {
+        bool left_over = false;
+        for (uint32_t index = 0; index < transfer->segments; index++) {
             if (!bit_get(msg->acked, index)) {
+                if (room == 0) {
+                    left_over = true;
+                    break;
+                }
                 bit_set(msg->plan, index);
                 room--;
             }
         }
+        /* Repairs that did not fit stay known for the next round (#248 review). */
+        msg->ack_seen = left_over;
     }
     if (plan_empty(msg) || msg->turn_frames >= session->frames_per_turn ||
         budget < session->bulk_airtime_ticks) {
