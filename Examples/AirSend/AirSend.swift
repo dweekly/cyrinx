@@ -11,6 +11,8 @@ import CryptoKit
 import Cyrinx
 import Foundation
 
+#if os(macOS)
+
 struct Options {
     var profileID: UInt32?
     var speakers = SpeakerRouting.default
@@ -28,17 +30,26 @@ struct Options {
             guard index < arguments.count else { throw Usage("missing value for \(arguments[index - 1])") }
             return arguments[index]
         }
+        // An explicit value that does not parse is a usage error, never a silent default.
+        func number<T: FixedWidthInteger>(_ type: T.Type, positive: Bool = false) throws -> T {
+            let flag = arguments[index]
+            let text = try value()
+            guard let parsed = T(text), !positive || parsed > 0 else {
+                throw Usage("\(flag) needs \(positive ? "a positive" : "an") integer, got \(text)")
+            }
+            return parsed
+        }
         while index < arguments.count {
             switch arguments[index] {
-            case "--profile": profileID = UInt32(try value())
+            case "--profile": profileID = try number(UInt32.self)
             case "--speakers":
                 let text = try value()
                 guard let routing = SpeakerRouting(rawValue: text) else { throw Usage("--speakers left|right|both") }
                 speakers = routing
             case "--file": file = try value()
-            case "--bytes": bytes = Int(try value())
-            case "--frames": frames = Int(try value())
-            case "--seed": seed = UInt64(try value()) ?? seed
+            case "--bytes": bytes = try number(Int.self)  // 0 is a valid payload; payloads() checks the range
+            case "--frames": frames = try number(Int.self, positive: true)
+            case "--seed": seed = try number(UInt64.self)
             case "--allow-resample": allowResample = true
             case "--dry-run": dryRun = try value()
             case "--help", "-h": throw Usage("")
@@ -285,3 +296,14 @@ struct AirSend {
         exit(completed == frames.count ? 0 : 1)
     }
 }
+#else
+// The live device path is macOS-only (StreamAudioLink); elsewhere the tool only says so, so the
+// package's executable targets still build for iOS.
+@main
+struct AirSend {
+    static func main() {
+        FileHandle.standardError.write(Data("cyrinx-air-send: macOS only\n".utf8))
+        exit(2)
+    }
+}
+#endif
