@@ -535,11 +535,12 @@ not involved.
 
 Archive `compact-air-20261202/ca-found-20261202-231356` (`record.json` holds every payload and
 the spike files' hashes; `tx-<device>.npz` the exact samples played; `seg-<tx>.rx-<device>.*` the
-continuous recordings). Load average 331 to 736 on the Mac during the preceding hour; logged per
-segment in `record.json`.
+continuous recordings). The Mac's one-minute load average was 323 to 436 at the segments' starts
+and ends (`record.json`).
 
-- **The compact frame delivered every message on every path**, on every microphone alone: 117 of
-  117 after the first transmissions, and every first transmission after the idle minute. No
+- **The compact frame delivered every message on every path**, on every microphone alone: 116 of
+  116 on microphone 0 after the first transmissions (the same on microphone 1), and every first
+  transmission after the idle minute. No
   false message in any recording and no compact-receiver detection on any idle minute.
 - **The frame bearer, decoded as the spike's baseline does (one microphone), delivered everything
   except Mac to Pixel: 0 of 20 on microphone 0 and 1 of 20 on microphone 1.** With both Pixel
