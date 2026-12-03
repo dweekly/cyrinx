@@ -106,11 +106,21 @@
             // Channel 1 is routed and carries the frame; channel 0 is silent.
             #expect(UnsafeBufferPointer(start: rig.storage[0], count: 512).allSatisfy { $0 == 0 })
             let timing = try #require(rig.pump.timing())
-            #expect(timing.render?.position == 39 * 512)
-            #expect(timing.render?.deviceSampleTime == Double(39 * 512))
-            #expect(timing.render?.hostSeconds == StreamAudioTiming.hostSeconds(1_000_039))
-            #expect(timing.capture?.position == 39 * 512)
-            #expect(timing.capture?.hostSeconds == StreamAudioTiming.hostSeconds(1_000_039))
+            // Anchors are unwrapped before comparing. With optional-chained Double comparisons
+            // here (`timing.render?.hostSeconds == x`), AddressSanitizer reported a 9-byte read
+            // from an 8-byte stack slot with no stack trace (2026-12-02, Xcode 27.2); comparing
+            // unwrapped values removed it. The cause in the toolchain was not established.
+            let render = try #require(timing.render)
+            let capture = try #require(timing.capture)
+            let renderHost = try #require(render.hostSeconds)
+            let renderTime = try #require(render.deviceSampleTime)
+            let captureHost = try #require(capture.hostSeconds)
+            let expectedHost = StreamAudioTiming.hostSeconds(1_000_039)
+            #expect(render.position == 39 * 512)
+            #expect(renderTime == Double(39 * 512))
+            #expect(renderHost == expectedHost)
+            #expect(capture.position == 39 * 512)
+            #expect(captureHost == expectedHost)
             _ = try rig.pump.service()
             #expect(try rig.pump.receiverSnapshot()?.declaredGapSamples == 40 * 512)
             #expect(try rig.pump.transmitterSnapshot()?.samplesRendered == 40 * 512)
