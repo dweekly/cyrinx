@@ -122,7 +122,117 @@ per run named `<label>-<time>`, each holding `attempt.json` (every fact and the 
 
 ## Scoreboard
 
-*Filled in as attempts complete.*
+### Block 1, 18:57 to 21:02 PST
+
+All 30 planned attempts ran. Every attempt used the same Mac binary and the same installed APK
+(read back from each phone and equal to the built one), and no file under `Sources`, `Examples` or
+`Apps` differed from `main`. Times are seconds from time zero.
+
+| Cell | Pair | Volume | Passed by 90 s | Slowest receipt (s) | Failures |
+|---|---|---|---:|---:|---|
+| A | Mac with Pixel | as found | 5 of 5 | 73.5 | none |
+| B | Mac with Moto | as found | 5 of 5 | 74.1 | none |
+| C | Pixel with Moto | as found | 4 of 5 | 91.6 | moto->pixel: late |
+| D | Mac with Pixel | lower | 1 of 5 | 140.6 | mac->pixel: protocol (peer heard, no connection); pixel->mac: acquisition/demodulation (no peer frame decoded); mac->pixel: protocol (peer heard, no connection); pixel->mac: demodulation (damaged blocks, message incomplete); mac->pixel: protocol (peer heard, no connection); pixel->mac: demodulation (damaged blocks, message incomplete); mac->pixel: protocol (delivered, no receipt at sender); pixel->mac: late |
+| E | Mac with Moto | lower | 4 of 5 | 96.6 | mac->moto: late |
+| F | Pixel with Moto | lower | 4 of 5 | 90.8 | pixel->moto: late |
+
+Peer found at 4.9 to 35.2 s (median 15.1) and receipts at 51.0 to 91.6 s (median 69.9) at the
+volume as found; at the lower volume, peer found at 5.4 to 104.0 s (median 16.8) and receipts at
+51.4 to 140.6 s (median 72.1), counting only the receipts that arrived.
+
+**Mac with Pixel at the lower volume is the one cell that mostly failed** (1 of 5). In every failure
+the Pixel found the Mac within 12 s, and the Mac never decoded a whole frame from the Pixel. The
+Pixel cannot connect without its own frames reaching the Mac, so the Mac-to-Pixel direction is
+marked `protocol` by the rule above; its cause is the other direction. Offline, the batch decoder
+of this commit run on the Mac's own continuous recording of D1 (`cold_start_offline.py`) finds
+four of the Pixel's frames by their chirp, at a correlation about 70 times the median where full
+volume gave about 450 (A1), and recovers no block from any of them. So that failure is at
+demodulation, not acquisition. In D5 the frames got through after 104 s, too late. With the Mac at
+50 % its own frames reached its own microphone about 13 dB lower than at 94 % (frame level over
+one second, A1 against D1).
+
+The other four failures are all **late**: every message arrived with its receipt, between 90.8 and
+96.6 s. Each was a run where discovery took 22 to 42 s, at least one beacon interval longer than
+usual. With the frame bearer every control message is a 4-second frame and the exchange needs about
+55 s of airtime after both ends have found each other, so a 90-second deadline leaves about one
+missed beacon of margin.
+
+Per attempt:
+
+| Attempt | Pair | Volume | Result | Direction | Found peer (s) | Connected (s) | Message in (s) | Receipt (s) | Stage | Archive |
+|---|---|---|---|---|---:|---:|---:|---:|---|---|
+| A1 | Mac with Pixel | as found | pass | mac->pixel | 7.4 | 21.0 | 61.2 | 70.5 | pass | `b1-A1-20261202-185745` |
+| | | | | pixel->mac | 16.3 | 29.2 | 43.6 | 52.9 | pass |  |
+| A2 | Mac with Pixel | as found | pass | mac->pixel | 15.9 | 28.4 | 42.4 | 51.7 | pass | `b1-A2-20261202-191001` |
+| | | | | pixel->mac | 6.3 | 21.1 | 60.7 | 69.9 | pass |  |
+| A3 | Mac with Pixel | as found | pass | mac->pixel | 18.9 | 31.4 | 45.4 | 54.7 | pass | `b1-A3-20261202-192216` |
+| | | | | pixel->mac | 9.9 | 24.1 | 63.7 | 72.9 | pass |  |
+| A4 | Mac with Pixel | as found | pass | mac->pixel | 19.5 | 31.9 | 46.0 | 55.3 | pass | `b1-A4-20261202-193432` |
+| | | | | pixel->mac | 10.8 | 24.8 | 64.6 | 73.5 | pass |  |
+| A5 | Mac with Pixel | as found | pass | mac->pixel | 17.0 | 29.4 | 43.4 | 52.8 | pass | `b1-A5-20261202-194650` |
+| | | | | pixel->mac | 7.1 | 22.2 | 61.8 | 71.0 | pass |  |
+| B1 | Mac with Moto | as found | pass | mac->moto | 15.1 | 27.6 | 41.7 | 51.0 | pass | `b1-B1-20261202-190148` |
+| | | | | moto->mac | 5.8 | 20.2 | 59.8 | 69.1 | pass |  |
+| B2 | Mac with Moto | as found | pass | mac->moto | 19.0 | 31.5 | 45.6 | 54.9 | pass | `b1-B2-20261202-191404` |
+| | | | | moto->mac | 8.6 | 24.1 | 63.7 | 73.0 | pass |  |
+| B3 | Mac with Moto | as found | pass | mac->moto | 19.8 | 32.3 | 46.4 | 55.8 | pass | `b1-B3-20261202-192618` |
+| | | | | moto->mac | 7.6 | 24.9 | 64.5 | 73.7 | pass |  |
+| B4 | Mac with Moto | as found | pass | mac->moto | 18.4 | 30.9 | 45.0 | 54.5 | pass | `b1-B4-20261202-193837` |
+| | | | | moto->mac | 9.2 | 23.6 | 63.2 | 72.3 | pass |  |
+| B5 | Mac with Moto | as found | pass | mac->moto | 7.7 | 25.0 | 64.8 | 74.1 | pass | `b1-B5-20261202-195052` |
+| | | | | moto->mac | 20.1 | 32.9 | 47.3 | 56.5 | pass |  |
+| C1 | Pixel with Moto | as found | pass | pixel->moto | 4.9 | 19.4 | 60.6 | 70.4 | pass | `b1-C1-20261202-190551` |
+| | | | | moto->pixel | 14.1 | 26.9 | 41.8 | 51.6 | pass |  |
+| C2 | Pixel with Moto | as found | pass | pixel->moto | 10.5 | 28.2 | 69.4 | 79.1 | pass | `b1-C2-20261202-191807` |
+| | | | | moto->pixel | 22.8 | 35.6 | 50.5 | 60.4 | pass |  |
+| C3 | Pixel with Moto | as found | FAIL | pixel->moto | 35.2 | 48.2 | 63.3 | 73.1 | pass | `b1-C3-20261202-193021` |
+| | | | | moto->pixel | 22.5 | 40.5 | 81.9 | 91.6 | late |  |
+| C4 | Pixel with Moto | as found | pass | pixel->moto | 17.9 | 30.8 | 46.0 | 55.7 | pass | `b1-C4-20261202-194241` |
+| | | | | moto->pixel | 5.5 | 23.2 | 64.6 | 74.2 | pass |  |
+| C5 | Pixel with Moto | as found | pass | pixel->moto | 24.4 | 37.4 | 52.5 | 62.2 | pass | `b1-C5-20261202-195456` |
+| | | | | moto->pixel | 11.8 | 29.6 | 71.0 | 80.7 | pass |  |
+| D1 | Mac with Pixel | lower | FAIL | mac->pixel | 5.5 | - | - | - | protocol (peer heard, no connection) | `b1-D1-20261202-200058` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| D2 | Mac with Pixel | lower | FAIL | mac->pixel | 11.7 | - | - | - | protocol (peer heard, no connection) | `b1-D2-20261202-201314` |
+| | | | | pixel->mac | - | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| D3 | Mac with Pixel | lower | FAIL | mac->pixel | 5.4 | - | - | - | protocol (peer heard, no connection) | `b1-D3-20261202-202535` |
+| | | | | pixel->mac | - | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| D4 | Mac with Pixel | lower | pass | mac->pixel | 5.7 | 19.5 | 59.7 | 68.9 | pass | `b1-D4-20261202-203751` |
+| | | | | pixel->mac | 14.8 | 27.7 | 42.2 | 51.4 | pass |  |
+| D5 | Mac with Pixel | lower | FAIL | mac->pixel | 93.1 | 108.8 | 148.9 | - | protocol (delivered, no receipt at sender) | `b1-D5-20261202-205007` |
+| | | | | pixel->mac | 104.0 | 117.1 | 131.5 | 140.6 | late |  |
+| E1 | Mac with Moto | lower | pass | mac->moto | 18.1 | 30.6 | 44.8 | 54.1 | pass | `b1-E1-20261202-200501` |
+| | | | | moto->mac | 5.5 | 23.2 | 62.9 | 72.1 | pass |  |
+| E2 | Mac with Moto | lower | pass | mac->moto | 23.0 | 35.6 | 49.7 | 59.0 | pass | `b1-E2-20261202-201719` |
+| | | | | moto->mac | 11.7 | 28.2 | 67.8 | 77.1 | pass |  |
+| E3 | Mac with Moto | lower | FAIL | mac->moto | 31.3 | 47.5 | 87.4 | 96.6 | late | `b1-E3-20261202-202938` |
+| | | | | moto->mac | 42.6 | 55.4 | 69.9 | 79.1 | pass |  |
+| E4 | Mac with Moto | lower | pass | mac->moto | 33.7 | 46.2 | 60.3 | 69.6 | pass | `b1-E4-20261202-204153` |
+| | | | | moto->mac | 24.9 | 38.9 | 78.4 | 87.7 | pass |  |
+| E5 | Mac with Moto | lower | pass | mac->moto | 10.0 | 26.4 | 66.3 | 75.6 | pass | `b1-E5-20261202-205410` |
+| | | | | moto->mac | 21.6 | 34.4 | 48.7 | 58.0 | pass |  |
+| F1 | Pixel with Moto | lower | pass | pixel->moto | 17.4 | 30.3 | 45.5 | 55.2 | pass | `b1-F1-20261202-200904` |
+| | | | | moto->pixel | 5.7 | 22.6 | 64.0 | 73.7 | pass |  |
+| F2 | Pixel with Moto | lower | FAIL | pixel->moto | 23.0 | 39.7 | 81.1 | 90.8 | late | `b1-F2-20261202-202124` |
+| | | | | moto->pixel | 34.3 | 47.3 | 62.2 | 72.1 | pass |  |
+| F3 | Pixel with Moto | lower | pass | pixel->moto | 6.8 | 24.5 | 65.7 | 75.4 | pass | `b1-F3-20261202-203342` |
+| | | | | moto->pixel | 19.1 | 31.9 | 46.8 | 56.7 | pass |  |
+| F4 | Pixel with Moto | lower | pass | pixel->moto | 16.8 | 29.7 | 44.8 | 54.6 | pass | `b1-F4-20261202-204557` |
+| | | | | moto->pixel | 6.9 | 22.0 | 63.4 | 73.1 | pass |  |
+| F5 | Pixel with Moto | lower | pass | pixel->moto | 16.3 | 29.3 | 44.4 | 54.2 | pass | `b1-F5-20261202-205815` |
+| | | | | moto->pixel | 5.9 | 21.6 | 63.0 | 72.7 | pass |  |
+
+### Changes after the method was fixed, and runs that do not count
+
+- 18:57, before A1: the script set phone volume with `media volume`, which does not exist on either
+  phone; changed to `cmd media_session volume`.
+- 19:59: the first try of the lower-volume half (D1 to F5) stopped each attempt within four seconds,
+  before anything was played, because `cmd media_session volume --set` is accepted and ignored on
+  the Pixel and the script refuses to run when the volume it reads back differs. Changed to
+  `cmd audio set-volume`, which took effect on both phones, and the 15 attempts were run from
+  20:00. The empty directories of the stopped tries (`b1-D1-20261202-195905` and the 14 after it)
+  are kept.
 
 ## Device-pair matrix
 
