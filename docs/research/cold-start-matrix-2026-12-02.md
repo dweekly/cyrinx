@@ -382,7 +382,7 @@ not measure.
 
 ## The MFSK control bearer from cold (item 4)
 
-### Method, fixed at 21:55 PST before its first scored attempt
+### Method, fixed at 21:52 PST before its first scored attempt
 
 The same attempt script and scoring as the scoreboard (60 s idle, 90 s deadline, 150 s run, 45 s
 linger, volume as found), with the link's control messages on the MFSK control bearer
@@ -407,6 +407,72 @@ One unscored shakedown at 240 ms with 10 s idle (`shakedown-mfsk240-mac-pixel-20
 both ends found each other (6.4 and 14.8 s), no connection formed in 150 s, and the Mac
 transmitted 3 times in all.
 
+### Result, 21:52 to 23:13 PST: 0 of 20
+
+| Cell | Pair | Geometry | Passed by 90 s | Phone heard the Mac | Mac heard the phone | Connection active at either end |
+|---|---|---|---:|---:|---:|---:|
+| G | Mac with Pixel | 240 ms | 0 of 5 | 5 of 5 | 2 of 5 | 2 of 5 (no message delivered) |
+| H | Mac with Moto | 240 ms | 0 of 5 | 5 of 5 | 4 of 5 | 1 of 5 (Mac to Moto delivered, receipt at 97.4 s; Moto to Mac lost) |
+| I | Mac with Pixel | 120 ms | 0 of 5 | 3 of 5 | 0 of 5 | 0 of 5 |
+| J | Mac with Moto | 120 ms | 0 of 5 | 5 of 5 | 1 of 5 | 0 of 5 |
+
+No attempt passed. The phones heard the Mac's MFSK beacons in 18 of 20 attempts; the Mac heard
+a phone's in 7 of 20. That is the direction the earlier simulated comparison said the MFSK floor
+would fail (phone to Mac, `docs/CONTROL_BEARER.md`), and the same direction block 1 found weakest
+on the frame bearer. The same pairs on the frame bearer passed 10 of 10 two hours earlier (cells A
+and B).
+
+Conditions differed from block 1 in one known way: the Mac's load average was 331 to 736 during
+these attempts (logged per attempt), against 248 measured once just after block 1. The Mac's
+in-band room tone, -51.1 to -61.0 dBFS over the idle minutes, was within block 1's range, and no
+end reported a capture overflow, receiver overflow or capture error (the Mac reported transmitter
+underruns, as in every block 1 attempt). The failure stage labels in the table below come from the
+frame-bearer rule, whose frame counters do not count MFSK control messages; for these cells the
+heard and connected columns above are the evidence.
+
+| Attempt | Pair | Volume | Result | Direction | Found peer (s) | Connected (s) | Message in (s) | Receipt (s) | Stage | Archive |
+|---|---|---|---|---|---:|---:|---:|---:|---|---|
+| G1 | Mac with Pixel, MFSK 240 ms | as found | FAIL | mac->pixel | 7.9 | - | - | - | protocol (peer heard, no connection) | `m-G1-20261202-215211` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| G2 | Mac with Pixel, MFSK 240 ms | as found | FAIL | mac->pixel | -0.0 | 38.2 | - | - | protocol (connected, message not delivered) | `m-G2-20261202-220817` |
+| | | | | pixel->mac | 35.9 | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| G3 | Mac with Pixel, MFSK 240 ms | as found | FAIL | mac->pixel | 23.6 | 36.4 | - | - | protocol (connected, message not delivered) | `m-G3-20261202-222419` |
+| | | | | pixel->mac | 33.4 | 46.2 | - | - | demodulation (damaged blocks, message incomplete) |  |
+| G4 | Mac with Pixel, MFSK 240 ms | as found | FAIL | mac->pixel | 9.9 | - | - | - | protocol (peer heard, no connection) | `m-G4-20261202-224023` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| G5 | Mac with Pixel, MFSK 240 ms | as found | FAIL | mac->pixel | 19.4 | - | - | - | protocol (peer heard, no connection) | `m-G5-20261202-225626` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| H1 | Mac with Moto, MFSK 240 ms | as found | FAIL | mac->moto | 14.9 | 27.3 | 39.4 | 97.4 | late | `m-H1-20261202-215612` |
+| | | | | moto->mac | 5.0 | 17.9 | - | - | demodulation (damaged blocks, message incomplete) |  |
+| H2 | Mac with Moto, MFSK 240 ms | as found | FAIL | mac->moto | 20.0 | - | - | - | protocol (peer heard, no connection) | `m-H2-20261202-221218` |
+| | | | | moto->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| H3 | Mac with Moto, MFSK 240 ms | as found | FAIL | mac->moto | 17.4 | - | - | - | protocol (peer heard, no connection) | `m-H3-20261202-222820` |
+| | | | | moto->mac | 4.8 | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| H4 | Mac with Moto, MFSK 240 ms | as found | FAIL | mac->moto | 14.7 | - | - | - | protocol (peer heard, no connection) | `m-H4-20261202-224423` |
+| | | | | moto->mac | 4.8 | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| H5 | Mac with Moto, MFSK 240 ms | as found | FAIL | mac->moto | 17.7 | - | - | - | protocol (peer heard, no connection) | `m-H5-20261202-230026` |
+| | | | | moto->mac | 6.0 | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| I1 | Mac with Pixel, MFSK 120 ms | as found | FAIL | mac->pixel | - | - | - | - | acquisition/demodulation (no peer frame decoded) | `m-I1-20261202-220014` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| I2 | Mac with Pixel, MFSK 120 ms | as found | FAIL | mac->pixel | 55.2 | - | - | - | protocol (peer heard, no connection) | `m-I2-20261202-221618` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| I3 | Mac with Pixel, MFSK 120 ms | as found | FAIL | mac->pixel | 2.8 | - | - | - | protocol (peer heard, no connection) | `m-I3-20261202-223221` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| I4 | Mac with Pixel, MFSK 120 ms | as found | FAIL | mac->pixel | - | - | - | - | acquisition/demodulation (no peer frame decoded) | `m-I4-20261202-224824` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| I5 | Mac with Pixel, MFSK 120 ms | as found | FAIL | mac->pixel | 6.6 | - | - | - | protocol (peer heard, no connection) | `m-I5-20261202-230427` |
+| | | | | pixel->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| J1 | Mac with Moto, MFSK 120 ms | as found | FAIL | mac->moto | 14.5 | - | - | - | protocol (peer heard, no connection) | `m-J1-20261202-220416` |
+| | | | | moto->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| J2 | Mac with Moto, MFSK 120 ms | as found | FAIL | mac->moto | 24.4 | - | - | - | protocol (peer heard, no connection) | `m-J2-20261202-222018` |
+| | | | | moto->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| J3 | Mac with Moto, MFSK 120 ms | as found | FAIL | mac->moto | 36.7 | - | - | - | protocol (peer heard, no connection) | `m-J3-20261202-223622` |
+| | | | | moto->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+| J4 | Mac with Moto, MFSK 120 ms | as found | FAIL | mac->moto | 21.8 | - | - | - | protocol (peer heard, no connection) | `m-J4-20261202-225225` |
+| | | | | moto->mac | 10.6 | - | - | - | demodulation (damaged blocks, message incomplete) |  |
+| J5 | Mac with Moto, MFSK 120 ms | as found | FAIL | mac->moto | 16.4 | - | - | - | protocol (peer heard, no connection) | `m-J5-20261202-230828` |
+| | | | | moto->mac | - | - | - | - | acquisition/demodulation (no peer frame decoded) |  |
+
 ## The compact OFDM control frame over the air
 
 ### Why
@@ -421,7 +487,7 @@ through room responses **measured at this same desk**, so this trial is not inde
 room, devices or placement: it tests whether the simulation's prediction holds on real air here,
 nothing about any other room.
 
-### Method, fixed at 22:15 PST before the first scored play
+### Method, fixed at 22:22 PST before the first scored play
 
 `scratch/garage/compact_air.py record`, one session per volume, under the bench audio lock, run
 after block 2 and matrix round 2. The candidate and its receiver are the spike's own code, copied

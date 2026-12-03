@@ -9,10 +9,12 @@ import json
 from pathlib import Path
 import sys
 
-PLAN = {c: 5 for c in "ABCDEF"}
+PLAN = {c: 5 for c in "ABCDEFGHIJ"}
 PAIRS = {"A": "Mac with Pixel", "B": "Mac with Moto", "C": "Pixel with Moto",
-         "D": "Mac with Pixel", "E": "Mac with Moto", "F": "Pixel with Moto"}
-VOLUME = {c: "as found" for c in "ABC"} | {c: "lower" for c in "DEF"}
+         "D": "Mac with Pixel", "E": "Mac with Moto", "F": "Pixel with Moto",
+         "G": "Mac with Pixel, MFSK 240 ms", "H": "Mac with Moto, MFSK 240 ms",
+         "I": "Mac with Pixel, MFSK 120 ms", "J": "Mac with Moto, MFSK 120 ms"}
+VOLUME = {c: "as found" for c in "ABCGHIJ"} | {c: "lower" for c in "DEF"}
 
 
 def fmt(v):
@@ -21,6 +23,7 @@ def fmt(v):
 
 def main():
     block = sys.argv[1]
+    cells_planned = sys.argv[3] if len(sys.argv) > 3 else "ABCDEF"
     root = Path(sys.argv[2] if len(sys.argv) > 2 else
                 Path.home() / "dev/cyrinx-artifacts/garage/coldstart-20261202")
     found = {}
@@ -31,7 +34,7 @@ def main():
           "| Receipt (s) | Stage | Archive |")
     print("|---|---|---|---|---|---:|---:|---:|---:|---|---|")
     cells = {}
-    for cell in "ABCDEF":
+    for cell in cells_planned:
         for i in range(1, PLAN[cell] + 1):
             label = f"{block}-{cell}{i}"
             row = cells.setdefault(cell, {"pass": 0, "planned": PLAN[cell], "receipts": [], "stages": []})
