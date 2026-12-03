@@ -32,9 +32,10 @@
 
 /* A granted turn's lease travels in units of this many ticks. */
 /* An acceptance whose timing byte is this refuses the pairing's timing
- * (docs/SESSION_ENGINE.md, "Timing"): no initiator can lend a lease this long
- * and still hold its own turn. */
-#define SESSION_WIRE_TIMING_REFUSED 255u
+ * (docs/SESSION_ENGINE.md, "Lease admission"). Zero is never a valid timing,
+ * so an endpoint built before this rule rejects the acceptance and never
+ * becomes active on it. */
+#define SESSION_WIRE_TIMING_REFUSED 0u
 #define SESSION_WIRE_LEASE_UNIT 256u
 /* RETURN flags. */
 #define SESSION_RETURN_PENDING 0x01u /* the responder has something to send */
