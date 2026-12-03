@@ -27,3 +27,31 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
   as it is recovered 0 in each. Own training recovered 12/24 and 0/24 downlink at 16 ms and
   nothing uplink. Filtering a 171 ms-guard frame that already decoded reduced it (uplink 11/11
   to 4/11): the filter is for short guards only.
+
+## Freeze
+
+- Preregistration committed in `f0115d1`; scoring driver committed in `eed9755`, after a smoke
+  run on the development split only.
+
+## Run 1 (superseded, kept in `superseded/run-20261203T030423Z/`)
+
+- Code at `eed9755`, macOS (M4), 18 min.
+- Integrity: S1 (both directions) excluded by the preregistered check. The `chirpguard341ms`
+  sessions were sent with a 341 ms post-chirp guard that the checkout's encoder does not
+  produce, so the rebuilt waveform does not match the recording (own-training fit 0.6 to
+  2.6 dB on 9 of 16 frames). S2 and S3 passed.
+- Superseded because a harness defect changed what A2 measured. `arms.capture_ppm` measures a
+  capture's clock offset from the spacing of two frames' received known prefixes; its residual
+  search covered only +/-400 samples, but each frame's window is cut at its own strongest chirp
+  arrival, and on the Pixel two frames of one capture locked on arrivals about 414 samples apart
+  (a strong reflection, as the Codex analysis of 2026-11-30 also saw). The estimate then came
+  out wrong (0 ppm, or about -2,468 ppm) for those captures, the probe's known waveform was put on
+  the wrong clock, and the probe fit was about 0.6 dB instead of about 23 dB. This hit the
+  primary A2 result for some captures and most of the age analysis (every cross-session row of
+  run 1 is 0 for this reason, not because the room changed). Run 1 also first compared known
+  prefixes exactly; the transmitter's clip makes them differ slightly between frames, so the
+  comparison now uses a correlation coefficient of at least 0.99. Fixed with a regression test
+  (`test_capture_ppm_from_frame_spacing`, windows cut 450 and -700 samples apart).
+- While fixing it the ladder loader was changed to take each frame's transmitted samples and
+  airtime from the encoder rather than the geometry, with a check that the rebuilt frames tile
+  the transmission; on every session used the two agree, so this changes no row.

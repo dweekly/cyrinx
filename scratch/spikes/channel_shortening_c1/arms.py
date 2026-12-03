@@ -68,6 +68,10 @@ def probe(train_frame, p, ppm):
     return train(x, train_frame.rx, train_frame.cfg, p)
 
 
+def _similar(a, b, minimum=0.99):
+    return float(np.dot(a, b) / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-30)) >= minimum
+
+
 def capture_ppm(frames):
     """Clock offset of a capture from the spacing of its frames' received known prefixes.
 
@@ -81,8 +85,10 @@ def capture_ppm(frames):
     if len(frames) < 2:
         return 0.0
     first = frames[0]
+    # The transmitter's clip depends on each frame's own payload, so known prefixes of one
+    # geometry agree closely but not exactly; a correlation coefficient decides.
     same = [f for f in frames[1:] if f.known_prefix == first.known_prefix
-            and np.max(np.abs(first.tx[:first.known_prefix] - f.tx[:f.known_prefix])) < 1e-3]
+            and _similar(first.tx[:first.known_prefix], f.tx[:f.known_prefix])]
     if not same:
         return 0.0
     last = same[-1]
@@ -91,7 +97,7 @@ def capture_ppm(frames):
     b = last.rx[0][corpus.LEAD - 2048:corpus.LEAD + n]
     size = next_fast_len(2 * len(a))
     xc = irfft(rfft(b, size) * np.conj(rfft(a, size)), size)
-    lags = np.r_[np.arange(0, 400), np.arange(size - 400, size)]
+    lags = np.r_[np.arange(0, 2400), np.arange(size - 2400, size)]  # arrivals can lock on different taps
     k = int(lags[int(np.argmax(xc[lags]))])
     y0, y1, y2 = xc[(k - 1) % size], xc[k], xc[(k + 1) % size]
     den = y0 - 2 * y1 + y2

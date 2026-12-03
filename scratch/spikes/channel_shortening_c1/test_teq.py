@@ -124,7 +124,11 @@ def test_own_training_never_reads_the_payload(profile2):
     assert z.shape == (1, f.rx.shape[1])
 
 
-def test_capture_ppm_from_frame_spacing(profile2):
+@pytest.mark.parametrize("lock_offset", [0, 450, -700])
+def test_capture_ppm_from_frame_spacing(profile2, lock_offset):
+    """The second frame's window may be cut at a different arrival (a reflection 450 samples
+    away was seen on the Pixel); the clock estimate must not depend on it. Regression for run 1,
+    whose search window was too narrow for that and returned a wrong offset."""
     prof, payloads, txs = profile2
     ppm = 40.0
     gap = np.zeros(12000)
@@ -134,7 +138,7 @@ def test_capture_ppm_from_frame_spacing(profile2):
     frames = []
     for slot in range(2):
         at_nominal = 5000 + slot * step
-        at = int(round(at_nominal * (1 + ppm * 1e-6)))
+        at = int(round(at_nominal * (1 + ppm * 1e-6))) + (lock_offset if slot else 0)
         win = rx[at - corpus.LEAD:at + len(txs[0]) + corpus.TAIL][None, :]
         f = make_frame(prof, payloads[slot], txs[slot], win, slot)
         f.offset_s = at / SR

@@ -206,22 +206,29 @@ def ladder_frames(stem, cells, inventory, mics="all"):
             raw = np.asarray(caps[key + "@all-mics"], dtype=float).T
         else:
             raw = np.asarray(caps[key], dtype=float)[None, :]
-        step = geom.frame_samples + int(linkprobe.GAP_S * SR)
+        # The encoder's output can be shorter than geom.frame_samples (16,384-point cells), and
+        # linkprobe.build places frames at the encoded length plus the gap, so the spacing and
+        # each frame's transmitted samples come from the encoder, not the geometry.
+        encoded = [np.asarray(clib.encode(cfg, p), dtype=float) for p in payloads]
+        step = len(encoded[0]) + int(linkprobe.GAP_S * SR)
+        if any(len(e) != len(encoded[0]) for e in encoded) or not np.allclose(
+                np.concatenate([encoded[0], np.zeros(step - len(encoded[0]))]), wave[:step]):
+            raise ValueError(f"{stem}/{row['name']}: rebuilt frames do not tile the transmission")
         starts = _arrivals(raw[0], wave, step, len(payloads))
         direction = row["direction"]
         for i, payload in enumerate(payloads):
             at = starts[i]
-            win = raw[:, max(0, at - LEAD):at + geom.frame_samples + TAIL]
+            win = raw[:, max(0, at - LEAD):at + len(encoded[i]) + TAIL]
             if at - LEAD < 0:
                 win = np.pad(win, ((0, 0), (LEAD - at, 0)))
-            tx = wave[i * step:i * step + geom.frame_samples]
+            tx = encoded[i]
             frames.append(Frame(
                 key=f"{stem}/{row['name']}#{row.get('run', 0)}/{i}", archive=stem,
                 route=f"mac>{device}" if direction == "down" else f"{device}>mac", device=device,
                 direction=direction, session_time=t0, offset_s=at / SR, cell=row["name"],
                 guard_samples=row["cp"], nfft=row["nfft"], rx=win, tx=tx,
                 known_prefix=PREAMBLE + 2 * (row["nfft"] + row["cp"]), cfg=cfg, scrambler=0,
-                expected=payload, blocks=geom.n_blocks, airtime_s=geom.frame_samples / SR,
+                expected=payload, blocks=geom.n_blocks, airtime_s=len(encoded[i]) / SR,
                 extra=dict(run=row.get("run", 0), seed=row["seed"], index=i, schedule_index=i, step=step,
                                 capture=f"{stem}/{key}")))
     return frames

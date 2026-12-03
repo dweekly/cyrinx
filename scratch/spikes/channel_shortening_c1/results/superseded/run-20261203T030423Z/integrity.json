@@ -1,0 +1,47 @@
+{
+ "S1-down": [
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g43#0/1",
+   0.96
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g85#0/1",
+   0.6
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g171#0/0",
+   2.56
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g171#0/1",
+   0.71
+  ]
+ ],
+ "S1-up": [
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g43#0/1",
+   1.64
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g85#0/0",
+   2.59
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g85#0/1",
+   1.13
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g171#0/0",
+   1.98
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g171#0/1",
+   0.89
+  ]
+ ],
+ "S2-evening": "ok",
+ "S2-rotated": "ok",
+ "S3-a": "transmission SHA-256 matched (corpus.screen_frames)",
+ "S3-c": "transmission SHA-256 matched (corpus.screen_frames)",
+ "S3-d": "transmission SHA-256 matched (corpus.screen_frames)"
+}
