@@ -36,18 +36,12 @@ enum Progress {
     static func drawConfig(_ random: inout TestRandom, _ describe: inout String, responder: Bool) -> (
         inout cyrinx_session_config_t
     ) -> Void {
-        var lease = UInt64(16 + random.below(113)) * 256  // 4,096 to 32,768
+        let lease = UInt64(16 + random.below(113)) * 256  // 4,096 to 32,768
         let frames = UInt32(1 + random.below(16))
         let rounds = UInt32(1 + random.below(16))
         let poll = 1000 + random.below(34_000)
         let control: UInt64 = [3200, 3500, 4000][Int(random.below(3))]
         let bulk: UInt64 = [4500, 5000][Int(random.below(2))]
-        if responder {
-            // Known limit (#220): a responder whose own lease cannot hold an
-            // acknowledgement and a return can never confirm a message, and
-            // no field tells its initiator so. Draws stay outside it.
-            lease = max(lease, 2 * ((control + 255) / 256 * 256))
-        }
         // Half the draws sit just above the shortest timeout create accepts.
         let shortest = max(poll + 2 * (lease + 2000), 3 * (lease + 2000) + control) + 1
         let timeout =

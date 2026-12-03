@@ -178,6 +178,12 @@ typedef struct cyrinx_session_config {
 
 #define CYRINX_SESSION_MAX_DURATION_TICKS (1ull << 40)
 
+/* The longest idle poll any initiator uses (a protocol bound, the same on
+ * every endpoint): a responder refuses a pairing whose link timeout cannot
+ * outlast it (docs/SESSION_ENGINE.md, "Timing"), and create refuses a larger
+ * idle_poll_ticks. */
+#define CYRINX_SESSION_MAX_IDLE_POLL_TICKS 30000u
+
 /* Fill a version-3 configuration with the documented defaults
  * (docs/SESSION_ENGINE.md), including the ABI prefix; random_seed is left 0
  * and must be set. Writes CYRINX_SESSION_CONFIG_V3_SIZE bytes. */

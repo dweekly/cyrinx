@@ -161,8 +161,12 @@ Sending:
   `max_rounds` starved turns it ends `RETRIES_EXHAUSTED`, so a peer whose
   leases never fit, or that keeps acknowledgements owed every turn, cannot
   keep it alive. A responder refuses `SEND` (`PROFILE_INVALID`)
-  when its own `turn_lease_ticks` cannot hold two control airtimes and one
-  bulk airtime.
+  when the shorter of its own `turn_lease_ticks` and the initiator's stated
+  lease cannot hold two control airtimes and one bulk airtime; the initiator
+  refuses one when its link timeout leaves no frame after the reserve for
+  its peer's answer, and refuses a reliable one (`TIMING_INCOMPATIBLE`) when
+  its lease cannot hold the responder's acknowledgement and return
+  (docs/SESSION_ENGINE.md, lease admission).
 - The initiator sends no message before a return, or an admitted message
   from the responder, proved its responder active; then it sends its
   messages before granting the turn, and grants a full lease at once so the
@@ -454,6 +458,7 @@ airtime bounds), so the tests also see two different timing profiles meet.
   time, then in random combinations of three, each failure shrunk to the
   fewest moves that still fail and reported with its event count.
 
-Known limit drawn around (#220): a responder whose own `turn_lease_ticks`
-cannot hold an acknowledgement and a return can never confirm a message, and
-no wire field tells its initiator; the responder's draws stay outside it.
+A responder whose own `turn_lease_ticks` cannot hold an acknowledgement and
+a return could never confirm a message; it now refuses the pairing in its
+acceptance (docs/SESSION_ENGINE.md, lease admission), and the draws include
+such responders.

@@ -35,24 +35,24 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         }
         #expect(link.establish())
         let sent = link.send(0, [7], reliable: true)
-        guard sent.status == CYRINX_STATUS_OK else {
-            #expect(sent.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
-            return
-        }
-        link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
-        #expect(link.claimed[1] == [[7]])
-        withKnownIssue("#220 finding 1: accepted, delivered, never confirmed") {
-            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-        }
+        #expect(sent.status != CYRINX_STATUS_OK)
+        #expect(sent.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
+        // Best effort in the same direction is still carried.
+        let plain = link.send(0, [8])
+        link.run(until: link.air.now + 200_000) { link.transfer(0, plain.handle)?.state == terminal }
+        #expect(link.claimed[1] == [[8]])
     }
 
     /// Finding 6. The initiator polls every 35,000 ticks; its responder
     /// times out after 11,000. The pair must poll in time or be refused
-    /// before either side reports active.
+    /// before either side reports active. A poll above the protocol's
+    /// longest (30,000) is refused at create; at 30,000 the responder
+    /// refuses the pairing.
     @Test func anIdlePollSlowerThanThePeersTimeoutIsRefusedBeforeActive() throws {
+        #expect(throws: (any Error).self) { try SessionEngine { $0.idle_poll_ticks = 35_000 } }
         let link = try MessageLink(seed: 7) { node, config in
             if node == 0 {
-                config.idle_poll_ticks = 35_000
+                config.idle_poll_ticks = UInt64(CYRINX_SESSION_MAX_IDLE_POLL_TICKS)
             } else {
                 (config.turn_lease_ticks, config.control_airtime_ticks, config.idle_poll_ticks) = (
                     1280, 1130, 100
@@ -69,33 +69,41 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             #expect(failed.allSatisfy { $0 == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue })
             return
         }
-        link.run(until: link.air.now + 150_000)
-        withKnownIssue("#220 finding 6: the responder times out between polls") {
-            #expect(
-                link.nodes.allSatisfy {
-                    $0.snapshot().connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
-                })
-        }
+        Issue.record("the pairing was not refused")
     }
 
-    /// Finding 4. Sixteen frames per turn under a 44,000-tick link timeout:
-    /// the initiator must leave its peer time to answer before its own
-    /// liveness deadline, or refuse the send.
-    @Test func anInitiatorBurstLeavesThePeerTimeToAnswer() throws {
+    /// Finding 4. Sixteen frames per turn under a short link timeout: the
+    /// initiator must leave its peer time to answer before its own liveness
+    /// deadline, or refuse the send. At the reviewer's 44,000 ticks the
+    /// responder now refuses the pairing (the longest idle poll would
+    /// outlast its timeout); at 50,000 the burst is bounded instead.
+    @Test(arguments: [UInt64(44_000), 50_000])
+    func anInitiatorBurstLeavesThePeerTimeToAnswer(timeout: UInt64) throws {
         let link = try MessageLink(seed: 7) { _, config in
             config.frames_per_turn = 16
             config.turn_lease_ticks = 11008
-            config.link_timeout_ticks = 44_000
+            config.link_timeout_ticks = timeout
         }
-        #expect(link.establish())
+        guard link.establish() else {
+            #expect(timeout == 44_000)
+            #expect(
+                link.nodes.allSatisfy {
+                    $0.snapshot().connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue
+                })
+            return
+        }
         let bytes = messageBytes(43_648, seed: 7)
         let sent = link.send(0, bytes, reliable: true)
-        guard sent.status == CYRINX_STATUS_OK else { return }
+        #expect(sent.status == CYRINX_STATUS_OK)
         link.run(until: link.air.now + 1_500_000) { link.transfer(0, sent.handle)?.state == terminal }
-        withKnownIssue("#220 finding 4: the sender's own link times out during its burst") {
-            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-            #expect(link.claimed[1] == [bytes])
-        }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        #expect(link.claimed[1] == [bytes])
+        // Each turn kept the reserve: at most six of the sixteen frames.
+        #expect((link.transfer(0, sent.handle)?.rounds ?? 0) >= 3)
+        #expect(
+            link.nodes.allSatisfy {
+                $0.snapshot().connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
+            })
     }
 
     // MARK: Airtime and retry-round accounting
