@@ -460,6 +460,7 @@ func dryRun(_ options: Options) -> Int32 {
 
 // MARK: - Live
 
+#if os(macOS)
 func live(_ options: Options) -> Int32 {
     let route: StreamAudioRoute
     do { route = try LiveLinkAudioIO.plan(speakers: options.speakers, capture: options.capture) } catch {
@@ -510,6 +511,12 @@ func live(_ options: Options) -> Int32 {
         + "inbound=\(endpoint.inbound.map { name(outcomeNames, $0.outcome) })")
     return endpoint.delivered ? 0 : 1
 }
+#else
+// The live device path is macOS-only (LiveLinkAudioIO); elsewhere only --dry-run runs.
+func live(_ options: Options) -> Int32 {
+    fail("live mode needs the Mac's audio devices; use --dry-run", code: 2)
+}
+#endif
 
 let options: Options
 do { options = try Options(CommandLine.arguments) } catch let usage as Usage {
