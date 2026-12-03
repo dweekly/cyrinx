@@ -114,3 +114,16 @@ candidate's frames by the time of the scored run, they are listed but not scored
 
 One scored run. A harness defect that changes what is measured, found afterwards, means a new
 run from the corrected commit with the old one kept as superseded.
+
+## Amendment 1 (2026-12-03, before the addendum run): the device-pair matrix
+
+A fresh scoring set recorded after this design was frozen: the cold-start agent's matrix round
+`matrix-20261202/m1-20261202-210531` (2026-12-02, 21:05 to 21:21 PST), exponential sweeps for all
+six ordered pairs of Mac, Pixel 7a and Moto G, including phone to phone. `addendum_matrix.py`
+passes the compact OFDM candidate, unchanged and not retuned, through each pair's `both`-output
+sweep response on microphone 0 (deconvolved with the sweep's inverse, scaled to absolute gain,
+cut at its noise floor) with that receiver's idle-minute room tone, using the same trial
+construction, 300 trials per link, attenuation (0, 10 dB) and size (16, 64 bytes), and the same
+transaction endpoint and bar (Wilson 95% lower bound at least 0.90 within 10 s, at 0 dB) for the
+three device pairs in both initiator directions. Only the compact frame is run; no other
+candidate and no false-acquisition corpus (its receiver is unchanged). Simulated, like the rest.
