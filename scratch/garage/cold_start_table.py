@@ -55,6 +55,29 @@ def main():
                 if v["stage"] != "pass":
                     row["stages"].append(f"{d}: {v['stage']}")
     print()
+    # Provenance: every attempt must have run the same binaries from an unmodified tree.
+    tools = {f.get("mac_tool", {}).get("sha256") for _, f in found.values()} - {None}
+    apks = {f.get(k, {}).get("installed_package_apk_sha256") for _, f in found.values()
+            for k in ("pixel_provenance", "moto_provenance")} - {None}
+    revisions = {f.get("revision") for _, f in found.values()}
+    dirty = [lab for lab, (_, f) in found.items() if f.get("tree_dirty")]
+    print(f"Provenance over {len(found)} attempts: Mac tool {sorted(tools)}; installed APK {sorted(apks)}; "
+          f"commits {sorted(revisions)}; modified Sources/Examples/Apps in {dirty or 'none'}.")
+    for cell_set, name in (("ABC", "as found"), ("DEF", "lower")):
+        found_t, receipts = [], []
+        for lab, (_, f) in found.items():
+            if lab.split("-")[1][0] in cell_set:
+                for v in f["directions"].values():
+                    if v["t_receiver_found_peer"] is not None:
+                        found_t.append(v["t_receiver_found_peer"])
+                    if v["t_receipt"] is not None:
+                        receipts.append(v["t_receipt"])
+        if receipts:
+            print(f"Volume {name}: peer found at {min(found_t):.1f} to {max(found_t):.1f} s (median "
+                  f"{sorted(found_t)[len(found_t) // 2]:.1f}); receipts at {min(receipts):.1f} to "
+                  f"{max(receipts):.1f} s (median {sorted(receipts)[len(receipts) // 2]:.1f}), "
+                  f"{len(receipts)} receipts.")
+    print()
     print("| Cell | Pair | Volume | Passed by 90 s | Slowest receipt (s) | Failures |")
     print("|---|---|---|---:|---:|---|")
     for cell, row in cells.items():
