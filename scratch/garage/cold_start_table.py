@@ -78,6 +78,28 @@ def main():
                   f"{max(receipts):.1f} s (median {sorted(receipts)[len(receipts) // 2]:.1f}), "
                   f"{len(receipts)} receipts.")
     print()
+    # Audio health as each end reported it: capture overflows and timestamp gaps, receiver ring
+    # overflows, render underruns, capture errors; the passive Mac recorder's status callbacks;
+    # and the Mac's load average where it was logged.
+    print("| Attempt | Result | Mac capture overflows / gaps | Mac receiver overflows | Mac underrun samples "
+          "| Phone receiver overflows | Phone underrun samples | Phone capture errors | Recorder flags "
+          "| Load at start, end |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for lab, (_, f) in sorted(found.items()):
+        s = f.get("summaries", {})
+        mac = s.get("mac", {})
+        phones = [v for k, v in s.items() if k != "mac"]
+
+        def ph(key):
+            return ", ".join(str(p.get(key, "-")) for p in phones) or "-"
+        load = f.get("load_start"), f.get("load_end")
+        load_s = "not logged" if load[0] is None else f"{load[0][0]:.0f}, {load[1][0]:.0f}" if load[1] else f"{load[0][0]:.0f}"
+        print(f"| {lab.split('-', 1)[1]} | {'pass' if f.get('pass') else 'FAIL'} | "
+              f"{mac.get('capture_overflow_calls', '-')} / {mac.get('capture_timestamp_gaps', '-')} | "
+              f"{mac.get('receiver_overflows', '-')} | {mac.get('render_underruns', '-')} | "
+              f"{ph('snapshot_receiver_overflows')} | {ph('snapshot_render_underruns')} | {ph('capture_errors')} | "
+              f"{f.get('mac_recording', {}).get('status_flags', '-')} | {load_s} |")
+    print()
     print("| Cell | Pair | Volume | Passed by 90 s | Slowest receipt (s) | Failures |")
     print("|---|---|---|---:|---:|---|")
     for cell, row in cells.items():

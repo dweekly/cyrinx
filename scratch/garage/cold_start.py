@@ -265,6 +265,10 @@ def main():
                    help="phone media volume steps for this attempt, restored (e.g. pixel=15)")
     p.add_argument("--break-rx-profile", action="store_true",
                    help="deliberately broken run: the second end listens for profile 13, which nobody sends")
+    p.add_argument("--phone-tx-profile", type=int, default=None,
+                   help="hand-chosen: the phone end transmits this profile and the Mac listens for it")
+    p.add_argument("--bearer", choices=["frame", "mfsk"], default="frame")
+    p.add_argument("--geometry", type=int, default=0, help="MFSK control geometry (1, 2 or 3); 0 = default")
     p.add_argument("--outdir", default=None)
     args = p.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9._-]+", args.label):
@@ -289,6 +293,11 @@ def main():
             prof[n] = (14, 14)
     if args.break_rx_profile:
         prof[b_name] = (prof[b_name][0], 13)
+    if args.phone_tx_profile is not None:
+        if a_name != "mac":
+            raise SystemExit("--phone-tx-profile is for a Mac-phone pair")
+        prof[b_name] = (args.phone_tx_profile, prof[b_name][1])
+        prof["mac"] = (prof["mac"][0], args.phone_tx_profile)
     texts = {name: f"cold {args.label} from {name} {stamp}" for name in ends}
     tool = build_mac_tool() if "mac" in ends else None
     facts = {
@@ -300,7 +309,8 @@ def main():
                                            "Examples", "Apps"], capture_output=True, text=True).stdout.strip()),
         "profiles": {n: {"tx": prof[n][0], "rx": prof[n][1]} for n in ends},
         "texts": texts, "mac_output_before": harness.mac_get_output_state(),
-        "host_start": time.time(),
+        "host_start": time.time(), "load_start": os.getloadavg(),
+        "bearer": args.bearer, "geometry": args.geometry, "phone_tx_profile": args.phone_tx_profile,
     }
     if tool:
         facts["mac_tool"] = {"path": str(tool), "sha256": sha(tool.read_bytes())}
@@ -344,7 +354,8 @@ def main():
                         harness.android_prepare()
                         am(requests[n], "link", out_name=requests[n], seconds=args.seconds,
                            linger_ms=args.linger * 1000, channels=2, source="unprocessed",
-                           tx_profile=prof[n][0], rx_profile=prof[n][1], send_text=texts[n])
+                           tx_profile=prof[n][0], rx_profile=prof[n][1], send_text=texts[n],
+                           bearer=args.bearer, geometry=args.geometry)
                 for n in phones:
                     with serial(n):
                         t, line = wait_for_line(requests[n], "link begin:", 30)
@@ -356,6 +367,8 @@ def main():
                     mac_dir = folder / "mac"
                     mac_proc = subprocess.Popen(
                         [str(tool), "--send-text", texts["mac"], "--seconds", str(args.seconds),
+                         "--bearer", args.bearer,
+                         *(["--geometry", str(args.geometry)] if args.geometry else []),
                          "--linger", str(args.linger), "--tx-profile", str(prof["mac"][0]),
                          "--rx-profile", str(prof["mac"][1]), "--out", str(mac_dir)],
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -393,6 +406,7 @@ def main():
                         t, line = wait_for_line(recs[n], "rec_pcm done:", rec_seconds + 40)
                         facts[f"{n}_rec_done"] = line
                 facts["host_end"] = time.time()
+                facts["load_end"] = os.getloadavg()
             mac_rec = rec.samples()
             facts["mac_recording"] = {"first_sample_host": rec.first_host, "samples": int(len(mac_rec)),
                                       "status_flags": rec.status_flags}
