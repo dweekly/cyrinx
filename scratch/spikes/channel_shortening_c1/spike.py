@@ -447,7 +447,10 @@ def report(out):
         groups = defaultdict(list)
         for r in ages:
             same_band = r.get("probe_band") == r.get("band")
-            groups[(age_bin(r), "same" if same_band else "probe narrower", r["route"])].append(r)
+            label = age_bin(r)
+            if min(r.get("fit_snr_db") or [99.0]) < 3.0:
+                label = "invalid probe (fit below 3 dB: waveform not rebuilt), " + label
+            groups[(label, "same" if same_band else "probe narrower", r["route"])].append(r)
         for (b, band, route), rs in sorted(groups.items()):
             v, n = sum(r["clock_corrected"] for r in rs), sum(r["blocks"] for r in rs)
             uniq = len({r["key"] for r in rs})

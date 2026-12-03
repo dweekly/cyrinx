@@ -56,7 +56,7 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
   airtime from the encoder rather than the geometry, with a check that the rebuilt frames tile
   the transmission; on every session used the two agree, so this changes no row.
 
-## Run 2 (the result, `run-20261203T031622Z/`)
+## Run 2 (superseded, kept in `superseded/run-20261203T031622Z/`)
 
 - Code at `d8644d4`, macOS (M4), niced, about 25 min. Same inputs as run 1 by SHA-256
   (`inputs.json`). S1 excluded again by the integrity check.
@@ -71,3 +71,33 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
   `spike.py report` regenerates the corrected table.
 - Post hoc, not deciding: `diag_stationarity.py` on the rotated session (16qam-full-g21) and a
   2.5 ft session (qpsk-full-g85), output quoted in the write-up.
+- Superseded by run 3 after the landing review (Codex, `--base main`, one round, verdict FIX;
+  receipt `~/.claude/codex-reviews/dweekly-cyrinx__research-c1-channel-shortening__0c784ab.md`).
+  Findings that changed what was measured, all fixed in `62f9f16` with regression tests:
+  - the A2 clock estimate used frames recorded after the tested frame, and received samples
+    past the training symbols (payload), so the test frame's own payload could move it;
+  - A1 trained against the transmitted prefix, which the transmitter's frame-wide clip makes
+    depend on the payload; it now uses a reference prefix from a fixed payload;
+  - within a session file, captures were ordered by their in-capture offset, so earlier
+    captures were missed as probes; acquisition order is used now;
+  - probe sources that fail the integrity check were not excluded;
+  - goodput credited verified padding blocks of 128-byte records as payload;
+  - `inputs.json` did not pin the screen runs' `trial.json` and record files, which decide
+    which phone a capture is attributed to.
+  Reporting findings fixed at the same time: the paired A0 count, the long-guard comparator's
+  source and microphones, distinct frames against probe-frame pairs, band-mismatched probes
+  listed apart, unknown `--only` names refused. Documentation findings (K = 1 against K = 8,
+  own-training wording, the 4,096-tap exception) are corrected in the write-up.
+
+## Run 3 (the result, `run-20261203T034302Z/`)
+
+- Code at `62f9f16`, macOS (M4), niced, 12 minutes. Same recordings as runs 1 and 2 by
+  SHA-256, plus the screen runs' metadata files now in `inputs.json`.
+- Against run 2: pooled A2 1,150 to 1,071 of 2,328 (mostly the Pixel's 2026-11-22 frames: the
+  clock estimate may now use only frames already received, and a frame with no earlier frame of
+  its geometry has none); A1 510 to 511 of 3,456; A0 unchanged. Same-session earlier-capture
+  probes now include the 12 first frames run 2 missed: 76 of 1,356. Every other age row is
+  still 0. The verdict is unchanged.
+- After the run, `report` lists age rows whose probe fit is below 3 dB apart as invalid (the
+  first frames of the two 341 ms-guard sessions, whose prefix passes the integrity check but
+  whose whole frame cannot be rebuilt). No row's data changed.

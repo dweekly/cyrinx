@@ -107,6 +107,24 @@
   "blocks": 2328,
   "frames": 34
  },
+ "E1/paired/A0": {
+  "verified": 24,
+  "released": 0,
+  "blocks": 2328,
+  "frames": 34
+ },
+ "E1/paired/A1": {
+  "verified": 284,
+  "released": 3,
+  "blocks": 2328,
+  "frames": 34
+ },
+ "E1/paired/A2": {
+  "verified": 1092,
+  "released": 701,
+  "blocks": 2328,
+  "frames": 34
+ },
  "E2/S2-evening/A0 16qam-full-g16-n4k": {
   "median": 0.0,
   "minimum": 0.0,
@@ -512,39 +530,64 @@
   "verified": 5,
   "blocks": 348
  },
- "age/afternoon 2.5 ft to evening session/mac>pixel": {
-  "verified": 0,
-  "blocks": 1356,
-  "frames": 24
- },
- "age/afternoon 2.5 ft to rotated session/mac>pixel": {
-  "verified": 0,
-  "blocks": 6780,
-  "frames": 120
- },
- "age/earlier session, 2 to 30 min/mac>pixel": {
-  "verified": 0,
-  "blocks": 226,
-  "frames": 4
- },
- "age/earlier session, 30 min to 6 h/mac>pixel": {
+ "age/afternoon 2.5 ft to evening session/same/mac>pixel": {
   "verified": 0,
   "blocks": 452,
-  "frames": 8
+  "pairs": 8,
+  "frames": 4
  },
- "age/evening to rotated (pose change, about 12 h)/mac>pixel": {
+ "age/afternoon 2.5 ft to rotated session/same/mac>pixel": {
+  "verified": 0,
+  "blocks": 2260,
+  "pairs": 40,
+  "frames": 20
+ },
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to evening session/same/mac>pixel": {
+  "verified": 0,
+  "blocks": 904,
+  "pairs": 16,
+  "frames": 4
+ },
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to rotated session/same/mac>pixel": {
+  "verified": 0,
+  "blocks": 4520,
+  "pairs": 80,
+  "frames": 20
+ },
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 2 to 30 min/same/mac>pixel": {
+  "verified": 0,
+  "blocks": 226,
+  "pairs": 4,
+  "frames": 4
+ },
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 30 min to 6 h/same/mac>pixel": {
+  "verified": 0,
+  "blocks": 452,
+  "pairs": 8,
+  "frames": 4
+ },
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), evening to rotated (pose change, about 12 h)/same/mac>pixel": {
   "verified": 0,
   "blocks": 5650,
-  "frames": 100
+  "pairs": 100,
+  "frames": 20
  },
- "age/same capture (about 4 s)/mac>pixel": {
-  "verified": 225,
-  "blocks": 678,
-  "frames": 12
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), same capture (about 4 s)/same/mac>pixel": {
+  "verified": 0,
+  "blocks": 58,
+  "pairs": 1,
+  "frames": 1
  },
- "age/same session, earlier capture (minutes)/mac>pixel": {
+ "age/invalid probe (fit below 3 dB: waveform not rebuilt), same session, earlier capture (minutes)/same/mac>pixel": {
   "verified": 0,
   "blocks": 678,
+  "pairs": 12,
   "frames": 12
+ },
+ "age/same capture (about 4 s)/same/mac>pixel": {
+  "verified": 225,
+  "blocks": 620,
+  "pairs": 11,
+  "frames": 11
  }
 }

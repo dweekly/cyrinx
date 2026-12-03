@@ -24,6 +24,9 @@ Run directory `run-20261203T030423Z`. Retained-replay evidence from recordings; 
 | all | A0 | 52 | 42/3456 (1.2%) | 0/3456 |
 | all | A1 | 52 | 510/3456 (14.8%) | 12/3456 |
 | all | A2 | 34 | 1092/2328 (46.9%) | 701/2328 |
+| all, frames with an A2 result | A0 | 34 | 24/2328 (1.0%) | 0/2328 |
+| all, frames with an A2 result | A1 | 34 | 284/2328 (12.2%) | 3/2328 |
+| all, frames with an A2 result | A2 | 34 | 1092/2328 (46.9%) | 701/2328 |
 
 A2 untested frames (no earlier frame in the capture): 18.
 
@@ -86,7 +89,7 @@ A2 untested frames (no earlier frame in the capture): 18.
 
 ## E2: goodput against the long guard as recorded (kbit/s of frame airtime)
 
-A2 counts the probe's airtime once per K frames. A3 is a different recording of the same session.
+Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's airtime once per K frames: K = 1 is what each recording measured (one probe, one tested frame); K = 8 assumes a probe reused for eight frames, which no recording tested. A3 rows name the recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like arm; S2-rotated's A3 rows are other modulations, context only.
 
 | Session | Arm / cell | Frames | Median | Minimum |
 |---|---|---:|---:|---:|
@@ -98,7 +101,7 @@ A2 counts the probe's airtime once per K frames. A3 is a different recording of 
 | S2-evening | A1 16qam-full-g21 | 2 | 14.97 | 0.00 |
 | S2-evening | A2 (K=8) 16qam-full-g21 | 1 | 0.00 | 0.00 |
 | S2-evening | A2 (K=1) 16qam-full-g21 | 1 | 0.00 | 0.00 |
-| S2-evening | A3 16qam-full-g171-n16k (384/390 blocks) | 10 | 18.91 | 17.45 |
+| S2-evening | A3 16qam-full-g171-n16k, `evening-repeat4-down-20261110T215057`, 1 mic, like-for-like (preregistered) (384/390 blocks) | 10 | 18.91 | 17.45 |
 | S2-rotated | A0 16qam-full-g16-n4k | 10 | 0.00 | 0.00 |
 | S2-rotated | A1 16qam-full-g16-n4k | 10 | 0.00 | 0.00 |
 | S2-rotated | A2 (K=8) 16qam-full-g16-n4k | 5 | 24.59 | 0.00 |
@@ -107,10 +110,10 @@ A2 counts the probe's airtime once per K frames. A3 is a different recording of 
 | S2-rotated | A1 16qam-full-g21 | 10 | 26.32 | 15.48 |
 | S2-rotated | A2 (K=8) 16qam-full-g21 | 5 | 26.15 | 17.89 |
 | S2-rotated | A2 (K=1) 16qam-full-g21 | 5 | 14.71 | 10.06 |
-| S2-rotated | A3 256qam-full-g171-n16k (15/780 blocks) | 10 | 0.00 | 0.00 |
-| S2-rotated | A3 256qam-r23-full-g171-n16k (0/1040 blocks) | 10 | 0.00 | 0.00 |
-| S2-rotated | A3 256qam-r34-full-g171-n16k (0/1170 blocks) | 10 | 0.00 | 0.00 |
-| S2-rotated | A3 64qam-r34-full-g171-n16k (119/870 blocks) | 10 | 0.00 | 0.00 |
+| S2-rotated | A3 256qam-full-g171-n16k, `rotated-repeat6-down-20261111T102846`, 2 mic, context only (15/780 blocks) | 10 | 0.00 | 0.00 |
+| S2-rotated | A3 256qam-r23-full-g171-n16k, `rotated-repeat6-down-20261111T102846`, 2 mic, context only (0/1040 blocks) | 10 | 0.00 | 0.00 |
+| S2-rotated | A3 256qam-r34-full-g171-n16k, `rotated-repeat6-down-20261111T102846`, 2 mic, context only (0/1170 blocks) | 10 | 0.00 | 0.00 |
+| S2-rotated | A3 64qam-r34-full-g171-n16k, `rotated-repeat6-down-20261111T102846`, 2 mic, context only (119/870 blocks) | 10 | 0.00 | 0.00 |
 | S3-a | A0 profile7:dense-0 | 2 | 0.00 | 0.00 |
 | S3-a | A1 profile7:dense-0 | 2 | 0.00 | 0.00 |
 | S3-a | A0 profile7:dense-1 | 2 | 0.00 | 0.00 |
@@ -182,15 +185,20 @@ S3 long-guard arm, quoted: {'source': 'docs/research/receiver-tracking-and-acous
 
 ## A2 by age of the probe (microphone 0 only)
 
-| Probe age / relation | Route | Test frames | Verified | Blocks | Recovery |
-|---|---|---:|---:|---:|---:|
-| afternoon 2.5 ft to evening session | mac>pixel | 24 | 0 | 1356 | 0.0% |
-| afternoon 2.5 ft to rotated session | mac>pixel | 120 | 0 | 6780 | 0.0% |
-| earlier session, 2 to 30 min | mac>pixel | 4 | 0 | 226 | 0.0% |
-| earlier session, 30 min to 6 h | mac>pixel | 8 | 0 | 452 | 0.0% |
-| evening to rotated (pose change, about 12 h) | mac>pixel | 100 | 0 | 5650 | 0.0% |
-| same capture (about 4 s) | mac>pixel | 12 | 225 | 678 | 33.2% |
-| same session, earlier capture (minutes) | mac>pixel | 12 | 0 | 678 | 0.0% |
+A probe whose band differs from the tested frame's (an 8 to 23 kHz probe for a 0.3 to 23 kHz frame) removes the frame's other carriers whatever the room does; those pairs are listed apart.
+
+| Probe relation | Band | Route | Distinct test frames | Probe-frame pairs | Verified | Blocks | Recovery |
+|---|---|---|---:|---:|---:|---:|---:|
+| afternoon 2.5 ft to evening session | same | mac>pixel | 4 | 8 | 0 | 452 | 0.0% |
+| afternoon 2.5 ft to rotated session | same | mac>pixel | 20 | 40 | 0 | 2260 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to evening session | same | mac>pixel | 4 | 16 | 0 | 904 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to rotated session | same | mac>pixel | 20 | 80 | 0 | 4520 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 2 to 30 min | same | mac>pixel | 4 | 4 | 0 | 226 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 30 min to 6 h | same | mac>pixel | 4 | 8 | 0 | 452 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), evening to rotated (pose change, about 12 h) | same | mac>pixel | 20 | 100 | 0 | 5650 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), same capture (about 4 s) | same | mac>pixel | 1 | 1 | 0 | 58 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), same session, earlier capture (minutes) | same | mac>pixel | 12 | 12 | 0 | 678 | 0.0% |
+| same capture (about 4 s) | same | mac>pixel | 11 | 11 | 225 | 620 | 36.3% |
 
 ## Excluded sessions
 

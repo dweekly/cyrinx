@@ -7,7 +7,7 @@ late echo before the FFT lets short-guard frames decode, and what it costs again
 guard. No sound is played. The write-up is
 [docs/spikes/c1-channel-shortening-20261202.md](../../../docs/spikes/c1-channel-shortening-20261202.md).
 
-Result (run 2): partly. A filter trained on a known frame seconds earlier in the same
+Result (run 3): partly. A filter trained on a known frame seconds earlier in the same
 recording rescued Pixel 7a frames at 16 and 21 ms guards, not the Moto G on 2026-11-22 and not
 5 ms guards; training from another recording did not carry over. Below the preregistered bar.
 
@@ -26,6 +26,7 @@ recording rescued Pixel 7a frames at 16 and 21 ms guards, not the Moto G on 2026
 ## Documents
 
 - [Preregistration](PREREGISTRATION.md): the question, arms and what each is given, the filter family and its parameters, the development and scoring split and what it can show, metrics, endpoints, decision rules, integrity checks and the stop condition, frozen before the scored run. (updated 2026-12-02; update when: never; an amendment is a new numbered section)
-- [Run log](results/RUNS.md): development observations before the freeze, each scored run, the defect that superseded run 1 and the report relabelling after run 2. (updated 2026-12-02; update when: the comparison is rerun or a harness defect is found)
-- [Run 2 results tables](results/run-20261203T031622Z/REPORT.md): generated per-session, per-frame, goodput, sensitivity and age tables of the deciding run. (updated 2026-12-02; update when: never; a rerun publishes its own directory)
+- [Run log](results/RUNS.md): development observations before the freeze, each scored run, the defects that superseded runs 1 and 2, and report changes after run 3. (updated 2026-12-02; update when: the comparison is rerun or a harness defect is found)
+- [Run 3 results tables](results/run-20261203T034302Z/REPORT.md): generated per-session, per-frame, goodput, sensitivity and age tables of the deciding run. (updated 2026-12-02; update when: never; a rerun publishes its own directory)
+- [Run 2 results tables (superseded)](results/superseded/run-20261203T031622Z/REPORT.md): the same tables before the landing review's fixes; kept as history. (updated 2026-12-02; update when: never)
 - [Run 1 results tables (superseded)](results/superseded/run-20261203T030423Z/REPORT.md): the same tables before the capture clock estimate was fixed; kept as history. (updated 2026-12-02; update when: never)
