@@ -24,19 +24,19 @@ used to make the checked-in file appear complete.
 ## Inventory totals
 
 <!-- inventory:generated:begin totals -->
-The 2817 classified identities comprise the complete surface emitted by the
+The 2905 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
-| Swift | 53 | 126 | 452 | 115 | 746 |
+| Swift | 53 | 126 | 540 | 115 | 834 |
 | C | 45 | 99 | 1801 | 126 | 2071 |
-| **Total** | **98** | **225** | **2253** | **241** | **2817** |
+| **Total** | **98** | **225** | **2341** | **241** | **2905** |
 <!-- inventory:generated:end totals -->
 
 <!-- inventory:generated:begin swift-surface -->
-The Swift total includes 737 source-declared entries and 9 source-less
-entries. Of the Swift entries, 67 are marked macOS-only and 679 form the
+The Swift total includes 823 source-declared entries and 11 source-less
+entries. Of the Swift entries, 75 are marked macOS-only and 759 form the
 current portable Swift extraction surface.
 <!-- inventory:generated:end swift-surface -->
 
@@ -315,7 +315,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current stable IDs are unique across all 2817 entries.
+Current stable IDs are unique across all 2905 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow

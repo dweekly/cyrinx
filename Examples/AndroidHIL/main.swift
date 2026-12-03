@@ -315,7 +315,6 @@ private func runRawMode(_ opts: Options) throws {
 #if os(macOS)
     let rateOverride = try MacDefaultAudioRateOverride(requestedHz: Double(opts.sampleRateHz))
     defer { rateOverride?.restore() }
-#endif
 
     let link = RawAcousticMacLink(
         config: config,
@@ -383,6 +382,10 @@ private func runRawMode(_ opts: Options) throws {
 
     finalizeLink()
     logLine("[raw-summary] sentFrames=\(sendCount) receivedFrames=\(link.diagnostics.rxFrameCount)")
+#else
+    // The live raw link (RawAcousticMacLink) exists only on macOS; the file modes above run anywhere.
+    logLine("[raw] live mode is macOS-only; use --raw-decode-wave or --raw-encode-wave")
+#endif
 }
 
 #if os(macOS)

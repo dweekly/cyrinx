@@ -14,6 +14,8 @@
         private var outputContext: OpaquePointer?
         private var listeners: [(AudioObjectID, AudioObjectPropertyAddress)] = []
         private var listenerBridge: OpaquePointer?
+        private var inputDevice: AudioObjectID?
+        private var outputDevice: AudioObjectID?
 
         var isInterrupted: Bool { false }  // macOS has no audio-session interruptions
 
@@ -42,6 +44,7 @@
                     guard let id = try Self.defaultDevice(input: true) else { throw .noDevice("input") }
                     try watchDevice(id, scope: kAudioObjectPropertyScopeInput)
                     try startInput(bridge: bridge, device: id, description: description)
+                    inputDevice = id
                 }
                 if output, let description = route.output {
                     guard let id = try Self.defaultDevice(input: false) else { throw .noDevice("output") }
@@ -49,6 +52,7 @@
                     try startOutput(
                         bridge: bridge, device: id, channels: description.channelCount,
                         clientRate: route.sampleRate)
+                    outputDevice = id
                 }
             } catch {
                 stop()
@@ -64,6 +68,8 @@
             }
             inputUnit = nil
             outputUnit = nil
+            inputDevice = nil
+            outputDevice = nil
             if let inputContext { cyrinx_audio_bridge_unit_destroy(inputContext) }
             if let outputContext { cyrinx_audio_bridge_unit_destroy(outputContext) }
             inputContext = nil
@@ -78,6 +84,41 @@
             }
             listeners = []
             listenerBridge = nil
+        }
+
+        /// Reported latencies of the running devices: (device latency + latency of the first
+        /// stream) / nominal rate per direction, and the IO buffer frame size. The safety offset is
+        /// left out: it is a scheduling distance from the hardware position, and the callback
+        /// timestamps (input and output time, not the time the callback ran) already exclude it.
+        /// Read from Core Audio properties, not measured.
+        func latency() -> StreamAudioLatency? {
+            guard inputDevice != nil || outputDevice != nil else { return nil }
+            func seconds(_ id: AudioObjectID?, _ scope: AudioObjectPropertyScope) -> Double? {
+                guard let id,
+                    let rate: Float64 = try? Self.property(id, kAudioDevicePropertyNominalSampleRate),
+                    rate > 0
+                else { return nil }
+                let device: UInt32 = (try? Self.property(id, kAudioDevicePropertyLatency, scope: scope)) ?? 0
+                var stream: UInt32 = 0
+                if let first: AudioStreamID = try? Self.property(
+                    id, kAudioDevicePropertyStreams, scope: scope)
+                {
+                    stream = (try? Self.property(first, kAudioStreamPropertyLatency)) ?? 0
+                }
+                return (Double(device) + Double(stream)) / rate
+            }
+            var buffer: Double?
+            if let id = outputDevice ?? inputDevice,
+                let frames: UInt32 = try? Self.property(id, kAudioDevicePropertyBufferFrameSize),
+                let rate: Float64 = try? Self.property(id, kAudioDevicePropertyNominalSampleRate), rate > 0
+            {
+                buffer = Double(frames) / rate
+            }
+            return StreamAudioLatency(
+                inputSeconds: seconds(inputDevice, kAudioObjectPropertyScopeInput),
+                outputSeconds: seconds(outputDevice, kAudioObjectPropertyScopeOutput),
+                ioBufferSeconds: buffer,
+                source: "Core Audio device latency + stream latency, buffer frame size")
         }
 
         // MARK: - Units

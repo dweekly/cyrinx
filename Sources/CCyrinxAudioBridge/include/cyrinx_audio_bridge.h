@@ -81,6 +81,28 @@ typedef struct cyrinx_audio_bridge_counters {
     uint64_t notices_posted;
 } cyrinx_audio_bridge_counters_t;
 
+/* Where and when the latest armed call in one direction happened. `position`
+ * is the sink's sample position of the call's first frame: for capture, the
+ * receiver's (or link's) capture clock, declared gaps included; for render,
+ * the transmitter's (or link's) render clock. `host_time` is the host clock
+ * (mach_absolute_time units on Apple platforms) the audio system attached to
+ * the call, 0 when it gave none. `sample_time` is the device's sample time
+ * for the call, valid when has_sample_time is nonzero. A call made while the
+ * bridge is disarmed, or with no sink attached, records nothing. */
+typedef struct cyrinx_audio_bridge_anchor {
+    uint64_t calls; /* anchors recorded in this direction; 0: none yet, the rest is zero */
+    uint64_t position;
+    uint64_t host_time;
+    double sample_time;
+    uint32_t has_sample_time;
+    uint32_t frames;
+} cyrinx_audio_bridge_anchor_t;
+
+typedef struct cyrinx_audio_bridge_timing {
+    cyrinx_audio_bridge_anchor_t capture;
+    cyrinx_audio_bridge_anchor_t render;
+} cyrinx_audio_bridge_timing_t;
+
 typedef struct cyrinx_audio_bridge cyrinx_audio_bridge_t;
 
 /* Allocate a bridge with scratch for scratch_frames frames per piece
@@ -155,6 +177,27 @@ int cyrinx_audio_bridge_render(cyrinx_audio_bridge_t *_Nonnull bridge,
                                float *_Nullable const *_Nullable channels, uint32_t channel_count,
                                size_t frames);
 
+/* As cyrinx_audio_bridge_capture and cyrinx_audio_bridge_render, also
+ * recording the call's host time (0: unknown) and sample position as the
+ * direction's latest anchor. The writer never waits; see
+ * cyrinx_audio_bridge_timing for the reader. Real-time safe. */
+int cyrinx_audio_bridge_capture_timed(cyrinx_audio_bridge_t *_Nonnull bridge,
+                                      const float *_Nullable const *_Nullable channels,
+                                      uint32_t channel_count, size_t frames, double sample_time,
+                                      int has_sample_time, uint64_t host_time);
+int cyrinx_audio_bridge_render_timed(cyrinx_audio_bridge_t *_Nonnull bridge,
+                                     float *_Nullable const *_Nullable channels, uint32_t channel_count,
+                                     size_t frames, double sample_time, int has_sample_time,
+                                     uint64_t host_time);
+
+/* Control (any non-real-time thread). The latest capture and render anchors,
+ * each one consistent call (read under a sequence counter the real-time side
+ * bumps around its write; the reader retries while a write is in progress).
+ * Returns 0, or -1 when a consistent copy could not be read in a bounded
+ * number of tries, in which case *out is zeroed. */
+int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *_Nonnull bridge,
+                               cyrinx_audio_bridge_timing_t *_Nonnull out);
+
 /* Capture thread: count one device read error. The caller then passes the
  * lost call to cyrinx_audio_bridge_capture with NULL channels, which declares
  * its frames missing. */
@@ -179,15 +222,17 @@ cyrinx_audio_bridge_unit_t *_Nullable cyrinx_audio_bridge_unit_create(cyrinx_aud
 /* Control. The unit must be stopped. */
 void cyrinx_audio_bridge_unit_destroy(cyrinx_audio_bridge_unit_t *_Nullable context);
 
-/* kAudioOutputUnitProperty_SetInputCallback: AudioUnitRender into the
- * preallocated buffers, then cyrinx_audio_bridge_capture with the device
- * sample time when the timestamp carries one. */
+/* kAudioOutputUnitProperty_SetInputCallback (AUHAL on macOS, RemoteIO bus 1
+ * on iOS): AudioUnitRender into the preallocated buffers, then
+ * cyrinx_audio_bridge_capture_timed with the timestamp's sample and host
+ * times when it carries them. */
 OSStatus cyrinx_audio_bridge_input_proc(void *_Nonnull refCon, AudioUnitRenderActionFlags *_Nonnull flags,
                                         const AudioTimeStamp *_Nonnull timestamp, UInt32 bus, UInt32 frames,
                                         AudioBufferList *_Nullable data);
 
 /* kAudioUnitProperty_SetRenderCallback on a non-interleaved Float32 client
- * format: cyrinx_audio_bridge_render into the unit's buffers. */
+ * format: cyrinx_audio_bridge_render_timed into the unit's buffers, with the
+ * timestamp's sample and host times. */
 OSStatus cyrinx_audio_bridge_output_proc(void *_Nonnull refCon, AudioUnitRenderActionFlags *_Nonnull flags,
                                          const AudioTimeStamp *_Nonnull timestamp, UInt32 bus, UInt32 frames,
                                          AudioBufferList *_Nullable data);
