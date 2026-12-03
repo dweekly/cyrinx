@@ -39,9 +39,7 @@ import Testing
                 + "\(failures.count) violations")
         for failure in failures.prefix(40) { print("progress violation: \(failure)") }
         #expect(counts.admitted > 100)
-        withKnownIssue("#220: admitted sends that are not confirmed on a lossless link") {
-            #expect(failures.isEmpty)
-        }
+        #expect(failures.isEmpty)
     }
 
     /// Lossy: bounded termination, no false confirmation, no duplicate or

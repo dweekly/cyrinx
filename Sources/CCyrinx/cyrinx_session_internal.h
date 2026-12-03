@@ -77,6 +77,8 @@ typedef struct session_messages {
     uint32_t turn_frames;                   /* frames sent in this turn */
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
+    bool deferred;                          /* the head waited for a fuller turn in this one (counted once) */
+    bool refill;                            /* an acknowledgement came during an announcement-only round */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
     /* The transmission in flight. */
     uint64_t tx_transfer;

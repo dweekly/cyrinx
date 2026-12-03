@@ -109,19 +109,24 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
     // MARK: Airtime and retry-round accounting
 
     /// Finding 2. A responder that owes an acknowledgement has room for three
-    /// of its four frames; with one round allowed it must wait for a turn
-    /// that holds them all instead of spending its only round on three.
-    @Test func aTurnShortenedByAnOwedAcknowledgementDoesNotSpendARound() throws {
+    /// of its four frames. Rounds are now counted at what a turn carries
+    /// while it owes one, so with one round the four-frame reply is refused
+    /// up front; with two it is admitted and confirmed, never cut short.
+    @Test(arguments: [UInt32(1), 2])
+    func aTurnShortenedByAnOwedAcknowledgementDoesNotSpendARound(rounds: UInt32) throws {
         let link = try MessageLink(seed: 7) { node, config in
-            if node == 1 { config.max_rounds = 1 }
+            if node == 1 { config.max_rounds = rounds }
         }
         #expect(link.establish())
         link.send(0, [1], reliable: true)
         let reply = link.send(1, messageBytes(44 * 248, seed: 7), reliable: true)
-        link.run(until: link.air.now + 800_000) { link.settled }
-        withKnownIssue("#220 finding 2: the reply ends partial at 33 of 44 segments") {
-            #expect(link.transfer(1, reply.handle)?.outcome == confirmed)
+        if rounds == 1 {
+            #expect(reply.reason == CYRINX_SESSION_REASON_TOO_LARGE.rawValue)
+            return
         }
+        link.run(until: link.air.now + 800_000) { link.settled }
+        #expect(link.transfer(1, reply.handle)?.outcome == confirmed)
+        #expect(link.claimed[0] == [messageBytes(44 * 248, seed: 7)])
     }
 
     /// Finding 3. Cancelling a send frees its queue slot, not the air: the
@@ -144,10 +149,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         let replacement = link.send(1, bytes, reliable: true)
         #expect(replacement.status == CYRINX_STATUS_OK)
         link.run(until: link.air.now + 600_000) { link.transfer(1, replacement.handle)?.state == terminal }
-        withKnownIssue("#220 finding 3: the replacement sends 11 of 22 segments") {
-            #expect(link.transfer(1, replacement.handle)?.outcome == confirmed)
-            #expect(link.claimed[0] == [bytes])
-        }
+        #expect(link.transfer(1, replacement.handle)?.outcome == confirmed)
+        #expect(link.claimed[0] == [bytes])
     }
 
     /// Finding 5. The acknowledgement naming the one missing block arrives
@@ -165,10 +168,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         let bytes = messageBytes(2480, seed: 6)
         let sent = link.send(0, bytes, reliable: true)
         link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
-        withKnownIssue("#220 finding 5: ends partial at 9 of 10 segments") {
-            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-            #expect(link.claimed[1] == [bytes])
-        }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        #expect(link.claimed[1] == [bytes])
     }
 
     // MARK: Playout time against enqueue time
