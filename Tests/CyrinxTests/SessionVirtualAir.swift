@@ -103,6 +103,17 @@ final class VirtualAir {
     /// Called after every event or command a node handled (an observer, not
     /// a host: it may inject inputs of its own).
     var afterEvent: (Int) -> Void = { _ in }
+    /// Independent clocks: node n reads `clocks[n].local(t)` at air time t
+    /// (an offset and a rate error in parts per million). Default: every
+    /// node reads air time.
+    var clocks: [VirtualClock] = []
+    /// Boundary enumeration: the air time at which frame `index` reaches
+    /// `receiver` (at or after the frame's end), and whether it goes before
+    /// (true) or after (false) other events of that tick; nil: the seeded
+    /// delay.
+    var deliveryOverride: (_ index: Int, _ receiver: Int) -> (at: UInt64, first: Bool)? = { _, _ in nil }
+    /// Air time of every timer firing scheduled, per node, in order.
+    private(set) var timerLog: [(node: Int, at: UInt64)] = []
 
     init(
         count: Int, seed: UInt64, faults: AirFaults,
@@ -128,9 +139,10 @@ final class VirtualAir {
         schedule(at: tick, node: node, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)))
     }
 
-    func schedule(at tick: UInt64, node: Int, event: Event) {
+    func schedule(at tick: UInt64, node: Int, event: Event, first: Bool? = nil) {
         order += 1
-        queue.append(Scheduled(at: tick, order: order, node: node, event: event))
+        let rank = first.map { $0 ? 0 : UInt64.max } ?? order
+        queue.append(Scheduled(at: tick, order: rank, node: node, event: event))
     }
 
     /// Process every event up to and including `tick`.
@@ -138,7 +150,7 @@ final class VirtualAir {
         while let index = nextIndex(), queue[index].at <= tick {
             let item = queue.remove(at: index)
             now = item.at
-            nodes[item.node].now = max(nodes[item.node].now, item.at)
+            nodes[item.node].now = max(nodes[item.node].now, clock(item.node).local(item.at))
             handle(item.node, item.event)
             afterEvent(item.node)
         }
@@ -174,7 +186,7 @@ final class VirtualAir {
         -> SessionStep
     {
         let engine = nodes[node]
-        engine.now = max(engine.now, now)
+        engine.now = max(engine.now, clock(node).local(now))
         var input = SessionEngine.emptyInput(kind)
         input.now = engine.now
         edit(&input)
@@ -214,7 +226,9 @@ final class VirtualAir {
                 cancelTimer(node)  // one session timer per node: a new arming replaces it
                 var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TIMER_FIRED)
                 input.token = effect.token
-                schedule(at: effect.deadline, node: node, event: .input(input))
+                let at = max(now, clock(node).air(effect.deadline))
+                timerLog.append((node, at))
+                schedule(at: at, node: node, event: .input(input))
             case CYRINX_SESSION_EFFECT_DISARM_TIMER.rawValue:
                 cancelTimer(node)
             case CYRINX_SESSION_EFFECT_TX_CONTROL.rawValue:
@@ -230,22 +244,6 @@ final class VirtualAir {
     /// Whether two frames shared any tick of air; a frame cut to zero length shares none.
     static func overlap(_ first: Frame, _ second: Frame) -> Bool {
         max(first.start, second.start) < min(first.end, second.end)
-    }
-
-    private func cancelTimer(_ node: Int) {
-        queue.removeAll { item in
-            if item.node == node, case .input(let input) = item.event {
-                return input.kind == CYRINX_SESSION_INPUT_TIMER_FIRED.rawValue
-            }
-            return false
-        }
-    }
-
-    private func result(_ effect: cyrinx_session_effect_t) -> cyrinx_session_input_t {
-        var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_EFFECT_RESULT)
-        input.epoch = effect.epoch
-        input.token = effect.token
-        return input
     }
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
@@ -300,8 +298,8 @@ final class VirtualAir {
                 tamper(&random, &delivery)
                 let copies = random.below(1000) < faults.duplicatePerMille ? 2 : 1
                 for _ in 0..<copies {
-                    let at = frame.end + delay()
-                    schedule(at: at, node: receiver, event: .deliverBulk(delivery))
+                    let (at, first) = arrival(index, receiver, frame)
+                    schedule(at: at, node: receiver, event: .deliverBulk(delivery), first: first)
                 }
                 continue
             }
@@ -312,16 +310,43 @@ final class VirtualAir {
                     let bit = Int(random.below(UInt64(bytes.count * 8)))
                     bytes[bit / 8] ^= UInt8(1 << (bit % 8))
                 }
-                let at = frame.end + delay()
+                let (at, first) = arrival(index, receiver, frame)
                 schedule(
                     at: at, node: receiver,
-                    event: .deliver(bytes, epoch: epoch, airtime: frame.end - frame.start))
+                    event: .deliver(bytes, epoch: epoch, airtime: frame.end - frame.start), first: first)
             }
         }
     }
 }
 
 extension VirtualAir {
+    fileprivate func cancelTimer(_ node: Int) {
+        queue.removeAll { item in
+            if item.node == node, case .input(let input) = item.event {
+                return input.kind == CYRINX_SESSION_INPUT_TIMER_FIRED.rawValue
+            }
+            return false
+        }
+    }
+
+    fileprivate func result(_ effect: cyrinx_session_effect_t) -> cyrinx_session_input_t {
+        var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_EFFECT_RESULT)
+        input.epoch = effect.epoch
+        input.token = effect.token
+        return input
+    }
+
+    fileprivate func clock(_ node: Int) -> VirtualClock {
+        node < clocks.count ? clocks[node] : VirtualClock()
+    }
+
+    /// When and in which order a delivery of frame `index` reaches `receiver`.
+    fileprivate func arrival(_ index: Int, _ receiver: Int, _ frame: Frame) -> (UInt64, Bool?) {
+        let drawn = frame.end + delay()  // drawn even when overridden, so other draws stay put
+        guard let forced = deliveryOverride(index, receiver) else { return (drawn, nil) }
+        return (max(frame.end, forced.at), forced.first)
+    }
+
     /// One delivery delay; with minDelay 0 the same draw as before.
     fileprivate func delay() -> UInt64 {
         faults.minDelay + random.below(faults.maxDelay - min(faults.minDelay, faults.maxDelay) + 1)
@@ -463,5 +488,26 @@ extension SessionEngine {
         return withUnsafeBytes(of: snapshot.peers) { raw in
             Array(raw.bindMemory(to: cyrinx_session_peer_view_t.self).prefix(Int(snapshot.peer_count)))
         }
+    }
+}
+
+/// A node's clock: local = offset + t + t * ppm / 1,000,000 at air time t.
+struct VirtualClock {
+    var offset: UInt64 = 0
+    var ppm: Int64 = 0
+
+    func local(_ air: UInt64) -> UInt64 {
+        let drift = Int64(air) / 1_000_000 * ppm + Int64(air % 1_000_000) * ppm / 1_000_000
+        return offset &+ UInt64(Int64(air) + drift)
+    }
+
+    /// The first air time at which this clock reads at least `local`.
+    func air(_ local: UInt64) -> UInt64 {
+        guard local > offset else { return 0 }
+        if local >= UInt64.max / 4 { return UInt64.max / 4 }
+        var guess = UInt64(Double(local - offset) * 1_000_000 / Double(1_000_000 + ppm))
+        while guess > 0 && self.local(guess - 1) >= local { guess -= 1 }
+        while self.local(guess) < local { guess += 1 }
+        return guess
     }
 }
