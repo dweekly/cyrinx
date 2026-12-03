@@ -92,9 +92,11 @@ def am(request, cmd, **extras):
 
 def set_phone_volume(steps):
     """Set the media stream's volume index and return it as read back; fail if it differs."""
-    harness.adb(["shell", "cmd", "media_session", "volume", "--stream", "3", "--set", str(int(steps))])
-    out = harness.adb(["shell", "cmd", "media_session", "volume", "--stream", "3", "--get"]).stdout
-    m = re.search(r"volume is (\d+)", out)
+    # `cmd media_session volume --set` is accepted and ignored on the Pixel 7a (Android 17); the
+    # audio service's own command takes effect on both phones.
+    harness.adb(["shell", "cmd", "audio", "set-volume", "3", str(int(steps))])
+    out = harness.adb(["shell", "cmd", "audio", "get-stream-volume", "3"]).stdout
+    m = re.search(r"-> (\d+)", out)
     if not m or int(m.group(1)) != int(steps):
         raise RuntimeError(f"phone volume not realized: wanted {steps}, read {out!r}")
     return int(m.group(1))

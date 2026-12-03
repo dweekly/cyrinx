@@ -2,10 +2,11 @@
 # One block of the cold-start scoreboard: cells A to F of docs/research/cold-start-matrix-2026-12-02.md,
 # five attempts each, round-robin across pairs within a volume. Every attempt runs whatever its
 # outcome; one progress line per attempt goes to the log named by $2.
-#   cold_start_block.sh BLOCK LOG     e.g. cold_start_block.sh b1 /tmp/coldstart-b1.log
+#   cold_start_block.sh BLOCK LOG [found|lower|both]   e.g. cold_start_block.sh b1 /tmp/coldstart-b1.log
 set -u
 block="$1"
 log="$2"
+part="${3:-both}"
 here="$(cd "$(dirname "$0")" && pwd)"
 py=/Users/dew/dev/cyrinx/.venv/bin/python
 run() {
@@ -20,12 +21,12 @@ run() {
         printf '%s\n' "$out" | tail -6
     } >> "$log"
 }
-for i in 1 2 3 4 5; do
+[ "$part" != lower ] && for i in 1 2 3 4 5; do
     run "A$i" --pair mac-pixel
     run "B$i" --pair mac-moto
     run "C$i" --pair pixel-moto
 done
-for i in 1 2 3 4 5; do
+[ "$part" != found ] && for i in 1 2 3 4 5; do
     run "D$i" --pair mac-pixel --mac-volume 50 --phone-volume pixel=13
     run "E$i" --pair mac-moto --mac-volume 50 --phone-volume moto=8
     run "F$i" --pair pixel-moto --phone-volume pixel=13 --phone-volume moto=8
