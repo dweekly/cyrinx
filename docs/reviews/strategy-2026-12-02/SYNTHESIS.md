@@ -69,9 +69,8 @@ second room.
   findings into executable regressions grouped by cause, and assert progress and
   truthfulness separately. A sender that never hears the last acknowledgement should
   report "unconfirmed", not "failed".
-- **Launch means an experimental developer preview with a named envelope**: named
-  builds, named placements and volumes, X of Y cold attempts within T seconds, with every
-  planned attempt in the denominator.
+- **Launch with a measured, bounded claim**, not "works in a wide range of rooms". They
+  differ on what evidence is enough: see the table below.
 - **A simulator must earn trust** by predicting separately recorded packets at the same
   placement, near the failure cliff, before it is used to choose anything.
 
@@ -83,6 +82,7 @@ second room.
 | The modem | Keep the OFDM codec. Test a channel-shortening filter against long guards. Change waveform only if held-out data shows speaker nonlinearity or fast channel change. | Redesign now: shorter symbols (2048 or 4096 points), per-symbol pilot tracking, independently coded blocks, band edge raised from 300 Hz to 1.8 kHz, timing locked to the first arrival, not the strongest. |
 | Control | Compact OFDM first, against the real C MFSK at 240 and 360 ms symbols. | Frequency-hopped MFSK in the style of the JANUS underwater standard for discovery, compact OFDM for acknowledgements; collapse to one modem if OFDM comes within 2%. |
 | First step | One auditable cold exchange from `main` on the old desk, then the same build in a second room. | Fix four specific code defects, then record the corpus. |
+| What launch needs | An experimental developer preview: named builds, placements and volumes, X of Y cold attempts within T seconds, two rooms, every planned attempt counted. | More: automatic rate adaptation, a pass on unseen rooms and unseen devices, and live 32 to 64 KiB transfers in three rooms on four devices. |
 | Primary score | Cold-start, two-way, byte-verified delivery by a deadline. | Delivery and goodput thresholds on a sealed set (its numbers are its judgement). |
 
 ## What was checked, and what was not
