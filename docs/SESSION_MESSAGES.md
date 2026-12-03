@@ -240,7 +240,16 @@ Reliable delivery (C3-22):
   acknowledgement that arrives while an announcement-only round's
   announcement is still on the air fills that round with what it names as
   missing, in the frames the turn still holds, without spending another
-  round. Cost: a default responder (24,576-tick lease) is admitted three
+  round, and only while a frame slot is left (otherwise it waits for the
+  next round). A receiver sends one acknowledgement per turn: one that falls
+  due later in the turn (a frame decoded after the grant) waits for its next
+  turn, so a turn never owes more than the count assumes. A round's frames
+  carry segments never sent before resends, since the remaining rounds were
+  counted for them. When a message's rounds are spent its peer gets one more
+  full turn (granted at once, without a round) for a receipt owed for a last
+  frame it decoded after returning the turn; only after that does the
+  latency-bound wait for a receipt begin.
+  Cost: a default responder (24,576-tick lease) is admitted three
   frames per round instead of four, though it still sends four in a turn
   that owes nothing; a responder whose lease holds a frame only when it owes
   nothing (11,008 ticks) refuses reliable and best-effort sends up front.

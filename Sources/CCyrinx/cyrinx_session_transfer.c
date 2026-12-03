@@ -340,7 +340,8 @@ static uint32_t ack_fragments(const session_messages_t *msg);
 static uint64_t plan_budget(const cyrinx_session_engine_t *session) {
     const session_messages_t *msg = &session->msg;
     uint64_t budget = turn_budget(session);
-    uint64_t owed = msg->ack_due ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
+    bool owes = msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
+    uint64_t owed = owes ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
     return budget > owed ? budget - owed : 0u;
 }
 
@@ -375,9 +376,16 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             return;
         }
         if (transfer->rounds >= session->max_rounds) {
-            /* Rounds are spent. A receipt sent just before this turn began
-             * can still be decoded within the latency bound, so the message
-             * ends that much later (in the timer) unless a receipt comes. */
+            /* Rounds are spent. The peer gets one more turn without a round
+             * (its receipt may be owed for a last frame it decoded after
+             * returning the turn); then a receipt sent just before this
+             * turn began can still be decoded within the latency bound, so
+             * the message ends that much later (in the timer). */
+            if (!transfer->grace_given || msg->grace_this_turn) {
+                transfer->grace_given = true;
+                msg->grace_this_turn = true;
+                return;
+            }
             if (transfer->exhaust_at == 0) {
                 transfer->exhaust_at = session_add_ticks(session->now, session->turn_latency_ticks);
             }
@@ -419,15 +427,21 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         bool informed = msg->ack_seen || bit_count(msg->sent) == 0;
         const uint64_t *skip = reliable && informed ? msg->acked : msg->sent;
         memset(msg->plan, 0, sizeof(msg->plan));
-        for (uint32_t index = 0; index < transfer->segments && room > 0; index++) {
-            if (!bit_get(skip, index)) {
-                bit_set(msg->plan, index);
-                room--;
+        /* Segments never sent first: the rounds left were counted for them;
+         * then those sent but not acknowledged. */
+        for (uint32_t pass = 0; pass < 2; pass++) {
+            for (uint32_t index = 0; index < transfer->segments && room > 0; index++) {
+                bool fresh = !bit_get(msg->sent, index);
+                if (!bit_get(skip, index) && !bit_get(msg->plan, index) && fresh == (pass == 0)) {
+                    bit_set(msg->plan, index);
+                    room--;
+                }
             }
         }
         transfer->rounds++;
         msg->planned = true;
         msg->announce_due = !reliable || !msg->ack_seen || plan_empty(msg);
+        msg->announce_only = plan_empty(msg);
         msg->ack_seen = false;
         if (transfer->message_id == 0) {
             /* Wire ids go only to messages that reach the air, so ids the
@@ -459,6 +473,9 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     msg->turn_traffic = false;
     msg->deferred = false;
     msg->refill = false;
+    msg->announce_only = false;
+    msg->acked_this_turn = false;
+    msg->grace_this_turn = false;
     msg->ack_sent = 0;
     /* A responder whose turn (after acknowledgements it owes) cannot carry
      * an announcement and a frame
@@ -478,6 +495,17 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     }
     msg->asked_full = starved;
     ensure_plan(session);
+}
+
+bool session_transfer_grace(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        const transfer_t *transfer = &msg->transfers[i];
+        if (transfer->id != 0 && transfer->id == msg->head && !terminal(transfer) && msg->grace_this_turn) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool session_transfer_pending(const cyrinx_session_engine_t *session) {
@@ -771,6 +799,10 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
     }
     msg->ack_sent++;
     msg->ack_due = msg->ack_sent < fragments;
+    if (!msg->ack_due) {
+        msg->acked_this_turn = true;
+        msg->ack_sent = 0;
+    }
     msg->turn_traffic = true;
     msg->tx_transfer = 0;
     msg->tx_message = SESSION_WIRE_ACK;
@@ -790,7 +822,11 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
         return false;
     }
     /* An acknowledgement owed goes first in the turn. */
-    if (msg->ack_due && budget >= session->control_airtime_ticks && transmit_ack(session)) {
+    /* One acknowledgement per turn (its fragments together): one that falls
+     * due later in the turn, say for a frame decoded after the grant, waits
+     * for the next turn, so a turn never owes more than rounds count on. */
+    bool owes = msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
+    if (owes && budget >= session->control_airtime_ticks && transmit_ack(session)) {
         return true;
     }
     transfer_t *transfer = find_transfer(session, msg->head);
@@ -806,15 +842,18 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
         transmit_announce(session, transfer);
         return true;
     }
-    if (msg->refill && plan_empty(msg)) {
+    uint64_t slots = plan_budget(session) / session->bulk_airtime_ticks;
+    uint64_t left = session->frames_per_turn - msg->turn_frames;
+    slots = slots < left ? slots : left;
+    if (msg->refill && plan_empty(msg) && slots > 0) {
         /* The acknowledgement this announcement-only round asks for came
          * while the announcement was on the air: what it names as missing
-         * goes out now, in the frames the turn still holds, in this round. */
+         * goes out now, in the frames the turn still holds, in this round.
+         * With no frame slot left the acknowledgement stays for the next. */
         msg->refill = false;
         msg->ack_seen = false;
-        uint64_t room = plan_budget(session) / session->bulk_airtime_ticks;
-        uint64_t left = session->frames_per_turn - msg->turn_frames;
-        room = (room < left ? room : left) * transfer->blocks_per_frame;
+        msg->announce_only = false;
+        uint64_t room = slots * transfer->blocks_per_frame;
         for (uint32_t index = 0; index < transfer->segments && room > 0; index++) {
             if (!bit_get(msg->acked, index)) {
                 bit_set(msg->plan, index);
@@ -1117,7 +1156,8 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
     }
     msg->ack_seen = true;
     /* In an announcement-only round still holding the turn: use it now. */
-    msg->refill = msg->planned && plan_empty(msg) && session->conn.turn == CYRINX_SESSION_TURN_LOCAL;
+    msg->refill = msg->planned && msg->announce_only && msg->turn_frames < session->frames_per_turn &&
+                  session->conn.turn == CYRINX_SESSION_TURN_LOCAL;
     uint32_t done = bit_count(msg->acked);
     if (done != transfer->done) {
         transfer->done = done;
