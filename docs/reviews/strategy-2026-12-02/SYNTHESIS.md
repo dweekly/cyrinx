@@ -117,6 +117,30 @@ second room.
   over 13 tone pairs (the specific 2014 conference paper Gemini cites was not found by
   that search). Every other citation in the two reviews is an unverified lead.
 
+## Known errors in the Gemini review (found by a Codex review of this record)
+
+The reply is kept as received with a banner at its top; follow [PLAN.md](PLAN.md), not it.
+
+- **Rank 5, MFSK diagnosis.** The tested geometry `S120_K45` has 120 ms symbols with the
+  first 45 ms skipped, in eight simultaneous blocks of 16 tone choices each, not 2.5 ms
+  symbols and not 8-ary. A 40 ms tail cannot smear 16 earlier symbols into the detector.
+  The diagnosis is withdrawn; whether hopping helps is an open question.
+- **Rank 8, Android delay.** 321 and 342 ms are output buffer capacities. Neither the
+  late self-echo nor the claimed cushion against underrun follows from capacity.
+- **Section 3, "exact same WAVs".** A recording of an OFDM packet contains no
+  single-carrier transmission. Different waveforms are compared by synthesizing each
+  through the same measured channel and noise, then by paired air trials.
+- **Ranks 3 and 4, test instructions.** `cyrinx_bulk_decode` and `cyrinx_bulk_decode_2ch`
+  do not exist. For a registered desk profile the entry point is `cyrinx_batch_decode_v2`
+  in `cyrinx_batch.h`; the dead-microphone test passes two channel views with the first
+  zeroed and the second unchanged.
+- **Rank 5, chirp-removed test.** With the chirp removed the control receiver cannot
+  locate the frame, so the test must demodulate from a known start for both the original
+  and the chirp-zeroed waveform, everything else identical.
+- **Rank 6, whole-frame retry.** The receiver checks blocks individually and the session
+  resends only unconfirmed segments (`docs/SESSION_MESSAGES.md`); a transient can damage
+  several blocks but does not force the whole frame to be resent.
+
 ## Revised recommendation (the coordinator's proposal)
 
 Codex's order, with Gemini's cheap tests pulled forward, because they need no hardware

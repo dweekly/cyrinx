@@ -1,3 +1,12 @@
+> **Archived as received. Do not follow this document as a procedure.** The bench plan is
+> [PLAN.md](PLAN.md). This reply contains errors that a later review found; they are
+> listed under "Known errors in the Gemini review" in [SYNTHESIS.md](SYNTHESIS.md). In
+> brief: its MFSK diagnosis (Rank 5) uses a wrong symbol length and tone count; its
+> Android "output latency" (Rank 8) is buffer capacity, not a measurement; its tests name
+> decoder functions that do not exist (`cyrinx_batch_decode_v2` is the entry point); its
+> chirp-removed test needs known frame timing; its "same WAVs" rule for comparing
+> waveforms is not valid; and one damaged block does not force a whole-frame retry.
+
 *Scope & Epistemic Note: This review was produced from a read-only checkout of `the repository` with command execution disabled and no audio hardware attached. Every claim and recommendation below is tagged with its basis: **(a)** repository source code, fixtures, or research notes; **(b)** published peer-reviewed or industry literature (publisher/DOI URLs looked up during this review unless explicitly marked *recalled*); or **(c)** engineering judgement.*
 
 ---
