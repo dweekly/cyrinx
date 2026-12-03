@@ -19,17 +19,17 @@ evening, exactly what was recorded: one training frame, then one tested frame), 
 delivered about 15 kbit/s against about 19 kbit/s for the long-guard frame of the same evening;
 only if one training frame served eight frames, which no recording tested, would it reach about
 26 kbit/s. A filter trained only on the frame's own preamble and two training symbols helped
-substantially only on the 21 ms, 8,192-point frames. A filter trained on a frame from another
+mostly on the 21 ms, 8,192-point frames, and on two of the 16 ms frames. A filter trained on a frame from another
 recording transferred poorly: 76 of 1,356 blocks minutes later in the same session (most of them
 on two frames, 33 and 39 of 58) and nothing across sessions; the measured response changed
 between recordings. Under the rule written before the run, the result is "no": 49% of scored
 blocks pooled, against 90% required.
 
 Everything here is retained-replay evidence: recorded audio decoded again offline. None of it
-is an over-the-air result for the filter. The result is run 4, made after two review rounds
-found defects in how earlier runs measured; run 4 itself was reviewed once more after that
-correction, before merging, and anything that review raised without changing the measurement is
-in the follow-up issue linked from the pull request (#233).
+is an over-the-air result for the filter. The result is run 5. Three review rounds found
+defects in how earlier runs measured, and each was corrected and the run repeated; run 5, the
+correction after the third round, was not reviewed again. Findings that did not change the
+measurement are in the follow-up issue linked from the pull request (#233).
 
 ## What was asked
 
@@ -72,17 +72,21 @@ sessions in both directions, S2 the evening and next-morning rotated sessions (P
 change), S3 three 2026-11-22 screen runs (both phones, registered profiles with 5 ms and 16 ms
 guards).
 
-## Results (run 4, `results/run-20261203T042513Z`)
+## Results (run 5, `results/run-20261203T063017Z`)
 
-Run 4 is the result; runs 1 to 3 are kept as superseded (run log). Run 1 had a clock-estimate
+Run 5 is the result; runs 1 to 4 are kept as superseded (run log). The third review round
+(after the decision on the second round's escalation) found that own training could still see
+payload on a path earlier than the alignment (another microphone arrived 878 samples early) and
+that the age analysis left out the level-sweep sessions; run 5 fixes both. Against run 4 only A1
+and the age analysis's coverage changed. Run 1 had a clock-estimate
 defect. The first Codex review round found that run 2's clock estimate used frames not yet
 received and samples past the training symbols, that own training used the payload-dependent
 transmitted prefix, and scoring and labelling faults; run 3 fixed those. The second round
 found that run 3's causal clock estimate refused to pair a scrambled and an unscrambled
 profile of one geometry, and could still see payload on a path earlier than the strongest; run
-4 fixed those. Pooled A2: 1,150 (run 2), 1,071 (run 3), 1,149 (run 4) of 2,328. The second
-round's verdict was ESCALATE (its recommended course, one corrected offline run, is run 4); run 4
-has not itself been reviewed.
+4 fixed those. Pooled A2: 1,150 (run 2), 1,071 (run 3), 1,149 (runs 4 and 5) of 2,328. The
+second round's verdict was ESCALATE; the coordinator, under David's delegation, decided for the
+run 4 clock rule.
 
 **S1 was excluded by its preregistered integrity check.** Those two sessions were sent with a
 341 ms post-chirp guard that this checkout's encoder does not produce, so the rebuilt known
@@ -95,16 +99,16 @@ guards in both directions; the only like-for-like long-guard arm left is the S2 
 |---|---|---|---:|---:|---:|
 | S2 evening | Pixel, 2 mics | 16 ms (4096/768) | 0/110 | 0/110 | 55/55 |
 | S2 evening | Pixel, 2 mics | 21 ms (8192/1024) | 36/116 | 58/116 | 58/58 |
-| S2 rotated | Pixel, 2 mics | 16 ms | 0/550 | 5/550 | 161/275 |
-| S2 rotated | Pixel, 2 mics | 21 ms | 6/580 | 448/580 | 267/290 |
+| S2 rotated | Pixel, 2 mics | 16 ms | 0/550 | 77/550 | 161/275 |
+| S2 rotated | Pixel, 2 mics | 21 ms | 6/580 | 399/580 | 267/290 |
 | S3 11-22 (a) | Moto / Pixel | 5 ms (profiles 7, 2) | 0/300, 0/300 | 0/300, 0/300 | 0/225, 0/225 |
 | S3 11-22 (c) | Moto / Pixel | 16 ms (profiles 6, 1) | 0/300, 0/300 | 0/300, 0/300 | 0/225, 224/225 |
 | S3 11-22 (d) | Moto / Pixel | 16 ms | 0/450, 0/450 | 0/450, 0/450 | 11/375, 373/375 |
-| **Pooled, all frames** | | | 42/3456 (1.2%) | 511/3456 (14.8%) | 1149/2328 (49.4%) |
-| **Pooled, the 34 frames with an A2 result** | | | **24/2328 (1.0%)** | **284/2328 (12.2%)** | **1149/2328 (49.4%)** |
+| **Pooled, all frames** | | | 42/3456 (1.2%) | 534/3456 (15.5%) | 1149/2328 (49.4%) |
+| **Pooled, the 34 frames with an A2 result** | | | **24/2328 (1.0%)** | **318/2328 (13.7%)** | **1149/2328 (49.4%)** |
 
 A2 has no result for the first frame of each recording (18 frames: nothing earlier to train
-on). The released receiver recovered 0, 12 and 756 blocks in the three arms over all frames.
+on). The released receiver recovered 0, 25 and 756 blocks in the three arms over all frames.
 The filter was applied to the decoder's window (4,096 samples before the frame, 8,000 after),
 so a 65,536-tap filter saw zeros where neighbouring audio existed; the review measured that
 filtering the whole recording instead changed two frames by one block each. A continuous
@@ -121,8 +125,8 @@ block verifies, however many padding blocks also verify.
 | S2 evening | A2, 16 or 21 ms guard, probe charged to the frame (one probe, one tested frame: as recorded) | 2 | 14.92 to 14.97 | |
 | S2 evening | A2, same, probe charged once per 8 frames (projection) | 2 | 26.52 to 26.61 | |
 | S2 rotated | A2, 21 ms guard, probe charged to the frame | 5 | 14.71 | 10.06 |
-| S2 rotated | A1, 21 ms guard (no extra airtime) | 10 | 26.32 | 15.48 |
-| S3, Pixel dense frames, 16 ms guard, 16-QAM r3/4 | A2, probe charged to each frame (once per 8 frames) | 4 | 19.1 (33.9) | 0.0 (0.0) |
+| S2 rotated | A1, 21 ms guard (no extra airtime) | 10 | 22.71 | 8.77 |
+| S3, Pixel dense frames, 16 ms guard, 16-QAM r3/4 | A2, probe charged to each frame (once per 8 frames) | 4 | 19.1 (33.9) | 18.7 (33.2) |
 
 K = 1 is the cost of an isolated probe and tested frame. It matches the S2 recordings, where
 each recording held one probe and one tested frame; in S3 one probe frame served up to three
@@ -132,7 +136,7 @@ median") is met by the projection (26.5 against 19.9), with one frame per cell; 
 case (K = 1) is below the long guard. A microphone-0-only replay of the same two evening frames
 (the age analysis's "same recording" row) also recovered them, so the two-microphone filter is
 not what separates them from the one-microphone A3. The rotated session recorded long guards only
-at 64-QAM r3/4 and 256-QAM (15 of 780 to 119 of 870 blocks): context, not a comparator. For S3
+at 64-QAM r3/4 and 256-QAM (0/1,040, 0/1,170, 15/780 and 119/870 blocks): context, not a comparator. For S3
 the long-guard arm is quoted, not decoded: the same day, about 9.5 hours earlier and at a
 placement not recorded as the same, 4.224 s QPSK rate-1/2 frames with an 8,192-sample guard
 recovered every dense control block on both phones
@@ -149,7 +153,7 @@ probe-frame pairs are both shown.
 | Same recording, about 4 s earlier | 12 | 12 | 283/678 (41.7%) |
 | Same session, an earlier recording (minutes) | 24 | 24 | 76/1356 (5.6%): 33/58 and 39/58 on the two evening 21 ms frames (17 and 19 unfiltered), 0 to 3 elsewhere |
 | Earlier session at the same placement (2 min to 6 h) | 4 | 12 | 0/678 |
-| Afternoon 2.5 ft session to evening or rotated, same band | 24 | 96 | 0/5424 |
+| Afternoon 2.5 ft session to evening or rotated, same band | 24 | 216 | 0/12204 |
 | Evening to rotated (pose change, about 12 h) | 20 | 100 | 0/5650 |
 
 Excluded from those rows and listed apart in the report: 24 pairs whose probe was the first
@@ -181,10 +185,11 @@ it) or the Mac's output changed was not separated.
   noise-enhancement factor of -2.0 to +0.2 dB relative to the better single microphone. On the
   Moto (one microphone) it was 18 to 19 dB of shortening and +2.5 to +2.7 dB of noise
   enhancement, and the frames did not decode.
-- **Own training.** A1's fit on its own known samples was 4 to 26 dB. On the scoring split it
-  helped substantially only the 21 ms, 8,192-point frames (448 of 580 rotated, 58 of 116
-  evening), whose preamble and training symbols span 24,576 samples; on the 16 ms 4,096-point
-  frames it recovered 5 of 550 (all on one frame) and on the registered profiles nothing. FFT size, guard and recording varied together, so this does
+- **Own training.** A1's fit on its own known samples was 4 to 35 dB. On the scoring split it
+  helped most on the 21 ms, 8,192-point frames (399 of 580 rotated, 58 of 116 evening), whose
+  preamble and training symbols span 24,576 samples; on the 16 ms 4,096-point frames it recovered
+  77 of 550 (31 and 32 of 55 on two frames, little on the rest) and on the registered profiles
+  nothing. FFT size, guard and recording varied together, so this does
   not isolate training length; on the development split it recovered 12 of 24 blocks of one 16 ms
   frame with about 0.25 s of training.
 
@@ -220,9 +225,9 @@ it) or the Mac's output changed was not separated.
 ln -s /path/to/main/checkout/.venv .venv          # in a worktree
 ./scripts/test-research.sh                          # builds the codec; runs this spike's tests too
 cd scratch/spikes/channel_shortening_c1
-../../../.venv/bin/python spike.py run --inputs results/run-20261203T042513Z/inputs.json
-                                                    # ~6 to 12 min on an M4; needs ~/dev/cyrinx-artifacts/garage
-../../../.venv/bin/python spike.py report results/run-20261203T042513Z
+../../../.venv/bin/python spike.py run --inputs results/run-20261203T063017Z/inputs.json
+                                                    # ~18 min on an M4; needs ~/dev/cyrinx-artifacts/garage
+../../../.venv/bin/python spike.py report results/run-20261203T063017Z
 ../../../.venv/bin/python diag_stationarity.py ladder-desk-rotated-repeat6-down-20261111T102846 16qam-full-g21
 ```
 

@@ -91,7 +91,7 @@ A2 untested frames (no earlier frame in the capture): 18.
 
 ## E2: goodput against the long guard as recorded (kbit/s of frame airtime)
 
-Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's airtime once per K frames: K = 1 is what each recording measured (one probe, one tested frame); K = 8 assumes a probe reused for eight frames, which no recording tested. A3 rows name the recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like arm; S2-rotated's A3 rows are other modulations, context only.
+Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's airtime once per K frames: K = 1 charges a full probe to each tested frame, which matches the S2 recordings (one probe, one tested frame) while S3 reused one probe for several frames; K = 8 is a projection no recording tested. A3 rows name the recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like arm; S2-rotated's A3 rows are other modulations, context only.
 
 | Session | Arm / cell | Frames | Median | Minimum |
 |---|---|---:|---:|---:|
@@ -191,16 +191,16 @@ A probe whose band differs from the tested frame's (an 8 to 23 kHz probe for a 0
 
 | Probe relation | Band | Route | Distinct test frames | Probe-frame pairs | Verified | Blocks | Recovery |
 |---|---|---|---:|---:|---:|---:|---:|
-| afternoon 2.5 ft to evening session | same | mac>pixel | 4 | 8 | 0 | 452 | 0.0% |
-| afternoon 2.5 ft to rotated session | same | mac>pixel | 20 | 40 | 0 | 2260 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to evening session | same | mac>pixel | 4 | 16 | 0 | 904 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to rotated session | same | mac>pixel | 20 | 80 | 0 | 4520 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 2 to 30 min | same | mac>pixel | 4 | 4 | 0 | 226 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 30 min to 6 h | same | mac>pixel | 4 | 8 | 0 | 452 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), evening to rotated (pose change, about 12 h) | same | mac>pixel | 20 | 100 | 0 | 5650 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), same capture (about 4 s) | same | mac>pixel | 1 | 1 | 0 | 58 | 0.0% |
-| invalid probe (fit below 3 dB: waveform not rebuilt), same session, earlier capture (minutes) | same | mac>pixel | 12 | 12 | 0 | 678 | 0.0% |
-| same capture (about 4 s) | same | mac>pixel | 11 | 11 | 225 | 620 | 36.3% |
+| afternoon 2.5 ft to evening session | unknown | mac>pixel | 4 | 8 | 0 | 452 | 0.0% |
+| afternoon 2.5 ft to rotated session | unknown | mac>pixel | 20 | 40 | 0 | 2260 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to evening session | unknown | mac>pixel | 4 | 16 | 0 | 904 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), afternoon 2.5 ft to rotated session | unknown | mac>pixel | 20 | 80 | 0 | 4520 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 2 to 30 min | unknown | mac>pixel | 4 | 4 | 0 | 226 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), earlier session, 30 min to 6 h | unknown | mac>pixel | 4 | 8 | 0 | 452 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), evening to rotated (pose change, about 12 h) | unknown | mac>pixel | 20 | 100 | 0 | 5650 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), same capture (about 4 s) | unknown | mac>pixel | 1 | 1 | 0 | 58 | 0.0% |
+| invalid probe (fit below 3 dB: waveform not rebuilt), same session, earlier capture (minutes) | unknown | mac>pixel | 12 | 12 | 0 | 678 | 0.0% |
+| same capture (about 4 s) | unknown | mac>pixel | 11 | 11 | 225 | 620 | 36.3% |
 
 ## Excluded sessions
 

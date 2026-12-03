@@ -89,7 +89,7 @@ A2 untested frames (no earlier frame in the capture): 18.
 
 ## E2: goodput against the long guard as recorded (kbit/s of frame airtime)
 
-Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's airtime once per K frames: K = 1 is what each recording measured (one probe, one tested frame); K = 8 assumes a probe reused for eight frames, which no recording tested. A3 rows name the recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like arm; S2-rotated's A3 rows are other modulations, context only.
+Delivered application bits (padding counts nothing) over frame airtime. A2 counts the probe's airtime once per K frames: K = 1 charges a full probe to each tested frame, which matches the S2 recordings (one probe, one tested frame) while S3 reused one probe for several frames; K = 8 is a projection no recording tested. A3 rows name the recording they come from and its microphones: S2-evening's A3 is `evening-repeat4` (microphone 0 only, about 30 min before the tested frames, same 16-QAM r1/2), the preregistered like-for-like arm; S2-rotated's A3 rows are other modulations, context only.
 
 | Session | Arm / cell | Frames | Median | Minimum |
 |---|---|---:|---:|---:|

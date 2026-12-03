@@ -1,0 +1,62 @@
+{
+ "S1-down": [
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g43#0/1",
+   1.03
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g85#0/1",
+   0.63
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g171#0/0",
+   2.72
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-down-20261110T175044/qpsk-full-g171#0/1",
+   0.69
+  ]
+ ],
+ "S1-up": [
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g43#0/1",
+   2.01
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g85#0/0",
+   2.91
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g85#0/1",
+   1.21
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g171#0/0",
+   2.04
+  ],
+  [
+   "ladder-desk-2p5ft-chirpguard341ms-up-20261110T175242/qpsk-full-g171#0/1",
+   0.98
+  ]
+ ],
+ "S2-evening": "ok",
+ "S2-rotated": "ok",
+ "S3-a": "transmission SHA-256 matched (corpus.screen_frames)",
+ "S3-c": "transmission SHA-256 matched (corpus.screen_frames)",
+ "S3-d": "transmission SHA-256 matched (corpus.screen_frames)",
+ "probe sources excluded": [
+  {
+   "stem": "ladder-desk-2p5ft-amp0.125-down-20261110T184346",
+   "frame": "ladder-desk-2p5ft-amp0.125-down-20261110T184346/16qam-full-g171-n16k#0/0",
+   "fit_snr_db": 2.97
+  },
+  {
+   "stem": "ladder-desk-evening-speakers-down-20261110T231118",
+   "reason": "Mac speaker arrangement varied (left, right, delayed)"
+  },
+  {
+   "stem": "ladder-desk-evening-speakers2-down-20261110T233205",
+   "reason": "Mac speaker arrangement varied (right, both)"
+  }
+ ]
+}

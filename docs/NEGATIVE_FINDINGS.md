@@ -419,7 +419,7 @@ loopback; numbers are quoted as measured.
     the 5 ms guard (0 of 450). Charging the training frame to each tested frame, as recorded, it
     delivered about 15 kbit/s against about 19 kbit/s for the same evening's long-guard frame.
     Trained instead on the frame's own preamble and two training symbols, it helped
-    substantially on the scoring split only for 21 ms, 8,192-point frames (448 of 580). Trained on a frame from a
+    on the scoring split mostly for 21 ms, 8,192-point frames (399 of 580) and on two 16 ms frames. Trained on a frame from a
     different recording (minutes earlier in the same session, other sessions, or across the
     2026-11-11 pose change), it recovered 76 of 1,356 (33 and 39 of 58 on two frames, little elsewhere) and then nothing, although every valid
     such probe fitted its own recording at 13 dB or better: the estimated response changed
@@ -428,7 +428,7 @@ loopback; numbers are quoted as measured.
     them on one frame; 1,024: 0). Retained replay only;
     the room, the phone's capture path and the Mac's output were not separated as causes of the
     change between recordings. Reproduce with
-    `scratch/spikes/channel_shortening_c1/spike.py run` (README there).
+    `.venv/bin/python scratch/spikes/channel_shortening_c1/spike.py run` (README there).
 
 ## Measurement-integrity reminders (process, not physics)
 

@@ -117,9 +117,32 @@ Made with `dev_explore.py` on `scrambler-air-20261130-a` and the two 2026-11-10 
   the decode-time clock. Documented, not changed: the filter is applied to the decoder's window,
   not the whole recording (the review measured one block of difference on two frames).
 
-## Run 4 (the result, `run-20261203T042513Z/`)
+## Run 4 (superseded, kept in `superseded/run-20261203T042513Z/`)
 
 - Code at `44ca155`, macOS (M4), niced, 6 minutes. Same inputs by SHA-256 as run 3.
 - Against run 3: A2 1,071 to 1,149 of 2,328 (the Pixel's `-d` frames: 298 to 373 of 375; the
   Moto's 9 to 11), rotated 21 ms 266 to 267; A0 and A1 unchanged; every age row unchanged.
 - Not reviewed again: the reviewer's cap and the one-round rule for this task.
+- Superseded by run 5. The coordinator decided the second round's escalation for the run 4
+  clock rule (under David's delegation of judgement on reviewer comments, 2026-12-01), and the
+  review recorded with that decision (on `993feec`, verdict FIX, receipt
+  `~/.claude/codex-reviews/dweekly-cyrinx__research-c1-channel-shortening__993feec.md`) found two
+  things that changed what was measured, fixed in `7b37a7d` with tests (the two-path test fails
+  without the fix):
+  - A1's fit used received samples up to 800 samples before the end of the known prefix; on the
+    Pixel the other microphone arrived 878 samples before the alignment, so payload entered the
+    fit. A1 now drops the last 2,400 received samples (margin) for training and the integrity
+    check.
+  - The age analysis omitted the preregistered level-sweep sessions on the route as probe sources;
+    six were added, and the two speaker-arrangement sessions are recorded as excluded with the
+    reason.
+  Also fixed: `report` refuses a run without `done.json`; bands missing in legacy rows are
+  `unknown`; the generated E2 text says what K = 1 means; the write-up's Pixel goodput minimum
+  and the rotated long-guard context counts. Other findings are in the follow-up issue.
+
+## Run 5 (the result, `run-20261203T063017Z/`)
+
+- Code at `7b37a7d`, macOS (M4), niced, 18 minutes. Same inputs by SHA-256 plus the added sessions.
+- Against run 4: A2 unchanged (1,149 of 2,328); A1 511 to 534 of 3,456 (rotated 16 ms 5 to 77,
+  21 ms 448 to 399); A0 unchanged; the age analysis gains 120 probe-frame pairs, all zero.
+- Not reviewed again: the coordinator allowed one corrected run after the decided review.
