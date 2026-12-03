@@ -159,13 +159,19 @@ def fixture_bytes(case, archive):
         with source.open("rb") as file:
             if hashlib.file_digest(file, "sha256").hexdigest() != case["source_sha256"]:
                 raise ValueError(f"source digest mismatch for {source}")
-        if "member" in case:
-            with np.load(source, allow_pickle=False) as arrays:
-                samples = arrays[case["member"]]
-        else:
-            samples = np.load(source, allow_pickle=False)
         start, count = case["start"], case["samples"]
-        pcm = samples[start:start + count].astype("<f4").tobytes()
+        if source.suffix == ".pcm":
+            # A phone's raw recording: int16, two channels interleaved. One channel is channel 0;
+            # two stay interleaved. Converted as the over-the-air screen converted it.
+            window = np.fromfile(source, "<i2").reshape(-1, 2)[start:start + count]
+            window = window if case.get("channels", 1) == 2 else window[:, 0]
+            pcm = (window.reshape(-1).astype(np.float32) / 32768).astype("<f4").tobytes()
+            count *= case.get("channels", 1)
+        elif "member" in case:
+            with np.load(source, allow_pickle=False) as arrays:
+                pcm = arrays[case["member"]][start:start + count].astype("<f4").tobytes()
+        else:
+            pcm = np.load(source, allow_pickle=False)[start:start + count].astype("<f4").tobytes()
         if len(pcm) != 4 * count:
             raise ValueError(f"truncated window in {source}")
     if sha(pcm) != case["pcm_sha256"]:
@@ -226,10 +232,15 @@ def probe_profile(case):
     return str(case["profile"])
 
 
+def channel_count(case):
+    """Channels interleaved in a case's capture: a second microphone file, or a recording's two."""
+    return 2 if "secondary_path" in case else case.get("channels", 1)
+
+
 def probe_layout(case):
     """The channel layout argument: 1 (mono), 2 (interleaved) or planar."""
     if "secondary_path" not in case:
-        return "1"
+        return str(case.get("channels", 1))
     return "planar" if case.get("layout") == "planar" else "2"
 
 
@@ -260,7 +271,7 @@ def nothing_written(status):
 
 def expectation(case, manifest, pcm):
     """What every binding must report for this case, from the list and the input itself."""
-    channels = 2 if "secondary_path" in case else 1
+    channels = channel_count(case)
     # Interleaved channels are aligned to the shorter, so an odd tail sample is never decoded.
     logical = len(pcm) // 4 // channels
     status = case.get("status", 0)
@@ -471,7 +482,7 @@ DECODED_FIELDS = {"mask", "receiver", "reason", "valid_payload_sha256", "clippin
 FILE_FIELDS = {"path", "generator"}, {"secondary_path", "dropout", "gain", "nonfinite_at", "truncate", "delay",
                                       "splice", "status", "layout", "tail_samples", "pcm_format", "fault", "blocks",
                                       "not_applicable"}
-RECORDING_FIELDS = {"archive", "source_sha256", "start", "samples", "provenance"}, {"member", "research"}
+RECORDING_FIELDS = {"archive", "source_sha256", "start", "samples", "provenance"}, {"member", "research", "channels"}
 RESEARCH_PROFILE = 2  # The control geometry is the only one the research lane decodes.
 RESEARCH_BINDING = "research C via ctypes"  # Its rows are scored apart and carry no status.
 # What a recording made by people and devices must say about itself (C3-08 gate specification,
@@ -601,6 +612,13 @@ def validate_case(case, profile_count, registered=()):
                                 or not all(type(v) is int for v in dropout.values())
                                 or not 0 < dropout["width"] <= dropout["period"]):
         raise ValueError(f"{name}: dropout needs whole-number period and width, with width within the period")
+    if "channels" in case and (type(case["channels"]) is not int or case["channels"] != 2
+                               or not case["archive"].endswith(".pcm")):
+        # One channel is the default; two apply only to a raw two-channel recording.
+        raise ValueError(f"{name}: channels is the integer 2, for a .pcm recording only")
+    if "member" in case and case["archive"].endswith(".pcm"):
+        # A raw recording has no arrays to choose from; a member there would be silently ignored.
+        raise ValueError(f"{name}: member applies to an .npz archive, not a .pcm recording")
     research = case.get("research")
     if research is not None and (profile != RESEARCH_PROFILE or not isinstance(research, dict)
                                  or research.keys() != {"mask", "valid_payload_sha256"}):
@@ -673,8 +691,10 @@ def validate_manifest(manifest):
 
 
 def provenance_summary(cases):
-    """For each recording, which provenance fields were never written down."""
-    return {case["name"]: sorted(key for key, value in case["provenance"].items() if value == NOT_RECORDED)
+    """For each recording, which provenance fields were never written down, wholly or in part (a
+    field that records what is known says "not recorded" for the rest)."""
+    return {case["name"]: sorted(key for key, value in case["provenance"].items()
+                                 if isinstance(value, str) and NOT_RECORDED in value)
             for case in cases if "provenance" in case}
 
 
@@ -743,6 +763,11 @@ def execute(args, report, controls=()):
     manifest = json.loads(args.manifest.read_bytes())
     validate_manifest(manifest)
     cases = [case for case in manifest["cases"] if not args.digital_only or "archive" not in case]
+    skipped = [case["name"] for case in manifest["cases"] if case not in cases]
+    if skipped:
+        # Said aloud, so a digital run is never read as covering the recordings.
+        print(f"--digital-only: skipping {len(skipped)} retained recordings not in the checkout: "
+              + ", ".join(skipped), flush=True)
     # The tier names the evidence this run reads, whichever flags selected it.
     report["tier"] = "retained" if any("archive" in case for case in cases) else "digital"
     if not cases:

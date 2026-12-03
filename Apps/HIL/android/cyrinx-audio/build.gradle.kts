@@ -25,6 +25,17 @@ android {
         }
     }
 
+    buildTypes {
+        getByName("debug") {
+            // Allocation counter for the gate evidence; never in a release build.
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DCYRINX_ALLOC_PROBE=ON")
+                }
+            }
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")

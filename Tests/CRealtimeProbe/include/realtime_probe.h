@@ -29,6 +29,10 @@ int cyrinx_rt_probe_begin(void);
  * -1 if the thread had no window. */
 int cyrinx_rt_probe_end(uint64_t *out_allocations, uint64_t *out_deallocations);
 
+/* As cyrinx_rt_probe_end, and also write the bytes requested by the counted allocations
+ * (a reallocation counts its new size). */
+int cyrinx_rt_probe_end_bytes(uint64_t *out_allocations, uint64_t *out_deallocations, uint64_t *out_bytes);
+
 /* Negative control: allocate and free one small block through malloc. */
 void cyrinx_rt_probe_allocate_once(void);
 
