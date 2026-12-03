@@ -94,4 +94,6 @@ if [ "$RETAINED" -eq 1 ]; then
 fi
 # The C3-11 bootstrap bearer spike needs no codec library; its tests use synthetic channels only.
 run_suite scratch/spikes/bootstrap_bearer_c3_11
+# Comparison 1 (channel shortening) decodes synthetic frames with the codec built above.
+CYRINX_BULK_CODEC_PATH="$CODEC_LIBRARY" run_suite scratch/spikes/channel_shortening_c1
 echo "Research suites passed with no test skipped."
