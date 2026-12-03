@@ -42,17 +42,14 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
     @Test func aResponderLeaseTooShortIsRefusedAndShortGrantsAreBounded() throws {
         let unfit = try connected(93) { node, config in if node == 1 { config.turn_lease_ticks = 8192 } }
         #expect(unfit.send(1, [1]).reason == CYRINX_SESSION_REASON_PROFILE_INVALID.rawValue)
-        // The initiator's grants (4,096 ticks) never hold an announcement and a frame.
+        // The initiator's grants (4,096 ticks, stated in its request) never
+        // hold an announcement and a frame: refused up front (#220), not
+        // accepted and then ended by the starvation bound.
         let starved = try connected(94) { node, config in
             config.max_rounds = 3
             if node == 0 { config.turn_lease_ticks = 4096 }
         }
-        let accepted = starved.send(1, [1])
-        starved.run(until: starved.air.now + 400_000) {
-            starved.transfer(1, accepted.handle)?.state == terminal
-        }
-        let view = try #require(starved.transfer(1, accepted.handle))
-        #expect(view.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue && view.rounds == 0)
+        #expect(starved.send(1, [1]).reason == CYRINX_SESSION_REASON_PROFILE_INVALID.rawValue)
     }
 
     @Test func nothingIsAdmittedOnAConnectionThatIsNotActive() throws {

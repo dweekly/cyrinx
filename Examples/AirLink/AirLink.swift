@@ -3,6 +3,7 @@
 //
 //   swift run -c release cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both]
 //       [--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk]
+//       [--geometry s120|s240|s360]
 //       [--tx-profile ID] [--rx-profile ID] [--seed N] [--best-effort] [--linger S]
 //   swift run cyrinx-air-link --dry-run [--send-text TEXT] [--seconds S] [--out DIR] [--bearer ...]
 //
@@ -32,6 +33,8 @@ struct Options {
     var seconds = 120.0
     var out: String?
     var bearer = CYRINX_LINK_BEARER_FRAME
+    /// MFSK control geometry; nil keeps the link's default (S240_K165).
+    var geometry: UInt32?
     var txProfile: UInt32 = 12
     var rxProfile: UInt32 = 14
     var seed: UInt64?
@@ -68,6 +71,13 @@ struct Options {
                 case "mfsk": bearer = CYRINX_LINK_BEARER_MFSK
                 default: throw Usage("--bearer frame|mfsk")
                 }
+            case "--geometry":
+                switch try value() {
+                case "s120": geometry = CYRINX_CONTROL_GEOMETRY_S120_K45
+                case "s240": geometry = CYRINX_CONTROL_GEOMETRY_S240_K165
+                case "s360": geometry = CYRINX_CONTROL_GEOMETRY_S360_K285
+                default: throw Usage("--geometry s120|s240|s360")
+                }
             case "--tx-profile": txProfile = try number(try value(), "--tx-profile")
             case "--rx-profile": rxProfile = try number(try value(), "--rx-profile")
             case "--seed": seed = try number(try value(), "--seed")
@@ -80,6 +90,7 @@ struct Options {
             index += 1
         }
         if text != nil && file != nil { throw Usage("give at most one of --send-text and --send-file") }
+        if geometry != nil && bearer != CYRINX_LINK_BEARER_MFSK { throw Usage("--geometry needs --bearer mfsk") }
         if let text, text.utf8.count > maxMessageBytes {
             throw Usage("--send-text is over the \(maxMessageBytes)-byte message limit")
         }
@@ -348,6 +359,7 @@ func makeConfig(_ options: Options, seed: UInt64, tx: UInt32, rx: UInt32, channe
     var config = cyrinx_link_config_t()
     cyrinx_link_config_init(&config)
     config.bearer = options.bearer
+    if let geometry = options.geometry { config.control_geometry = geometry }
     config.tx_profile_id = tx
     config.rx_profile_id = rx
     config.channel_count = UInt32(channels)
@@ -460,6 +472,7 @@ func dryRun(_ options: Options) -> Int32 {
 
 // MARK: - Live
 
+#if os(macOS)
 func live(_ options: Options) -> Int32 {
     let route: StreamAudioRoute
     do { route = try LiveLinkAudioIO.plan(speakers: options.speakers, capture: options.capture) } catch {
@@ -474,7 +487,8 @@ func live(_ options: Options) -> Int32 {
         label: "mac", config: &config, directory: directory, message: options.message(),
         flags: options.bestEffort ? CYRINX_LINK_SEND_BEST_EFFORT : 0)
     say("link: bearer \(options.bearer == CYRINX_LINK_BEARER_MFSK ? "mfsk" : "frame") tx \(options.txProfile) "
-        + "rx \(options.rxProfile) channels \(route.captureChannels.count) seed \(seed)")
+        + "rx \(options.rxProfile) channels \(route.captureChannels.count) seed \(seed) "
+        + "geometry \(config.control_geometry)")
     let audio: LiveLinkAudioIO
     do {
         audio = try LiveLinkAudioIO(link: endpoint.link, route: route)
@@ -510,12 +524,18 @@ func live(_ options: Options) -> Int32 {
         + "inbound=\(endpoint.inbound.map { name(outcomeNames, $0.outcome) })")
     return endpoint.delivered ? 0 : 1
 }
+#else
+// The live device path is macOS-only (LiveLinkAudioIO); elsewhere only --dry-run runs.
+func live(_ options: Options) -> Int32 {
+    fail("live mode needs the Mac's audio devices; use --dry-run", code: 2)
+}
+#endif
 
 let options: Options
 do { options = try Options(CommandLine.arguments) } catch let usage as Usage {
     if !usage.message.isEmpty { FileHandle.standardError.write(Data((usage.message + "\n").utf8)) }
     print("usage: cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both] "
-        + "[--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk] "
+        + "[--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk] [--geometry s120|s240|s360] "
         + "[--tx-profile ID] [--rx-profile ID] [--seed N] [--best-effort] [--linger S] [--dry-run]")
     exit(usage.message.isEmpty ? 0 : 2)
 } catch { fail("\(error)", code: 2) }
