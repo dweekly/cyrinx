@@ -10,11 +10,11 @@ messages in both directions on the desk's measured channels, found without being
 starts.
 
 In simulation through responses measured at the 2026-11-30 placements (Moto G at about 20 cm,
-Pixel 7a at about 63 cm), **yes**: a compact coded OFDM frame of 0.64 s (16-byte messages) or
-0.81 s (64-byte) delivered every one of 2,400 messages, finished every beacon-and-reply and
-every grant-and-receipt exchange in one round (2.6 to 2.8 s including the live link's turn
-overhead), and produced no false message in 4.8 hours of noise, room tone and recorded data
-frames. The C control bearer at its 240 and 360 ms symbol lengths, a frequency-hopped variant
+Pixel 7a at about 63 cm), **yes, for the two message sizes tested**: a compact coded OFDM frame
+of 0.64 s (16-byte slot) or 0.81 s (64-byte slot) delivered all 4,800 of its trial messages
+(2,400 at each of two volume levels), finished every beacon-and-reply and every
+grant-and-receipt exchange in one round (2.6 to 2.8 s including the live link's turn overhead),
+and produced no false message in 4.8 hours of noise, room tone and recorded data frames. The C control bearer at its 240 and 360 ms symbol lengths, a frequency-hopped variant
 of it, and the four-second frame bearer each failed at least one phone, direction or
 transaction within the preregistered 10 s.
 
@@ -56,17 +56,24 @@ one microphone at the receiver. Development used the nine C3-11 links (2026-11-1
 Pixel at 2.5 ft). Scoring used four links estimated from retained 2026-11-30 ladder frames
 (Moto G and Pixel 7a, both directions), a placement and a phone model no earlier simulated
 comparison used: 300 trials per link, attenuation (0 and 10 dB extra) and message size, every
-candidate on every trial; 24,000 deliveries in all.
+candidate on every trial; 24,000 transmissions in all, of which 20,916 were delivered.
 
 Transactions were built from those trials as observed sequences: a round is a request and a
 reply, each costing its airtime plus 0.65 s (the live link's lead-in, tail and turn guard); a
 lost request costs the same as a lost reply; a sequence is failed past 20 s. 150 sequences per
-cell. The endpoint is the observed fraction finished within 10 s (the engine's default beacon
-interval) with its Wilson 95% interval; a pass needs a lower bound of 0.90 (143 of 150) in every
+cell. The endpoint is the observed fraction finished within 10 s with its Wilson 95% interval;
+10 s is a latency target taken from the engine's nominal beacon interval, not a deadline at
+which a late exchange would collide (the engine schedules its next beacon after the interval
+plus jitter, and defers it while the channel is busy); a pass needs a lower bound of 0.90 (143 of 150) in every
 cell at 0 dB. At 5 s the arithmetic alone rules out every candidate whose one round exceeds 5 s,
 so 5 s is reported but cannot rank those.
 
-## Results (scored run `score-20261203T032931Z`, simulated)
+## Results (scored run 2, `score-20261203T045454Z`, simulated)
+
+Run 1 (`superseded/score-20261203T032931Z`) scanned the negative audio for the frame bearer at
+a coarser stride than preregistered; run 2 repeats the whole campaign from the corrected commit.
+Every one of the 24,000 trial outcomes is identical between the two runs, and the frame bearer
+still delivered nothing from negative audio.
 
 ### Messages delivered (of 300), 0 dB / 10 dB extra attenuation
 
@@ -92,12 +99,14 @@ No candidate delivered a wrong payload.
 | Compact OFDM | 2.58 / 2.75 s | 150 | 150 | 150 / 150 | 150 / 150 | yes (lower bound 0.975) |
 | C MFSK 240 ms | 5.48 / 9.56 s | 121 | 139 | 91 / 120 | 139 / 139 | no |
 | C MFSK 360 ms | 7.40 / 13.52 s | 127 | 141 | 0 / 0 (one round is 13.5 s) | 0 / 0 | no |
-| Hopped MFSK | 3.44 / 5.48 s | 150 | 60 of 116 | 139 / 144 | 3 of 103 / 42 of 138 | no |
+| Hopped MFSK | 3.44 / 5.48 s | 150 | 60 of 116 (Mac) / 61 of 116 (phone) | 139 / 144 | 3 of 103 / 42 of 138 | no |
 | Frame bearer | 9.49 s | 150 | 0 | 150 / 150 | 0 / 0 | no |
 
-For beacon-and-reply, Mac-initiated and phone-initiated sequences coincide here, because both
-messages are 16 bytes and the Mac-to-phone leg never failed. Fewer than 150 sequences means
-the trial pool ran out. Every 10 dB cell gave the same verdict. The compact frame finished
+For beacon-and-reply, Mac-initiated and phone-initiated sequences coincide where the
+Mac-to-phone leg never failed (every candidate on the Moto; all but hopped MFSK on the Pixel).
+Fewer than 150 sequences means the trial pool ran out. At 10 dB every candidate's overall
+decision was the same, though individual cells moved (the 240 ms C bearer's Pixel beacon
+exchange went from 139 to 147 of 150). The compact frame finished
 every transaction in one round, so its 5 s figure is also 150 of 150; no other candidate
 finished any grant-and-receipt within 5 s.
 
@@ -138,13 +147,15 @@ scored 10 dB:
 | Hopped MFSK | 60 / 60 / 60 | 57 / 58 / 54 | 60 / 60 / 0 | 18 / 0 / 0 |
 | Frame bearer | 60 / 31 / 0 | 60 / 60 / 37 | 0 / 0 / 0 | 55 / 9 / 0 |
 
-Output: `results/score-20261203T032931Z/post_hoc_attenuation.md`.
+Output: `results/superseded/score-20261203T032931Z/post_hoc_attenuation.md` (made beside run 1; the
+trial code it uses did not change in run 2).
 
 ## What this does and does not show
 
 - On linear models of two placements of this desk, with retained room tone and realistic
-  clock offsets, a 0.64 to 0.81 s coded OFDM frame carried every engine control message size
-  in both directions, blind, with no false delivery in the negative corpora, and was the only
+  clock offsets, a 0.64 to 0.81 s coded OFDM frame carried random 16-byte and 64-byte messages
+  (the two slot sizes; a 13-byte receipt uses the 16-byte slot but was not itself sent through
+  the measured links) in both directions, blind, with no false delivery in the negative corpora, and was the only
   candidate that met the preregistered transaction bar.
 - It does not show over-the-air behavior. A linear response with additive room tone leaves out
   speaker and microphone nonlinearity, automatic gain or noise processing in the phones, motion,
@@ -154,9 +165,11 @@ Output: `results/score-20261203T032931Z/post_hoc_attenuation.md`.
 - It does not show anything about another room, another Mac, another phone, or two phones
   talking to each other.
 - It contradicts the Gemini review's expectation that a frequency-hopped MFSK is the better
-  bootstrap: hopping helped where the tail was the problem (Moto phone to Mac, 291 against 239
-  of 300 for the 240 ms C bearer at 16 bytes) and failed badly on the Pixel's uplink
-  (102 of 300), where the unhopped C bearer delivered 285. It agrees with the Codex review's
+  bootstrap: the hopped design delivered more on the Moto's uplink (291 against 239 of 300 for
+  the 240 ms C bearer at 16 bytes) and far less on the Pixel's uplink (102 against 285). The
+  two designs differ in symbol length, tone layout and decoding as well as hopping, so neither
+  result isolates hopping or the room's tail as the cause (the simulated Moto uplink response
+  ends before the 240 ms bearer's 165 ms skip does). It agrees with the Codex review's
   proposal to fund the compact OFDM frame first. The coordinator's correction stands: the
   hopped variant answered the question, it did not confirm the premise.
 - The C MFSK bearer's failures here are mostly in the phone-to-Mac direction and in the time its
@@ -188,7 +201,7 @@ ln -s /path/to/main/checkout/.venv .venv          # in a worktree
 cd scratch/spikes/control_frame_c2
 ../../../.venv/bin/python spike.py run --split score --trials 300 --workers 10
                                                     # ~13 min on an M4, needs ~/dev/cyrinx-artifacts/garage
-../../../.venv/bin/python spike.py report results/score-20261203T032931Z
+../../../.venv/bin/python spike.py report results/score-20261203T045454Z
 ../../../.venv/bin/python explore_post_hoc.py /tmp/post_hoc.jsonl --trials 60
 ```
 

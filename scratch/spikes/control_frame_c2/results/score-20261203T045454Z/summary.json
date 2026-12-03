@@ -693,7 +693,7 @@
   "round_s": 9.56,
   "sequences": 150,
   "median_s": 9.56,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 91,
@@ -708,7 +708,7 @@
   "round_s": 9.56,
   "sequences": 150,
   "median_s": 9.56,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 89,
@@ -933,7 +933,7 @@
   "round_s": 13.52,
   "sequences": 150,
   "median_s": 13.52,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -948,7 +948,7 @@
   "round_s": 13.52,
   "sequences": 150,
   "median_s": 13.52,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -963,7 +963,7 @@
   "round_s": 13.52,
   "sequences": 150,
   "median_s": 13.52,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -978,7 +978,7 @@
   "round_s": 13.52,
   "sequences": 150,
   "median_s": 13.52,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1113,7 +1113,7 @@
   "round_s": 3.4400000000000004,
   "sequences": 116,
   "median_s": 6.880000000000001,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 40,
    "10.0": 60,
@@ -1128,7 +1128,7 @@
   "round_s": 3.4400000000000004,
   "sequences": 128,
   "median_s": 6.880000000000001,
-  "p90_s": Infinity,
+  "p90_s": null,
   "within": {
    "5.0": 52,
    "10.0": 80,
@@ -1143,7 +1143,7 @@
   "round_s": 3.4400000000000004,
   "sequences": 116,
   "median_s": 6.880000000000001,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 40,
    "10.0": 61,
@@ -1232,8 +1232,8 @@
  "txn/hopped-mfsk/grant-receipt/pixel63/mac/0": {
   "round_s": 5.4799999999999995,
   "sequences": 103,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 3,
@@ -1247,8 +1247,8 @@
  "txn/hopped-mfsk/grant-receipt/pixel63/mac/10": {
   "round_s": 5.4799999999999995,
   "sequences": 101,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 1,
@@ -1263,7 +1263,7 @@
   "round_s": 5.4799999999999995,
   "sequences": 138,
   "median_s": 10.959999999999999,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 42,
@@ -1278,7 +1278,7 @@
   "round_s": 5.4799999999999995,
   "sequences": 145,
   "median_s": 10.959999999999999,
-  "p90_s": NaN,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 52,
@@ -1352,8 +1352,8 @@
  "txn/frame-bearer/beacon-reply/pixel63/mac/0": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1367,8 +1367,8 @@
  "txn/frame-bearer/beacon-reply/pixel63/mac/10": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1382,8 +1382,8 @@
  "txn/frame-bearer/beacon-reply/pixel63/phone/0": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1397,8 +1397,8 @@
  "txn/frame-bearer/beacon-reply/pixel63/phone/10": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1472,8 +1472,8 @@
  "txn/frame-bearer/grant-receipt/pixel63/mac/0": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1487,8 +1487,8 @@
  "txn/frame-bearer/grant-receipt/pixel63/mac/10": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1502,8 +1502,8 @@
  "txn/frame-bearer/grant-receipt/pixel63/phone/0": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,
@@ -1517,8 +1517,8 @@
  "txn/frame-bearer/grant-receipt/pixel63/phone/10": {
   "round_s": 9.492,
   "sequences": 150,
-  "median_s": Infinity,
-  "p90_s": NaN,
+  "median_s": null,
+  "p90_s": null,
   "within": {
    "5.0": 0,
    "10.0": 0,

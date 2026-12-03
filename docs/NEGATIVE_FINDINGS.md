@@ -419,14 +419,14 @@ loopback; numbers are quoted as measured.
     to Mac on the Moto G link (16 and 64 bytes, both geometries); at 240 ms it finished 91 to
     139 of 150 exchanges in 10 s, and at 360 ms 127 to 141 beacon exchanges and no
     grant-and-receipt, whose one round alone takes 13.5 s. The hopped variant, four
-    disjoint tone banks with 60 ms symbols, helped where the tail was the problem (Moto phone to
-    Mac, 291 of 300 beacons against 239 for the 240 ms C bearer) and failed on the Pixel's
-    uplink (102 of 300 beacons, 8 of 300 64-byte messages), where the unhopped C bearer delivered
-    285 and 273. The frame bearer delivered nothing to the Pixel on microphone 0 alone (the
+    disjoint tone banks with 60 ms symbols, delivered more on the Moto's uplink (291 of 300
+    beacons against 239 for the 240 ms C bearer) and far less on the Pixel's uplink (102 of 300
+    beacons, 8 of 300 64-byte messages, against 285 and 273); the designs differ in more than
+    hopping, so the cause of either difference is not isolated. The frame bearer delivered nothing to the Pixel on microphone 0 alone (the
     retained recording at that placement agrees; with both microphones the recorded frames
     decoded), and one round takes 9.5 s. Simulated only: linear responses with additive room
     tone, no device nonlinearity or motion. Reproduce with
-    `scratch/spikes/control_frame_c2/spike.py run --split score` (README there).
+    `.venv/bin/python scratch/spikes/control_frame_c2/spike.py run --split score` (README there).
 
 ## Measurement-integrity reminders (process, not physics)
 

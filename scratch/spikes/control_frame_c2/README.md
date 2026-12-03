@@ -30,5 +30,6 @@ the air.
 
 - [Preregistration](PREREGISTRATION.md): question, candidates as built, valid comparisons, development and scoring links and what the split can show, the transaction endpoint and why its deadline and sample size, false-acquisition corpora, recordings that hold a candidate's own waveform, and the stop condition, frozen before the scored run. (updated 2026-12-02; update when: never; an amendment is a new numbered section)
 - [Run log](results/RUNS.md): development before the freeze, the scored run, and changes after it. (updated 2026-12-02; update when: the comparison is rerun or a harness defect is found)
-- [Scored run tables](results/score-20261203T032931Z/REPORT.md): generated per-message delivery, transaction and false-acquisition tables. (updated 2026-12-02; update when: never; a rerun publishes its own directory)
-- [Post hoc attenuation margin](results/score-20261203T032931Z/post_hoc_attenuation.md): generated table of 16-byte delivery at 20, 30 and 40 dB of extra attenuation; not part of the decision. (updated 2026-12-02; update when: never)
+- [Scored run 2 tables](results/score-20261203T045454Z/REPORT.md): generated per-message delivery, transaction and false-acquisition tables of the deciding run. (updated 2026-12-02; update when: never; a rerun publishes its own directory)
+- [Scored run 1 tables (superseded)](results/superseded/score-20261203T032931Z/REPORT.md): the same tables before the frame-bearer negative scan was corrected; kept as history. (updated 2026-12-02; update when: never)
+- [Post hoc attenuation margin](results/superseded/score-20261203T032931Z/post_hoc_attenuation.md): generated table of 16-byte delivery at 20, 30 and 40 dB of extra attenuation; not part of the decision. (updated 2026-12-02; update when: never)

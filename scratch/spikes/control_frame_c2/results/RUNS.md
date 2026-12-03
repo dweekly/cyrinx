@@ -28,7 +28,7 @@
 - Preregistration and harness committed in `991ecb4` (branch `research/c2-control-frame`,
   parent `origin/main`), before the scored run.
 
-## Scored run (`score-20261203T032931Z/`)
+## Scored run 1 (superseded, kept in `superseded/score-20261203T032931Z/`)
 
 - Code identical to `991ecb4` (harness hashes in `manifest.json`), macOS (M4), 10 worker
   processes, niced, 13 minutes including the false-acquisition corpora, so it ran locally
@@ -51,3 +51,23 @@
 - `explore_post_hoc.py` (not deciding): 16-byte messages at 20, 30 and 40 dB of extra
   attenuation on the scoring links, 60 trials per cell; output
   `score-20261203T032931Z/post_hoc_attenuation.md`.
+
+## Landing review and scored run 2 (`score-20261203T045454Z/`, the result)
+
+- Codex review (`--base main`, on `f055a5d`), verdict FIX; receipt
+  `~/.claude/codex-reviews/dweekly-cyrinx__research-c2-control-frame__f055a5d.md`.
+- Changed what was measured, so run 1 is superseded: the frame bearer's negative-audio scan
+  stepped by half its window (2.48 s for profile 12) instead of half a frame (1.98 s) as
+  preregistered, and could step over a frame. Fixed in `2602137` (`bearer_scan`, regression
+  test `test_bearer_scan_finds_a_frame_between_window_starts`).
+- Also fixed there: a scored run refuses an incomplete false-acquisition corpus and records its
+  files' SHA-256; transaction medians and 90th percentiles are empirical order statistics and a
+  censored value prints as `>20` (run 1's report printed `nan` where it interpolated between two
+  censored values), and `summary.json` writes such values as null; the research gate always builds
+  this checkout's C core for this suite.
+- Run 2: code at `2602137`, macOS (M4), 10 workers, niced, 13 minutes. All 24,000 trial outcomes
+  are identical to run 1's; the frame bearer again delivered nothing from negative audio.
+- Documentation findings fixed in the write-up and the negative finding: transmissions against
+  deliveries, the claim limited to the two slot sizes sent, the hopped variant's two Pixel
+  counts and the cells that moved at 10 dB, the Moto difference not attributed to the tail, and
+  what the 10 s target is.
