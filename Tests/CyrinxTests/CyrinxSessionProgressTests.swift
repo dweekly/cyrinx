@@ -42,10 +42,7 @@ import Testing
         for failure in failures.prefix(40) { print("progress violation: \(failure)") }
         #expect(counts.runs < 100 || counts.admitted > counts.runs / 3)  // full sweeps only
         #expect(truth.isEmpty, "\(truth.prefix(10))")
-        withKnownIssue("#220: admitted sends that are not confirmed on a lossless link", isIntermittent: true)
-        {
-            #expect(failures.isEmpty)
-        }
+        #expect(failures.isEmpty)
     }
 
     /// Lossy: bounded termination, no false confirmation, no duplicate or
