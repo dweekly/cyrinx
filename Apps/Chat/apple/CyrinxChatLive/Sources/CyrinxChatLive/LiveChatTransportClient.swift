@@ -474,7 +474,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         case LinkConstants.outcomeCancelled: return "cancelled"
         case LinkConstants.outcomeBestEffortComplete: return "noAcknowledgment"
         default:
-            return e.reason == 1 ? "noAcknowledgment" : LinkConstants.reasonName(e.reason)
+            // No receipt in time, or none after every retransmission round the link allows.
+            return e.reason == 1 || e.reason == 19 ? "noAcknowledgment" : LinkConstants.reasonName(e.reason)
         }
     }
 

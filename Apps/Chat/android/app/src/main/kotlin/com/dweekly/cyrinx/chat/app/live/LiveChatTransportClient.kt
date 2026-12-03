@@ -520,7 +520,10 @@ class LiveChatTransportClient(
                 LinkCodes.OUTCOME_PARTIAL -> "partial"
                 LinkCodes.OUTCOME_CANCELLED -> ChatReasons.CANCELLED
                 LinkCodes.OUTCOME_BEST_EFFORT_COMPLETE -> ChatReasons.NO_ACKNOWLEDGMENT
-                else -> if (e.reason == 1) ChatReasons.NO_ACKNOWLEDGMENT else LinkCodes.reasonName(e.reason)
+                // No receipt in time, or none after every retransmission round the link allows.
+                else ->
+                    if (e.reason == 1 || e.reason == 19) ChatReasons.NO_ACKNOWLEDGMENT
+                    else LinkCodes.reasonName(e.reason)
             }
 
         fun statusName(status: ChatMessageDisplayStatus): Pair<String, String?> =

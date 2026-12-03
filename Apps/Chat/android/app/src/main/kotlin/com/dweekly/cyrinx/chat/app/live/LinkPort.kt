@@ -105,6 +105,11 @@ object LinkCodes {
             16 -> "alreadyTerminal"
             17 -> "lifecycle"
             18 -> "renderFailed"
+            19 -> "retriesExhausted"
+            20 -> "connectionEnded"
+            21 -> "blockConflict"
+            22 -> "remoteClose"
+            23 -> "engine"
             else -> "linkReason$reason"
         }
 

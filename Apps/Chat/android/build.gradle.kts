@@ -25,15 +25,3 @@ plugins {
     id("com.android.library") version "9.2.1" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.10" apply false
 }
-
-// :cyrinx-audio is the HIL app's module, built here in place and owned by the live-link work, not
-// this sample. Its lint reports one error this build cannot fix without changing that module:
-// PlatformAudio.kt calls AudioDeviceInfo.getAddress (API 28) under minSdk 26 (NewApi), reported in
-// Apps/Chat/LIVE.md. Its unit tests still run here; only its lint is left to its own build.
-subprojects {
-    if (path == ":cyrinx-audio") {
-        tasks.configureEach {
-            if (name.startsWith("lint")) enabled = false
-        }
-    }
-}

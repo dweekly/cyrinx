@@ -88,6 +88,9 @@ struct LiveChatTransportClientTests {
             (LinkConstants.outcomeFailed, UInt32(4), "remoteRefused"),
             (LinkConstants.outcomeCancelled, UInt32(8), "cancelled"),
             (LinkConstants.outcomeFailed, UInt32(6), "transportFault"),
+            (LinkConstants.outcomeFailed, UInt32(19), "noAcknowledgment"),
+            (LinkConstants.outcomeFailed, UInt32(20), "connectionEnded"),
+            (LinkConstants.outcomeFailed, UInt32(22), "remoteClose"),
         ])
     func failedOutcomes(outcome: UInt32, reason: UInt32, expected: String) async throws {
         let port = ScriptedLinkPort()

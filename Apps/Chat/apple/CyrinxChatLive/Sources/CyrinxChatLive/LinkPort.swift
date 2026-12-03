@@ -137,6 +137,11 @@ public enum LinkConstants {
         case 16: return "alreadyTerminal"
         case 17: return "lifecycle"
         case 18: return "renderFailed"
+        case 19: return "retriesExhausted"
+        case 20: return "connectionEnded"
+        case 21: return "blockConflict"
+        case 22: return "remoteClose"
+        case 23: return "engine"
         default: return "linkReason\(reason)"
         }
     }

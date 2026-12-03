@@ -47,7 +47,7 @@ are unchanged. iOS runs the simulated transport only.
 | outbound `rendering` | `transmitting` (stays through `rendered` and `awaiting-receipt`) |
 | outbound terminal `receipt-confirmed`, link SHA-256 equal to the envelope's | `delivered` |
 | `receipt-confirmed` with any other hash | `failed(integrity)` |
-| outbound terminal `failed(timeout)` | `failed(noAcknowledgment)` |
+| outbound terminal `failed(timeout)` or `failed(retries-exhausted)` | `failed(noAcknowledgment)` |
 | `partial`, `cancelled`, `failed(remote-incomplete / remote-refused / ...)` | `failed(partial)`, `failed(cancelled)`, `failed(remoteIncomplete)`, ... |
 | `rejected` for a send (`queue-full`, `not-connected`) | `failed(queueFull)`, `failed(notConnected)` |
 | inbound `received`, claimed from the mailbox | decoded; `messageReceived` only for a valid envelope from the connected peer with an unseen id and a higher sequence; a skipped sequence is `messageGap` |
@@ -84,10 +84,12 @@ versions.
   ends pass through `connecting` (the contract's passive side does not), and
   `connect(toPeer:)` only accepts a discovered peer and shows `connecting`; it
   cannot choose a different peer while the link holds one.
-- No retransmission: a lost frame is `failed(partial)` or
-  `failed(noAcknowledgment)`; a lost receipt reports a delivered message as
-  `failed(noAcknowledgment)`. The receiver surfaces the gap only when a later
-  message arrives.
+- Retransmission is the link's: the session engine replays lost blocks for
+  up to 16 rounds (docs/LIVE_LINK.md). With no receipt after the last round a
+  send is `failed(noAcknowledgment)`, or `failed(partial)` when some segments
+  were acknowledged. A receiver acknowledges in its next turn, so an end that
+  stops sooner makes its peer report a delivered message as
+  `failed(connectionEnded)` (issue #205); the bench lingers 45 s for this.
 - `peerLost` does not end the connection: the link has no liveness check.
 - `disconnect()` stops the link (the contract's terminal disconnect); the link
   sends nothing on stop, so the peer's connection stays up until its own
@@ -142,10 +144,7 @@ directory) and `chat.live.seconds`.
 ## What should change elsewhere
 
 - The link: a way to ask for a connection to a chosen peer, a link-quality
-  estimate the chat could show as its budget, retransmission (C3-22), and a
-  liveness check.
-- cyrinx-audio: expose `cyrinx_link_mailbox_peek`; its lint reports
-  `AudioDeviceInfo.getAddress` (API 28) called under minSdk 26 in
-  `PlatformAudio.kt`, which the chat's Gradle build now includes.
+  estimate the chat could show as its budget, and a liveness check.
+- cyrinx-audio: expose `cyrinx_link_mailbox_peek`.
 - The contract: a reason vocabulary that includes the link's endings, and a
   way to say "no budget known".

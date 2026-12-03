@@ -124,6 +124,9 @@ class LiveChatTransportClientTest {
             Triple(LinkCodes.OUTCOME_FAILED, 4, "remoteRefused"),
             Triple(LinkCodes.OUTCOME_CANCELLED, 8, "cancelled"),
             Triple(LinkCodes.OUTCOME_FAILED, 6, "transportFault"),
+            Triple(LinkCodes.OUTCOME_FAILED, 19, "noAcknowledgment"),
+            Triple(LinkCodes.OUTCOME_FAILED, 20, "connectionEnded"),
+            Triple(LinkCodes.OUTCOME_FAILED, 22, "remoteClose"),
         )
         for ((outcome, reason, expected) in cases) {
             val port = ScriptedLinkPort()
