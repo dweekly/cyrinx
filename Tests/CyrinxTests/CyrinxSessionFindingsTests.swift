@@ -145,7 +145,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             return frames.count == 2 && frames[1].end > link.air.now
         }
         #expect(onAir)
-        link.air.command(1, CYRINX_SESSION_INPUT_CANCEL) { $0.handle = first.handle }
+        let cancel = link.air.command(1, CYRINX_SESSION_INPUT_CANCEL) { $0.handle = first.handle }
+        try #require(cancel.status == CYRINX_STATUS_OK)
+        #expect(link.transfer(1, first.handle)?.outcome == CYRINX_SESSION_OUTCOME_CANCELLED)
         let bytes = messageBytes(5456, seed: 2)
         let replacement = link.send(1, bytes, reliable: true)
         #expect(replacement.status == CYRINX_STATUS_OK)
@@ -169,10 +171,12 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         }
         let bytes = messageBytes(2480, seed: 6)
         let sent = link.send(0, bytes, reliable: true)
+        try #require(sent.status == CYRINX_STATUS_OK)
         link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
         #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
         let delivered = link.claimed[1] == [bytes]
         #expect(delivered)
+        #expect(!first)  // the first frame's lost block did happen
     }
 
     // MARK: Playout time against enqueue time
