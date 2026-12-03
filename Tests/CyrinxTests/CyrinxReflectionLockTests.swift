@@ -14,7 +14,9 @@ import Testing
 
     /// `wave` through taps (gain, lag), with `lead` samples of silence before and `tail` plus the
     /// longest lag after.
-    static func twoTap(_ wave: [Float], taps: [(Float, Int)]) -> [Float] {
+    static func twoTap(_ wave: [Float], taps: [(Float, Int)], lead: Int = CyrinxReflectionLockTests.lead)
+        -> [Float]
+    {
         let longest = taps.map(\.1).max() ?? 0
         var out = [Float](repeating: 0, count: lead + wave.count + tail + longest)
         for (gain, lag) in taps {
@@ -55,6 +57,21 @@ import Testing
     @Test func longGuardFrameSurvivesAStrongerReflectionInsideTheGuard() throws {
         let (ok, total) = try Self.decodeThrough(13, taps: [(0.8, 0), (1.0, 1000)], seed: 13)
         #expect(ok == total, "\(ok) of \(total)")
+    }
+
+    /// The direct path's chirp starting at the capture's first sample (review of #231): the
+    /// look-back includes lag 0, so the capture decodes as it does with one sample of silence first.
+    @Test func directPathAtTheFirstSampleIsTaken() throws {
+        let profile = try Self.profile(13)
+        let sizes = try #require(C3V2.sizes(profile))
+        let payload = C3V2.varied(sizes.payloadBytes, seed: 230)
+        let wave = try #require(C3V2.encode(profile, payload: payload))
+        for lead in [0, 1] {
+            let decoded = try #require(
+                C3V2.decode(profile, samples: Self.twoTap(wave, taps: [(0.8, 0), (1.0, 1000)], lead: lead)))
+            let ok = Self.verified(decoded, payload)
+            #expect(ok == sizes.blocks, "lead \(lead): \(ok) of \(sizes.blocks)")
+        }
     }
 
     struct Case: CustomStringConvertible, Sendable {

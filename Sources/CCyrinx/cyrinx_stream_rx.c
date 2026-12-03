@@ -567,7 +567,7 @@ static double srx_correlation_at(const cyrinx_stream_rx_t *rx, const float *x, u
 }
 
 /* The earliest arrival at or before lag `peak` (strongest |correlation| `best`)
- * among lags 1 .. peak - SRX_EARLY_MIN_LEAD: the first local maximum of at
+ * among lags 0 .. peak - SRX_EARLY_MIN_LEAD: the first local maximum of at
  * least SRX_EARLY_FRACTION of the peak whose own normalized correlation passes
  * the detection threshold (so a noise lag of a faint channel is not taken),
  * else `peak`. The batch decoder applies
@@ -580,12 +580,13 @@ static double srx_correlation_at(const cyrinx_stream_rx_t *rx, const float *x, u
 static uint64_t srx_earliest_arrival(const cyrinx_stream_rx_t *rx, const float *x, uint64_t peak,
                                      double best) {
     const double level = SRX_EARLY_FRACTION * best;
-    if (!(level > 0.0) || peak < SRX_EARLY_MIN_LEAD + 1u) {
+    if (!(level > 0.0) || peak < SRX_EARLY_MIN_LEAD) {
         return peak;
     }
-    for (uint64_t i = 1; i + SRX_EARLY_MIN_LEAD <= peak; ++i) {
+    for (uint64_t i = 0; i + SRX_EARLY_MIN_LEAD <= peak; ++i) {
         double v = srx_correlation_at(rx, x, i);
-        if (v < level || v < srx_correlation_at(rx, x, i - 1) || v < srx_correlation_at(rx, x, i + 1)) {
+        if (v < level || (i > 0 && v < srx_correlation_at(rx, x, i - 1)) ||
+            v < srx_correlation_at(rx, x, i + 1)) {
             continue;
         }
         double energy = 0.0;

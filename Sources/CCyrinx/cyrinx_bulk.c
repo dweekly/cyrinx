@@ -1247,17 +1247,19 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
 
 static int cyrinx_earliest_arrival(const double *sig, int sig_len, const double *ref, int ref_len, int peak,
                                    int lo) {
-    if (lo < 1)
-        lo = 1; /* a local maximum needs a lag on each side */
+    if (lo < 0)
+        lo = 0;
     int hi = peak - CYRINX_SYNC_MIN_LEAD;
     if (ref_len <= 0 || peak + ref_len > sig_len || hi < lo)
         return peak;
     const double peak_value = cyrinx_correlation_at(sig, ref, ref_len, peak);
     if (!(peak_value > 0.0) || !isfinite(peak_value))
         return peak;
-    /* |correlation| over lo - 1 .. hi + 1, so every candidate has both
-     * neighbours: exact when cheap, else the FFT estimate within +/- tol. */
-    int n_lags = hi - lo + 3;
+    /* |correlation| over first .. hi + 1, so every candidate has its
+     * neighbours (lag 0 has only a right one): exact when cheap, else the FFT
+     * estimate within +/- tol. */
+    int first = lo > 0 ? lo - 1 : 0;
+    int n_lags = hi + 2 - first;
     double *est = (double *)malloc((size_t)n_lags * sizeof(double));
     double *sorted = (double *)malloc((size_t)n_lags * sizeof(double));
     double tol = 0.0;
@@ -1265,25 +1267,26 @@ static int cyrinx_earliest_arrival(const double *sig, int sig_len, const double 
     if (est == NULL || sorted == NULL)
         goto done;
     if ((double)n_lags * (double)ref_len > CYRINX_MF_DIRECT_MAX_WORK) {
-        if (cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, lo - 1, n_lags, est, &tol) != 0)
+        if (cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, first, n_lags, est, &tol) != 0)
             goto done;
     } else {
         for (int i = 0; i < n_lags; ++i)
-            est[i] = cyrinx_correlation_at(sig, ref, ref_len, lo - 1 + i);
+            est[i] = cyrinx_correlation_at(sig, ref, ref_len, first + i);
     }
-    memcpy(sorted, est + 1, (size_t)(n_lags - 2) * sizeof(double));
-    qsort(sorted, (size_t)(n_lags - 2), sizeof(double), cyrinx_compare_double);
-    double median = sorted[(n_lags - 2) / 2];
+    int n_back = hi - lo + 1; /* the look-back lags lo .. hi */
+    memcpy(sorted, est + (lo - first), (size_t)n_back * sizeof(double));
+    qsort(sorted, (size_t)n_back, sizeof(double), cyrinx_compare_double);
+    double median = sorted[n_back / 2];
     double level = CYRINX_SYNC_EARLY_FRACTION * peak_value;
     if (CYRINX_SYNC_NOISE_RATIO * median > level)
         level = CYRINX_SYNC_NOISE_RATIO * median;
     for (int lag = lo; lag <= hi; ++lag) {
-        if (est[lag - lo + 1] < level - 2.0 * tol)
+        if (est[lag - first] < level - 2.0 * tol)
             continue; /* cannot reach the level */
         double v = cyrinx_correlation_at(sig, ref, ref_len, lag);
         if (v < level || !isfinite(v))
             continue;
-        if (v >= cyrinx_correlation_at(sig, ref, ref_len, lag - 1) &&
+        if ((lag == 0 || v >= cyrinx_correlation_at(sig, ref, ref_len, lag - 1)) &&
             v >= cyrinx_correlation_at(sig, ref, ref_len, lag + 1)) {
             result = lag;
             break;
