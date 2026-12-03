@@ -20,7 +20,11 @@ transaction within the preregistered 10 s.
 
 This is **simulated** evidence: every message was a computed waveform passed through
 measured room responses with recorded background noise and a clock mismatch. Nothing new was
-played through a speaker. The compact frame has never been transmitted over the air.
+played through a speaker. The compact frame has never been transmitted over the air. The result
+is run 3, made after two review rounds found defects in how the frame bearer's scan of
+non-signal audio was measured (trial outcomes never changed); run 3 was reviewed once more after
+that correction, before merging, and findings that did not change the measurement are in the
+follow-up issue linked from the pull request (#241).
 
 ## What was asked
 
