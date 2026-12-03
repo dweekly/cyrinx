@@ -94,7 +94,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         link.run(until: link.air.now + 1_500_000) { link.transfer(0, sent.handle)?.state == terminal }
         withKnownIssue("#220 finding 4: the sender's own link times out during its burst") {
             #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-            #expect(link.claimed[1] == [bytes])
+            let delivered = link.claimed[1] == [bytes]
+            #expect(delivered)
         }
     }
 
@@ -138,7 +139,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         link.run(until: link.air.now + 600_000) { link.transfer(1, replacement.handle)?.state == terminal }
         withKnownIssue("#220 finding 3: the replacement sends 11 of 22 segments") {
             #expect(link.transfer(1, replacement.handle)?.outcome == confirmed)
-            #expect(link.claimed[0] == [bytes])
+            let delivered = link.claimed[0] == [bytes]
+            #expect(delivered)
         }
     }
 
@@ -159,7 +161,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
         withKnownIssue("#220 finding 5: ends partial at 9 of 10 segments") {
             #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-            #expect(link.claimed[1] == [bytes])
+            let delivered = link.claimed[1] == [bytes]
+            #expect(delivered)
         }
     }
 
@@ -198,7 +201,10 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         }
         _ = try #require(pair.connect())
         pair.done(at: pair.engine.now + 1130)
+        // The reply window: one transmission already on the air, then the reply.
+        let replyBy = pair.engine.now + 2 * (2000 + 24_576) + 1
         var requests = 1
+        var failedAt: UInt64 = 0
         for _ in 0..<8 where pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
             if let effect = pair.inFlight {
                 requests += withUnsafeBytes(of: effect.control) { $0[0] } == 0x12 ? 1 : 0
@@ -206,10 +212,14 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             } else {
                 pair.fire()
             }
+            if pair.connection.state != CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+                failedAt = pair.engine.now
+            }
         }
         withKnownIssue("#220 finding 7: a second request at 54,283") {
             #expect(requests == 1)
             #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+            #expect(failedAt == replyBy)
         }
     }
 
@@ -225,6 +235,7 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         var injected = false
         let bytes = messageBytes(300, seed: 12)
         link.air.dropFrame = { _, frame, bulk in !bulk && wireType(frame) == 8 }  // only our receipt
+        defer { link.air.afterEvent = { _ in } }  // the observer holds the link
         link.air.afterEvent = { node in
             guard node == 0 else { return }
             while case (CYRINX_STATUS_OK, let commit?) = link.nodes[0].peek(cursor) {
@@ -265,13 +276,19 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             link.air.dropFrame = { _, _, _ in true }  // from here on the peer is never heard
             return (link, try #require(link.transfer(0, sent.handle)))
         }
-        func failedAt(_ link: MessageLink) -> UInt64 {
+        /// The tick node 0's connection failed with LINK_TIMEOUT, as logged.
+        func failedAt(_ link: MessageLink) throws -> UInt64 {
             link.run(until: link.air.now + 400_000) {
                 link.nodes[0].snapshot().connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue
             }
+            #expect(link.nodes[0].snapshot().connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
+            let failure = link.air.connectionLog.last {
+                $0.node == 0 && $0.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue
+            }
+            return try #require(failure).tick
         }
         let (baseline, _) = try silentLink()
-        let timeout = failedAt(baseline)
+        let timeout = try failedAt(baseline)
         let (link, view) = try silentLink()
         let bytes = messageBytes(200, seed: 13)
         link.run(until: timeout - 1000)
@@ -291,9 +308,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         default:
             link.inject(0, blocks: [makeBlock(tag: peerTag, id: direction | 901, index: 0, segment: [9])])
         }
-        let failed = failedAt(link)
+        let failed = try failedAt(link)
         withKnownIssue("#220 finding 9: \(forgery) postpones the link timeout") {
-            #expect(failed <= timeout)
+            #expect(failed == timeout)
         }
     }
 }
