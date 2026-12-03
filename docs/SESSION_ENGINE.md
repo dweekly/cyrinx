@@ -204,7 +204,7 @@ zero). Connection ids are unique within an epoch.
   protocol's longest idle poll (`CYRINX_SESSION_MAX_IDLE_POLL_TICKS`, 30,000;
   `cyrinx_session_create` refuses a larger `idle_poll_ticks`), two latency
   bounds and a control airtime. The initiator cannot see either, so the
-  acceptance says so: a timing byte of 255 refuses the pairing. The initiator
+  acceptance says so: a timing byte of 0 (never valid otherwise, so an endpoint built before this rule rejects the acceptance) refuses the pairing. The initiator
   refuses a reliable `SEND` (`TIMING_INCOMPATIBLE`) when its own lease cannot
   hold the responder's acknowledgement and return (twice the stated return
   time); best effort is still carried. A responder counts its rounds, and
@@ -332,7 +332,7 @@ Association request (type 2) and acceptance (type 3):
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
-| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time, or 255 when it refuses the pairing's timing |
+| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time, or 0 when it refuses the pairing's timing (accepted only in an acceptance) |
 | 14 | 2 | CRC-16 of the service id (2 bytes, big-endian, not sent) followed by bytes 0 to 13 |
 
 Turn grant (type 4), close (type 5) and turn return (type 6):
