@@ -90,6 +90,22 @@ def am(request, cmd, **extras):
         raise RuntimeError(f"am start {cmd} failed: {result.stderr}")
 
 
+LOAD_LIMIT = 24.0
+
+
+def wait_for_load(limit=LOAD_LIMIT, max_wait=1200, step=30):
+    """Wait until the Mac's one-minute load average is at most `limit`, checking every `step` s for
+    up to `max_wait` s (coordinator's rule, 2026-12-03 00:12). Returns the log of the wait; the
+    caller runs anyway when it never drops and marks the attempt under load."""
+    started = time.time()
+    checks = [(0.0, os.getloadavg()[0])]
+    while checks[-1][1] > limit and time.time() - started < max_wait:
+        time.sleep(step)
+        checks.append((round(time.time() - started, 1), os.getloadavg()[0]))
+    return {"limit": limit, "waited_s": round(time.time() - started, 1), "checks": checks,
+            "under_load": checks[-1][1] > limit}
+
+
 def set_phone_volume(steps):
     """Set the media stream's volume index and return it as read back; fail if it differs."""
     # `cmd media_session volume --set` is accepted and ignored on the Pixel 7a (Android 17); the
@@ -319,6 +335,10 @@ def main():
     requests = {n: f"cs-{n}-{time.time_ns()}" for n in phones}
     recs = {n: f"csrec-{n}-{time.time_ns()}.pcm" for n in phones}
     rec_seconds = args.idle + args.seconds + 20
+    facts["load_gate"] = wait_for_load()
+    facts["load_start"] = os.getloadavg()
+    print(f"load gate: waited {facts['load_gate']['waited_s']} s, last {facts['load_gate']['checks'][-1][1]:.0f}"
+          f"{' UNDER LOAD' if facts['load_gate']['under_load'] else ''}", flush=True)
 
     with harness.exclusive_android_audio_lock(f"cold-start {args.label}"):
         prior_phone_vol = {}

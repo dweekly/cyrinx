@@ -236,12 +236,16 @@ def ranging(folder, devices):
 
 
 def segment(folder, codec, tx, devices, idle, rng):
+    from cold_start import wait_for_load
+    gate = wait_for_load()
+    print(f"load gate before segment {tx}: waited {gate['waited_s']} s, last {gate['checks'][-1][1]:.0f}"
+          f"{' UNDER LOAD' if gate['under_load'] else ''}", flush=True)
     receivers = [d for d in devices if d != tx]
     chunks = build_tx(codec, rng)
     total = sum(len(c["wave"]) for c in chunks) / SR + 6 * len(chunks)
     rec_seconds = idle + total + 25
     names = {r: f"mx-{r}-{tx}-{time.time_ns()}.pcm" for r in receivers if r != "mac"}
-    facts = {"tx": tx, "receivers": receivers, "idle_s": idle, "chunks": []}
+    facts = {"tx": tx, "load_gate": gate, "receivers": receivers, "idle_s": idle, "chunks": []}
     for r, name in names.items():
         facts[f"{r}_rec_begin"] = rec_start(SERIALS[r], name, rec_seconds)
     mac_rec = None
@@ -273,6 +277,7 @@ def segment(folder, codec, tx, devices, idle, rng):
     for r, name in names.items():
         facts[f"{r}_rec_done"] = rec_finish(SERIALS[r], name, rec_seconds, folder / f"seg-{tx}.rx-{r}.pcm")
     np.savez_compressed(folder / f"tx-{tx}.npz", **{f"chunk{c}": ch["wave"] for c, ch in enumerate(chunks)})
+    facts["load_start"], facts["load_end"] = gate["checks"][-1][1], os.getloadavg()[0]
     return facts
 
 

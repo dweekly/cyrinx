@@ -134,12 +134,16 @@ def volumes(mac_volume, phone_volume, facts):
 
 def segment(folder, tx, reps, idle, rng, first_kind):
     from cold_start import MacRecorder
+    from cold_start import wait_for_load
+    gate = wait_for_load()
+    print(f"load gate before segment {tx}: waited {gate['waited_s']} s, last {gate['checks'][-1][1]:.0f}"
+          f"{' UNDER LOAD' if gate['under_load'] else ''}", flush=True)
     receivers = [d for d in DEVICES if d != tx]
     items, chunks = build(tx, reps, rng, first_kind)
     total = sum(len(c) for c, _ in chunks) / SR + 6 * len(chunks)
     rec_seconds = idle + total + 25
     names = {r: f"ca-{r}-{tx}-{time.time_ns()}.pcm" for r in receivers if r != "mac"}
-    facts = {"tx": tx, "receivers": receivers, "idle_s": idle, "first_kind": first_kind, "items": items,
+    facts = {"tx": tx, "load_gate": gate, "receivers": receivers, "idle_s": idle, "first_kind": first_kind, "items": items,
              "chunks": [], "load_start": os.getloadavg()}
     for r, name in names.items():
         facts[f"{r}_rec_begin"] = pm.rec_start(pm.SERIALS[r], name, rec_seconds)

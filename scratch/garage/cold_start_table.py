@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 
 PLAN = {c: 5 for c in "ABCDEFGHIJ"}
+LOAD_LIMIT = 24.0
 PAIRS = {"A": "Mac with Pixel", "B": "Mac with Moto", "C": "Pixel with Moto",
          "D": "Mac with Pixel", "E": "Mac with Moto", "F": "Pixel with Moto",
          "G": "Mac with Pixel, MFSK 240 ms", "H": "Mac with Moto, MFSK 240 ms",
@@ -37,7 +38,8 @@ def main():
     for cell in cells_planned:
         for i in range(1, PLAN[cell] + 1):
             label = f"{block}-{cell}{i}"
-            row = cells.setdefault(cell, {"pass": 0, "planned": PLAN[cell], "receipts": [], "stages": []})
+            row = cells.setdefault(cell, {"pass": 0, "planned": PLAN[cell], "receipts": [], "stages": [],
+                                          "clean": [0, 0], "loaded": [0, 0], "unlogged": [0, 0]})
             if label not in found:
                 print(f"| {cell}{i} | {PAIRS[cell]} | {VOLUME[cell]} | no record | | | | | | | |")
                 row["stages"].append("no record")
@@ -45,9 +47,14 @@ def main():
             name, f = found[label]
             ok = f.get("pass")
             row["pass"] += bool(ok)
+            load = (f.get("load_start") or [None])[0]
+            bucket = "unlogged" if load is None else "loaded" if load > LOAD_LIMIT else "clean"
+            row[bucket][0] += bool(ok)
+            row[bucket][1] += 1
+            tag = "" if bucket != "loaded" else f" (under load {load:.0f})"
             first = True
             for d, v in f["directions"].items():
-                lead = (f"| {cell}{i} | {PAIRS[cell]} | {VOLUME[cell]} | {'pass' if ok else 'FAIL'} " if first
+                lead = (f"| {cell}{i} | {PAIRS[cell]} | {VOLUME[cell]} | {'pass' if ok else 'FAIL'}{tag} " if first
                         else "| | | | ")
                 print(lead + f"| {d} | {fmt(v['t_receiver_found_peer'])} | {fmt(v['t_receiver_connected'])} | "
                       f"{fmt(v['t_received'])} | {fmt(v['t_receipt'])} | {v['stage']} | "
@@ -103,12 +110,16 @@ def main():
               f"{ph('snapshot_receiver_overflows')} | {ph('snapshot_render_underruns')} | {ph('capture_errors')} | "
               f"{f.get('mac_recording', {}).get('status_flags', '-')} | {load_s} |")
     print()
-    print("| Cell | Pair | Volume | Passed by 90 s | Slowest receipt (s) | Failures |")
-    print("|---|---|---|---:|---:|---|")
+    print(f"| Cell | Pair | Volume | Passed by 90 s, all | Load at start <= {LOAD_LIMIT:.0f} | Load above {LOAD_LIMIT:.0f} "
+          "| Load not logged | Slowest receipt (s) | Failures |")
+    print("|---|---|---|---:|---:|---:|---:|---:|---|")
     for cell, row in cells.items():
         slow = max(row["receipts"]) if row["receipts"] else None
-        print(f"| {cell} | {PAIRS[cell]} | {VOLUME[cell]} | {row['pass']} of {row['planned']} | {fmt(slow)} | "
-              f"{'; '.join(row['stages']) or 'none'} |")
+
+        def frac(b):
+            return "-" if not row[b][1] else f"{row[b][0]} of {row[b][1]}"
+        print(f"| {cell} | {PAIRS[cell]} | {VOLUME[cell]} | {row['pass']} of {row['planned']} | {frac('clean')} | "
+              f"{frac('loaded')} | {frac('unlogged')} | {fmt(slow)} | {'; '.join(row['stages']) or 'none'} |")
 
 
 if __name__ == "__main__":
