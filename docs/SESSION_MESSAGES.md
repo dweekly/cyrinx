@@ -148,11 +148,11 @@ Sending:
   message's last frame, so that frame can be decoded before a newer
   announcement supersedes it; a timer plans it then if this endpoint still
   holds the turn (a responder returns the turn instead).
-- A message that would start in what is left of a turn an earlier message
-  used waits for a fresh turn when those frames plus its later rounds cannot
-  finish it and a fresh turn's rounds could. Rounds are counted at what one
-  full turn of this endpoint carries: `frames_per_turn`, and for a responder
-  no more than its own lease holds after an announcement and a return.
+- A message that would start in a turn shorter than a full one waits for a
+  fuller turn when those frames plus its later rounds cannot finish it and a
+  full turn's rounds could. Rounds are counted at what one full turn of this
+  endpoint carries while it owes an acknowledgement (see "When a round is
+  spent" below): `frames_per_turn`, and no more than fit.
 - Nothing is planned in a turn too short for an announcement and one frame
   (an idle poll's lease); the responder returns it with the pending flag and
   the initiator grants a full lease at once. If that next turn is still too
@@ -181,9 +181,11 @@ Sending:
   still incomplete after `max_rounds` rounds ends `partial` (some segments
   played) or `failed` with `RETRIES_EXHAUSTED`.
 - A local `DISCONNECT` or `STOP` cancels every nonterminal transfer at once
-  (outbound: `cancelled` with the stage; inbound: `cancelled` with
-  `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close or a link timeout ends
-  them `partial` or `failed` with `CONNECTION_ENDED` when the connection
+  (outbound: `cancelled` with the stage, except a reliable message sent in
+  full and awaiting its receipt, which ends `unconfirmed`; inbound:
+  `cancelled` with `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close or a
+  link timeout ends them `partial`, `failed` or (sent in full, unanswered)
+  `unconfirmed` with `CONNECTION_ENDED` when the connection
   becomes terminal (`CLOSED` or `FAILED`, not `CLOSING`); a fatal route loss
   ends them with `TRANSPORT_FATAL`. A received close is applied before the
   completion of a message already `rendered`, which then ends `partial`.
@@ -220,9 +222,40 @@ Receiving:
 
 Reliable delivery (C3-22):
 
-- **Rounds.** A round is one turn in which the message sends anything. The
-  receiver acknowledges in its next turn, so with `frames_per_turn` = N it
-  answers after up to N frames (4 by default and in the tests).
+- **When a round is spent (the rule since #220).** A round is one turn in
+  which the message sends anything, and rounds are counted at what a turn
+  carries while this endpoint owes one acknowledgement fragment: on a
+  lossless link a receiver owes at most one per turn (its held segments are
+  contiguous, and one reliable message per direction is in flight), so a
+  peer that keeps an acknowledgement owed every turn cannot starve a message
+  that was admitted. Admission (`frames` at most `max_rounds` such turns) and
+  the partial-turn rule use that count. A turn that holds fewer frames than
+  that, for whatever reason (an earlier message, more acknowledgement
+  fragments, a cancelled message's frame still on the air), is used only if
+  the message can still finish; otherwise the message waits for a fuller
+  turn, counting a starved turn once per turn (more than `max_rounds` ends it
+  `RETRIES_EXHAUSTED`). Nothing is planned while a frame is on the air: a
+  cancelled message frees its slot, not the air, so its replacement is
+  planned at that frame's `TX_DONE` with the time that is really left. An
+  acknowledgement that arrives while an announcement-only round's
+  announcement is still on the air fills that round with what it names as
+  missing, in the frames the turn still holds, without spending another
+  round, and only while a frame slot is left (otherwise it waits for the
+  next round). A receiver sends one acknowledgement per turn: one that falls
+  due later in the turn (a frame decoded after the grant) waits for its next
+  turn, so a turn never owes more than the count assumes. A round's frames
+  carry segments never sent before resends, since the remaining rounds were
+  counted for them. When a message's rounds are spent its peer gets one more
+  full turn (granted at once, without a round) for a receipt owed for a last
+  frame it decoded after returning the turn; only after that does the
+  latency-bound wait for a receipt begin.
+  Cost: a default responder (24,576-tick lease) is admitted three
+  frames per round instead of four, though it still sends four in a turn
+  that owes nothing; a responder whose lease holds a frame only when it owes
+  nothing (11,008 ticks) refuses reliable and best-effort sends up front.
+- **Rounds.** The receiver acknowledges in its next turn, so with
+  `frames_per_turn` = N it answers after up to N frames (4 by default and in
+  the tests).
 - **Sender, each round:** if the last round's acknowledgement arrived, every
   segment it did not confirm goes out, lowest first, packed into as few
   frames as fit; if it did not arrive, only segments never sent go out and
@@ -233,9 +266,12 @@ Reliable delivery (C3-22):
   `turn_latency_ticks` after its last round would have been planned, so a
   receipt sent just before the turn came back still counts. Planning
   reserves the airtime of the acknowledgements owed.
-- **States.** `rendering` at the first `TX_DONE`; `rendered` and
-  `awaitingReceipt` together once every segment was played once; progress
-  (`segments_done`) counts acknowledged segments. A receipt ends it
+- **States.** `rendering` at the first `TX_DONE`; `rendered` once every
+  segment was handed to the sink, and `awaitingReceipt` in the next reducer
+  turn; progress (`segments_done`) counts acknowledged segments. A receipt
+  or refusal that arrives before that turn publishes `awaitingReceipt` first,
+  in the same commit, so an observer always sees rendered, awaitingReceipt,
+  then the outcome (contract section 6.2; the rule since #220). A receipt ends it
   `receiptConfirmed`; a refusal ends it `partial` or `failed`,
   `REMOTE_REFUSED`; `CANCEL` while awaiting is `cancelled`,
   `CANCEL_AFTER_RENDER`.
@@ -253,6 +289,24 @@ Reliable delivery (C3-22):
 - **A lost final receipt** is not a failure: the sender's next round (within
   `max_rounds`) is the announcement, the receiver answers it with the
   receipt again.
+- **Unconfirmed is a result (since #220).** `CYRINX_SESSION_OUTCOME_UNCONFIRMED`
+  (7; the six earlier codes keep their values) ends a reliable outbound
+  message whose every segment was handed to the sink when no acknowledgement
+  arrived after its last frame before it ended: rounds spent
+  (`RETRIES_EXHAUSTED`), the connection ended (`CONNECTION_ENDED`,
+  `TRANSPORT_FATAL`), or a local `DISCONNECT` or `STOP` (`LOCAL_CLOSE`,
+  `STOP_REQUESTED`, where it was `cancelled` before). The message may have
+  arrived. `failed` and `partial` now mean the acknowledgements after the
+  last frame showed that some or all of it is missing; an explicit `CANCEL`
+  stays `cancelled`. On 2026-12-01 over the air three of five short-text
+  runs reported `failed` for messages that had arrived, because the receiver
+  stopped while it owed the receipt; they would now report unconfirmed. The
+  live link passes the code through (`CYRINX_LINK_OUTCOME_UNCONFIRMED`).
+- **A receipt owed at a graceful close (#205).** A `DISCONNECT` of an active
+  connection sends a receipt or refusal still owed for a message that ended
+  here before its `CLOSE`, in this endpoint's turn (the close deadline allows
+  one more control airtime for it), so the sender is confirmed. `STOP` stays
+  an immediate close and sends nothing: its peer reports unconfirmed.
 - **Checks on every acknowledgement**, before any of it is applied: the live
   association; a message id whose direction bit is ours; the head message,
   reliable and not terminal, with that id and the first two digest bytes; a
@@ -272,7 +326,7 @@ Reliable delivery (C3-22):
 | Message length | 1 to `max_message_bytes` (at most 65,536) | `SEND` refused, `TOO_LARGE` |
 | Block size | 9 to 263 bytes (the segment length travels in one byte) | `SEND` refused, `PROFILE_INVALID` |
 | Blocks per frame | 1 to 64 | `SEND` refused, `PROFILE_INVALID` |
-| Segments per message | 1,024; and at most `max_rounds` full turns of frames (`frames_per_turn` each, fewer for a responder whose lease holds fewer) | `SEND` refused, `TOO_LARGE` |
+| Segments per message | 1,024; and at most `max_rounds` full turns of frames (`frames_per_turn` each, fewer when a turn that owes an acknowledgement holds fewer) | `SEND` refused, `TOO_LARGE` |
 | Outbound messages not yet terminal | `outbound_capacity` | `SEND` refused, `QUEUE_FULL` |
 | Unclaimed received messages | `mailbox_capacity` | the next complete message ends `failed`, `MAILBOX_FULL` |
 | Transfer records | 16 | the oldest terminal record that is not in the mailbox and whose last change the live cursor acknowledged is reused (also across `START`); when none is, `SEND` is refused `QUEUE_FULL` and a new inbound message is refused until the cursor acknowledges or its lease runs out. `outbound_capacity + mailbox_capacity` must be at most 14. |

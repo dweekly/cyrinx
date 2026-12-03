@@ -20,8 +20,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
 /// The ten findings of the landing review of the session engine (issue #220),
 /// one deterministic regression each, named for what it shows. A finding the
 /// engine still has is wrapped in `withKnownIssue`, so this file is the one
-/// list of what is still open; when a fix lands, the wrapper must go (Swift
-/// Testing fails a known issue that no longer occurs).
+/// list of what is still open (none now); when a fix lands, the wrapper must
+/// go (Swift Testing fails a known issue that no longer occurs).
 @Suite struct CyrinxSessionFindingsTests {
     // MARK: Lease admission
 
@@ -111,19 +111,24 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
     // MARK: Airtime and retry-round accounting
 
     /// Finding 2. A responder that owes an acknowledgement has room for three
-    /// of its four frames; with one round allowed it must wait for a turn
-    /// that holds them all instead of spending its only round on three.
-    @Test func aTurnShortenedByAnOwedAcknowledgementDoesNotSpendARound() throws {
+    /// of its four frames. Rounds are now counted at what a turn carries
+    /// while it owes one, so with one round the four-frame reply is refused
+    /// up front; with two it is admitted and confirmed, never cut short.
+    @Test(arguments: [UInt32(1), 2])
+    func aTurnShortenedByAnOwedAcknowledgementDoesNotSpendARound(rounds: UInt32) throws {
         let link = try MessageLink(seed: 7) { node, config in
-            if node == 1 { config.max_rounds = 1 }
+            if node == 1 { config.max_rounds = rounds }
         }
         #expect(link.establish())
         link.send(0, [1], reliable: true)
         let reply = link.send(1, messageBytes(44 * 248, seed: 7), reliable: true)
-        link.run(until: link.air.now + 800_000) { link.settled }
-        withKnownIssue("#220 finding 2: the reply ends partial at 33 of 44 segments") {
-            #expect(link.transfer(1, reply.handle)?.outcome == confirmed)
+        if rounds == 1 {
+            #expect(reply.reason == CYRINX_SESSION_REASON_TOO_LARGE.rawValue)
+            return
         }
+        link.run(until: link.air.now + 800_000) { link.settled }
+        #expect(link.transfer(1, reply.handle)?.outcome == confirmed)
+        #expect(link.claimed[0] == [messageBytes(44 * 248, seed: 7)])
     }
 
     /// Finding 3. Cancelling a send frees its queue slot, not the air: the
@@ -141,16 +146,16 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             return frames.count == 2 && frames[1].end > link.air.now
         }
         #expect(onAir)
-        link.air.command(1, CYRINX_SESSION_INPUT_CANCEL) { $0.handle = first.handle }
+        let cancel = link.air.command(1, CYRINX_SESSION_INPUT_CANCEL) { $0.handle = first.handle }
+        try #require(cancel.status == CYRINX_STATUS_OK)
+        #expect(link.transfer(1, first.handle)?.outcome == CYRINX_SESSION_OUTCOME_CANCELLED)
         let bytes = messageBytes(5456, seed: 2)
         let replacement = link.send(1, bytes, reliable: true)
         #expect(replacement.status == CYRINX_STATUS_OK)
         link.run(until: link.air.now + 600_000) { link.transfer(1, replacement.handle)?.state == terminal }
-        withKnownIssue("#220 finding 3: the replacement sends 11 of 22 segments") {
-            #expect(link.transfer(1, replacement.handle)?.outcome == confirmed)
-            let delivered = link.claimed[0] == [bytes]
-            #expect(delivered)
-        }
+        #expect(link.transfer(1, replacement.handle)?.outcome == confirmed)
+        let delivered = link.claimed[0] == [bytes]
+        #expect(delivered)
     }
 
     /// Finding 5. The acknowledgement naming the one missing block arrives
@@ -167,35 +172,40 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         }
         let bytes = messageBytes(2480, seed: 6)
         let sent = link.send(0, bytes, reliable: true)
+        try #require(sent.status == CYRINX_STATUS_OK)
         link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
-        withKnownIssue("#220 finding 5: ends partial at 9 of 10 segments") {
-            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-            let delivered = link.claimed[1] == [bytes]
-            #expect(delivered)
-        }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        let delivered = link.claimed[1] == [bytes]
+        #expect(delivered)
+        #expect(!first)  // the first frame's lost block did happen
     }
 
     // MARK: Playout time against enqueue time
 
     /// Finding 10. TX_DONE says the sink took the last sample, not that it
-    /// played: here the grant plays 200 ticks after its TX_DONE and each
-    /// frame takes 2,000 ticks to decode, so a return answering at once is
-    /// decoded 5,530 ticks after the grant's TX_DONE. The engine must not
-    /// reclaim the turn (and discard that return) before it can arrive.
-    @Test func aReturnDelayedBySinkBufferingIsNotDiscarded() throws {
+    /// played. The rule now (docs/SESSION_ENGINE.md, "Playout against
+    /// enqueue time"): `turn_latency_ticks` bounds everything from TX_DONE to
+    /// the peer's decoded message, sink buffering included. Here the grant
+    /// plays 200 ticks after its TX_DONE. With decoding at 1,800 ticks the
+    /// sum is the 2,000-tick bound and no return is ever discarded; at the
+    /// reviewer's 2,000 ticks the sum exceeds the bound, a return answering
+    /// at once is decoded 5,530 ticks after the grant's TX_DONE, past the
+    /// reclaim at 5,281, and the turn is reclaimed: outside the stated bound,
+    /// where the engine promises nothing (the negative control).
+    @Test(arguments: [UInt64(1800), 2000])
+    func aReturnDelayedBySinkBufferingIsNotDiscarded(decode: UInt64) throws {
         let link = try MessageLink(seed: 10) { _, config in config.control_airtime_ticks = 1130 }
         link.air.faults.airtime = 1130
         #expect(link.establish())
         link.air.outputLatency = 200
-        link.air.faults.minDelay = 2000
-        link.air.faults.maxDelay = 2000
+        link.air.faults.minDelay = decode
+        link.air.faults.maxDelay = decode
         let before = link.nodes[0].snapshot()
         link.run(until: link.air.now + 100_000)
         let after = link.nodes[0].snapshot()
-        withKnownIssue("#220 finding 10: every idle return arrives after reclaim") {
-            #expect(after.turns_reclaimed == before.turns_reclaimed)
-            #expect(after.turn_rejected == before.turn_rejected)
-        }
+        let inside = link.air.outputLatency + decode <= 2000
+        #expect((after.turns_reclaimed == before.turns_reclaimed) == inside)
+        #expect((after.turn_rejected == before.turn_rejected) == inside)
     }
 
     // MARK: Observable receipt and liveness transitions
@@ -225,11 +235,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
                 failedAt = pair.engine.now
             }
         }
-        withKnownIssue("#220 finding 7: a second request at 54,283") {
-            #expect(requests == 1)
-            #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
-            #expect(failedAt == replyBy)
-        }
+        #expect(requests == 1)
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+        #expect(failedAt == replyBy)
     }
 
     /// Finding 8. A receipt that arrives before the timer publishes
@@ -238,7 +246,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
     @Test func aReceiptBeforeTheAwaitingTimerStillPublishesAwaitingReceipt() throws {
         let link = try MessageLink(seed: 12)
         #expect(link.establish())
-        let cursor = link.nodes[0].subscribe().0.handle
+        let subscribed = link.nodes[0].subscribe().0
+        try #require(subscribed.status == CYRINX_STATUS_OK)
+        let cursor = subscribed.handle
         var states: [UInt32] = []
         var id: UInt64 = 0
         var injected = false
@@ -266,9 +276,8 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         id = link.send(0, bytes, reliable: true).handle
         link.run(until: link.air.now + 100_000) { link.transfer(0, id)?.state == terminal }
         #expect(injected && link.transfer(0, id)?.outcome == confirmed)
-        withKnownIssue("#220 finding 8: rendered then terminal, awaitingReceipt skipped") {
-            #expect(states.suffix(3) == [3, 4, terminal])
-        }
+        #expect(states.contains(3) && states.last == terminal)  // the cursor saw both ends
+        #expect(states.suffix(3) == [3, 4, terminal])
     }
 
     /// Finding 9. Only accepted message traffic (or a recognized repeat)
@@ -318,8 +327,144 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
             link.inject(0, blocks: [makeBlock(tag: peerTag, id: direction | 901, index: 0, segment: [9])])
         }
         let failed = try failedAt(link)
-        withKnownIssue("#220 finding 9: \(forgery) postpones the link timeout") {
-            #expect(failed == timeout)
+        #expect(failed == timeout)
+    }
+}
+
+/// Inputs the reviewers of the fixes found beyond the ten findings.
+@Suite struct CyrinxSessionFindingsReviewTests {
+    /// Review of #244: a send arriving after idle time has shortened the
+    /// initiator's turn (it bounds each turn by its own link deadline) must
+    /// not spend its only round on the frames that still fit: it is refused
+    /// up front, or it waits for a full turn and is confirmed.
+    @Test(arguments: [UInt64(0), 4000, 5000])
+    func aLateSendInAShortenedTurnIsNotCutShort(after idle: UInt64) throws {
+        let link = try MessageLink(seed: 7) { _, config in
+            config.frames_per_turn = 16
+            config.turn_lease_ticks = 11008
+            config.link_timeout_ticks = 50_000
+            config.max_rounds = 1
         }
+        #expect(link.establish())
+        link.run(until: link.air.now + idle)
+        let bytes = messageBytes(16_368, seed: 7)
+        let sent = link.send(0, bytes, reliable: true)
+        guard sent.status == CYRINX_STATUS_OK else {
+            #expect(sent.reason == CYRINX_SESSION_REASON_TOO_LARGE.rawValue)
+            return
+        }
+        link.run(until: link.air.now + 600_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        let delivered = link.claimed[1] == [bytes]
+        #expect(delivered)
+    }
+
+    /// The review of #248's schedules: a 7,936-tick lease, 1,130-tick control
+    /// and 4,500-tick bulk airtimes, the initiator's link timeout `timeout`,
+    /// and one bulk delivery from endpoint 0 (the `ordinal`th, from 1)
+    /// delayed by `delay` ticks inside the latency bound `latency`.
+    private func shortTurns(
+        timeout: UInt64, latency: UInt64, rounds: [UInt32], ordinal: Int, delay: UInt64
+    ) throws -> MessageLink {
+        let link = try MessageLink(seed: 7) { node, config in
+            (config.turn_lease_ticks, config.control_airtime_ticks) = (7936, 1130)
+            config.turn_latency_ticks = latency
+            config.max_rounds = rounds[node]
+            if node == 0 { config.link_timeout_ticks = timeout }
+        }
+        link.air.faults.airtime = 1130
+        link.air.bulkAirtime = 4500
+        #expect(link.establish())
+        let air = link.air
+        air.deliveryOverride = { index, _ in
+            let frame = air.frames[index]
+            guard frame.sender == 0, frame.bulk != nil else { return nil }
+            let seen = air.frames[...index].filter { $0.sender == 0 && $0.bulk != nil }.count
+            return seen == ordinal ? (frame.end + delay, false) : nil
+        }
+        return link
+    }
+
+    /// Ends confirmed and delivered, or was refused up front.
+    private func expectConfirmed(_ link: MessageLink, _ node: Int, _ sent: SessionStep, _ bytes: [UInt8]) {
+        guard sent.status == CYRINX_STATUS_OK else {
+            #expect(sent.reason != 0)
+            return
+        }
+        link.run(until: link.air.now + 800_000) { link.settled }
+        #expect(link.transfer(node, sent.handle)?.outcome == confirmed)
+        let delivered = link.claimed[1 - node].contains(bytes)
+        #expect(delivered)
+    }
+
+    /// The grant arrives before the third frame is decoded, so the responder
+    /// owes a second acknowledgement in that turn: it waits for the next.
+    @Test func aSecondAcknowledgementInOneTurnWaitsForTheNext() throws {
+        let link = try shortTurns(timeout: 32_000, latency: 2000, rounds: [2, 1], ordinal: 3, delay: 1900)
+        defer { link.air.deliveryOverride = { _, _ in nil } }
+        let bytes = messageBytes(4 * 11 * 248, seed: 1)
+        let sent = link.send(0, bytes, reliable: true)
+        let reply = link.send(1, [1], reliable: true)
+        expectConfirmed(link, 0, sent, bytes)
+        expectConfirmed(link, 1, reply, [1])
+    }
+
+    /// An early acknowledgement names a frame still decoding as missing:
+    /// segments never sent go first, so the last round is not spent on it.
+    @Test func neverSentSegmentsGoBeforeResends() throws {
+        let link = try shortTurns(timeout: 34_000, latency: 3000, rounds: [2, 16], ordinal: 3, delay: 2500)
+        defer { link.air.deliveryOverride = { _, _ in nil } }
+        let bytes = messageBytes(6 * 11 * 248, seed: 2)
+        expectConfirmed(link, 0, link.send(0, bytes, reliable: true), bytes)
+    }
+
+    /// The last frame is decoded after the responder returned the turn: the
+    /// peer gets one more turn for its receipt before the message ends.
+    @Test func aLateReceiptAfterTheLastRoundStillCounts() throws {
+        let link = try shortTurns(timeout: 34_000, latency: 3000, rounds: [2, 16], ordinal: 4, delay: 2500)
+        defer { link.air.deliveryOverride = { _, _ in nil } }
+        let bytes = messageBytes(4 * 11 * 248, seed: 3)
+        expectConfirmed(link, 0, link.send(0, bytes, reliable: true), bytes)
+    }
+
+    /// Review of #253: the grace turn is granted before the only frame can
+    /// decode; it does not count, so the receipt owed after decoding still
+    /// gets its turn.
+    @Test func anEarlyGraceTurnDoesNotCount() throws {
+        let link = try shortTurns(timeout: 90_000, latency: 5500, rounds: [1, 16], ordinal: 1, delay: 5000)
+        defer { link.air.deliveryOverride = { _, _ in nil } }
+        expectConfirmed(link, 0, link.send(0, [9], reliable: true), [9])
+    }
+
+    /// An acknowledgement arriving while round two's data frame is on the
+    /// air is kept for round three (no slot was left to use it in round two).
+    @Test func aLateAcknowledgementWithNoSlotLeftIsKept() throws {
+        let link = try MessageLink(seed: 7) { _, config in
+            config.frames_per_turn = 1
+            config.max_rounds = 3
+            config.turn_latency_ticks = 4000
+        }
+        #expect(link.establish())
+        var firstFrame = true
+        link.air.blockFaults = { _, count in
+            defer { firstFrame = false }
+            return (0..<count).map { !(firstFrame && $0 == 0) }
+        }
+        var acks = 0
+        let air = link.air
+        air.deliveryOverride = { index, _ in
+            let frame = air.frames[index]
+            guard frame.sender == 1, frame.bulk == nil, wireType(frame.bytes) == 8 else { return nil }
+            return air.frames[...index].filter { $0.sender == 1 && $0.bulk == nil && wireType($0.bytes) == 8 }
+                .count == 1 ? (frame.end + 3750, false) : nil
+        }
+        link.air.dropFrame = { sender, bytes, bulk in
+            guard sender == 1, !bulk, wireType(bytes) == 8 else { return false }
+            acks += 1
+            return acks == 2
+        }
+        defer { link.air.deliveryOverride = { _, _ in nil } }
+        let bytes = messageBytes(12 * 248, seed: 4)
+        expectConfirmed(link, 0, link.send(0, bytes, reliable: true), bytes)
     }
 }

@@ -50,7 +50,8 @@ static bool lifetime_over(const cyrinx_session_engine_t *session) {
 }
 
 static bool requests_spent(const cyrinx_session_engine_t *session) {
-    return session->conn.attempts >= session->establish_attempts || lifetime_over(session);
+    return session->conn.last_request || session->conn.attempts >= session->establish_attempts ||
+           lifetime_over(session);
 }
 
 /* Entries `peer` holds that are still live, and the oldest of them. */
@@ -276,9 +277,10 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
         /* Tell the peer, in our turn; give up after one lease and latency
          * (the responder may have to wait for a grant). */
         conn->close_pending = true;
-        conn->deadline = session_add_ticks(
-            session->now, session_add_ticks(session->turn_lease_ticks,
-                                            session->turn_latency_ticks + session->control_airtime_ticks));
+        conn->deadline =
+            session_add_ticks(session->now, session_add_ticks(session->turn_lease_ticks,
+                                                              session->turn_latency_ticks +
+                                                                  2u * session->control_airtime_ticks));
     } else {
         /* Still establishing: nothing to tell; the peer's attempt times out. */
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, CYRINX_SESSION_REASON_LOCAL_CLOSE);
@@ -461,7 +463,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
                     session_add_ticks(session->now, session_jitter(session, session->lbt_guard_ticks));
                 uint64_t lands =
                     session_add_ticks(soon, session->control_airtime_ticks + session->turn_latency_ticks);
-                if (conn->attempts < session->establish_attempts && soon < conn->next_request_at &&
+                if (!requests_spent(session) && soon < conn->next_request_at &&
                     lands <= session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
                     conn->next_request_at = soon;
                 }
@@ -724,6 +726,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->close_pending) {
+        if (session_transfer_flush_receipt(session, UINT64_MAX)) {
+            return; /* the receipt owed first, then CLOSE (#205) */
+        }
         conn->close_pending = false;
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
         return;
@@ -735,7 +740,7 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
-        (conn->data_turn || session->now >= conn->next_poll_at)) {
+        (conn->data_turn || session->now >= conn->next_poll_at || session_transfer_grace(session))) {
         conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
         if (conn->turn_sequence == 0) {
             conn->turn_sequence = 1;
@@ -745,8 +750,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         /* An idle poll lends only enough for a return, so a lost grant costs
          * little; a peer that said it has something to send gets the full
          * lease. */
-        conn->granted_lease =
-            conn->peer_pending || conn->data_turn ? session->turn_lease_ticks : idle_lease(session);
+        conn->granted_lease = conn->peer_pending || conn->data_turn || session_transfer_grace(session)
+                                  ? session->turn_lease_ticks
+                                  : idle_lease(session);
         conn->data_turn = false;
         transmit_turn(session, SESSION_WIRE_GRANT, (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT),
                       conn->turn_sequence);
@@ -769,6 +775,9 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         return;
     }
     if (conn->close_pending) {
+        if (session_transfer_flush_receipt(session, left - session->control_airtime_ticks)) {
+            return; /* the receipt owed first, then CLOSE if the lease still holds it (#205) */
+        }
         conn->close_pending = false;
         conn->turn = CYRINX_SESSION_TURN_REMOTE;
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
@@ -840,8 +849,10 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
                               session->control_airtime_ticks + session->turn_latency_ticks) >
                 session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {
             /* The last request (by count or by lifetime): no retry follows,
-             * so only its reply window is armed, not an unused backoff. */
+             * so only its reply window is armed, not an unused backoff, and
+             * the attempt ends there unless the reply comes (#220). */
             conn->next_request_at = conn->reply_by;
+            conn->last_request = true;
         }
     } else if (message == SESSION_WIRE_ASSOC_ACCEPT && conn->timing_refused) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE);

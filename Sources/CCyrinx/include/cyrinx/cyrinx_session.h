@@ -158,7 +158,7 @@ typedef struct cyrinx_session_config {
     /* ---- Version 3: connections, turns and messages (docs/SESSION_ENGINE.md).
      * Durations are ticks, each 1 to CYRINX_SESSION_MAX_DURATION_TICKS. */
     uint64_t turn_lease_ticks;         /* a granted turn's length: a multiple of 256, at most 65280 */
-    uint64_t turn_latency_ticks;       /* bound on frame end to delivery, added before reclaiming */
+    uint64_t turn_latency_ticks;       /* bound on TX_DONE to the peer's decode, sink buffering included */
     uint64_t idle_poll_ticks;          /* initiator: an idle turn is offered this often */
     uint64_t link_timeout_ticks;       /* nothing valid from the peer this long fails the connection */
     uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter */
@@ -420,6 +420,13 @@ typedef enum {
 #define CYRINX_SESSION_OUTCOME_PARTIAL 4u
 #define CYRINX_SESSION_OUTCOME_FAILED 5u
 #define CYRINX_SESSION_OUTCOME_CANCELLED 6u
+/* Outbound, reliable: every segment was handed to the sink and no
+ * acknowledgement arrived after the last of them before the transfer ended
+ * (rounds spent, the connection ended, or a local DISCONNECT or STOP). The
+ * message may or may not have been delivered; the reason says why it ended.
+ * Distinct from FAILED, which the sender reports only with evidence that it
+ * was not delivered (#220). */
+#define CYRINX_SESSION_OUTCOME_UNCONFIRMED 7u
 
 #define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u /* the advertised security mechanism changed */
 #define CYRINX_SESSION_PEER_LIVENESS 2u         /* nothing advertised changed; heard again */

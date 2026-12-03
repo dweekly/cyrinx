@@ -138,7 +138,10 @@ enum Reliable {
         let lost = try Reliable.run(seed: 63, size: 3000, maxRounds: 4) { air in
             air.dropFrame = { _, _, bulk in bulk }
         }
-        #expect(lost.sender?.outcome == CYRINX_SESSION_OUTCOME_FAILED && lost.sender?.rounds == 4)
+        // Every segment was handed to the sink and the last round's frames drew
+        // no acknowledgement: the sender cannot tell whether they completed the
+        // message, so it reports unconfirmed, not failed (#220).
+        #expect(lost.sender?.outcome == CYRINX_SESSION_OUTCOME_UNCONFIRMED && lost.sender?.rounds == 4)
         #expect(lost.sender?.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
         // Every frame loses its first block: the rest is acknowledged, so the outcome is partial.
         let stuck = try Reliable.run(seed: 64, size: 3000, maxRounds: 4) { air in
@@ -306,7 +309,7 @@ enum Reliable {
 
     @Test func owedAcknowledgementsAreBudgetedBeforeAResponderSpendsARound() throws {
         let link = try MessageLink(seed: 7) { node, config in
-            config.turn_lease_ticks = 11008
+            config.turn_lease_ticks = 15360
             if node == 1 { config.max_rounds = 1 }
         }
         #expect(link.establish())
@@ -322,15 +325,23 @@ enum Reliable {
         #expect(link.claimed[0] == [[42]])
     }
 
-    /// A responder whose 11,008-tick lease holds an announcement, a frame
-    /// and a return only when it owes no acknowledgement. `busy`: the
-    /// initiator keeps reliable messages coming, so one is owed every turn.
-    private func starvedReply(busy: Bool) throws -> cyrinx_session_transfer_view_t? {
+    /// A responder whose lease holds an announcement, a frame and a return
+    /// (11,008 ticks: only when it owes no acknowledgement; 15,360: also
+    /// when it owes one). `busy`: the initiator keeps reliable messages
+    /// coming, so one is owed every turn.
+    private func starvedReply(busy: Bool, lease: UInt64 = 15360) throws -> cyrinx_session_transfer_view_t? {
         let link = try MessageLink(seed: 11) { _, config in
-            config.turn_lease_ticks = 11008
+            config.turn_lease_ticks = lease
             config.max_rounds = 3
         }
         #expect(link.establish())
+        if lease == 11008 {
+            // Its turns carry no frame while it owes an acknowledgement:
+            // refused up front (#220), not accepted and then starved.
+            #expect(
+                link.send(1, [42], reliable: true).reason == CYRINX_SESSION_REASON_PROFILE_INVALID.rawValue)
+            return nil
+        }
         if busy {
             for index in 0..<4 {
                 link.send(0, messageBytes(8 * 11 * 248, seed: UInt64(index)), reliable: true)
@@ -342,11 +353,11 @@ enum Reliable {
     }
 
     @Test func owedAcknowledgementsEveryTurnStillEndTheMessageWithinTheRoundLimit() throws {
-        let starved = try #require(try starvedReply(busy: true))
-        #expect(
-            starved.state == terminal && starved.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
-        #expect(starved.rounds <= 3)  // ended by max_rounds + 1 starved turns, rounds unspent
-        // Control: the same responder and lease with a quiet peer delivers.
+        #expect(try starvedReply(busy: true, lease: 11008) == nil)
+        // Rounds are counted at what a turn carries while it owes an
+        // acknowledgement, so an admitted reply is not starved by a busy peer.
+        let busy = try #require(try starvedReply(busy: true))
+        #expect(busy.outcome == confirmed && busy.rounds <= 3)
         #expect(try starvedReply(busy: false)?.outcome == confirmed)
     }
 
