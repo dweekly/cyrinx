@@ -93,9 +93,17 @@ second room.
   133; the live link's self-echo margin defaults to 9600 samples (200 ms).
 - **Not checked, and cheap to test digitally:** Gemini's claim that a reflection stronger
   than the direct path makes the decoder lock late and fail even inside a 171 ms guard;
-  that 200 ms is shorter than the phones' own output latency (321 to 342 ms by the gate
-  evidence note), so a device hears its own transmission after the gate reopens; that the
+  that 200 ms is shorter than the phones' own output latency, so a device hears its
+  own transmission after the gate reopens. The 321 and 342 ms figures in the gate
+  evidence note are output buffer capacities when full, not measured playout delay; a
+  digital test may use them only as hypothetical delays, and the defect is not
+  reproduced on a phone until a playback timestamp or loopback measurement shows it; that the
   Mac plays identical audio from both speakers.
+- Gemini's diagnosis of the MFSK uplink failure rests on a wrong symbol length: it
+  describes 2.5 ms symbols smeared by a 40 ms tail, where `docs/CONTROL_BEARER.md` gives
+  the tested geometry 120 ms symbols with a 45 ms detector skip. Its reason for
+  replacing the bearer is therefore not established; the control comparison must not
+  take it as given.
 - Gemini misquoted the statement in places (a "25 cm" placement, phone model names, the
   order of the proposed steps). Its physics numbers for motion and thermal drift are
   calculations, not measurements here. Codex makes the same motion point and says plainly

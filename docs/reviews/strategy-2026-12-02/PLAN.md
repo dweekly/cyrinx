@@ -34,8 +34,11 @@ second. The iPhone is in scope for measurement; whether it is in the 3.0 envelop
   outcome, reproducible from retained recordings and logs named in it.
 - Lanes 2 and 3: each claimed defect has a test that fails before its fix and passes
   after, or a written result that it does not reproduce.
-- Lane 4: each challenger compared with its baseline on the same recordings, with the
-  method and split written before the comparison is run.
+- Lane 4: the method and split written before any scored run. A receiver-only change is
+  compared on identical recorded audio. Different waveforms cannot be: a recording of one
+  waveform says nothing about another that was never played there, so they are compared
+  by synthesizing each through the same measured impulse responses and noise, labelled
+  simulated, and then by paired over-the-air trials.
 
 **Out of scope.** A second room, the sealed corpus, live sounding sweeps, new chat
 features, any change to registered profile numbers already released, an iOS streaming
