@@ -131,32 +131,6 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         #expect(link.claimed[0] == [messageBytes(44 * 248, seed: 7)])
     }
 
-    /// Review of #244: a send arriving after idle time has shortened the
-    /// initiator's turn (it bounds each turn by its own link deadline) must
-    /// not spend its only round on the frames that still fit: it is refused
-    /// up front, or it waits for a full turn and is confirmed.
-    @Test(arguments: [UInt64(0), 4000, 5000])
-    func aLateSendInAShortenedTurnIsNotCutShort(after idle: UInt64) throws {
-        let link = try MessageLink(seed: 7) { _, config in
-            config.frames_per_turn = 16
-            config.turn_lease_ticks = 11008
-            config.link_timeout_ticks = 50_000
-            config.max_rounds = 1
-        }
-        #expect(link.establish())
-        link.run(until: link.air.now + idle)
-        let bytes = messageBytes(16_368, seed: 7)
-        let sent = link.send(0, bytes, reliable: true)
-        guard sent.status == CYRINX_STATUS_OK else {
-            #expect(sent.reason == CYRINX_SESSION_REASON_TOO_LARGE.rawValue)
-            return
-        }
-        link.run(until: link.air.now + 600_000) { link.transfer(0, sent.handle)?.state == terminal }
-        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
-        let delivered = link.claimed[1] == [bytes]
-        #expect(delivered)
-    }
-
     /// Finding 3. Cancelling a send frees its queue slot, not the air: the
     /// replacement must be planned once the frame on the air has ended.
     @Test func aReplacementIsPlannedAfterTheCancelledFrameLeavesTheAir() throws {
@@ -354,5 +328,34 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         }
         let failed = try failedAt(link)
         #expect(failed == timeout)
+    }
+}
+
+/// Inputs the reviewers of the fixes found beyond the ten findings.
+@Suite struct CyrinxSessionFindingsReviewTests {
+    /// Review of #244: a send arriving after idle time has shortened the
+    /// initiator's turn (it bounds each turn by its own link deadline) must
+    /// not spend its only round on the frames that still fit: it is refused
+    /// up front, or it waits for a full turn and is confirmed.
+    @Test(arguments: [UInt64(0), 4000, 5000])
+    func aLateSendInAShortenedTurnIsNotCutShort(after idle: UInt64) throws {
+        let link = try MessageLink(seed: 7) { _, config in
+            config.frames_per_turn = 16
+            config.turn_lease_ticks = 11008
+            config.link_timeout_ticks = 50_000
+            config.max_rounds = 1
+        }
+        #expect(link.establish())
+        link.run(until: link.air.now + idle)
+        let bytes = messageBytes(16_368, seed: 7)
+        let sent = link.send(0, bytes, reliable: true)
+        guard sent.status == CYRINX_STATUS_OK else {
+            #expect(sent.reason == CYRINX_SESSION_REASON_TOO_LARGE.rawValue)
+            return
+        }
+        link.run(until: link.air.now + 600_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        let delivered = link.claimed[1] == [bytes]
+        #expect(delivered)
     }
 }
