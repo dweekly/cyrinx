@@ -59,10 +59,11 @@ def test_qpsk_mapping_is_signed():
     assert np.allclose(v * np.sqrt(2), [1 - 1j, -1 + 1j])
 
 
-def test_bearer_scan_finds_a_frame_between_window_starts():
-    """Review of run 1: a frame 2.2 s into silence was stepped over by the old stride."""
+@pytest.mark.parametrize("offset_s", [0.0, 1.25, 2.2, 3.7])
+def test_bearer_scan_finds_a_frame_at_any_offset(offset_s):
+    """Reviews of runs 1 and 2: frames 2.2 s and 1.25 s into silence fell between windows."""
     w = spike.tx("frame-bearer", bytes(range(16)), "m2p")
-    x = np.concatenate([np.zeros(int(2.2 * SR)), w, np.zeros(3 * SR)])
+    x = np.concatenate([np.zeros(int(offset_s * SR)), w, np.zeros(3 * SR)])
     assert spike.bearer_scan(x, "m2p")
 
 

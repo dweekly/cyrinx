@@ -144,6 +144,10 @@ def _to_receiver_clock(x, ppm):
 
 
 def score_links(inventory):
+    # clib rebuilds the ladder frames; point it at this checkout's core (built by clib_core) so a
+    # standalone run needs no separately built codec library.
+    import clib_core
+    os.environ.setdefault("CYRINX_BULK_CODEC_PATH", clib_core.lib()._name)
     import clib
     import linkprobe
     import resample_replay

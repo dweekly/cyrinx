@@ -160,13 +160,18 @@ def run_trial(task):
 
 # --------------------------------------------------------------------------- false acquisition
 def bearer_scan(x, d):
-    """The frame bearer over long audio: windows of one frame plus 1 s, every half frame (the
-    preregistered stride; run 1 stepped by half the window, 2.48 s for profile 12, which could
-    step over a frame). Returns the start of each window that delivered a control message."""
+    """The frame bearer over long audio, every half frame (the preregistered stride). Each window
+    holds one frame plus one stride plus 1 s, so a frame starting anywhere lies wholly inside some
+    window, and a last window is aligned to the end of the audio (amendment after review round 2:
+    run 2's windows of one frame plus 1 s left blind intervals between starts; run 1 also stepped
+    by half the window). Returns the start of each window that delivered a control message."""
     import bearer
-    n = bearer.frame_samples(d) + SR
-    return [a for a in range(0, max(1, len(x) - n + 1), bearer.frame_samples(d) // 2)
-            if bearer.decode(x[a:a + n], d) is not None]
+    stride = bearer.frame_samples(d) // 2
+    n = bearer.frame_samples(d) + stride + SR
+    starts = list(range(0, max(1, len(x) - n + 1), stride))
+    if len(x) > n and starts[-1] != len(x) - n:
+        starts.append(len(x) - n)
+    return [a for a in starts if bearer.decode(x[a:a + n], d) is not None]
 
 
 def fa_task(task):
@@ -225,8 +230,13 @@ def run(a):
         import channels
         c311 = channels.c311()
         absent = c311.missing_inputs()
-        if absent:
-            raise SystemExit(f"false-acquisition corpora incomplete, refusing to score: {absent}")
+        _, fa_meta = c311.fa_tasks()
+        gaps = c311.fa_inventory_gaps(fa_meta)
+        if abs(fa_meta["retained_bulk_ofdm_s"] - c311.FA_EXPECTED_S["retained-bulk-ofdm"]) > 1.0 / SR:
+            gaps.append(f"retained bulk OFDM {fa_meta['retained_bulk_ofdm_s']:.3f} s of "
+                        f"{c311.FA_EXPECTED_S['retained-bulk-ofdm']:.3f} s")
+        if absent or gaps:
+            raise SystemExit(f"false-acquisition corpora incomplete, refusing to score: {absent + gaps}")
         for stem in c311.CROSSCAL + [c311.SELFCAL] + c311.LADDERS:
             fa_inputs[Path(c311.npz(stem)).name] = channels.sha256(c311.npz(stem))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
