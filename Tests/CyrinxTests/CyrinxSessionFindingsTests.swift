@@ -1,0 +1,316 @@
+import CCyrinx
+import Foundation
+import Testing
+
+private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
+private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
+
+/// Run `link` in steps of `step` ticks until `done` or `limit` ticks from now.
+@discardableResult
+private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64, _ done: () -> Bool) -> Bool {
+    let limit = link.air.now + span
+    while link.air.now < limit {
+        link.air.run(until: link.air.now + step)
+        link.drainMailboxes()
+        if done() { return true }
+    }
+    return false
+}
+
+/// The ten findings of the landing review of the session engine (issue #220),
+/// one deterministic regression each, named for what it shows. A finding the
+/// engine still has is wrapped in `withKnownIssue`, so this file is the one
+/// list of what is still open; when a fix lands, the wrapper must go (Swift
+/// Testing fails a known issue that no longer occurs).
+@Suite struct CyrinxSessionFindingsTests {
+    // MARK: Lease admission
+
+    /// Finding 1. A 4,096-tick initiator lease leaves its responder 896 ticks
+    /// after the return: a receipt never fits, whatever the retries. A
+    /// reliable send in that direction must be refused up front or confirmed.
+    @Test func aReliableSendThePeerCannotAnswerIsRefusedUpFront() throws {
+        let link = try MessageLink(seed: 94) { node, config in
+            if node == 0 { config.turn_lease_ticks = 4096 }
+            config.max_rounds = 3
+        }
+        #expect(link.establish())
+        let sent = link.send(0, [7], reliable: true)
+        guard sent.status == CYRINX_STATUS_OK else {
+            #expect(sent.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
+            return
+        }
+        link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.claimed[1] == [[7]])
+        withKnownIssue("#220 finding 1: accepted, delivered, never confirmed") {
+            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        }
+    }
+
+    /// Finding 6. The initiator polls every 35,000 ticks; its responder
+    /// times out after 11,000. The pair must poll in time or be refused
+    /// before either side reports active.
+    @Test func anIdlePollSlowerThanThePeersTimeoutIsRefusedBeforeActive() throws {
+        let link = try MessageLink(seed: 7) { node, config in
+            if node == 0 {
+                config.idle_poll_ticks = 35_000
+            } else {
+                (config.turn_lease_ticks, config.control_airtime_ticks, config.idle_poll_ticks) = (
+                    1280, 1130, 100
+                )
+                config.link_timeout_ticks = 11_000
+            }
+        }
+        let active = link.establish(limit: 200_000)
+        let failed = link.nodes.map { $0.snapshot().connection.reason }
+        if !active {
+            // Refused: neither side may have reported active.
+            #expect(
+                !link.air.connectionLog.contains { $0.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue })
+            #expect(failed.allSatisfy { $0 == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue })
+            return
+        }
+        link.run(until: link.air.now + 150_000)
+        withKnownIssue("#220 finding 6: the responder times out between polls") {
+            #expect(
+                link.nodes.allSatisfy {
+                    $0.snapshot().connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
+                })
+        }
+    }
+
+    /// Finding 4. Sixteen frames per turn under a 44,000-tick link timeout:
+    /// the initiator must leave its peer time to answer before its own
+    /// liveness deadline, or refuse the send.
+    @Test func anInitiatorBurstLeavesThePeerTimeToAnswer() throws {
+        let link = try MessageLink(seed: 7) { _, config in
+            config.frames_per_turn = 16
+            config.turn_lease_ticks = 11008
+            config.link_timeout_ticks = 44_000
+        }
+        #expect(link.establish())
+        let bytes = messageBytes(43_648, seed: 7)
+        let sent = link.send(0, bytes, reliable: true)
+        guard sent.status == CYRINX_STATUS_OK else { return }
+        link.run(until: link.air.now + 1_500_000) { link.transfer(0, sent.handle)?.state == terminal }
+        withKnownIssue("#220 finding 4: the sender's own link times out during its burst") {
+            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+            let delivered = link.claimed[1] == [bytes]
+            #expect(delivered)
+        }
+    }
+
+    // MARK: Airtime and retry-round accounting
+
+    /// Finding 2. A responder that owes an acknowledgement has room for three
+    /// of its four frames; with one round allowed it must wait for a turn
+    /// that holds them all instead of spending its only round on three.
+    @Test func aTurnShortenedByAnOwedAcknowledgementDoesNotSpendARound() throws {
+        let link = try MessageLink(seed: 7) { node, config in
+            if node == 1 { config.max_rounds = 1 }
+        }
+        #expect(link.establish())
+        link.send(0, [1], reliable: true)
+        let reply = link.send(1, messageBytes(44 * 248, seed: 7), reliable: true)
+        link.run(until: link.air.now + 800_000) { link.settled }
+        withKnownIssue("#220 finding 2: the reply ends partial at 33 of 44 segments") {
+            #expect(link.transfer(1, reply.handle)?.outcome == confirmed)
+        }
+    }
+
+    /// Finding 3. Cancelling a send frees its queue slot, not the air: the
+    /// replacement must be planned once the frame on the air has ended.
+    @Test func aReplacementIsPlannedAfterTheCancelledFrameLeavesTheAir() throws {
+        let link = try MessageLink(seed: 108) { node, config in
+            if node == 1 { config.max_rounds = 1 }
+        }
+        link.air.bulkAirtime = 4500
+        link.air.faults.airtime = 3200
+        #expect(link.establish())
+        let first = link.send(1, messageBytes(3 * 11 * 248, seed: 1), reliable: true)
+        let onAir = runFinely(link, for: 400_000) {
+            let frames = link.air.frames.filter { $0.sender == 1 && $0.bulk != nil }
+            return frames.count == 2 && frames[1].end > link.air.now
+        }
+        #expect(onAir)
+        link.air.command(1, CYRINX_SESSION_INPUT_CANCEL) { $0.handle = first.handle }
+        let bytes = messageBytes(5456, seed: 2)
+        let replacement = link.send(1, bytes, reliable: true)
+        #expect(replacement.status == CYRINX_STATUS_OK)
+        link.run(until: link.air.now + 600_000) { link.transfer(1, replacement.handle)?.state == terminal }
+        withKnownIssue("#220 finding 3: the replacement sends 11 of 22 segments") {
+            #expect(link.transfer(1, replacement.handle)?.outcome == confirmed)
+            let delivered = link.claimed[0] == [bytes]
+            #expect(delivered)
+        }
+    }
+
+    /// Finding 5. The acknowledgement naming the one missing block arrives
+    /// while the announcement-only retry is still on the air: the repair
+    /// must still go out in that round.
+    @Test func anAcknowledgementDuringAnAnnouncementOnlyRetryIsUsed() throws {
+        let link = try MessageLink(seed: 6) { _, config in config.max_rounds = 2 }
+        #expect(link.establish())
+        link.air.faults.maxDelay = 2000
+        var first = true
+        link.air.blockFaults = { _, count in
+            defer { first = false }
+            return (0..<count).map { !(first && $0 == 0) }
+        }
+        let bytes = messageBytes(2480, seed: 6)
+        let sent = link.send(0, bytes, reliable: true)
+        link.run(until: link.air.now + 400_000) { link.transfer(0, sent.handle)?.state == terminal }
+        withKnownIssue("#220 finding 5: ends partial at 9 of 10 segments") {
+            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+            let delivered = link.claimed[1] == [bytes]
+            #expect(delivered)
+        }
+    }
+
+    // MARK: Playout time against enqueue time
+
+    /// Finding 10. TX_DONE says the sink took the last sample, not that it
+    /// played: here the grant plays 200 ticks after its TX_DONE and each
+    /// frame takes 2,000 ticks to decode, so a return answering at once is
+    /// decoded 5,530 ticks after the grant's TX_DONE. The engine must not
+    /// reclaim the turn (and discard that return) before it can arrive.
+    @Test func aReturnDelayedBySinkBufferingIsNotDiscarded() throws {
+        let link = try MessageLink(seed: 10) { _, config in config.control_airtime_ticks = 1130 }
+        link.air.faults.airtime = 1130
+        #expect(link.establish())
+        link.air.outputLatency = 200
+        link.air.faults.minDelay = 2000
+        link.air.faults.maxDelay = 2000
+        let before = link.nodes[0].snapshot()
+        link.run(until: link.air.now + 100_000)
+        let after = link.nodes[0].snapshot()
+        withKnownIssue("#220 finding 10: every idle return arrives after reclaim") {
+            #expect(after.turns_reclaimed == before.turns_reclaimed)
+            #expect(after.turn_rejected == before.turn_rejected)
+        }
+    }
+
+    // MARK: Observable receipt and liveness transitions
+
+    /// Finding 7. When no retry remains, the last request's reply window
+    /// ends the attempt; it is not a retry time.
+    @Test func theFinalReplyDeadlineEndsTheAttemptInsteadOfRetrying() throws {
+        let pair = try HandPair {
+            $0.establish_retry_ticks = 300_000
+            $0.lbt_guard_ticks = 0
+            $0.peer_expiry_ticks = 900_000
+        }
+        _ = try #require(pair.connect())
+        pair.done(at: pair.engine.now + 1130)
+        // The reply window: one transmission already on the air, then the reply.
+        let replyBy = pair.engine.now + 2 * (2000 + 24_576) + 1
+        var requests = 1
+        var failedAt: UInt64 = 0
+        for _ in 0..<8 where pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+            if let effect = pair.inFlight {
+                requests += withUnsafeBytes(of: effect.control) { $0[0] } == 0x12 ? 1 : 0
+                pair.done(at: pair.engine.now + 1130)
+            } else {
+                pair.fire()
+            }
+            if pair.connection.state != CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
+                failedAt = pair.engine.now
+            }
+        }
+        withKnownIssue("#220 finding 7: a second request at 54,283") {
+            #expect(requests == 1)
+            #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+            #expect(failedAt == replyBy)
+        }
+    }
+
+    /// Finding 8. A receipt that arrives before the timer publishes
+    /// awaitingReceipt must not skip it: rendered, awaitingReceipt,
+    /// receiptConfirmed, in that order, all seen by the cursor.
+    @Test func aReceiptBeforeTheAwaitingTimerStillPublishesAwaitingReceipt() throws {
+        let link = try MessageLink(seed: 12)
+        #expect(link.establish())
+        let cursor = link.nodes[0].subscribe().0.handle
+        var states: [UInt32] = []
+        var id: UInt64 = 0
+        var injected = false
+        let bytes = messageBytes(300, seed: 12)
+        link.air.dropFrame = { _, frame, bulk in !bulk && wireType(frame) == 8 }  // only our receipt
+        defer { link.air.afterEvent = { _ in } }  // the observer holds the link
+        link.air.afterEvent = { node in
+            guard node == 0 else { return }
+            while case (CYRINX_STATUS_OK, let commit?) = link.nodes[0].peek(cursor) {
+                states += commit.changes.filter {
+                    $0.kind == CYRINX_SESSION_CHANGE_TRANSFER.rawValue && $0.handle == id
+                }.map(\.state)
+                link.nodes[0].acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+            }
+            guard !injected, let view = link.transfer(0, id),
+                view.state == CYRINX_SESSION_TRANSFER_RENDERED.rawValue
+            else { return }
+            injected = true
+            let tag = link.nodes[0].snapshot().connection.tag
+            link.inject(
+                0,
+                control: makeAck(tag: tag, id: UInt16(view.message_id), digest: digestPrefix(bytes), flags: 1)
+            )
+        }
+        id = link.send(0, bytes, reliable: true).handle
+        link.run(until: link.air.now + 100_000) { link.transfer(0, id)?.state == terminal }
+        #expect(injected && link.transfer(0, id)?.outcome == confirmed)
+        withKnownIssue("#220 finding 8: rendered then terminal, awaitingReceipt skipped") {
+            #expect(states.suffix(3) == [3, 4, terminal])
+        }
+    }
+
+    /// Finding 9. Only accepted message traffic (or a recognized repeat)
+    /// shows the peer is alive: a stale receipt, an oversized announcement
+    /// and an unannounced block must not postpone the link timeout.
+    @Test(arguments: ["staleReceipt", "oversizedAnnouncement", "unannouncedBlock"])
+    func rejectedMessageTrafficDoesNotCreditLiveness(_ forgery: String) throws {
+        func silentLink() throws -> (MessageLink, cyrinx_session_transfer_view_t) {
+            let link = try MessageLink(seed: 13)
+            #expect(link.establish())
+            let bytes = messageBytes(200, seed: 13)
+            let sent = link.send(0, bytes, reliable: true)
+            link.run(until: link.air.now + 200_000) { link.transfer(0, sent.handle)?.state == terminal }
+            link.air.dropFrame = { _, _, _ in true }  // from here on the peer is never heard
+            return (link, try #require(link.transfer(0, sent.handle)))
+        }
+        /// The tick node 0's connection failed with LINK_TIMEOUT, as logged.
+        func failedAt(_ link: MessageLink) throws -> UInt64 {
+            link.run(until: link.air.now + 400_000) {
+                link.nodes[0].snapshot().connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue
+            }
+            #expect(link.nodes[0].snapshot().connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
+            let failure = link.air.connectionLog.last {
+                $0.node == 0 && $0.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue
+            }
+            return try #require(failure).tick
+        }
+        let (baseline, _) = try silentLink()
+        let timeout = try failedAt(baseline)
+        let (link, view) = try silentLink()
+        let bytes = messageBytes(200, seed: 13)
+        link.run(until: timeout - 1000)
+        let tag = link.nodes[0].snapshot().connection.tag
+        let (peerTag, direction) = link.peerAddress(of: 0)
+        switch forgery {
+        case "staleReceipt":
+            link.inject(
+                0,
+                control: makeAck(tag: tag, id: UInt16(view.message_id), digest: digestPrefix(bytes), flags: 1)
+            )
+        case "oversizedAnnouncement":
+            link.inject(
+                0,
+                control: makeAnnounce(
+                    tag: peerTag, id: direction | 900, length: 70_000, digest: [1, 2, 3, 4]))
+        default:
+            link.inject(0, blocks: [makeBlock(tag: peerTag, id: direction | 901, index: 0, segment: [9])])
+        }
+        let failed = try failedAt(link)
+        withKnownIssue("#220 finding 9: \(forgery) postpones the link timeout") {
+            #expect(failed == timeout)
+        }
+    }
+}

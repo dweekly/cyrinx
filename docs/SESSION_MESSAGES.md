@@ -418,3 +418,42 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
   a responder plans, a peer that keeps acknowledgements owed every turn
   (ends within the bound; a quiet control delivers), an early refusal, and a
   reused id after other messages.
+
+The ten findings of the engine's landing review (issue #220) are one
+deterministic regression each in
+`Tests/CyrinxTests/CyrinxSessionFindingsTests.swift`. A finding the engine
+still has is wrapped in `withKnownIssue`, so that file is the list of what is
+open: the suite stays green, and a fix that makes a wrapped expectation pass
+fails the suite until the wrapper is removed. `SessionVirtualAir.swift` can
+now hold a frame's playout back from its `TX_DONE` (sink buffering,
+`outputLatency`) and give every delivery a minimum delay (`minDelay`).
+
+Progress and truth (`CyrinxSessionProgressTests.swift`,
+`SessionProgressSupport.swift`) run two engines whose clocks are independent
+(each node reads air time through its own offset and a rate error of up to
+300 ppm) and keep apart the moments of a transmission: the request, the
+sink's acceptance of the last sample (`TX_DONE`), the end of playout, the end
+of decoding, and the application's stop. Each endpoint's configuration is
+drawn on its own (lease, frames per turn, rounds, idle poll, link timeout,
+airtime bounds), so the tests also see two different timing profiles meet.
+
+- **Progress**, 300 seeds, lossless, both endpoints serviced, mailboxes large
+  enough, sink buffering plus decoding inside the latency bound: every
+  reliable send the engine admits must end `receiptConfirmed` with its exact
+  bytes claimed once, in order, and both connections still active; a send it
+  cannot carry must be refused with a reason.
+- **Truth**, 200 seeds with loss, duplication, corruption and block loss:
+  every transfer ends, no confirmation without a delivery, no delivery twice
+  or out of order, and every received message is on the connection it came
+  on.
+- **Boundary orderings**: two peers, one lease, two transfers (one each way)
+  and one lost acknowledgement, in four scenarios. A baseline run records each
+  timer deadline; every delivery that can land near a deadline of its
+  receiver within the latency bound is moved to one tick before it, onto it
+  (before and after that tick's other events) and one tick after it, one at a
+  time, then in random combinations of three, each failure shrunk to the
+  fewest moves that still fail and reported with its event count.
+
+Known limit drawn around (#220): a responder whose own `turn_lease_ticks`
+cannot hold an acknowledgement and a return can never confirm a message, and
+no wire field tells its initiator; the responder's draws stay outside it.
