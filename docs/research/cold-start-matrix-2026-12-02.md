@@ -489,8 +489,9 @@ nothing about any other room.
 
 ### Method, fixed at 22:22 PST before the first scored play
 
-`scratch/garage/compact_air.py record`, one session per volume, under the bench audio lock, run
-after block 2 and matrix round 2. The candidate and its receiver are the spike's own code, copied
+`scratch/garage/compact_air.py record`, one session per volume, under the bench audio lock.
+Changed at 23:14, before any play: `ca-found` runs in the gap before block 2 may start (00:02),
+`ca-lower` after block 2 and matrix round 2. The candidate and its receiver are the spike's own code, copied
 unchanged from `research/c2-control-frame` at 283a31b8 (`compact_ofdm.py`, `bearer.py`,
 `clib_core.py`; each session records their SHA-256); the frame-bearer baseline is the spike's
 `bearer.py` over this commit's C batch codec. File playback and recording only; the live link is
