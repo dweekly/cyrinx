@@ -55,6 +55,7 @@ typedef struct session_transfer {
     uint64_t end_epoch;      /* the commit of its last published change: the record is */
     uint64_t end_generation; /* not reused before the live cursor acknowledged it */
     uint64_t exhaust_at;     /* rounds spent: it ends here unless a receipt comes first (C3-22) */
+    bool grace_given;        /* rounds spent: the peer was given one more turn for a late receipt */
 } session_transfer_t;
 
 /* Message state: outbound progress of the head of the queue, the one inbound
@@ -78,6 +79,9 @@ typedef struct session_messages {
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
     bool deferred;                          /* the head waited for a fuller turn in this one (counted once) */
+    bool announce_only;                     /* this turn's round planned no frame: the announcement alone */
+    bool acked_this_turn;                   /* receiver: this turn's acknowledgement went out */
+    bool grace_this_turn;                   /* the head's grace turn was granted from this turn */
     bool refill;                            /* an acknowledgement came during an announcement-only round */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
     /* The transmission in flight. */
@@ -368,6 +372,9 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session);
 /* Request this endpoint's next transfer transmission if one fits in `budget`
  * ticks of airtime; true when one was requested. */
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
+/* The head's rounds are spent and its peer is owed one more turn for a late
+ * receipt: the initiator lends it in full. */
+bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);
