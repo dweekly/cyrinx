@@ -1,0 +1,162 @@
+4800 trials x 5 candidates on 10 workers -> /Users/dew/dev/cyrinx/.claude/worktrees/agent-a465a1e55f3829736/scratch/spikes/control_frame_c2/results/score-20261203T051533Z
+[50/4800] elapsed 0.4 min, about 35.5 min left
+[100/4800] elapsed 0.5 min, about 21.2 min left
+[150/4800] elapsed 0.5 min, about 16.7 min left
+[200/4800] elapsed 0.6 min, about 14.4 min left
+[250/4800] elapsed 0.7 min, about 12.7 min left
+[300/4800] elapsed 0.8 min, about 11.4 min left
+[350/4800] elapsed 0.9 min, about 11.3 min left
+[400/4800] elapsed 1.0 min, about 11.3 min left
+[450/4800] elapsed 1.3 min, about 12.2 min left
+[500/4800] elapsed 1.5 min, about 13.3 min left
+[550/4800] elapsed 1.8 min, about 14.0 min left
+[600/4800] elapsed 1.9 min, about 13.5 min left
+[650/4800] elapsed 2.0 min, about 12.9 min left
+[700/4800] elapsed 2.1 min, about 12.2 min left
+[750/4800] elapsed 2.2 min, about 11.7 min left
+[800/4800] elapsed 2.2 min, about 11.2 min left
+[850/4800] elapsed 2.3 min, about 10.8 min left
+[900/4800] elapsed 2.4 min, about 10.4 min left
+[950/4800] elapsed 2.6 min, about 10.7 min left
+[1000/4800] elapsed 2.8 min, about 10.8 min left
+[1050/4800] elapsed 3.0 min, about 10.6 min left
+[1100/4800] elapsed 3.1 min, about 10.5 min left
+[1150/4800] elapsed 3.3 min, about 10.3 min left
+[1200/4800] elapsed 3.4 min, about 10.1 min left
+[1250/4800] elapsed 3.4 min, about 9.7 min left
+[1300/4800] elapsed 3.5 min, about 9.4 min left
+[1350/4800] elapsed 3.5 min, about 9.1 min left
+[1400/4800] elapsed 3.6 min, about 8.8 min left
+[1450/4800] elapsed 3.7 min, about 8.5 min left
+[1500/4800] elapsed 3.8 min, about 8.3 min left
+[1550/4800] elapsed 3.9 min, about 8.1 min left
+[1600/4800] elapsed 4.0 min, about 7.9 min left
+[1650/4800] elapsed 4.1 min, about 7.8 min left
+[1700/4800] elapsed 4.2 min, about 7.6 min left
+[1750/4800] elapsed 4.3 min, about 7.5 min left
+[1800/4800] elapsed 4.4 min, about 7.3 min left
+[1850/4800] elapsed 4.4 min, about 7.1 min left
+[1900/4800] elapsed 4.5 min, about 6.9 min left
+[1950/4800] elapsed 4.5 min, about 6.6 min left
+[2000/4800] elapsed 4.6 min, about 6.4 min left
+[2050/4800] elapsed 4.7 min, about 6.3 min left
+[2100/4800] elapsed 4.7 min, about 6.1 min left
+[2150/4800] elapsed 4.8 min, about 5.9 min left
+[2200/4800] elapsed 4.9 min, about 5.8 min left
+[2250/4800] elapsed 5.0 min, about 5.7 min left
+[2300/4800] elapsed 5.1 min, about 5.6 min left
+[2350/4800] elapsed 5.3 min, about 5.5 min left
+[2400/4800] elapsed 5.3 min, about 5.3 min left
+[2450/4800] elapsed 5.4 min, about 5.2 min left
+[2500/4800] elapsed 5.5 min, about 5.0 min left
+[2550/4800] elapsed 5.6 min, about 4.9 min left
+[2600/4800] elapsed 5.6 min, about 4.8 min left
+[2650/4800] elapsed 5.7 min, about 4.6 min left
+[2700/4800] elapsed 5.8 min, about 4.5 min left
+[2750/4800] elapsed 5.9 min, about 4.4 min left
+[2800/4800] elapsed 6.1 min, about 4.3 min left
+[2850/4800] elapsed 6.2 min, about 4.3 min left
+[2900/4800] elapsed 6.4 min, about 4.2 min left
+[2950/4800] elapsed 6.5 min, about 4.1 min left
+[3000/4800] elapsed 6.6 min, about 4.0 min left
+[3050/4800] elapsed 6.7 min, about 3.8 min left
+[3100/4800] elapsed 6.7 min, about 3.7 min left
+[3150/4800] elapsed 6.8 min, about 3.6 min left
+[3200/4800] elapsed 6.8 min, about 3.4 min left
+[3250/4800] elapsed 6.9 min, about 3.3 min left
+[3300/4800] elapsed 7.0 min, about 3.2 min left
+[3350/4800] elapsed 7.0 min, about 3.0 min left
+[3400/4800] elapsed 7.1 min, about 2.9 min left
+[3450/4800] elapsed 7.2 min, about 2.8 min left
+[3500/4800] elapsed 7.3 min, about 2.7 min left
+[3550/4800] elapsed 7.4 min, about 2.6 min left
+[3600/4800] elapsed 7.5 min, about 2.5 min left
+[3650/4800] elapsed 7.6 min, about 2.4 min left
+[3700/4800] elapsed 7.6 min, about 2.3 min left
+[3750/4800] elapsed 7.7 min, about 2.2 min left
+[3800/4800] elapsed 7.8 min, about 2.0 min left
+[3850/4800] elapsed 7.8 min, about 1.9 min left
+[3900/4800] elapsed 7.9 min, about 1.8 min left
+[3950/4800] elapsed 8.0 min, about 1.7 min left
+[4000/4800] elapsed 8.1 min, about 1.6 min left
+[4050/4800] elapsed 8.2 min, about 1.5 min left
+[4100/4800] elapsed 8.3 min, about 1.4 min left
+[4150/4800] elapsed 8.4 min, about 1.3 min left
+[4200/4800] elapsed 8.5 min, about 1.2 min left
+[4250/4800] elapsed 8.6 min, about 1.1 min left
+[4300/4800] elapsed 8.7 min, about 1.0 min left
+[4350/4800] elapsed 8.7 min, about 0.9 min left
+[4400/4800] elapsed 8.8 min, about 0.8 min left
+[4450/4800] elapsed 8.9 min, about 0.7 min left
+[4500/4800] elapsed 8.9 min, about 0.6 min left
+[4550/4800] elapsed 9.1 min, about 0.5 min left
+[4600/4800] elapsed 9.2 min, about 0.4 min left
+[4650/4800] elapsed 9.3 min, about 0.3 min left
+[4700/4800] elapsed 9.4 min, about 0.2 min left
+[4750/4800] elapsed 9.5 min, about 0.1 min left
+[4800/4800] elapsed 9.6 min, about 0.0 min left
+[false acquisition 1/24] {'corpus': 'synthesized-white', 'candidate': 'compact-ofdm', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 13.5}
+[false acquisition 2/24] {'corpus': 'synthesized-pink', 'candidate': 'mfsk-s360', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 13.9}
+[false acquisition 3/24] {'corpus': 'synthesized-white', 'candidate': 'hopped-mfsk', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 13.9}
+[false acquisition 4/24] {'corpus': 'synthesized-pink', 'candidate': 'mfsk-s240', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 14.3}
+[false acquisition 5/24] {'corpus': 'synthesized-pink', 'candidate': 'hopped-mfsk', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 15.9}
+[false acquisition 6/24] {'corpus': 'synthesized-pink', 'candidate': 'compact-ofdm', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 17.6}
+[false acquisition 7/24] {'corpus': 'synthesized-white', 'candidate': 'mfsk-s360', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 18.5}
+[false acquisition 8/24] {'corpus': 'synthesized-white', 'candidate': 'mfsk-s240', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 18.5}
+[false acquisition 9/24] {'corpus': 'retained-room-tone', 'candidate': 'mfsk-s240', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 6.6}
+[false acquisition 10/24] {'corpus': 'retained-room-tone', 'candidate': 'compact-ofdm', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 8.1}
+[false acquisition 11/24] {'corpus': 'retained-room-tone', 'candidate': 'mfsk-s360', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 6.2}
+[false acquisition 12/24] {'corpus': 'retained-room-tone', 'candidate': 'hopped-mfsk', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 8.1}
+[false acquisition 13/24] {'corpus': 'retained-bulk-ofdm', 'candidate': 'mfsk-s240', 'direction': 'm2p', 'seconds': 6423.839333333333, 'deliveries': 0, 'detections': 6, 'sec': 11.3}
+[false acquisition 14/24] {'corpus': 'retained-bulk-ofdm', 'candidate': 'mfsk-s360', 'direction': 'm2p', 'seconds': 6423.839333333333, 'deliveries': 0, 'detections': 6, 'sec': 11.0}
+[false acquisition 15/24] {'corpus': 'retained-bulk-ofdm', 'candidate': 'compact-ofdm', 'direction': 'm2p', 'seconds': 6423.839333333333, 'deliveries': 0, 'detections': 326, 'sec': 15.0}
+[false acquisition 16/24] {'corpus': 'retained-bulk-ofdm', 'candidate': 'hopped-mfsk', 'direction': 'm2p', 'seconds': 6423.839333333333, 'deliveries': 0, 'detections': 6, 'sec': 12.5}
+[false acquisition 17/24] {'corpus': 'synthesized-pink', 'candidate': 'frame-bearer', 'direction': 'p2m', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 85.1}
+[false acquisition 18/24] {'corpus': 'synthesized-pink', 'candidate': 'frame-bearer', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 95.5}
+[false acquisition 19/24] {'corpus': 'retained-bulk-ofdm', 'candidate': 'frame-bearer', 'direction': 'p2m', 'seconds': 6423.839333333333, 'deliveries': 0, 'detections': 0, 'sec': 178.9}
+[false acquisition 20/24] {'corpus': 'retained-bulk-ofdm', 'candidate': 'frame-bearer', 'direction': 'm2p', 'seconds': 6423.839333333333, 'deliveries': 0, 'detections': 0, 'sec': 297.9}
+[false acquisition 21/24] {'corpus': 'synthesized-white', 'candidate': 'frame-bearer', 'direction': 'p2m', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 351.5}
+[false acquisition 22/24] {'corpus': 'retained-room-tone', 'candidate': 'frame-bearer', 'direction': 'p2m', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 351.3}
+[false acquisition 23/24] {'corpus': 'synthesized-white', 'candidate': 'frame-bearer', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 393.4}
+[false acquisition 24/24] {'corpus': 'retained-room-tone', 'candidate': 'frame-bearer', 'direction': 'm2p', 'seconds': 3600.0, 'deliveries': 0, 'detections': 0, 'sec': 438.6}
+# Comparison 2 run `score-20261203T051533Z` (score split)
+
+Simulated: every message passed through a measured impulse response with retained room tone and a clock offset. Not an over-the-air result.
+
+## Delivery per message, by link (delivered / trials)
+
+| Candidate | Size | Airtime s | moto20-m2p 0 dB | moto20-m2p 10 dB | moto20-p2m 0 dB | moto20-p2m 10 dB | pixel63-m2p 0 dB | pixel63-m2p 10 dB | pixel63-p2m 0 dB | pixel63-p2m 10 dB | Wrong payloads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| compact-ofdm | 16 | 0.64/0.64 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+| compact-ofdm | 64 | 0.81/0.81 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 300/300 | 0 |
+| mfsk-s240 | 16 | 2.09/2.09 | 300/300 | 300/300 | 239/300 | 251/300 | 300/300 | 300/300 | 285/300 | 284/300 | 0 |
+| mfsk-s240 | 64 | 6.17/6.17 | 300/300 | 300/300 | 171/300 | 178/300 | 300/300 | 300/300 | 273/300 | 275/300 | 0 |
+| mfsk-s360 | 16 | 3.05/3.05 | 300/300 | 300/300 | 251/300 | 259/300 | 300/300 | 300/300 | 287/300 | 286/300 | 0 |
+| mfsk-s360 | 64 | 9.17/9.17 | 300/300 | 300/300 | 191/300 | 184/300 | 300/300 | 299/300 | 269/300 | 273/300 | 0 |
+| hopped-mfsk | 16 | 1.07/1.07 | 300/300 | 300/300 | 291/300 | 293/300 | 299/300 | 296/300 | 102/300 | 116/300 | 0 |
+| hopped-mfsk | 64 | 3.11/3.11 | 300/300 | 300/300 | 275/300 | 286/300 | 295/300 | 295/300 | 8/300 | 5/300 | 0 |
+| frame-bearer | 16 | 3.97/4.22 | 300/300 | 300/300 | 300/300 | 300/300 | 0/300 | 0/300 | 300/300 | 300/300 | 0 |
+| frame-bearer | 64 | 3.97/4.22 | 300/300 | 300/300 | 300/300 | 300/300 | 0/300 | 0/300 | 300/300 | 300/300 | 0 |
+
+Airtime is m2p/p2m where they differ (frame bearer: profile 12 / profile 14).
+
+## Transactions (observed sequences of fresh trials)
+
+Each transmission also costs 0.65 s (live link lead-in, tail and turn guard). Up to 150 sequences per cell. Primary endpoint: completed within 10 s, with the Wilson 95% interval on the observed fraction.
+
+| Candidate | Transaction | Session | Initiator | Att dB | Round s | Sequences | Median s | p90 s | within 5 s | within 10 s | within 20 s | Wilson 95% (primary) |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| compact-ofdm | beacon-reply | moto20 | mac | 0 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | moto20 | mac | 10 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | moto20 | phone | 0 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | moto20 | phone | 10 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | pixel63 | mac | 0 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | pixel63 | mac | 10 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | pixel63 | phone | 0 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | beacon-reply | pixel63 | phone | 10 | 2.58 | 150 | 2.58 | 2.58 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | grant-receipt | moto20 | mac | 0 | 2.75 | 150 | 2.75 | 2.75 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | grant-receipt | moto20 | mac | 10 | 2.75 | 150 | 2.75 | 2.75 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | grant-receipt | moto20 | phone | 0 | 2.75 | 150 | 2.75 | 2.75 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | grant-receipt | moto20 | phone | 10 | 2.75 | 150 | 2.75 | 2.75 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+| compact-ofdm | grant-receipt | pixel63 | mac | 0 | 2.75 | 150 | 2.75 | 2.75 | 150/150 | 150/150 | 150/150 | 0.975 to 1.000 |
+exit 0
