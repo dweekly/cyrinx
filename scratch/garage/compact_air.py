@@ -226,6 +226,39 @@ def decode_all(x, tx):
     return out
 
 
+def decode_frames_two_mic(rx, tx):
+    """Frame-bearer decodes with both phone microphones given to the batch decoder, as the live link
+    does on a phone (the spike's baseline decodes one microphone). [(sample, payload)]"""
+    import ctypes
+    import zlib
+    import bearer
+    import clib_core
+    d = direction(tx)
+    p, frame, capacity, blocks = bearer.profile(bearer.PROFILE[d])
+    head = bearer.encode(bytes(16), d)[:4096]
+    out = []
+    for k in frame_candidates(rx.sum(axis=1), head):
+        w = np.ascontiguousarray(rx[max(0, k - 3072):k + frame + 8000].reshape(-1), dtype=np.float32)
+        batch = bearer.Input(struct_size=80, abi_version=1, channel_count=2)
+        base = w.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        for c in range(2):
+            batch.channels[c] = bearer.View(base, len(w), c, 2, c)
+        payload, mask = (ctypes.c_uint8 * capacity)(), (ctypes.c_uint8 * blocks)()
+        r = bearer.Result(struct_size=136, abi_version=1)
+        st = clib_core.lib().cyrinx_batch_decode_v2(ctypes.byref(p), ctypes.byref(batch), payload,
+                                                    ctypes.c_size_t(capacity), mask, ctypes.c_size_t(blocks),
+                                                    ctypes.byref(r))
+        if st != 0 or not mask[0]:
+            continue
+        b = bytes(payload[:256])
+        if b[0] != 0xC7 or b[1] != 1:
+            continue
+        n = int.from_bytes(b[2:4], "big")
+        if n <= 64 and zlib.crc32(b[:4 + n]).to_bytes(4, "big") == b[4 + n:8 + n]:
+            out.append((k, b[4:4 + n]))
+    return out
+
+
 def idle_false(x, idle_s):
     import compact_ofdm
     seg = x[int(1 * SR):int((idle_s - 2) * SR)]
@@ -256,6 +289,12 @@ def score(folder):
                 delivered = sorted({sent[(k, p.hex())] for k, _, p in got if (k, p.hex()) in sent})
                 false = [(k, s, p.hex()) for k, s, p in got if (k, p.hex()) not in sent]
                 per_mic[f"mic{m}"] = {"delivered": delivered, "false": false, "idle": idle_false(x, seg["idle_s"])}
+            if rx.shape[1] == 2:
+                got = decode_frames_two_mic(rx, tx)
+                per_mic["both (frame bearer only)"] = {
+                    "delivered": sorted({sent[("frame", p.hex())] for _, p in got if ("frame", p.hex()) in sent}),
+                    "false": [("frame", s, p.hex()) for s, p in got if ("frame", p.hex()) not in sent],
+                    "idle": {"compact_detections": 0, "compact_messages": 0}}
             srow["rx"][r] = per_mic
         out["segments"].append(srow)
         print(f"scored {tx}", flush=True)
@@ -315,6 +354,8 @@ def table(folders):
                     key_f = (vol, tx, r, mic)
                     false_total[key_f] = (len(res["false"]), res["idle"])
                     for i, it in enumerate(seg["items"]):
+                        if mic.startswith("both") and it["kind"] != "frame":
+                            continue
                         if i == 0:
                             first.append((vol, tx, r, mic, it["kind"], i in got))
                             continue

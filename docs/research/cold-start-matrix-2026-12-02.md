@@ -531,6 +531,118 @@ not involved.
 | ca-found | every ordered pair of Mac, Pixel and Moto | as found | 120 (40 per transmitter, 20 compact and 20 frame-bearer) |
 | ca-lower | the same | lower | 120 |
 
+### Session `ca-found`, volume as found, 23:14 to 23:31 PST
+
+Archive `compact-air-20261202/ca-found-20261202-231356` (`record.json` holds every payload and
+the spike files' hashes; `tx-<device>.npz` the exact samples played; `seg-<tx>.rx-<device>.*` the
+continuous recordings). Load average 331 to 736 on the Mac during the preceding hour; logged per
+segment in `record.json`.
+
+- **The compact frame delivered every message on every path**, on every microphone alone: 117 of
+  117 after the first transmissions, and every first transmission after the idle minute. No
+  false message in any recording and no compact-receiver detection on any idle minute.
+- **The frame bearer, decoded as the spike's baseline does (one microphone), delivered everything
+  except Mac to Pixel: 0 of 20 on microphone 0 and 1 of 20 on microphone 1.** With both Pixel
+  microphones given to the decoder, as the live link does on a phone (an addition to the spike's
+  method, made after this session was recorded and before it was written up), it delivered 20 of
+  20. So the one-microphone baseline understates the live link on the Pixel; the matrix showed the
+  same for profile 12.
+- **Every observed sequence finished in its first round**, wherever its messages arrived: compact
+  beacon-reply in 2.6 s and grant-ack in 2.8 s; frame bearer 9.5 s (Mac to phone and back) or 9.7 s
+  (phone to phone), just inside the 10 s bar. Only four or five sequences can form per cell from
+  five trials, so this shows the round times, not a rate.
+
+| Volume | From | To | Mic | Kind | Beacon 16 | Grant 16 | Receipt 13 | Ack 64 |
+|---|---|---|---|---|---:|---:|---:|---:|
+| as found | mac | moto | both (frame bearer only) | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | mac | moto | mic0 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | mac | moto | mic0 | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | mac | moto | mic1 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | mac | moto | mic1 | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | mac | pixel | both (frame bearer only) | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | mac | pixel | mic0 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | mac | pixel | mic0 | frame | 0/5 | 0/5 | 0/5 | 0/5 |
+| as found | mac | pixel | mic1 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | mac | pixel | mic1 | frame | 0/5 | 0/5 | 0/5 | 1/5 |
+| as found | moto | mac | mic0 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | moto | mac | mic0 | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | moto | pixel | both (frame bearer only) | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | moto | pixel | mic0 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | moto | pixel | mic0 | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | moto | pixel | mic1 | compact | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | moto | pixel | mic1 | frame | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | mac | mic0 | compact | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | mac | mic0 | frame | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | moto | both (frame bearer only) | frame | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | moto | mic0 | compact | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | moto | mic0 | frame | 4/4 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | moto | mic1 | compact | 5/5 | 5/5 | 5/5 | 5/5 |
+| as found | pixel | moto | mic1 | frame | 4/4 | 5/5 | 5/5 | 5/5 |
+
+First transmission after the idle minute:
+
+| Volume | From | To | Mic | Kind | Delivered |
+|---|---|---|---|---|---|
+| as found | mac | pixel | mic0 | compact | yes |
+| as found | mac | pixel | mic1 | compact | yes |
+| as found | mac | moto | mic0 | compact | yes |
+| as found | mac | moto | mic1 | compact | yes |
+| as found | pixel | mac | mic0 | frame | yes |
+| as found | pixel | moto | mic0 | frame | yes |
+| as found | pixel | moto | mic1 | frame | yes |
+| as found | pixel | moto | both (frame bearer only) | frame | yes |
+| as found | moto | mac | mic0 | compact | yes |
+| as found | moto | pixel | mic0 | compact | yes |
+| as found | moto | pixel | mic1 | compact | yes |
+
+False messages (decoded bytes matching nothing sent) over each whole recording, and compact-receiver detections and messages on the idle minute:
+
+| Volume | From | To | Mic | False messages, whole recording | Idle: detections | Idle: messages |
+|---|---|---|---|---:|---:|---:|
+| as found | mac | moto | both (frame bearer only) | 0 | 0 | 0 |
+| as found | mac | moto | mic0 | 0 | 0 | 0 |
+| as found | mac | moto | mic1 | 0 | 0 | 0 |
+| as found | mac | pixel | both (frame bearer only) | 0 | 0 | 0 |
+| as found | mac | pixel | mic0 | 0 | 0 | 0 |
+| as found | mac | pixel | mic1 | 0 | 0 | 0 |
+| as found | moto | mac | mic0 | 0 | 0 | 0 |
+| as found | moto | pixel | both (frame bearer only) | 0 | 0 | 0 |
+| as found | moto | pixel | mic0 | 0 | 0 | 0 |
+| as found | moto | pixel | mic1 | 0 | 0 | 0 |
+| as found | pixel | mac | mic0 | 0 | 0 | 0 |
+| as found | pixel | moto | both (frame bearer only) | 0 | 0 | 0 |
+| as found | pixel | moto | mic0 | 0 | 0 | 0 |
+| as found | pixel | moto | mic1 | 0 | 0 | 0 |
+
+Observed sequences on microphone 0 (finished within 10 s of those formed; 20 s give-up):
+
+| Volume | Pair (initiator first) | Transaction | Kind | Within 10 s | Formed | Completion times (s) |
+|---|---|---|---|---:|---:|---|
+| as found | mac to pixel | beacon-reply | compact | 4 | 4 | 2.6, 2.6, 2.6, 2.6 |
+| as found | mac to pixel | grant-ack | compact | 5 | 5 | 2.8, 2.8, 2.8, 2.8, 2.8 |
+| as found | mac to pixel | beacon-reply | frame | 0 | 2 | fail, fail |
+| as found | mac to pixel | grant-ack | frame | 0 | 2 | fail, fail |
+| as found | mac to moto | beacon-reply | compact | 4 | 4 | 2.6, 2.6, 2.6, 2.6 |
+| as found | mac to moto | grant-ack | compact | 5 | 5 | 2.8, 2.8, 2.8, 2.8, 2.8 |
+| as found | mac to moto | beacon-reply | frame | 5 | 5 | 9.5, 9.5, 9.5, 9.5, 9.5 |
+| as found | mac to moto | grant-ack | frame | 5 | 5 | 9.5, 9.5, 9.5, 9.5, 9.5 |
+| as found | pixel to mac | beacon-reply | compact | 4 | 4 | 2.6, 2.6, 2.6, 2.6 |
+| as found | pixel to mac | grant-ack | compact | 5 | 5 | 2.8, 2.8, 2.8, 2.8, 2.8 |
+| as found | pixel to mac | beacon-reply | frame | 0 | 2 | fail, fail |
+| as found | pixel to mac | grant-ack | frame | 0 | 2 | fail, fail |
+| as found | pixel to moto | beacon-reply | compact | 4 | 4 | 2.6, 2.6, 2.6, 2.6 |
+| as found | pixel to moto | grant-ack | compact | 5 | 5 | 2.8, 2.8, 2.8, 2.8, 2.8 |
+| as found | pixel to moto | beacon-reply | frame | 4 | 4 | 9.7, 9.7, 9.7, 9.7 |
+| as found | pixel to moto | grant-ack | frame | 5 | 5 | 9.7, 9.7, 9.7, 9.7, 9.7 |
+| as found | moto to mac | beacon-reply | compact | 4 | 4 | 2.6, 2.6, 2.6, 2.6 |
+| as found | moto to mac | grant-ack | compact | 5 | 5 | 2.8, 2.8, 2.8, 2.8, 2.8 |
+| as found | moto to mac | beacon-reply | frame | 5 | 5 | 9.5, 9.5, 9.5, 9.5, 9.5 |
+| as found | moto to mac | grant-ack | frame | 5 | 5 | 9.5, 9.5, 9.5, 9.5, 9.5 |
+| as found | moto to pixel | beacon-reply | compact | 4 | 4 | 2.6, 2.6, 2.6, 2.6 |
+| as found | moto to pixel | grant-ack | compact | 5 | 5 | 2.8, 2.8, 2.8, 2.8, 2.8 |
+| as found | moto to pixel | beacon-reply | frame | 4 | 4 | 9.7, 9.7, 9.7, 9.7 |
+| as found | moto to pixel | grant-ack | frame | 5 | 5 | 9.7, 9.7, 9.7, 9.7, 9.7 |
+
 ## Device-pair matrix
 
 ### Method
