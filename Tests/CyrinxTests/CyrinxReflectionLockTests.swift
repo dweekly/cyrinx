@@ -98,7 +98,10 @@ import Testing
     /// The streaming receiver runs the batch decoder on a window it crops around its own chirp
     /// detection, so it must keep the direct path in that window: a frame through the same
     /// channel, streamed in irregular chunks, is delivered whole.
-    @Test(arguments: [(UInt32(13), 1000), (UInt32(13), 400), (UInt32(12), 300), (UInt32(2), 100)])
+    @Test(arguments: [
+        (UInt32(13), 1000), (UInt32(13), 400), (UInt32(12), 300), (UInt32(2), 100), (UInt32(13), 300),
+        (UInt32(13), 500), (UInt32(13), 511), (UInt32(12), 2000), (UInt32(13), 4000), (UInt32(2), 200),
+    ])
     func streamingReceiverDeliversAFrameWithAStrongerReflection(id: UInt32, lag: Int) throws {
         let profile = try Self.profile(id)
         let sizes = try #require(C3V2.sizes(profile))
