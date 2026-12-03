@@ -236,6 +236,8 @@ long cyrinx_bulk_demodulate2_with_block_validity(const cyrinx_bulk_config *cfg, 
  * stable ABI constants and are also recorded in hardware-campaign artifacts. */
 #define CYRINX_BULK_DIVERSITY_PRIMARY 0
 #define CYRINX_BULK_DIVERSITY_MRC 1
+/* The secondary input alone, synchronized on itself (batch and streaming decode). */
+#define CYRINX_BULK_DIVERSITY_SECONDARY 2
 
 /* Auto-diversity policy v1 accepts MRC only when its payload-independent
  * held-out pilot RMS error is strictly below this fraction of the primary
@@ -250,6 +252,10 @@ long cyrinx_bulk_demodulate2_with_block_validity(const cyrinx_bulk_config *cfg, 
 #define CYRINX_BULK_AUTO_REASON_NONFINITE_SCORE 4
 #define CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE 5
 #define CYRINX_BULK_AUTO_REASON_SECOND_UNAVAILABLE 6
+/* Batch and streaming decode of two inputs: a decode synchronized on the
+ * secondary input beat the one synchronized on the primary. */
+#define CYRINX_BULK_AUTO_REASON_SECONDARY_IMPROVED 7
+#define CYRINX_BULK_AUTO_REASON_MRC_ON_SECONDARY_IMPROVED 8
 
 #define CYRINX_BULK_DIVERSITY_DIAGNOSTICS_ABI_VERSION 1
 
