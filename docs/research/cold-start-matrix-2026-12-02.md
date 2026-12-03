@@ -152,11 +152,11 @@ demodulation, not acquisition. In D5 the frames got through after 104 s, too lat
 50 % its own frames reached its own microphone about 13 dB lower than at 94 % (frame level over
 one second, A1 against D1).
 
-The other four failures are all **late**: every message arrived with its receipt, between 90.8 and
-96.6 s. Each was a run where discovery took 22 to 42 s, at least one beacon interval longer than
-usual. With the frame bearer every control message is a 4-second frame and the exchange needs about
-55 s of airtime after both ends have found each other, so a 90-second deadline leaves about one
-missed beacon of margin.
+The other three failures (C3, E3, F2) are all **late**: every message arrived with its receipt,
+the last of them at 90.8 to 96.6 s. In each, the first end to hear the other did so at 22.5 to
+31.3 s, against a median of about 7 s in the attempts that passed. With the frame bearer every
+control message is a 4-second frame, and the rest of the exchange took 63 to 69 s after that first
+hearing, so a 90-second deadline leaves room for about one missed beacon (next section).
 
 Per attempt:
 
@@ -223,6 +223,19 @@ Per attempt:
 | F5 | Pixel with Moto | lower | pass | pixel->moto | 16.3 | 29.3 | 44.4 | 54.2 | pass | `b1-F5-20261202-205815` |
 | | | | | moto->pixel | 5.9 | 21.6 | 63.0 | 72.7 | pass |  |
 
+### Recordings of the low-volume Mac-with-Pixel failures
+
+For anyone testing receive-side processing offline (channel shortening, for example): the five
+attempts of cell D are in `~/dev/cyrinx-artifacts/garage/coldstart-20261202/`, as
+`b1-D1-20261202-200058`, `b1-D2-20261202-201314`, `b1-D3-20261202-202535`,
+`b1-D4-20261202-203751` (the pass) and `b1-D5-20261202-205007`. In each, `mac-mic.npy` is the Mac's
+continuous recording (float32, 48 kHz, mono) holding the Pixel's undecoded profile-14 frames,
+`pixel-mic.pcm` the Pixel's two microphones (16-bit, 48 kHz, interleaved), `attempt.json` the
+start times on the host clock, and `timeline.txt` both ends' events from time zero.
+`scratch/garage/cold_start_offline.py <directory>` lists every frame in a recording with its
+decode result. The empty `b1-D*-195905` to `-195946` directories are the stopped tries, not
+attempts.
+
 ### Changes after the method was fixed, and runs that do not count
 
 - 18:57, before A1: the script set phone volume with `media volume`, which does not exist on either
@@ -233,6 +246,86 @@ Per attempt:
   `cmd audio set-volume`, which took effect on both phones, and the 15 attempts were run from
   20:00. The empty directories of the stopped tries (`b1-D1-20261202-195905` and the 14 after it)
   are kept.
+
+### An uncontrolled variable: other work on the same Mac
+
+During block 1 other agents were running heavy builds and sanitizer suites on this Mac, and they
+are expected to during block 2. At 21:07, just after block 1, the one-minute load average was
+248. Block 1 has **no record of the load during each attempt**; from block 2 on, every attempt
+logs the load average at its start and end (`load_start`, `load_end` in `attempt.json`).
+
+What block 1 does record is each end's own audio counters. Nothing in them lines up with the
+failures:
+
+- The Mac's capture reported no overflow and no timestamp gap in any attempt, and its receiver
+  ring never overflowed. The passive recorder beside it reported no status flag.
+- The Mac's transmitter reported 1,024 to 4,096 underrun samples in **every** Mac attempt, pass
+  or fail, with no difference between them (passes 1,024 to 4,096, failures 1,536 to 3,072). Where
+  in the output they fall is not established; the Mac's own frames decoded whole from its own
+  microphone in A1 (42 of 42 blocks in every one, offline), so at least there they did not fall
+  inside a frame.
+- Each phone reported no receiver overflow and no capture error. The Moto's transmitter reported
+  1,920 underrun samples in E3 (late), E4 (pass) and F5 (pass), and none elsewhere.
+
+So the load cannot be ruled out as a cause of any result, but no failure coincides with an audio
+fault either end reported.
+
+### Where the seconds went
+
+`scratch/garage/cold_start_airtime.py` finds every frame each end played in that end's own
+continuous recording and places it on the attempt's clock, then splits the attempt at the events:
+the first `peer-found` at either end, both ends' connections active, and each sender's receipt.
+On the frame bearer every frame is one profile frame of about 4 s (profile 12: 3.97 s, profile 14:
+4.22 s), whether it carries a beacon, an association message, the short text or a receipt.
+The count of frames per end equals the count of transmissions the end itself reported in 25 of
+the 30 attempts and is one short in the other five (C3, D5, E3, E4 and F2, all longer runs); which
+frame was missed was not established.
+
+**A completed exchange cost 13 frames, close to every time:** about one frame before either end
+heard the other, three during association, five for the first message and its receipt, and four
+for the second message and its receipt. Measured from the moment either end first heard the other,
+the second receipt came 62.7 to 69.1 s later in the 26 attempts that got that far.
+So the 90-second deadline is met only when discovery takes under roughly 25 s, and discovery is set
+by the beacon schedule (a beacon every 10 s plus up to 10 s of random jitter, each beacon a
+4-second frame). Every late attempt (C3, E3, F2) had discovery at 22.5 to 31.3 s, after two
+frames had been played without being heard; E4 passed with discovery at 24.9 s and a second
+receipt at 87.7 s. Of the 13 frames, the two short texts ride in two; the other eleven are
+beacons, association messages and receipts, each a whole 4-second frame. That is where shorter
+control messages would save time; how much depends on what replaces them, which this session did
+not measure.
+
+| Attempt | Result | Peer first heard (s) | Frames before | Both connected (s) | Frames in association | First receipt (s) | Frames for it | Second receipt (s) | Frames for it | Frames by each end, whole run |
+|---|---|---:|---|---:|---|---:|---|---:|---|---|
+| A1 | pass | 7.4 | 1 mac + 0 pixel | 29.2 | 1 mac + 2 pixel | 52.9 | 2 mac + 3 pixel | 70.5 | 3 mac + 1 pixel | mac 9 (reported 9), pixel 9 (reported 9) |
+| A2 | pass | 6.3 | 0 mac + 1 pixel | 28.4 | 2 mac + 1 pixel | 51.7 | 3 mac + 2 pixel | 69.9 | 1 mac + 3 pixel | mac 9 (reported 9), pixel 9 (reported 9) |
+| A3 | pass | 9.9 | 0 mac + 1 pixel | 31.4 | 2 mac + 1 pixel | 54.7 | 3 mac + 2 pixel | 72.9 | 1 mac + 3 pixel | mac 9 (reported 9), pixel 9 (reported 9) |
+| A4 | pass | 10.8 | 0 mac + 1 pixel | 31.9 | 2 mac + 1 pixel | 55.3 | 3 mac + 2 pixel | 73.5 | 1 mac + 3 pixel | mac 9 (reported 9), pixel 10 (reported 10) |
+| A5 | pass | 7.1 | 0 mac + 1 pixel | 29.4 | 2 mac + 1 pixel | 52.8 | 3 mac + 2 pixel | 71.0 | 1 mac + 3 pixel | mac 9 (reported 9), pixel 9 (reported 9) |
+| B1 | pass | 5.8 | 0 mac + 1 moto | 27.6 | 2 mac + 1 moto | 51.0 | 3 mac + 2 moto | 69.1 | 1 mac + 3 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| B2 | pass | 8.6 | 0 mac + 1 moto | 31.5 | 2 mac + 1 moto | 54.9 | 3 mac + 2 moto | 73.0 | 1 mac + 3 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| B3 | pass | 7.6 | 0 mac + 1 moto | 32.3 | 2 mac + 1 moto | 55.8 | 3 mac + 2 moto | 73.7 | 1 mac + 3 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| B4 | pass | 9.2 | 0 mac + 1 moto | 30.9 | 2 mac + 1 moto | 54.5 | 3 mac + 2 moto | 72.3 | 1 mac + 3 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| B5 | pass | 7.7 | 1 mac + 0 moto | 32.9 | 1 mac + 2 moto | 56.5 | 2 mac + 3 moto | 74.1 | 3 mac + 1 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| C1 | pass | 4.9 | 1 pixel + 0 moto | 26.9 | 1 pixel + 2 moto | 51.6 | 2 pixel + 3 moto | 70.4 | 3 pixel + 1 moto | pixel 9 (reported 9), moto 8 (reported 8) |
+| C2 | pass | 10.5 | 1 pixel + 0 moto | 35.6 | 1 pixel + 2 moto | 60.4 | 2 pixel + 3 moto | 79.1 | 3 pixel + 1 moto | pixel 9 (reported 9), moto 8 (reported 8) |
+| C3 | FAIL | 22.5 | 1 pixel + 1 moto | 48.2 | 2 pixel + 1 moto | 73.1 | 3 pixel + 2 moto | 91.6 | 1 pixel + 3 moto | pixel 9 (reported 9), moto 9 (reported 10) |
+| C4 | pass | 5.5 | 0 pixel + 1 moto | 30.9 | 2 pixel + 1 moto | 55.7 | 3 pixel + 2 moto | 74.2 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
+| C5 | pass | 11.8 | 0 pixel + 1 moto | 37.4 | 2 pixel + 1 moto | 62.2 | 3 pixel + 2 moto | 80.7 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
+| D1 | FAIL | 5.5 | 1 mac + 0 pixel | - | - | - | - | - | - | mac 9 (reported 9), pixel 4 (reported 4) |
+| D2 | FAIL | 11.7 | 1 mac + 1 pixel | - | - | - | - | - | - | mac 8 (reported 8), pixel 4 (reported 4) |
+| D3 | FAIL | 5.4 | 1 mac + 0 pixel | - | - | - | - | - | - | mac 9 (reported 9), pixel 4 (reported 4) |
+| D4 | pass | 5.7 | 1 mac + 0 pixel | 27.7 | 1 mac + 2 pixel | 51.4 | 2 mac + 3 pixel | 68.9 | 3 mac + 1 pixel | mac 7 (reported 7), pixel 7 (reported 7) |
+| D5 | FAIL | 93.1 | 4 mac + 5 pixel | 117.1 | 1 mac + 2 pixel | 140.6 | 2 mac + 3 pixel | - | - | mac 10 (reported 11), pixel 10 (reported 10) |
+| E1 | pass | 5.5 | 0 mac + 1 moto | 30.6 | 2 mac + 1 moto | 54.1 | 3 mac + 2 moto | 72.1 | 1 mac + 3 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| E2 | pass | 11.7 | 0 mac + 1 moto | 35.6 | 2 mac + 1 moto | 59.0 | 3 mac + 2 moto | 77.1 | 1 mac + 3 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| E3 | FAIL | 31.3 | 2 mac + 0 moto | 55.4 | 1 mac + 2 moto | 79.1 | 2 mac + 3 moto | 96.6 | 3 mac + 1 moto | mac 10 (reported 10), moto 9 (reported 10) |
+| E4 | pass | 24.9 | 1 mac + 1 moto | 46.2 | 2 mac + 1 moto | 69.6 | 3 mac + 2 moto | 87.7 | 1 mac + 3 moto | mac 10 (reported 10), moto 9 (reported 10) |
+| E5 | pass | 9.9 | 1 mac + 0 moto | 34.4 | 1 mac + 2 moto | 58.0 | 2 mac + 3 moto | 75.6 | 3 mac + 1 moto | mac 9 (reported 9), moto 9 (reported 9) |
+| F1 | pass | 5.7 | 0 pixel + 1 moto | 30.3 | 2 pixel + 1 moto | 55.2 | 3 pixel + 2 moto | 73.7 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
+| F2 | FAIL | 23.0 | 2 pixel + 0 moto | 47.3 | 1 pixel + 2 moto | 72.1 | 2 pixel + 3 moto | 90.8 | 3 pixel + 1 moto | pixel 10 (reported 10), moto 8 (reported 9) |
+| F3 | pass | 6.8 | 1 pixel + 0 moto | 31.9 | 1 pixel + 2 moto | 56.7 | 2 pixel + 3 moto | 75.4 | 3 pixel + 1 moto | pixel 9 (reported 9), moto 8 (reported 8) |
+| F4 | pass | 6.9 | 0 pixel + 1 moto | 29.7 | 2 pixel + 1 moto | 54.6 | 3 pixel + 2 moto | 73.1 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
+| F5 | pass | 5.9 | 0 pixel + 1 moto | 29.3 | 2 pixel + 1 moto | 54.2 | 3 pixel + 2 moto | 72.7 | 1 pixel + 3 moto | pixel 8 (reported 8), moto 9 (reported 9) |
 
 ## Device-pair matrix
 
@@ -245,4 +338,19 @@ Per attempt:
   `unavailable`. Neither appears on the Mac's USB bus at all (`ioreg -p IOUSB` lists both Android
   phones, hubs, a camera and an audio interface, and no iPhone), so the cause is not a lock screen
   or trust prompt, which would still enumerate: the phones are not connected by a working data
-  cable, or are powered off. Blocked until someone at the bench connects them.
+  cable, or are powered off. Blocked until someone at the bench connects them. David has said
+  (2026-12-02, in flight) that iPhone is in scope for 3.0, so this is a gap in the evidence for
+  3.0, not only in this session. **What a person must do:** connect each iPhone to the Mac with a
+  cable that carries data (not a charge-only cable or a port on a charging-only hub), unlock it,
+  accept "Trust This Computer" if asked, and confirm that `xcrun devicectl list devices` shows it
+  as `available (paired)` with Developer Mode on. Even then there is no iOS streaming adapter, so
+  the live link cannot run on an iPhone; what can run is the older batch test app
+  (`Apps/HIL/iOS`), which would let an iPhone send and receive the matrix's known frames.
+- **Mac-to-Pixel ranging (matrix round 1) is a failed measurement.** The estimator reported 2.37 m
+  (both Pixel microphones, spread 1 to 3 mm). It cannot be right: the same run put the Moto 20.0
+  cm from the Mac and the Pixel 38 to 41 cm from the Moto, so by the triangle inequality the Pixel
+  is at most about 61 cm from the Mac. With the estimator's first-arrival threshold lowered from
+  half the strongest peak to 0.3 of it, the same recordings give 0.58 and 0.60 m, near the 63 cm of
+  2026-11-30: the direct sound on that path is weaker than half of a reflection arriving about
+  5 ms later. Issue #240, archive `matrix-20261202/m1-20261202-210531/ranging-mac-pixel.*`. No
+  Mac-to-Pixel distance from tonight is used anywhere in this document.

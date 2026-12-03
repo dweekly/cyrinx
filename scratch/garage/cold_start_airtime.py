@@ -55,7 +55,7 @@ def own_frames(x):
         k = int(np.argmax(work))
         if work[k] < top / 3.16:
             break
-        out.append(k)
+        out.append((k, work[k] / top))
         work[max(0, k - 3 * SR):k + 3 * SR] = 0
     return sorted(out)
 
@@ -91,13 +91,20 @@ def ledger(folder):
     t_found = min(found) if found else None
     t_conn = max(active.values()) if len(active) == 2 else None
     bounds = [0.0, t_found, t_conn] + receipts[:2] + [None] * (2 - len(receipts[:2]))
-    frames = {}
+    cand = {}
     for end in ends:
         start, x = recording_start_host(f, folder, end)
-        if start is None:
+        cand[end] = None if start is None else [(start + k / SR - f["t0_host"], r) for k, r in own_frames(x)]
+    # A frame found loud in both recordings (a near peer can be within 10 dB of an end's own frames)
+    # belongs to the end whose recording hears it louder relative to that recording's loudest.
+    frames = {}
+    for end in ends:
+        other = [o for o in ends if o != end][0]
+        if cand[end] is None:
             frames[end] = None
             continue
-        frames[end] = [start + k / SR - f["t0_host"] for k in own_frames(x)]
+        frames[end] = [t for t, r in cand[end]
+                       if not any(abs(t - u) < 1.0 and q > r for u, q in (cand[other] or []))]
     counts = []
     for i in range(4):
         lo, hi = bounds[i], bounds[i + 1]
@@ -123,7 +130,10 @@ def main():
 
         def cnt(x):
             return "-" if x is None else " + ".join(f"{x[e]} {e}" for e in ends)
-        total = ", ".join(f"{e} {len(frames[e]) if frames[e] is not None else '?'}" for e in ends)
+        s = f.get("summaries", {})
+        rep = {e: s.get(e, {}).get("transmissions", s.get(e, {}).get("snapshot_transmissions")) for e in ends}
+        total = ", ".join(f"{e} {len(frames[e]) if frames[e] is not None else '?'} (reported {rep[e]})"
+                          for e in ends)
         print(f"| {f['label'].split('-', 1)[1]} | {'pass' if f['pass'] else 'FAIL'} | {fmt(b[1])} | {cnt(c[0])} | "
               f"{fmt(b[2])} | {cnt(c[1])} | {fmt(b[3])} | {cnt(c[2])} | {fmt(b[4])} | {cnt(c[3])} | {total} |")
 
