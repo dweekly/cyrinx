@@ -1972,6 +1972,33 @@ static bool config_valid(const cyrinx_link_config_t *c) {
            c->tail_samples <= CYRINX_STREAM_TX_MAX_PAD_SAMPLES && c->self_gate_margin_samples <= 480000u;
 }
 
+/* The engine's turn lease. A whole turn holds an announcement, the frames, two
+ * acknowledgement fragments and the return. Where that is too long for the
+ * silence the caller allows, the lease is shortened and a turn carries fewer
+ * frames, down to one. The bounds are the engine's: its configuration check
+ * (config_v3_valid) and the responder's timing check (judge_timing), which
+ * would refuse every connection of a link created past it. False when not
+ * even a one-frame turn fits. */
+static bool turn_lease(uint64_t control_air, uint64_t bulk_air, uint64_t silence, uint64_t idle_poll,
+                       uint64_t *out) {
+    uint64_t lease = 3u * control_air + (uint64_t)ENGINE_FRAMES_PER_TURN * bulk_air;
+    lease = (lease + SESSION_WIRE_LEASE_UNIT - 1u) / SESSION_WIRE_LEASE_UNIT * SESSION_WIRE_LEASE_UNIT;
+    if (lease > MAX_TURN_LEASE) {
+        lease = MAX_TURN_LEASE;
+    }
+    uint64_t least = 3u * control_air + bulk_air;
+    while (lease >= least) {
+        uint64_t turn = lease + ENGINE_TURN_LATENCY;
+        if (3u * turn + control_air < silence && idle_poll + 2u * turn < silence &&
+            turn + ENGINE_TURN_LATENCY + CYRINX_SESSION_MAX_IDLE_POLL_TICKS + control_air < silence) {
+            *out = lease;
+            return true;
+        }
+        lease -= SESSION_WIRE_LEASE_UNIT;
+    }
+    return false;
+}
+
 static cyrinx_abi_status_t lookup_profile(uint32_t id, cyrinx_profile_v2_t *out) {
     memset(out, 0, sizeof(*out));
     out->struct_size = CYRINX_PROFILE_V2_SIZE;
@@ -2118,12 +2145,10 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrin
     uint64_t control_air = c->bearer == CYRINX_LINK_BEARER_MFSK
                                ? samples_to_ticks(control_max_samples) + 1u + pad_ticks
                                : bulk_air;
-    /* A turn holds an announcement, the frames, two acknowledgement
-     * fragments and the return. */
-    uint64_t lease = 3u * control_air + (uint64_t)ENGINE_FRAMES_PER_TURN * bulk_air;
-    lease = (lease + 255u) / 256u * 256u;
-    if (lease > MAX_TURN_LEASE) {
-        lease = MAX_TURN_LEASE;
+    uint64_t lease = 0;
+    if (!turn_lease(control_air, bulk_air, c->establish_timeout_ticks, c->responder_holdoff_ticks, &lease)) {
+        cyrinx_link_destroy(link);
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     cyrinx_session_config_t sc;
     cyrinx_session_config_init_v3(&sc);

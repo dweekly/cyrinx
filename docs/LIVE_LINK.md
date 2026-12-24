@@ -146,6 +146,12 @@ at create from the actual profiles and bearer, in ticks:
 - turn lease = 3 control airtimes (announcement and two acknowledgement
   fragments) plus 4 bulk airtimes, rounded up to a multiple of 256 and capped
   at 65,280: 36,352 ticks (36.4 s) for profiles 12 and 14 on the frame bearer.
+  If the configured link timeout is too short for that, the lease is shortened
+  in 256-tick steps until it fits, down to a turn that carries one bulk frame.
+  With the default 150-second timeout only the longest MFSK geometry (360 ms
+  tones, about 10 seconds for one control frame) needs this. A shorter turn
+  carries fewer frames; it changes nothing on the air. When even one frame per
+  turn does not fit, create returns `ERR_INVALID_ARGUMENT`.
 
 With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
 the price of using the signal that is known to work.

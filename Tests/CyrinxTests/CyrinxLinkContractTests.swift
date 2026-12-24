@@ -88,6 +88,22 @@ struct CyrinxLinkContractTests {
         #expect(cyrinx_link_create(&config, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
+    @Test("Every MFSK geometry is accepted with the other settings at their defaults")
+    func everyGeometryCreates() {
+        let geometries =
+            [CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S240_K165]
+            + [CYRINX_CONTROL_GEOMETRY_S360_K285]
+        for geometry in geometries {
+            #expect(
+                createStatus {
+                    $0.bearer = CYRINX_LINK_BEARER_MFSK
+                    $0.control_geometry = geometry
+                } == CYRINX_STATUS_OK, "geometry \(geometry)")
+        }
+        // Too little silence for even a one-frame turn is still refused.
+        #expect(createStatus { $0.establish_timeout_ticks = 60_000 } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+    }
+
     @Test("Every entry point refuses NULL and impossible arguments without side effects")
     func nullArguments() throws {
         let end = try LinkEndpoint(name: "A") { liveLinkConfig(&$0, seed: 5, txProfile: 12, rxProfile: 14) }
