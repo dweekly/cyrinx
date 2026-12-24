@@ -11,7 +11,7 @@ private let basicToneGuardByte: UInt8 = 0xA5
 /// payload. The encoder takes up to 255 bytes, but **the decoder ignores a frame of more than 64**.
 ///
 /// `ingest` keeps a limited amount of sound while it waits, enough for a frame of about 7 payload
-/// bytes. A longer message is lost when it arrives in small pieces, but not when it is in one call.
+/// bytes. A longer message can be lost when it arrives in small pieces, but not when it is in one call.
 struct BasicToneCodec {
     private let sampleRateHz: Int
     private let lowHz: Int
@@ -120,7 +120,13 @@ struct BasicToneCodec {
                 if preambleScore < minPreambleScore - 1 {
                     continue
                 }
-                guard let length = decodeByte(at: candidateStart, startBit: lengthStartBit) else {
+                if rxBuffer.count < candidateStart + ((lengthStartBit + 8) * symbolSamples) {
+                    frameIsIncomplete = true
+                    continue
+                }
+                guard decodeByte(at: candidateStart, startBit: guardStartBit) == basicToneGuardByte,
+                    let length = decodeByte(at: candidateStart, startBit: lengthStartBit)
+                else {
                     continue
                 }
                 if Int(length) > maxCandidatePayloadBytes {

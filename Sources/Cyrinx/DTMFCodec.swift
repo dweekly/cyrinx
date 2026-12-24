@@ -1,14 +1,14 @@
 import Foundation
 
-/// Sends each half byte as one of the 16 telephone keypad tone pairs (dual-tone multi-frequency), three
-/// times over, and lets the receiver take the majority. The frequencies are fixed: the configured band
-/// is ignored. Older test tools use it; the live link does not.
+/// Sends each half byte as one of the 16 telephone keypad tone pairs (dual-tone multi-frequency). All but
+/// the sync symbols go out three times, and the receiver takes the majority. The frequencies are fixed:
+/// the configured band is ignored. Older test tools use it; the live link does not.
 ///
 /// A frame is six leader symbols, two silent ones, eight sync symbols, then the length, the payload (up
 /// to 255 bytes) and a check byte, which is only the exclusive-or of the bytes before it.
 ///
 /// `ingest` keeps a limited amount of sound while it waits, enough for a frame of about 4 payload
-/// bytes. A longer message is lost when it arrives in small pieces, but not when it is in one call.
+/// bytes. A longer message can be lost when it arrives in small pieces, but not when it is in one call.
 struct DTMFCodec {
     private let sampleRateHz: Int
     private let symbolSamples: Int
@@ -259,7 +259,7 @@ struct DTMFCodec {
         let from = max(0, nominalStart - searchRadius)
         let to = min(maxStart, nominalStart + searchRadius)
         var bestStart = -1
-        // Many starts read every sync symbol correctly. The loudest of them is the best aligned.
+        // Many starts read the sync symbols correctly. Prefer the one that hears its tones most strongly.
         var best = (score: Int.min, strength: -Float.greatestFiniteMagnitude)
         let coarseStep = max(4, symbolSamples / 24)
         var candidate = from

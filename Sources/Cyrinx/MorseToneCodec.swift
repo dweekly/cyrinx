@@ -5,8 +5,8 @@ import Foundation
 /// up to 32 bytes. **It has no checksum**, so a misheard digit can be delivered as a wrong byte. Older
 /// test tools use it; the live link does not.
 ///
-/// It decodes whole recordings only: `ingest` drops a message whose end has not arrived yet, so one fed
-/// in small pieces is lost.
+/// Give `ingest` a whole message at once. It starts to decode before a message is complete and drops one
+/// whose end has not arrived yet.
 struct MorseToneCodec {
     private let sampleRateHz: Int
     private let unitSamples: Int

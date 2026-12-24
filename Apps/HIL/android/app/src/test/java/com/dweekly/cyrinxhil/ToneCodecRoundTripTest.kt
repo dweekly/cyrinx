@@ -32,9 +32,30 @@ class ToneCodecRoundTripTest {
     fun basic() = check(BasicToneCodec(config)::encode) { BasicToneCodec(config).ingest(it) }
 
     @Test
+    fun basicInPieces() {
+        for (lead in listOf(700, 9_000)) {
+            val codec = BasicToneCodec(config)
+            val samples = FloatArray(lead) + codec.encode(payload(5)) + FloatArray(2_000)
+            val decoded = samples.toList().chunked(2_048).flatMap { codec.ingest(it.toFloatArray()) }
+            assertEquals("messages found after $lead silent samples", 1, decoded.size)
+            assertArrayEquals(payload(5), decoded[0])
+        }
+    }
+
+    /** The two codecs start alike, so only the marker byte tells them apart. */
+    @Test
+    fun basicIgnoresReverseBurst() {
+        val samples = ReverseBurstCodec(config).encode(payload(5)) + FloatArray(2_000) +
+            BasicToneCodec(config).encode(payload(5)) + FloatArray(700)
+        val decoded = BasicToneCodec(config).ingest(samples)
+        assertEquals(1, decoded.size)
+        assertArrayEquals(payload(5), decoded[0])
+    }
+
+    @Test
     fun nibble() = check(NibbleToneCodec(config)::encode) { NibbleToneCodec(config).ingest(it) }
 
-    /** The decoder used to miss about a third of clean recordings, depending on where the message began. */
+    /** The decoder used to miss clean recordings, depending on where the message began. */
     @Test
     fun dtmf() = check(DTMFCodec(config)::encode) { DTMFCodec(config).ingest(it) }
 

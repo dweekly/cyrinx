@@ -96,8 +96,14 @@ class BasicToneCodec(config: SessionConfig) {
             }
             val guardStartBit = preambleBits.size
             val lengthStartBit = guardStartBit + 8
+            if (rxBuffer.size < start + ((lengthStartBit + 8) * toneConfig.symbolSamples)) {
+                if (leaderStart > 0) {
+                    dropFront(leaderStart)
+                }
+                break
+            }
             val length = decodeByteAt(start, lengthStartBit)
-            if (length == null) {
+            if (length == null || decodeByteAt(start, guardStartBit) != BASIC_TONE_GUARD_BYTE) {
                 dropFront(leaderStart + toneConfig.symbolSamples)
                 continue
             }

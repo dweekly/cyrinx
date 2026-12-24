@@ -214,7 +214,7 @@ class DTMFCodec(config: SessionConfig) {
         val from = max(0, nominalStart - searchRadius)
         val to = min(maxStart, nominalStart + searchRadius)
         var bestStart = -1
-        // Many starts read every sync symbol correctly. The loudest of them is the best aligned.
+        // Many starts read the sync symbols correctly. Prefer the one that hears its tones most strongly.
         var best = SyncScore(Int.MIN_VALUE, -Float.MAX_VALUE)
         val coarseStep = max(4, symbolSamples / 24)
         var candidate = from
