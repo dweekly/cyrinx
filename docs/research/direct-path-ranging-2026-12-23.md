@@ -9,7 +9,7 @@ loudest" can pick the wrong one. This measures how loud the straight sound is ag
 bounce between a Mac, a Pixel 7a and a Moto G on one bench, how much that changes from one try to
 the next, and which test sound shows it best.
 
-**Status: measured once, one bench. The method was written and committed before the scored runs.** Results follow it.
+**Status: measured once, one bench. The method was written and committed before the scored runs, and the results follow it.**
 
 ## Question
 
@@ -68,7 +68,7 @@ two-way ranging (which uses 0.5) returns a consistent wrong distance when the di
 
 ## Review before the scored runs
 
-GPT-6.3 Astra (Codex, read-only) said to hold the first version. Accepted: clock rates were fitted
+An independent review (Codex, read-only) said to hold the first version. Accepted: clock rates were fitted
 across different sweeps, which can turn a path difference into drift (now identical probes); missing
 sweeps became measurements (now a validity test); a reflection was always reported (now optional); the
 ratio was not the codec's quantity (now both); guard of profile 14; amplitude; unbalanced order;
@@ -166,7 +166,7 @@ frame at the back microphone. This check was added after the scored runs.
 - The echo keeps its delay to about 0.1 ms and was there on 2026-12-02, so it belongs to the bench. What
   reflects it is not known.
 
-Astra reviewed the results once, reproduced the tables from the rows and corrected the claims above; its
+The same reviewer read the results once, reproduced the tables from the rows and corrected the claims above; its
 figures used here were recomputed. **Its suggested next experiment**: real frames of profiles 11, 12 and
 14 with the Pixel moved and turned through measured placements that block the right speaker, decoded with
 and without PR #231, to see whether 0.35 ever loses frames in an ordinary placement. It needs someone at
