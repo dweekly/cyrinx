@@ -193,7 +193,7 @@ class AudioRecordCapture private constructor(
  *
  * [bufferMultiple] and [maxBufferMultiple] are in units of the platform's minimum buffer. The
  * queue starts at the first and grows towards the second, one minimum at a time, when the
- * platform reports an underrun ([PlaybackQueuePolicy]). Everything queued is delay before a
+ * platform reports an underrun ([PlaybackQueue]). Everything queued is delay before a
  * sound is heard. [performanceMode] is one of AudioTrack.PERFORMANCE_MODE_*. With NONE, Android
  * may put a media track on its power-saving output, which holds more sound of its own.
  */
@@ -222,14 +222,14 @@ class AudioTrackRender private constructor(
     override val encoding: PcmEncoding,
     val attempts: List<String>,
     private val minFrames: Int,
-    private val queue: PlaybackQueuePolicy,
+    private val queue: PlaybackQueue,
 ) : PcmRender {
     override val sampleRate: Int = track.sampleRate
 
     /** The queue limit the platform granted, in frames. It can grow while playing. */
-    @Volatile override var bufferFrames: Int = track.bufferSizeInFrames
-        private set
-    private val bufferFramesAtStart: Int = bufferFrames
+    override val bufferFrames: Int get() = framesAtRelease ?: track.bufferSizeInFrames
+
+    @Volatile private var framesAtRelease: Int? = null
     private val timestamp = AudioTimestamp()
     private val routeChanged = AtomicBoolean(false)
     private val routingListener = AudioRouting.OnRoutingChangedListener { routeChanged.set(true) }
@@ -246,10 +246,7 @@ class AudioTrackRender private constructor(
         buffer.clear()
         buffer.limit(bytes)
         // Before the write, so a longer queue is filled by this and the next blocks.
-        if (queue.onUnderrunCount(track.underrunCount)) {
-            val granted = track.setBufferSizeInFrames(queue.limitFrames)
-            if (granted > 0) bufferFrames = granted
-        }
+        queue.beforeWrite()
         val n = track.write(buffer, bytes, AudioTrack.WRITE_BLOCKING)
         return if (n < 0) n else n / encoding.bytesPerSample
     }
@@ -274,6 +271,7 @@ class AudioTrackRender private constructor(
     override fun release() {
         if (describedAtRelease != null) return
         describedAtRelease = describe()
+        framesAtRelease = track.bufferSizeInFrames
         track.removeOnRoutingChangedListener(routingListener)
         track.release()
     }
@@ -289,7 +287,7 @@ class AudioTrackRender private constructor(
             "channel_mask" to "0x" + format.channelMask.toString(16),
             "encoding" to encoding.name,
             "buffer_frames" to track.bufferSizeInFrames.toString(),
-            "buffer_frames_at_start" to bufferFramesAtStart.toString(),
+            "buffer_frames_at_start" to queue.framesAtStart.toString(),
             "buffer_capacity_frames" to track.bufferCapacityInFrames.toString(),
             "min_buffer_frames" to minFrames.toString(),
             "queue_raises" to queue.raises.toString(),
@@ -336,13 +334,26 @@ class AudioTrackRender private constructor(
                 }
                 attempts += "${encoding.name}:ok"
                 val minFrames = min / encoding.bytesPerSample
-                val capacity = track.bufferCapacityInFrames
-                val start = minOf(minFrames * request.bufferMultiple, capacity)
-                track.setBufferSizeInFrames(start)
-                return AudioTrackRender(track, encoding, attempts, minFrames, PlaybackQueuePolicy(start, minFrames, capacity))
+                val queue = PlaybackQueue(
+                    TrackQueue(track),
+                    startFrames = minFrames * request.bufferMultiple,
+                    stepFrames = minFrames,
+                    maxFrames = minFrames * request.maxBufferMultiple,
+                )
+                return AudioTrackRender(track, encoding, attempts, minFrames, queue)
             }
             throw IllegalStateException("no AudioTrack initialized: ${attempts.joinToString(";")}")
         }
+    }
+}
+
+private class TrackQueue(private val track: AudioTrack) : PlaybackQueueDevice {
+    override val underrunCount: Int get() = track.underrunCount
+    override val queueFrames: Int get() = track.bufferSizeInFrames
+    override val capacityFrames: Int get() = track.bufferCapacityInFrames
+
+    override fun requestQueueFrames(frames: Int) {
+        track.setBufferSizeInFrames(frames)
     }
 }
 
