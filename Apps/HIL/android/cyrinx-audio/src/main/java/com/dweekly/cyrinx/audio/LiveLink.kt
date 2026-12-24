@@ -3,6 +3,7 @@ package com.dweekly.cyrinx.audio
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** One event of the C live link (cyrinx_link.h, cyrinx_link_event_t). */
 data class LinkEvent(
@@ -63,6 +64,7 @@ data class LinkEvent(
         const val COMMAND_REJECTED = 6
         const val EVENTS_LOST = 7
 
+        const val CONNECTION_ESTABLISHING = 1
         const val CONNECTION_ACTIVE = 2
         const val DIRECTION_OUTBOUND = 1
         const val DIRECTION_INBOUND = 2
@@ -91,10 +93,31 @@ data class LinkConfig(
     val maxMessageBytes: Int = 32768,
 )
 
+/** What the audio threads need of a link: [LiveLink] in production, a fake in tests. */
+interface LinkPcm {
+    val channels: Int
+
+    fun bindCapture(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int)
+
+    fun bindRender(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int)
+
+    fun push(frames: Int): Int
+
+    fun declareGap(missing: Long): Int
+
+    fun render(frames: Int): Int
+
+    /** One more user: the native link is not freed before every user has called [release]. */
+    fun retain()
+
+    fun release()
+}
+
 /**
  * A handle on one C live link. Thread rules follow the C header: [push], [declareGap] and
  * [render] belong to the capture and render threads (through [LiveLinkAudio]); every other call
- * must come from one worker thread. [close] only after the audio threads have stopped.
+ * must come from one worker thread. Make no call after [close]. If an audio thread is still
+ * inside the link then, the native link is freed when that thread ends.
  *
  * To use it: start a [LiveLinkAudio] on it, or make the same calls yourself. The link's clock counts
  * the samples captured and played, so without them nothing happens. Then, on the worker thread, call
@@ -106,11 +129,14 @@ data class LinkConfig(
  * Check what they return, since the queue can be full, and then the events for what came of it.
  * Events not read in time are dropped, and [LinkEvent.EVENTS_LOST] says so.
  */
-class LiveLink(val config: LinkConfig) : AutoCloseable {
+class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
     private val handle: Long
     private val eventLongs = LongArray(LinkNative.EVENT_LONGS)
     private val eventSha = ByteArray(32)
     private val closed = AtomicBoolean(false)
+    private val users = AtomicInteger(1) // the owner, until close
+
+    override val channels: Int get() = config.channels
 
     init {
         CyrinxNative.load()
@@ -132,6 +158,9 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
 
     /** Asks to stop. The other device may not be told and can go on waiting until it times out. */
     fun stop(): Int = LinkNative.linkStop(handle)
+
+    /** Close the connection after this end's next turn, which carries any receipt still owed. */
+    fun disconnect(): Int = LinkNative.linkDisconnect(handle)
 
     /**
      * Queues a message and returns the command id its events will carry. By default the link asks
@@ -189,10 +218,10 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
     }
 
     // Real-time entry points, for LiveLinkAudio and the in-process self-test.
-    fun bindCapture(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int) =
+    override fun bindCapture(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int) =
         checkStatus(LinkNative.linkBindCapture(handle, buffer, encoding.nativeCode, frames), "link bind capture")
 
-    fun bindRender(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int) =
+    override fun bindRender(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int) =
         checkStatus(LinkNative.linkBindRender(handle, buffer, encoding.nativeCode, frames), "link bind render")
 
     /**
@@ -200,23 +229,31 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
      * were lost because the link had fallen behind. Its clock has moved on all the same, so do not
      * push that buffer again.
      */
-    fun push(frames: Int): Int = LinkNative.linkPush(handle, frames)
+    override fun push(frames: Int): Int = LinkNative.linkPush(handle, frames)
 
     /** Says that [missing] sample frames were lost before the next [push]; 0 when the number is unknown. */
-    fun declareGap(missing: Long): Int = LinkNative.linkDeclareGap(handle, missing)
+    override fun declareGap(missing: Long): Int = LinkNative.linkDeclareGap(handle, missing)
 
     /**
      * Fills the bound render buffer with the next [frames] samples to play, or silence. Check the
      * status: after a failure the buffer may hold old sound, so clear it before playing it.
      */
-    fun render(frames: Int): Int = LinkNative.linkRender(handle, frames)
+    override fun render(frames: Int): Int = LinkNative.linkRender(handle, frames)
+
+    override fun retain() {
+        users.incrementAndGet()
+    }
+
+    override fun release() {
+        if (users.decrementAndGet() == 0) LinkNative.linkDestroy(handle)
+    }
 
     /**
-     * Frees the C link. Call it only when no other thread is inside this object or will call it
-     * again, the audio threads included. Do not use the object afterwards.
+     * Frees the C link, or leaves that to an audio thread of [LiveLinkAudio] that is still inside it.
+     * Call it only when no other thread is using this object, and do not use it afterwards.
      */
     override fun close() {
-        if (closed.compareAndSet(false, true)) LinkNative.linkDestroy(handle)
+        if (closed.compareAndSet(false, true)) release()
     }
 
     companion object {
@@ -233,14 +270,21 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
 /**
  * A capture thread and a render thread moving PCM between the platform and a [LiveLink]. They
  * only read or write PCM and call the link's real-time entry points; the caller services the
- * link on its own worker thread.
+ * link on its own worker thread and watches [failure].
+ *
+ * Microphone samples the platform dropped are declared to the link as a gap, so it never joins
+ * audio from before and after a break. A rendered chunk is written until the platform has taken
+ * all of it, so no part of a frame is skipped.
  */
 class LiveLinkAudio(
-    private val link: LiveLink,
+    private val link: LinkPcm,
     private val capture: PcmCapture,
     private val render: PcmRender,
     private val chunkFrames: Int = 480,
     private val threadPriority: Int? = -19, // THREAD_PRIORITY_URGENT_AUDIO
+    /** Consecutive read or write errors after which that direction gives up. */
+    private val maxConsecutiveErrors: Int = 10,
+    private val newThread: (Runnable, String) -> Thread = { body, name -> Thread(body, name) },
 ) {
     private val running = AtomicBoolean(false)
     private val captureBuffer: ByteBuffer =
@@ -248,10 +292,14 @@ class LiveLinkAudio(
             .order(ByteOrder.nativeOrder())
     private val renderBuffer: ByteBuffer =
         ByteBuffer.allocateDirect(chunkFrames * render.encoding.bytesPerSample).order(ByteOrder.nativeOrder())
-    private var captureThread: Thread? = null
-    private var renderThread: Thread? = null
+    private val estimator = OverrunEstimator(capture.bufferFrames.toLong(), chunkFrames.toLong())
+    private var framesBefore = 0L // captured before this start: the platform's count starts at 0
+    private val threads = ArrayList<Thread>()
 
     @Volatile var captureErrors = 0L
+        private set
+
+    @Volatile var renderErrors = 0L
         private set
 
     @Volatile var framesCaptured = 0L
@@ -260,30 +308,93 @@ class LiveLinkAudio(
     @Volatile var framesRendered = 0L
         private set
 
+    /** Lower bound on the microphone frames the platform dropped, all declared to the link. */
+    @Volatile var framesLost = 0L
+        private set
+
+    /** Why the microphone or the speaker gave up, or null. The link cannot go on without it. */
+    @Volatile var failure: String? = null
+        private set
+
     init {
-        require(capture.channels == link.config.channels) { "capture has ${capture.channels} channels, link ${link.config.channels}" }
+        require(capture.channels == link.channels) { "capture has ${capture.channels} channels, link ${link.channels}" }
         link.bindCapture(captureBuffer, capture.encoding, chunkFrames)
         link.bindRender(renderBuffer, render.encoding, chunkFrames)
     }
 
     fun start() {
         check(running.compareAndSet(false, true)) { "already running" }
-        capture.start()
-        render.start()
-        captureThread = Thread(::captureLoop, "cyrinx-link-capture").also { it.start() }
-        renderThread = Thread(::renderLoop, "cyrinx-link-render").also { it.start() }
+        estimator.reset()
+        framesBefore = framesCaptured
+        try {
+            capture.start()
+            render.start()
+            launch("cyrinx-link-capture", ::captureLoop)
+            launch("cyrinx-link-render", ::renderLoop)
+        } catch (t: Throwable) {
+            try {
+                stop() // whatever did start
+            } catch (s: Throwable) {
+                t.addSuppressed(s)
+            }
+            throw t
+        }
+    }
+
+    private fun launch(name: String, loop: () -> Unit) {
+        val body = Runnable {
+            try {
+                prioritize()
+                loop()
+            } catch (t: Throwable) {
+                fail("$name: ${t.javaClass.simpleName}: ${t.message}")
+            } finally {
+                link.release()
+            }
+        }
+        val thread = newThread(body, name)
+        threads += thread // known to stop() before it runs; one that never ran is not alive
+        link.retain()
+        try {
+            thread.start()
+        } catch (t: Throwable) {
+            link.release() // the body never runs
+            throw t
+        }
     }
 
     /**
-     * Stops both threads, waiting up to 5 seconds for each. It does not report a thread that is still
-     * running after that, for example one stuck in the audio device, which could still call the link.
+     * Stops both threads and waits for them, also when the calling thread is interrupted (it
+     * stays interrupted). Returns false when one is still stuck in a platform call after
+     * [joinMillis]; the native link then outlives [LiveLink.close] until that thread returns.
      */
-    fun stop() {
-        if (!running.compareAndSet(true, false)) return
-        capture.stop()
-        render.stop()
-        captureThread?.join(5_000)
-        renderThread?.join(5_000)
+    fun stop(joinMillis: Long = 5_000): Boolean {
+        if (running.compareAndSet(true, false)) {
+            try {
+                capture.stop()
+            } finally {
+                render.stop()
+            }
+        }
+        val deadline = System.nanoTime() + joinMillis * 1_000_000
+        var interrupted = false
+        for (thread in threads) {
+            while (thread.isAlive) {
+                val left = (deadline - System.nanoTime()) / 1_000_000
+                if (left <= 0) break
+                try {
+                    thread.join(left)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+        return threads.none { it.isAlive }
+    }
+
+    private fun fail(reason: String) {
+        if (running.get() && failure == null) failure = reason
     }
 
     private fun prioritize() {
@@ -296,38 +407,84 @@ class LiveLinkAudio(
     }
 
     private fun captureLoop() {
-        prioritize()
+        var consecutiveErrors = 0
+        var shortRead = false
         while (running.get()) {
             val n = capture.read(captureBuffer, chunkFrames)
-            when {
-                n > 0 -> {
-                    link.push(n)
-                    framesCaptured += n
+            if (n == PcmCapture.END_OF_INPUT) return
+            if (n < 0) {
+                if (!running.get()) return
+                captureErrors += 1
+                consecutiveErrors += 1
+                link.declareGap(0) // a break in continuity; the lost length is unknown
+                if (n == ReceiveStream.ERROR_DEAD_OBJECT || consecutiveErrors >= maxConsecutiveErrors) {
+                    fail("microphone read error $n after $consecutiveErrors in a row")
+                    return
                 }
-                n == PcmCapture.END_OF_INPUT -> return
-                n < 0 -> {
-                    captureErrors += 1
-                    link.declareGap(0) // a break in continuity; the lost length is unknown
-                    Thread.sleep(5)
-                }
+                Thread.sleep(5)
+                continue
             }
+            if (n == 0) continue
+            consecutiveErrors = 0
+            // As in ReceiveStream: a route change or a short read breaks continuity before the
+            // samples that follow it, and the platform's frame count, which includes this read,
+            // shows what it dropped.
+            if (capture.consumeRouteChange() || shortRead) link.declareGap(0)
+            shortRead = n < chunkFrames
+            val position = capture.framePosition()
+            val lost = if (position >= 0) estimator.update(position, framesCaptured + n - framesBefore) else 0L
+            if (lost > 0) {
+                framesLost += lost
+                link.declareGap(lost)
+            }
+            link.push(n)
+            framesCaptured += n
         }
     }
 
     private fun renderLoop() {
-        prioritize()
         while (running.get()) {
             if (link.render(chunkFrames) != CyrinxStatus.OK) {
-                renderBuffer.clear()
                 for (i in 0 until renderBuffer.capacity()) renderBuffer.put(i, 0)
             }
-            val n = render.write(renderBuffer, chunkFrames)
-            if (n < 0) {
-                Thread.sleep(5)
-            } else {
-                framesRendered += n
-            }
+            if (!writeChunk()) return
         }
+    }
+
+    /** Write the whole chunk, in as many calls as the platform needs. False ends the thread. */
+    private fun writeChunk(): Boolean {
+        val frameBytes = render.encoding.bytesPerSample
+        var left = chunkFrames
+        var consecutiveErrors = 0
+        while (left > 0 && running.get()) {
+            val n = render.write(renderBuffer, left)
+            if (n > 0) {
+                consecutiveErrors = 0
+                framesRendered += n
+                left -= n
+                if (left > 0) {
+                    // The sink writes from the start of the buffer: move the rest there.
+                    renderBuffer.limit((n + left) * frameBytes)
+                    renderBuffer.position(n * frameBytes)
+                    renderBuffer.compact()
+                    renderBuffer.clear()
+                }
+                continue
+            }
+            if (n < 0) {
+                if (!running.get()) return false
+                renderErrors += 1
+                consecutiveErrors += 1
+                if (n == ReceiveStream.ERROR_DEAD_OBJECT || consecutiveErrors >= maxConsecutiveErrors) {
+                    fail("speaker write error $n after $consecutiveErrors in a row")
+                    return false
+                }
+            }
+            Thread.sleep(5)
+        }
+        // Absolute reads and writes of the whole buffer need its full limit.
+        renderBuffer.clear()
+        return running.get()
     }
 }
 

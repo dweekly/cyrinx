@@ -29,6 +29,7 @@ final class LinkEndpoint {
         let start = rendered.count
         // An array, not `repeatElement`: unoptimized, that appends one sample at a time.
         rendered += [Float](repeating: 0, count: count)
+        guard !speakerStalled else { return }
         rendered.withUnsafeMutableBufferPointer { buffer in
             _ = cyrinx_link_render(link, buffer.baseAddress! + start, count)
         }
@@ -43,8 +44,13 @@ final class LinkEndpoint {
     var channelCount = 1
     /// When false, events stay in the link's queue (to exercise its overflow).
     var pollsEvents = true
+    /// When true the worker is stalled: audio goes on, the link is not serviced.
+    var stalled = false
+    /// When true the speaker asks for nothing (silence is heard) while the microphone goes on.
+    var speakerStalled = false
 
     func service() {
+        guard !stalled else { return }
         _ = cyrinx_link_service(link)
         guard pollsEvents else { return }
         var event = cyrinx_link_event_t()
