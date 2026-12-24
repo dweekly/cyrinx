@@ -106,26 +106,14 @@ Half-duplex. The engine decides turns; the link adds only a guard: it starts
 nothing while a receiver has found a preamble that is not its own (carrier
 sense) or within `turn_guard_ticks` after a frame. A frame still waiting when its
 connection ends is dropped, except a beacon or a close message: played minutes
-later, it could be mistaken for part of the next connection.
-
-The link does not decode its own transmissions as a peer's: it remembers the sample ranges of its last 16
+later, it could be mistaken for part of the next connection. The link does not decode its
+own transmissions as a peer's: it remembers the sample ranges of its last 16
 transmissions and drops any received frame that overlaps one, widened by
 `self_gate_margin_samples` (default 9600, 200 ms) on each side
 (`self_frames_gated`). A beacon that escapes the position gate is dropped by
 sender id and nonce (`self_frames_by_id`); other own messages that escape it
 are refused by the engine (message ids carry the sender's direction, and
-association messages name their sender). Carrier sense also ignores a preamble
-found from the margin before a transmission starts to half a second after its
-first sound, which is this device hearing itself late: the link does not know
-when the device really plays (#236). A device later than that still takes its
-own frame for a peer's and keeps quiet for one frame longer than needed.
-
-On the MFSK bearer the sudden end of a control frame can look like the start of
-a bulk frame to the bulk receiver, which then waits a whole frame length for
-it. Carrier sense ignores a bulk preamble found inside a decoded control frame
-or within 100 ms after it. Before this rule both ends lost about 4 s after
-control frames: three simulated exchanges of 600 bytes each way took 77, 77 and
-86 s, and now take 52, 52 and 63 s.
+association messages name their sender).
 
 ## Bearer mapping and airtime
 
@@ -167,8 +155,9 @@ at create from the actual profiles and bearer, in ticks:
   carries fewer frames; it changes nothing on the air. When even one frame per
   turn does not fit, the session engine checks the full lease as it is and
   normally refuses it (`ERR_INVALID_ARGUMENT`). Room for one frame is only
-  promised when both ends use the same settings: the initiator lends its own
-  lease, so a responder with a longer guard may be unable to send.
+  promised when the lease was not kept full for that reason and both ends use
+  the same settings: the initiator lends its own lease, so a responder with a
+  longer guard may be unable to send.
 
 With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
 the price of using the signal that is known to work.
@@ -382,3 +371,6 @@ Not shown:
 
 - The engine's open review items (#170, #172) apply here unchanged; the link
   does not decide them.
+- The bulk receiver could expose the start of a pending frame, so that carrier
+  sense could tell an own echo from a peer's frame by position instead of by
+  whether the link is transmitting.
