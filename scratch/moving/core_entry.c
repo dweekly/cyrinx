@@ -119,21 +119,23 @@ int tr_soft(const cyrinx_bulk_config *cfg, const double *llr, double *post) {
     size_t plen = cyrinx_puncture_pattern(cfg->rate, &pat);
     const int n = g.info_bits + 6;
     float *l = calloc(2 * (size_t)n, sizeof *l), *o = calloc(2 * (size_t)n, sizeof *o);
-    float(*A)[64] = malloc(((size_t)n + 1) * sizeof *A);
+    float (*A)[64] = malloc(((size_t)n + 1) * sizeof *A);
     int out[32];
     for (int i = 0, j = 0; i < 2 * n; ++i)
         if (pat[(size_t)i % plen])
             l[i] = (float)fmax(-60, fmin(60, llr[perm[j++]]));
     /* state 2k with input 0 emits out[k]; flipping the input or the oldest bit flips both outputs */
     for (int k = 0; k < 32; ++k)
-        out[k] = 2 * cyrinx_parity7((uint32_t)(2 * k) & CYRINX_CONV_G0) + cyrinx_parity7((uint32_t)(2 * k) & CYRINX_CONV_G1);
+        out[k] = 2 * cyrinx_parity7((uint32_t)(2 * k) & CYRINX_CONV_G0) +
+                 cyrinx_parity7((uint32_t)(2 * k) & CYRINX_CONV_G1);
     memset(A[0], 0, sizeof A[0]);
     A[0][0] = 1;
     float gam[4], B[64] = {1}, N[64];
 #define GAMMA(i)                                                                                             \
     do {                                                                                                     \
         float a = l[2 * (i)] / 2, b = l[2 * (i) + 1] / 2, m = fabsf(a) + fabsf(b);                           \
-        gam[0] = expf(a + b - m), gam[1] = expf(a - b - m), gam[2] = expf(b - a - m), gam[3] = expf(-a - b - m); \
+        gam[0] = expf(a + b - m), gam[1] = expf(a - b - m), gam[2] = expf(b - a - m),                        \
+        gam[3] = expf(-a - b - m);                                                                           \
     } while (0)
     for (int i = 0; i < n; ++i) {
         GAMMA(i);
@@ -151,7 +153,8 @@ int tr_soft(const cyrinx_bulk_config *cfg, const double *llr, double *post) {
         double P[4] = {0};
         float sum = 0;
         for (int k = 0; k < 32; ++k) {
-            float t = gam[out[k]], f = gam[3 - out[k]], e = A[i][2 * k], d = A[i][2 * k + 1], z = B[k], u = B[k + 32];
+            float t = gam[out[k]], f = gam[3 - out[k]], e = A[i][2 * k], d = A[i][2 * k + 1], z = B[k],
+                  u = B[k + 32];
             P[out[k]] += t * (e * z + d * u), P[3 - out[k]] += f * (d * z + e * u);
             N[2 * k] = t * z + f * u, N[2 * k + 1] = f * z + t * u;
             sum += N[2 * k] + N[2 * k + 1];
