@@ -411,7 +411,8 @@ extension VirtualAir {
 
     fileprivate func controlAirtime(_ messageClass: UInt32) -> UInt64 {
         if messageClass >= CYRINX_CONTROL_CLASS_TEXT { return textAirtime }
-        return messageClass == CYRINX_CONTROL_CLASS_BEACON ? faults.airtime : controlAirtimeTicks(messageClass)
+        return messageClass == CYRINX_CONTROL_CLASS_BEACON
+            ? faults.airtime : controlAirtimeTicks(messageClass)
     }
 
     /// The bytes of the bulk frame or short text in flight.
