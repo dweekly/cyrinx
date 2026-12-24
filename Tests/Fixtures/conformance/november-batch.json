@@ -72,6 +72,10 @@
     "15": {
       "identity": "e372bc74088c032296cd8c465b6a97a379cdd246bd8bf32e8e001cb203de235e",
       "frame_samples": 202752
+    },
+    "16": {
+      "identity": "a5427df375e8f54acf37846ca17d790e10089ed2ce395d96e0f26441ebfa577d",
+      "frame_samples": 215040
     }
   },
   "cases": [
@@ -563,7 +567,7 @@
     },
     {
       "name": "unknown-registered-profile",
-      "registered_profile": 16,
+      "registered_profile": 17,
       "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
       "origin": "generated",
       "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
@@ -1147,6 +1151,35 @@
       "metrics": {
         "evm_rms": {
           "value": 0.023936783767770815,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-16",
+      "registered_profile": 16,
+      "path": "Tests/Fixtures/conformance/generated/registered-16.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "baab2b6e3f6e840948fbcd8f5913f83d268532bb0fee151d6cbea854a8e742d2",
+      "mask": "11111111111111111111111111111111111111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "835b9886e6fa716ec42917db401e7934221132b95637dc270c06ee8faacdca3c",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.02421848091487535,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {

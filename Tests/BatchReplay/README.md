@@ -57,7 +57,7 @@ Some faults are not in the audio but in the call. A probe takes an optional four
 
 | Case | Fault | Every binding must report |
 |---|---|---|
-| `unknown-registered-profile`, `unknown-registered-profile-max` | profile ID 16, and the largest registry key, 4294967295; neither is registered | not found (-11), nothing else |
+| `unknown-registered-profile`, `unknown-registered-profile-max` | profile ID 17, and the largest registry key, 4294967295; neither is registered | not found (-11), nothing else |
 | `stale-profile-hash` | one byte of the looked-up profile's identity changed | invalid argument (-1), nothing else |
 | `wrong-profile-abi` | the profile's ABI version one past the one the library implements | invalid argument (-1), nothing else |
 | `undersized-profile-prefix` | the profile's `struct_size` one byte short, on the v1 test-geometry path | invalid argument (-1), nothing else |
@@ -73,7 +73,7 @@ Before any case runs, each probe on each host backend is given five malformed pr
 
 ## A replay of every registered profile
 
-`generated-registered-1` to `generated-registered-15` give each registered profile, desk profiles 11 to 15 included, its own replay, in `Tests/Fixtures/conformance/generated/`. Each is one frame encoded by the C batch encoder from a payload seeded by the profile's ID, passed through a fixed synthetic channel (two echoes of 11 and 29 samples, a gain of 0.7, noise 35 dB below the frame) and rounded to 16-bit PCM. They are generated inputs, made with no loudspeaker, microphone or room, and say nothing about how a profile behaves over the air. Every block of every frame must decode, and the valid-byte hash each case names is the hash of the transmitted payload, written by the generator, not of any decoder's output. The command that makes them also checks them:
+`generated-registered-1` to `generated-registered-16` give each registered profile, desk profiles 11 to 16 included, its own replay, in `Tests/Fixtures/conformance/generated/`. Each is one frame encoded by the C batch encoder from a payload seeded by the profile's ID, passed through a fixed synthetic channel (two echoes of 11 and 29 samples, a gain of 0.7, noise 35 dB below the frame) and rounded to 16-bit PCM. They are generated inputs, made with no loudspeaker, microphone or room, and say nothing about how a profile behaves over the air. Every block of every frame must decode, and the valid-byte hash each case names is the hash of the transmitted payload, written by the generator, not of any decoder's output. The command that makes them also checks them:
 
 ```sh
 .venv/bin/python scripts/generate-conformance-replays.py verify   # regenerate and compare, byte for byte

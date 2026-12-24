@@ -334,7 +334,7 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
 - Clock skew between the two devices, and caller-supplied timestamps: indices
   are receiver sample counts only, and no test feeds skewed audio. What it
   would take: the clock-corrected receiver (`CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`,
-  used by the profiles 11 to 15 the launch push adds) estimates and removes the
+  used by profiles 11 to 16) estimates and removes the
   offset inside each batch decode, and this receiver decodes every frame
   through `cyrinx_batch_decode_v2`, so a profile that selects it gets per-frame
   correction with no change here. The receiver's own parts are skew-tolerant
@@ -345,7 +345,7 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
   audio; the equivalence suite, which covers profiles 1 to 10, extended to the
-  registered clock-corrected profiles 11 to 15; and, for long sessions, a running offset
+  registered clock-corrected profiles 11 to 16; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08
