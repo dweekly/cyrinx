@@ -65,7 +65,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "Sources/CCyrinx"
 SR, GAP, LEAD, TAIL = 48000, 12000, 3072, 8000
-SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_fft.c",
+SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c", "cyrinx_fft.c",
            "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
 
 

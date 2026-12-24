@@ -164,6 +164,8 @@ test file takes minutes, so `--apple-only` and `test-accelerate.sh` compile only
 - Branch from `main`; open a PR early as a tracking PR.
 - Use merge commits (no squash) to preserve commit history.
 - Reference the relevant issue / `docs/PUBLICATION.md` stage.
+- Add a changelog entry as a new file in [changelog.d](changelog.d/README.md); do not add it to
+  `CHANGELOG.md`, where pull requests conflict with each other.
 
 ## License
 

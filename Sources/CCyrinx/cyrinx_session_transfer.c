@@ -307,12 +307,9 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
         return 0;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
-        /* Not before a return proved the responder active. */
-        if (!conn->confirmed) {
-            return 0;
-        }
         uint64_t deadline = session_add_ticks(conn->last_heard, session->link_timeout_ticks);
-        uint64_t keep = session_add_ticks(session->now, initiator_reserve(session));
+        uint64_t from = conn->hold_until > session->now ? conn->hold_until : session->now;
+        uint64_t keep = session_add_ticks(from, initiator_reserve(session));
         return deadline > keep ? deadline - keep : 0;
     }
     uint64_t left = session->now < conn->lease_end ? conn->lease_end - session->now : 0;
@@ -1063,22 +1060,16 @@ static bool announce_equal(const session_announce_t *a, const session_announce_t
            memcmp(a->digest, b->digest, 4) == 0;
 }
 
-/* A message from the peer was accepted or recognized as a repeat: it is
- * alive, and (for the initiator) its responder is active under this
- * association, as good as a return; the turn rule is unchanged. */
-static void peer_heard(cyrinx_session_engine_t *session) {
-    session_connection_heard(session);
-    session->conn.confirmed = true;
-}
-
 static void receive_announce(cyrinx_session_engine_t *session, const session_announce_t *announce) {
     session_messages_t *msg = &session->msg;
-    if (!from_peer(session, announce->association, announce->message_id)) {
+    bool first = session_connection_confirmable(session) &&
+                 announce->association == session->conn.association &&
+                 (announce->message_id & MESSAGE_FROM_INITIATOR) != 0;
+    if (!first && !from_peer(session, announce->association, announce->message_id)) {
         msg->messages_rejected++; /* another association, or our own heard back */
         return;
     }
-    /* Liveness (and, for the initiator, proof the responder is active) is
-     * credited only for an announcement accepted or recognized as a repeat
+    /* Liveness is credited only for an announcement accepted or recognized as a repeat
      * (#220): a rejected one says nothing about the peer. */
     if (msg->rx_valid && announce->message_id == msg->rx.message_id) {
         /* Announced again (a later turn): it must say exactly the same. */
@@ -1086,7 +1077,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
             msg->messages_rejected++;
             return;
         }
-        peer_heard(session);
+        session_connection_heard(session);
         if (msg->rx.reliable) {
             msg->ack_due = true; /* the sender asks where we are */
         }
@@ -1094,7 +1085,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
     }
     if (announce->reliable && msg->done_valid && announce->message_id == msg->done_message &&
         memcmp(announce->digest, msg->done_digest, 4) == 0) {
-        peer_heard(session);
+        session_connection_heard(session);
         msg->ack_due = true; /* it ended here: repeat the receipt, never deliver again */
         return;
     }
@@ -1107,7 +1098,8 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
         msg->messages_rejected++;
         return;
     }
-    peer_heard(session);
+    session_connection_confirm(session);
+    session_connection_heard(session);
     /* A newer message supersedes the one in progress. */
     transfer_t *previous = find_transfer(session, msg->rx_transfer);
     rx_end(session, previous != NULL ? evidence_outcome(previous) : CYRINX_SESSION_OUTCOME_FAILED,
