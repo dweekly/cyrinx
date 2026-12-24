@@ -129,7 +129,7 @@ typedef struct cyrinx_session_allocator {
 /* Set it on both endpoints, with short texts only: once the connection is
  * quiet, the responder sends without waiting for a grant. Quicker, but the two
  * can now and then speak at once; the frames lost that way are sent again. The
- * initiator also takes back a turn that nobody uses, so a host must report
+ * initiator also takes most turns back early when it hears no answer, so a host must report
  * sound it senses but cannot read yet, as an empty CONTROL_RECEIVED
  * (docs/SESSION_ENGINE.md, "Speaking up"). */
 #define CYRINX_SESSION_SPEAK_UP 2u

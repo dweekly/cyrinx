@@ -170,10 +170,6 @@ final class VirtualAir {
         now = tick
     }
 
-    private func nextIndex() -> Int? {
-        queue.indices.min { (queue[$0].at, queue[$0].order) < (queue[$1].at, queue[$1].order) }
-    }
-
     private func handle(_ node: Int, _ event: Event) {
         let engine = nodes[node]
         switch event {
@@ -342,6 +338,10 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    fileprivate func nextIndex() -> Int? {
+        queue.indices.min { (queue[$0].at, queue[$0].order) < (queue[$1].at, queue[$1].order) }
+    }
+
     /// The newest frame begins at `start`: every other node is to sense it.
     fileprivate func scheduleSound(from start: UInt64) {
         guard let after = soundSensedAfter, let sender = frames.last?.sender else { return }

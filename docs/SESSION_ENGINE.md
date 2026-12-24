@@ -319,7 +319,7 @@ zero). Connection ids are unique within an epoch.
   counts as delivered, confirmed or repeated does not change.
 - **A lost grant or return.** Where this endpoint speaks up, an initiator also
   notices sooner that a turn it lent will not come back. A responder answers as
-  soon as it has read the grant, so after `turn_latency_ticks` without a sound the
+  soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the
   initiator takes the turn back, not after the whole lease. It waits one answer
   time (`control_airtime_ticks` more) when that happens twice in a row, so that a
   slow device is not talked over each time, and after bulk frames, which take
@@ -328,13 +328,15 @@ zero). Connection ids are unique within an epoch.
   after that sound, if that is later, but never past the lease's own limit above.
   So the host must report sound as soon as it senses it, as the live link does.
   The two may now speak at once here too, because a responder can have been held up.
-  The usual repeats then apply, but a best-effort message may be lost. Four rules
+  The usual repeats then apply, but a best-effort message may be lost. Some rules
   keep the rest as it was:
-  - While a reliable message of the peer's is half received, the turn is not taken
-    back before the lease's own limit: its sender needs to hear what is missing.
+  - The turn is not taken back before the lease's own limit while the initiator owes
+    a list of what is missing of a reliable message, or while the turn is the one
+    left for the receipt of its own message, whose rounds are spent.
   - If a message begins to arrive only after an early take-back, the list of what is
-    missing waits until that limit or the next valid return. Before, the responder may
-    still be sending those parts, and the list would seem to prove them lost.
+    missing waits until that limit or the return of the turn taken back. Before, the
+    responder may still be sending those parts, and the list would seem to prove them
+    lost.
   - A turn lent after an unanswered one is never shorter than that one.
   - A responder lent a turn it is still using goes on with its plan.
 

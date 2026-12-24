@@ -109,7 +109,7 @@ The settings govern sending only; a short text that arrives is always taken.
   spends a round each time.
 - A turn that carried only texts and receipts is followed by a grant of a
   short lease, enough for a receipt, one text and the return, so with the live
-  link's settings a lost grant costs about 12 seconds instead of 32, or 3 to 4.4
+  link's settings a lost grant costs about 11 seconds instead of 30, or 3 to 4.4
   where both speak up (SESSION_ENGINE.md, "A lost grant or return"). A return
   whose sender has more than one text waiting, or could not fit what it owed,
   asks for the full lease. So does silence where a return was due, if the peer
@@ -315,7 +315,8 @@ Receiving:
   `reassembly_timeout_ticks` ends the message `partial` or `failed` with
   `REASSEMBLY_TIMEOUT`. A repeat shows that its sender still tries, but
   only the receiver's own `max_rounds` of them count between two new blocks, so
-  that a message cannot hold the buffer without end. The connection ending ends every
+  that a message cannot hold the buffer without end. A receiver with fewer rounds than
+  its peer may therefore give up first. The connection ending ends every
   nonterminal transfer with `CONNECTION_ENDED`.
 
 Reliable delivery (C3-22):
