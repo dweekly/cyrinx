@@ -105,10 +105,12 @@ typedef struct session_messages {
     session_announce_t rx;
     uint32_t rx_segments;
     uint64_t rx_held[SESSION_SEGMENT_WORDS];
-    uint64_t rx_transfer; /* its record, 0 until a block was admitted */
-    uint64_t rx_last_at;  /* its announcement or newest block */
-    bool rx_seen;         /* a message was announced on this connection */
-    uint16_t rx_last_message;
+    uint64_t rx_transfer;     /* its record, 0 until a block was admitted */
+    uint64_t rx_last_at;      /* its announcement or newest block */
+    bool rx_seen;             /* a message was announced on this connection */
+    uint16_t rx_last_message; /* the newest one announced, and the shape of its blocks */
+    uint32_t rx_last_segments;
+    uint32_t rx_last_segment_bytes;
     /* Receiver of a reliable message (C3-22): an acknowledgement is owed, and
      * the last reliable message that ended here, so its receipt (or refusal)
      * can be repeated for a sender that did not hear it. */
@@ -245,6 +247,7 @@ struct cyrinx_session_engine {
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
     uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
+    uint64_t peer_heard;   /* see session_peer_heard */
     uint64_t heard_in_tx;  /* the same, for what was heard since our last frame was handed over */
     uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
                               nobody; else 0 */
@@ -416,6 +419,8 @@ bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 /* A valid message under the current association arrived: the peer is alive. */
 void session_connection_heard(cyrinx_session_engine_t *session);
+/* Counts the frames taken as the connected peer's. */
+uint64_t session_peer_heard(const cyrinx_session_engine_t *session);
 /* Responder: the initiator showed that it heard our acceptance. */
 bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);
