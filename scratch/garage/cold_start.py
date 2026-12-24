@@ -283,8 +283,8 @@ def main():
                    help="deliberately broken run: the second end listens for profile 13, which nobody sends")
     p.add_argument("--phone-tx-profile", type=int, default=None,
                    help="hand-chosen: the phone end transmits this profile and the Mac listens for it")
-    p.add_argument("--bearer", choices=["frame", "mfsk"], default="frame")
-    p.add_argument("--geometry", type=int, default=0, help="MFSK control geometry (1, 2 or 3); 0 = default")
+    p.add_argument("--bearer", choices=["frame", "mfsk"], default="mfsk")
+    p.add_argument("--geometry", type=int, default=0, help="MFSK control geometry (1 to 4; 4 is the compact frame); 0 = the library default")
     p.add_argument("--mac-tool", default=None, help="run this cyrinx-air-link instead of building this checkout's")
     p.add_argument("--outdir", default=None)
     args = p.parse_args()

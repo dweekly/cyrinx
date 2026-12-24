@@ -9,8 +9,9 @@ each message. You write no audio code and choose no signal formats.
 There is one for Swift and one for Kotlin, with the same calls, events and rules; the few differences are
 [listed below](#where-swift-and-kotlin-differ). Both are experimental: they are on `main` and not in a release
 or a package registry, and they can still change. They play real sound on a Mac and on Android 9 or newer.
-**It has been tested in simulation, not yet with real sound.** The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real
-sound on their own; that page says how far.
+**It has been tested in simulation, not yet with real sound.** The parts below it, the
+[live link](LIVE_LINK.md) and the audio code, have been tried with real sound on their own; that page says how
+far.
 
 ## Try it without sound
 
@@ -101,6 +102,22 @@ come before `send` has returned to you.
 `notDelivered` with the reason `refused` can mean that the other device has too many unread messages, or that
 it gave up on putting this one together. The link cannot tell the two apart yet.
 
+### When a call is refused
+
+`start` and `send` throw. A refused message was not sent and gets no `sent` event.
+
+| Swift | Kotlin | What to do |
+|---|---|---|
+| `SendError.notConnected` | `NOT_CONNECTED` | That connection has ended, or you are stopping. Wait for the next `connected` |
+| `SendError.empty`, `tooLong` | `EMPTY`, `TOO_LONG` | Send 1 to `maxMessageBytes` bytes (32,768 unless you change it on both devices, at most 65,536) |
+| `SendError.tooManyWaiting` | `TOO_MANY_WAITING` | Wait for a `sent` event |
+| `SendError.duplicateID` | `DUPLICATE_ID` | Make a new `SendID` for each message |
+| `StartError.microphoneRefused` | `MICROPHONE_REFUSED` | Ask the person to allow the microphone |
+| `StartError.soundUnavailable` | `SOUND_UNAVAILABLE` | The microphone or speaker can't be opened as needed; the message says why |
+| `StartError.alreadyStarted` | `ALREADY_STARTED` | Make a new messenger |
+| `StartError.notSupportedHere` | `NOT_SUPPORTED_HERE` | An iPhone, or Android 8 or older |
+| `StartError.invalidConfiguration` | `INVALID_CONFIGURATION` | `maxMessageBytes` is out of range |
+
 ### Stopping
 
 `stop()` first tries to say goodbye, and to deliver a confirmation that the other device may still be waiting
@@ -127,8 +144,9 @@ cancelled, the stopping still goes on.
 ## On a Mac
 
 - macOS 13 or newer, and a microphone and speaker that run at 48,000 samples a second.
-- `NSMicrophoneUsageDescription` in `Info.plist`. A sandboxed app also needs the
-  `com.apple.security.device.audio-input` entitlement.
+- `NSMicrophoneUsageDescription` in `Info.plist`, and Xcode's Audio Input box: under App Sandbox it is the
+  `com.apple.security.device.microphone` entitlement, under Hardened Runtime
+  `com.apple.security.device.audio-input`.
 - Call `start()` after the person chose to use sound: it asks for the microphone if the app has not yet.
 
 On an iPhone the library compiles, and `start` throws `notSupportedHere`, because live sound there is not
@@ -139,7 +157,7 @@ ready.
 - Android 9 or newer. Build the library with your app: include the two modules
   [`cyrinx-audio`](../Apps/HIL/android/cyrinx-audio) and
   [`cyrinx-messaging`](../Apps/HIL/android/cyrinx-messaging) the way
-  [Add Cyrinx to your app](ADD_TO_YOUR_APP.md#android) shows for the first, and depend on `cyrinx-messaging`.
+  [Add Cyrinx to your app](ADD_TO_YOUR_APP.md#android) shows.
 - Ask the person for `RECORD_AUDIO` before `start()`, which throws `MICROPHONE_REFUSED` without it. The library
   adds the permission to your manifest.
 - Android takes the microphone away from an app that has left the screen, so call `stop()` then.
