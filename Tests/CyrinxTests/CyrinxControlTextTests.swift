@@ -210,21 +210,11 @@ import Testing
     /// difference, and the poorer one never makes the reading worse than the better one alone.
     @Test(arguments: [0.3, 0.7, -0.5])
     func sharedNoiseReadsTheSameInEitherOrder(gain: Float) throws {
-        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
-        let body = frame[6_144...]
-        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
-        let stream = Self.silence + frame + Self.silence
-        let noise = Control.noise(stream.count, rms: (power * 3).squareRoot() * pow(10, -12.0 / 20), seed: 21)
+        let (stream, noise) = try Self.beaconAndNoise()
         let near = Control.add(stream, noise)
         let far = Control.add(stream.map { $0 * gain }, noise)
-        func read(_ channels: [[Float]]) throws -> Double {
-            let events = Control.run(
-                try Self.receiver(channels: UInt32(channels.count)),
-                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
-            return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
-        }
-        let one = try read([near])
-        let (nearFirst, farFirst) = (try read([near, far]), try read([far, near]))
+        let one = try Self.read([near])
+        let (nearFirst, farFirst) = (try Self.read([near, far]), try Self.read([far, near]))
         #expect(abs(nearFirst - farFirst) < 0.1, "\(nearFirst) and \(farFirst)")
         #expect(nearFirst > one - 0.1 && nearFirst < one + 1.2, "\(nearFirst) of two, \(one) of one")
     }
@@ -234,20 +224,10 @@ import Testing
     /// 16 needs about 3 dB less.
     @Test(arguments: [48, 128])
     func sharedNoiseThatArrivesAtAnotherTimeIsAGain(late: Int) throws {
-        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
-        let body = frame[6_144...]
-        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
-        let stream = Self.silence + frame + Self.silence
-        let noise = Control.noise(stream.count, rms: (power * 3).squareRoot() * pow(10, -12.0 / 20), seed: 21)
+        let (stream, noise) = try Self.beaconAndNoise()
         let near = Control.add(stream, noise)
         let far = Control.add([Float](repeating: 0, count: late) + stream.dropLast(late), noise)
-        func read(_ channels: [[Float]]) throws -> Double {
-            let events = Control.run(
-                try Self.receiver(channels: UInt32(channels.count)),
-                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
-            return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
-        }
-        let (one, two) = (try read([near]), try read([near, far]))
+        let (one, two) = (try Self.read([near]), try Self.read([near, far]))
         #expect(two > one + 1.5 && two < one + 3.5, "\(two) of two, \(one) of one")
     }
 
@@ -255,21 +235,11 @@ import Testing
     /// nothing, also when its chirp is not late.
     @Test(arguments: [48, 128])
     func aLaterCopyWithItsNoiseAddsNothing(late: Int) throws {
-        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
-        let body = frame[6_144...]
-        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
-        let stream = Self.silence + frame + Self.silence
-        let noise = Control.noise(stream.count, rms: (power * 3).squareRoot() * pow(10, -12.0 / 20), seed: 21)
+        let (stream, noise) = try Self.beaconAndNoise()
         let near = Control.add(stream, noise)
         let chirpEnd = Self.silence.count + 5_000
         let far = near[..<chirpEnd] + near[(chirpEnd - late)..<(near.count - late)]
-        func read(_ channels: [[Float]]) throws -> Double {
-            let events = Control.run(
-                try Self.receiver(channels: UInt32(channels.count)),
-                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
-            return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
-        }
-        let (one, two) = (try read([near]), try read([near, Array(far)]))
+        let (one, two) = (try Self.read([near]), try Self.read([near, Array(far)]))
         #expect(abs(two - one) < 0.6, "\(two) of two, \(one) of one")
     }
 
@@ -298,5 +268,25 @@ import Testing
         #expect(cyrinx_control_rx_drain(rx.rx, &event) == CYRINX_STATUS_OK)
         #expect(event.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE && event.payload_len == 3)
         #expect(event.struct_size == CYRINX_CONTROL_RX_EVENT_V1_SIZE && event.effective_snr_db == 99)
+    }
+}
+
+extension CyrinxControlTextTests {
+    /// A beacon between silence, and noise 12 dB below it.
+    static func beaconAndNoise() throws -> (stream: [Float], noise: [Float]) {
+        let frame = try #require(Control.encode(geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = silence + frame + silence
+        let rms = (power * 3).squareRoot() * pow(10, -12.0 / 20)
+        return (stream, Control.noise(stream.count, rms: rms, seed: 21))
+    }
+
+    /// The path measure of the one message these microphones hear.
+    static func read(_ channels: [[Float]]) throws -> Double {
+        let events = Control.run(
+            try receiver(channels: UInt32(channels.count)),
+            [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+        return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
     }
 }

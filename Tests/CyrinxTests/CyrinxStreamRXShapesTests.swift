@@ -190,7 +190,8 @@ import Testing
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [2], silence: 0)
         let chirp = clean[sent[0].start..<(sent[0].start + Int(CYRINX_BULK_CHIRP_LEN))]
-        let others = [Float](repeating: 0, count: 9_000)
+        let others =
+            [Float](repeating: 0, count: 9_000)
             + (0..<16).flatMap { _ in chirp.map { $0 * 0.4 } + [Float](repeating: 0, count: 1_000) }
         let near = others + clean[sent[0].start...].map { $0 * 0.2 }
         let far = others + clean[sent[0].start...]
