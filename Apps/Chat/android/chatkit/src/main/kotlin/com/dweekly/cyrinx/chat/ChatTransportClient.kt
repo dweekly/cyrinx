@@ -34,7 +34,10 @@ interface ChatTransportClient {
      * [ChatMessageDisplayStatus]'s honest-delivery caveat. The returned string is
      * the new message's `messageIdHex`.
      */
-    suspend fun send(body: String): String
+    suspend fun send(content: ChatContent): String
+
+    /** Sends a text. */
+    suspend fun send(body: String): String = send(ChatContent.Text(body))
 
     suspend fun cancelSend(messageIdHex: String)
 }

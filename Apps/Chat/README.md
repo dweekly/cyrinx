@@ -37,6 +37,9 @@ labeled unauthenticated in API docs, sample UI, and release notes."
 - Discover peers advertising the Cyrinx Chat service.
 - Connect to one peer and exchange UTF-8 text messages (2 KiB body cap,
   see `ENVELOPE.md`).
+- Exchange contact cards: a name with optional phones, emails, organization, web
+  addresses and a note (`ENVELOPE.md` §11). The sample keeps your own card on
+  the device, and saves a received one only through the system's own screen.
 - Show queued / transmitting / delivered / failed state for every outgoing
   message.
 - Show connection state plus a coarse directional link budget
@@ -55,8 +58,9 @@ Conversation state is in-memory only for 3.0.
 ## Non-goals
 
 Accounts, cloud sync, background delivery, push notifications, read receipts,
-typing indicators, contact identity, attachments and encryption. Live audio on
-iOS is not built yet.
+typing indicators, contact identity, attachments and encryption. A contact card
+is whatever its sender typed; it identifies nobody. Live audio on iOS is not
+built yet.
 
 ## Why the simulated version comes first
 
@@ -78,7 +82,7 @@ end without any audio hardware. The live version sits behind the same
 | [`README.md`](README.md) | This file: scope, security notice, simulator-first story, test commands. | present |
 | [`ENVELOPE.md`](ENVELOPE.md) | Envelope v1 byte-layout spec, error taxonomy, golden-vector JSON schema, regeneration policy. | present |
 | [`CONTRACT.md`](CONTRACT.md) | Platform-neutral app contracts (`ChatPeer`, `ChatEvent`, `ChatTransportClient`, ...), the simulated client, the six scenario scripts, the trace schema, and the accessibility-ID/launch-argument registry. | present |
-| `fixtures/chat-envelope-golden.json` | Committed golden vectors for the envelope v1 codec (22 vectors: 6 decode, 16 error). Diffed in review, not a build artifact — see `ENVELOPE.md` §9. | present |
+| `fixtures/chat-envelope-golden.json` | Committed golden vectors for the envelope v1 codec (40 vectors: 10 decode, 30 error). Diffed in review, not a build artifact — see `ENVELOPE.md` §9. | present |
 | `fixtures/tools/generate_golden.py` | Python-stdlib-only reference codec + fixture generator + `--self-test`. The third independent implementation of the codec, kept permanently as a diagnostic ("ship the spike"). | present |
 | `fixtures/display-text.jsonl` | Peer-text display cases (input and expected visible form, as UTF-8 hex) read by both platforms' `ChatDisplayText` tests; written by `fixtures/tools/generate_display_text.py`. See `LIVE.md`. | committed — regenerate only with a change to the display rule |
 | `fixtures/emoji-ranges.txt` | The Unicode Emoji property as hex ranges, embedded identically in both `ChatDisplayText` implementations and checked by their tests; written by `fixtures/tools/emoji_ranges.swift`. | committed — regenerate only with a change to the display rule |

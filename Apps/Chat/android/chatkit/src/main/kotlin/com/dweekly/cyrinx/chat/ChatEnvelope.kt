@@ -1,12 +1,12 @@
 package com.dweekly.cyrinx.chat
 
 /**
- * Envelope v1 wire kind. `TEXT` (wire byte `0x01`) is the only kind defined in v1;
- * see ../../../ENVELOPE.md section 1.1 and the golden-vector JSON's `"kind": "text"`
- * field (../../../ENVELOPE.md section 8).
+ * Envelope v1 wire kind (../../../ENVELOPE.md section 1.1) and the largest body it allows.
+ * `wireName` is the golden-vector JSON's `"kind"` value (section 8).
  */
-enum class ChatEnvelopeKind(val wireByte: Int, val wireName: String) {
-    TEXT(0x01, "text"),
+enum class ChatEnvelopeKind(val wireByte: Int, val wireName: String, val maxBodyLength: Int) {
+    TEXT(0x01, "text", ChatEnvelopeCodec.MAX_BODY_LEN),
+    CONTACT(0x02, "contact", ChatContact.MAX_ENCODED_LENGTH),
     ;
 
     companion object {
@@ -24,8 +24,7 @@ enum class ChatEnvelopeKind(val wireByte: Int, val wireName: String) {
  * section 1.2, the C3-28 sequence amendment), represented here as a [Long] holding
  * the exact 64-bit wire bit pattern (so `0xFFFFFFFFFFFFFFFF` round-trips as `-1L`,
  * never through a `Double`/floating intermediate -- see ../../../ENVELOPE.md
- * section 8); `body` is already-validated UTF-8 text (0..2048 bytes when
- * re-encoded). This class does not enforce those bounds itself -- both are enforced,
+ * section 8); `content` is the decoded body, whose type is the wire kind. This class does not enforce those bounds itself -- both are enforced,
  * with the exact named errors from ../../../ENVELOPE.md section 5, in
  * [ChatEnvelopeCodec.encode] and [ChatEnvelopeCodec.decode].
  *
@@ -40,13 +39,30 @@ enum class ChatEnvelopeKind(val wireByte: Int, val wireName: String) {
  */
 class ChatEnvelope(
     val version: Int,
-    val kind: ChatEnvelopeKind,
     messageId: ByteArray,
     replyToId: ByteArray?,
     senderId: ByteArray,
     val sequence: Long,
-    val body: String,
+    val content: ChatContent,
 ) {
+    /** A text message; [kind] must be [ChatEnvelopeKind.TEXT]. */
+    constructor(
+        version: Int,
+        kind: ChatEnvelopeKind,
+        messageId: ByteArray,
+        replyToId: ByteArray?,
+        senderId: ByteArray,
+        sequence: Long,
+        body: String,
+    ) : this(version, messageId, replyToId, senderId, sequence, ChatContent.Text(body)) {
+        require(kind == ChatEnvelopeKind.TEXT) { "a $kind message has no text body" }
+    }
+
+    val kind: ChatEnvelopeKind get() = content.kind
+
+    /** The text of a text message; empty for every other kind. */
+    val body: String get() = content.textOrEmpty
+
     private val messageIdBytes: ByteArray = messageId.copyOf()
     private val replyToIdBytes: ByteArray? = replyToId?.copyOf()
     private val senderIdBytes: ByteArray = senderId.copyOf()
@@ -64,29 +80,27 @@ class ChatEnvelope(
         if (this === other) return true
         if (other !is ChatEnvelope) return false
         return version == other.version &&
-            kind == other.kind &&
             messageIdBytes.contentEquals(other.messageIdBytes) &&
             nullableContentEquals(replyToIdBytes, other.replyToIdBytes) &&
             senderIdBytes.contentEquals(other.senderIdBytes) &&
             sequence == other.sequence &&
-            body == other.body
+            content == other.content
     }
 
     override fun hashCode(): Int {
         var result = version
-        result = 31 * result + kind.hashCode()
         result = 31 * result + messageIdBytes.contentHashCode()
         result = 31 * result + (replyToIdBytes?.contentHashCode() ?: 0)
         result = 31 * result + senderIdBytes.contentHashCode()
         result = 31 * result + sequence.hashCode()
-        result = 31 * result + body.hashCode()
+        result = 31 * result + content.hashCode()
         return result
     }
 
     override fun toString(): String =
         "ChatEnvelope(version=$version, kind=$kind, messageId=${messageIdBytes.toHexString()}, " +
             "replyToId=${replyToIdBytes?.toHexString()}, senderId=${senderIdBytes.toHexString()}, " +
-            "sequence=${sequence.toULong()}, body.length=${body.length})"
+            "sequence=${sequence.toULong()}, content=$content)"
 }
 
 /** Lowercase hex, no separators -- matches the golden-vector JSON's `*Hex` field
