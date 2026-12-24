@@ -13,10 +13,10 @@ enum AudioFixture {
         let description: String
     }
 
-    /// Profile 8 cut to four data symbols (`CyrinxStreamRXSoakTests.shortProfile`), so decodes
+    /// Profile 8 cut to four data symbols (`SRX.shortProfile`), so decodes
     /// stay cheap in debug and sanitizer builds.
     static func shortReceiveProfile() throws -> (raw: cyrinx_profile_v2_t, profile: BatchPHY.Profile) {
-        guard let raw = CyrinxStreamRXSoakTests.shortProfile(symbols: 4) else {
+        guard let raw = SRX.shortProfile(symbols: 4) else {
             throw Failure(description: "short profile")
         }
         return (raw, try BatchPHY.Profile(validating: raw))

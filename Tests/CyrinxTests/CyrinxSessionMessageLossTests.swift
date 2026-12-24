@@ -87,7 +87,7 @@ enum BestEffort {
         let link = try MessageLink(seed: 7)
         #expect(link.establish())
         var dropped = 0
-        link.air.dropFrame = { _, bytes, bulk in
+        link.air.dropFrame = { [unowned link] _, bytes, bulk in  // the link owns its air: no cycle
             guard !bulk, [4, 6].contains(wireType(bytes)), link.claimed[0].isEmpty, dropped < 3 else {
                 return false
             }

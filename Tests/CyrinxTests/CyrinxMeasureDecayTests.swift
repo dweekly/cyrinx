@@ -78,8 +78,9 @@ import Testing
     /// point follows the fast slope; the -20 dB point lies where the slow tail dominates.
     @Test func aTwoSlopeDecayReadsEachSlopeWhereItGoverns() {
         let fast = 200.0, slow = 4000.0
-        let energy = (0..<24000).map {
-            0.99 / fast * exp(-Double($0) / fast) + 0.01 / slow * exp(-Double($0) / slow)
+        let energy = (0..<24000).map { (index: Int) -> Double in
+            let at = Double(index)
+            return 0.99 / fast * exp(-at / fast) + 0.01 / slow * exp(-at / slow)
         }
         let tail = energy.map { $0.squareRoot() }
         let (_, result) = Self.spread(tail)

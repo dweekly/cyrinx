@@ -163,7 +163,7 @@ typedef struct cyrinx_stream_rx_event {
 
     uint64_t sequence;            /* 0, 1, 2, ... per generation, in queue order */
     uint64_t frame_start_sample;  /* FRAME: detected chirp start (absolute) */
-    uint64_t frame_end_sample;    /* FRAME: start + the profile's frame samples */
+    uint64_t frame_end_sample;    /* FRAME: start + the profile's frame samples, or an earlier gap */
     uint64_t window_start_sample; /* FRAME: first sample handed to the decoder */
     uint64_t window_end_sample;   /* FRAME: one past the last sample handed to it */
     uint64_t gap_start_sample;    /* GAP: first missing or invalid index */

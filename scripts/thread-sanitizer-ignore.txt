@@ -1,0 +1,26 @@
+# Code that ThreadSanitizer does not track (clang's -fsanitize-ignorelist; test-sanitizers.sh).
+#
+# These are numeric loops one thread runs from start to finish, on memory its caller owns. They
+# made most of the memory accesses, so tracking them made the race check about four times slower.
+#
+# The sanitizer reports a race only when it tracks both sides, so a race with one side in here is
+# missed. That is why the tests that use threads also run with everything tracked on every pull
+# request, and the whole suite does after each merge (.github/workflows/linux-gates.yml).
+#
+# Never list code that shares state between threads (atomics, locks, queues, caches, `static`
+# data), and remove a function if it gains any. FFT plans hold scratch memory: they are here only
+# because no plan is shared between threads.
+[thread]
+src:*/CCyrinx/kissfft/*
+src:*/CCyrinx/cyrinx_fft.c
+fun:cyrinx_viterbi
+fun:cyrinx_matched_filter
+fun:cyrinx_earliest_arrival
+fun:cyrinx_correlation_estimates
+fun:cyrinx_internal_clock_resample
+fun:cyrinx_clock_resample_with
+fun:cyrinx_clock_filters_create
+fun:cyrinx_phase_ramp
+fun:cyrinx_rotate_by_ramp
+fun:cyrinx_sum_with_ramp
+fun:cyrinx_coherent_fit_score
