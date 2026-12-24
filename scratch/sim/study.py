@@ -4,7 +4,8 @@ here is a lead to check on hardware, and a pass is not evidence that the modem w
 
   python study.py timing results/timing.jsonl     which timing rule finds the first arrival
   python study.py motion results/motion.jsonl     which movements lose frames, and which receiver
-  python study.py report results/                 the tables in README.md
+  python study.py rooms results/rooms.jsonl       random rooms, noises and movements
+  python study.py report results/                 the tables
 
 An interrupted run resumes: rows already in the file are not repeated.
 """
@@ -16,11 +17,15 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path as File
+
+import numpy as np
 
 from attribute import RULES, best_timing, stage, two_candidate
 from channel import Channel, Path, arrivals, render
 from core import HERE, SHIPPED, core
+import rooms
 
 EVIDENCE = "simulated:synthetic"
 DELAYS = (24, 60, 120, 230, 256, 300, 400, 450, 490, 512, 600, 1000, 2000, 4000)
@@ -46,6 +51,46 @@ def motion_cells():
         yield dict(study="motion", profile=profile, kind=kind, gain=gain, speed=speed, seed=seed)
 
 
+MOTIONS = (("still", 0.0), ("hand", 0.003), ("hand", 0.01), ("hand", 0.03), ("hand", 0.1), ("line", 0.3))
+ROOMS = 100
+
+
+def room_for(seed):
+    """A room drawn at random. The ranges are choices, not a survey of real rooms."""
+    rng = np.random.default_rng([51, seed])
+    size = (rng.uniform(3, 9), rng.uniform(2.5, 6), rng.uniform(2.3, 3.5))
+    distance = float(np.exp(rng.uniform(np.log(0.2), np.log(3.0))))
+    while True:  # both ends at least 20 cm from every wall
+        source = np.array([rng.uniform(0.2, s - 0.2) for s in size])
+        way = rng.normal(size=3) * (1, 1, 0.3)
+        mic = source + distance * way / np.linalg.norm(way)
+        if all(0.2 <= m <= s - 0.2 for m, s in zip(mic, size, strict=True)):
+            break
+    return rooms.Room(
+        tuple(map(float, size)), float(np.exp(rng.uniform(np.log(0.15), np.log(0.8)))), tuple(map(float, source)),
+        tuple(map(float, mic)), directivity_db=float(rng.uniform(0, 10)),
+        blocked_db=float(rng.choice([0.0, 10.0], p=[0.8, 0.2])), noise=str(rng.choice(rooms.NOISES)),
+        snr_db=float(rng.uniform(10, 40)), ppm=float(rng.uniform(-60, 60)), seed=seed)
+
+
+def rooms_cells():
+    """Every movement and profile in each room, so that movement is compared within a room."""
+    for seed, (motion, speed), profile in itertools.product(range(ROOMS), MOTIONS, (2, 11, 12, 13, 14)):
+        yield dict(study="rooms", profile=profile, motion=motion, speed=speed, seed=seed)
+
+
+def run_room(cell):
+    room = replace(room_for(cell["seed"]), motion=cell["motion"], speed=cell["speed"])
+    profile, response = cell["profile"], rooms.Response(room)
+    wave, payload = core().encode(profile, cell["seed"])
+    x = rooms.render(wave, room, response)
+    shipped = core().batch(profile, x, payload)
+    streamed = core().stream(profile, x, payload)
+    return dict(evidence_class=EVIDENCE, cell=cell, blocks=shipped.blocks, ok=shipped.ok, stream_ok=streamed.ok,
+                stream_frames=streamed.delivered, evm=shipped.evm, room=room.describe(),
+                direct_to_reverberant_db=rooms.direct_to_reverberant_db(room, response))
+
+
 def channel_for(cell):
     polarity = -1.0 if cell["seed"] % 2 == 0 else 1.0
     if cell["study"] == "timing":
@@ -63,6 +108,8 @@ def channel_for(cell):
 
 
 def run(cell):
+    if cell["study"] == "rooms":
+        return run_room(cell)
     profile, channel = cell["profile"], channel_for(cell)
     wave, payload = core().encode(profile, cell["seed"])
     x = render(wave, channel)
@@ -98,7 +145,7 @@ def source_hash():
     """The C core and the tester together: rows from different code must not share a file."""
     digest = hashlib.sha256()
     for path in sorted((HERE.parents[1] / "Sources/CCyrinx").rglob("*.[ch]")) + [
-            HERE / n for n in ("attribute.py", "channel.py", "core.py", "probe.c", "study.py")]:
+            HERE / n for n in ("attribute.py", "channel.py", "core.py", "probe.c", "rooms.py", "study.py")]:
         digest.update(path.name.encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()
 
@@ -128,7 +175,7 @@ def sweep(cells, path, workers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("study", choices=("timing", "motion", "report"))
+    parser.add_argument("study", choices=("timing", "motion", "rooms", "report"))
     parser.add_argument("path")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -136,7 +183,8 @@ def main():
         import report
         report.main(File(args.path))
     else:
-        sweep(list(timing_cells() if args.study == "timing" else motion_cells()), args.path, args.workers)
+        cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells}[args.study]
+        sweep(list(cells()), args.path, args.workers)
 
 
 if __name__ == "__main__":

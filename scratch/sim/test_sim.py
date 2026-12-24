@@ -6,6 +6,7 @@ import core as core_module
 from attribute import RULES, stage
 from channel import LEAD, SR, SPEED, Channel, Path, arrivals, render
 from core import SHIPPED, Core, build, core
+from step_change import capture, moments
 
 QUIET = 200.0  # dB: no audible noise
 
@@ -143,3 +144,12 @@ def test_an_empty_first_frame_does_not_hide_the_real_one():
     wave, payload = core().encode(12, 1)
     got = core().stream(12, render(wave, Channel((Path(0.0, 0.15), Path(600.0)), 25.0, seed=1)), payload)
     assert got.delivered == (0, 42) and got.full
+
+
+def test_a_small_echo_step_costs_nothing_before_the_training_and_the_frame_after_it():
+    """The receiver holds one channel estimate. If this starts failing because the later step
+    survives, the receiver has learned to track: move the cases in cases.json too."""
+    wave, payload = core().encode(12, 1)
+    before, after = (core().batch(12, capture(wave, moments(len(wave))[m], 8, 0.6), payload)
+                     for m in ("before the training", "just after it"))
+    assert before.full and after.ok == 0

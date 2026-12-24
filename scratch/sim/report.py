@@ -3,7 +3,7 @@ import gzip
 import json
 from collections import defaultdict
 
-from study import ECHOES, ON_TIME, RATIOS, SPEEDS
+from study import ECHOES, MOTIONS, ON_TIME, RATIOS, SPEEDS
 
 RULE_ORDER = ("strongest", "0.50", "0.35", "0.25", "0.15", "two-candidate", "best arrival", "streaming 0.35")
 
@@ -94,8 +94,35 @@ def timing(rows):
                   f"/{sum(r['cell']['delay'] == d for r in top)}" for d in delays] for name in rules])
 
 
+def rooms(rows):
+    names = {m: "still" if m[0] == "still" else f"{m[0]} {speed_name(m[1])}" for m in MOTIONS}
+    by = {(r["cell"]["profile"], (r["cell"]["motion"], r["cell"]["speed"]), r["cell"]["seed"]): r for r in rows}
+    profiles, seeds = sorted({k[0] for k in by}), sorted({k[2] for k in by})
+    whole = {k: r["ok"] == r["blocks"] for k, r in by.items()}
+    table(f"Whole frames in {len(seeds)} random rooms", ["Profile", *names.values()], [
+        [p, *(sum(whole[p, m, s] for s in seeds) for m in names)] for p in profiles])
+    table("Blocks in the same rooms", ["Profile", *names.values()], [
+        [p, *(f"{100 * sum(by[p, m, s]['ok'] for s in seeds) / sum(by[p, m, s]['blocks'] for s in seeds):.0f}%"
+              for m in names)] for p in profiles])
+    still = MOTIONS[0]
+    table("Of the rooms where the frame arrives whole when still, how many also deliver it moving",
+          ["Profile", "Whole when still", *list(names.values())[1:]], [
+              [p, sum(whole[p, still, s] for s in seeds),
+               *(sum(whole[p, m, s] and whole[p, still, s] for s in seeds) for m in MOTIONS[1:])] for p in profiles])
+    edges = (-99, -5, 0, 5, 10, 15, 99)
+    ratio = {s: by[profiles[0], still, s]["direct_to_reverberant_db"] for s in seeds}
+    for p in profiles:
+        out = []
+        for low, high in zip(edges, edges[1:], strict=False):
+            mine = [s for s in seeds if low <= ratio[s] < high and whole[p, still, s]]
+            label = f"under {high}" if low == -99 else f"over {low}" if high == 99 else f"{low} to {high}"
+            out.append([label, len(mine), *(sum(whole[p, m, s] for s in mine) for m in MOTIONS[1:])])
+        table(f"Profile {p}: whole frames by direct sound over reverberation, rooms that work when still",
+              ["dB", "Rooms", *list(names.values())[1:]], out)
+
+
 def main(folder):
-    for name, show in (("motion", motion), ("timing", timing)):
+    for name, show in (("motion", motion), ("timing", timing), ("rooms", rooms)):
         rows = load(folder / f"{name}.jsonl")
         if rows:
             show(rows)
