@@ -79,8 +79,16 @@ def rooms_cells():
         yield dict(study="rooms", profile=profile, motion=motion, speed=speed, seed=seed)
 
 
+def devices_cells():
+    """The same rooms heard through a measured speaker and microphone, for the frames `rooms` also has."""
+    for seed, (motion, speed), profile, devices in itertools.product(
+            range(ROOMS), (MOTIONS[0], MOTIONS[2]), (11, 12, 13, 14), rooms.DEVICES):
+        yield dict(study="devices", profile=profile, motion=motion, speed=speed, seed=seed, devices=devices)
+
+
 def run_room(cell):
-    room = replace(room_for(cell["seed"]), motion=cell["motion"], speed=cell["speed"])
+    room = replace(room_for(cell["seed"]), motion=cell["motion"], speed=cell["speed"],
+                   devices=cell.get("devices", "flat"))
     profile, response = cell["profile"], rooms.Response(room)
     wave, payload = core().encode(profile, cell["seed"])
     x = rooms.render(wave, room, response)
@@ -108,7 +116,7 @@ def channel_for(cell):
 
 
 def run(cell):
-    if cell["study"] == "rooms":
+    if cell["study"] in ("rooms", "devices"):
         return run_room(cell)
     profile, channel = cell["profile"], channel_for(cell)
     wave, payload = core().encode(profile, cell["seed"])
@@ -175,7 +183,7 @@ def sweep(cells, path, workers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("study", choices=("timing", "motion", "rooms", "report"))
+    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "report"))
     parser.add_argument("path")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -183,7 +191,7 @@ def main():
         import report
         report.main(File(args.path))
     else:
-        cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells}[args.study]
+        cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells, "devices": devices_cells}[args.study]
         sweep(list(cells()), args.path, args.workers)
 
 

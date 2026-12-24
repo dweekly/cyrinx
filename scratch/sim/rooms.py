@@ -7,11 +7,16 @@ from its own random direction. Both follow the microphone, so movement changes e
 own rate, as it would in a room.
 
 SIMULATED, and not a model of any particular room: walls absorb all frequencies equally, the
-speaker has one directivity figure for the whole band, and nothing distorts.
+speaker has one directivity figure for the whole band, and nothing distorts. By default speaker and
+microphone treat all frequencies alike; `devices` applies a measured pair's response instead.
 """
+import json
 from dataclasses import asdict, dataclass, replace
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 from channel import LEAD, SPEED, SR, TAIL, resample
 
@@ -21,6 +26,9 @@ STEP = 0.0004          # metres the microphone may move between impulse response
 ARC = 0.3              # metres: radius of the `arc` movement
 TAPS, PHASES = 48, 512
 BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
+# Speaker and microphone together, from sweeps with the phone against the laptop in one session (2026-06-11).
+DEVICES = {name: f"{name}_palmrest_stand_fan.json" for name in ("mac2pixel", "pixel2mac")}
+SOUNDINGS = Path(__file__).resolve().parents[1] / "hw20k/data/freqresp"
 NOISES = ("white", "pink", "babble", "clicks", "fan")
 
 
@@ -38,6 +46,7 @@ class Room:
     snr_db: float = 30.0
     ppm: float = 0.0
     seed: int = 0
+    devices: str = "flat"  # or a key of DEVICES
 
     def still(self):
         return replace(self, motion="still", speed=0.0)
@@ -120,6 +129,25 @@ def _fractional():
 _TABLE = _fractional()
 
 
+@lru_cache
+def device_filter(name, taps=1024):
+    """Minimum-phase filter with the pair's measured strength, averaged over 1 kHz.
+
+    The averaging removes most of the room's own ripple, and any narrow notch of the devices with it.
+    The measured phase is not used, because it holds the room and the flight time.
+    """
+    sounding = json.loads((SOUNDINGS / DEVICES[name]).read_text())
+    f, power = np.array(sounding["freqs_hz"]), 10 ** (np.array(sounding["H_mag_db"]) / 10)
+    running = np.concatenate([[0.0], np.cumsum(power)])
+    low, high = np.searchsorted(f, f - 500), np.searchsorted(f, f + 500)
+    size = 1 << 16
+    smooth = np.interp(np.fft.rfftfreq(size, 1 / SR), f, (running[high] - running[low]) / (high - low))
+    cepstrum = np.fft.irfft(0.5 * np.log(np.maximum(smooth, smooth.max() * 1e-9)), size)
+    cepstrum[1:size // 2] *= 2
+    cepstrum[size // 2 + 1:] = 0
+    return np.fft.irfft(np.exp(np.fft.rfft(cepstrum)), size)[:taps]
+
+
 class Response:
     """The room's impulse response with the microphone displaced by any small amount."""
 
@@ -172,6 +200,8 @@ def band_power(x):
 def render(wave, room, response=None):
     """The capture. Transmission starts at sample LEAD; the direct sound follows by its flight time."""
     response = response or Response(room)
+    if room.devices != "flat":
+        wave = fftconvolve(np.asarray(wave, float), device_filter(room.devices))[:len(wave)]
     longest, early = response.length, TAPS // 2 - 1
     n = LEAD + len(wave) + longest + TAIL
     padded = np.concatenate([np.zeros(longest + LEAD), np.asarray(wave, float), np.zeros(longest + TAIL + TAPS)])
