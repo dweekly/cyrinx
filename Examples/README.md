@@ -65,7 +65,7 @@ that yours arrived: read the transfer lines it prints. It exits with 1 when neit
 link failed, 2 when an argument, input file or audio device was refused, and 3 when it could not write
 its output.
 
-By default the Mac sends profile 12 and listens for 14, which phones send, and for 12, which other Macs
+By default the Mac sends its data with profile 12 and listens for 14, which phones send, and for 12, which other Macs
 send. So two Macs can exchange messages in simulation (`--dry-run --dry-run-peer mac`). No exchange between two
 Macs with real sound is on record. Both devices need the same control sound: update both together, because the
 default [changed on 2026-12-24](../docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes).

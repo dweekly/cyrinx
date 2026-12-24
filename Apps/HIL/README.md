@@ -2,9 +2,10 @@
 
 Test apps for trying Cyrinx on real devices. "HIL" means hardware in the loop.
 
-- **[Android test app](android/README.md).** Runs the current C modem and the live link on a phone.
-- **iPhone test app (`CyrinxHILiOS`).** Commands started from a Mac run the fast-codec tests and, since
-  2026-12-02, the current C modem and live link. The live link has never run on a physical iPhone:
+- **[Android test app](android/README.md).** Commands for debug builds run the current C modem and the
+  live link on a phone. This has been tested with real sound.
+- **iPhone test app (`CyrinxHILiOS`).** Commands for debug builds, started from a Mac, run the fast-codec tests,
+  the current C modem and the live link. The last two have run only in simulation, never on a physical iPhone:
   [what was measured and how to run it](../../docs/IOS_HIL.md).
 - **The buttons in the Mac and iPhone apps,** described below, test the original near-ultrasonic protocol
   ([LEGACY_TRANSPORT.md](../../docs/LEGACY_TRANSPORT.md)). It is much slower than the fast codec and separate from it.

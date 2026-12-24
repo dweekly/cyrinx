@@ -12,8 +12,9 @@ continuously. Idle devices find each other, connect and swap a short message eac
 which worked in 23 of 30 timed attempts on one desk: 15 of 20 between a Mac and a phone, and 8 of 10
 between two phones whose formats were set by hand
 ([study](docs/research/cold-start-matrix-2026-12-02.md)). Since then a shorter control sound, now the
-default, brought that swap down to about 12 seconds between two still phones in one garage
-([study](docs/research/garage-short-sounds-2026-12-24.md)). None of the four has passed all of its own
+default, faster turns and answers that share a sound brought that swap down to a median of 12.4 seconds
+between two still phones in one garage (six starts at about half volume, each phone listening for phones
+only; [study](docs/research/garage-short-sounds-2026-12-24.md)). None of the four has passed all of its own
 tests yet.
 
 **What comes next.** The nearest goal is a developer preview of version 3.0: short messages both ways

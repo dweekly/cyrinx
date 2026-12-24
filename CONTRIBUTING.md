@@ -15,9 +15,9 @@ between nearby devices with sound; see
 - **Ship the spike.** Standalone validators (e.g. `scratch/fft/`) stay in the
   repo as reproducible diagnostics rather than being deleted after they pay off.
 - **Cross-implementation parity.** The portable C in `Sources/CCyrinx` is the
-  modem that apps use; Swift and Kotlin call it. Older Python, Swift and Kotlin
-  versions of the signal code remain for research and for the test apps. Check a
-  change to one against the [golden vectors](Tests/Fixtures/golden/README.md)
+  modem that apps use; Swift and Kotlin call it. The Python modem is the
+  reference that the golden vectors come from. Older Swift and Kotlin versions
+  remain for research and for the test apps. Check a change to one against the [golden vectors](Tests/Fixtures/golden/README.md)
   (saved input with a known right answer) so that the others stay in agreement.
 
 ## Development

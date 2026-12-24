@@ -12,13 +12,13 @@ receipt and work with you on a disclosure timeline.
 
 ## Threat-model notes (important)
 
-- **Messages between devices are neither encrypted nor authenticated.** This is
-  true of `SoundMessenger`, the live link and the session engine. Anyone in
-  earshot can read what is sent, connect, copy a device's session number, or
-  interfere. A receipt shows that a device heard the message, not whose device
-  it is. Treat everything received as untrusted: check it, and ask the person
+- **`SoundMessenger`, the live link and the session engine neither encrypt nor
+  authenticate.** Anyone in earshot can read what is sent, connect, copy a
+  device's session number, or interfere. Receipts can be forged: a confirmation
+  proves neither that the message arrived nor who received it. Treat everything received as untrusted: check it, and ask the person
   before saving or opening it. What a stranger can do is written down for
-  [connections](docs/SESSION_ENGINE.md#what-an-unauthenticated-peer-can-still-do)
+  [connections](docs/SESSION_ENGINE.md#what-an-unauthenticated-peer-can-still-do-with-connections),
+  [discovery](docs/SESSION_ENGINE.md#what-an-unauthenticated-peer-can-still-do)
   and [messages](docs/SESSION_MESSAGES.md#what-an-unauthenticated-peer-can-still-do).
 - The legacy Apple and Android HIL paths contain an optional X25519 plus custom
   XOR/HMAC envelope. It is **opt-in and OFF by default**, is not a standard AEAD

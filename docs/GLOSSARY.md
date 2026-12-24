@@ -89,7 +89,7 @@ and replies reduce it.
 | 15 | Apart on a desk, for a phone sending | 4 | 171 ms | 5,888 bytes | 11.2 kbps |
 | 16 | Apart on a desk, over a good path; not used by default | 4 | 85 ms | 12,032 bytes | 21.5 kbps |
 
-"By default" means in `SoundMessenger`, the command-line tools and the sample apps; the C library makes the caller choose.
+"By default" means for data sent by `SoundMessenger`, the chat apps and the live-link tools, which listen for both 12 and 14. Greetings, receipts and texts of up to 238 bytes use the control sound instead. The C library makes the caller choose.
 Exact values are in [cyrinx_profiles_v2.json](../Tests/Fixtures/profiles/cyrinx_profiles_v2.json).
 
 ## Labels from the project's plans
