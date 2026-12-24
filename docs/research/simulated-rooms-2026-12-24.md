@@ -11,8 +11,8 @@ This adds two ways to test the modem without playing any sound.
   sweep and a set of modem frames to the others. From the sweep and the room's background noise
   alone, the replay predicts which frames should get through, and the real frames say whether it
   was right. It agreed on 59 of the 60 cases that carry information (57 when a review cropped both
-  kinds of recording alike). It is good at "does this
-  work here", and poor at "how much gets through" when a link is on the edge.
+  kinds of recording alike). It is good at "does this work here", and poor at "how much gets
+  through" when a link is on the edge.
 - **Rooms made up at random.** A hundred rooms of different sizes and echo, with five kinds of
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
   With everything still, the sturdiest desk setting got its whole four-second frame through in 96
