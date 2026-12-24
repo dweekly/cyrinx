@@ -26,6 +26,9 @@ final class FakeAudioSession: AudioSessionControl, @unchecked Sendable {
     /// Runs as each call arrives, before the call takes effect.
     var onCall: (String) -> Void = { _ in }
 
+    /// Runs before each call and after each read of the session.
+    var onStep: () -> Void = {}
+
     static let speaker = SessionPort(
         kind: .builtInSpeaker, name: "Speaker", uid: "Speaker", channels: ["Speaker 1", "Speaker 2"],
         dataSources: [], selectedDataSourceID: nil)
@@ -65,6 +68,7 @@ final class FakeAudioSession: AudioSessionControl, @unchecked Sendable {
 
     private func record(_ call: String) throws {
         calls.append(call)
+        onStep()
         onCall(call)
         if failing.contains(call) { throw Failure(call: call) }
     }
@@ -76,7 +80,9 @@ final class FakeAudioSession: AudioSessionControl, @unchecked Sendable {
 
     func state() -> SessionState {
         if !hasMicrophone { current.availableInputs = [] }
-        return current
+        let read = current
+        onStep()
+        return read
     }
 
     func setPlayAndRecordMeasurement() throws {
@@ -148,7 +154,8 @@ final class FakeAudioSession: AudioSessionControl, @unchecked Sendable {
         _ session: FakeAudioSession, _ preferences: AudioSessionPreferences = .init(), stereo: Bool = false
     ) throws(StreamAudioError) -> AudioSessionReport {
         try AudioSessionPolicy.configure(
-            session, preferences: preferences, sampleRate: 48_000, stereo: stereo)
+            session, preferences: preferences, sampleRate: 48_000, stereo: stereo
+        ).report
     }
 
     /// Default preferences on an iPhone-shaped session: play-and-record in measurement mode is

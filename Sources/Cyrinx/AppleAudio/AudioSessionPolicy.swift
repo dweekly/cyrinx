@@ -254,7 +254,7 @@ enum AudioSessionPolicy {
     static func configure(
         _ session: AudioSessionControl, preferences: AudioSessionPreferences, sampleRate: Double,
         stereo: Bool, activated: () -> Void = {}
-    ) throws(StreamAudioError) -> AudioSessionReport {
+    ) throws(StreamAudioError) -> (state: SessionState, report: AudioSessionReport) {
         var steps = Steps()
         try activate(session, preferences: preferences, sampleRate: sampleRate, steps: &steps)
         activated()
@@ -265,7 +265,7 @@ enum AudioSessionPolicy {
         }
         let granted = session.state()
         try verify(granted)
-        return report(granted, steps: steps.lines)
+        return (granted, report(granted, steps: steps.lines))
     }
 
     private static func activate(

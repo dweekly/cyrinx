@@ -32,10 +32,11 @@
 
         init() { owner = AudioSessionOwner(control: session) }
 
-        func device(_ unit: FakeAudioUnit = FakeAudioUnit(), capture: CaptureLayout = .automatic)
-            -> SessionAudioDevice
-        {
-            SessionAudioDevice(owner: owner, unit: unit, preferences: .init(), capture: capture)
+        func device(
+            _ unit: FakeAudioUnit = FakeAudioUnit(), capture: CaptureLayout = .automatic,
+            preferences: AudioSessionPreferences = .init()
+        ) -> SessionAudioDevice {
+            SessionAudioDevice(owner: owner, unit: unit, preferences: preferences, capture: capture)
         }
 
         func link(_ unit: FakeAudioUnit, capture: CaptureLayout = .automatic) throws -> StreamAudioLink {
@@ -54,10 +55,19 @@
 
         /// The system moves the input to another data source, as when another component asks.
         func moveMicrophone(to source: Int) {
+            guard !session.current.inputs.isEmpty else { return }
             session.current.inputs[0].selectedDataSourceID = source
             owner.deliver(
                 .routeChanged(
-                    reason: "routeConfigurationChange", current: SessionRouteSignature(session.state())))
+                    reason: "routeConfigurationChange", current: SessionRouteSignature(session.current)))
+        }
+    }
+
+    extension SessionRig {
+        func plugHeadphones() {
+            session.current.outputs = [FakeAudioSession.headphonePort]
+            owner.deliver(
+                .routeChanged(reason: "newDeviceAvailable", current: SessionRouteSignature(session.current)))
         }
     }
 
@@ -110,6 +120,35 @@
             #expect(rig.session.isActive)
             await joining.close()
             await running.close()
+        }
+
+        /// Links that want different things of the session cannot share it, even when both would
+        /// work on it as it is.
+        @Test func otherPreferencesAreRefused() throws {
+            let rig = SessionRig()
+            let first = rig.device()
+            _ = try first.defaultInput()
+            let other = rig.device(preferences: .init(microphone: .front))
+            #expect(throws: StreamAudioError.self) { try other.defaultInput() }
+            first.relinquish()
+            _ = try other.defaultInput()
+            other.relinquish()
+            #expect(!rig.session.isActive)
+        }
+
+        /// One of two links configures the session again after a route change and fails: the
+        /// session stays active for the other.
+        @Test func failedReconfigurationLeavesTheOtherLinkActive() throws {
+            let rig = SessionRig()
+            let (first, second) = (rig.device(), rig.device())
+            _ = try first.defaultInput()
+            _ = try second.defaultInput()
+            rig.moveMicrophone(to: 2)
+            rig.session.failing = ["category"]
+            #expect(throws: StreamAudioError.self) { try first.defaultInput() }
+            #expect(rig.session.isActive)
+            second.relinquish()
+            #expect(!rig.session.isActive)
         }
 
         /// One link stops while another starts: the stop's deactivation never lands after the
@@ -184,9 +223,8 @@
             let headset = { (state: inout SessionState) in state.outputs = [FakeAudioSession.headphonePort] }
             #expect(try route(headset) == 0 && notices(.interruptionBegan) == 0, "nothing is attached")
             watch.attach(bridge: pump.bridge, route: try Self.signature())
-            #expect(try route { _ in } == 0 && !watch.takeRouteChanged(), "the route is as it was")
+            #expect(try route { _ in } == 0, "the route is as it was")
             #expect(try route { $0.sampleRate = 44_100 } == CYRINX_AUDIO_BRIDGE_NOTICE_RATE)
-            #expect(watch.takeRouteChanged() && !watch.takeRouteChanged())
             #expect(try route(headset) == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
             // Another component taking the session out of measurement mode is a change.
             #expect(try route { $0.isMeasurementMode = false } == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
@@ -357,6 +395,81 @@
 
     /// What can happen while a link starts.
     @Suite struct SessionStartTests {
+        enum Event: String, CaseIterable { case interruption, briefInterruption, microphone, headphones }
+
+        /// Each kind of event at every step of a start, and of a restart: between any two session
+        /// calls or reads, and as the unit starts. Afterwards the link runs on the active session
+        /// and the microphone it reports, or it runs nothing; a restart never ends in `failed`.
+        @Test(arguments: Event.allCases, [false, true])
+        func eventAtEveryStep(event: Event, restarting: Bool) async throws {
+            var step = 0
+            var reached = true
+            while reached {
+                reached = false
+                let (rig, unit) = (SessionRig(), FakeAudioUnit())
+                let link = try rig.link(unit)
+                if restarting { try await link.start() }
+                var countdown = step
+                let happen = {
+                    countdown -= 1
+                    guard countdown == -1 else { return }
+                    reached = true
+                    switch event {
+                    case .interruption:
+                        rig.interrupt()
+                        rig.session.failing = ["active=true"]
+                    case .briefInterruption:
+                        rig.interrupt()
+                        rig.endInterruption(resume: true)
+                    case .microphone: rig.moveMicrophone(to: 2)
+                    case .headphones: rig.plugHeadphones()
+                    }
+                }
+                if restarting { rig.moveMicrophone(to: 2) }
+                rig.session.onStep = happen
+                unit.onStart = happen
+                if !restarting { _ = try? await link.start() }
+                await link.service()
+                rig.session.onStep = {}
+                unit.onStart = {}
+                await link.service()
+                let state = await link.report().state
+                let session = rig.session
+                #expect(unit.running == (state == .running), "step \(step): \(state)")
+                if unit.running {
+                    #expect(session.isActive, "step \(step)")
+                    let granted = await link.report().session
+                    #expect(
+                        session.current.inputs[0].selectedDataSourceID
+                            == granted?.inputs[0].selectedDataSourceID,
+                        "step \(step)")
+                    #expect(session.current.outputs == [FakeAudioSession.speaker], "step \(step)")
+                }
+                if restarting {
+                    #expect(
+                        state == (event == .interruption && reached ? .interrupted : .running), "step \(step)"
+                    )
+                }
+                await link.close()
+                #expect(!session.isActive, "step \(step)")
+                step += 1
+            }
+            #expect(step > 10)
+        }
+
+        /// The route changes that a link's own configuration causes are not a reason to restart.
+        @Test func ownConfigurationDoesNotRestartAgain() async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try rig.link(unit)
+            try await link.start()
+            rig.moveMicrophone(to: 3)
+            rig.session.onCall = { call in
+                if call == "source=1" { rig.moveMicrophone(to: 2) }
+            }
+            await SessionInterruptionTests.expectRunning(link, unit, starts: 2)
+            await link.close()
+        }
+
         /// A refused configuration gives back a session it activated, and leaves alone one it did
         /// not.
         @Test func refusedConfigurationGivesTheSessionBack() async throws {
@@ -429,24 +542,56 @@
             await link.close()
         }
 
-        /// The microphone changed after planning, by data source alone (same name and pattern) or
-        /// by pattern alone: the start is refused.
-        @Test(arguments: [true, false]) func plannedMicrophoneIsTheOneStarted(byPattern: Bool) throws {
+        /// The microphone changes after planning described it, by data source alone (same name and
+        /// pattern) or by pattern alone, before or after planning described the speaker. The link
+        /// runs on the microphone it planned: selected again when that works, refused otherwise.
+        @Test(arguments: ["source", "pattern"], [true, false])
+        func plannedMicrophoneIsTheOneStarted(change: String, whilePlanning: Bool) throws {
+            for restorable in [true, false] {
+                let (rig, unit) = (SessionRig(), FakeAudioUnit())
+                let device = rig.device(unit)
+                let input = try device.defaultInput()
+                let planned = SessionRouteSignature(rig.session.state())
+                func moveMicrophone() {
+                    var port = rig.session.current.inputs[0]
+                    if change == "source" {
+                        port.dataSources[0].id = 9
+                        port.selectedDataSourceID = 9
+                    } else {
+                        port.dataSources[0].selectedPolarPattern = .cardioid
+                        port.dataSources[0].supportedPolarPatterns = [.cardioid]
+                    }
+                    rig.session.current.inputs = [port]
+                    if !restorable { rig.session.current.availableInputs = [port] }
+                }
+                if whilePlanning { moveMicrophone() }
+                let output = try device.defaultOutput()
+                if !whilePlanning { moveMicrophone() }
+                let route = try StreamAudioRoute.plan(input: input, output: output, preferences: .init())
+                let pump = try StreamAudioTimingTests.pump()
+                let start = { try device.start(bridge: pump.bridge, route: route, input: true, output: true) }
+                if restorable {
+                    try start()
+                    #expect(unit.running && SessionRouteSignature(rig.session.state()) == planned)
+                } else {
+                    #expect(throws: StreamAudioError.self) { try start() }
+                    #expect(!unit.running)
+                }
+                device.relinquish()
+            }
+        }
+
+        /// Headphones arrive between planning and starting, while no notice reaches the link: the
+        /// speaker is selected again, as it would be if they arrived while the link ran.
+        @Test func headphonesBetweenPlanningAndStarting() throws {
             let (rig, unit) = (SessionRig(), FakeAudioUnit())
             let device = rig.device(unit)
             let route = try StreamAudioRoute.plan(
-                input: device.defaultInput(), output: nil, preferences: .init())
-            if byPattern {
-                rig.session.current.inputs[0].dataSources[0].selectedPolarPattern = .cardioid
-            } else {
-                rig.session.current.inputs[0].dataSources[0].id = 9
-                rig.session.current.inputs[0].selectedDataSourceID = 9
-            }
+                input: device.defaultInput(), output: device.defaultOutput(), preferences: .init())
+            rig.session.current.outputs = [FakeAudioSession.headphonePort]
             let pump = try StreamAudioTimingTests.pump()
-            #expect(throws: StreamAudioError.self) {
-                try device.start(bridge: pump.bridge, route: route, input: true, output: false)
-            }
-            #expect(!unit.running)
+            try device.start(bridge: pump.bridge, route: route, input: true, output: true)
+            #expect(unit.running && rig.session.current.outputs == [FakeAudioSession.speaker])
             device.relinquish()
         }
 

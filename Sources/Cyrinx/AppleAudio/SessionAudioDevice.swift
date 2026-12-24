@@ -22,7 +22,6 @@
         private struct State {
             var bridge: Int?
             var running: SessionRouteSignature?
-            var routeChanged = false
         }
         private let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -42,14 +41,6 @@
         /// The link gave its audio up, and its bridge may go.
         func detach() { state.withLock { $0 = State() } }
 
-        /// True once after the running route changed: the session must be configured again.
-        func takeRouteChanged() -> Bool {
-            state.withLock {
-                defer { $0.routeChanged = false }
-                return $0.routeChanged
-            }
-        }
-
         func handle(_ event: SessionEvent) {
             state.withLock { state in
                 let bits = Self.notices(event, &state)
@@ -67,7 +58,6 @@
                 return CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
             case .routeChanged(_, let current):
                 guard var changed = state.running, current != changed else { return 0 }
-                state.routeChanged = true
                 changed.sampleRate = current.sampleRate
                 return changed == current
                     ? CYRINX_AUDIO_BRIDGE_NOTICE_RATE : CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE
@@ -92,8 +82,10 @@
         private var claimed = false
         /// The owner's epoch when the device last began to acquire the session.
         private var epoch = 0
-        /// The route as the link last read it to plan.
-        private var planned: SessionRouteSignature?
+        /// The route as last configured. One that differs is configured again.
+        private var route: SessionRouteSignature?
+        /// The routes that `defaultInput` and `defaultOutput` described.
+        private var planned: (input: SessionRouteSignature?, output: SessionRouteSignature?)
         private var report: AudioSessionReport?
 
         init(
@@ -114,20 +106,20 @@
         var interruption: StreamAudioInterruption {
             claimed && !owner.holds(claim) ? owner.interruption : .none
         }
-        var interruptedWhileStarting: Bool { owner.epoch != epoch }
+        var interruptedWhileStarting: Bool { owner.epoch != epoch || owner.interruption == .active }
 
         func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription? {
             let state = try configured()
             guard state.recordPermission == "granted" else {
                 throw .permissionDenied("microphone (record permission \(state.recordPermission))")
             }
-            planned = SessionRouteSignature(state)
+            planned.input = SessionRouteSignature(state)
             return AudioSessionPolicy.inputDescription(state)
         }
 
         func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription? {
             let state = try configured()
-            planned = SessionRouteSignature(state)
+            planned.output = SessionRouteSignature(state)
             return AudioSessionPolicy.outputDescription(state)
         }
 
@@ -144,14 +136,16 @@
 
         /// Acquires the session when the device holds no valid claim, or when its route changed.
         private func configured() throws(StreamAudioError) -> SessionState {
+            // Before looking at the claim: an interruption from here on moves it.
+            let current = owner.epoch
             let held = owner.holds(claim)
-            let changed = watch.takeRouteChanged()
-            if !held || changed {
-                epoch = owner.epoch
-                (report, epoch) = try owner.acquire(claim, settings, reconfigure: held)
-                claimed = true
-            }
-            return owner.control.state()
+            let state = owner.control.state()
+            if held, SessionRouteSignature(state) == route { return state }
+            epoch = current
+            let grant = try owner.acquire(claim, settings, reconfigure: held)
+            (report, epoch, claimed) = (grant.report, grant.epoch, true)
+            route = SessionRouteSignature(grant.state)
+            return grant.state
         }
 
         func start(bridge: OpaquePointer, route: StreamAudioRoute, input: Bool, output: Bool)
@@ -167,7 +161,7 @@
                     direction: "session", device: state.sampleRate, required: route.sampleRate)
             }
             let signature = SessionRouteSignature(state)
-            guard signature == planned else {
+            guard !input || signature == planned.input, !output || signature == planned.output else {
                 throw .layoutUnavailable("the audio route changed since it was planned")
             }
             // From here on events reach the bridge; one that came just before is seen by looking

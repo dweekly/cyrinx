@@ -467,15 +467,19 @@
 
         /// Restarts IO after a route change or an interruption. A route the contexts cannot use
         /// stops the link with `failed`; nothing adapts silently. A restart that an interruption
-        /// prevented leaves the link interrupted, so that its end resumes it.
+        /// prevented leaves the link interrupted, so that its end resumes it. Another failure is
+        /// tried once more: the route may have changed again while IO was stopped.
         private func restart(pump: StreamAudioPump) {
-            do { _ = try startAgain(pump: pump) } catch {
-                if device.interruptedWhileStarting {
-                    device.release()
-                    transition(.interrupted)
-                } else {
-                    transition(.failed("route: \(error)"))
-                    device.relinquish()
+            for last in [false, true] {
+                do throws(StreamAudioError) {
+                    _ = try startAgain(pump: pump)
+                    return
+                } catch {
+                    if device.interruptedWhileStarting { return transition(.interrupted) }
+                    if last {
+                        transition(.failed("route: \(error)"))
+                        device.relinquish()
+                    }
                 }
             }
         }

@@ -20,8 +20,8 @@
         func stop()
         /// The interruption that took this device's audio away, until it starts again.
         var interruption: StreamAudioInterruption { get }
-        /// Whether an interruption began since the device last began to acquire its audio, so
-        /// that a failure to start is the interruption's doing.
+        /// Whether an interruption is in progress, or began since the device last began to acquire
+        /// its audio, so that a failure to start is the interruption's doing.
         var interruptedWhileStarting: Bool { get }
         /// Latencies the platform reports for the running route, if any.
         func latency() -> StreamAudioLatency?

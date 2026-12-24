@@ -27,6 +27,14 @@
             var lastID = 0
         }
 
+        /// What a link got: the session as read when its claim was made.
+        struct Grant {
+            var state: SessionState
+            var report: AudioSessionReport
+            /// The owner's epoch when it began.
+            var epoch: Int
+        }
+
         let control: any AudioSessionControl
         private let operations = NSLock()
         private let state = OSAllocatedUnfairLock(initialState: State())
@@ -72,7 +80,7 @@
         /// as it is, or is refused: neither its settings nor its failure may disturb a running
         /// link. `reconfigure` is for a link that holds a claim and whose route changed.
         func acquire(_ id: Int, _ wanted: Settings, reconfigure: Bool) throws(StreamAudioError)
-            -> (report: AudioSessionReport, epoch: Int)
+            -> Grant
         {
             operations.lock()
             defer { operations.unlock() }
@@ -88,15 +96,17 @@
                 try AudioSessionPolicy.verify(granted)
                 try claim(id, wanted, since: before.epoch)
                 let steps = ["joined the session another link configured"]
-                return (AudioSessionPolicy.report(granted, steps: steps), before.epoch)
+                return Grant(
+                    state: granted, report: AudioSessionPolicy.report(granted, steps: steps),
+                    epoch: before.epoch)
             }
             var active = held
             do throws(StreamAudioError) {
-                let report = try AudioSessionPolicy.configure(
+                let (granted, report) = try AudioSessionPolicy.configure(
                     control, preferences: wanted.preferences, sampleRate: wanted.sampleRate,
                     stereo: wanted.stereo, activated: { active = true })
                 try claim(id, wanted, since: before.epoch)
-                return (report, before.epoch)
+                return Grant(state: granted, report: report, epoch: before.epoch)
             } catch {
                 let unused = state.withLock { state -> Bool in
                     state.claims.remove(id)
