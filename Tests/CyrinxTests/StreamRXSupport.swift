@@ -87,6 +87,20 @@ enum SRX {
         C3V2.registryProfile(id: id)
     }
 
+    /// Profile 8 cut to `symbols` data symbols and restamped: a valid registry-shaped v2 profile
+    /// with short frames, so a thousand-frame replay stays cheap in debug and sanitizer builds.
+    static func shortProfile(symbols: UInt32) -> cyrinx_profile_v2_t? {
+        guard var profile = profile(8) else { return nil }
+        profile.symbol_count = symbols
+        profile.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        guard C3V2.restamp(&profile) == CYRINX_STATUS_OK else { return nil }
+        for blocks in UInt32(1)...64 {
+            profile.block_count = blocks
+            if cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK { return profile }
+        }
+        return nil
+    }
+
     /// Frames of `profile` separated by the given silences: `silences[k]` precedes frame k and
     /// the last entry (at least the receiver's tail margin) follows the final frame. Every sample carries low-level noise when
     /// `noise` is nonzero. The second channel, when present, is a scaled copy with its own noise.

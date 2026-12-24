@@ -17,7 +17,7 @@ private let unconfirmed = CYRINX_SESSION_OUTCOME_UNCONFIRMED
         #expect(link.establish())
         let receiver = 1 - sender
         var stopped = false
-        link.air.afterEvent = { node in
+        link.air.afterEvent = { [unowned link] node in  // the link owns its air: no cycle
             guard !stopped, node == receiver,
                 link.nodes[receiver].transfers().contains(where: {
                     $0.outcome == CYRINX_SESSION_OUTCOME_RECEIVED

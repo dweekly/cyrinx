@@ -253,10 +253,13 @@ enum AudioSessionPolicy {
 
     static func configure(
         _ session: AudioSessionControl, preferences: AudioSessionPreferences, sampleRate: Double,
-        stereo: Bool, activated: () -> Void = {}
+        stereo: Bool, beforeActivation: () throws(StreamAudioError) -> Void = {},
+        activated: () -> Void = {}
     ) throws(StreamAudioError) -> (state: SessionState, report: AudioSessionReport) {
         var steps = Steps()
-        try activate(session, preferences: preferences, sampleRate: sampleRate, steps: &steps)
+        try setUp(session, preferences: preferences, sampleRate: sampleRate, steps: &steps)
+        try beforeActivation()
+        try steps.required("setActive(true)") { try session.setActive(true) }
         activated()
         try selectMicrophone(session, preferences: preferences, stereo: stereo, steps: &steps)
         // Output: the built-in speaker, never the receiver.
@@ -268,7 +271,8 @@ enum AudioSessionPolicy {
         return (granted, report(granted, steps: steps.lines))
     }
 
-    private static func activate(
+    /// Everything that is set before activation.
+    private static func setUp(
         _ session: AudioSessionControl, preferences: AudioSessionPreferences, sampleRate: Double,
         steps: inout Steps
     ) throws(StreamAudioError) {
@@ -288,7 +292,6 @@ enum AudioSessionPolicy {
         steps.optional("setPreferredIOBufferDuration(\(preferences.ioBufferDuration))") {
             try session.setPreferredIOBufferDuration(preferences.ioBufferDuration)
         }
-        try steps.required("setActive(true)") { try session.setActive(true) }
     }
 
     /// The built-in microphone, a data source and a polar pattern.
@@ -420,7 +423,9 @@ enum AudioSessionPolicy {
             name: port.name + detail, uid: port.uid, sampleRate: state.sampleRate,
             channelCount: state.inputChannels, stereoChannels: state.inputChannels >= 2 ? [0, 1] : [],
             transport: port.kind.name)
-        description.source = source.map { "\($0.id) \($0.selectedPolarPattern?.rawValue ?? "none")" }
+        description.source = port.selectedDataSourceID.map {
+            "\($0) \(source?.selectedPolarPattern?.rawValue ?? "none")"
+        }
         return description
     }
 
