@@ -90,7 +90,7 @@ typedef enum {
     CYRINX_SESSION_REASON_CANCEL_BEFORE_RENDER = 33,
     CYRINX_SESSION_REASON_CANCEL_DURING_RENDER = 34,
     CYRINX_SESSION_REASON_CANCEL_AFTER_RENDER = 35,
-    CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT = 36, /* inbound: no new block in time */
+    CYRINX_SESSION_REASON_REASSEMBLY_TIMEOUT = 36, /* inbound: no new block or repeat in time */
     CYRINX_SESSION_REASON_SUPERSEDED = 37,         /* the peer started another message or association */
     CYRINX_SESSION_REASON_MAILBOX_FULL = 38,       /* inbound: complete but no mailbox slot */
     CYRINX_SESSION_REASON_INTEGRITY = 39,          /* inbound: every block arrived, digest wrong */
@@ -180,7 +180,8 @@ typedef struct cyrinx_session_config {
     uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter */
     uint64_t control_airtime_ticks;    /* upper bound on one control message's airtime */
     uint64_t bulk_airtime_ticks;       /* upper bound on one bulk frame's airtime (C3-19) */
-    uint64_t reassembly_timeout_ticks; /* inbound: no new block this long ends the transfer (C3-19) */
+    uint64_t reassembly_timeout_ticks; /* inbound: no new block, nor a repeated
+                                          announcement, this long ends the transfer */
     uint32_t establish_attempts;       /* association requests before ASSOCIATION_TIMEOUT: 1 to 64 */
     uint32_t association_flags;        /* CYRINX_SESSION_ACCEPT_INBOUND, _SPEAK_UP, _BUNDLE */
     uint32_t max_message_bytes;        /* 1 to CYRINX_SESSION_MAX_MESSAGE (C3-19) */
@@ -592,7 +593,7 @@ typedef struct cyrinx_session_snapshot {
     uint32_t transfer_count;       /* entries of transfers that are valid */
     uint32_t mailbox_count;        /* received messages not yet claimed */
     uint64_t associations_ignored; /* association messages not acted on */
-    uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus twice the latency */
+    uint64_t turns_reclaimed;      /* turns the initiator took back, early ones too (SPEAK_UP) */
     uint64_t turn_rejected;        /* turn messages for another association, or stale grants */
     uint64_t messages_rejected;    /* announcements or blocks that failed validation */
     uint64_t blocks_duplicate;     /* valid blocks an earlier frame brought; copies in one frame count once */

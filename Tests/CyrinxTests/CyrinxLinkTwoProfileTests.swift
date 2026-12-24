@@ -550,6 +550,8 @@ struct CyrinxLinkTwoProfileListenerTests {
                 pair.run(seconds: 30) {
                     pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
                 })
+            let last = pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last
+            #expect(last?.outcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED)
             return Double(pair.position - start) / 48_000
         }
         let (clean, repeated) = (try receiptSeconds(lost: false), try receiptSeconds(lost: true))

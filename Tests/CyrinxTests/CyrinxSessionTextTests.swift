@@ -404,6 +404,27 @@ extension CyrinxSessionTextTests {
         #expect(link.claimed[1 - node].count == 1)
     }
 
+    /// The peer may be using the turn after all, so the next must not end sooner.
+    @Test func aTurnLentAgainIsNoShorter() throws {
+        let link = try speakingLink(seed: 19)
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        link.run(until: link.air.now + 60_000) { !frames(link, type: 6).isEmpty }
+        // Best effort: once it is sent nothing is left that would ask for a long turn.
+        let at = link.air.now
+        _ = link.send(node, [UInt8](repeating: 3, count: 2000), reliable: false)
+        var leases: [UInt8] = []
+        link.air.dropFrame = { sender, bytes, _ in
+            guard sender == node, wireType(bytes) == 4 else { return false }
+            leases.append(bytes[1])
+            return leases.count == 1
+        }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        link.run(until: at + 60_000) { leases.count > 1 }
+        #expect(leases.count > 1 && leases[0] == leases[1], "\(leases)")
+    }
+
     @Test("Unheard, it speaks up twice and then waits for a grant, which still delivers the message once")
     func speaksUpTwice() throws {
         let link = try speakingLink(seed: 14)

@@ -602,6 +602,11 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session) {
     return false;
 }
 
+/* A reliable message of the peer's is half received. */
+bool session_transfer_receiving(const cyrinx_session_engine_t *session) {
+    return session->msg.rx_valid && session->msg.rx.reliable;
+}
+
 bool session_transfer_queued(const cyrinx_session_engine_t *session) {
     return open_outbound(session) > 0;
 }
@@ -1314,7 +1319,12 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
             return;
         }
         session_connection_heard(session);
-        msg->rx_last_at = session->now; /* its sender still has rounds to spend on it */
+        if (msg->rx_repeats < session->max_rounds) {
+            /* Its sender still tries. Not without end: a sender that never gets a
+             * block through runs out of rounds, and this must not outlast it. */
+            msg->rx_repeats++;
+            msg->rx_last_at = session->now;
+        }
         if (msg->rx.reliable) {
             msg->ack_due = true; /* the sender asks where we are */
         }
@@ -1349,6 +1359,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
     msg->rx_valid = true;
     msg->rx_segments = segments;
     msg->rx_last_at = session->now;
+    msg->rx_repeats = 0;
     msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
 }
@@ -1676,6 +1687,7 @@ static void rx_progressed(cyrinx_session_engine_t *session) {
         return;
     }
     msg->rx_last_at = session->now;
+    msg->rx_repeats = 0;
     if (transfer->done < transfer->segments) {
         publish(session, transfer); /* receiving, with progress */
         return;

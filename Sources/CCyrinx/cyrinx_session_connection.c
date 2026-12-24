@@ -11,7 +11,8 @@
  * the responder transmits only inside that lease and only what fits in it,
  * then returns the turn. Only the initiator may reclaim a turn that was not
  * returned, and only after the lease plus twice turn_latency_ticks from the
- * end of its grant (the grant's delivery, then the return's).
+ * end of its grant (the grant's delivery, then the return's); with SPEAK_UP
+ * also once nothing was heard for as long as an answer takes to begin.
  *
  * Timing. A request carries the requester's longest lease and an acceptance
  * the responder's return time. A pairing whose initiator cannot lend a lease
@@ -993,7 +994,10 @@ static uint8_t lend_turn(cyrinx_session_engine_t *session) {
      * that said it has more than that to send gets the full lease. */
     bool full = (conn->peer_pending && !conn->peer_short) || session_transfer_grace(session) ||
                 (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
-    conn->granted_lease = full ? session->turn_lease_ticks : short_lease(session);
+    uint64_t lease = full ? session->turn_lease_ticks : short_lease(session);
+    /* The peer may still be using an unanswered turn: never cut that one short. */
+    bool longer = conn->unanswered == 0 || lease > conn->granted_lease;
+    conn->granted_lease = longer ? lease : conn->granted_lease;
     conn->data_turn = false;
     return (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT);
 }
@@ -1362,13 +1366,19 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
         return NULL;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
+        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_receiving(session)) {
+        /* Not early while a message is half received: its sender needs the list of
+         * what is missing, and after an early take-back that must wait (partial_from). */
+        conn->reclaim_at = conn->reclaim_by;
+    }
+    if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
         now >= conn->reclaim_at) {
         /* Lease plus latency are over, so the responder is silent by its own
          * rule; or it never began to answer (session_connection_sound). */
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
         conn->turn_began = UINT64_MAX;
         conn->reclaim_at = UINT64_MAX;
-        conn->partial_from = conn->reclaim_by;
+        conn->partial_from = conn->reclaim_by; /* no turn before it runs longer (lend_turn) */
         conn->next_poll_at = now;
         session->turns_reclaimed++;
         if (++conn->unanswered >= MAX_UNANSWERED_TURNS) {

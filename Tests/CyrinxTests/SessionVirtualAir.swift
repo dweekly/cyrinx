@@ -291,23 +291,6 @@ final class VirtualAir {
         schedule(at: now + held + airtime, node: node, event: .input(done))
     }
 
-    /// The newest frame begins at `start`: every other node is to sense it.
-    fileprivate func scheduleSound(from start: UInt64) {
-        guard let after = soundSensedAfter, let sender = frames.last?.sender else { return }
-        for node in nodes.indices where node != sender {
-            schedule(at: start + after, node: node, event: .sound(frames.count - 1))
-        }
-    }
-
-    private func sense(_ index: Int, _ node: Int) {
-        let frame = frames[index]
-        guard now < frame.end,
-            !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
-        else { return }
-        let epoch = nodes[node].snapshot().epoch
-        execute(node, nodes[node].receive([], airtime: frame.end - now, epoch: epoch))
-    }
-
     private func endFrame(_ index: Int) {
         let frame = frames[index]
         if frame.cut { return }
@@ -359,6 +342,23 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    /// The newest frame begins at `start`: every other node is to sense it.
+    fileprivate func scheduleSound(from start: UInt64) {
+        guard let after = soundSensedAfter, let sender = frames.last?.sender else { return }
+        for node in nodes.indices where node != sender {
+            schedule(at: start + after, node: node, event: .sound(frames.count - 1))
+        }
+    }
+
+    fileprivate func sense(_ index: Int, _ node: Int) {
+        let frame = frames[index]
+        guard now < frame.end,
+            !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
+        else { return }
+        let epoch = nodes[node].snapshot().epoch
+        execute(node, nodes[node].receive([], airtime: frame.end - now, epoch: epoch))
+    }
+
     fileprivate func cancelTimer(_ node: Int) {
         queue.removeAll { item in
             if item.node == node, case .input(let input) = item.event {

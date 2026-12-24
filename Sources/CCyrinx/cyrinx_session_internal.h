@@ -107,6 +107,7 @@ typedef struct session_messages {
     uint64_t rx_held[SESSION_SEGMENT_WORDS];
     uint64_t rx_transfer;     /* its record, 0 until a block was admitted */
     uint64_t rx_last_at;      /* its newest announcement or block */
+    uint32_t rx_repeats;      /* announcements repeated since its newest block */
     bool rx_seen;             /* a message was announced on this connection */
     uint16_t rx_last_message; /* the newest one announced, and the shape of its blocks */
     uint32_t rx_last_segments;
@@ -469,6 +470,7 @@ void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t len
 uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* The application has a message under way. */
+bool session_transfer_receiving(const cyrinx_session_engine_t *session);
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);

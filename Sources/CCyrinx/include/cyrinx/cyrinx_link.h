@@ -144,8 +144,8 @@ typedef struct cyrinx_link_config {
     uint64_t connect_timeout_ticks;    /* engine establish_retry_ticks: spacing of association requests */
     uint64_t establish_timeout_ticks;  /* engine link_timeout_ticks: silence that fails a connection */
     uint64_t receipt_timeout_ticks;    /* unused since the engine carries messages; must be nonzero */
-    uint64_t reassembly_timeout_ticks; /* engine reassembly_timeout_ticks: no new block this long ends an
-                                        * inbound message */
+    uint64_t reassembly_timeout_ticks; /* engine reassembly_timeout_ticks: no new block, nor a repeated
+                                        * announcement, this long ends an inbound message */
     uint64_t turn_guard_ticks;         /* quiet time after channel activity before any transmission; also
                                         * the engine's lbt_guard_ticks */
     uint64_t
