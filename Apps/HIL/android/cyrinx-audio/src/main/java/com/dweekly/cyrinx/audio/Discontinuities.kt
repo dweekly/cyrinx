@@ -37,7 +37,7 @@ enum class DiscontinuityKind(val code: Long) {
 }
 
 /**
- * One record: [kind] at adapter frame [atFrame] (frames read or written by the adapter so far),
+ * One record: [kind] at adapter frame [atFrame] (frames read, or rendered for playback, so far),
  * with [missingFrames] lost or unplayed (0 when unknown or none) and a kind-specific [detail].
  */
 data class Discontinuity(val kind: DiscontinuityKind, val atFrame: Long, val missingFrames: Long, val detail: Long)

@@ -22,6 +22,10 @@ Experimental. The over-the-air results are from one desk in one room.
 - **The live link** (PRs #156 to #161, #181), which joins listening, sending
   and the conversation rules, with a Mac command-line tool and Android commands
   ([docs/LIVE_LINK.md](docs/LIVE_LINK.md)).
+- **Each frame-level session answers its own peer.** A session made with
+  `cyrinx_open` answers a peer's handshake at most once a second. That limit was
+  shared by every session in the process, so one session's answer kept the
+  others silent for a second.
 - **Streaming audio in** (PRs #135, #136, #217) and adapters for macOS (PR
   #140) and Android (PRs #142, #199 to #201)
   ([receiver](docs/STREAM_RX.md), [macOS](docs/APPLE_AUDIO.md),
@@ -43,6 +47,10 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Small pictures in the chat apps**, with progress, stop and going on after a
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
+- **An Android chat app to install and start by hand**, built by CI and
+  unpublished. It chats with a Mac in live mode; two Android phones can't chat
+  yet. Nothing listens or plays before the person taps "Chat by sound"
+  ([how](Apps/Chat/LIVE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal
@@ -67,6 +75,12 @@ Experimental. The over-the-air results are from one desk in one room.
   a bulk frame, wait a whole frame for it, and miss a real one. A 40-byte message
   each way with 240 ms tones takes 52 s in simulation instead of 77 s.
   Simulation only ([link](docs/LIVE_LINK.md)).
+- **An experimental receiver that follows changing echoes**, off unless a
+  program asks for it. It takes over when the usual one leaves a frame
+  unfinished. On 546 recorded frames, with no device moved on purpose, it read
+  424 whole where the usual receiver read 290. It takes
+  seconds of processor time per frame
+  ([how and how well](scratch/moving/README.md)).
 - **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
 ## Unreleased — landing, 2026-12-01 to 2026-12-02

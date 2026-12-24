@@ -1,10 +1,10 @@
-/* Cyrinx 3.0 structured diagnostics (C3-26, C core part). Experimental.
+/* Cyrinx 3.0 structured diagnostics. Experimental.
  *
  * A recorder keeps a bounded ring of self-describing diagnostic records. This
  * header has the record format, the recorder, the reader and the general
  * kinds: the versions in use, gaps and overflows, and short notes. The kinds
- * that record modem, transmitter, session, control and route state are
- * numbered here and added beside it.
+ * that record modem, transmitter, session, control and route state are in
+ * cyrinx_diag_kinds.h.
  *
  * Record format (version CYRINX_DIAG_RECORD_FORMAT_VERSION). Every record is
  * a 32-byte little-endian header followed by its payload:
@@ -75,8 +75,7 @@ extern "C" {
 
 /* Record kinds. Numbers are stable and never reused. Kinds 2 to 9 (profile,
  * batch result, transmitter event and snapshot, session step and commit,
- * control message, route) are reserved for the modem, session, control and
- * route kinds, which are added in a following change. */
+ * control message, route) are defined in cyrinx_diag_kinds.h. */
 #define CYRINX_DIAG_KIND_VERSIONS 1u /* cyrinx_diag_versions_t */
 #define CYRINX_DIAG_KIND_GAP 10u     /* cyrinx_diag_gap_record_t */
 #define CYRINX_DIAG_KIND_NOTE 11u    /* cyrinx_diag_note_record_t */

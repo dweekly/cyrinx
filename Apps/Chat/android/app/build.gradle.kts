@@ -42,6 +42,16 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // The build to install by hand and try with real sound (Apps/Chat/LIVE.md): not debuggable, and
+        // signed with the building machine's debug key, so it can never pass for a published app.
+        // Its own application id lets it sit beside a debug build.
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -79,7 +89,7 @@ dependencies {
     // see ../../CONTRACT.md and ../../README.md.
     implementation(project(":chatkit"))
 
-    // The live link (JNI + AudioRecord/AudioTrack); used only in debuggable builds, see
+    // The live link (JNI + AudioRecord/AudioTrack); used in debug and preview builds, see
     // live/LiveChatTransport.kt and Apps/Chat/LIVE.md.
     implementation(project(":cyrinx-audio"))
 

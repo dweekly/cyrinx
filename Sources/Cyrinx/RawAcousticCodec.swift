@@ -1,6 +1,9 @@
 import Foundation
 
+/// The simple tone codecs of the 2.x sessions.
 public enum RawAcousticCodec: String, Sendable {
+    /// `.ook` when the band's start and end are the same frequency; otherwise `.reverseBurst` for a
+    /// slave and `.basic` for a master.
     case auto
     case basic
     case reverseBurst = "reverse-burst"

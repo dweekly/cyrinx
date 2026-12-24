@@ -532,8 +532,6 @@ uint32_t cyrinx_bulk_crc32(const uint8_t *data, size_t len) {
 /* ---------------- Convolutional code K=7 (171,133) ---------------- */
 /* modem.py: G0 = 0o171 (121), G1 = 0o133 (91); reg = (bit << 6) | state(6 bits).
  * NB: Python 0o171 == C 0171 (decimal 121); 0o133 == C 0133 (decimal 91). */
-#define CYRINX_CONV_G0 0171 /* octal 171 == 121 */
-#define CYRINX_CONV_G1 0133 /* octal 133 == 91 */
 
 static uint8_t cyrinx_parity7(uint32_t v) {
     /* parity of the low 7 bits */
@@ -2185,14 +2183,14 @@ long cyrinx_bulk_demodulate2_auto_v1_with_block_validity(const cyrinx_bulk_confi
  * from the frame's own two training symbols, and the capture is resampled by
  * it before demodulation. Nothing here sees the payload. Moved unchanged from
  * the research decoder scratch/garage/clock_offset.c, which now wraps it. */
-#define CYRINX_CLOCK_TAPS 128    /* resampler filter length, samples */
-#define CYRINX_CLOCK_PHASES 1024 /* fractional-delay table resolution */
 #define CYRINX_CLOCK_KAISER_BETA 5.0
 #define CYRINX_CLOCK_COARSE_STEP 0.1 /* samples of slide per training symbol */
 #define CYRINX_CLOCK_MIN_APPLY_PPM 0.05
 
 bool cyrinx_internal_receiver_supported(uint32_t receiver) {
-    return receiver == CYRINX_RECEIVER_RELEASED_V1 || receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1;
+    return receiver == CYRINX_RECEIVER_RELEASED_V1 ||
+           receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 ||
+           receiver == CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL;
 }
 
 /* I0(sqrt(4 q)) = sum over k of q^k / (k!)^2, for the q the window needs (0 to
@@ -2608,11 +2606,53 @@ long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
     if (!cyrinx_internal_payload_scrambler_supported(payload_scrambler) ||
         !cyrinx_internal_receiver_supported(receiver))
         return -1;
-    if (receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1)
+    if (receiver != CYRINX_RECEIVER_RELEASED_V1)
         return cyrinx_bulk_demod_clock_corrected(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
                                                  out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
                                                  block_valid_out, block_valid_cap, diagnostics);
     return cyrinx_bulk_demod_impl(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len, out_payload, out_cap,
                                   blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap, 1, 0,
                                   diagnostics);
+}
+
+/* ---------------- For cyrinx_bulk_echo.c ---------------- */
+
+void cyrinx_internal_phase_symbols(uint64_t seed, int n, double *re, double *im) {
+    cyrinx_phase_symbols(seed, n, re, im);
+}
+
+void cyrinx_internal_scramble_framed_bits(uint32_t payload_scrambler, uint8_t *bits, size_t n) {
+    cyrinx_scramble_framed_bits(payload_scrambler, bits, n);
+}
+
+void cyrinx_internal_sum_with_ramp(const double *re, const double *im, double start, double step, int n,
+                                   double *sum_re, double *sum_im) {
+    cyrinx_sum_with_ramp(re, im, start, step, n, sum_re, sum_im);
+}
+
+int cyrinx_internal_clock_front(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len, double **table,
+                                double *ppm_out, int *base_out) {
+    cyrinx_bulk_geometry g;
+    *table = NULL, *ppm_out = 0.0;
+    if (rx == NULL || rx_len == 0 || rx_len > INT_MAX || cyrinx_bulk_compute_geometry(cfg, &g) != 0)
+        return -1;
+    float *work = (float *)malloc(rx_len * sizeof(float));
+    double *sig = (double *)malloc(rx_len * sizeof(double));
+    double *sync = (double *)malloc(2 * (size_t)g.n_used * sizeof(double));
+    int corrected = work == NULL || sig == NULL || sync == NULL
+                        ? -1
+                        : cyrinx_clock_correct_receiver(table, cfg, rx, rx_len, work, ppm_out);
+    int result = -1;
+    if (corrected >= 0) {
+        for (size_t i = 0; i < rx_len; ++i)
+            sig[i] = (double)(corrected > 0 ? work : rx)[i];
+        cyrinx_phase_symbols(0x5EED, g.n_used, sync, sync + g.n_used);
+        result = cyrinx_clock_locate(cfg, &g, sig, rx_len, sync, sync + g.n_used, base_out);
+        if (*table == NULL)
+            *table = cyrinx_clock_filters_create();
+    }
+    free(work);
+    free(sig);
+    free(sync);
+    return result == 0 && *table != NULL ? 0 : -1;
 }
