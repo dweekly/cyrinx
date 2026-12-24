@@ -28,6 +28,9 @@ void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags
  * is only searching. */
 bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
 
+/* Worker. The same, only once the start is final: the frame is awaited, not being located. */
+bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
+
 /* Worker. Give up that frame, which the caller knows is something else, and search again from `resume`
  * (or just past the detection, if later). Without this a real frame that follows would go unnoticed
  * until the false one's whole length had been received. The audio since then is still held. */

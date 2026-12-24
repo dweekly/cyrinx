@@ -10,16 +10,19 @@ import Testing
     static let bulkProfile: UInt32 = 14
 
     struct Trial {
-        /// The link was already transmitting when the control frame came, so the trial shows nothing.
-        var alreadyTalking = false
         var talkedOver = false
         var heardBulk = false
     }
 
-    /// One link that wants to send beacons often, hearing the two frames through a direct path and two
-    /// echoes. With `cut`, the capture reports a gap one second into the bulk frame.
-    static func trial(geometry: UInt32, seed: UInt64, cut: Bool) throws -> Trial {
-        var random = Control.Random(state: 0xCA11 + seed)
+    /// The peer's two frames as the listener's microphone gets them.
+    struct Peer {
+        var samples: [Float]
+        /// Where a capture gap falls when there is one: a second into the bulk frame.
+        var gap: Int
+    }
+
+    /// The frames through a direct path and two echoes.
+    static func peer(geometry: UInt32, seed: UInt64, random: inout Control.Random) throws -> Peer {
         let messageClass = seed % 2 == 0 ? CYRINX_CONTROL_CLASS_BEACON : CYRINX_CONTROL_CLASS_CAPABILITY
         let control = try #require(
             Control.encode(geometry, messageClass, random.bytes(Control.slot(messageClass))))
@@ -27,14 +30,20 @@ import Testing
         try #require(cyrinx_profile_v2_get_by_id_all(bulkProfile, &profile) == CYRINX_STATUS_OK)
         let sizes = try #require(C3V2.sizes(profile))
         let bulk = try #require(C3V2.encode(profile, payload: random.bytes(sizes.payloadBytes)))
+        let sent = control + [Float](repeating: 0, count: padding) + bulk
+        var samples = [Float](repeating: 0, count: sent.count + 4_800)
+        for (delay, gain) in [(0, Float(0.3)), (1_500, 0.09), (4_799, 0.045)] {
+            for n in sent.indices { samples[n + delay] += gain * sent[n] }
+        }
+        return Peer(samples: samples, gap: control.count + padding + 48_000)
+    }
 
-        let start = 48_000 + random.below(200_000)
-        let bulkStart = start + control.count + padding
-        let bulkEnd = bulkStart + bulk.count
-        var sent = [Float](repeating: 0, count: bulkEnd + 96_000)
-        sent.replaceSubrange(start..<(start + control.count), with: control)
-        sent.replaceSubrange(bulkStart..<bulkEnd, with: bulk)
-
+    /// One link that wants to send beacons often. The peer's control frame starts 0.3 to 0.6 s after the
+    /// link's own first beacon, before it can want to send the next. With `cut`, the capture has a gap.
+    static func trial(geometry: UInt32, seed: UInt64, cut: Bool) throws -> Trial {
+        var random = Control.Random(state: 0xCA11 + seed)
+        let peer = try Self.peer(geometry: geometry, seed: seed, random: &random)
+        let wait = 14_400 + random.below(14_400)
         let link = try LinkEndpoint(name: "listener") {
             liveLinkConfig(&$0, seed: seed + 1, txProfile: 12, rxProfile: bulkProfile)
             $0.bearer = CYRINX_LINK_BEARER_MFSK
@@ -43,27 +52,34 @@ import Testing
             $0.beacon_jitter_ticks = 1_500
         }
         link.start()
-        var result = Trial()
+
         let chunk = 480
-        for at in stride(from: 0, to: sent.count - chunk, by: chunk) {
+        /// Render and capture one chunk, hearing the peer from its sample `at` on when that is given.
+        /// Returns whether the link transmitted.
+        func step(peerAt at: Int?) -> Bool {
+            let position = link.rendered.count
             link.render(chunk)
-            let own = Array(link.rendered[at..<(at + chunk)])
-            if own.contains(where: { $0 != 0 }) {
-                if at < bulkStart && at + chunk > start { result.alreadyTalking = true }
-                if at < bulkEnd && at + chunk > bulkStart { result.talkedOver = true }
+            let own = link.rendered[position...]
+            var heard = own.map { 0.4 * $0 + Float(0.0006 * random.gaussian()) }
+            if let at {
+                for k in 0..<chunk where at + k < peer.samples.count { heard[k] += peer.samples[at + k] }
+                if cut && (at..<(at + chunk)).contains(peer.gap) { _ = cyrinx_link_declare_gap(link.link, 0) }
             }
-            var heard = own.map { 0.4 * $0 }
-            for k in 0..<chunk {
-                var value = 0.3 * sent[at + k]
-                if at + k >= 1_500 { value += 0.09 * sent[at + k - 1_500] }
-                if at + k >= 4_799 { value += 0.045 * sent[at + k - 4_799] }
-                heard[k] += value + Float(0.0006 * random.gaussian())
-            }
-            if cut && (at..<(at + chunk)).contains(bulkStart + 48_000) {
-                _ = cyrinx_link_declare_gap(link.link, 0)
-            }
+            let transmitted = own.contains { $0 != 0 }
             link.capture(heard)
             link.service()
+            return transmitted
+        }
+
+        var quiet: Int?
+        while (quiet ?? 0) < wait && link.rendered.count < 10 * 48_000 {
+            if step(peerAt: nil) { quiet = 0 } else { quiet = quiet.map { $0 + chunk } }
+        }
+        try #require((quiet ?? 0) >= wait, "the link sent no beacon")
+        var result = Trial()
+        for at in stride(from: 0, to: peer.samples.count + 96_000, by: chunk) {
+            let transmitted = step(peerAt: at)
+            if transmitted && at < peer.samples.count { result.talkedOver = true }
         }
         let snapshot = link.snapshot()
         let useless = snapshot.frames_ignored + snapshot.frames_unparsed + snapshot.fragments_damaged
@@ -75,14 +91,10 @@ import Testing
         "A bulk frame right after a control frame is heard and not talked over",
         arguments: [CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S240_K165], [false, true])
     func bulkAfterControl(geometry: UInt32, cut: Bool) throws {
-        var counted = 0
-        for seed in 0..<10 {
+        for seed in 0..<6 {
             let result = try Self.trial(geometry: geometry, seed: UInt64(seed), cut: cut)
-            if result.alreadyTalking { continue }
-            counted += 1
             #expect(!result.talkedOver, "seed \(seed)")
             if !cut { #expect(result.heardBulk, "seed \(seed)") }
         }
-        #expect(counted >= 4)
     }
 }
