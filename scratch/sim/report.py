@@ -151,6 +151,17 @@ def mics(rows, one):
           ["Profile", "Movement", "One", "Two", "Lost by adding the second", "Of"], out)
 
 
+def held(rows, one, two):
+    whole = lambda some, p, motion: sum(r["ok"] == r["blocks"] for r in some
+                                        if (r["cell"]["profile"], r["cell"]["motion"]) == (p, motion))
+    out = []
+    for p in sorted({r["cell"]["profile"] for r in rows}):
+        by = [[r for r in rows if r["cell"]["mics"] == m] for m in (1, 2)]
+        out.append([p, whole(one, p, "still"), whole(by[0], p, "held"), whole(two, p, "still"), whole(by[1], p, "held")])
+    table("Whole frames in 100 random rooms, still and held as at a viewfinder",
+          ["Profile", "Still", "Held", "Still, two microphones", "Held, two microphones"], out)
+
+
 def main(folder):
     for name, show in (("motion", motion), ("timing", timing), ("rooms", rooms)):
         rows = load(folder / f"{name}.jsonl")
@@ -160,3 +171,5 @@ def main(folder):
         devices(rows, load(folder / "rooms.jsonl"))
     if rows := load(folder / "mics.jsonl"):
         mics(rows, load(folder / "rooms.jsonl"))
+    if rows := load(folder / "held.jsonl"):
+        held(rows, load(folder / "rooms.jsonl"), load(folder / "mics.jsonl"))

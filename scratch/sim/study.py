@@ -92,6 +92,12 @@ def mics_cells():
         yield dict(study="mics", profile=profile, motion=motion, speed=speed, seed=seed, mics=2)
 
 
+def held_cells():
+    """The same rooms with the phone held as people hold one at a viewfinder, with one microphone and with two."""
+    for seed, profile, mics in itertools.product(range(ROOMS), (11, 12, 13, 14), (1, 2)):
+        yield dict(study="held", profile=profile, motion="held", speed=rooms.HELD_SPEED, seed=seed, mics=mics)
+
+
 def run_room(cell):
     room = replace(room_for(cell["seed"]), motion=cell["motion"], speed=cell["speed"],
                    devices=cell.get("devices", "flat"), mics=cell.get("mics", 1))
@@ -122,7 +128,7 @@ def channel_for(cell):
 
 
 def run(cell):
-    if cell["study"] in ("rooms", "devices", "mics"):
+    if cell["study"] in ("rooms", "devices", "mics", "held"):
         return run_room(cell)
     profile, channel = cell["profile"], channel_for(cell)
     wave, payload = core().encode(profile, cell["seed"])
@@ -189,7 +195,7 @@ def sweep(cells, path, workers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "mics", "report"))
+    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "mics", "held", "report"))
     parser.add_argument("path")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -198,7 +204,7 @@ def main():
         report.main(File(args.path))
     else:
         cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells,
-                 "devices": devices_cells, "mics": mics_cells}[args.study]
+                 "devices": devices_cells, "mics": mics_cells, "held": held_cells}[args.study]
         sweep(list(cells()), args.path, args.workers)
 
 
