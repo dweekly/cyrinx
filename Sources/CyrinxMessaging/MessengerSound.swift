@@ -151,7 +151,8 @@ final class JoinedAir: @unchecked Sendable {
         while true {
             let (links, bothStarted) = lock.withLock {
                 running = self.links.contains { $0 != nil }
-                return (self.links, started[0] && started[1])
+                // A new array: `attach` may write into the shared one while this one is still read.
+                return ([self.links[0], self.links[1]], started[0] && started[1])
             }
             if links.allSatisfy({ $0 == nil }) { return }
             for side in 0..<2 {
