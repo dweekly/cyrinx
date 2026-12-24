@@ -181,4 +181,24 @@ import Testing
             }
         }
     }
+
+    /// Two microphones with their own noise count together, 3 dB more, whichever of them is read first.
+    /// A second channel that repeats the first adds nothing.
+    @Test func effectiveSignalToNoiseCountsBothMicrophones() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = Self.silence + frame + Self.silence
+        let noise = (power * 3).squareRoot() * pow(10, -12.0 / 20)
+        let first = Control.add(stream, Control.noise(stream.count, rms: noise, seed: 21))
+        let second = Control.add(stream, Control.noise(stream.count, rms: noise, seed: 22))
+        for (channels, expected) in [([first, second], 15.0), ([first, first], 12), ([first], 12)] {
+            let events = Control.run(
+                try Self.receiver(channels: UInt32(channels.count)),
+                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+            let message = try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE })
+            let read = message.effective_snr_db
+            #expect(abs(read - expected) < 1, "\(channels.count) channels read as \(read)")
+        }
+    }
 }

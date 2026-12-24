@@ -21,4 +21,9 @@ cyrinx_abi_status_t cyrinx_test_stream_rx_create_shapes(const cyrinx_profile_v2_
                                                         const cyrinx_stream_rx_config_t *config,
                                                         cyrinx_stream_rx_t **out_rx);
 
+/* cyrinx_bulk_choice.h over `count` rounds: a control burst measured as heard_db, then one frame of the
+ * profile asked for. A dense frame keeps share_ok of its blocks, a robust one all of them. */
+void cyrinx_test_bulk_choice(const double *heard_db, const double *share_ok, uint32_t count,
+                             uint32_t *profiles);
+
 #endif /* CYRINX_STREAM_RX_DIAGNOSTICS_H */
