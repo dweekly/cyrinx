@@ -1104,9 +1104,11 @@ successful masked mode remains labeled cover-dependent.
 
 ## Research tool — measured-channel replay simulator
 
-**Maturity:** PLANNED-SPIKE. Nothing is built. Not on the library critical
-path; it exists to screen candidates for ranks 8–11 before hardware time is
-spent.
+**Maturity:** PLANNED-SPIKE. The replay simulator is not built. Not on the
+library critical path; it exists to screen candidates for ranks 8–11 before
+hardware time is spent. A separate synthetic tester exists
+([moving echoes, 2026-12-24](docs/research/moving-echoes-2026-12-24.md)): it
+looks for conditions that break the receiver, and its passes are not evidence.
 
 **Outcome:** replay the modem's transmit waveform through impulse responses,
 room tone and clock offsets that this project measured, for each microphone

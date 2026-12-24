@@ -1,4 +1,5 @@
 """Tables from the study rows. Every title says SIMULATED."""
+import gzip
 import json
 from collections import defaultdict
 
@@ -8,9 +9,14 @@ RULE_ORDER = ("strongest", "0.50", "0.35", "0.25", "0.15", "two-candidate", "bes
 
 
 def load(path):
-    if not path.exists():
+    packed = path.with_name(path.name + ".gz")
+    if path.exists():
+        text = path.read_text()
+    elif packed.exists():
+        text = gzip.decompress(packed.read_bytes()).decode()
+    else:
         return []
-    rows = [json.loads(line) for line in path.read_text().splitlines()[1:]]
+    rows = [json.loads(line) for line in text.splitlines()[1:]]
     if any(r["evidence_class"] != "simulated:synthetic" for r in rows):
         raise ValueError(f"{path}: a row is not labelled simulated:synthetic")
     return rows
@@ -29,7 +35,7 @@ def speed_name(v):
 
 
 def motion(rows):
-    whole = lambda r, k="shipped": r["ok"][k] == r["blocks"]  # noqa: E731
+    whole = lambda r, k="shipped": r["ok"][k] == r["blocks"]
     for kind in ("echo", "apart", "sway", "together"):
         cells = defaultdict(list)
         for r in rows:
