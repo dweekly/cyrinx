@@ -31,7 +31,10 @@ concurrency:
   # A pull request's newer push replaces the run of the one before. On main a run that has started
   # finishes, and of the merges that arrive meanwhile only the newest gets one: it holds the others'
   # changes too. GitHub gives the account 20 machines at once, which every merge's own run used up.
-  group: linux-gates-${{ github.event.pull_request.number || github.ref }}
+  # A rerun or a run started by hand gets a group of its own, so it cannot take the newest merge's place.
+  group: >-
+    linux-gates-${{ github.event.pull_request.number
+    || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -173,17 +176,27 @@ jobs:
           mkdir -p "$gradle_home/init.d"
           cp scripts/ci/gradle-repositories.init.gradle.kts scripts/ci/gradle-cache.init.gradle.kts \
             "$gradle_home/init.d/"
-      - name: Restore what Gradle downloaded and compiled on main
+      # Two caches, which only main saves: a pull request reads them and cannot change them.
+      - name: Restore the libraries Gradle downloaded
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: gradle-cache
+        id: gradle-libraries
         with:
-          path: &gradle-cache-paths |
-            ~/.gradle/caches/build-cache-1
+          path: &gradle-libraries-paths |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
+          key: cyrinx-gradle-libraries-${{ hashFiles('scripts/ci/*.init.gradle.kts', 'Apps/**/*.gradle.kts', 'Apps/**/gradle-wrapper.properties') }}
+          restore-keys: cyrinx-gradle-libraries-
+      # main only looks whether this exists, and compiles everything anew. So a compiled piece reused
+      # by mistake would show there, and old pieces do not pile up in the cache.
+      - name: Restore what Gradle compiled on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-compiled
+        with:
+          path: ~/.gradle/caches/build-cache-1
           # Gradle checks each compiled piece against its inputs, so an older cache is only slower.
-          key: &gradle-cache-key cyrinx-gradle-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.init.gradle.kts', 'Apps/**/*.kts', 'Apps/**/gradle-wrapper.properties', 'Apps/**/*.kt') }}
-          restore-keys: cyrinx-gradle-
+          key: cyrinx-gradle-compiled-${{ hashFiles('scripts/ci/toolchain.sh', 'Apps/*/android/**') }}
+          restore-keys: cyrinx-gradle-compiled-
+          lookup-only: ${{ github.event_name != 'pull_request' }}
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
@@ -214,13 +227,20 @@ jobs:
             -e Apps/Chat/android/app -e Apps/HIL/android/app || true)
           scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
             "${required[@]}" "${others[@]/%//build/test-results}"
-      - name: Save what Gradle downloaded and compiled for later runs
+      - name: Take out the files Gradle says not to copy between machines
+        run: find ~/.gradle/caches/modules-2 \( -name '*.lock' -o -name gc.properties \) -delete
+      - name: Save the libraries Gradle downloaded
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # Only main saves: a pull request reads main's cache and cannot change it.
-        if: github.event_name != 'pull_request' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.gradle-libraries.outputs.cache-hit != 'true'
         with:
-          path: *gradle-cache-paths
-          key: *gradle-cache-key
+          path: *gradle-libraries-paths
+          key: ${{ steps.gradle-libraries.outputs.cache-primary-key }}
+      - name: Save what Gradle compiled
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.gradle-compiled.outputs.cache-hit != 'true'
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ steps.gradle-compiled.outputs.cache-primary-key }}
       - name: Keep the chat app to install by hand (Apps/Chat/LIVE.md)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -258,7 +278,7 @@ jobs:
         run: scripts/ci/toolchain.sh github swift
       - name: Save the Swift toolchain's archive for later runs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name != 'pull_request' && steps.swift-archive.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.swift-archive.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/cyrinx-ci/downloads
           key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
@@ -312,7 +332,7 @@ jobs:
         run: scripts/ci/toolchain.sh github swift
       - name: Save the Swift toolchain's archive for later runs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name != 'pull_request' && steps.swift-archive.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.swift-archive.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/cyrinx-ci/downloads
           key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
