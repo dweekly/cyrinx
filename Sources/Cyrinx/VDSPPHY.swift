@@ -109,8 +109,8 @@ public enum VDSPPHY {
     /// `samples` must start at the first sample of the waveform: nothing here searches for it, and
     /// there is no checksum. The decoder tries eight orientations of the signal and takes the first
     /// whose length field fits, so damaged input can come back as wrong bytes rather than an error.
-    /// With `expectedLength` it prefers one of that length, but when none matches it can still return
-    /// another length: check the count and the content yourself.
+    /// With `expectedLength` it takes only one of that length and throws when there is none. Check the
+    /// content yourself either way.
     public static func demodulateOFDM(
         samples: [Float],
         mode: UInt8,
@@ -283,18 +283,18 @@ public enum VDSPPHY {
                             ))
                     }
 
-                    if let payload = try? BitPacking.decodeLengthPrefixed(bits: bits) {
-                        if let expected = expectedLength {
-                            if payload.count == expected {
-                                return payload
-                            }
-                        } else {
-                            return payload
-                        }
+                    if let payload = try? BitPacking.decodeLengthPrefixed(bits: bits),
+                        expectedLength == nil || payload.count == expectedLength
+                    {
+                        return payload
                     }
                 }
             }
 
+            guard expectedLength == nil else {
+                throw VDSPPHYError.decodeFailure(
+                    "no payload of the expected length decoded")
+            }
             var bits: [UInt8] = []
             bits.reserveCapacity(frameCount * activeBins.count * bitsPerSymbol)
             for (eqRe, eqIm) in equalizedFrames {

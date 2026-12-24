@@ -213,6 +213,10 @@ public final class StreamAudioPump {
     /// while no capture or render call can run; the sample positions are kept.
     func resetTiming() { cyrinx_audio_bridge_reset_timing(bridge) }
 
+    /// The next capture comes from another device, whose sample times cannot be compared with the
+    /// last one's. Only while no capture call can run.
+    func forgetDeviceTime() { cyrinx_audio_bridge_forget_device_time(bridge) }
+
     /// Real-time capture entry: `channels` holds one buffer of `frameCount` samples per device
     /// channel. `sampleTime` is the device time of the first frame when the source has one; a
     /// forward jump is declared as missing frames. Returns false when samples were lost.
@@ -244,6 +248,30 @@ public final class StreamAudioPump {
             throw .stream(error)
         }
         return events
+    }
+
+    /// The last worker step once capture has ended: a frame whose end was captured is decoded now
+    /// instead of waiting for the samples after it. The receiver learns of the end from a zero-length
+    /// gap, which is left out of the events, so `sequence` skips one number here.
+    func finishCapture() throws(StreamAudioError) -> [StreamAudioEvent] {
+        var events = try service()
+        guard let receiver, !isArmed, activeCalls == 0 else { return events }
+        let end: UInt64
+        do {
+            end = try receiver.snapshot().producerPosition
+            _ = try receiver.declareGap(missingFrames: 0)
+        } catch { throw .stream(error) }
+        events += try service().filter { event in
+            if case .gap(let gap) = event { gap.startSample != end || gap.endSample != end } else { true }
+        }
+        return events
+    }
+
+    /// Cancels every unfinished message and returns the events. Only while no render call can run.
+    func cancelMessages() throws(StreamAudioError) -> [StreamAudioEvent] {
+        guard let transmitter else { return [] }
+        do { try transmitter.reset() } catch { throw .stream(error) }
+        return try service()
     }
 
     private static func service(_ receiver: StreamReceiver, into events: inout [StreamAudioEvent])
@@ -303,4 +331,7 @@ public final class StreamAudioPump {
 
     /// Notice bits posted by listeners since the last call (`CYRINX_AUDIO_BRIDGE_NOTICE_*`).
     func takeNotices() -> UInt32 { cyrinx_audio_bridge_take_notices(bridge) }
+
+    /// How many overload notices were posted since the last call; the bits above hold only one.
+    func takeOverloads() -> Int { Int(cyrinx_audio_bridge_take_overloads(bridge)) }
 }

@@ -89,6 +89,8 @@
 
         public nonisolated let events: AsyncStream<StreamAudioEvent>
         public let configuration: Configuration
+        /// What `setSpeakers` last chose, if anything; restarts plan with it.
+        private var chosenSpeakers: SpeakerRouting?
         private let continuation: AsyncStream<StreamAudioEvent>.Continuation
         // nonisolated(unsafe) only so that deinit, which has exclusive access, can detach the
         // device's session observers from the pump's bridge before the bridge is released; every
@@ -98,6 +100,8 @@
         private let servicesItself: Bool
         private var pump: StreamAudioPump?
         private var route: StreamAudioRoute?
+        /// The input device of the last start.
+        private var capturedFrom: String?
         private var state: StreamAudioState = .idle
         private var lifecycle: [StreamAudioState] = [.idle]
         private var serviceTask: Task<Void, Never>?
@@ -144,7 +148,8 @@
             (events, continuation) = AsyncStream.makeStream(
                 of: StreamAudioEvent.self,
                 bufferingPolicy: .bufferingOldest(max(1, configuration.eventBufferLimit)))
-            continuation.onTermination = { [weak self] _ in
+            continuation.onTermination = { [weak self] reason in
+                guard case .cancelled = reason else { return }  // `finished` is our own close()
                 Task { await self?.markConsumerGone() }
             }
         }
@@ -214,10 +219,11 @@
             if state == .interrupted, let pump { return try startInterrupted(pump: pump) }
             // Notices posted while stopped describe a route this start re-plans anyway.
             _ = pump?.takeNotices()
+            _ = pump?.takeOverloads()
             let planned: StreamAudioRoute
             let pump: StreamAudioPump
             do throws(StreamAudioError) {
-                planned = try Self.plan(configuration, device: device)
+                planned = try planRoute()
                 pump = try preparePump(for: planned)
                 do throws(StreamAudioError) {
                     try startDevice(pump: pump, route: planned)
@@ -258,16 +264,21 @@
             device.relinquish()
         }
 
-        /// Stops and ends the event stream.
+        /// Stops and ends the event stream. Messages not yet sent to their end are cancelled first,
+        /// each with its event if the buffer has room; `stop()` alone keeps them for the next `start()`.
         public func close() {
+            guard state != .closed else { return }
             stop()
+            do { for event in try pump?.cancelMessages() ?? [] { emit(event) } } catch {
+                serviceFailed(error)
+            }
             transition(.closed)
             continuation.finish()
         }
 
-        /// Queues one message on the transmitter.
+        /// Queues one message on the transmitter. A closed link refuses it.
         public func send(_ payload: [UInt8], profileID: UInt32) throws(StreamAudioError) -> UInt64 {
-            guard let pump else { throw .notRunning }
+            guard let pump, state != .closed else { throw .notRunning }
             let profile: BatchPHY.Profile
             do { profile = try BatchPHY.Profile(id: profileID) } catch {
                 throw .stream(
@@ -283,7 +294,8 @@
             try pump.cancel(message)
         }
 
-        /// Changes the speakers that carry the signal; takes effect at the next render call.
+        /// Changes the speakers that carry the signal; takes effect at the next render call and
+        /// lasts through restarts.
         public func setSpeakers(_ speakers: SpeakerRouting) throws(StreamAudioError) {
             guard let current = route else { throw .notRunning }
             var preferences = configuration.preferences
@@ -292,6 +304,7 @@
                 input: current.input, output: current.output, preferences: preferences)
             pump?.outputChannelMask = replanned.outputChannelMask
             route = replanned
+            chosenSpeakers = speakers
         }
 
         public func report() -> Report {
@@ -322,7 +335,7 @@
         /// ended. When it fails the link still hears of the end, or has failed if there is none
         /// to wait for.
         private func startInterrupted(pump: StreamAudioPump) throws(StreamAudioError) -> StreamAudioRoute {
-            count(pump.takeNotices())
+            count(pump.takeNotices(), pump: pump)
             device.forgetInterruption()
             do throws(StreamAudioError) { return try startAgain(pump: pump) } catch {
                 device.yield()
@@ -371,10 +384,20 @@
             return created
         }
 
+        /// The route on the current default devices, with the speakers the caller last chose.
+        private func planRoute() throws(StreamAudioError) -> StreamAudioRoute {
+            var wanted = configuration
+            wanted.speakers = chosenSpeakers ?? wanted.speakers
+            return try Self.plan(wanted, device: device)
+        }
+
         private func startDevice(pump: StreamAudioPump, route planned: StreamAudioRoute)
             throws(StreamAudioError)
         {
             pump.disarm()
+            // Two devices' clocks have nothing in common, so no length can be given to the time between.
+            if planned.input?.uid != capturedFrom { pump.forgetDeviceTime() }
+            capturedFrom = planned.input?.uid
             if pump.hasReceiver { try pump.setInputChannels(planned.captureChannels) }
             pump.outputChannelMask = planned.outputChannelMask
             pump.requestBreak()
@@ -412,11 +435,12 @@
             if case .dropped = continuation.yield(event) { eventsDropped += 1 }
         }
 
+        /// One service pass; the last one, after the device has stopped, leaves notices alone.
         private func tick(handlingNotices: Bool = true) {
             guard let pump else { return }
-            if handlingNotices { handleNotices(pump.takeNotices(), pump: pump) }
+            if handlingNotices { handleNotices(pump.takeNotices(), pump: pump) } else { countOverloads(pump) }
             do {
-                for event in try pump.service() { emit(event) }
+                for event in try handlingNotices ? pump.service() : pump.finishCapture() { emit(event) }
             } catch {
                 serviceFailed(error)
             }
@@ -426,17 +450,22 @@
         /// session is given back, so a failed link does not hold it. `start()` can try again.
         func serviceFailed(_ error: StreamAudioError) {
             stopDevice()
+            if let pump { countOverloads(pump) }
             serviceTask?.cancel()
             serviceTask = nil
             transition(.failed("service: \(error)"))
             device.relinquish()
         }
 
-        private func count(_ bits: UInt32) {
-            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD != 0 {
-                overloads += 1
-                emit(.overload)
-            }
+        /// Every overload counts; those since the last pass share one event.
+        private func countOverloads(_ pump: StreamAudioPump) {
+            let overloaded = pump.takeOverloads()
+            overloads += overloaded
+            if overloaded > 0 { emit(.overload) }
+        }
+
+        private func count(_ bits: UInt32, pump: StreamAudioPump) {
+            countOverloads(pump)
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
@@ -444,7 +473,7 @@
 
         private func handleNotices(_ bits: UInt32, pump: StreamAudioPump) {
             guard bits != 0 else { return }
-            count(bits)
+            count(bits, pump: pump)
             let interruption = bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0
             let handled = interruption ? handleInterruption(pump: pump) : false
             let routeBits =
@@ -506,7 +535,7 @@
         /// Re-plans on the current default devices and restarts IO with a declared break.
         private func startAgain(pump: StreamAudioPump) throws(StreamAudioError) -> StreamAudioRoute {
             stopDevice()
-            let planned = try Self.plan(configuration, device: device)
+            let planned = try planRoute()
             _ = try preparePump(for: planned)
             try startDevice(pump: pump, route: planned)
             route = planned

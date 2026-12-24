@@ -746,12 +746,59 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     }
 }
 
+/* A device this endpoint could connect to, other than the connection's own peer. */
+static bool other_candidate(const cyrinx_session_engine_t *session, const session_peer_t *other) {
+    return other->wire_id != session->conn.peer_wire_id &&
+           (other->flags & SESSION_BEACON_FLAG_ACCEPTING) != 0 && other->security == 0 &&
+           version_compatible(other);
+}
+
+/* Whether the connected peer may have restarted as `other`: it went silent before `other` was first heard,
+ * and has been silent for two of the longest beacon intervals and for longer than a turn, its answer and the
+ * poll after it take. The initiator chooses when to poll and does not say, so a responder allows for the
+ * longest wait there is. An initiator must also have had two turns go unanswered, so that its own long turn
+ * is not taken for the peer's silence, and must hold the turn: while the peer may, its answer can still come.
+ */
+static bool peer_restarted(const cyrinx_session_engine_t *session, const session_peer_t *other) {
+    const session_connection_t *conn = &session->conn;
+    bool initiator = conn->role == CYRINX_SESSION_ROLE_INITIATOR;
+    uint64_t idle_poll = initiator ? session->idle_poll_ticks : CYRINX_SESSION_MAX_IDLE_POLL_TICKS;
+    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+    uint64_t airtime = session->text_airtime_ticks > session->control_airtime_ticks
+                           ? session->text_airtime_ticks
+                           : session->control_airtime_ticks; /* of the first frame after the poll's wait */
+    uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
+    silence = turn > silence ? turn : silence;
+    return other->first_heard > conn->last_heard &&
+           session->now > session_add_ticks(conn->last_heard, silence) &&
+           (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
+}
+
+/* The connected peer restarted, as one of the devices heard: end the connection and return that one. */
+static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
+    if (session->conn.state != CYRINX_SESSION_CONNECTION_ACTIVE) {
+        return NULL; /* closing: the peer is still to be told */
+    }
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
+        session_peer_t *other = &session->peers[i];
+        if (other->used && other_candidate(session, other) && peer_restarted(session, other)) {
+            set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+            return other;
+        }
+    }
+    return NULL;
+}
+
 bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
     const session_connection_t *conn = &session->conn;
-    if (!session_connection_live(session) || !conn->requesting || session->tx_token != 0 ||
-        conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || other->wire_id == conn->peer_wire_id ||
-        (other->flags & SESSION_BEACON_FLAG_ACCEPTING) == 0 || other->security != 0 ||
-        !version_compatible(other)) {
+    if (!session_connection_live(session) || session->tx_token != 0 || !other_candidate(session, other)) {
+        return false;
+    }
+    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && peer_restarted(session, other)) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+        return true;
+    }
+    if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting) {
         return false;
     }
     /* Time for one control message the target already had on the air, then its acceptance, each decoded a
@@ -1254,25 +1301,25 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
 
 /* ---------------- Time ---------------- */
 
-void session_connection_timer(cyrinx_session_engine_t *session) {
+session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (!session_connection_live(session)) {
-        return;
+        return NULL;
     }
     uint64_t now = session->now;
     if (conn->state == CYRINX_SESSION_CONNECTION_CLOSING && now >= conn->deadline) {
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, conn->reason); /* the peer was not told */
-        return;
+        return NULL;
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING) {
         if (overdue(session)) {
             set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
         }
-        return;
+        return NULL;
     }
     if (now >= session_add_ticks(conn->last_heard, session->link_timeout_ticks)) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
-        return;
+        return NULL;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
         now >= conn->reclaim_at) {
@@ -1285,7 +1332,13 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         session->turns_reclaimed++;
         if (++conn->unanswered >= MAX_UNANSWERED_TURNS) {
             set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
-            return;
+            return NULL;
+        }
+        /* The turn is ours for the moment, so no answer is under way: the time to act on a device heard
+         * while the peer held it. */
+        session_peer_t *restarted = turn_to_restarted(session);
+        if (restarted != NULL) {
+            return restarted;
         }
         /* Unanswered: the next grant lends the full lease. Where short leases
          * are used, only if the return was lost rather than the grant (the
@@ -1298,6 +1351,7 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         session_transfer_turn_started(session);
     }
     take_floor(session);
+    return NULL;
 }
 
 static uint64_t earliest(uint64_t a, uint64_t b) {

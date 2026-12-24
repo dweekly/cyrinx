@@ -11,6 +11,7 @@ double sim_fraction = 0.35;
 int sim_force = -1;
 int sim_log[SIM_LOG_ROWS][4];
 int sim_log_count = 0;
+int sim_reason = 0; /* the last batch decode's selection_reason */
 
 /* One synchronizer decision: stage (0 chirp, 1 training symbol, 2 streaming window), the strongest
  * lag, the lag chosen, and 1 when the choice was forced. */
@@ -21,18 +22,30 @@ void sim_record(int stage, int strongest, int chosen, int forced) {
     }
 }
 
-/* `receiver` below 0 keeps the profile's own; otherwise the profile is restamped with it. */
+/* The high half of `id`, when not 0, is a number of data symbols to cut the profile to.
+ * `receiver` below 0 keeps the profile's own; otherwise the profile is restamped with it. */
 static int sim_profile(uint32_t id, int receiver, cyrinx_profile_v2_t *p) {
     memset(p, 0, sizeof *p);
     p->struct_size = CYRINX_PROFILE_V2_SIZE;
     p->abi_version = CYRINX_PROFILE_V2_ABI_VERSION;
-    int status = cyrinx_profile_v2_get_by_id_all(id, p);
-    if (status != CYRINX_STATUS_OK || receiver < 0)
+    int status = cyrinx_profile_v2_get_by_id_all(id & 0xffff, p);
+    uint32_t symbols = id >> 16;
+    if (status != CYRINX_STATUS_OK || (receiver < 0 && symbols == 0))
         return status;
-    p->receiver = (uint32_t)receiver;
+    if (receiver >= 0)
+        p->receiver = (uint32_t)receiver;
+    if (symbols != 0) { /* as Tests/CyrinxTests/StreamRXSupport.swift does; the library checks the block count */
+        p->symbol_count = symbols;
+        p->classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE;
+    }
     uint8_t digest[32];
     status = cyrinx_profile_v2_compute_identity(p, digest);
     memcpy(p->identity_sha256, digest, sizeof digest);
+    if (status != CYRINX_STATUS_OK || symbols == 0)
+        return status;
+    for (p->block_count = 1; p->block_count <= 256; ++p->block_count)
+        if ((status = cyrinx_profile_v2_validate(p)) == CYRINX_STATUS_OK)
+            break;
     return status;
 }
 
@@ -93,6 +106,7 @@ int sim_batch(uint32_t id, int receiver, double fraction, int force, const float
     status = cyrinx_batch_decode_v2(&p, &in, payload, payload_cap, mask, mask_cap, &r);
     sim_force = -1;
     *evm = r.evm_rms;
+    sim_reason = (int)r.selection_reason;
     return status;
 }
 
