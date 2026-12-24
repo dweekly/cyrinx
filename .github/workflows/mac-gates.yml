@@ -28,8 +28,10 @@ permissions:
   contents: read
 
 concurrency:
+  # On main a run that has started finishes, and only the newest merge waits behind it. Cancelling
+  # there meant that merges close together left main without a finished run.
   group: mac-gates-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # The image's default Xcode 16.4 refuses one example's concurrency; see batch-replay.yml.
