@@ -13,12 +13,12 @@
     /// logged; iOS resamples to the requested rate via an AVAudioConverter when the
     /// hardware native rate differs.
     enum IOSAudio {
-        /// Records PCM16LE from the mic to `outURL` for `duration` seconds at the
+        /// Records PCM16LE from the mic to `out` in Documents for `duration` seconds at the
         /// requested sample rate and channel count. Returns (framesWritten,
-        /// hardwareSampleRate, rms, peak).
+        /// hardwareSampleRate, rms, peak), and throws if fewer frames than asked were captured.
         static func recordPCM(
             duration: Double, sampleRate: Double, channels: Int,
-            outURL: URL, log: @escaping (String) -> Void
+            out: String, log: @escaping (String) -> Void
         ) throws
             -> (frames: Int, hwRate: Double, rms: Double, peak: Double)
         {
@@ -60,12 +60,7 @@
                     userInfo: [NSLocalizedDescriptionKey: "no converter"])
             }
 
-            let fh = FileManager.default.createFile(atPath: outURL.path, contents: nil)
-            guard fh, let handle = try? FileHandle(forWritingTo: outURL) else {
-                throw NSError(
-                    domain: "IOSAudio", code: 3,
-                    userInfo: [NSLocalizedDescriptionKey: "cannot open out file"])
-            }
+            let handle = try Documents.create(out)
 
             var framesWritten = 0
             var sumSq = 0.0
@@ -125,7 +120,7 @@
             engine.prepare()
             try engine.start()
             log("rec_pcm begin: targetFrames=\(targetFrames) rate=\(Int(sampleRate)) ch=\(channels)")
-            _ = done.wait(timeout: .now() + duration + 10)
+            let ended = done.wait(timeout: .now() + duration + 10)
             input.removeTap(onBus: 0)
             engine.stop()
             try? handle.close()
@@ -134,18 +129,23 @@
             log(
                 String(
                     format: "rec_pcm done: frames=%d rms=%.6f peak=%.4f bytes=%d",
-                    framesWritten, rms, peak,
-                    (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int) ?? 0 ?? 0)
-            )
+                    framesWritten, rms, peak, framesWritten * channels * 2))
+            guard ended == .success else {
+                throw StreamCommands.Failure(
+                    "recorded \(framesWritten) of \(targetFrames) frames before the time limit")
+            }
             return (framesWritten, hwRate, rms, peak)
         }
 
-        /// Plays a PCM16LE file out the speaker at full volume. The waveform is
-        /// expected at `sampleRate` with `channels` interleaved channels.
+        /// Plays a PCM16LE file in Documents out the speaker at full volume. The waveform is
+        /// expected at `sampleRate` with `channels` interleaved channels. Throws if it did not
+        /// play to the end.
         static func playPCM(
-            path: String, sampleRate: Double, channels: Int,
+            name: String, sampleRate: Double, channels: Int,
             log: @escaping (String) -> Void
         ) throws {
+            let data = try Documents.read(name)
+            guard data.count >= 2 * channels else { throw StreamCommands.Failure("\(name) holds no samples") }
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [])
             try session.setPreferredSampleRate(sampleRate)
@@ -157,15 +157,10 @@
                     format: "play_pcm: session active hwRate=%.0f requested=%.0f",
                     session.sampleRate, sampleRate))
 
-            guard let data = FileManager.default.contents(atPath: path) else {
-                throw NSError(
-                    domain: "IOSAudio", code: 4,
-                    userInfo: [NSLocalizedDescriptionKey: "cannot read \(path)"])
-            }
             let bytesPerFrame = 2 * channels
             let frameCount = data.count / bytesPerFrame
             log(
-                "play_pcm begin: \(path) bytes=\(data.count) frames=\(frameCount) rate=\(Int(sampleRate)) ch=\(channels)"
+                "play_pcm begin: \(name) bytes=\(data.count) frames=\(frameCount) rate=\(Int(sampleRate)) ch=\(channels)"
             )
 
             guard
@@ -196,15 +191,20 @@
             engine.prepare()
             try engine.start()
             let done = DispatchSemaphore(value: 0)
-            player.scheduleBuffer(buffer, at: nil, options: []) { done.signal() }
+            player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { _ in
+                done.signal()
+            }
             player.play()
             let secs = Double(frameCount) / sampleRate
-            _ = done.wait(timeout: .now() + secs + 10)
-            // small drain
-            usleep(200_000)
+            let ended = done.wait(timeout: .now() + secs + 10)
+            // An interruption stops the engine, which also ends the buffer.
+            let running = engine.isRunning
             player.stop()
             engine.stop()
             try? session.setActive(false)
+            guard ended == .success, running else {
+                throw StreamCommands.Failure("\(name) did not play to the end in time")
+            }
             log("play_pcm done: played \(frameCount) frames (\(String(format: "%.2f", secs))s)")
         }
     }

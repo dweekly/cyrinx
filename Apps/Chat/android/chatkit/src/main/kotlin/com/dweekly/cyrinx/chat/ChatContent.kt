@@ -36,6 +36,18 @@ sealed class ChatContent {
         override fun toString(): String = "Contact"
     }
 
+    data class PicturePart(val part: ChatPicturePart) : ChatContent() {
+        override val kind get() = ChatEnvelopeKind.PICTURE_PART
+
+        override fun encodedBody(): ByteArray = part.encoded()
+    }
+
+    data class PictureStatus(val status: ChatPictureStatus) : ChatContent() {
+        override val kind get() = ChatEnvelopeKind.PICTURE_STATUS
+
+        override fun encodedBody(): ByteArray = status.encoded()
+    }
+
     /** The text of a text message; empty for every other kind. */
     val textOrEmpty: String get() = (this as? Text)?.text ?: ""
 
@@ -45,6 +57,8 @@ sealed class ChatContent {
             when (kind) {
                 ChatEnvelopeKind.TEXT -> Text(strictText(body))
                 ChatEnvelopeKind.CONTACT -> Contact(ChatContact.decode(body))
+                ChatEnvelopeKind.PICTURE_PART -> PicturePart(ChatPicturePart.decode(body))
+                ChatEnvelopeKind.PICTURE_STATUS -> PictureStatus(ChatPictureStatus.decode(body))
             }
     }
 }

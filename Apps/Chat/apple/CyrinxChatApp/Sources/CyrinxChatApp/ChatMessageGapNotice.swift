@@ -38,17 +38,19 @@ public struct ChatMessageGapNotice: Identifiable, Equatable, Sendable {
 }
 
 /// A single row rendered inside the conversation's scrolling message list:
-/// either a `ChatMessage` bubble or a `messageGap` caption. Not part of
+/// a `ChatMessage` bubble, a `messageGap` caption or a picture. Not part of
 /// CONTRACT.md (a UI-model-layer concern only, this package's own addition)
 /// -- see `ChatModel.conversationRows`.
 public enum ChatConversationRow: Identifiable, Equatable, Sendable {
     case message(ChatMessage)
     case messageGapNotice(ChatMessageGapNotice)
+    case picture(ChatPictureExchange.Row)
 
     public var id: String {
         switch self {
         case .message(let message): return "message-\(message.id.hexString)"
         case .messageGapNotice(let notice): return notice.id
+        case .picture(let row): return row.id
         }
     }
 }

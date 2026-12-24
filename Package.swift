@@ -3,6 +3,8 @@ import PackageDescription
 
 // The tests that need Apple frameworks or the Cyrinx Swift library, which does.
 let appleOnlyTests = [
+    "AppleAudioCallbackTests.swift",
+    "AudioSessionPolicyTests.swift",
     "BatchPHYConcurrencyTests.swift",
     "BatchPHYScrambledTests.swift",
     "BatchPHYTests.swift",
@@ -23,9 +25,11 @@ let appleOnlyTests = [
     "CyrinxVDSPPHYTests.swift",
     "LiveLinkTextTests.swift",
     "ReleasedWaveformTests.swift",
+    "SessionAudioDeviceTests.swift",
     "StreamAudioAdapterTests.swift",
     "StreamAudioLinkTests.swift",
-    "StreamAudioTestSupport.swift"
+    "StreamAudioTestSupport.swift",
+    "StreamAudioTimingTests.swift"
 ]
 
 // The tests that scripts/test-accelerate.sh runs again with Apple's FFT.
