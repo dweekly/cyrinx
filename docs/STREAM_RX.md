@@ -145,6 +145,19 @@ and the direct-path decode fails, the failed frame is reported before the
 stronger chirp is considered, so one transmission gives a failed FRAME event
 and then a valid one.
 
+**Several profiles at once.** Inside the library, one receiver can listen for
+up to four profiles that begin with the same chirp
+(`cyrinx_internal_stream_rx_create_shapes`; the public call takes one). A
+located frame is decoded as the shortest of them as soon as that much audio is
+in. If no block passes its CRC, it is decoded as the next longer one when that
+much is in, and so on, so each frame is reported at its own length and the
+event's `profile_id` says which profile it was. A frame of which nothing could
+be read is reported once, as the longest one, and only then: until that length
+is in, the receiver cannot know that nothing longer was coming. A chirp inside
+a delivered frame, most likely its echo, is given no longer than that frame
+had. The buffers are sized for the longest frame and the largest payload; the
+extra cost is one failed decode for each shorter profile.
+
 **Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
 Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
 prefix and the clock-corrected receiver, on an integration branch) delivered
@@ -271,7 +284,7 @@ of either kind to guard.
 
 ## Tests
 
-Four Swift Testing suites, all digital and deterministic:
+Five Swift Testing suites, all digital and deterministic:
 
 - `CyrinxStreamRXEquivalenceTests`: whole capture in one push for profiles 1 to
   16 in mono and two channels; one-sample pushes; splits on both sides of the
@@ -292,6 +305,10 @@ Four Swift Testing suites, all digital and deterministic:
   seeded stereo delays; and producer and worker index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
+- `CyrinxStreamRXShapesTests`: four profiles in one receiver, in mixed order
+  with and without silence between them, each reported at its own length; the
+  echo of a short frame; an unreadable frame; a gap just after a short frame;
+  and refusal of profiles that begin differently.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
   back, half after up to 3,000 samples of silence) with no duplicate, missing or
   reordered delivery, exactly one allocation of the declared size for the whole

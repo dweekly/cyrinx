@@ -22,6 +22,20 @@
  * flag clears itself. */
 #define CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE 8u
 
+/* Most kinds of frame one receiver listens for. */
+#define CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES 4u
+
+/* cyrinx_stream_rx_create for a receiver that listens for any of `count` profiles, which must have the
+ * same sample rate and preamble chirp (ERR_INVALID_ARGUMENT otherwise). A frame is reported as soon as
+ * its own length is in, and an event's profile_id says which profile it was. A frame of which no block
+ * could be read is reported as the longest one, once that length is in. The caller's buffers for drain
+ * must fit the largest profile. */
+cyrinx_abi_status_t cyrinx_internal_stream_rx_create_shapes(const cyrinx_profile_v2_t *const *profiles,
+                                                            uint32_t count,
+                                                            const cyrinx_stream_rx_config_t *config,
+                                                            const cyrinx_stream_rx_allocator_t *allocator,
+                                                            cyrinx_stream_rx_t **out_rx);
+
 /* Set the fault flags read by the next producer calls. Exclusive, like reset. */
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
 

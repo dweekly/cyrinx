@@ -12,3 +12,13 @@ _Static_assert(CYRINX_TEST_STREAM_RX_FAULT_FFT == CYRINX_STREAM_RX_FAULT_FFT_IN_
 void cyrinx_test_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags) {
     cyrinx_internal_stream_rx_set_faults(rx, flags);
 }
+
+cyrinx_abi_status_t cyrinx_test_stream_rx_create_shapes(const cyrinx_profile_v2_t *profiles, uint32_t count,
+                                                        const cyrinx_stream_rx_config_t *config,
+                                                        cyrinx_stream_rx_t **out_rx) {
+    const cyrinx_profile_v2_t *each[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES + 1] = {0};
+    for (uint32_t i = 0; i < count && i <= CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES; ++i) {
+        each[i] = &profiles[i];
+    }
+    return cyrinx_internal_stream_rx_create_shapes(each, count, config, NULL, out_rx);
+}
