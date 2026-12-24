@@ -6,7 +6,8 @@
   - The Mac and iPhone link keeps the speakers chosen while it runs when it
     restarts, cancels unsent messages with an event each when it closes, and no
     longer turns the difference between two microphones' clocks into a made-up
-    number of missing samples.
+    number of missing samples. Its report counts every overload; several close
+    together counted as one.
   - The Mac link follows the default device only in the direction it uses, so
     changing the microphone no longer interrupts a device that is only sending.
   - On Android a message given to `TransmitStream.send` while the stream stops

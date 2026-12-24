@@ -619,6 +619,21 @@
             await link.close()
         }
 
+        /// Overloads posted between two service passes are all counted, with one event.
+        @Test func everyOverloadIsCounted() async throws {
+            let wire = FakeWire(input: nil, output: Fixture.description(channels: 2))
+            let link = try Self.link(wire: wire, transmit: true, receive: false)
+            try await link.start()
+            for _ in 0..<3 { wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD) }
+            await link.service()
+            await link.service()
+            #expect(await link.report().overloads == 3)
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD)
+            await link.service()
+            #expect(await link.report().overloads == 4)
+            await link.close()
+        }
+
         /// Closing ends every message with an event and refuses new ones; stopping keeps them.
         @Test func closeCancelsWhatWasNotSent() async throws {
             let wire = FakeWire(input: nil, output: Fixture.description(channels: 2))

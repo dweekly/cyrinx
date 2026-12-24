@@ -219,6 +219,7 @@
             if state == .interrupted, let pump { return try startInterrupted(pump: pump) }
             // Notices posted while stopped describe a route this start re-plans anyway.
             _ = pump?.takeNotices()
+            _ = pump?.takeOverloads()
             let planned: StreamAudioRoute
             let pump: StreamAudioPump
             do throws(StreamAudioError) {
@@ -334,7 +335,7 @@
         /// ended. When it fails the link still hears of the end, or has failed if there is none
         /// to wait for.
         private func startInterrupted(pump: StreamAudioPump) throws(StreamAudioError) -> StreamAudioRoute {
-            count(pump.takeNotices())
+            count(pump.takeNotices(), pump: pump)
             device.forgetInterruption()
             do throws(StreamAudioError) { return try startAgain(pump: pump) } catch {
                 device.yield()
@@ -455,11 +456,11 @@
             device.relinquish()
         }
 
-        private func count(_ bits: UInt32) {
-            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD != 0 {
-                overloads += 1
-                emit(.overload)
-            }
+        /// Every overload counts; those since the last pass share one event.
+        private func count(_ bits: UInt32, pump: StreamAudioPump) {
+            let overloaded = pump.takeOverloads()
+            overloads += overloaded
+            if overloaded > 0 { emit(.overload) }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
@@ -467,7 +468,7 @@
 
         private func handleNotices(_ bits: UInt32, pump: StreamAudioPump) {
             guard bits != 0 else { return }
-            count(bits)
+            count(bits, pump: pump)
             let interruption = bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0
             let handled = interruption ? handleInterruption(pump: pump) : false
             let routeBits =

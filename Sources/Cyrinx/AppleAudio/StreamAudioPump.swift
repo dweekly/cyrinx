@@ -331,4 +331,7 @@ public final class StreamAudioPump {
 
     /// Notice bits posted by listeners since the last call (`CYRINX_AUDIO_BRIDGE_NOTICE_*`).
     func takeNotices() -> UInt32 { cyrinx_audio_bridge_take_notices(bridge) }
+
+    /// How many overload notices were posted since the last call; the bits above hold only one.
+    func takeOverloads() -> Int { Int(cyrinx_audio_bridge_take_overloads(bridge)) }
 }

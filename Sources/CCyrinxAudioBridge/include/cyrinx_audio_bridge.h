@@ -14,8 +14,8 @@
  *   - Capture thread: cyrinx_audio_bridge_capture only. One at a time.
  *   - Render thread: cyrinx_audio_bridge_render only. One at a time.
  *   - Control thread: everything else. set_routing, arm, disarm,
- *     request_break, post_notice, take_notices, counters and active_calls may
- *     run while the capture and render threads are running. create, destroy,
+ *     request_break, post_notice, take_notices, take_overloads, counters and
+ *     active_calls may run while the capture and render threads are running. create, destroy,
  *     attach_rx, attach_tx and set_input_map require the bridge to be disarmed
  *     and no capture or render call to be in progress (active_calls == 0).
  * Any thread may call post_notice (for example a property listener).
@@ -150,6 +150,9 @@ void cyrinx_audio_bridge_request_break(cyrinx_audio_bridge_t *_Nonnull bridge);
 void cyrinx_audio_bridge_post_notice(cyrinx_audio_bridge_t *_Nonnull bridge, uint32_t bits);
 /* Control. Return and clear the pending notice bits. */
 uint32_t cyrinx_audio_bridge_take_notices(cyrinx_audio_bridge_t *_Nonnull bridge);
+/* Control. Return and clear how many posts carried the overload bit since the
+ * last call: the pending set holds the bit once however often it was posted. */
+uint32_t cyrinx_audio_bridge_take_overloads(cyrinx_audio_bridge_t *_Nonnull bridge);
 
 /* Control. Capture and render calls currently in progress. */
 uint32_t cyrinx_audio_bridge_active_calls(const cyrinx_audio_bridge_t *_Nonnull bridge);
