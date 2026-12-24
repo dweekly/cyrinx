@@ -44,7 +44,8 @@ else
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple")"
 fi
 # shellcheck disable=SC2086 # one word per file
-read -r swift_testing xctest <<<"$(scripts/ci/expected-tests.sh $files)"
+counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
+read -r swift_testing xctest <<<"$counts"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/cyrinx-tests.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -61,6 +62,11 @@ swift test --skip-build "${flags[@]}" --xunit-output "$logs/xunit/TEST-root.xml"
 
 if ! grep -q "Test run with $swift_testing tests" "$log"; then
     echo "expected $swift_testing Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
+    exit 1
+fi
+# Swift Testing counts a skipped test as run.
+if grep -E '(Test|Suite) .* skipped' "$log" >&2; then
+    echo "a skipped test has not passed" >&2
     exit 1
 fi
 if [ "$xctest" -gt 0 ] && ! grep -q "Executed $xctest tests, with 0 failures" "$log"; then

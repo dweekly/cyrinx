@@ -174,7 +174,8 @@ fi
 
 # How many tests must run, so that none goes missing unnoticed.
 # shellcheck disable=SC2086 # one word per file
-read -r expected expected_xctest <<<"$(scripts/ci/expected-tests.sh $files)"
+counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
+read -r expected expected_xctest <<<"$counts"
 
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
@@ -202,8 +203,13 @@ for sanitizer in "${sanitizers[@]}"; do
         echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
         exit 1
     fi
-    if [ "$expected_xctest" -gt 0 ] && ! grep -q "Executed $expected_xctest tests" "$log"; then
-        echo "expected $expected_xctest XCTest tests to run (func test in Tests/CyrinxTests)" >&2
+    # Swift Testing counts a skipped test as run.
+    if grep -E '(Test|Suite) .* skipped' "$log" >&2; then
+        echo "a skipped test has not passed" >&2
+        exit 1
+    fi
+    if [ "$expected_xctest" -gt 0 ] && ! grep -q "Executed $expected_xctest tests, with 0 failures" "$log"; then
+        echo "expected $expected_xctest XCTest tests to run and none to be skipped" >&2
         exit 1
     fi
 done

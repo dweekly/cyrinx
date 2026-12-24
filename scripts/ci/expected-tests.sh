@@ -5,12 +5,17 @@
 #
 # A run must report these counts: a file compiled out by `#if`, or a suite a filter misses, would
 # otherwise go unnoticed. Tests in an `#if os(iOS)` block are not counted: neither macOS nor Linux
-# compiles them.
+# compiles them. A file that does not exist is an error: SwiftPM only warns about one, so its tests
+# would drop out of both the run and the count. So is a test file in a subdirectory, which the
+# callers' lists would miss.
 set -euo pipefail
 cd "$(dirname "$0")/../../Tests/CyrinxTests"
+nested="$(find . -mindepth 2 -name '*.swift')"
+[ -z "$nested" ] || { echo "move these to Tests/CyrinxTests itself: $nested" >&2; exit 1; }
 swift_testing=0
 xctest=0
 for file in "$@"; do
+    [ -r "$file" ] || { echo "no test file $file; is a list in Package.swift out of date?" >&2; exit 1; }
     found="$(awk '/^ *#if os\(iOS\)$/ { ios = 1 } !ios { print } /^ *#endif/ { ios = 0 }' "$file" |
         grep -c '@Test' || true)"
     swift_testing=$((swift_testing + found))

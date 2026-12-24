@@ -89,7 +89,7 @@ const char *cyrinx_rt_probe_mechanism(void) {
 }
 #elif defined(__linux__)
 /* glibc has no hook, but a program may define these functions itself, and then every library in
- * the process calls the program's. */
+ * the process calls the program's. The obsolete valloc and pvalloc are left out. */
 void *malloc(size_t size) {
     note(true, false, size);
     return __libc_malloc(size);
@@ -107,6 +107,10 @@ void *memalign(size_t alignment, size_t size) {
     return __libc_memalign(alignment, size);
 }
 void *aligned_alloc(size_t alignment, size_t size) {
+    if (alignment == 0 || (alignment & (alignment - 1)) != 0) {
+        errno = EINVAL;
+        return NULL;
+    }
     return memalign(alignment, size);
 }
 int posix_memalign(void **out, size_t alignment, size_t size) {

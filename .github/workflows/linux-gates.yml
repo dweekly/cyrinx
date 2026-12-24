@@ -50,6 +50,9 @@ jobs:
             ~/.cache/cyrinx-ci/downloads
             ~/.cache/cyrinx-ci/built
           key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.Package.resolved') }}
+          # An older cache still holds the built swift-format, which toolchain.sh uses only if all it
+          # was built from is unchanged.
+          restore-keys: cyrinx-tools-static-
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift static
       - name: Create the Python environment
