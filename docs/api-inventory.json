@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1812,
+   "experimental": 1813,
    "replace": 126,
    "retain": 45
   },
@@ -987,6 +987,30 @@
    "disposition": "experimental",
    "decision": "Receivers (cyrinx_bulk_internal.h): names the released batch receiver and the clock-corrected receiver with the coherent pilot fit, chosen per decode. Experimental: no profile uses the second yet.",
    "compatibility": "No compatibility promise before a profile using the clock-corrected receiver is qualified.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_receiver_t.CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_receiver_t.CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL",
+   "declaration": "CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 2,
+   "ordinal": 2,
+   "fingerprint": "895bd96fbb616d307abf9f5aa1a4c53fb14adcceb1539eaea424d42b842db0ef",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Receivers (cyrinx_bulk_internal.h): names the echo-following receiver, which decodes again, with a channel estimated for every symbol, what the clock-corrected receiver leaves unfinished. Experimental: no profile uses it.",
+   "compatibility": "No compatibility promise. Its results may change between releases.",
    "platforms": [
     "all"
    ],

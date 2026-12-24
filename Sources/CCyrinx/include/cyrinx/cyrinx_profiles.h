@@ -158,7 +158,7 @@ typedef enum {
 } cyrinx_payload_scrambler_t;
 
 /* The receiver a v2 profile's frames are decoded with. The transmitted
- * waveform does not depend on it. docs/DESK_PROFILES.md describes the second.
+ * waveform does not depend on it. docs/DESK_PROFILES.md describes the others.
  * The field that holds it was reserved and required to be zero before it was
  * named, so every profile made before then has the released receiver. */
 typedef enum {
@@ -170,7 +170,14 @@ typedef enum {
      * every channel by it, then run the released automatic two-input selection
      * with a coherent pilot timing fit that searches for the per-symbol slope
      * at which all pilots add in phase. */
-    CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1
+    CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1,
+    /* Experimental: no profile names it, and its results may change between
+     * releases. The clock-corrected receiver first. A frame it leaves
+     * unfinished is decoded again with a channel estimated for every symbol,
+     * which follows echoes that change during the frame. Blocks already
+     * verified are kept. The second part takes seconds of processor time and
+     * tens of megabytes, and runs for 4-QAM and 16-QAM profiles only. */
+    CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL = 2
 } cyrinx_receiver_t;
 
 /* The eight ASCII bytes "CYRXSCR1". */
