@@ -128,11 +128,15 @@ struct CyrinxLinkExchangeTests {
         }
     }
 
-    @Test("A message is delivered with a receipt in each direction", arguments: Size.allCases)
-    func deliversBothWays(size: Size) throws {
-        let pair = try makeLinkPair(
-            seed: 11, configureA: { $0.max_message_bytes = 40000 },
-            configureB: { $0.max_message_bytes = 40000 })
+    @Test(
+        "A message is delivered with a receipt in each direction", arguments: Size.allCases,
+        ControlSound.allCases)
+    func deliversBothWays(size: Size, sound: ControlSound) throws {
+        let configure: (inout cyrinx_link_config_t) -> Void = {
+            sound.apply(&$0)
+            $0.max_message_bytes = 40000
+        }
+        let pair = try makeLinkPair(seed: 11, configureA: configure, configureB: configure)
         let fromA = linkTestPayload(size.bytes(profile: 12), seed: 1)
         let fromB = linkTestPayload(size.bytes(profile: 14), seed: 2)
         #expect(exchange(pair, fromA: fromA, fromB: fromB, seconds: 200))
@@ -154,14 +158,17 @@ struct CyrinxLinkExchangeTests {
         }
     }
 
-    @Test("Delivery survives a 40 ppm clock offset, a stronger echo and more noise")
-    func clockOffsetEchoAndNoise() throws {
+    @Test(
+        "Delivery survives a 40 ppm clock offset, a stronger echo and more noise",
+        arguments: ControlSound.allCases)
+    func clockOffsetEchoAndNoise(sound: ControlSound) throws {
         var options = LinkVirtualChannel.Options()
         options.clockPPM = 40
         options.echoGain = 0.3
         options.noiseRMS = 0.01
         options.delay = 2000
-        let pair = try makeLinkPair(seed: 23, options: options)
+        let pair = try makeLinkPair(
+            seed: 23, options: options, configureA: sound.apply, configureB: sound.apply)
         let fromA = Array("ping from the Mac side".utf8)
         let fromB = Array("pong from the phone side".utf8)
         // This much noise costs about one frame a run, and each costs a retry. Over seeds 1 to 32
@@ -434,6 +441,28 @@ extension CyrinxLinkExchangeTests {
         }
         print("compact control: exchange took \(seconds[0]) s, \(seconds[1]) s on the frame bearer")
         #expect(seconds[0] < 0.4 * seconds[1])
+    }
+
+    @Test("The defaults are the compact control frame, and settle a text each way within seconds")
+    func defaultSettings() throws {
+        let defaults = cyrinx_link_config_t.defaults
+        #expect(defaults.bearer == CYRINX_LINK_BEARER_MFSK)
+        #expect(defaults.control_geometry == CYRINX_CONTROL_GEOMETRY_COMPACT)
+        // Everything but the profiles and the seed as cyrinx_link_config_init leaves it.
+        let asInitialized: (inout cyrinx_link_config_t) -> Void = { config in
+            var fresh = cyrinx_link_config_t.defaults
+            fresh.random_seed = config.random_seed
+            fresh.tx_profile_id = config.tx_profile_id
+            fresh.rx_profile_id = config.rx_profile_id
+            config = fresh
+        }
+        let pair = try makeLinkPair(seed: 66, configureA: asInitialized, configureB: asInitialized)
+        let (fromA, fromB) = (Array("hello".utf8), linkTestPayload(600, seed: 66))
+        #expect(exchange(pair, fromA: fromA, fromB: fromB))
+        try expectComplementaryRoles(pair)
+        try expectDelivered(fromA, from: pair.a, to: pair.b)
+        try expectDelivered(fromB, from: pair.b, to: pair.a)
+        #expect(pair.position < 40 * 48_000)
     }
 
     @Test("A text of up to 238 bytes goes whole in one control frame, and reports where it was heard")

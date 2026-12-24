@@ -13,8 +13,8 @@ public protocol LinkPort: AnyObject {
     func start() -> Bool
     /// `cyrinx_link_stop`; false when the command could not be queued.
     func stop() -> Bool
-    /// `cyrinx_link_send` with no flags (a receipt is requested).
-    func send(_ payload: [UInt8]) -> LinkSendResult
+    /// `cyrinx_link_send_on` with no flags (a receipt is requested): sent only over that connection.
+    func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult
     /// `cyrinx_link_cancel`; false when the command could not be queued (try again later).
     func cancel(transfer: UInt64) -> Bool
     /// `cyrinx_link_service`.

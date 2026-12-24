@@ -61,6 +61,7 @@ class LiveChatTransportClient(
     private var started = false
     private var terminal = false
     private var finished = false
+    private var failureShown = false
     private var portShutDown = false
     private var pumpJob: Job? = null
     private var connection: ChatConnectionState = ChatConnectionState.Disconnected(null)
@@ -213,7 +214,8 @@ class LiveChatTransportClient(
         synchronized(lock) {
             if (terminal) throw ChatTransportError("Session ended.")
             val local = localWireId
-            if (connection != ChatConnectionState.Connected || local == null) {
+            val scope = scopeConnection
+            if (connection != ChatConnectionState.Connected || local == null || scope == null) {
                 throw ChatTransportError("Not connected.")
             }
             if (onlyTo != null && connectionPeer != wireId(onlyTo)) throw ChatTransportError(OTHER_PEER)
@@ -228,7 +230,8 @@ class LiveChatTransportClient(
                     )
                 }
             if (encoded.size > port.maxMessageBytes) throw ChatTransportError("Message too large for the link.")
-            when (val result = port.send(encoded)) {
+            // Its sequence number holds for this connection only, so it must not go out on a later one.
+            when (val result = port.send(encoded, scope)) {
                 is LinkSendResult.Accepted -> {
                     val idHex = messageId.toHexString()
                     outgoing += Outgoing(idHex, result.command, sha256(encoded), nextSequence, encoded.size)
@@ -259,7 +262,10 @@ class LiveChatTransportClient(
     fun pumpOnce(): Boolean =
         synchronized(lock) {
             if (portShutDown) return false
+            val wasTerminal = terminal
             serviceLocked()
+            // Lets go of the microphone and speaker. Not awaited: stopping also cancels the pump that calls this.
+            if (terminal && !wasTerminal) scope.launch { stop() }
             true
         }
 
@@ -304,6 +310,12 @@ class LiveChatTransportClient(
             val bytes = port.claim(entry.transfer) ?: break
             deliver(bytes, entry.transfer, entry.peerWireId, entry.connection)
         }
+        // A lost event may have said that the connection changed, and the link does not repeat it. Going on
+        // could mean refusing every message, so the session ends; what had arrived was handed over above.
+        if (linkEventsLost > 0 && !terminal) {
+            if (!failureShown) emit { ChatEvent.ClientFailed(it, "The app fell behind and lost track of the connection.") }
+            terminate("linkEventsLost", "linkEventsLost")
+        }
     }
 
     private fun handle(e: LinkEvent) {
@@ -312,6 +324,7 @@ class LiveChatTransportClient(
                 linkLifecycle = e.state
                 linkLifecycleReason = LinkCodes.sessionReasonName(e.reason)
                 if (e.state == LinkCodes.LIFECYCLE_FAILED) {
+                    failureShown = true
                     emit { ChatEvent.ClientFailed(it, LinkCodes.sessionReasonName(e.reason)) }
                 }
             }

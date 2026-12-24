@@ -31,14 +31,13 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
     private var destroyed = false
     private var eventScratch = cyrinx_link_event_t()
 
-    /// The link configuration the chat uses: the frame bearer (the one that has crossed the air),
-    /// a message limit sized to one chat envelope, and the C defaults otherwise.
+    /// The link configuration the chat uses: a message limit sized to one chat envelope, and the
+    /// C defaults otherwise, the control sound among them.
     public static func chatConfig(profiles: ChatLinkProfiles, channels: Int, seed: UInt64)
         -> cyrinx_link_config_t
     {
         var config = cyrinx_link_config_t()
         cyrinx_link_config_init(&config)
-        config.bearer = CYRINX_LINK_BEARER_FRAME
         config.tx_profile_id = profiles.tx
         config.rx_profile_id = profiles.rx
         config.second_rx_profile_id = profiles.secondRx
@@ -72,10 +71,10 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
 
     public func stop() -> Bool { cyrinx_link_stop(link, nil) == CYRINX_STATUS_OK }
 
-    public func send(_ payload: [UInt8]) -> LinkSendResult {
+    public func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult {
         var command: UInt64 = 0
         let status = payload.withUnsafeBufferPointer {
-            cyrinx_link_send(link, $0.baseAddress, $0.count, 0, &command)
+            cyrinx_link_send_on(link, connection, $0.baseAddress, $0.count, 0, &command)
         }
         if status == CYRINX_STATUS_OK { return .accepted(command: command) }
         if status == CYRINX_STATUS_ERR_BUSY { return .busy }

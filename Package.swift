@@ -31,7 +31,8 @@ let appleOnlyTests = [
     "StreamAudioAdapterTests.swift",
     "StreamAudioLinkTests.swift",
     "StreamAudioTestSupport.swift",
-    "StreamAudioTimingTests.swift"
+    "StreamAudioTimingTests.swift",
+    "ToneCodecRoundTripTests.swift"
 ]
 
 // The tests that scripts/test-accelerate.sh runs again with Apple's FFT.
