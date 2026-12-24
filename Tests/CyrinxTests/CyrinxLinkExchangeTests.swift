@@ -454,4 +454,60 @@ extension CyrinxLinkExchangeTests {
         #expect(text.sample_first > 0 && (55_296..<65_000).contains(text.sample_end - text.sample_first))
         #expect(long.sample_end - long.sample_first > 200_000)
     }
+
+    @Test("A text cancelled before any of it has played reports no samples")
+    func cancelBeforeRender() throws {
+        let compact: (inout cyrinx_link_config_t) -> Void = {
+            $0.bearer = CYRINX_LINK_BEARER_MFSK
+            $0.control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+        }
+        let pair = try makeLinkPair(seed: 65, configureA: compact, configureB: compact)
+        pair.a.start()
+        pair.b.start()
+        #expect(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        pair.run(seconds: 6) { false }
+        pair.a.speakerStalled = true
+        pair.a.send([1, 2, 3])
+        var asked = false
+        pair.run(seconds: 30) {
+            let text = pair.a.transfers(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last
+            if !asked, let text, text.state == CYRINX_LINK_TRANSFER_RENDERING {
+                asked = true
+                pair.a.cancel(text.transfer)
+            }
+            return !pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty
+        }
+        let end = try #require(pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
+        #expect(end.outcome == CYRINX_LINK_OUTCOME_CANCELLED, "\(describe(end))")
+        #expect(end.sample_first == 0 && end.sample_end == 0, "\(describe(end))")
+    }
+
+    @Test("Once quiet, either end's text or longer message goes out without waiting for a turn")
+    func speaksUpOnceQuiet() throws {
+        let compact: (inout cyrinx_link_config_t) -> Void = {
+            $0.bearer = CYRINX_LINK_BEARER_MFSK
+            $0.control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+        }
+        let pair = try makeLinkPair(seed: 64, configureA: compact, configureB: compact)
+        pair.a.start()
+        pair.b.start()
+        #expect(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        for (sender, receiver) in [(pair.a, pair.b), (pair.b, pair.a)] {
+            for count in [40, 600] {
+                pair.run(seconds: 6) { false }
+                let payload = (0..<count).map { UInt8($0 & 0xFF) }
+                let before = pair.position
+                sender.send(payload)
+                let finished = sender.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count + 1
+                #expect(
+                    pair.run(seconds: 30) {
+                        sender.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == finished
+                    })
+                let seconds = Double(pair.position - before) / 48_000
+                print("\(sender.name): \(count) bytes confirmed after \(seconds) s")
+                #expect(seconds < (count == 40 ? 4 : 12))
+                try expectDelivered(payload, from: sender, to: receiver)
+            }
+        }
+    }
 }

@@ -92,7 +92,7 @@ asks for at most one transmission at a time.
   the other's beacons for its own echo. The identity is not stable across
   runs, not a hardware identifier and not authenticated (contract 2.2).
 - **Beacons.** The first beacon is due at a random point in the first
-  `beacon_interval_ticks`; after each `TX_DONE` the next is due
+  `beacon_jitter_ticks`; after each `TX_DONE` the next is due
   `beacon_interval_ticks` plus a random 0 to `beacon_jitter_ticks` later, so
   two peers started together drift apart. The jitter must be at least a
   quarter of the interval: with none, two endpoints whose first beacons
@@ -295,6 +295,21 @@ zero). Connection ids are unique within an epoch.
   a receipt and one text, and a return says when no more than that is waiting.
   The initiator offers an idle turn every
   `idle_poll_ticks`.
+- **Speaking up.** Off by default. `CYRINX_SESSION_SPEAK_UP`, which needs short
+  texts, governs what this endpoint does; nothing is negotiated, so set it on
+  both. After a return that said nothing is waiting, a
+  responder that is then given a message does not wait for the next grant. From
+  half a `turn_latency_ticks` after that return has ended, if nothing else was
+  heard, it sends the short text at once, and nothing with it, not even an
+  acknowledgement it owes. For anything else, and for a text with only one
+  round left, it repeats the return with the pending flag, which the initiator
+  takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
+  sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`); a frame
+  from the initiator ends it until the next idle return. Without an answer it
+  tries once more after the same time, then waits for a grant. The price is
+  that the two can speak at the same moment, which grants alone rule out: both
+  frames may be lost, and the message goes again under the usual rules. What
+  counts as delivered, confirmed or repeated does not change.
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
   expired connection. A responder keeps the association it adopted until it
