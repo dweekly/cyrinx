@@ -92,6 +92,8 @@ CYRINX_BULK_CODEC_PATH="$RESEARCH_LIBRARY" CYRINX_CLOCK_CODEC_PATH="$RESEARCH_LI
 if [ "$RETAINED" -eq 1 ]; then
     (cd scratch/garage && CYRINX_MEASURE_PATH="$MEASURE_LIBRARY" "$PYTHON" -m pytest -q -rs retained_measure.py)
 fi
+# The moving-echo receiver builds what it needs; synthetic channels only.
+run_suite scratch/moving
 # The C3-11 bootstrap bearer spike needs no codec library; its tests use synthetic channels only.
 run_suite scratch/spikes/bootstrap_bearer_c3_11
 # Comparison 2 (control frame) builds the C core from this checkout itself; synthetic channels only.

@@ -18,7 +18,7 @@ spec-stage report.
 
 These types are consumed by the UI models (`Apple ChatModel`, `Android
 ChatViewModel`) and produced by any `ChatTransportClient` implementation —
-the simulated one here, or the live Cyrinx 3 SDK adapter added in C3-31. The
+the simulated one here, or the live one described in `LIVE.md`. The
 UI layer never touches Cyrinx C/JNI directly (see `README.md`).
 
 ### 1.1 `ChatPeer`
@@ -1024,7 +1024,7 @@ Launch/instrumentation arguments:
 |---|---|---|
 | `chat.scenario` | `String` | One of the six scenario names in §3. |
 | `chat.seed` | `UInt64` decimal | Seed for the scenario's PRNG, §2. |
-| `chat.simulated` | `Bool`, default `true` | `false` selects the live SDK adapter — not available until C3-31; default stays `true` through C3-28–C3-30. |
+| `chat.simulated` | `Bool`, default `true` | `false` selects the live link on macOS and in debuggable Android builds; see `LIVE.md` for what else each needs. |
 
 Apple: process launch arguments, e.g. `-chat.scenario happyPair`. Android:
 instrumentation args / `Intent` extras with the identical keys (e.g.
