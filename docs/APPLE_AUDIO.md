@@ -18,8 +18,10 @@ The adapter also reports when each audio callback ran and the latencies the syst
 | `StreamAudioRoute` | `Sources/Cyrinx/AppleAudio/StreamAudioRoute.swift` | Plans which device channels feed the receiver and which speakers carry the signal, and refuses what the device cannot do. |
 | `StreamAudioLink` (macOS, iOS) | `Sources/Cyrinx/AppleAudio/StreamAudioLink.swift`, `StreamAudioDevice.swift` | An actor driving one device (the protocol `StreamAudioDevice`), servicing the pump every 10 ms and publishing `StreamAudioEvent`s. |
 | `CoreAudioDevice` (macOS) | `CoreAudioDevice.swift` | The default input and output devices through two AUHAL units. |
-| `RemoteIOAudioDevice` (iOS) | `RemoteIOAudioDevice.swift` | The built-in microphone and speaker through one RemoteIO unit; session notifications become bridge notices. |
-| `AudioSessionPolicy`, `AudioSessionWatch` | `AudioSessionPolicy.swift` (all platforms) | The iOS session configuration, written against a protocol (`AudioSessionControl`) so a fake session tests it anywhere; and the rules turning session events into notices. |
+| `SessionAudioDevice` | `SessionAudioDevice.swift` | A device whose audio goes through an audio session: planning, starting and stopping on it, and `AudioSessionWatch`, which turns session events into bridge notices. |
+| `AudioSessionOwner` | `AudioSessionOwner.swift` | The process's one user of the audio session: which links hold a claim on it, and when it is configured, activated and deactivated. |
+| `AudioSessionPolicy` | `AudioSessionPolicy.swift` | The iOS session configuration, written against a protocol (`AudioSessionControl`) so a fake session tests it, the owner and the device on a Mac. |
+| `RemoteIOUnit`, `AVAudioSessionControl` (iOS) | `RemoteIOAudioDevice.swift` | The parts only iOS has: the built-in microphone and speaker through one RemoteIO unit, the real session and its notifications. |
 | `StreamAudioTiming` | `StreamAudioTiming.swift` (all platforms) | The latest capture and render callback anchors and reported latencies, and the echo offset derived from them. |
 | `LiveLinkAudioIO` (macOS, iOS) | `LiveLinkAudioIO.swift` | A C live link (`cyrinx_link.h`) on the same devices. |
 
@@ -31,7 +33,7 @@ The plan (ADR 0004) puts the adapter in its own `CyrinxAppleAudio` module. It si
 |---|---|---|
 | Core Audio input callback (AUHAL; RemoteIO bus 1 on iOS) | `cyrinx_audio_bridge_input_proc`: `AudioUnitRender` into preallocated buffers, then the bridge's capture (receiver producer role) and the capture timing anchor | allocate, lock, log, decode |
 | Core Audio output callback (AUHAL; RemoteIO bus 0 on iOS) | `cyrinx_audio_bridge_output_proc`: the bridge's render (transmitter render role) and the render timing anchor | allocate, lock, log, encode |
-| Property listeners and session observers (any thread) | `cyrinx_audio_bridge_post_notice`: one atomic OR (iOS observers first update `AudioSessionWatch` under its lock; they are not audio threads) | anything else |
+| Property listeners and session observers (any thread) | `cyrinx_audio_bridge_post_notice`: one atomic OR (iOS observers first update `AudioSessionOwner` and `AudioSessionWatch` under their locks; they are not audio threads) | anything else |
 | `StreamAudioLink` actor | configuration, `service()` (receiver worker role, transmitter control role: process, drain, prepare, poll), notice handling, `send`, `cancel` | touch the audio units' buffers |
 
 The two callbacks are the same C functions on both platforms. The timing anchors are written by the callback that owns them under a sequence counter (odd while writing); every field is a C11 atomic and a reader on another thread retries until it reads the same even counter before and after, so the writer never waits.
@@ -42,7 +44,7 @@ Device IO is stopped (`AudioOutputUnitStop`, synchronous) before any configurati
 
 ## What the application must do
 
-- Own the audio session. On macOS the link uses the system default input and output devices as they are; it never changes the default device, its sample rate, or the volume. On iOS the link configures the shared `AVAudioSession` itself (next section) and deactivates it when the caller stops or closes the link; an app that uses audio elsewhere must not reconfigure the session while the link runs. Neither platform changes the volume. The terminal or app running it needs microphone permission (System Settings, Privacy and Security, Microphone) for capture.
+- Own the audio session. On macOS the link uses the system default input and output devices as they are; it never changes the default device, its sample rate, or the volume. On iOS the link configures the shared `AVAudioSession` itself (next section) and deactivates it when the caller stops or closes the link; an app that uses audio elsewhere must not reconfigure the session while the link runs. That includes the older `configureAudioSession` in `AudioScaffold.swift`, which activates the same session without a claim. Neither platform changes the volume. The terminal or app running it needs microphone permission (System Settings, Privacy and Security, Microphone) for capture.
 - Choose the speakers. `SpeakerRouting` is `.left`, `.right` or `.both`; the default is `.both`. On 2026-11-30 one phone at the acoustic bench decoded cleanly from a Mac's right speaker alone and failed from its left speaker alone, so a caller who knows the geometry should choose. Non-selected channels get silence.
 - Choose the capture layout. `CaptureLayout.automatic` (default) uses the device's preferred stereo pair, primary first, when the device has two or more input channels, otherwise its one channel; `.mono` uses one channel; `.stereo` refuses a one-channel device. The realized channels are in the route.
 - Read `events`. It buffers at most `eventBufferLimit` (default 256) events and then drops the newest, counting them in `report().eventsDropped`; the worker never blocks on a slow reader. A reader that goes away is recorded as `consumerGone`; the link keeps running.
@@ -50,7 +52,7 @@ Device IO is stopped (`AudioOutputUnitStop`, synchronous) before any configurati
 
 ## iOS
 
-`RemoteIOAudioDevice` runs one RemoteIO unit (`kAudioUnitSubType_RemoteIO`, not the voice-processing unit, which adds echo cancellation and gain control) with input on bus 1 and output on bus 0, client formats of non-interleaved Float32 at the granted rate with one buffer per hardware channel, and `MaximumFramesPerSlice` 4,096. Planning reads the session after configuring it, so on iOS `StreamAudioLink.plannedRoute`, `StreamAudioLink.probe` and `LiveLinkAudioIO.plan` activate the audio session. Microphone permission is checked when the input is described: undetermined or denied is `StreamAudioError.permissionDenied`, not silent capture.
+`RemoteIOUnit` runs one RemoteIO unit (`kAudioUnitSubType_RemoteIO`, not the voice-processing unit, which adds echo cancellation and gain control) with input on bus 1 and output on bus 0, client formats of non-interleaved Float32 at the granted rate with one buffer per hardware channel, and `MaximumFramesPerSlice` 4,096. Planning reads the session after configuring it, so on iOS `StreamAudioLink.plannedRoute`, `StreamAudioLink.probe` and `LiveLinkAudioIO.plan` activate the audio session. Microphone permission is checked when the input is described: undetermined or denied is `StreamAudioError.permissionDenied`, not silent capture.
 
 ### Session configuration
 
@@ -77,17 +79,34 @@ The grant is then read back and refused unless the category is play-and-record i
 
 ### Interruptions, route changes and media services
 
-Session notifications are turned into the bridge's notice bits by `AudioSessionWatch` and handled by the link on its worker, as Core Audio listeners are on macOS:
+An app has one audio session, so all links in a process share it through `AudioSessionOwner`. Each link has its own claim:
 
-| Notification | Device state | Notice | Link |
+| Claim | Meaning |
+|---|---|
+| unclaimed | the link uses no audio |
+| acquiring | the session is being configured for it |
+| held | it may run audio |
+| lost | the system took the session away; active, ended with the hint to resume, or ended without it |
+
+- The first claim configures and activates the session, and releasing the last one deactivates it.
+- A second link joins the session as it is when its settings (preferences, rate, mono or stereo) are the same, without a session call. With other settings it is refused.
+- Only a link that has already run on a shared session configures it again after a route change. A probe or a link that is starting never does.
+- An interruption, a loss of media services or their reset voids every held claim before any link hears of it. A link that was told to wait for its caller keeps waiting, whatever happens to other links.
+- An automatic restart gets a new claim only when the interruption ended with the hint to resume. A caller's `start()` always tries.
+
+Session events become the bridge's notice bits through `AudioSessionWatch`, and the link handles them on its worker, as it does Core Audio listeners on macOS. What a notice means is read from the claim when it is handled, so a late notice about an interruption that is over changes nothing:
+
+| Notification | Claim | Notice | Link |
 |---|---|---|---|
-| interruption began | interrupted | interruption | stops IO, `interrupted` |
-| interruption ended, should resume | not interrupted; session to be configured again | interruption | restarts with a declared break, `running` |
-| interruption ended, no should-resume hint | not interrupted, does not resume | interruption | stays `interrupted` until the caller calls `start()` |
-| media services lost | interrupted, does not resume | interruption | stops IO, `interrupted` |
-| media services reset | session to be configured again | interruption, device lost | disposes the unit, configures the session again, new unit, `running`; or `failed` with a reason |
-| route change that changes the running route (input port, data source, pattern, output ports, rate or channel counts) | session to be configured again | route (rate when only the rate changed) | restarts on the re-planned route with a declared break, or `failed` with a reason |
-| route change that leaves the running route as it was | | none | nothing |
+| interruption began | lost, active | interruption | stops IO, `interrupted` |
+| interruption ended, should resume | lost, may resume | interruption | restarts with a declared break, `running` |
+| interruption ended, no should-resume hint | lost, wait | interruption | stays `interrupted` until the caller calls `start()` |
+| media services lost | lost, active; the end of an interruption does not change that | interruption | stops IO, `interrupted` |
+| media services reset | lost, may resume | interruption, device lost | disposes the unit, configures the session again, new unit, `running`; or `failed` with a reason |
+| route change that changes the running route (input port, data source, pattern, output ports, rate or channel counts) | held | route (rate when only the rate changed) | restarts on the re-planned route with a declared break, or `failed` with a reason; nothing if the route has been repaired since |
+| route change that leaves the running route as it was | held | none | nothing |
+
+A start compares the route with the one that was planned, sends events to the bridge, and then looks at the claim and the route once more before it starts the unit. Events before that look are seen by it, and later ones post a notice. An automatic restart that fails is tried once more on iOS, because the route may change again while IO is stopped. A restart that an interruption prevented leaves the link `interrupted`, not `failed`.
 
 The last row matters: the adapter's own configuration and override cause route changes, and posting them would restart IO in a loop. The deprecated `AVAudioSessionInterruptionNotification` is the one observed; the iOS 27 SDK deprecates it in favour of `AVAudioSessionDidBecomeInactiveNotification` and `AVAudioSessionResumptionRecommendationNotification`, which the adapter does not observe yet. `stop()` drains modem events without handling notices, so a notice pending at shutdown cannot restart IO (issue #219, item 1).
 
@@ -130,10 +149,11 @@ Two Swift Testing suites, digital and hardware-free:
 - `StreamAudioLinkTests`, with a fake device: capture and render on two threads concurrent with the worker match the batch references; stop and restart declares the stopped interval exactly; a compatible route change restarts and reports the new route, an incompatible one fails with a reason; interruption stops and resumes; layout refusals; a departed consumer and a full event buffer are recorded without blocking.
 
 - `AudioSessionPolicyTests`, with a fake session shaped like an iPhone's (three data sources, the receiver as play-and-record's default output, a two-channel speaker): the call order (category before activation, activation before input selection); the default choice of the bottom data source and the omnidirectional pattern over a front cardioid selection; the report carries granted, not requested, values; the receiver overridden to the speaker, and refusal when the override does not take or headphones keep the route; refusal of a session not granted measurement mode, a failed category or activation, and no built-in microphone; a failed sample-rate preference recorded and the granted 44.1 kHz refused by planning; data-source and pattern fallbacks recorded; stereo capture asking for the stereo pattern, and refused by planning when the source has none.
-- `AudioSessionWatchTests`: route changes post only when the running route changed (rate only: the rate notice), none while stopped; interruptions with and without the should-resume hint; media services lost and reset; the bounded event log.
+- `AudioSessionWatchTests`: which events post which notices; route changes post only when the running route changed (rate only: the rate notice); nothing before a link attaches or after it detaches.
+- `SessionSharingTests`, `SessionInterruptionTests` and `SessionStartTests`, with links on one fake session: refused, joining, probing and failing links leave a running one alone; every order of an interruption's end, its notice and the caller's `start()`; each kind of event injected at every step of a start and of a restart, with the link afterwards either running on the active session and the microphone it reports, or running nothing.
 - `StreamAudioTimingTests`: anchors follow the sink clocks (a device-time jump and a disarmed span move the capture position by exactly their frames; disarmed calls record nothing); the echo-offset formula; and 20,000 anchor writes on one thread against continuous reads on another, every read satisfying the invariant the writer maintains (no torn read), with reads seen while the writer ran.
 - `AppleAudioCallbackTests`: the C callbacks both platforms install, called with a timestamp on an output unit that is created but never initialized (HAL output on macOS, RemoteIO on iOS; no audio IO): the output callback makes no allocator call, renders to the routed channel and records the render anchor; the input callback, whose `AudioUnitRender` fails on that unit, counts a device error, declares its frames missing and records the capture anchor. On macOS its window also makes no allocator call; on the iOS 27.2 simulator that window was measured to allocate inside the failing `AudioUnitRender` (an error path a running unit does not take), so it is not asserted there.
-- `StreamAudioLinkTests` gained: an interruption ending without the should-resume hint waits for the caller's `start()`; a route notice pending at `close()` does not restart IO (this test fails with the previous `stop()`), and the session is relinquished on stop, not on internal restarts; the report carries timing; notices that arrive together restart IO once; a failed service pass gives the session back and the link can start again; a configuration at another rate is refused; timing is never paired across a restart.
+- `StreamAudioLinkTests` gained: an interruption ending without the should-resume hint waits for the caller's `start()`; a route notice pending at `close()` does not restart IO (this test fails with the previous `stop()`), and the session is relinquished on stop, not on internal restarts; the report carries timing; notices that arrive together restart IO once; a failed service pass gives the session back and the link can start again; a configuration at another rate is refused; timing is never paired across a restart; a failed restart on macOS is tried once.
 
 `./scripts/test-sanitizers.sh` runs all of them under AddressSanitizer and ThreadSanitizer. On the iOS 27.2 simulator (`xcodebuild test-without-building -scheme cyrinx-Package` with `-only-testing` for `AudioSessionPolicyTests`, `AudioSessionWatchTests`, `StreamAudioTimingTests`, `AppleAudioCallbackTests`, `StreamAudioLinkTests` and `StreamAudioAdapterTests`) the 37 tests of those six suites pass (2026-12-24, on d5196a1). The whole package, test target included, builds for the iOS simulator (`xcodebuild build-for-testing -scheme cyrinx-Package`); `Examples/AndroidHIL`'s live mode is macOS-only so that it does (issue #218).
 
@@ -154,13 +174,7 @@ Both print the profile, the realized devices, rates, channel layouts and resampl
 
 ## Not done
 
-- Known faults in iOS session handling, found by review of the code on 2026-12-24 and not seen on a device. They need one design (a single owner for the process's audio session, and interruptions numbered so that a restart can tell an old notice from a new one):
-  - A second device whose configuration is refused deactivates the session under a running link. The same can happen when one link stops just as another starts.
-  - An interrupted link still counts as a user of the session, so the session can stay active after the last running link stops.
-  - A `start()` that lands between the end of an interruption and its notice is undone by that notice.
-  - If the system never reports the end of an interruption, `start()` returns a route without starting audio.
-  - A route change or interruption during the last moments of a start can be missed.
-  - A start accepts a microphone data source or pattern other than the one planned.
+- Session handling not covered: an app's own notification observer that calls `probe` or `plan` from inside a session call Cyrinx is making would wait forever; a duplicated "interruption began" would be taken for a new one; whether two RemoteIO units can capture at once is not known; errors from deactivating the session are ignored.
 - Any over-the-air run: the tools have been run only as far as device discovery and file dry runs.
 - Any run of the iOS path on a physical iPhone: no granted parameters, latencies, data sources or speaker channel order have been read from a phone, no frame has been played or recorded through it, and RemoteIO start, interruption, route-change and media-services handling have run only against fakes. On 2026-12-02 neither bench iPhone (D15P, D17P) enumerated on USB; `xcrun devicectl` listed both as `unavailable` and refused with CoreDeviceError 4016 ("The device is not able to fulfill the requested usage assertion requirements"). docs/IOS_HIL.md lists what to run once one is reachable.
 - The iOS 27 replacements for the interruption notification (above), and permission requested by the adapter itself (the HIL app requests it at launch).
