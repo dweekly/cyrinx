@@ -195,7 +195,7 @@ static uint64_t remote_window(const cyrinx_session_engine_t *session) {
     uint64_t airtime = session->conn.peer_return_ticks > session->control_airtime_ticks
                            ? session->conn.peer_return_ticks
                            : session->control_airtime_ticks;
-    return session->turn_latency_ticks + airtime;
+    return session->turn_latency_ticks + airtime + SESSION_ACCEPT_ROOM_TICKS;
 }
 
 /* The connection would end at the next timer: no transmission starts past it. */
@@ -745,7 +745,8 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
              * keeps silent only until this one could be over (receive_accept),
              * so one held up by a busy channel must not start later than
              * that. An initiator that heard neither asks again. */
-            start_by = session_add_ticks(conn->asked_for, timing - session->control_airtime_ticks);
+            start_by = session_add_ticks(conn->asked_for,
+                                         timing - session->control_airtime_ticks + SESSION_ACCEPT_ROOM_TICKS);
         }
     }
     cyrinx_session_effect_t *effect =
@@ -1005,10 +1006,10 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
     } else if (message == SESSION_WIRE_ASSOC_ACCEPT) {
         if (status == CYRINX_STATUS_OK) {
             conn->accept_sent = true;
-        } else if (!conn->accept_sent && conn->accepting != conn->answered &&
+        } else if (conn->accepting != conn->answered &&
                    conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING) {
-            /* No acceptance was played, and this one stood for a newer
-             * request too: that one still needs its answer. */
+            /* This one stood for a newer request too, which still needs its
+             * answer (dropped in turn if its own latest start has passed). */
             conn->accept_pending = true;
         }
     } else if (message == SESSION_WIRE_GRANT && conn->turn == CYRINX_SESSION_TURN_REMOTE) {
@@ -1107,6 +1108,9 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
             deadline = earliest(deadline, conn->reclaim_at);
         } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle) {
             uint64_t next = conn->close_pending ? conn->close_after : conn->next_poll_at;
+            if (session->now < conn->hold_until && session_transfer_pending(session)) {
+                next = conn->hold_until; /* a waiting message goes as soon as the hold-off ends */
+            }
             deadline = earliest(deadline, next > conn->hold_until ? next : conn->hold_until);
         }
     } else if (conn->close_pending && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle) {

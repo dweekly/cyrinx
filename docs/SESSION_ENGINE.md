@@ -252,6 +252,7 @@ zero). Connection ids are unique within an epoch.
   becoming active an initiator also holds off
   until its last request's `TX_DONE` plus `turn_latency_ticks` plus the longer
   of its own `control_airtime_ticks` and the responder's stated return time,
+  plus 512 ticks in which a repeated acceptance may start late,
   if the acceptance it heard answers an earlier request, because one to the
   last may still follow. When it answers the last request the initiator may
   speak at once. Requests are numbered within an attempt and an acceptance

@@ -1255,7 +1255,9 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
      * added at most once per admission window: the table must outlast that
      * rate. An idle poll and its return, and the first grant after the
      * hold-off (which may start after a retry's airtime) and its return, must
-     * fit before the link times out. */
+     * fit before the link times out. The room the hold-off leaves for a late
+     * acceptance is covered: a pair is refused unless each lease holds two
+     * control messages (judge_timing), and three leases are counted here. */
     uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
     uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
     if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||
