@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Validate the Apple vDSP/Accelerate FFT backend of the bulk-PHY codec against
 # the same golden vectors as the portable KISS default (docs/PUBLICATION.md 1.6).
-# KISS is the CI default (portable and Android-capable; JNI remains pending);
-# this script
+# KISS is the default everywhere, Android included; this script
 # exercises the Accelerate backend, which must produce identical decode results.
 # Arguments are passed on to the build (CI passes optimization flags).
 set -euo pipefail
