@@ -11,6 +11,12 @@ enum C3V2 {
         return profile
     }
 
+    /// A registered profile by id, desk profiles included.
+    static func registered(_ id: UInt32) -> cyrinx_profile_v2_t? {
+        var profile = emptyProfile()
+        return cyrinx_profile_v2_get_by_id_all(id, &profile) == CYRINX_STATUS_OK ? profile : nil
+    }
+
     static func registryProfile(id: UInt32) -> cyrinx_profile_v2_t? {
         var profile = emptyProfile()
         guard cyrinx_profile_v2_get_by_id(id, &profile) == CYRINX_STATUS_OK else { return nil }

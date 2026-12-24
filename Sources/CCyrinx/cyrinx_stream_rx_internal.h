@@ -36,7 +36,14 @@ bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *o
  * until the false one's whole length had been received. The audio since then is still held. */
 void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume);
 
-/* Worker. Where the chirp of a frame cut off by a gap started, if there was one since the last call. */
-bool cyrinx_internal_stream_rx_take_cut(cyrinx_stream_rx_t *rx, uint64_t *out_start);
+/* Called in process(), before a gap makes the receiver give up the frame whose chirp starts at `start`;
+ * `located` is as in cyrinx_internal_stream_rx_located. Returning true says that it is no frame: the
+ * receiver dismisses it and searches the audio before the gap on from *out_resume. */
+typedef bool (*cyrinx_internal_stream_rx_cut_fn)(void *context, uint64_t start, bool located,
+                                                 uint64_t *out_resume);
+
+/* Exclusive, like reset, which keeps it. */
+void cyrinx_internal_stream_rx_on_cut(cyrinx_stream_rx_t *rx, cyrinx_internal_stream_rx_cut_fn cut,
+                                      void *context);
 
 #endif /* CYRINX_STREAM_RX_INTERNAL_H */

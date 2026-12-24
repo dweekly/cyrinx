@@ -105,7 +105,9 @@ which a full event queue can drop.
 
 Half-duplex. The engine decides turns; the link adds only a guard: it starts
 nothing while a receiver has found a preamble that is not its own (carrier
-sense) or within `turn_guard_ticks` after a frame. The link does not decode its
+sense) or within `turn_guard_ticks` after a frame. A frame still waiting when its
+connection ends is dropped, except a beacon or a close message: played minutes
+later, it could be mistaken for part of the next connection. The link does not decode its
 own transmissions as a peer's: it remembers the sample ranges of its last 16
 transmissions and drops any received frame that overlaps one, widened by
 `self_gate_margin_samples` (default 9600, 200 ms) on each side
@@ -137,8 +139,8 @@ the compact frame (mean of 20 of 20, worst 34.5 s). 4,000-byte messages took
 the compact frame has been tried over the air.
 
 While a control receiver runs, the two receivers share the microphone, so the
-link reconciles them. The control receiver runs first, and events from both
-are handled in the order their frames ended. A bulk chirp found inside a
+link reconciles them. The control receiver runs first, and what both receivers
+have finished by then is handled in the order the frames ended. A bulk chirp found inside a
 control frame the link has heard, or is playing, is dismissed, and the bulk
 receiver goes back to searching, so a real bulk frame just behind the control
 frame is still found. A bulk chirp that no control frame has explained yet
@@ -167,6 +169,16 @@ at create from the actual profiles and bearer, in ticks:
 - turn lease = 3 control airtimes (announcement and two acknowledgement
   fragments) plus 4 bulk airtimes, rounded up to a multiple of 256 and capped
   at 65,280: 36,352 ticks (36.4 s) for profiles 12 and 14 on the frame bearer.
+  If the configured link timeout is too short for that, the lease is shortened
+  in 256-tick steps until it fits, down to a turn that carries one bulk frame.
+  With the default 150-second timeout only the longest MFSK geometry (360 ms
+  tones, about 10 seconds for one control frame) needs this. A shorter turn
+  carries fewer frames; it changes nothing on the air. When even one frame per
+  turn does not fit, the session engine checks the full lease as it is and
+  normally refuses it (`ERR_INVALID_ARGUMENT`). Room for one frame is only
+  promised when the lease was not kept full for that reason and both ends use
+  the same settings: the initiator lends its own lease, so a responder with a
+  longer guard may be unable to send.
 
 With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
 the price of using the signal that is known to work.
