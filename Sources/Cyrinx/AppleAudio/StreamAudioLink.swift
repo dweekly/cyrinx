@@ -211,21 +211,7 @@
             // An interruption nobody has handled yet means the link is not running after all.
             if state == .running, device.interruption != .none { interrupt() }
             if state == .running { return route! }
-            if state == .interrupted, let pump {
-                // The caller may always try: the system does not promise to say that an
-                // interruption ended. When it fails the link still hears of the end, or has
-                // failed if there is none to wait for.
-                count(pump.takeNotices())
-                device.forgetInterruption()
-                do throws(StreamAudioError) { return try startAgain(pump: pump) } catch {
-                    device.yield()
-                    if device.interruption == .none {
-                        transition(.failed("device start: \(error)"))
-                        device.relinquish()
-                    }
-                    throw error
-                }
-            }
+            if state == .interrupted, let pump { return try startInterrupted(pump: pump) }
             // Notices posted while stopped describe a route this start re-plans anyway.
             _ = pump?.takeNotices()
             let planned: StreamAudioRoute
@@ -330,6 +316,22 @@
         private var isFailed: Bool {
             if case .failed = state { return true }
             return false
+        }
+
+        /// The caller may always try: the system does not promise to say that an interruption
+        /// ended. When it fails the link still hears of the end, or has failed if there is none
+        /// to wait for.
+        private func startInterrupted(pump: StreamAudioPump) throws(StreamAudioError) -> StreamAudioRoute {
+            count(pump.takeNotices())
+            device.forgetInterruption()
+            do throws(StreamAudioError) { return try startAgain(pump: pump) } catch {
+                device.yield()
+                if device.interruption == .none {
+                    transition(.failed("device start: \(error)"))
+                    device.relinquish()
+                }
+                throw error
+            }
         }
 
         private func preparePump(for planned: StreamAudioRoute) throws(StreamAudioError) -> StreamAudioPump {

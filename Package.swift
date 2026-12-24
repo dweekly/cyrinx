@@ -7,6 +7,8 @@ import PackageDescription
 #if os(Linux)
     let testedLibraries: [Target.Dependency] = ["CCyrinx"]
     let appleOnlyTests = [
+        "AppleAudioCallbackTests.swift",
+        "AudioSessionPolicyTests.swift",
         "BatchPHYConcurrencyTests.swift",
         "BatchPHYScrambledTests.swift",
         "BatchPHYTests.swift",
@@ -27,9 +29,11 @@ import PackageDescription
         "CyrinxVDSPPHYTests.swift",
         "LiveLinkTextTests.swift",
         "ReleasedWaveformTests.swift",
+        "SessionAudioDeviceTests.swift",
         "StreamAudioAdapterTests.swift",
         "StreamAudioLinkTests.swift",
-        "StreamAudioTestSupport.swift"
+        "StreamAudioTestSupport.swift",
+        "StreamAudioTimingTests.swift"
     ]
 #else
     let testedLibraries: [Target.Dependency] = ["Cyrinx", "CCyrinx", "CCyrinxAudioBridge"]
