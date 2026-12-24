@@ -776,7 +776,7 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
     announce.length = transfer->length;
     announce.segment_bytes = (uint8_t)transfer->segment_bytes;
     memcpy(announce.digest, transfer->digest, 4);
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     session->msg.tx_transfer = transfer->id;
     session->msg.tx_message = SESSION_WIRE_ANNOUNCE;
@@ -825,7 +825,7 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     msg->loss_proven = false; /* this frame may fill the gap */
     msg->turn_frames++;
     msg->announce_only = false; /* an acknowledgement from here on is for the next round */
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
@@ -863,7 +863,7 @@ static uint32_t write_text(cyrinx_session_engine_t *session, const transfer_t *t
  * that holds it. */
 static void transmit_stored(cyrinx_session_engine_t *session, uint32_t kind, uint32_t length) {
     bool small = length <= CYRINX_SESSION_CONTROL_MAX;
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = kind;
     cyrinx_session_effect_t *effect = session_emit(
         session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token,
@@ -986,7 +986,7 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
     }
     msg->tx_transfer = 0;
     msg->tx_message = SESSION_WIRE_ACK;
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token,

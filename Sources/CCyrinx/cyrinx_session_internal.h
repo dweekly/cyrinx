@@ -243,6 +243,7 @@ struct cyrinx_session_engine {
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
     uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
+    uint64_t heard_in_tx;  /* the same, for what was heard since our last frame was handed over */
     uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
                               nobody; else 0 */
     bool greeting_crossed; /* that greeting may have crossed our own last one */
@@ -350,6 +351,8 @@ struct cyrinx_session_engine {
 /* Shared helpers, defined in cyrinx_session.c. */
 uint64_t session_add_ticks(uint64_t now, uint64_t ticks);
 uint64_t session_issue_token(cyrinx_session_engine_t *session);
+/* A frame of ours is being handed over: the token its TX_DONE will name. */
+void session_begin_tx(cyrinx_session_engine_t *session);
 uint64_t session_jitter(cyrinx_session_engine_t *session, uint64_t span);
 uint64_t session_next_random(cyrinx_session_engine_t *session);
 /* Request an effect; returns it for the caller to fill in (a scratch effect,

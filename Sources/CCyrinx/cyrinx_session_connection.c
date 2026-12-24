@@ -794,7 +794,7 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     uint8_t number = type == SESSION_WIRE_ASSOC_REQUEST ? (uint8_t)conn->attempts : conn->answered;
     session_assoc_t assoc = {
         type, false, number, session->local_wire_id, conn->peer_wire_id, conn->association, units};
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
     uint64_t start_by = 0;
@@ -837,7 +837,7 @@ static void write_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t a
 }
 
 static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence) {
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     uint64_t start_by = session_start_by(session, session->control_airtime_ticks);
     cyrinx_session_effect_t *effect =
@@ -1039,12 +1039,13 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
            session_transfer_pending(session);
 }
 
-/* `wait` from now, or later when sound is still being heard: as channel_heard
- * puts it off, by one answer after that sound. */
+/* `wait` from now, when our own frame has just gone out, or later when sound was
+ * heard while it did: as channel_heard puts it off, by one answer after that
+ * sound. What was heard before our frame is over. */
 static uint64_t floor_after(const cyrinx_session_engine_t *session, uint64_t wait) {
     uint64_t from = session_add_ticks(session->now, wait);
-    uint64_t quiet = session->busy_until > session->now
-                         ? session_add_ticks(session->busy_until, session_answer_ticks(session))
+    uint64_t quiet = session->heard_in_tx > session->now
+                         ? session_add_ticks(session->heard_in_tx, session_answer_ticks(session))
                          : 0u;
     return quiet > from ? quiet : from;
 }
