@@ -13,8 +13,9 @@ Experimental. The over-the-air results are from one desk in one room.
 
 - **Idle devices find each other and exchange a message by sound.** A Mac and
   two Android phones, in pairs, passed 23 of 30 timed attempts on 2026-12-02,
-  from `main`. Half the receipts took longer than about 70 seconds. Sending the
-  control messages as slow tones instead completed 0 of 20
+  from `main`: 14 of 15 near full volume and 9 of 15 at about half. Half the
+  receipts took longer than about 70 seconds. A separate test build that sent
+  the control messages as sequences of tones completed 0 of 20, on a busy Mac
   ([study](docs/research/cold-start-matrix-2026-12-02.md)).
 - **The live link** (PRs #156 to #161, #181), which joins listening, sending
   and the conversation rules, with a Mac command-line tool and Android commands
