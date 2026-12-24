@@ -65,10 +65,10 @@ def instrumented(name, text):
     return text
 
 
-def build(folder, instrument=True):
-    """Compile the core into `folder` and return the library path."""
+def build(folder, instrument=True, core_source=CORE):
+    """Compile the core, or another version of it, into `folder` and return the library path."""
     source = Path(folder) / "CCyrinx"
-    shutil.copytree(CORE, source)
+    shutil.copytree(core_source, source)
     if instrument:
         for name in INSTRUMENT:
             path = source / name
