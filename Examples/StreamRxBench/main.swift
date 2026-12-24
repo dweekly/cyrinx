@@ -241,7 +241,7 @@ let options = Options(CommandLine.arguments)
 var profile = cyrinx_profile_v2_t()
 profile.struct_size = CYRINX_PROFILE_V2_SIZE
 profile.abi_version = CYRINX_PROFILE_V2_ABI_VERSION
-// The "all" lookup also finds desk profiles 11 to 16, which the v2 view leaves out.
+// The "all" lookup also finds desk profiles 11 to 18, which the v2 view leaves out.
 guard cyrinx_profile_v2_get_by_id_all(options.profile, &profile) == CYRINX_STATUS_OK else { fail("unknown profile") }
 
 // Negative control: the probe must count one allocation made inside a window on this thread.

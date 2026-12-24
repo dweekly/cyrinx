@@ -123,7 +123,7 @@ def test_the_first_schedule_still_builds_the_transmission_the_retained_runs_reco
 
 
 def test_only_a_scrambled_profile_is_a_candidate_and_a_schedule_names_known_things(codec):
-    for candidate in (0, 1, 5, 17):
+    for candidate in (0, 1, 5, 19):
         with pytest.raises(ValueError):
             screen.transmission(codec, candidate)
     with pytest.raises(ValueError):
@@ -151,7 +151,7 @@ def offset_recording(tmp_path, wave, gain, ppm):
     return path
 
 
-@pytest.mark.parametrize("candidate", [11, 16])
+@pytest.mark.parametrize("candidate", [11, 16, 17])
 def test_a_desk_profile_is_screened_alone_with_its_own_receiver(codec, tmp_path, candidate):
     """A desk profile has no parent: four frames, all on the candidate, decoded through the
     clock-corrected receiver its profile names, here with a 40 ppm clock offset."""

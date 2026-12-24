@@ -31,7 +31,7 @@ object BindingTests {
     init {
         tests["registry lists every profile, desk profiles included, and finds each by ID"] = {
             val all = BatchProfile.registered()
-            check(all.map { it.id } == (1..16).toList())
+            check(all.map { it.id } == (1..18).toList())
             for (profile in all) {
                 val found = BatchProfile.byId(profile.id)
                 check(found.identitySha256.contentEquals(profile.identitySha256))
@@ -40,7 +40,7 @@ object BindingTests {
             }
         }
         tests["an unregistered ID is the not-found status"] = {
-            for (id in listOf(0, 17, -1, Int.MAX_VALUE)) {
+            for (id in listOf(0, 19, -1, Int.MAX_VALUE)) {
                 check(fails<CyrinxStatusException>("ID $id") { BatchProfile.byId(id) }.status == -11)
             }
         }

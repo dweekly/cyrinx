@@ -42,7 +42,7 @@ typedef struct tx_handle {
     float *scratch;
 } tx_handle_t;
 
-/* The whole registry, so desk profiles 11 to 16 (outside the v2 view) are reachable. */
+/* The whole registry, so desk profiles 11 to 18 (outside the v2 view) are reachable. */
 static int lookup_profile(jint id, cyrinx_profile_v2_t *profile) {
     *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};

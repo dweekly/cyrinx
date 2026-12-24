@@ -325,12 +325,13 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
     training_estimates(w, plan, symbols);
     const double slip = training_slip(w);
     if (fabs(slip) >= MIN_SLIP) {
-        remove_slip(w, symbols, (COMPACT_TRAINING + data_symbols) * COMPACT_SYMBOL, slip);
+        const uint32_t used = COMPACT_TRAINING + (llr != NULL ? data_symbols : 0u);
+        remove_slip(w, symbols, used * COMPACT_SYMBOL, slip);
         symbols = w->resampled;
         training_estimates(w, plan, symbols);
     }
     estimate_channel(w);
-    for (uint32_t s = 0; s < data_symbols; ++s) {
+    for (uint32_t s = 0; llr != NULL && s < data_symbols; ++s) {
         symbol_spectrum(w, plan, symbols, COMPACT_TRAINING + s);
         /* z: what each pilot says about the change since training */
         double zr[COMPACT_PILOTS], zi[COMPACT_PILOTS];
@@ -395,6 +396,47 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
             }
         }
     }
+}
+
+void compact_add_snr(compact_work_t *w, double *snr) {
+    /* estimate_channel left the mean of the two estimates; get the second one back. */
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        w->channel_re[k] = 2.0 * w->channel_re[k] - w->first_re[k];
+        w->channel_im[k] = 2.0 * w->channel_im[k] - w->first_im[k];
+    }
+    /* Undo what is left of a steady delay, then the common phase. */
+    const double step = COMPACT_TWO_PI * training_slip(w) / (double)COMPACT_FFT;
+    double sr = 0.0, si = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double a = step * (double)(COMPACT_FIRST_BIN + k), c = cos(a), d = sin(a);
+        const double re = w->channel_re[k] * c - w->channel_im[k] * d;
+        const double im = w->channel_re[k] * d + w->channel_im[k] * c;
+        w->channel_re[k] = re;
+        w->channel_im[k] = im;
+        sr += re * w->first_re[k] + im * w->first_im[k];
+        si += im * w->first_re[k] - re * w->first_im[k];
+    }
+    const double size = fmax(hypot(sr, si), 1e-300), c = sr / size, d = si / size;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double re = w->channel_re[k] * c + w->channel_im[k] * d;
+        const double im = w->channel_im[k] * c - w->channel_re[k] * d;
+        w->channel_re[k] = re;
+        w->channel_im[k] = im;
+    }
+    estimate_channel(w);
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        /* The mean of two estimates still holds half of one's noise. */
+        const double power = w->channel_re[k] * w->channel_re[k] + w->channel_im[k] * w->channel_im[k];
+        snr[k] += fmax(power - 0.5 * w->noise[k], 1e-3 * power) / w->noise[k];
+    }
+}
+
+double compact_effective_snr_db(const double *snr) {
+    double bits = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        bits += log2(1.0 + snr[k]);
+    }
+    return 10.0 * log10(fmax(exp2(bits / (double)COMPACT_CARRIERS) - 1.0, 1e-3));
 }
 
 bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t *payload_len) {

@@ -30,7 +30,7 @@ not finished: the decoder still allocates memory in a way its rules forbid
 ## What it is
 
 `Sources/CCyrinx/include/cyrinx/cyrinx_stream_rx.h` declares an opaque
-`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 16, or any
+`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 18, or any
 profile that passes `cyrinx_profile_v2_validate`).
 
 | Call | Side | What it does |
@@ -144,6 +144,19 @@ Known limit (issue #192): when a reflection is stronger than the direct path
 and the direct-path decode fails, the failed frame is reported before the
 stronger chirp is considered, so one transmission gives a failed FRAME event
 and then a valid one.
+
+**Several profiles at once.** Inside the library, one receiver can listen for
+up to four profiles that begin with the same chirp
+(`cyrinx_internal_stream_rx_create_shapes`; the public call takes one). A
+located frame is decoded as the shortest of them as soon as that much audio is
+in. If no block passes its CRC, it is decoded as the next longer one when that
+much is in, and so on, so each frame is reported at its own length and the
+event's `profile_id` says which profile it was. A frame of which nothing could
+be read is reported once, as the longest one, and only then: until that length
+is in, the receiver cannot know that nothing longer was coming. A chirp inside
+a delivered frame, most likely its echo, is given no longer than that frame
+had. The buffers are sized for the longest frame and the largest payload; the
+extra cost is one failed decode for each shorter profile.
 
 **Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
 Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
@@ -271,12 +284,12 @@ of either kind to guard.
 
 ## Tests
 
-Four Swift Testing suites, all digital and deterministic:
+Five Swift Testing suites, all digital and deterministic:
 
 - `CyrinxStreamRXEquivalenceTests`: whole capture in one push for profiles 1 to
   16 in mono and two channels; one-sample pushes; splits on both sides of the
   chirp start and end, guard end, first cyclic prefix, symbol ends, frame end
-  and tail margin; 32 seeded chunk schedules, one for each of the 32
+  and tail margin; 36 seeded chunk schedules, one for each of the 36
   profile/layout pairs, with zero-length pushes and extra process and drain
   calls; zero-gap frames; inserted silence; the retained profile 8 replay
   fixture, plain and with periodic dropout; the retained two-microphone golden
@@ -292,6 +305,10 @@ Four Swift Testing suites, all digital and deterministic:
   seeded stereo delays; and producer and worker index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
+- `CyrinxStreamRXShapesTests`: four profiles in one receiver, in mixed order
+  with and without silence between them, each reported at its own length; the
+  echo of a short frame; an unreadable frame; a gap just after a short frame;
+  and refusal of profiles that begin differently.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
   back, half after up to 3,000 samples of silence) with no duplicate, missing or
   reordered delivery, exactly one allocation of the declared size for the whole
@@ -334,7 +351,7 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
 - Clock skew between the two devices, and caller-supplied timestamps: indices
   are receiver sample counts only, and no test feeds skewed audio. What it
   would take: the clock-corrected receiver (`CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`,
-  used by profiles 11 to 16) estimates and removes the
+  used by profiles 11 to 18) estimates and removes the
   offset inside each batch decode, and this receiver decodes every frame
   through `cyrinx_batch_decode_v2`, so a profile that selects it gets per-frame
   correction with no change here. The receiver's own parts are skew-tolerant
@@ -344,8 +361,8 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
-  audio; the equivalence suite, which covers profiles 1 to 16, extended to the
-  registered clock-corrected profiles 11 to 16; and, for long sessions, a running offset
+  audio; the equivalence suite, which covers profiles 1 to 18, extended to the
+  registered clock-corrected profiles 11 to 18; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08

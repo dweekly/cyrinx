@@ -767,6 +767,7 @@ typedef struct decode_result {
     uint32_t corrected;
     uint32_t erasure_decodes;
     uint32_t failed_codewords;
+    double effective_snr_db;
 } decode_result_t;
 
 /* Hard decisions, RS and CRC on one energy matrix (mfsk._decide,
@@ -859,25 +860,42 @@ static bool decode_energies(const double *energy, const layout_t *l, uint32_t sl
 }
 
 /* The compact geometry's counterpart of the energy path below: channel 0, channel 1, then the sum of
- * their soft bits. Returns the path that decoded, or 0. */
+ * their soft bits. Returns the path that decoded, or 0. The path's measure counts every usable channel,
+ * because the bulk receiver combines them, but a second channel that only repeats the first counts once. */
 static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t usable,
                                decode_result_t *out) {
     memset(out, 0, sizeof *out);
     compact_work_t *w = rx->compact;
+    const float *frame[CYRINX_CONTROL_RX_MAX_CHANNELS] = {NULL};
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        frame[c] = rx->history[c] + (rx->start[c] - rx->hist_base);
+    }
+    double snr[COMPACT_CARRIERS] = {0};
+    const bool both = rx->channels == 2 && usable == 3u;
+    const bool repeated =
+        both && memcmp(frame[0], frame[1], COMPACT_TRAINING * COMPACT_SYMBOL * sizeof(float)) == 0;
     for (uint32_t c = 0; c < rx->channels; ++c) {
         if ((usable & (1u << c)) == 0) {
             continue;
         }
-        compact_soft_bits(w, rx->compact_rfft, rx->history[c] + (rx->start[c] - rx->hist_base), slot,
-                          w->llr[c]);
+        compact_soft_bits(w, rx->compact_rfft, frame[c], slot, w->llr[c]);
+        if (c == 0 || !repeated) {
+            compact_add_snr(w, snr);
+        }
         if (compact_decide(w->llr[c], slot, out->payload, &out->payload_len)) {
+            if (c == 0 && both && !repeated) {
+                compact_soft_bits(w, rx->compact_rfft, frame[1], slot, NULL);
+                compact_add_snr(w, snr);
+            }
+            out->effective_snr_db = compact_effective_snr_db(snr);
             return c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
-    if (rx->channels == 2 && usable == 3u) {
+    if (both) {
         for (uint32_t i = 0; i < COMPACT_MAX_LLR; ++i) {
             w->combined[i] = w->llr[0][i] + w->llr[1][i];
         }
+        out->effective_snr_db = compact_effective_snr_db(snr);
         if (compact_decide(w->combined, slot, out->payload, &out->payload_len)) {
             return CYRINX_CONTROL_RX_PATH_COMBINED;
         }
@@ -947,6 +965,7 @@ static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usabl
     e->channel_start_sample[1] = rx->channels == 2 ? rx->start[1] : 0;
     e->detection_peak = rx->detect_peak;
     memcpy(e->payload, r.payload, r.payload_len);
+    e->effective_snr_db = r.effective_snr_db;
     return true;
 }
 
