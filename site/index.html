@@ -159,8 +159,8 @@
       connected, and today a short text takes nearly as long. There are two reasons:
     </p>
     <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and with today’s default settings every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but in simulation takes 30 to 45 to be confirmed. A faster setting, off by default so far, was tried on 24 December between two phones lying still at full volume in a quiet garage. The first 40-byte text each way was confirmed 5.3 seconds after sending (median), against 26 with the default.</li>
-      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, that leaves at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and with today’s default settings every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but in simulation takes 30 to 45 to be confirmed. A faster setting, off by default so far, was <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">tried on 24 December</a> between two phones lying still in a quiet garage. A 40-byte text each way was confirmed about 12 seconds after the second phone started, against 58 with the default (medians of 6 starts each, at half volume). In a conversation with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.</li>
+      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
     </ul>
     <p>
       The picture and contact card times come from a simulation without echo or noise, so expect
@@ -192,18 +192,261 @@
     </p>
   </div>
 
-  <div class="signal-flow" role="img"
-       aria-label="Bytes are encoded into audio samples, played by a speaker, captured by microphones, and decoded back into verified bytes.">
-    <div><span>1</span><strong>Bytes</strong><small>the data to send</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>2</span><strong>Waveform</strong><small>a burst of sound, up to about 4.5 seconds</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>3</span><strong>Speaker + air</strong><small>echoes and noise join in</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>4</span><strong>Microphones</strong><small>one or two, recorded together</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>5</span><strong>Checked bytes</strong><small>each block tested for errors</small></div>
-  </div>
+  <figure class="signal-figure">
+    <svg class="signal-wide" viewBox="-2 0 1124 284" role="img" aria-label="Data is cut into blocks and spread across many tones, drawn here as equally strong. A laptop speaker plays them. Each phone microphone hears the direct sound and, a little later, an echo from a wall. The two add up for some tones and cancel for others, so some arrive weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
+      <defs>
+      <marker id="fw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8z" fill="var(--ink)"/>
+      </marker>
+      <marker id="fwv" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8z" fill="var(--violet)"/>
+      </marker>
+      <marker id="fwa" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8z" fill="var(--ink-soft)"/>
+      </marker>
+      </defs>
+      <text x="0" y="24" text-anchor="start" class="h">Your data, cut into blocks</text>
+      <rect x="0.0" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M10.2 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="40.3" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M50.5 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="80.7" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M90.8 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="121.0" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M131.2 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="161.3" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M171.5 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="201.7" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M211.8 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M118.0 88V132" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <circle cx="11" cy="161" r="11" fill="var(--violet)"/>
+      <text x="11" y="165.5" text-anchor="middle" class="n">1</text>
+      <text x="30" y="166" text-anchor="start" class="h">Many tones at once</text>
+      <rect x="2.0" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="11.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
+      <rect x="21.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="31.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="41.0" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="50.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
+      <rect x="60.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="70.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="80.0" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="89.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
+      <rect x="99.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="109.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="119.0" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="128.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
+      <rect x="138.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="148.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="158.0" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="167.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
+      <rect x="177.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="187.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="197.0" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="206.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
+      <rect x="216.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <rect x="226.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
+      <path d="M-2 246.5H238" stroke="var(--ink)"/>
+      <rect x="2" y="259" width="9" height="9" fill="var(--amber)"/>
+      <text x="17" y="268" text-anchor="start" class="s">known pattern</text>
+      <rect x="120" y="259" width="9" height="9" fill="var(--violet)"/>
+      <text x="135" y="268" text-anchor="start" class="s">data</text>
+      <path d="M248 218H284" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <path d="M296 42H824" stroke="var(--ink-soft)" stroke-width="3"/>
+      <path d="M296 246H824" stroke="var(--ink)" stroke-width="1.5"/>
+      <rect x="312" y="172" width="84" height="58" rx="4" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <path d="M302 245l10-15h84l10 15z" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <rect x="763" y="168" width="34" height="77" rx="6" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <circle cx="771" cy="176" r="3" fill="var(--violet)"/>
+      <circle cx="771" cy="237" r="3" fill="var(--violet)"/>
+      <path d="M415.8 211.0A14 14 0 0 1 415.8 229.0" fill="none" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M423.5 204.6A24 24 0 0 1 423.5 235.4" fill="none" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M431.2 198.2A34 34 0 0 1 431.2 241.8" fill="none" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M449 218L756 180" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fwv)"/>
+      <path d="M439 186L602.5 45L756 170" fill="none" stroke="var(--ink-soft)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fwa)"/>
+      <text x="602.5" y="232" text-anchor="middle">direct sound</text>
+      <text x="602.5" y="114" text-anchor="middle">an echo</text>
+      <text x="602.5" y="131" text-anchor="middle" class="s">arrives a little later</text>
+      <text x="296" y="32" text-anchor="start" class="s">a wall or ceiling</text>
+      <text x="358" y="266" text-anchor="middle">laptop speaker</text>
+      <text x="824" y="266" text-anchor="end">phone microphones</text>
+      <path d="M836 218H872" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <circle cx="895" cy="161" r="11" fill="var(--violet)"/>
+      <text x="895" y="165.5" text-anchor="middle" class="n">2</text>
+      <text x="914" y="166" text-anchor="start" class="h">Some tones came out weak</text>
+      <rect x="886.0" y="212.2" width="6.0" height="33.8" fill="var(--violet)"/>
+      <rect x="895.8" y="233.0" width="6.0" height="13.0" fill="var(--amber)"/>
+      <rect x="905.5" y="238.1" width="6.0" height="7.9" fill="var(--violet)"/>
+      <rect x="915.2" y="222.5" width="6.0" height="23.5" fill="var(--violet)"/>
+      <rect x="925.0" y="213.4" width="6.0" height="32.6" fill="var(--violet)"/>
+      <rect x="934.8" y="200.6" width="6.0" height="45.4" fill="var(--amber)"/>
+      <rect x="944.5" y="192.3" width="6.0" height="53.7" fill="var(--violet)"/>
+      <rect x="954.2" y="195.9" width="6.0" height="50.1" fill="var(--violet)"/>
+      <rect x="964.0" y="195.5" width="6.0" height="50.5" fill="var(--violet)"/>
+      <rect x="973.8" y="201.6" width="6.0" height="44.4" fill="var(--amber)"/>
+      <rect x="983.5" y="218.3" width="6.0" height="27.7" fill="var(--violet)"/>
+      <rect x="993.2" y="230.1" width="6.0" height="15.9" fill="var(--violet)"/>
+      <rect x="1003.0" y="238.5" width="6.0" height="7.5" fill="var(--violet)"/>
+      <rect x="1012.8" y="232.9" width="6.0" height="13.1" fill="var(--amber)"/>
+      <rect x="1022.5" y="216.3" width="6.0" height="29.7" fill="var(--violet)"/>
+      <rect x="1032.2" y="204.5" width="6.0" height="41.5" fill="var(--violet)"/>
+      <rect x="1042.0" y="203.5" width="6.0" height="42.5" fill="var(--violet)"/>
+      <rect x="1051.8" y="199.8" width="6.0" height="46.2" fill="var(--amber)"/>
+      <rect x="1061.5" y="200.5" width="6.0" height="45.5" fill="var(--violet)"/>
+      <rect x="1071.2" y="212.1" width="6.0" height="33.9" fill="var(--violet)"/>
+      <rect x="1081.0" y="217.9" width="6.0" height="28.1" fill="var(--violet)"/>
+      <rect x="1090.8" y="227.7" width="6.0" height="18.3" fill="var(--amber)"/>
+      <rect x="1100.5" y="242.0" width="6.0" height="4.0" fill="var(--violet)"/>
+      <rect x="1110.2" y="233.7" width="6.0" height="12.3" fill="var(--violet)"/>
+      <path d="M882 246.5H1122" stroke="var(--ink)"/>
+      <text x="886" y="268" text-anchor="start" class="s">the echo cancelled part of them</text>
+      <path d="M1002.0 134V104" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <circle cx="895" cy="19" r="11" fill="var(--violet)"/>
+      <text x="895" y="23.5" text-anchor="middle" class="n">3</text>
+      <text x="914" y="24" text-anchor="start" class="h">Blocks, repaired and tested</text>
+      <rect x="884.0" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M895.2 55.2l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="924.3" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M935.5 55.2l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="964.7" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M975.8 55.2l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="1005.0" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <path d="M1017.2 50.2l10 10m0-10l-10 10" fill="none" stroke="var(--red)" stroke-width="2"/>
+      <rect x="1045.3" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M1056.5 55.2l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="1085.7" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M1096.8 55.2l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <text x="886" y="90.3333" text-anchor="start" class="s">a block that fails is reported as lost</text>
+      </svg>
+    <svg class="signal-narrow" viewBox="-2 0 344 876" role="img" aria-label="Data is cut into blocks and spread across many tones, drawn here as equally strong. A laptop speaker plays them. Each phone microphone hears the direct sound and, a little later, an echo from a wall. The two add up for some tones and cancel for others, so some arrive weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
+      <defs>
+      <marker id="fn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8z" fill="var(--ink)"/>
+      </marker>
+      <marker id="fnv" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8z" fill="var(--violet)"/>
+      </marker>
+      <marker id="fna" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8z" fill="var(--ink-soft)"/>
+      </marker>
+      </defs>
+      <text x="0" y="16" text-anchor="start" class="h">Your data, cut into blocks</text>
+      <rect x="0.0" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M18.8 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="57.7" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M76.5 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="115.3" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M134.2 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="173.0" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M191.8 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="230.7" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M249.5 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <rect x="288.3" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M307.2 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M170.0 96V122" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <circle cx="11" cy="145" r="11" fill="var(--violet)"/>
+      <text x="11" y="149.5" text-anchor="middle" class="n">1</text>
+      <text x="30" y="150" text-anchor="start" class="h">Many tones at once</text>
+      <rect x="2.0" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="16.1" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
+      <rect x="30.2" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="44.2" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="58.3" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="72.4" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
+      <rect x="86.5" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="100.6" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="114.7" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="128.8" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
+      <rect x="142.8" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="156.9" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="171.0" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="185.1" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
+      <rect x="199.2" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="213.2" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="227.3" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="241.4" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
+      <rect x="255.5" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="269.6" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="283.7" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="297.8" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
+      <rect x="311.8" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <rect x="325.9" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
+      <path d="M-2 230.5H342" stroke="var(--ink)"/>
+      <rect x="2" y="243" width="9" height="9" fill="var(--amber)"/>
+      <text x="17" y="252" text-anchor="start" class="s">known pattern</text>
+      <rect x="120" y="243" width="9" height="9" fill="var(--violet)"/>
+      <text x="135" y="252" text-anchor="start" class="s">data</text>
+      <path d="M170.0 264V290" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <path d="M0 326H340" stroke="var(--ink-soft)" stroke-width="3"/>
+      <path d="M0 530H340" stroke="var(--ink)" stroke-width="1.5"/>
+      <rect x="16" y="456" width="84" height="58" rx="4" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <path d="M6 529l10-15h84l10 15z" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <rect x="279" y="452" width="34" height="77" rx="6" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <circle cx="287" cy="460" r="3" fill="var(--violet)"/>
+      <circle cx="287" cy="521" r="3" fill="var(--violet)"/>
+      <path d="M119.8 495.0A14 14 0 0 1 119.8 513.0" fill="none" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M127.5 488.6A24 24 0 0 1 127.5 519.4" fill="none" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M135.2 482.2A34 34 0 0 1 135.2 525.8" fill="none" stroke="var(--violet)" stroke-width="2"/>
+      <path d="M153 502L272 464" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fnv)"/>
+      <path d="M143 470L212.5 329L272 454" fill="none" stroke="var(--ink-soft)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fna)"/>
+      <text x="212.5" y="516" text-anchor="middle">direct sound</text>
+      <text x="0" y="360" text-anchor="start">an echo</text>
+      <text x="0" y="377" text-anchor="start" class="s">arrives a little later</text>
+      <text x="0" y="316" text-anchor="start" class="s">a wall or ceiling</text>
+      <text x="62" y="550" text-anchor="middle">laptop speaker</text>
+      <text x="340" y="550" text-anchor="end">phone microphones</text>
+      <path d="M170.0 562V588" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <circle cx="11" cy="611" r="11" fill="var(--violet)"/>
+      <text x="11" y="615.5" text-anchor="middle" class="n">2</text>
+      <text x="30" y="616" text-anchor="start" class="h">Some tones came out weak</text>
+      <rect x="2.0" y="662.2" width="8.7" height="33.8" fill="var(--violet)"/>
+      <rect x="16.1" y="683.0" width="8.7" height="13.0" fill="var(--amber)"/>
+      <rect x="30.2" y="688.1" width="8.7" height="7.9" fill="var(--violet)"/>
+      <rect x="44.2" y="672.5" width="8.7" height="23.5" fill="var(--violet)"/>
+      <rect x="58.3" y="663.4" width="8.7" height="32.6" fill="var(--violet)"/>
+      <rect x="72.4" y="650.6" width="8.7" height="45.4" fill="var(--amber)"/>
+      <rect x="86.5" y="642.3" width="8.7" height="53.7" fill="var(--violet)"/>
+      <rect x="100.6" y="645.9" width="8.7" height="50.1" fill="var(--violet)"/>
+      <rect x="114.7" y="645.5" width="8.7" height="50.5" fill="var(--violet)"/>
+      <rect x="128.8" y="651.6" width="8.7" height="44.4" fill="var(--amber)"/>
+      <rect x="142.8" y="668.3" width="8.7" height="27.7" fill="var(--violet)"/>
+      <rect x="156.9" y="680.1" width="8.7" height="15.9" fill="var(--violet)"/>
+      <rect x="171.0" y="688.5" width="8.7" height="7.5" fill="var(--violet)"/>
+      <rect x="185.1" y="682.9" width="8.7" height="13.1" fill="var(--amber)"/>
+      <rect x="199.2" y="666.3" width="8.7" height="29.7" fill="var(--violet)"/>
+      <rect x="213.2" y="654.5" width="8.7" height="41.5" fill="var(--violet)"/>
+      <rect x="227.3" y="653.5" width="8.7" height="42.5" fill="var(--violet)"/>
+      <rect x="241.4" y="649.8" width="8.7" height="46.2" fill="var(--amber)"/>
+      <rect x="255.5" y="650.5" width="8.7" height="45.5" fill="var(--violet)"/>
+      <rect x="269.6" y="662.1" width="8.7" height="33.9" fill="var(--violet)"/>
+      <rect x="283.7" y="667.9" width="8.7" height="28.1" fill="var(--violet)"/>
+      <rect x="297.8" y="677.7" width="8.7" height="18.3" fill="var(--amber)"/>
+      <rect x="311.8" y="692.0" width="8.7" height="4.0" fill="var(--violet)"/>
+      <rect x="325.9" y="683.7" width="8.7" height="12.3" fill="var(--violet)"/>
+      <path d="M-2 696.5H342" stroke="var(--ink)"/>
+      <text x="2" y="718" text-anchor="start" class="s">the echo cancelled part of them</text>
+      <path d="M170.0 730V756" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <circle cx="11" cy="779" r="11" fill="var(--violet)"/>
+      <text x="11" y="783.5" text-anchor="middle" class="n">3</text>
+      <text x="30" y="784" text-anchor="start" class="h">Blocks, repaired and tested</text>
+      <rect x="0.0" y="798" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M19.8 823.8l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="57.7" y="798" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M77.5 823.8l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="115.3" y="798" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M135.2 823.8l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="173.0" y="798" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <path d="M193.8 818.8l10 10m0-10l-10 10" fill="none" stroke="var(--red)" stroke-width="2"/>
+      <rect x="230.7" y="798" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M250.5 823.8l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <rect x="288.3" y="798" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--green)" stroke-width="1.5"/>
+      <path d="M308.2 823.8l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
+      <text x="2" y="867.667" text-anchor="start" class="s">a block that fails is reported as lost</text>
+      </svg>
+    <figcaption>
+      Drawn to explain, not from a recording. The numbers match the three steps below.
+    </figcaption>
+  </figure>
 
   <div class="plain-steps">
     <article>
@@ -347,49 +590,45 @@
   <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
   <p class="route-intro">
     Two copies of your app find each other by sound and swap short messages,
-    such as a contact card. Your app hears back when a message is confirmed. On one desk, a Mac
-    did this with each of two Android phones, a Pixel 7a and a Moto G, and the phones did it with each other. Live sound on an iPhone is not
-    ready.
+    such as a contact card. Your app hears back when a message is confirmed. A
+    small library, <code>SoundMessenger</code>, does this on a Mac and on Android.
+    It is new and was tested in simulation only. With real sound, the parts below
+    it linked a Mac with each of two Android phones on one desk, and the phones
+    with each other. Live sound on an iPhone is not ready.
   </p>
 
   <div class="integration-grid">
     <article class="integration-card">
       <p class="label">Swift · Mac</p>
       <h3>Connect and send</h3>
-      <pre><code>import Cyrinx
+      <pre><code>import CyrinxMessaging
 
-let route = try LiveLinkAudioIO.plan(
-    speakers: .both, capture: .automatic)
-let link = try SoundLink(
-    sendProfile: 12, receiveProfile: 14,
-    microphones: route.captureChannels.count)
-let audio = try LiveLinkAudioIO(
-    link: link.handle, route: route)
-try audio.start()
-try link.start()
+let messenger = SoundMessenger()
+try await messenger.start()
 
-var cardSent = false
-
-// About 100 times a second, on one thread:
-for event in link.update() {
+var partner: SoundMessenger.Connection?
+for await event in messenger.events {
     switch event {
-    case .connected:
-        if !cardSent {
-            cardSent = true
-            try link.send(myCard)
-        }
-    case .received(let bytes): show(bytes)
-    case .delivered: showTick()
-    case .notDelivered(_, let mayHaveArrived):
-        offerToRetry(mayHaveArrived)
-    default: break // see the guide
+    case .connected(let connection)
+        where partner == nil:
+        try await messenger.send(
+            myCard, on: connection)
+        partner = connection
+    case .received(let message, let from)
+        where from == partner:
+        show(message)
+    case .sent(_, let outcome):
+        // delivered, notDelivered,
+        // unconfirmed or cancelled
+        tell(outcome)
+    default: break
     }
 }</code></pre>
       <p class="code-note">
-        Shortened: the guide adds microphone permission, errors and how to
-        finish. <code>SoundLink</code> is one file that you copy into your app.
-        <code>show</code>, <code>showTick</code> and <code>offerToRetry</code>
-        are yours to write.
+        The library opens the microphone and speaker, finds the other device and
+        connects. The same calls exist in Kotlin for Android. <code>show</code>
+        and <code>tell</code> are yours to write. The guide adds permissions,
+        errors and how to stop.
       </p>
     </article>
 
@@ -411,13 +650,13 @@ for event in link.update() {
       <h3>Know before you ship</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
-        <li>It connects to any device nearby using matching Cyrinx settings, and nothing proves whose it is, so ask before you save anything</li>
+        <li>It connects to any device nearby that uses Cyrinx with the same settings, and nothing proves whose it is, so ask before you save anything</li>
         <li>It is on the main branch, not in a release, and can change</li>
-        <li>On Android you build it from source and work from the sample app’s code</li>
+        <li>On Android you build it from source: there is no package to download</li>
       </ul>
       <p class="start-link">
         <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md">Follow the step-by-step guide</a>
-        for the Mac, with first steps for Android. It starts with a silent example you can run.
+        for Mac and Android. It starts with a silent example you can run.
       </p>
     </article>
   </div>
