@@ -105,7 +105,7 @@ _Static_assert(SRX_SCAN_BEHIND >= SRX_CHIRP_LEN + 2u * SRX_PEAK_LAGS, "the peak 
 
 /* A sound goes on when a later guard interval is received with at least this share of the power of the first
  * one. Being wrong about it costs computing time or a later report, not a frame. */
-#define SRX_GUARD_SHARE 0.4
+#define SRX_GUARD_SHARE 0.15
 
 typedef struct {
     uint64_t stored_index; /* ring frames stored before the gap */

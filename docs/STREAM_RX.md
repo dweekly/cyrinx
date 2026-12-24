@@ -179,7 +179,7 @@ missing. If some blocks were read, that happens at once. If none was, the
 audio may as well be the start of a longer frame, and trying would waste a
 second or more of processor time on every one of those. So the receiver first
 listens whether the sound goes on: whether, where a longer profile would have
-its next guard interval, the audio repeats itself with at least 0.4 of the
+its next guard interval, the audio repeats itself with at least 0.15 of the
 power of the frame's first guard. It tries only if not. A wrong guess costs
 computing or a later report, never a frame that would have been read
 otherwise. Nothing marks a profile yet; it is meant for profile 17.
