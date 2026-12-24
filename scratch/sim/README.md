@@ -1,14 +1,20 @@
-# Synthetic channel tester
+# Channel simulator
 
 ## In plain English
 
-This plays the modem's own signal through made-up echoes on a computer and reports
-what breaks it. The echoes can move, because a phone in a hand changes how far each
-echo travels. There is no room here and no hardware. A failure is a reason to look
-closer. A pass says nothing about whether the modem works in a real room.
+This plays the modem's own signal through echoes and noise on a computer and reports
+what breaks it. It has three levels:
 
-What it found on 2026-12-24 is in
-[docs/research/moving-echoes-2026-12-24.md](../../docs/research/moving-echoes-2026-12-24.md).
+- **One moving echo**, to find out why something fails.
+- **Random rooms**, with many echoes, several kinds of noise and a microphone that can move.
+- **Replay** of a room that was measured, compared with what really decoded there.
+
+No sound is played. A failure is a reason to look closer. A pass is not evidence that the
+modem works in a real room.
+
+What it found on 2026-12-24 is in the write-ups on
+[moving echoes](../../docs/research/moving-echoes-2026-12-24.md) and on
+[random rooms and the replay](../../docs/research/simulated-rooms-2026-12-24.md).
 
 ## Files
 
@@ -17,9 +23,13 @@ What it found on 2026-12-24 is in
 | `channel.py` | The channel: paths with a strength, polarity and changing delay, plus clock offset and white noise |
 | `core.py`, `probe.c` | Builds the C core from this checkout, with the synchronizer's decisions logged and its early-arrival fraction adjustable |
 | `attribute.py` | Says which stage lost a frame, by changing one thing and decoding again |
-| `study.py`, `report.py` | The two studies, `timing` and `motion`, and their tables |
+| `step_change.py` | Moves one echo once, at different times in the frame |
+| `rooms.py` | A random box-shaped room, five kinds of noise, and a microphone that is still or moves |
+| `replay.py` | Replays a `pair_matrix.py` recording's channel, noise and clock, and scores the prediction |
+| `study.py`, `report.py` | The studies, `timing`, `motion` and `rooms`, and their tables |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
+| `test_rooms.py`, `test_replay.py` | Checks on the rooms, and on the replay with a made-up recording |
 | `results/` | The rows and tables behind the write-up |
 
 ## Running
@@ -30,10 +40,14 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 .venv/bin/python -m pytest -q scratch/sim
 .venv/bin/python scratch/sim/study.py motion /tmp/sim/motion.jsonl
 .venv/bin/python scratch/sim/study.py timing /tmp/sim/timing.jsonl
+.venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
+.venv/bin/python scratch/sim/step_change.py
+.venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
 ```
 
-Each study took 10 to 15 minutes on four cores. An interrupted study resumes, and
+`motion` and `timing` each took 10 to 15 minutes on four cores, and `rooms` about 25. The
+recordings for `replay.py` are kept outside the repository. An interrupted study resumes, and
 refuses to continue a file that different code wrote. `scripts/test-research.sh`
 runs the tests.
 
@@ -45,10 +59,14 @@ runs the tests.
 
 ## Limits
 
-- White noise, one microphone, and two paths in the studies. Echo strength does not
-  change as a path lengthens.
-- No speaker or microphone response, clipping, distortion or phone audio processing.
-- The channel has not been checked against a recording. No retained recording has a
-  deliberately moving device.
+- `timing` and `motion` use white noise, one microphone and two paths, and echo strength
+  does not change as a path lengthens.
+- `rooms` has one microphone, no speaker or microphone response, and the same echo decay
+  at every frequency. Late echoes keep their strength as the microphone moves. It has not
+  been checked against a real room.
+- `replay` covers one session with still devices, and predicts whether a frame works much
+  better than how many of its blocks arrive.
+- Nothing here models clipping, distortion or phone audio processing, and no retained
+  recording has a deliberately moving device.
 - `core.py` edits a temporary copy of the C sources. If the synchronizer's text
   changes, the build stops and `core.INSTRUMENT` needs updating.

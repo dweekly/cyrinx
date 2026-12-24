@@ -1104,11 +1104,15 @@ successful masked mode remains labeled cover-dependent.
 
 ## Research tool — measured-channel replay simulator
 
-**Maturity:** PLANNED-SPIKE. The replay simulator is not built. Not on the
-library critical path; it exists to screen candidates for ranks 8–11 before
-hardware time is spent. A separate synthetic tester exists
-([moving echoes, 2026-12-24](docs/research/moving-echoes-2026-12-24.md)): it
-looks for conditions that break the receiver, and its passes are not evidence.
+**Maturity:** BENCH-SPIKE, in `scratch/sim/`. Not on the library critical path;
+it exists to screen candidates for ranks 8–11 before hardware time is spent.
+The replay of one garage session agreed with the real result on whether a frame
+worked in 59 of 60 informative cases, with still devices, and was poor at how many
+blocks arrive on marginal links
+([rooms and replay, 2026-12-24](docs/research/simulated-rooms-2026-12-24.md)).
+Synthetic echoes and random rooms
+([moving echoes](docs/research/moving-echoes-2026-12-24.md)) look for conditions
+that break the receiver, and their passes are not evidence.
 
 **Outcome:** replay the modem's transmit waveform through impulse responses,
 room tone and clock offsets that this project measured, for each microphone
@@ -1132,7 +1136,8 @@ carry an evidence class and support no product claim
 
 **Needs from hardware:** a pose sweep (face up, face down, upright, handheld),
 each with a sweep, a speaker-matrix capture and a short ladder, because replay
-cannot invent a pose nobody measured.
+cannot invent a pose nobody measured; and a phone moved by hand beside a still
+control, because no retained recording has a moving device.
 
 ## Explicit deferrals
 

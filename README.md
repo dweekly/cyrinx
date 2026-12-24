@@ -422,6 +422,11 @@ swift run cyrinx-sim-bench --profile quiet --out artifacts/bench/sim-quiet.json
   of measured channels; simulated numbers only (fresh as of 2026-12-24; revisit
   when a moving phone is recorded, or when the receiver tracks the channel
   within a frame).
+- [docs/research/simulated-rooms-2026-12-24.md](docs/research/simulated-rooms-2026-12-24.md)
+  — replaying one measured garage session and comparing it with what really
+  decoded, and what noise and movement do in 100 made-up rooms (fresh as of
+  2026-12-24; revisit when a moving device is recorded, a second room is
+  replayed, or the receiver tracks the channel within a frame).
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Gate evidence, 2026-12-01](docs/research/gate-evidence-2026-12-01.md): streaming-receiver throughput, memory and allocation counts on a Mac, a Pixel 7a and a Moto G (2026); transmitter render cost against buffer deadlines into a null sink; the desk-air captures added as cross-binding replay fixtures; how each number is defined, the commands, and which C3-09 and C3-10 gate items each meets. (updated 2026-12-01; update when: a live-audio render or capture measurement is made, a release-build APK is measured, or the decoder's allocations move into the receiver's allocator)
