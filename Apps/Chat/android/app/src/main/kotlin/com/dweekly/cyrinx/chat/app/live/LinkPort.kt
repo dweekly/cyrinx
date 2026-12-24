@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.audio.LinkEvent
+import com.dweekly.cyrinx.audio.LinkMailboxEntry
 
 /**
  * The part of the C live link's public API (cyrinx_link.h, through cyrinx-audio's [LiveLink])
@@ -27,8 +28,8 @@ interface LinkPort {
 
     fun pollEvent(): LinkEvent?
 
-    /** The oldest message in the mailbox, as (transfer, length), or null. */
-    fun mailboxPeek(): Pair<Long, Int>?
+    /** The oldest message in the mailbox and the connection it arrived on, or null. */
+    fun mailboxPeek(): LinkMailboxEntry?
 
     /** The message's bytes, removed from the mailbox; null when the claim failed. */
     fun claim(transfer: Long): ByteArray?

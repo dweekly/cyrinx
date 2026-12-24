@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 internal object LinkNative {
     const val EVENT_LONGS = 22
     const val SNAPSHOT_LONGS = 23
+    const val MAILBOX_LONGS = 5
 
     @JvmStatic external fun linkCreate(
         bearer: Int,
@@ -40,13 +41,21 @@ internal object LinkNative {
 
     @JvmStatic external fun linkDisconnect(handle: Long): Int
 
-    @JvmStatic external fun linkSend(handle: Long, payload: ByteArray, flags: Int, outCommand: LongArray): Int
+    @JvmStatic external fun linkSend(
+        handle: Long,
+        connection: Long,
+        payload: ByteArray,
+        flags: Int,
+        outCommand: LongArray,
+    ): Int
 
     @JvmStatic external fun linkCancel(handle: Long, transfer: Long): Int
 
     @JvmStatic external fun linkService(handle: Long): Int
 
     @JvmStatic external fun linkPollEvent(handle: Long, out: LongArray, sha256: ByteArray): Int
+
+    @JvmStatic external fun linkMailboxPeek(handle: Long, out: LongArray): Int
 
     @JvmStatic external fun linkClaim(handle: Long, transfer: Long, out: ByteArray, outLength: IntArray): Int
 

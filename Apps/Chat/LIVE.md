@@ -107,8 +107,6 @@ versions.
 - Sequence scope is one link connection: a new connection restarts sequences
   at 1 at both ends (the Mac chat model still numbers its rows with its own
   counter; the Android rows take the wire sequence).
-- Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
-  whose events were lost to a full link event queue stays in the mailbox.
 - Android: leaving the app (not rotating) for 10 seconds ends the live session,
   or for 120 seconds when the app itself opened the contacts app or the photo
   picker;
@@ -136,9 +134,6 @@ They count from the connection to the receipt. No picture has crossed the air ye
 | 32,400 bytes, three parts of 10,800 | 116 s | 87 s |
 | 32,400 bytes, one part | 108 s | 43 s |
 
-Phone to phone also needs a receiver that listens for the format phones send, which
-this app does not have yet.
-
 ## Running it
 
 Tests without sound:
@@ -162,9 +157,9 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
-To try the Android app, you need an Android phone and a Mac running Cyrinx Chat in live mode, built from
-this repository (below). **Two Android phones can't chat with each other yet**: neither listens for the
-format the other sends. To install the phone's app without a computer: open the latest successful
+To try the Android app, you need an Android phone and a second device: another Android phone with the same
+version of the app, or a Mac running Cyrinx Chat in live mode, built from this repository (below). Two phones
+have connected and exchanged texts with the project's test app, but not yet with this one. To install the phone's app without a computer: open the latest successful
 `linux-gates` run on `main` in this repository's Actions tab, sign in to GitHub, download
 `cyrinx-chat-android-preview`, unpack it, open the APK on an Android phone (9 or newer) and allow the
 installation. Tap "Chat by sound" and allow the microphone. Nothing listens or plays before that tap.
@@ -189,6 +184,5 @@ directory) and `chat.live.seconds`.
 
 - The link: a way to ask for a connection to a chosen peer, a link-quality
   estimate the chat could show as its budget, and a liveness check.
-- cyrinx-audio: expose `cyrinx_link_mailbox_peek`.
 - The contract: a reason vocabulary that includes the link's endings, and a
   way to say "no budget known".
