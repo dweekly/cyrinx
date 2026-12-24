@@ -200,6 +200,12 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkStop(JNIEnv 
     return from(ptr) ? cyrinx_link_stop(from(ptr)->link, NULL) : CYRINX_STATUS_ERR_INVALID_ARGUMENT;
 }
 
+JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkDisconnect(JNIEnv *env, jclass cls, jlong ptr) {
+    (void)env;
+    (void)cls;
+    return from(ptr) ? cyrinx_link_disconnect(from(ptr)->link, NULL) : CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+}
+
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkSend(JNIEnv *env, jclass cls, jlong ptr,
                                                                         jbyteArray payload, jint flags,
                                                                         jlongArray out_command) {

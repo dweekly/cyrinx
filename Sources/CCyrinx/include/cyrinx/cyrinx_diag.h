@@ -54,7 +54,7 @@
  * The producer never overwrites a record the consumer has not drained.
  *
  * Kinds 12 and 13 are reserved for the streaming receiver's event and
- * snapshot (cyrinx_stream_rx.h, C3-09, not yet on main).
+ * snapshot (cyrinx_stream_rx.h). No function writes them yet.
  */
 #ifndef CYRINX_DIAG_H
 #define CYRINX_DIAG_H

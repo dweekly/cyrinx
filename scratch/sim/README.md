@@ -1,0 +1,75 @@
+# Channel simulator
+
+## In plain English
+
+This plays the modem's own signal through echoes and noise on a computer and reports
+what breaks it. It has three levels:
+
+- **One moving echo**, to find out why something fails.
+- **Random rooms**, with many echoes, several kinds of noise and a microphone that can move.
+- **Replay** of a room that was measured, compared with what really decoded there.
+
+No sound is played. A failure is a reason to look closer. A pass is not evidence that the
+modem works in a real room.
+
+What it found on 2026-12-24 is in the write-ups on
+[moving echoes](../../docs/research/moving-echoes-2026-12-24.md) and on
+[random rooms and the replay](../../docs/research/simulated-rooms-2026-12-24.md).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `channel.py` | The channel: paths with a strength, polarity and changing delay, plus clock offset and white noise |
+| `core.py`, `probe.c` | Builds the C core from this checkout, with the synchronizer's decisions logged and its early-arrival fraction adjustable |
+| `attribute.py` | Says which stage lost a frame, by changing one thing and decoding again |
+| `step_change.py` | Moves one echo once, at different times in the frame |
+| `rooms.py` | A random box-shaped room, five kinds of noise, and a microphone that is still or moves |
+| `replay.py` | Replays a `pair_matrix.py` recording's channel, noise and clock, and scores the prediction |
+| `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices` and `mics`, and their tables |
+| `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
+| `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
+| `test_rooms.py`, `test_replay.py` | Checks on the rooms, and on the replay with a made-up recording |
+| `results/` | The rows and tables behind the write-up |
+
+## Running
+
+From the repository root, with numpy, scipy and pytest in `.venv` and a C compiler:
+
+```sh
+.venv/bin/python -m pytest -q scratch/sim
+.venv/bin/python scratch/sim/study.py motion /tmp/sim/motion.jsonl
+.venv/bin/python scratch/sim/study.py timing /tmp/sim/timing.jsonl
+.venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
+.venv/bin/python scratch/sim/study.py devices /tmp/sim/devices.jsonl
+.venv/bin/python scratch/sim/study.py mics /tmp/sim/mics.jsonl
+.venv/bin/python scratch/sim/study.py report /tmp/sim
+.venv/bin/python scratch/sim/step_change.py
+.venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
+```
+
+`motion` and `timing` each took 10 to 15 minutes on four cores, and `rooms` about 25. The
+recordings for `replay.py` are kept outside the repository. An interrupted study resumes, and
+refuses to continue a file that different code wrote. `scripts/test-research.sh`
+runs the tests.
+
+## When a test in `test_cases.py` fails
+
+- **A known failure now decodes.** Good news: move the case to `survives` in
+  `cases.json`, so that it stays fixed.
+- **A surviving case broke.** The receiver got worse at something it could do.
+
+## Limits
+
+- `timing` and `motion` use white noise, one microphone and two paths, and echo strength
+  does not change as a path lengthens.
+- `rooms` has one microphone, the same echo decay at every frequency, and no speaker or
+  microphone response. `devices` adds a measured one, for one Mac and one Pixel. `mics`
+  adds a second microphone as good as the first, with separate noise. Late echoes keep their strength as the microphone moves. It has not
+  been checked against a real room.
+- `replay` covers one session with still devices, and predicts whether a frame works much
+  better than how many of its blocks arrive.
+- Nothing here models clipping, distortion or phone audio processing, and no retained
+  recording has a deliberately moving device.
+- `core.py` edits a temporary copy of the C sources. If the synchronizer's text
+  changes, the build stops and `core.INSTRUMENT` needs updating.

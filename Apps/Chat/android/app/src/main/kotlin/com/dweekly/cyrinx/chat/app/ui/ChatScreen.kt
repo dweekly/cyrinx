@@ -104,6 +104,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                     messages = uiState.messages,
                     gapNotices = uiState.messageGapNotices,
                     modifier = Modifier.weight(1f),
+                    onOpeningContacts = viewModel::onOpeningSystemScreen,
                 )
                 Composer(
                     text = composerText,
@@ -113,6 +114,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                         viewModel.sendMessage(composerText)
                         composerText = ""
                     },
+                    onSendContact = viewModel::sendContact,
                 )
             } else {
                 PeerBrowser(

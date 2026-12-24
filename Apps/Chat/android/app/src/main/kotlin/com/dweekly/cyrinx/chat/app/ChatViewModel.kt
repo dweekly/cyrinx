@@ -3,6 +3,9 @@ package com.dweekly.cyrinx.chat.app
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatContent
+import com.dweekly.cyrinx.chat.ChatEnvelopeError
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
@@ -241,13 +244,19 @@ class ChatViewModel(
         ownedScope.launch { send(body) }
     }
 
+    /** Sends the person's own contact card; same rules as [sendMessage]. */
+    fun sendContact(contact: ChatContact) {
+        ownedScope.launch { send(ChatContent.Contact(contact)) }
+    }
+
     /** The composer's send; returns the accepted message id, or null when refused. */
-    internal suspend fun send(body: String): String? {
+    internal suspend fun send(body: String): String? = if (body.isEmpty()) null else send(ChatContent.Text(body))
+
+    internal suspend fun send(content: ChatContent): String? {
         val client = transportClient ?: return null
-        if (body.isEmpty()) return null
         run {
             try {
-                val idHex = client.send(body)
+                val idHex = client.send(content)
                 // Only advances after client.send() has already returned
                 // successfully -- see [nextOutgoingSequence]'s doc comment for
                 // why this mirrors, rather than reads, the transport's own
@@ -261,7 +270,7 @@ class ChatViewModel(
                 _uiState.update { current ->
                     val withMessage =
                         if (senderIdHex != null) {
-                            current.withOutgoingQueuedIfAbsent(idHex, sequence, body, senderIdHex, sentAtMs)
+                            current.withOutgoingQueuedIfAbsent(idHex, sequence, content, senderIdHex, sentAtMs)
                         } else {
                             current
                         }
@@ -296,6 +305,10 @@ class ChatViewModel(
                 return idHex
             } catch (e: ChatTransportError) {
                 _uiState.update { it.copy(transientError = e.message ?: "Send failed") }
+                return null
+            } catch (_: ChatEnvelopeError) {
+                // The simulated transport reports an over-long or malformed message this way.
+                _uiState.update { it.copy(transientError = "This message can't be sent. Try a shorter one.") }
                 return null
             }
         }
@@ -388,25 +401,35 @@ class ChatViewModel(
         // A short stop (screen flicker, a dialog) is tolerated; a stop that lasts ends the session.
         synchronized(this) {
             backgroundJob?.cancel()
+            val graceMs = if (returnExpected) SYSTEM_SCREEN_GRACE_MS else BACKGROUND_GRACE_MS
+            returnExpected = false
             backgroundJob =
                 teardownScope.launch {
-                    kotlinx.coroutines.delay(BACKGROUND_GRACE_MS)
+                    kotlinx.coroutines.delay(graceMs)
                     val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient } ?: return@launch
-                    liveLog("chat live ended: in the background for ${BACKGROUND_GRACE_MS / 1000} s")
+                    liveLog("chat live ended: in the background for ${graceMs / 1000} s")
                     client.disconnect()
                 }
         }
     }
 
+    /** A system screen, such as the new-contact screen, is opening from this app and the person will
+     * come back: the next stop gets [SYSTEM_SCREEN_GRACE_MS]. */
+    fun onOpeningSystemScreen() {
+        synchronized(this) { returnExpected = true }
+    }
+
     /** Back in the foreground before the grace ran out: the session continues. */
     fun onForegrounded() {
         synchronized(this) {
+            returnExpected = false
             backgroundJob?.cancel()
             backgroundJob = null
         }
     }
 
     private var backgroundJob: kotlinx.coroutines.Job? = null
+    private var returnExpected = false
 
     override fun onCleared() {
         // The live link must stop with its audio still running, then release it; that outlives
@@ -419,6 +442,10 @@ class ChatViewModel(
 
     companion object {
         const val BACKGROUND_GRACE_MS: Long = 10_000
+
+        /** Under the live link's 150 s connection timeout: Android may give a stopped app silence
+         * instead of the microphone, so the connection would not outlast that anyway. */
+        const val SYSTEM_SCREEN_GRACE_MS: Long = 120_000
         const val MICROPHONE_DENIED_REASON: String = "microphoneDenied"
         const val AUDIO_UNAVAILABLE_REASON: String = "audioUnavailable"
 

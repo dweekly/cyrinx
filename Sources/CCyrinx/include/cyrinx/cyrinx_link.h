@@ -189,7 +189,7 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 /* Transfer states (contract section 6). */
 #define CYRINX_LINK_TRANSFER_ACCEPTED 1u
-#define CYRINX_LINK_TRANSFER_RENDERING 2u /* sample_first: the first frame's first sample */
+#define CYRINX_LINK_TRANSFER_RENDERING 2u /* scheduled; both positions are 0 until a frame starts */
 #define CYRINX_LINK_TRANSFER_RENDERED 3u  /* sample_first..sample_end: every frame and tail */
 #define CYRINX_LINK_TRANSFER_AWAITING_RECEIPT 4u
 #define CYRINX_LINK_TRANSFER_RECEIVING 5u /* inbound: first valid block admitted */
@@ -354,7 +354,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t 
  * open transfers end cancelled, the connection goes closing and then closed
  * once the engine has told the peer (or after one turn lease). The link then
  * stops asking for new connections until the next start; the engine still
- * answers a peer that asks. Rejected (NOT_CONNECTED) with no live connection. */
+ * answers a peer that asks. Rejected (NOT_CONNECTED) with no live connection;
+ * a rejected disconnect changes nothing. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_disconnect(cyrinx_link_t *link, uint64_t *out_command);
 
 /* Worker. Do everything that is due: apply queued commands, execute the

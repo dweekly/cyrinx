@@ -93,7 +93,7 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
 ///
 /// Threads: every link call and every state change happens under one lock. `pumpOnce()` services
 /// the link; with `pumpInterval` set, `start()` runs it on a background task. Peer-supplied text
-/// reaches only `ChatMessage.body`; this type never logs or prints it.
+/// reaches only `ChatMessage.content`; this type never logs or prints it.
 public final class LiveChatTransportClient: ChatTransportClient, @unchecked Sendable {
     public let events: AsyncStream<ChatEvent>
 
@@ -123,8 +123,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private var scopeConnection: UInt64?
     private var stopAccepted = false
     private var outgoing: [Outgoing] = []
-    private var seenMessageIds: [Data] = []
-    private var seenMessageIdSet: Set<Data> = []
+    /// The ids of every message shown. Never forgotten: a repeat would make two rows with one key.
+    private var deliveredIds: Set<Data> = []
     private var lastDeliveredSequence: [Data: UInt64] = [:]
     private var diagnosticsState = LiveChatDiagnostics()
 
@@ -149,8 +149,6 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         }
     }
 
-    /// How many received message ids are remembered for duplicate suppression.
-    static let seenMessageIdLimit = 4096
     /// The largest forward jump in a sender's sequence that is accepted (and shown as a gap).
     static let maxSequenceJump: UInt64 = 1024
 
@@ -238,7 +236,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         if needsDrain { await drainAndShutDown() }
     }
 
-    public func send(body: String) async throws -> String {
+    public func send(content: ChatContent) async throws -> String {
         try lock.withLock {
             if terminal { throw ChatSimulatedTransportError.terminal }
             switch connection {
@@ -249,7 +247,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             let messageId = Data(randomBytes(ChatEnvelope.messageIdLength))
             let envelope = ChatEnvelope(
                 messageId: messageId, senderId: Self.wireBytes(localWireId), sequence: nextSequence,
-                body: body)
+                content: content)
             let encoded = [UInt8](try ChatEnvelopeCodec.encode(envelope))
             guard encoded.count <= port.maxMessageBytes else {
                 throw LiveChatTransportError.envelopeTooLarge(
@@ -517,8 +515,10 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         guard let peer = connectionPeer, envelope.senderId == Self.wireBytes(peer) else {
             return drop("senderMismatch")
         }
-        guard !seenMessageIdSet.contains(envelope.messageId) else { return drop("duplicate") }
-        remember(envelope.messageId)
+        guard !deliveredIds.contains(envelope.messageId) else { return drop("duplicate") }
+        // An id already used by one of our own messages would make two rows with one key.
+        let idHex = Self.hex(envelope.messageId)
+        guard !outgoing.contains(where: { $0.idHex == idHex }) else { return drop("idCollision") }
         let last = lastDeliveredSequence[envelope.senderId] ?? 0
         guard envelope.sequence > last else { return drop("staleSequence") }
         // A forged envelope with a huge sequence would make every later real one stale.
@@ -528,8 +528,10 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             emit(.messageGap(fromSequence: last + 1, toSequence: envelope.sequence - 1))
         }
         lastDeliveredSequence[envelope.senderId] = envelope.sequence
+        deliveredIds.insert(envelope.messageId)
         let message = ChatMessage(
-            id: envelope.messageId, sequence: envelope.sequence, direction: .incoming, body: envelope.body,
+            id: envelope.messageId, sequence: envelope.sequence, direction: .incoming,
+            content: envelope.content,
             senderPeerIdHex: Self.hex(envelope.senderId), sentAtWallClockMs: nowWallClockMs(),
             status: .delivered)
         diagnosticsState.inbound.append(
@@ -538,14 +540,6 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                 senderIdHex: Self.hex(envelope.senderId), envelopeSHA256: Self.hex(Self.sha256(bytes)),
                 envelopeBytes: bytes.count, linkTransfer: transfer))
         emit(.messageReceived(message))
-    }
-
-    private func remember(_ id: Data) {
-        seenMessageIds.append(id)
-        seenMessageIdSet.insert(id)
-        if seenMessageIds.count > Self.seenMessageIdLimit {
-            seenMessageIdSet.remove(seenMessageIds.removeFirst())
-        }
     }
 
     /// The contract's terminal sweep (CONTRACT.md 2, "Lifecycle cancellation"), then the link stop.
