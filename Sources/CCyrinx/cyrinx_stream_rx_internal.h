@@ -28,4 +28,12 @@ void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags
  * is only searching. */
 bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
 
+/* Worker. Give up that frame, which the caller knows is something else, and search again from `resume`
+ * (or just past the detection, if later). Without this a real frame that follows would go unnoticed
+ * until the false one's whole length had been received. The audio since then is still held. */
+void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume);
+
+/* Worker. Where the chirp of a frame cut off by a gap started, if there was one since the last call. */
+bool cyrinx_internal_stream_rx_take_cut(cyrinx_stream_rx_t *rx, uint64_t *out_start);
+
 #endif /* CYRINX_STREAM_RX_INTERNAL_H */

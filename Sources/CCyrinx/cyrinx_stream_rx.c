@@ -150,6 +150,8 @@ struct cyrinx_stream_rx {
     uint64_t preroll;   /* FRAME_PENDING: extra decode lead, SRX_PREROLL when the primary did not confirm */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
+    int cut; /* a gap cut off a frame whose chirp started at cut_start */
+    uint64_t cut_start;
     uint64_t suppressed_candidates;
     uint64_t suppressed_duplicates;
     uint32_t reacquiring;
@@ -1221,6 +1223,11 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                 rx->process_blocked += 1;
                 return CYRINX_STATUS_ERR_BUSY;
             }
+            uint64_t start = 0;
+            if (cyrinx_internal_stream_rx_candidate(rx, &start)) {
+                rx->cut = 1;
+                rx->cut_start = start;
+            }
             srx_abandon_pending(rx);
             uint32_t slot = 0;
             cyrinx_stream_rx_event_t *event = srx_queue_tail(rx, &slot);
@@ -1280,6 +1287,23 @@ bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t 
         return false;
     }
     *out_start = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
+    return true;
+}
+
+void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume) {
+    if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
+        return;
+    }
+    rx->frames_abandoned += 1;
+    srx_resume_after(rx, resume);
+}
+
+bool cyrinx_internal_stream_rx_take_cut(cyrinx_stream_rx_t *rx, uint64_t *out_start) {
+    if (!rx->cut) {
+        return false;
+    }
+    rx->cut = 0;
+    *out_start = rx->cut_start;
     return true;
 }
 
