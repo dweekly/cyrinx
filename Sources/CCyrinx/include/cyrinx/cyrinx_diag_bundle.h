@@ -98,7 +98,8 @@ typedef struct cyrinx_diag_bundle_source {
  * bytes; have a known time domain, a zero time in domain 0 and zero flags;
  * have a sequence number above the previous record's, below the counters'
  * next_sequence and within the numbers they count as drained, discarded or
- * dropped (so counters read before the drain are refused); and, for a session commit, carry no identity the
+ * dropped (which refuses counters read before the drain, unless their
+ * totals could also have come after it); and, for a session commit, carry no identity the
  * recorder removes. Anything else is INVALID_ARGUMENT, as are repeated
  * source ids. A source over CYRINX_DIAG_BUNDLE_MAX_BYTES is UNSUPPORTED.
  *

@@ -109,8 +109,10 @@ asks for at most one transmission at a time.
   publish `PEER_UPDATED` only when an advertised field (nonce, capability
   hash, version range, security, flags) changed, or, if nothing changed, as
   a liveness refresh at most once per half `peer_expiry_ticks`, plus the first
-  beacon after a failed connection, so a host that lost one peer hears at once
-  of another that is there. Each change
+  beacon after a connection failed because its peer went silent
+  (`ASSOCIATION_TIMEOUT`, `LINK_TIMEOUT`), so a host that lost one peer hears at
+  once of another that is there. A refusal does not count: a host that connects
+  to whatever is reported would meet it again at beacon rate. Each change
   carries the whole observation (see the header), and the snapshot gives the
   tick and generation of each peer's last publication. A peer not heard for
   `peer_expiry_ticks` is removed (`PEER_LOST`, `PEER_EXPIRED`), checked before
@@ -138,7 +140,7 @@ they do not stop spoofing.
 |---|---|---|
 | Filling the peer table with invented ids | At most four new peers admitted per beacon interval (the rest counted in `peers_ignored`); when the table of eight is full a newcomer evicts the peer silent longest, preferring one heard only once (`PEER_LOST`, `PEER_EVICTED`, counted in `peers_evicted`) | A sustained flood still churns the table at four peers per interval and can evict a real peer that has been silent longer than the invented ones |
 | Forcing identity renewal with our wire id | Renewal only after two collision reports within `peer_expiry_ticks` (so a genuine twin, heard once per transmit cycle, still triggers it), and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
-| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
+| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails by silence, which takes at least two unanswered requests or `link_timeout_ticks` | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
@@ -193,10 +195,12 @@ zero). Connection ids are unique within an epoch.
   (`PEER_UPDATED`), so the host can turn to it. A device that restarts comes
   back under a new wire id, so this is how the other side stops calling the
   old one. The last request must be older than `establish_retry_ticks` and
-  than two control messages with their latency, which covers an acceptance
-  sent at once. This is an exception to the full reply window below: a peer that takes
-  longer to answer, after that much silence, finds its acceptance ignored and
-  ends its side at its link timeout. The endpoint that accepts a request becomes the
+  than two control messages with their latency. That covers an acceptance sent
+  at once by a peer whose control messages are no longer than this endpoint's,
+  even if it had one on the air first. This is an exception to the full reply
+  window below: a peer that takes longer to answer, or has a much longer
+  `control_airtime_ticks`, may after that much silence find its acceptance
+  ignored; unless another request follows, it ends its side at its link timeout. The endpoint that accepts a request becomes the
   *responder*; the requester whose request was accepted becomes the
   *initiator*. The acceptance repeats the request's association id, so the roles are
   complementary by construction. When both endpoints request at once, only
@@ -291,7 +295,9 @@ zero). Connection ids are unique within an epoch.
   twice `turn_latency_ticks` plus `turn_lease_ticks` from its end (one
   transmission the responder may already have on the air, then a compatible
   responder's acceptance); a retry that listen-before-talk defers never
-  shortens that, and after the last request only that window is armed. No transmission starts once a deadline the timer would act on has
+  shortens that, and after the last request only that window is armed. The one
+  thing that cuts it short is giving up a silent peer for another one heard,
+  described under "Association and election" above. No transmission starts once a deadline the timer would act on has
   passed, whatever input runs first. An idle grant that
   went unanswered is followed by one with the full lease, in case the
   responder's airtime bound needed more.
@@ -580,7 +586,7 @@ no globals and starts no threads.
    liveness without a commit and the snapshot exposes only published
    observations; a liveness `PEER_UPDATED` is published at most once per half
    expiry (decided by the session coordinator after a security review), plus
-   once per peer after a connection fails.
+   once per peer after a connection fails because its peer went silent.
 7. **Observations in `failed`.** Discovery is meaningful only while running
    (section 4), so a failed run neither beacons nor expires peers; its peers
    stay in the snapshot until stopping removes them with `RUN_ENDED`.

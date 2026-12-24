@@ -1055,8 +1055,10 @@ static void handle_commit(cyrinx_link_t *link, const cyrinx_session_event_t *ev)
                 e->peer_wire_id = (uint32_t)c->value;
                 e->value = (c->value >> 32) & 0xFFFFu;
             }
-            if (!conn_live(link)) {
-                link->candidate_handle = c->handle; /* CONNECT once this step is over */
+            if (!conn_live(link) && !link->connect_due) {
+                /* CONNECT once this step is over. The first of several is kept: it may be the one whose
+                 * beacon ended an attempt to reach a silent peer. */
+                link->candidate_handle = c->handle;
                 link->connect_due = 1;
             }
             break;
@@ -1809,11 +1811,12 @@ static void apply_disconnect(cyrinx_link_t *link, command_t *cmd) {
 /* Ask the engine to associate with the peer it reported, when there is no
  * live connection. Both endpoints may ask; the engine elects the roles. */
 static void maybe_connect(cyrinx_link_t *link) {
-    if (!link->connect_due || !link->auto_connect || link->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING ||
+    const int due = link->connect_due;
+    link->connect_due = 0; /* also when the peer connected first: by the end of that, the report is old */
+    if (!due || !link->auto_connect || link->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING ||
         conn_live(link) || link->candidate_handle == 0) {
         return;
     }
-    link->connect_due = 0;
     cyrinx_session_input_t in;
     input_init(&in, CYRINX_SESSION_INPUT_CONNECT, link->now);
     in.handle = link->candidate_handle;

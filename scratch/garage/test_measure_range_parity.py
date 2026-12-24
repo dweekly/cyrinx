@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import rangefind as R
-from test_rangefind import AT_THE_EDGE, BESIDE_A_BLANK, BLANKED, _recordings
+from test_rangefind import AT_THE_EDGE, BESIDE_A_BLANK, BLANKED, ON_A_SLOPE, _recordings
 
 M = pytest.importorskip("measure_c")
 
@@ -89,8 +89,9 @@ def test_the_c_chain_matches_rangefind(lib, distance, variant):
 def test_blanked_stretches_and_edges_match_rangefind(lib):
     rx, mask = BLANKED
     beside, beside_mask = BESIDE_A_BLANK
+    slope, slope_mask = ON_A_SLOPE
     for recording, count, around in ((rx, 1, mask), (rx, 1, []), (beside, 1, beside_mask), (beside, 1, []),
-                                     (AT_THE_EDGE, 4, [])):
+                                     (slope, 2, slope_mask), (AT_THE_EDGE, 4, [])):
         recording = np.asarray(recording, np.float32).astype(np.float64)
         got, _ = M.chirp_arrivals(recording, True, count, A_PERIOD, mask=np.array(around))
         want = R.arrivals(recording, True, count, mask_around=around)

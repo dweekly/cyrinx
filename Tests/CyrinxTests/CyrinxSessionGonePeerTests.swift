@@ -94,7 +94,7 @@ struct CyrinxSessionGonePeerTests {
     /// The connection's state once another device's beacon has been heard, `ticks` from now.
     private static func other(_ pair: HandPair, after ticks: UInt64) -> UInt32 {
         pair.engine.now += ticks
-        pair.note(pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1)))
+        pair.note(pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1, flags: 1)))
         return pair.connection.state
     }
 
@@ -121,6 +121,43 @@ struct CyrinxSessionGonePeerTests {
         }
     }
 
+    @Test("A request counts as hearing the device even when the peer table admits nobody")
+    func aRequestCountsWithoutAPeerEntry() throws {
+        let pair = try Self.calling { $0.peer_expiry_ticks = 5000 }
+        pair.engine.now += 5000
+        for sender in UInt32(0x60)..<0x64 { pair.engine.receive(makeBeacon(sender: sender, nonce: 1)) }
+        let request = makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690)
+        pair.hear(request)
+        #expect(!pair.engine.peers().contains { $0.wire_id == pair.peerId })
+        Self.request(pair)
+        #expect(Self.other(pair, after: 10_500) == Self.waiting)
+    }
+
+    @Test("A device that takes no connections does not end the attempt")
+    func aDeviceThatDoesNotAcceptIsNoAlternative() throws {
+        let pair = try Self.calling()
+        pair.engine.now += 24_000
+        pair.engine.receive(makeBeacon(sender: 0x66, nonce: 1))
+        #expect(pair.connection.state == Self.waiting)
+        #expect(Self.other(pair, after: 1) == Self.failed)
+    }
+
+    @Test("A refused connection is not followed by a report of the peer that refused")
+    func aRefusalIsNotRetriedAtBeaconRate() throws {
+        let pair = try HandPair(peerId: 1)
+        _ = pair.connect()
+        Self.request(pair)
+        // Security 1 in the acceptance: unsupported.
+        pair.hear(
+            makeAssociation(
+                request: false, sender: pair.peerId, target: pair.local, tag: pair.tag, security: 1))
+        #expect(pair.connection.state == Self.failed)
+        let generation = pair.engine.snapshot().generation
+        pair.engine.now += 100
+        pair.engine.receive(makeBeacon(sender: pair.peerId, nonce: 7))
+        #expect(pair.engine.snapshot().generation == generation)
+    }
+
     @Test("An acceptance sent at once is still taken, a later one is ignored")
     func theAnswerHasTimeToArrive() throws {
         // Latency 2,000 and airtime 3,200: a message the peer had on the air, then its acceptance.
@@ -137,9 +174,9 @@ struct CyrinxSessionGonePeerTests {
     @Test("The device that was heard is reported after the attempt's end, so the host can turn to it")
     func theOtherDeviceIsReportedLast() throws {
         let pair = try Self.calling()
-        pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1))
+        pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1, flags: 1))
         pair.engine.now += 10_000
-        pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1))
+        pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1, flags: 1))
         #expect(pair.connection.state == Self.waiting)
         let cursor = pair.engine.subscribe().0.handle
         func changes() -> [(kind: UInt32, wire: UInt64)] {
@@ -158,8 +195,8 @@ struct CyrinxSessionGonePeerTests {
         // The third is reported when next heard, once, though its last liveness report is recent.
         for expected in [1, 0] {
             pair.engine.now += 100
-            pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1))
-            pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1))
+            pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1, flags: 1))
+            pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1, flags: 1))
             let reports = changes().filter { $0.kind == updated }
             #expect(reports.map(\.wire) == [UInt64](repeating: 0x77, count: expected))
         }

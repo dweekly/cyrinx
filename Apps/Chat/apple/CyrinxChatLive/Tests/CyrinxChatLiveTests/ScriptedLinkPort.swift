@@ -114,14 +114,14 @@ enum Script {
         return e
     }
 
-    static func received(transfer: UInt64, id: UInt64 = 1) -> LinkPortEvent {
+    static func received(transfer: UInt64, id: UInt64 = 1, from wire: UInt32 = peer) -> LinkPortEvent {
         var e = LinkPortEvent(kind: LinkConstants.eventTransfer)
         e.direction = LinkConstants.directionInbound
         e.transfer = transfer
         e.state = LinkConstants.transferTerminal
         e.outcome = LinkConstants.outcomeReceived
         e.connection = id
-        e.peerWireId = peer
+        e.peerWireId = wire
         return e
     }
 

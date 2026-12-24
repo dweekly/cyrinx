@@ -133,7 +133,11 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
         if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
             retire(session, conn->peer_wire_id, conn->association);
         }
-        for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && state == CYRINX_SESSION_CONNECTION_FAILED; i++) {
+        /* The peer went silent: tell the host of the others, and of it, when next heard. Not after a refusal,
+         * which a host that connects to whatever is reported would run into again at once. */
+        bool silent = reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT ||
+                      reason == CYRINX_SESSION_REASON_LINK_TIMEOUT;
+        for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && silent; i++) {
             session->peers[i].report_due = true;
         }
     }
@@ -436,6 +440,9 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
     }
+    if (request->sender == conn->peer_wire_id) {
+        conn->target_heard = session->now;
+    }
     session_peer_t *peer = session_find_peer(session, request->sender);
     if (peer == NULL) {
         /* A request is an addressed beacon: a requester has stopped
@@ -457,9 +464,6 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         }
     }
     peer->last_heard = session->now; /* it has stopped beaconing, but it is there */
-    if (request->sender == conn->peer_wire_id) {
-        conn->target_heard = session->now;
-    }
     if (session_connection_live(session)) {
         bool establishing = conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING;
         if (conn->peer_wire_id != request->sender || !establishing) {
@@ -686,11 +690,13 @@ bool session_connection_other_heard(cyrinx_session_engine_t *session, const sess
     const session_connection_t *conn = &session->conn;
     if (!session_connection_live(session) || !conn->requesting || session->tx_token != 0 ||
         conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || other->wire_id == conn->peer_wire_id ||
-        other->security != 0 || !version_compatible(other)) {
+        (other->flags & SESSION_BEACON_FLAG_ACCEPTING) == 0 || other->security != 0 ||
+        !version_compatible(other)) {
         return false;
     }
     /* Time for one control message the target already had on the air, then its acceptance, each decoded a
-     * latency bound later. The full reply window (reply_by) also allows for a slower peer, but it is as
+     * latency bound later, if its control messages are no longer than ours. A compatible peer's may be
+     * longer, by an amount we do not know yet. The full reply window (reply_by) allows for that, but it is as
      * long as several requests take: waiting for that is what a restarted device would be kept waiting by. */
     uint64_t answer = 2u * (session->turn_latency_ticks + session->control_airtime_ticks);
     answer = answer > session->establish_retry_ticks ? answer : session->establish_retry_ticks;

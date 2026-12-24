@@ -125,7 +125,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private var outgoing: [Outgoing] = []
     /// The ids of every message shown. Never forgotten: a repeat would make two rows with one key.
     private var deliveredIds: Set<Data> = []
-    /// By connection.
+    /// By connection. Earlier ones are kept for messages that are still to be reported.
     private var lastDeliveredSequence: [UInt64: UInt64] = [:]
     private var diagnosticsState = LiveChatDiagnostics()
 
@@ -429,9 +429,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             if connection != .connecting { setConnection(.connecting) }
         case LinkConstants.connectionActive:
             if scopeConnection != e.connection {
-                // A new connection is a new sequence scope at both ends. The last one's is kept
-                // for a message that is still to be reported.
-                lastDeliveredSequence = lastDeliveredSequence.filter { $0.key == scopeConnection }
+                // A new connection is a new sequence scope at both ends.
                 scopeConnection = e.connection
                 nextSequence = 1
             }

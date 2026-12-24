@@ -79,6 +79,9 @@ BLANKED = (chirps_at([(50_000, 0.15), (51_000, 0.2)]), [48_000.0])
 BESIDE_A_BLANK = (chirps_at([(49_999, 0.08), (50_000, 0.12)]), [47_360.0])
 """An arrival at 49,999.6 whose highest sample is the first after a blank."""
 
+ON_A_SLOPE = (chirps_at([(42_896, 0.3), (49_998, 0.08)]), [47_359.0])
+"""An arrival inside a blank, and one 7,104 samples earlier whose guard clears the sample after the blank."""
+
 AT_THE_EDGE = chirps_at([(0, 0.25), (17_760, 0.15), (35_520, 0.15), (53_280, 0.15)])
 
 
@@ -92,6 +95,11 @@ def test_an_arrival_beside_a_blank_is_not_placed_inside_it():
     rx, mask = BESIDE_A_BLANK
     assert R.arrivals(rx, True, 1)[0] < 49_999.9
     assert R.arrivals(rx, True, 1, mask_around=mask) == [50_000]
+
+
+def test_a_sample_on_a_slope_is_not_placed_by_its_neighbors():
+    rx, mask = ON_A_SLOPE
+    assert R.arrivals(rx, True, 2, mask_around=mask) == pytest.approx([42_896, 50_000], abs=0.01)
 
 
 def test_a_chirp_at_the_edge_does_not_hide_the_others():

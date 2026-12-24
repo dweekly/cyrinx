@@ -360,7 +360,8 @@ typedef enum {
      * caps_hash << 16; value = wire_id | nonce << 32 | update bits << 48
      * (CYRINX_SESSION_PEER_*). UPDATED is published only when an advertised
      * field changes, or as a liveness refresh at most once per half
-     * peer_expiry_ticks. LOST: value = wire_id; reason PEER_EXPIRED,
+     * peer_expiry_ticks, plus once after a connection fails with
+     * ASSOCIATION_TIMEOUT or LINK_TIMEOUT. LOST: value = wire_id; reason PEER_EXPIRED,
      * PEER_EVICTED or RUN_ENDED. */
     CYRINX_SESSION_CHANGE_PEER_FOUND = 3,
     CYRINX_SESSION_CHANGE_PEER_UPDATED = 4,

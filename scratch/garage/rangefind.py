@@ -133,8 +133,10 @@ def arrivals(rx, rising, max_count, mask_around=None):
                 first = i
                 break
         a, b, c = mf[first - 1], mf[first], mf[first + 1]
-        # Beside a blank there is no neighbor to place the peak by, and the estimate could fall inside.
-        denom = 0.0 if blanked[first - 1] or blanked[first + 1] else a - 2 * b + c
+        # Placed between samples only at a true peak, which the start of a stretch cleared above need not be,
+        # with both neighbors outside the blanks. Then it moves by at most half a sample.
+        placed = b >= a and b >= c and not blanked[first - 1] and not blanked[first + 1]
+        denom = a - 2 * b + c if placed else 0.0
         found.append(first + (0.5 * (a - c) / denom if denom < 0 else 0.0))
         work[max(0, peak - guard):peak + guard] = 0.0
     return np.sort(np.array(found))

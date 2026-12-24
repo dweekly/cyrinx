@@ -77,7 +77,7 @@ class LiveChatTransportClient(
     private val outgoing = ArrayList<Outgoing>()
     /** The ids of every message shown. Never forgotten: a repeat would make two rows with one key. */
     private val deliveredIds = HashSet<String>()
-    /** By connection. */
+    /** By connection. Earlier ones are kept for messages that are still to be reported. */
     private val lastDelivered = HashMap<Long, Long>()
     private val dropped = LinkedHashMap<String, Int>()
     private val inbound = ArrayList<InboundRecord>()
@@ -372,9 +372,7 @@ class LiveChatTransportClient(
             }
             LinkCodes.CONNECTION_ACTIVE -> {
                 if (scopeConnection != e.connection) {
-                    // A new connection is a new sequence scope at both ends. The last one's is kept
-                    // for a message that is still to be reported.
-                    lastDelivered.keys.retainAll { it == scopeConnection }
+                    // A new connection is a new sequence scope at both ends.
                     scopeConnection = e.connection
                     nextSequence = 1
                 }

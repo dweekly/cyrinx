@@ -76,6 +76,12 @@ import Testing
             try Diag.bundle([Diag.Source(records: later.records, counters: between)]).get()
         }
         #expect(Diag.open(try Diag.bundle([later]).get()).0 == CYRINX_STATUS_OK)
+        // Nor when records dropped since would make up the numbers.
+        var dropping = between
+        (dropping.records_dropped, dropping.first_dropped_sequence, dropping.next_sequence) = (10, 31, 41)
+        #expect(throws: Diag.Failure.self) {
+            try Diag.bundle([Diag.Source(records: later.records, counters: dropping)]).get()
+        }
     }
 
     static func withRaw(_ source: Diag.Source, sourceId: UInt32, channels: UInt32 = 2) throws -> [UInt8]? {
