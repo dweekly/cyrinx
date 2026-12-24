@@ -283,7 +283,12 @@ zero). Connection ids are unique within an epoch.
   timeout. With nothing to send, the
   first grant waits `lbt_guard_ticks` (or `idle_poll_ticks` if that is
   shorter), so that an application told of the connection just now can send
-  first. A responder that refused the timing takes
+  first. For the same reason a responder that bundles
+  ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Bundles") waits as long before
+  its first transmission after the connection became active, unless it already
+  has a message or its lease has no room to spare. In simulation, with both
+  applications sending at once on being connected, that took the mean time from
+  start to both receipts from 14.9 to 11.3 seconds. A responder that refused the timing takes
   no grant. An idle grant lends just enough for a return (the next whole lease
   unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
