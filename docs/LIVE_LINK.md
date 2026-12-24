@@ -127,8 +127,8 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 | `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receiver, both classes |
 
 While a control receiver runs, the two receivers share the microphone, so the
-link reconciles them. The control receiver runs first, and events from both
-are handled in the order their frames ended. A bulk chirp found inside a
+link reconciles them. The control receiver runs first, and what both receivers
+have finished by then is handled in the order the frames ended. A bulk chirp found inside a
 control frame the link has heard, or is playing, is dismissed, and the bulk
 receiver goes back to searching, so a real bulk frame just behind the control
 frame is still found. A bulk chirp that no control frame has explained yet

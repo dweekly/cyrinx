@@ -150,8 +150,8 @@ struct cyrinx_stream_rx {
     uint64_t preroll;   /* FRAME_PENDING: extra decode lead, SRX_PREROLL when the primary did not confirm */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
-    int cut; /* a gap cut off a frame whose chirp started at cut_start */
-    uint64_t cut_start;
+    cyrinx_internal_stream_rx_cut_fn on_cut;
+    void *on_cut_context;
     uint64_t suppressed_candidates;
     uint64_t suppressed_duplicates;
     uint32_t reacquiring;
@@ -397,8 +397,6 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->preroll = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
-    rx->cut = 0;
-    rx->cut_start = 0;
     rx->suppressed_candidates = 0;
     rx->suppressed_duplicates = 0;
     rx->reacquiring = 0;
@@ -1225,10 +1223,12 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                 rx->process_blocked += 1;
                 return CYRINX_STATUS_ERR_BUSY;
             }
-            uint64_t start = 0;
-            if (cyrinx_internal_stream_rx_candidate(rx, &start)) {
-                rx->cut = 1;
-                rx->cut_start = start;
+            uint64_t start = 0, resume = 0;
+            if (rx->on_cut != NULL && cyrinx_internal_stream_rx_candidate(rx, &start) &&
+                rx->on_cut(rx->on_cut_context, start, rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING,
+                           &resume)) {
+                cyrinx_internal_stream_rx_dismiss(rx, resume);
+                continue;
             }
             srx_abandon_pending(rx);
             uint32_t slot = 0;
@@ -1305,13 +1305,10 @@ void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume) 
     srx_resume_after(rx, resume);
 }
 
-bool cyrinx_internal_stream_rx_take_cut(cyrinx_stream_rx_t *rx, uint64_t *out_start) {
-    if (!rx->cut) {
-        return false;
-    }
-    rx->cut = 0;
-    *out_start = rx->cut_start;
-    return true;
+void cyrinx_internal_stream_rx_on_cut(cyrinx_stream_rx_t *rx, cyrinx_internal_stream_rx_cut_fn cut,
+                                      void *context) {
+    rx->on_cut = cut;
+    rx->on_cut_context = context;
 }
 
 cyrinx_abi_status_t cyrinx_stream_rx_snapshot(const cyrinx_stream_rx_t *rx,

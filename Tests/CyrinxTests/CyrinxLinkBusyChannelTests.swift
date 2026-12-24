@@ -40,6 +40,7 @@ import Testing
 
     /// One link that wants to send beacons often. The peer's control frame starts 0.3 to 0.6 s after the
     /// link's own first beacon, before it can want to send the next. With `cut`, the capture has a gap.
+    /// With an odd seed the link is serviced only every half second, as by a busy device.
     static func trial(geometry: UInt32, seed: UInt64, cut: Bool) throws -> Trial {
         var random = Control.Random(state: 0xCA11 + seed)
         let peer = try Self.peer(geometry: geometry, seed: seed, random: &random)
@@ -67,7 +68,7 @@ import Testing
             }
             let transmitted = own.contains { $0 != 0 }
             link.capture(heard)
-            link.service()
+            if seed % 2 == 0 || link.rendered.count % 24_000 == 0 { link.service() }
             return transmitted
         }
 
