@@ -55,7 +55,7 @@ data class LinkEvent(
         val CONNECTIONS = listOf("none", "establishing", "active", "closed", "failed")
         val ROLES = listOf("none", "initiator", "responder")
         val TRANSFER_STATES = listOf("none", "accepted", "rendering", "rendered", "awaiting-receipt", "receiving", "terminal")
-        val OUTCOMES = listOf("none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled")
+        val OUTCOMES = listOf("none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled", "unconfirmed")
     }
 }
 

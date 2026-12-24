@@ -1,5 +1,8 @@
-import CryptoKit
 import Foundation
+
+#if canImport(CryptoKit)
+    import CryptoKit
+#endif
 
 /// Loader for the bulk-PHY golden vectors (the cross-implementation contract;
 /// see scratch/hw20k/golden_vectors.py and docs/PUBLICATION.md PR 1.1).
@@ -125,7 +128,11 @@ enum GoldenVectors {
     }
 
     static func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        #if canImport(CryptoKit)
+            return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        #else
+            return C3Support.sha256Hex([UInt8](data))  // checked against the NIST vectors
+        #endif
     }
 
     // MARK: typed accessors (for the DSP-port tests in 1.2/1.3)

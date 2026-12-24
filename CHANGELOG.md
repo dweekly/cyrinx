@@ -12,6 +12,13 @@ commands or content hashes.
 Pull requests from the launch push that merged afterwards. All of it is
 experimental; none of this C code has been sent over the air from `main`.
 
+- **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
+  that was sent whole and got no receipt ends `unconfirmed` unless an
+  acknowledgement composed after every frame can have been decoded names a
+  missing part. Before, any acknowledgement after the last frame was enough,
+  and a delivered message could be reported lost. No wire change. Simulation
+  only ([rules](docs/SESSION_MESSAGES.md)).
+
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
   false-detection suites. Simulation only.

@@ -15,7 +15,7 @@ import Testing
         let allocator = SRX.CountingAllocator()
         let config = SRX.config(channels: 2, ingress: 40_000)
         let rx = try #require(
-            SRX.Receiver(fixture.profile, channels: 2, config: config, allocator: allocator.table))
+            SRX.Receiver(fixture.profile, channels: 2, config: config, allocator: allocator))
         let created = allocator.allocations
         fixture.capture.interleaved.withUnsafeBufferPointer { buffer in
             var position = 0
@@ -48,7 +48,7 @@ import Testing
     func injectedForbiddenOperationIsCaught(fault: UInt32, site: UInt32) throws {
         let profile = try #require(SRX.profile(1))
         let allocator = SRX.CountingAllocator()
-        let rx = try #require(SRX.Receiver(profile, channels: 1, allocator: allocator.table))
+        let rx = try #require(SRX.Receiver(profile, channels: 1, allocator: allocator))
         let samples = [Float](repeating: 0.1, count: 8_192)
         samples.withUnsafeBufferPointer { buffer in
             _ = rx.push(buffer, from: 0, to: 4_096)
@@ -261,7 +261,7 @@ extension CyrinxStreamRXRealtimeTests {
             var done = false
         }
         let flag = Flag()
-        let handle = rx.handle
+        nonisolated(unsafe) let handle = rx.handle
         let producer = Thread {
             let chunk = [Float](repeating: 0, count: 3)
             let deadline = Date().addingTimeInterval(1.0)

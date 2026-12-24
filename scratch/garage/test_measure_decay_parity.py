@@ -12,6 +12,7 @@ import os
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 import acquire
 import band_spread as B
@@ -93,7 +94,7 @@ def test_readout_matches_delay_spread_measure(lib, name):
 
 def test_a_recording_that_ended_early_matches(lib):
     x, inv = F.make_ess()
-    captured = np.convolve(x, channel([(0.0, 1.0), (30.0, 0.5)]))[: len(x) + int(0.02 * F.SR)]
+    captured = fftconvolve(x, channel([(0.0, 1.0), (30.0, 0.5)]))[: len(x) + int(0.02 * F.SR)]
     acq = acquire.deconvolve(captured, inv, F.SR, horizon_ms=250.0)
     ref = ds.measure(acq, ds.NoiseReference.negligible())
     out = M.delay_spread(acq.tail, 0.0, M.SUPPORT_RECORDING_ENDED_EARLY, acq.horizon_ms)
