@@ -144,7 +144,7 @@ public enum BatchPHY {
         public var receiver: UInt32 { raw.receiver }
         /// Whether decoding estimates and removes the two devices' clock offset first.
         public var isClockCorrected: Bool {
-            raw.receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1.rawValue
+            raw.receiver != CYRINX_RECEIVER_RELEASED_V1.rawValue
         }
     }
 

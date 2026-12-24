@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Replay retained range-ladder recordings through the shipped receiver and moving.c.
+"""Replay retained range-ladder recordings through the clock-corrected receiver and the echo-following one.
 
 Retained-replay evidence, not an over-the-air run: real rooms, real speakers and microphones, but
 no device was being moved on purpose. Every frame's payload is known, so each block is checked
-against what was sent. Frames are found by their chirps, and each microphone is decoded alone.
+against what was sent. Frames are found by their chirps. Each microphone is decoded alone, and where
+a recording has two they are also decoded together ("both", placed by the first one's chirps).
 
 Usage: real.py OUT.jsonl [--archive DIR] [--match TEXT] [--jobs N] [--whole N]
 """
@@ -44,11 +45,14 @@ def frames(path):
         wave, payloads, geom = linkprobe.build(cfg, seed=row["seed"])
         x = captures[key + "@all-mics"] if key + "@all-mics" in captures.files else captures[key]
         x = np.asarray(x, dtype=np.float32).reshape(len(x), -1)
-        for mic in range(x.shape[1]):
-            for i, at in enumerate(retained.chirp_starts(x[:, mic].astype(float), wave, len(payloads))):
-                window = x[max(0, at - LEAD):at + geom.frame_samples + TAIL, mic]
+        inputs = [(str(mic), [mic]) for mic in range(x.shape[1])]
+        if x.shape[1] == 2:
+            inputs.append(("both", [0, 1]))
+        for mic, channels in inputs:
+            for i, at in enumerate(retained.chirp_starts(x[:, channels[0]].astype(float), wave, len(payloads))):
+                window = x[max(0, at - LEAD):at + geom.frame_samples + TAIL, channels]
                 if len(window) >= geom.frame_samples:
-                    yield number, row["name"], mic, i, window, payloads, row
+                    yield number, row["name"], mic, i, window.T, payloads, row
 
 
 def matches(blocks, mask, payloads):
@@ -64,7 +68,8 @@ def matches(blocks, mask, payloads):
 def one(job):
     name, (number, cell, mic, i, window, payloads, row), run = job
     cfg = clib.make_cfg(**{k: row[k] for k in NEEDED if k not in ("name", "seed")})
-    old = desk_receiver.decode(cfg, window.astype(float), None)
+    first, second = window[0], window[1] if len(window) == 2 else None
+    old = desk_receiver.decode(cfg, first.astype(float), None if second is None else second.astype(float))
     ok = 0 if old is None else max(clib.ordered_verified_blocks(old, p) for p in payloads)
     own = receiver.Config(row["f_lo"], row["f_hi"], row["pilot_every"], row["bits_per_bin"], row["rate"].encode(),
                           row["n_sym"], row["nfft"], row["cp"], 48000, row["amp"], 3.3, 2000, 16000)
@@ -73,9 +78,9 @@ def one(job):
     blocks = len(payloads[0]) // 256
     r |= dict(blocks=blocks, found=ok > 0)
     if ok < blocks or run:
-        _, out, mask, report = receiver.decode_in_c(own, window, scrambler=0)
+        _, out, mask, report = receiver.decode(own, first, second, scrambler=0)
         right, wrong = matches(out, mask, payloads)
-        r |= dict(new=right, wrong=wrong, found=bool(report.found), speed=report.speed, rounds=report.rounds,
+        r |= dict(new=right, wrong=wrong, found=report.inputs > 0, speed=report.speed[0], rounds=report.rounds,
                   seconds=round(time.process_time() - start, 2), ppm=round(report.ppm, 1))
     return r
 
@@ -106,12 +111,12 @@ def main():
         for r in pool.imap(one, jobs()):
             out.write(json.dumps(r) + "\n")
             out.flush()
-            t = total.setdefault((r["file"], r["bits"]), [0] * 7)
+            t = total.setdefault((r["file"], r["mic"], r["bits"]), [0] * 7)
             new = r.get("new", r["shipped"])
             for i, v in enumerate((1, r["blocks"], r["shipped"], new, r.get("wrong", 0), new < r["shipped"],
                                    r["found"])):
                 t[i] += int(v)
-    print("frames  blocks  shipped  new  valid-but-wrong  frames-worse  frames-found  file, bits per tone")
+    print("frames  blocks  shipped  new  valid-but-wrong  frames-worse  frames-found  file, microphone, bits per tone")
     for k, t in sorted(total.items()):
         print(*(f"{v:7d}" for v in t), *k)
 

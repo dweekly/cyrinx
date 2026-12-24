@@ -292,6 +292,14 @@ static void write_snapshot(const cyrinx_session_engine_t *session, cyrinx_sessio
     session_transfer_view(session, out);
 }
 
+uint32_t session_peer_count(const cyrinx_session_engine_t *session) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
+        count += session->peers[i].used ? 1u : 0u;
+    }
+    return count;
+}
+
 session_peer_t *session_find_peer(cyrinx_session_engine_t *session, uint32_t wire_id) {
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         if (session->peers[i].used && session->peers[i].wire_id == wire_id) {
@@ -513,6 +521,7 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     uint64_t until = session_add_ticks(
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
+    session->greeted_by = 0;
     expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
     session_connection_timer(session); /* so is an overdue connection */
     session_transfer_expire(session);  /* and an overdue reassembly; completion waits for the timer */
@@ -545,6 +554,8 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
         handle_collision(session);
     } else {
         observe_beacon(session, &beacon);
+        session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
+        session->greeting_crossed = session->now < session->sought_until;
     }
     if (session->pending.change_count > 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
@@ -600,6 +611,12 @@ static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
         return CYRINX_STATUS_OK;
     }
     session->tx_kind = SESSION_TX_NONE;
+    /* A peer that did not hear our greeting began its own at the latest one
+     * latency bound from now; it takes that airtime and another bound. */
+    if (session->sought_until != 0) {
+        session->sought_until = session_add_ticks(session->now, 2u * session->turn_latency_ticks +
+                                                                    session->control_airtime_ticks);
+    }
     /* Sent or not, the next beacon waits a full randomized interval. */
     session->next_beacon_at =
         session_add_ticks(session_add_ticks(session->now, session->beacon_interval_ticks),
@@ -636,6 +653,11 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     beacon.flags = (session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) != 0
                        ? SESSION_BEACON_FLAG_ACCEPTING
                        : 0u;
+    session->sought_until = 0;
+    if (session_peer_count(session) == 0) {
+        session->sought_until = UINT64_MAX;          /* until it is out */
+        beacon.flags |= SESSION_BEACON_FLAG_SEEKING; /* whoever answers is not talking over our own request */
+    }
     session->sent_wire_id[1] = session->sent_wire_id[0];
     session->sent_nonce[1] = session->sent_nonce[0];
     session->sent_wire_id[0] = beacon.sender;
@@ -927,6 +949,8 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
+            session->greeted_by = 0;
+            session->sought_until = 0;
             session->deferrals = 0;
             session->collision_count = 0;
             session->collision_window_end = 0;
@@ -1222,7 +1246,9 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
      * added at most once per admission window: the table must outlast that
      * rate. An idle poll and its return, and the first grant after the
      * hold-off (which may start after a retry's airtime) and its return, must
-     * fit before the link times out. */
+     * fit before the link times out. The room the hold-off leaves for a late
+     * acceptance is covered: a pair is refused unless each lease holds two
+     * control messages (judge_timing), and three leases are counted here. */
     uint64_t span = SESSION_ASSOCIATION_LIFETIME_TICKS + config->turn_latency_ticks;
     uint64_t needed = (span + config->establish_retry_ticks - 1u) / config->establish_retry_ticks;
     if (needed + SESSION_RETIRED_PER_PEER + 1u > SESSION_RETIRED_ATTEMPTS ||

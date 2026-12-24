@@ -35,7 +35,7 @@ class LiveChatAutoPumpInstrumentedTest {
         val mask = ring - 1
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val lock = Any()
-        val links = listOf(LiveLink(LiveLinkPort.chatConfig(14, 12, 1, 21)), LiveLink(LiveLinkPort.chatConfig(12, 14, 1, 22)))
+        val links = listOf(LiveLink(LiveLinkPort.chatConfig(1, 21)), LiveLink(LiveLinkPort.macConfig(1, 22)))
         val attached = booleanArrayOf(true, true)
         val buffers = links.map { link ->
             val cap = ByteBuffer.allocateDirect(chunk * 4).order(ByteOrder.nativeOrder())

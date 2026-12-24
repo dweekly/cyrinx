@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1803,
+   "experimental": 1805,
    "replace": 126,
    "retain": 45
   },
@@ -987,6 +987,30 @@
    "disposition": "experimental",
    "decision": "Receivers (cyrinx_bulk_internal.h): names the released batch receiver and the clock-corrected receiver with the coherent pilot fit, chosen per decode. Experimental: no profile uses the second yet.",
    "compatibility": "No compatibility promise before a profile using the clock-corrected receiver is qualified.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-05"
+  },
+  {
+   "id": "c:CCyrinx:c.enum.case:cyrinx_receiver_t.CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL",
+   "language": "c",
+   "kind": "c.enum.case",
+   "path": "cyrinx_receiver_t.CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL",
+   "declaration": "CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_profiles.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "enumValue": 2,
+   "ordinal": 2,
+   "fingerprint": "895bd96fbb616d307abf9f5aa1a4c53fb14adcceb1539eaea424d42b842db0ef",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Receivers (cyrinx_bulk_internal.h): names the echo-following receiver, which decodes again, with a channel estimated for every symbol, what the clock-corrected receiver leaves unfinished. Experimental: no profile uses it.",
+   "compatibility": "No compatibility promise. Its results may change between releases.",
    "platforms": [
     "all"
    ],
@@ -29380,16 +29404,14 @@
    "language": "c",
    "kind": "c.property",
    "path": "cyrinx_link_config.reserved0",
-   "declaration": "uint64_t reserved0;",
+   "declaration": "uint32_t reserved0;",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
    "origin": "source",
    "availability": [],
    "conformances": [],
-   "attributes": [
-    "AlignedAttr:{\"inner\":[{\"inner\":[{\"kind\":\"IntegerLiteral\",\"type\":{\"qualType\":\"int\"},\"value\":\"8\",\"valueCategory\":\"prvalue\"}],\"kind\":\"ConstantExpr\",\"type\":{\"qualType\":\"int\"},\"value\":\"8\",\"valueCategory\":\"prvalue\"}]}"
-   ],
-   "ordinal": 29,
-   "fingerprint": "030d09a6ae051ca65e635e73f356a9a9c5214bf19c790d35405fb20fd4a463cb",
+   "attributes": [],
+   "ordinal": 30,
+   "fingerprint": "06d73464f6bce501556518b37eac9dde1d7707db77ec60802ae39268bdc52c29",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -29411,8 +29433,8 @@
    "availability": [],
    "conformances": [],
    "attributes": [],
-   "ordinal": 30,
-   "fingerprint": "8a7b3fe7c9fe73518dcda9725e750ef48029249d62c9cbc3cb129de7ce377a96",
+   "ordinal": 31,
+   "fingerprint": "8f8944a83104aebc0eff5c2733ad2aacc2bf875c4c7deddae99cc4945afbede0",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -29459,6 +29481,31 @@
    "attributes": [],
    "ordinal": 4,
    "fingerprint": "6c96a18272251aebadc75349c0145efbb776cea72a2e0be0fa464eb3746f3f5c",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_config.second_rx_profile_id",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_config.second_rx_profile_id",
+   "declaration": "uint32_t second_rx_profile_id;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "AlignedAttr:{\"inner\":[{\"inner\":[{\"kind\":\"IntegerLiteral\",\"type\":{\"qualType\":\"int\"},\"value\":\"8\",\"valueCategory\":\"prvalue\"}],\"kind\":\"ConstantExpr\",\"type\":{\"qualType\":\"int\"},\"value\":\"8\",\"valueCategory\":\"prvalue\"}]}"
+   ],
+   "ordinal": 29,
+   "fingerprint": "b47da767f24d12b0b8454a1e2d913334f1207b775b33ed2777661c7a41a5d15c",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

@@ -17,7 +17,7 @@ finished file-transfer product.
 | Situation | What was measured | Where the code is |
 |---|---|---|
 | Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
-| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. Each device decoded for itself. **Messages move at about 2 kbps, in simulation:** a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. **Messages move at about 2 kbps, in simulation:** a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
 devices take turns, and today every "your turn" and "got it" is a sound of about 4 seconds. The desk
@@ -25,7 +25,7 @@ formats also have long guard times for echoes and carry less in each sound.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has the figures.
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer
-two-way link, two Macs together, or two phones on their default settings. The older formats tried
+two-way link, or two Macs together. The older formats tried
 between devices on that desk (profiles 1 and 2, and a scrambled version of 2) recovered nothing; the
 desk results use newer ones with longer gaps for echoes.
 
@@ -54,7 +54,7 @@ anyone can run.
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
 | See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (simulated only) and Android |
-| Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). The download needs a GitHub sign-in. The app has a silent demo; to chat by sound it needs a Mac running this repository's chat app, because two Android phones can't chat yet. An experiment, tried so far only on an emulator without sound |
+| Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). The download needs a GitHub sign-in. The app has a silent demo. To chat by sound, the other device can be a second Android phone with a build of the same age, or a Mac running this repository's chat app. An experiment: the test build itself has only been tried on an emulator without sound |
 | Understand how the signal works | [ACOUSTIC_BULK_PHY.md](docs/ACOUSTIC_BULK_PHY.md) and the [glossary](docs/GLOSSARY.md) |
 | Repeat a measurement | [BENCH.md](docs/BENCH.md) |
 | Change the code | [CONTRIBUTING.md](CONTRIBUTING.md) |

@@ -18,8 +18,19 @@ import Testing
         #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
         pair.done()
-        // The acceptance was lost and the request repeated: answer again.
-        #expect(pair.hear(request).effects(CYRINX_SESSION_EFFECT_TX_CONTROL).count == 1)
+        // Another copy of the same request, however late: the peer may have
+        // heard our answer and be speaking, so stay silent.
+        for _ in 0..<3 {
+            pair.engine.now += 1000
+            #expect(sentControl(pair.hear(request)) == nil)
+        }
+        // The acceptance was lost and the peer asked again: answer that one.
+        let second = makeAssociation(
+            request: true, sender: pair.peerId, target: pair.local, tag: tag, number: 2)
+        #expect(
+            sentControl(pair.hear(second))
+                == makeAssociation(
+                    request: false, sender: pair.local, target: pair.peerId, tag: tag, number: 2))
         pair.done()
         // The first grant activates the responder, which returns the turn at once.
         let returned = pair.hear(pair.turnIn(1, lease: 13, tag: tag))
@@ -70,7 +81,7 @@ import Testing
             if pair.inFlight != nil { pair.done(at: pair.engine.now + 1130) }
             sent.append(sentControl(pair.fire())?.first)
         }
-        #expect(sent.filter { $0 == 0x12 }.count == 3)
+        #expect(sent.filter { $0 == 0x22 }.count == 3)
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue)
         #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
         // Discovery resumes once the connection is over (the overdue beacon goes in the failing step).
@@ -149,11 +160,12 @@ import Testing
 
 /// C3-18 review, round 1 (2026-12-01): one regression test per finding.
 @Suite struct CyrinxSessionAssociationReviewTests {
-    private func request(_ pair: HandPair, _ tag: UInt32, security: UInt8 = 0, service: UInt16 = 0) -> [UInt8]
-    {
+    private func request(
+        _ pair: HandPair, _ tag: UInt32, security: UInt8 = 0, service: UInt16 = 0, number: UInt8 = 1
+    ) -> [UInt8] {
         makeAssociation(
             request: true, sender: pair.peerId, target: pair.local, tag: tag, security: security,
-            service: service)
+            service: service, number: number)
     }
 
     private func firstByte(_ effect: cyrinx_session_effect_t?) -> UInt8? {
@@ -163,10 +175,37 @@ import Testing
     @Test func aRepeatWhileTheAcceptanceIsOnTheAirIsNotAnsweredTwice() throws {
         let pair = try HandPair(heard: false)
         pair.hear(request(pair, 0x77))
-        #expect(firstByte(pair.inFlight) == 0x13)
-        pair.hear(request(pair, 0x77))
+        #expect(firstByte(pair.inFlight) == 0x23)
+        // The host holds the acceptance back for a busy channel, past the peer's retry.
+        pair.engine.now += 18_000
+        pair.hear(request(pair, 0x77, number: 2))
         #expect(sentControl(pair.done()) == nil, "coalesced")
-        #expect(sentControl(pair.hear(request(pair, 0x77)))?.first == 0x13, "a later repeat is answered")
+        #expect(sentControl(pair.hear(request(pair, 0x77, number: 2))) == nil, "a copy of that retry")
+        #expect(sentControl(pair.hear(request(pair, 0x77))) == nil, "a late copy of the first")
+        let third = sentControl(pair.hear(request(pair, 0x77, number: 3)))
+        #expect(third?.first == 0x23 && third?[1] == 3, "the next retry is answered, by its number")
+    }
+
+    @Test func aRequestNumberMustBeOneTo64() throws {
+        let pair = try HandPair(heard: false)
+        for number: UInt8 in [0, 65, 127] {
+            #expect(sentControl(pair.hear(request(pair, 0x78, number: number))) == nil)
+        }
+        #expect(pair.engine.snapshot().control_rejected == 3)
+        #expect(sentControl(pair.hear(request(pair, 0x78, number: 64)))?[1] == 64)
+    }
+
+    @Test func aRepeatCannotChangeTheTimingOfItsAttempt() throws {
+        let pair = try HandPair(heard: false)
+        func ask(_ timing: UInt8, _ number: UInt8) -> [UInt8] {
+            makeAssociation(
+                request: true, sender: pair.peerId, target: pair.local, tag: 0x79, timing: timing,
+                number: number)
+        }
+        pair.hear(ask(12, 1))  // too short to hand a turn back in: refused once the answer is out
+        pair.hear(ask(96, 2))
+        pair.done()
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
     }
 
     @Test func crossedRequestsWithEqualIdsStillElectOneResponder() throws {
@@ -177,7 +216,7 @@ import Testing
             let step = pair.hear(request(pair, pair.tag))  // the peer drew the same id
             if pair.local < peerId {
                 #expect(
-                    sentControl(step)?.first == 0x13 && pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
+                    sentControl(step)?.first == 0x23 && pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
             } else {
                 // The larger asks again at once, while the smaller listens.
                 #expect(pair.connection.role == CYRINX_SESSION_ROLE_NONE)
@@ -239,7 +278,7 @@ import Testing
         let upgraded = try HandPair()
         _ = upgraded.connect()
         var beacon = makeBeacon(sender: upgraded.peerId, nonce: 7)
-        beacon[1] = 0x22  // versions 2 to 2 only
+        beacon[1] = 0x33  // versions 3 to 3 only
         let crc = sessionCRC16(Array(beacon.prefix(14)))
         beacon[14] = UInt8(crc >> 8)
         beacon[15] = UInt8(crc & 0xFF)
@@ -297,7 +336,7 @@ import Testing
     @Test func eachSideAdvertisesItsTimingAndRefusesByHand() throws {
         let responder = try HandPair(heard: false)
         let accept = try #require(sentControl(responder.hear(request(responder, 0x600, timing: 12))))
-        #expect(accept[0] == 0x13 && accept[13] == 13, "the acceptance carries the return time")
+        #expect(accept[0] == 0x23 && accept[13] == 13, "the acceptance carries the return time")
         #expect(responder.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
         responder.done()
         #expect(responder.connection.reason == CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE.rawValue)
@@ -450,7 +489,7 @@ import Testing
         var busied = false
         while pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
             if let effect = pair.inFlight {
-                let request = withUnsafeBytes(of: effect.control) { $0[0] } == 0x12
+                let request = withUnsafeBytes(of: effect.control) { $0[0] } == 0x22
                 pair.done(at: pair.engine.now + 3200)
                 if request {
                     lastDone = pair.engine.now

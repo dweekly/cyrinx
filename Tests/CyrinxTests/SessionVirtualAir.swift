@@ -454,9 +454,9 @@ func sessionCRC16(_ bytes: [UInt8]) -> UInt16 {
     return crc
 }
 
-/// A version-1 beacon built independently of the engine's encoder.
+/// A beacon (format 1, supporting wire version 2) built independently of the engine's encoder.
 func makeBeacon(sender: UInt32, nonce: UInt16, service: UInt16 = 0, flags: UInt8 = 0) -> [UInt8] {
-    var bytes: [UInt8] = [0x11, 0x11, UInt8(service >> 8), UInt8(service & 0xFF)]
+    var bytes: [UInt8] = [0x11, 0x22, UInt8(service >> 8), UInt8(service & 0xFF)]
     bytes += [UInt8(sender >> 24), UInt8((sender >> 16) & 0xFF)]
     bytes += [UInt8((sender >> 8) & 0xFF), UInt8(sender & 0xFF)]
     bytes += [UInt8(nonce >> 8), UInt8(nonce & 0xFF), 0, 0, flags, 0]
