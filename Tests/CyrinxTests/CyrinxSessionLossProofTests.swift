@@ -17,6 +17,11 @@ private func received(_ link: MessageLink, _ node: Int) -> Bool {
     link.nodes[node].transfers().contains { $0.outcome == CYRINX_SESSION_OUTCOME_RECEIVED }
 }
 
+private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: MessageLink) {
+    let epoch = link.nodes[node].snapshot().epoch
+    link.air.schedule(at: tick, node: node, event: .deliver(bytes, epoch: epoch, airtime: 0))
+}
+
 /// "Failed" and "partial" need proof (#220): an acknowledgement the receiver
 /// composed after every data frame must have been decoded, and that still
 /// misses a segment. Anything less ends a message sent in full unconfirmed.
@@ -68,11 +73,6 @@ private func received(_ link: MessageLink, _ node: Int) -> Bool {
         let body = bytes.dropLast(2)
         let crc = sessionCRC16([0, 0] + body)
         return body + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
-    }
-
-    private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: MessageLink) {
-        let epoch = link.nodes[node].snapshot().epoch
-        link.air.schedule(at: tick, node: node, event: .deliver(bytes, epoch: epoch, airtime: 0))
     }
 
     // MARK: Really lost: still reported
@@ -335,10 +335,8 @@ private func received(_ link: MessageLink, _ node: Int) -> Bool {
 
     // MARK: The turn number
 
-    /// The turn number has 255 values. An initiator that reclaimed 254 turns
-    /// since the last return ends the connection, so a return held back since
-    /// the first can never pass for the answer to a grant that reuses its
-    /// number. Acknowledgements and receipts still arrive; they do not count.
+    /// A responder tells newer turn numbers from older over 127. An initiator
+    /// that reclaimed as many turns since the last return ends the connection. Acknowledgements and receipts still arrive; they do not count.
     @Test func aRunOfUnansweredTurnsEndsBeforeItsNumberRepeats() throws {
         let link = try MessageLink(seed: 195)
         #expect(link.establish())
@@ -360,9 +358,61 @@ private func received(_ link: MessageLink, _ node: Int) -> Bool {
             return link.nodes[0].snapshot().connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue
         }
         let end = link.nodes[0].snapshot()
-        #expect(receipts > 100, "the peer was heard all along")
+        #expect(receipts > 50, "the peer was heard all along")
         #expect(end.connection.reason == CYRINX_SESSION_REASON_LINK_TIMEOUT.rawValue)
-        #expect(end.turns_reclaimed - before == 254)
+        #expect(end.turns_reclaimed - before == 127)
+    }
+
+    /// One-tick frames again. A return is held back while the initiator
+    /// reclaims up to 253 turns, and is decoded, if its bound allows, just
+    /// as the responder holds a later turn of the same number. It never
+    /// passes for the return of that one.
+    @Test(arguments: [60, 126, 253])
+    func aHeldReturnNeverEndsALaterTurn(turns: UInt64) throws {
+        let link = try MessageLink(seed: 197, faults: AirFaults(airtime: 1)) { _, config in
+            config.control_airtime_ticks = 1
+            config.idle_poll_ticks = 1
+            config.turn_lease_ticks = 256
+            config.link_timeout_ticks = 10_000_000
+        }
+        #expect(link.establish())
+        let air = link.air
+        // One unanswered turn: the grant, its lease, two bounds and a tick.
+        let cycle: UInt64 = 1 + 256 + 2 * latency + 1
+        var held: (bytes: [UInt8], end: UInt64)?
+        air.holdBack = { from, bytes, bulk in
+            guard from == 1, !bulk, wireType(bytes) == returnType else { return 0 }
+            guard let first = held else {
+                held = (bytes, air.now + turns * cycle + 11)
+                return turns * cycle + 10
+            }
+            guard bytes[13] == first.bytes[13], air.now > first.end, air.now < first.end + latency else {
+                return 0
+            }
+            deliver(first.bytes, to: 0, at: air.now + 1, link)
+            return 100
+        }
+        var (granted, wrong) = (false, 0)
+        var reclaimed = link.nodes[0].snapshot().turns_reclaimed
+        air.afterEvent = { node in
+            guard node == 0 else { return }
+            let now = link.nodes[0].snapshot()
+            let remote = now.connection.turn == CYRINX_SESSION_TURN_REMOTE
+            if granted, now.connection.turn == CYRINX_SESSION_TURN_LOCAL, now.turns_reclaimed == reclaimed {
+                let grant = air.frames.last { $0.sender == 0 && wireType($0.bytes) == grantType }
+                let back = air.frames.last {
+                    $0.sender == 1 && wireType($0.bytes) == returnType && $0.end <= air.now
+                }
+                wrong += (back?.start ?? 0) < (grant?.end ?? 0) ? 1 : 0
+            }
+            (granted, reclaimed) = (remote, now.turns_reclaimed)
+        }
+        defer {
+            air.afterEvent = { _ in }
+            air.holdBack = { _, _, _ in 0 }
+        }
+        link.run(until: air.now + (turns + 3) * cycle)
+        #expect(held != nil && wrong == 0)
     }
 
     /// Frames so short that hundreds of turns fit in one decode bound: a

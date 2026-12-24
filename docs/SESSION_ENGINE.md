@@ -296,17 +296,16 @@ zero). Connection ids are unique within an epoch.
   one held or of a message that ended here. A stale receipt, a refused
   announcement or a block no announcement covers does not postpone the
   timeout, and a refused announcement does not prove the responder active.
-- **Unanswered turns (the rule since #220).** Turn numbers run from 1 to 255
-  and then repeat. A responder whose return is held back through 255
-  reclaimed turns could answer the first and be taken to answer the last, and
-  both would hold the turn. An initiator that has reclaimed 254 turns since
-  the last return it accepted therefore ends the connection (`LINK_TIMEOUT`).
-  The limit is the number of turn numbers less one. With the default
-  90,000-tick link timeout a silent peer ends the connection long before.
-  A late copy must not pass for a current turn either: the initiator spends
-  more than one `turn_latency_ticks` on every 32 numbers, so the 127 over
-  which the responder tells newer from older always take longer than a copy
-  can be under way. With real frames, over a second a turn, this never waits.
+- **Turn numbers (the rule since #220).** They run from 1 to 255 and then
+  repeat, and a responder tells newer from older over half of them, 127. Two
+  rules keep an old frame from passing for a current turn. An initiator that
+  has reclaimed 127 turns since the last return it accepted ends the
+  connection (`LINK_TIMEOUT`): the responder may by then take its grants for
+  old ones, and a return held back any longer could meet its own number
+  again. And it spends more than one `turn_latency_ticks` on every 32 numbers,
+  so a copy still under way is never 127 turns old. Neither shows in ordinary
+  use: with the default 90,000-tick link timeout a silent peer ends the
+  connection long before, and 32 real turns take over half a minute.
 - **Channel wait.** The engine starts nothing that does not fit its lease, but
   `TX_DONE` may come later than that: the live link holds a frame back while
   it senses a carrier, with no limit, so a responder's frame can play after

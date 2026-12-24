@@ -25,10 +25,12 @@
 #include "cyrinx_session_wire.h"
 
 #define MAX_REQUEST_DEFERRALS 3u
-/* Turn numbers run from 1 to 255. A responder held back through 255 turns
- * could answer the first of them and be taken to answer the last, so an
- * initiator gives up one earlier. */
-#define MAX_UNANSWERED_TURNS 254u
+/* Turn numbers run from 1 to 255 and a responder tells newer from older over
+ * half of them: once it has missed more it takes no grant any more, so an
+ * initiator gives up there. A return held back that long, and decoded a
+ * latency bound (fewer than 64 turns, below) later, still cannot meet its own
+ * number again. */
+#define MAX_UNANSWERED_TURNS 127u
 /* The responder tells newer from older over half the numbers. A late copy
  * arrives within one latency bound, so each block of numbers takes longer
  * than that, and 127 turns always span a whole block. Real turns take over a

@@ -512,7 +512,8 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
   a newer grant, held by the link past a reclaim, decoded again during a
   repair or naming no gap proves nothing; a newer grant does not discard a
   proof; a frame still playing when the
-  connection times out; the 254-turn limit; and 2,000 random schedules
+  connection times out; the 127-turn limit and turn numbers that never
+  repeat too soon; and 2,000 random schedules
   (167 of them refused as too long for their rounds) with loss, reordering
   and channel waits, in which no message the receiver
   admitted is reported `failed` or `partial`;
