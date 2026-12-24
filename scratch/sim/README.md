@@ -26,7 +26,7 @@ What it found on 2026-12-24 is in the write-ups on
 | `step_change.py` | Moves one echo once, at different times in the frame |
 | `rooms.py` | A random box-shaped room, five kinds of noise, and a microphone that is still or moves |
 | `replay.py` | Replays a `pair_matrix.py` recording's channel, noise and clock, and scores the prediction |
-| `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices`, `mics` and `held`, and their tables |
+| `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices`, `mics`, `held`, `speaker` and `length`, and their tables |
 | `compare.py` | Decodes the same simulated sound with two versions of the receiver, with and without a loud burst |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
@@ -45,9 +45,11 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 .venv/bin/python scratch/sim/study.py devices /tmp/sim/devices.jsonl
 .venv/bin/python scratch/sim/study.py mics /tmp/sim/mics.jsonl
 .venv/bin/python scratch/sim/study.py held /tmp/sim/held.jsonl
+.venv/bin/python scratch/sim/study.py speaker /tmp/sim/speaker.jsonl
+.venv/bin/python scratch/sim/study.py length /tmp/sim/length.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/step_change.py
-.venv/bin/python scratch/sim/compare.py main   # this checkout against main
+.venv/bin/python scratch/sim/compare.py origin/main   # this checkout against main
 .venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
 ```
 
@@ -71,11 +73,11 @@ runs the tests.
   does not change as a path lengthens.
 - `rooms` has one microphone, the same echo decay at every frequency, and no speaker or
   microphone response. `devices` adds a measured one, for one Mac and one Pixel. `mics`
-  adds a second microphone as good as the first, with separate noise. Late echoes keep their strength as the microphone moves. It has not
+  adds a second microphone as good as the first, with separate noise. `speaker` adds error made by the speaker, and `length` cuts the frames short. Late echoes keep their strength as the microphone moves. It has not
   been checked against a real room.
 - `replay` covers one session with still devices, and predicts whether a frame works much
   better than how many of its blocks arrive.
-- Nothing here models clipping, distortion or phone audio processing, and no retained
+- Nothing here models clipping, distortion that depends on loudness, or phone audio processing, and no retained
   recording has a deliberately moving device.
 - `core.py` edits a temporary copy of the C sources. If the synchronizer's text
   changes, the build stops and `core.INSTRUMENT` needs updating.
