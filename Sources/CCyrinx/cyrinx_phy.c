@@ -68,23 +68,25 @@ uint16_t cyrinx_select_cp_samples(const cyrinx_config_t *config, float measured_
     /*
      * CP budget is sized from delay spread plus safety margin.
      * Static phone geometry allows a tighter SFBC-friendly CP budget.
+     * Stays a float until it is known to fit: a delay spread over a second
+     * would otherwise wrap to a short CP. A NaN gets the default CP.
      */
     float delay_samples = measured_delay_spread_ms * ((float)config->sample_rate_hz / 1000.0f);
     float safety = 1.25f;
-    uint16_t needed = (uint16_t)ceilf(delay_samples * safety);
+    float needed = ceilf(delay_samples * safety);
 
     if (config->enable_sfbc_static_mode && phone_static) {
         /* In static geometry with SFBC, allow a tighter CP budget. */
-        needed = (uint16_t)ceilf((float)needed * 0.8f);
+        needed = ceilf(needed * 0.8f);
     }
 
-    if (needed < cp_min) {
+    if (needed < (float)cp_min) {
         return cp_min;
     }
-    if (needed > cp_default) {
+    if (!(needed <= (float)cp_default)) {
         return cp_default;
     }
-    return needed;
+    return (uint16_t)needed;
 }
 
 static cyrinx_complex_f32_t cyrinx_map_qpsk(uint8_t symbol) {

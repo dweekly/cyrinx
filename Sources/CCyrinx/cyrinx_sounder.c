@@ -46,7 +46,7 @@ cyrinx_mcs_recommendation cyrinx_sounder_recommend(double median_snr_db, double 
     double cp_ms = delay_spread_ms_15 * 1.25;
     if (cp_ms < 5.0)
         cp_ms = 5.0;
-    if (cp_ms > CYRINX_SOUNDER_CP_CAP_MS)
+    if (!(cp_ms <= CYRINX_SOUNDER_CP_CAP_MS)) /* also a NaN delay spread */
         cp_ms = CYRINX_SOUNDER_CP_CAP_MS;
     r.cp_ms = cp_ms;
     r.cp = (int)(cp_ms / 1000.0 * sr);
