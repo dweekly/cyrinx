@@ -45,7 +45,7 @@
 #define SESSION_WIRE_LEASE_UNIT 256u
 /* RETURN flags. */
 #define SESSION_RETURN_PENDING 0x01u /* the responder has something to send */
-#define SESSION_RETURN_SHORT 0x02u   /* with PENDING: a receipt and one short text at most */
+#define SESSION_RETURN_SHORT 0x02u   /* with PENDING: one short text, for which a short lease will do */
 
 /* Messages (C3-19). A data block is an 8-byte header and one segment of the
  * message; every segment but the last is block_bytes - 8 bytes long. */

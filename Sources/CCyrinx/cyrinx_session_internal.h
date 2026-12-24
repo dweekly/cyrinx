@@ -421,7 +421,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
-/* Whether all of that is a receipt and one short text at most. */
+/* Whether that is one short text, which a short lease has room for. */
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);
 void session_transfer_timer(cyrinx_session_engine_t *session);
