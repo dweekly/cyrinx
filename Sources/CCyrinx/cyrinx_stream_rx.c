@@ -207,6 +207,8 @@ struct cyrinx_stream_rx {
     int paired;         /* set once by the live link: hold after a frame with no valid block */
     int held;           /* paired: no search or decode until the link releases it */
     uint32_t last_shape;
+    int has_vain;     /* echoes were followed in `vain` without a valid block */
+    srx_located vain; /* its shape is the one that was tried */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
     cyrinx_internal_stream_rx_cut_fn on_cut;
@@ -520,6 +522,7 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     memset(&rx->found, 0, sizeof(rx->found));
     rx->secondary_peak = 0;
     rx->waiting_count = 0;
+    rx->has_vain = 0;
     rx->has_last_frame = 0;
     rx->held = 0;
     rx->last_shape = 0;
@@ -1483,6 +1486,14 @@ static int srx_goes_on(const cyrinx_stream_rx_t *rx, const srx_located *frame, c
     return 0;
 }
 
+/* Whether a frame looks like the echo of one whose echoes were followed in vain: it starts inside that one,
+ * and its chirp is no clearer. Once is enough, since each time takes seconds in the worst case. */
+static int srx_followed_already(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
+    return rx->has_vain && frame->peak >= rx->vain.peak &&
+           frame->peak - rx->vain.peak < rx->shapes[rx->vain.shape].frame_samples &&
+           frame->score <= rx->vain.score;
+}
+
 /* Do the next thing with a listed frame: decode it as its next shape, or, if the sound ended with the one
  * before, as that one again, following echoes. It leaves the list, or stays on it for what comes after.
  * With `cut_short` no more audio comes, and whether the sound went on may not be known: then it is tried. */
@@ -1492,8 +1503,9 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     const uint32_t index = asks ? listed->unread - 1 : listed->shape;
     int settled = 0;
     uint32_t valid = 0;
-    if (asks && (listed->quiet || (after >= srx_goes_on_needs(rx, &rx->shapes[index]) &&
-                                   srx_goes_on(rx, listed, &rx->shapes[index])))) {
+    if (asks && (listed->quiet || srx_followed_already(rx, listed) ||
+                 (after >= srx_goes_on_needs(rx, &rx->shapes[index]) &&
+                  srx_goes_on(rx, listed, &rx->shapes[index])))) {
         listed->unread = 0;
         return CYRINX_STATUS_OK;
     }
@@ -1510,6 +1522,9 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
         srx_mark_others(rx, valid);
     } else if (asks) {
         listed->unread = 0;
+        rx->vain = *listed;
+        rx->vain.shape = index;
+        rx->has_vain = 1;
     } else if (listed->shape + 1 < rx->shape_count) {
         if (rx->shapes[index].follow) {
             listed->unread = index + 1;
