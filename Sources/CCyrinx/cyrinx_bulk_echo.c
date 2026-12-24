@@ -36,7 +36,11 @@
 enum {
     ECHO_SYMBOLS = 64, /* training and data symbols in a frame, at most */
     ECHO_GROUP = 16,   /* bins that share one correlation between symbols */
-    ECHO_ROUNDS = 24,
+    /* When to stop. Of the 246 simulated frames to which 24 rounds a start added blocks, 235 got their first
+     * new one within four rounds. Most of the time went into frames that never got any. */
+    ECHO_ROUNDS = 20, /* of all starts together */
+    ECHO_FIRST = 6,   /* without any valid block */
+    ECHO_STALE = 4,   /* without a new one, once settled: another start may still find it */
     ECHO_STARTS = 4,
     ECHO_SPEEDS = 8,
     ECHO_NOISES = 3,
@@ -48,10 +52,7 @@ enum {
 };
 static const double echo_speeds[ECHO_SPEEDS] = {0.0, .001, .003, .006, .01, .02, .04, .1};
 static const double echo_noises[ECHO_NOISES] = {.1, .02, .004};
-/* A frame with no valid block, whose data points were in no start so far surer than this on average (0 is
- * certain, 1 unknown), is given up. Of 106 simulated frames the usual receiver left
- * unfinished, none that stayed above 0.05 there went on to give a block. */
-#define ECHO_HOPELESS 0.1
+#define ECHO_SETTLED 0.02 /* data points surer than this on average: 0 is certain, 1 unknown */
 
 /* ---- Memory ---- */
 
@@ -1205,10 +1206,10 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
 
     /* A start from the wrong view or speed can settle on a wrong answer, so a frame left unfinished is
      * started again. Blocks once valid stay, and their bits are known from then on. */
-    int hopeless = 0;
-    double least = INFINITY; /* of all starts */
-    for (int t = 0; t < ECHO_STARTS && ears > 0 && total < g->n_blocks && !hopeless; ++t) {
+    int stop = 0;
+    for (int t = 0; t < ECHO_STARTS && ears > 0 && total < g->n_blocks && !stop; ++t) {
         double doubt[ECHO_ROUNDS + 1] = {INFINITY};
+        int gained = 0; /* the round that brought the last new block */
         ++report->starts;
         for (int i = 0; i < ears; ++i) {
             const int view = t == 1 ? !ear[i].better : ear[i].better, best = ear[i].view[view].speed;
@@ -1217,7 +1218,7 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
         for (int i = 0; i < cap; ++i)
             sure[i] = KNOWN(i) ? CERTAIN(i) : 0.0;
         echo_expect(q, sure);
-        for (int r = 0; r < ECHO_ROUNDS; ++r) {
+        for (int r = 0;; ++r) {
             const int retune = r == 1 || r == 3 || r == 7 || r == 13;
             if (retune) /* now that data points can be predicted too */
                 for (size_t i = 2 * (size_t)n; i < size; ++i)
@@ -1238,14 +1239,16 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             ++report->rounds;
             const int fresh = echo_check(code, plain, payload, valid);
             total += fresh;
-            if (total == g->n_blocks)
+            stop = report->rounds >= ECHO_ROUNDS || (total == 0 && report->rounds >= ECHO_FIRST);
+            if (total == g->n_blocks || stop)
                 break;
-            if (fresh)
+            if (fresh) {
                 echo_encode(code, payload, value);
+                gained = r;
+            }
             for (int i = 0; i < cap; ++i)
                 sure[i] = KNOWN(i) ? CERTAIN(i) : fmin(fmax(sure[i], -ECHO_SURE), ECHO_SURE);
             doubt[r + 1] = echo_expect(q, sure);
-            least = fmin(least, doubt[r + 1]);
             for (int i = 0; i < ears; ++i)
                 for (int s = 0; s < S; ++s) {
                     const size_t row = (size_t)s * n;
@@ -1254,10 +1257,9 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
                                      ear[i].H.im[row + k] * ear[i].H.im[row + k];
                     echo_box(q->line, n, 9, ear[i].gain + row, q->sums);
                 }
-            if (r == ECHO_ROUNDS - 1 || (r >= 4 && doubt[r + 1] > 0.99 * doubt[r - 2])) {
-                hopeless = total == 0 && least > ECHO_HOPELESS;
+            const int settled = doubt[r + 1] < ECHO_SETTLED && r - gained >= ECHO_STALE;
+            if (settled || (r >= 4 && doubt[r + 1] > 0.99 * doubt[r - 2]))
                 break; /* no longer getting surer */
-            }
         }
     }
 #undef KNOWN
