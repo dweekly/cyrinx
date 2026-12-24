@@ -2,6 +2,7 @@ import CCyrinx
 import CCyrinxAudioBridge
 import Foundation
 import Testing
+import os
 
 @testable import Cyrinx
 
@@ -82,6 +83,27 @@ import Testing
         #expect(try pump.transmitterSnapshot()?.samplesRendered == 960)
     }
 
+    /// A receiver that already took 480 samples, attached to a new pump, anchors its next call at
+    /// 480, and a break requested before that call is declared there. A fresh receiver has nothing
+    /// to break.
+    @Test func attachedReceiverKeepsItsClockAndItsBreak() throws {
+        let (_, profile) = try Fixture.shortReceiveProfile()
+        let receiver = try StreamReceiver(
+            profile: profile, configuration: .init(channelCount: 1, ingressCapacityFrames: 1 << 16))
+        let silence = [[Float](repeating: 0, count: 480)]
+        for (run, gaps) in [[UInt64](), [480]].enumerated() {
+            let pump = try StreamAudioPump(receiver: receiver, transmitter: nil, scratchFrames: 64)
+            pump.requestBreak()
+            pump.arm()
+            Fixture.capture(bridge: pump.bridge, silence, chunks: [480])
+            #expect(pump.timing()?.capture?.position == UInt64(run * 480))
+            let declared = try pump.service().gaps
+            #expect(declared.map(\.startSample) == gaps && declared.map(\.endSample) == gaps)
+            #expect(pump.counters().captureBreaks == UInt64(gaps.count))
+            pump.disarm()
+        }
+    }
+
     /// The derived offset: d = (C - R) + (Hr - Hc) * fs + (Lo + Li) * fs.
     @Test func predictedEchoOffset() {
         let capture = StreamAudioTimingAnchor(
@@ -110,7 +132,8 @@ import Testing
         pump.arm()
         let address = Int(bitPattern: pump.bridge)
         let done = Atomicish()
-        let seen = Atomicish()
+        // The number of render calls in the latest anchor the reader has read.
+        let seen = OSAllocatedUnfairLock(initialState: UInt64(0))
         async let writer: Void = Fixture.onAudioThread {
             let bridge = OpaquePointer(bitPattern: address)!
             let buffer = UnsafeMutablePointer<Float>.allocate(capacity: 1_000)
@@ -126,9 +149,9 @@ import Testing
                 }
                 position += UInt64(frames)
                 calls += 1
-                // After the first write, wait until the reader has seen an anchor, so reads
-                // overlap the remaining writes whatever the scheduler does.
-                if calls == 1 { while !seen.get() {} }
+                // Now and then, wait until the reader has seen this call's anchor, so reads fall
+                // among the writes whatever the scheduler does.
+                if calls % 1_000 == 1 { while seen.withLock({ $0 }) < UInt64(calls) {} }
             }
             done.set()
         }
@@ -144,13 +167,13 @@ import Testing
                     torn += 1
                 }
                 reads += 1
-                seen.set()
+                seen.withLock { $0 = r.calls }
                 if positions.count < 64 { positions.insert(r.position) }
             }
         }
         await writer
-        #expect(reads > 0)
         #expect(torn == 0)
+        #expect(positions.count >= 20, "one anchor at each of the writer's 20 stops, at least")
         var last = cyrinx_audio_bridge_timing_t()
         #expect(cyrinx_audio_bridge_timing(pump.bridge, &last) == 0)
         #expect(last.render.calls == 20_000)

@@ -166,10 +166,21 @@
             return (route, device.sessionReport())
         }
 
+        /// The sample rate of every registered modem profile.
+        static let modemSampleRate = 48_000.0
+
         static func plan(_ configuration: Configuration, device: any StreamAudioDevice)
             throws(StreamAudioError)
             -> StreamAudioRoute
         {
+            // Every registered profile is defined at 48 kHz and nothing here converts to it, so
+            // another rate would play and decode at the wrong pitch. Refuse before touching the
+            // device.
+            guard configuration.sampleRate == Self.modemSampleRate else {
+                throw .sampleRateMismatch(
+                    direction: "configuration", device: configuration.sampleRate,
+                    required: Self.modemSampleRate)
+            }
             var input: AudioDeviceDescription?
             var output: AudioDeviceDescription?
             if configuration.receiveProfileID != nil {
@@ -347,6 +358,7 @@
             if pump.hasReceiver { try pump.setInputChannels(planned.captureChannels) }
             pump.outputChannelMask = planned.outputChannelMask
             pump.requestBreak()
+            pump.resetTiming()
             pump.arm()
             do {
                 try device.start(
@@ -387,9 +399,18 @@
             do {
                 for event in try pump.service() { emit(event) }
             } catch {
-                stopDevice()
-                transition(.failed("service: \(error)"))
+                serviceFailed(error)
             }
+        }
+
+        /// Ends a link whose service pass failed: IO stops, the service loop ends and the audio
+        /// session is given back, so a failed link does not hold it. `start()` can try again.
+        func serviceFailed(_ error: StreamAudioError) {
+            stopDevice()
+            serviceTask?.cancel()
+            serviceTask = nil
+            transition(.failed("service: \(error)"))
+            device.relinquish()
         }
 
         private func handleNotices(_ bits: UInt32, pump: StreamAudioPump) {
@@ -398,7 +419,8 @@
                 overloads += 1
                 emit(.overload)
             }
-            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0 { handleInterruption(pump: pump) }
+            let interruption = bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0
+            if interruption { handleInterruption(pump: pump) }
             let routeBits =
                 CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE | CYRINX_AUDIO_BRIDGE_NOTICE_RATE
                 | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
@@ -406,7 +428,9 @@
                 if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
                 if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
                 if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
-                if state == .running { restart(pump: pump) }
+                // An interruption in the same pass has already stopped IO, or restarted it on the
+                // current route: a second restart would only break the audio again.
+                if state == .running, !interruption { restart(pump: pump) }
             }
         }
 

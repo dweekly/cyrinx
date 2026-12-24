@@ -89,6 +89,7 @@
                 device.relinquish()
                 throw .layoutUnavailable("\(error)")
             }
+            cyrinx_audio_bridge_reset_timing(bridge)
             cyrinx_audio_bridge_arm(bridge)
             do {
                 try device.start(bridge: bridge, route: route, input: true, output: true)
