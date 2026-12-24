@@ -8,7 +8,8 @@ that tried it 30 times on the evening of 2026-12-02, using a Mac and two Android
 with the code exactly as merged on `main`. Every attempt is counted, with the stage at which each
 failure happened, and every microphone that could be recorded was recorded throughout.
 
-**23 of the 30 attempts passed.**
+**23 of the 30 attempts passed.** A second block of 30 was cut short after three scored attempts,
+which also passed and are not in this table.
 
 | Pair | Volume as found (near maximum) | About half volume |
 |---|---:|---:|
@@ -247,6 +248,19 @@ Per attempt:
 | F5 | Pixel with Moto | lower | pass | pixel->moto | 16.3 | 29.3 | 44.4 | 54.2 | pass | `b1-F5-20261202-205815` |
 | | | | | moto->pixel | 5.9 | 21.6 | 63.0 | 72.7 | pass |  |
 
+### Block 2, from 00:02 PST on 2026-12-03: stopped after three scored attempts
+
+The second block was meant to repeat all 30. Its runner was killed at 00:31 (its log ends in
+`Killed: 9`; what killed it is not recorded). Three attempts had been scored, all at the volume as
+found, and **all three passed**. A fourth, A2, was in progress and is not scored. These are too few
+to pool with block 1 or to say anything about drift between blocks.
+
+| Attempt | Pair | Result | Receipts (s) | Mac load at start | Archive |
+|---|---|---|---|---:|---|
+| A1 | Mac with Pixel | pass | 71.6, 54.0 | 424 | `b2-A1-*` |
+| B1 | Mac with Moto | pass | 71.5, 54.0 | 568 | `b2-B1-*` |
+| C1 | Pixel with Moto | pass | 54.7, 73.2 | 869 | `b2-C1-*` |
+
 ### Would a longer guard rescue the Pixel-to-Mac direction?
 
 Asked after block 1 (the coordinator's suggestion: repeat cell D with the Pixel sending desk profile
@@ -314,14 +328,13 @@ in any of them; E3 has the Moto's 1,920 underrun samples, as do E4 and F5, which
 nothing either end reports ties a late attempt to the load, but nothing clears it either. A late
 attempt on this Mac tonight is a statement about this bench under this load, not about the modem.
 
-**From 00:13 on (block 2 from its third attempt, matrix round 2, the compact-frame session at
-lower volume),** every attempt and every segment first waits until the Mac's one-minute load
-average is at most 24, checking every 30 s for up to 20 minutes, and logs the wait
-(`load_gate`). If it never drops, it runs anyway and is marked **under load**. Attempts under load
-(start load above 24) are labelled in every table and counted apart from clean ones; block 2's
-first two attempts (A1 at 424 and B1 at 568) ran before the gate and are labelled so. By the same
-rule, all 20 MFSK attempts (G to J) and the whole `ca-found` compact-frame session ran under load;
-they are kept and labelled, not pooled with clean runs, and are to be re-run when the load allows.
+**A load gate was written at 00:13 but no scored attempt ran through it.** The changed script waits
+until the Mac's one-minute load average is at most 24, checking every 30 s for up to 20 minutes, and
+marks an attempt that had to run anyway. Block 2 was already running, and its three scored attempts
+started without waiting at loads of 424, 568 and 869. By the same limit all 20 MFSK attempts (G to
+J) and the whole `ca-found` compact-frame session also ran under load. They are kept, but nothing
+here was repeated on a quiet Mac. *(Corrected 2026-12-24: an earlier version said the gate applied
+from block 2's third attempt. That attempt's record shows it did not.)*
 
 **Room tone per attempt.** Each attempt's recordings include its idle minute, so the noise each
 microphone heard just before the link started can be measured
@@ -850,6 +863,10 @@ What the table shows, on this desk, in this round:
 
 
 ## What could not be run, and why
+
+- **The rest of the plan.** 27 of block 2's 30 attempts, the second matrix round and the
+  compact-frame session at lower volume (`ca-lower`) were never run, because the runner was killed
+  (above).
 
 - **iPhones.** `xcrun devicectl list devices` shows D15P (iPhone 15 Pro Max, last connected
   2026-11-13) and D17P (iPhone 17 Pro Max, last connected 2026-10-23) as paired but
