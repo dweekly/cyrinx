@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the whole Swift and C test suite under AddressSanitizer and ThreadSanitizer.
 #
-#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --threaded-only]
+#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --threaded-only | --track-everything]
 #
 # With no sanitizer named both run, one after the other. Set CYRINX_SANITIZER_LOGS to a directory
 # to keep each run's full log there.
@@ -12,7 +12,8 @@
 #
 # The thread sanitizer does not track the functions in scripts/thread-sanitizer-ignore.txt, which
 # are pure arithmetic and most of the work. --threaded-only runs just the tests that start threads
-# or tasks, with everything tracked; --apple-only tracks everything too.
+# or tasks, with everything tracked; --apple-only tracks everything too. --track-everything does so
+# for the whole suite, which takes about four times as long.
 #
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
@@ -39,13 +40,15 @@ set -euo pipefail
 sanitizers=(address thread)
 apple_only=0
 threaded_only=0
+track_everything=0
 for arg in "$@"; do
     case "$arg" in
     address | thread) sanitizers=("$arg") ;;
     --apple-only) apple_only=1 ;;
     --threaded-only) threaded_only=1 ;;
+    --track-everything) track_everything=1 ;;
     *)
-        echo "usage: $0 [address|thread] [--apple-only | --threaded-only]" >&2
+        echo "usage: $0 [address|thread] [--apple-only | --threaded-only | --track-everything]" >&2
         exit 2
         ;;
     esac
@@ -154,12 +157,14 @@ fi
 # How many Swift Testing tests must run: a file compiled out by `#if`, or a suite the filter
 # misses, would otherwise go unnoticed.
 expected="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
+# The older XCTest tests are all in the Apple-only files.
+expected_xctest="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -cE '^ *func test' || true)"
 
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
     flags=("--sanitize=$sanitizer" "${optimized[@]}" --build-path ".build/sanitize-$sanitizer")
-    if [ "$sanitizer" = thread ] && [ "${#filter[@]}" -eq 0 ]; then
+    if [ "$sanitizer" = thread ] && [ "$track_everything" -eq 0 ] && [ "${#filter[@]}" -eq 0 ]; then
         flags+=(-Xcc "-fsanitize-ignorelist=$ROOT_DIR/scripts/thread-sanitizer-ignore.txt")
     fi
     echo "== swift test --sanitize=$sanitizer"
@@ -180,6 +185,10 @@ for sanitizer in "${sanitizers[@]}"; do
     grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
     if ! grep -q "Test run with $expected tests" "$log"; then
         echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
+        exit 1
+    fi
+    if [ "$expected_xctest" -gt 0 ] && ! grep -q "Executed $expected_xctest tests" "$log"; then
+        echo "expected $expected_xctest XCTest tests to run (func test in Tests/CyrinxTests)" >&2
         exit 1
     fi
 done

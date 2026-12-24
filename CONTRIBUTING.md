@@ -147,7 +147,8 @@ package's test target leaves out the files `Package.swift` lists in `appleOnlyTe
 test file to that list only if it needs an Apple framework or the `Cyrinx` module. The race
 check over the whole suite does not track the numeric functions listed in
 `scripts/thread-sanitizer-ignore.txt`; read that file before adding shared state to one of them.
-The tests that use threads, and the macOS-only tests, run with everything tracked.
+The tests that use threads, and the macOS-only tests, run with everything tracked, and after a
+merge so does the whole suite on Linux (`./scripts/test-sanitizers.sh thread --track-everything`).
 
 **Not run by any CI; run these locally before merging a change they cover:**
 
