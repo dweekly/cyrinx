@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "cyrinx/cyrinx_control.h"
+#include "cyrinx_bulk_choice.h"
 #include "cyrinx_session_internal.h"
 #include "cyrinx_session_wire.h"
 
@@ -345,6 +346,39 @@ static uint64_t frames_per_round(const cyrinx_session_engine_t *session) {
     return fit < per_round ? fit : per_round;
 }
 
+/* Messages sent in the frames of profile 14 may go in any of four kinds, once the peer has said that it can
+ * receive them (session_wish). All hold blocks of the same size, so a message is cut up the same way. */
+#define SIGNAL_BASE 14u
+#define SIGNAL_BLOCK_BYTES 256u
+static const struct {
+    uint32_t profile_id;
+    uint32_t blocks;
+} signals[] = {{14u, 11u}, {16u, 47u}, {17u, 3u}, {18u, 12u}};
+
+static uint32_t signal_blocks(uint32_t profile_id) {
+    for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+        if (signals[i].profile_id == profile_id) {
+            return signals[i].blocks;
+        }
+    }
+    return 0;
+}
+
+static bool any_signal(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    return session->choose_signals && session->conn.peer_wish != SESSION_WISH_NONE &&
+           transfer->profile_id == SIGNAL_BASE && transfer->block_bytes == SIGNAL_BLOCK_BYTES &&
+           transfer->blocks_per_frame == signal_blocks(SIGNAL_BASE);
+}
+
+/* The most blocks of the message that one frame can hold now. */
+static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    if (!any_signal(session, transfer)) {
+        return transfer->blocks_per_frame;
+    }
+    const bool dense = session->conn.peer_wish == SESSION_WISH_DENSE;
+    return signal_blocks(cyrinx_bulk_choice_profile(dense, UINT32_MAX, 1));
+}
+
 /* The least a turn must hold to carry the message on: a short text, or an
  * announcement and one frame. */
 static uint64_t least_airtime(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
@@ -476,7 +510,8 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
          * finish it, or a fresh turn could not either. Waiting counts a
          * starved turn, once per turn, so it cannot go on forever. */
         uint64_t unsent = transfer->segments - bit_count(msg->sent);
-        uint64_t needed = (unsent + transfer->blocks_per_frame - 1u) / transfer->blocks_per_frame;
+        const uint32_t per_frame = frame_blocks(session, transfer);
+        uint64_t needed = (unsent + per_frame - 1u) / per_frame;
         uint64_t per_round = frames_per_round(session);
         uint64_t later = (uint64_t)(session->max_rounds - transfer->rounds - 1u) * per_round;
         if (frames < per_round && frames + later < needed && later + per_round >= needed) {
@@ -491,7 +526,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             }
             return;
         }
-        uint64_t room = frames * transfer->blocks_per_frame;
+        uint64_t room = frames * per_frame;
         /* Segments never sent first: the rounds left were counted for them.
          * Reliable: then, after an acknowledgement, every segment it did not
          * confirm; when the last round's acknowledgement never came, only
@@ -790,14 +825,22 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
 
 /* One bulk frame: the lowest planned segments, one per block, padded to the
  * profile's frame capacity with copies of them. The bytes are copied into the
- * frame buffer now, so cancelling the message cannot change a frame on the air. */
-static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer) {
+ * frame buffer now, so cancelling the message cannot change a frame on the air.
+ * This turn has room for `frames` more, this one included. */
+static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer, uint32_t frames) {
     session_messages_t *msg = &session->msg;
     const uint8_t *message = outbound_bytes(session, transfer->slot);
     uint8_t *frame = frame_bytes(session);
+    uint32_t profile_id = transfer->profile_id;
+    uint32_t capacity = transfer->blocks_per_frame;
+    if (any_signal(session, transfer)) {
+        const bool dense = session->conn.peer_wish == SESSION_WISH_DENSE;
+        profile_id = cyrinx_bulk_choice_profile(dense, bit_count(msg->plan), frames);
+        capacity = signal_blocks(profile_id);
+    }
     memset(msg->flight, 0, sizeof(msg->flight));
     uint32_t block = 0;
-    for (uint32_t index = 0; index < transfer->segments && block < transfer->blocks_per_frame; index++) {
+    for (uint32_t index = 0; index < transfer->segments && block < capacity; index++) {
         if (!bit_get(msg->plan, index)) {
             continue;
         }
@@ -814,12 +857,11 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     }
     /* The frame lasts as long however few blocks it needs, so the rest of it carries them again: a
      * receiver that loses one copy may have another. The caller planned at least one segment. */
-    for (const size_t cycle = (size_t)block * transfer->block_bytes; block < transfer->blocks_per_frame;
-         block++) {
+    for (const size_t cycle = (size_t)block * transfer->block_bytes; block < capacity; block++) {
         uint8_t *out = frame + (size_t)block * transfer->block_bytes;
         memcpy(out, out - cycle, transfer->block_bytes);
     }
-    msg->tx_frame_length = transfer->blocks_per_frame * transfer->block_bytes;
+    msg->tx_frame_length = capacity * transfer->block_bytes;
     msg->tx_transfer = transfer->id;
     msg->tx_message = SESSION_WIRE_DATA;
     msg->loss_proven = false; /* this frame may fill the gap */
@@ -831,9 +873,9 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
                      session_start_by(session, session->bulk_airtime_ticks));
     effect->length = msg->tx_frame_length;
-    effect->profile_id = transfer->profile_id;
+    effect->profile_id = profile_id;
     effect->block_bytes = transfer->block_bytes;
-    effect->block_count = transfer->blocks_per_frame;
+    effect->block_count = capacity;
 }
 
 /* A short text: the message whole in one control frame. The host reads it
@@ -1123,7 +1165,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
          * With no frame slot left the acknowledgement stays for the next. */
         msg->refill = false;
         msg->announce_only = false;
-        uint64_t room = slots * transfer->blocks_per_frame;
+        uint64_t room = slots * frame_blocks(session, transfer);
         memset(msg->plan, 0, sizeof(msg->plan));
         msg->repair_next = msg->repair_from;
         plan_informed(msg, transfer->segments, &room);
@@ -1137,7 +1179,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
     }
     msg->turn_traffic = true;
     msg->turn_bulk = true;
-    transmit_frame(session, transfer);
+    transmit_frame(session, transfer, slots > 0 ? (uint32_t)slots : 1u);
     return true;
 }
 

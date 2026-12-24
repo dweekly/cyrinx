@@ -159,6 +159,7 @@ typedef struct session_connection {
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
+    uint8_t peer_wish;          /* session_wish of the peer's last grant or return */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
     uint64_t turn_began;        /* our turn began: the peer's handover was decoded; UINT64_MAX: reclaimed */
@@ -234,6 +235,8 @@ struct cyrinx_session_engine {
     uint32_t max_rounds;
     uint32_t text_max_bytes; /* 0: no short texts */
     uint64_t text_airtime_ticks;
+    bool choose_signals; /* session_choose_signals */
+    uint8_t wish;        /* what this endpoint's grants and returns wish for (session_wish) */
 
     uint64_t random_state;
 
@@ -449,6 +452,11 @@ uint32_t session_transfer_bundle_write(cyrinx_session_engine_t *session, const s
 void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t length);
 uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
+/* The wish (session_wish) that this endpoint's grants and returns carry from now on. The host sets it as it
+ * hears the peer. Serialize with cyrinx_session_apply. */
+void session_set_wish(cyrinx_session_engine_t *session, uint8_t wish);
+/* The host can send any of the four kinds of frame that a peer may wish for, not only profile 14. */
+void session_choose_signals(cyrinx_session_engine_t *session);
 /* The application has a message under way. */
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */

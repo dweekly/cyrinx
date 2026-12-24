@@ -159,7 +159,12 @@ typedef struct cyrinx_link_config {
      * frame is counted and delivered once, whichever profile it uses
      * (docs/LIVE_LINK.md, "Listening for two profiles"). */
     CYRINX_ALIGN8 uint32_t second_rx_profile_id;
-    uint32_t reserved0; /* must be zero */
+    /* 1: messages sent with profile 14 may also go with 16, 17 or 18, whichever is quickest for what the
+     * path carries, once the peer has said it listens for them; and this endpoint, where it listens for
+     * 14, listens for all four and says so. Set it on both ends: an endpoint built before it existed
+     * rejects a turn message that says so. 0 (the default): only the profiles above
+     * (docs/LIVE_LINK.md, "Choosing the bulk sound"). */
+    uint32_t bulk_choice;
     uint64_t reserved1; /* must be zero */
 } cyrinx_link_config_t;
 

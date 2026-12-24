@@ -515,7 +515,7 @@ struct CyrinxLinkTwoProfileListenerTests {
         #expect(status { $0.second_rx_profile_id = 12 } == CYRINX_STATUS_OK)
         #expect(status { $0.second_rx_profile_id = 14 } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(status { $0.second_rx_profile_id = 999 } == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(status { $0.reserved0 = 1 } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(status { $0.reserved1 = 1 } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         // Profile 1's frame holds more blocks than the engine takes, as a first or second profile.
         #expect(status { $0.second_rx_profile_id = 1 } == status { $0.rx_profile_id = 1 })
         #expect(status { $0.second_rx_profile_id = 1 } == CYRINX_STATUS_ERR_UNSUPPORTED)

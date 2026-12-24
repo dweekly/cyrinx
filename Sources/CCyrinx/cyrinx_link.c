@@ -26,6 +26,8 @@
 #include "cyrinx/cyrinx_profiles.h"
 #include "cyrinx/cyrinx_session.h"
 #include "cyrinx/cyrinx_stream_rx.h"
+#include "cyrinx_bulk_choice.h"
+#include "cyrinx_session_internal.h"
 #include "cyrinx_session_wire.h"
 #include "cyrinx_stream_rx_internal.h"
 #include "cyrinx_stream_tx_internal.h"
@@ -102,6 +104,7 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  * the refinement window and the service interval. */
 #define CONTROL_REPORT_DELAY 24000u
 #define MAX_PENDING_INPUTS 8u
+#define CHOICE_PROFILE 14u /* the one of the four that bulk_choice chooses among that a config names */
 #define MAX_BULK_RX 2u
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
@@ -252,11 +255,21 @@ typedef struct pending_send {
     uint8_t sha[32];
 } pending_send_t;
 
-/* One bulk receiver: the profile it decodes and that profile's sizes. */
+/* A bulk profile and its sizes. */
+typedef struct shape {
+    cyrinx_profile_v2_t profile;
+    uint32_t profile_id;
+    uint64_t frame_samples;
+    uint32_t payload_bytes;
+} shape_t;
+
+/* One bulk receiver: the profile it decodes, or with bulk_choice several, and the sizes of the longest. */
 typedef struct bulk_rx {
     cyrinx_link_t *link; /* the owner, for the receiver's callback */
     cyrinx_stream_rx_t *rx;
     uint64_t frame_samples;
+    uint64_t shortest_samples; /* of the shortest */
+    uint32_t shapes;           /* how many */
     uint32_t profile_id;
     uint32_t payload_cap;
     uint32_t blocks;
@@ -294,7 +307,10 @@ struct cyrinx_link {
     cyrinx_session_allocator_t session_alloc;
     cyrinx_stream_rx_allocator_t rx_alloc;
 
-    cyrinx_profile_v2_t tx_profile;
+    shape_t tx_shape[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES]; /* what is sent; [0] is cfg.tx_profile_id */
+    uint32_t tx_shapes;
+    bool wishes; /* a receiver takes all four, and this link's turn messages say which kind suits */
+    cyrinx_bulk_choice_t choice; /* how well the peer is heard */
     uint64_t tx_frame_samples;
     uint64_t rx_frame_samples; /* the longest receive profile's */
     uint32_t tx_payload_cap;
@@ -1013,6 +1029,7 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     if (c->handle != link->conn.engine_id || link->conn.id == 0) {
         memset(&link->conn, 0, sizeof(link->conn));
         link->conn.id = ++link->next_connection_id;
+        link->choice.correction_db = 0.0; /* learned from another connection's frames */
         link->conn.engine_id = c->handle;
         link->conn.peer_handle = c->value;
         link->conn.peer_wire = engine_peer_wire(link, c->handle);
@@ -1357,6 +1374,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     }
     uint8_t *p = link->frame_buf;
     size_t length;
+    uint32_t shape = 0;
     memset(p, 0, link->tx_payload_cap);
     if (item->kind == TX_ENGINE) {
         p[0] = ENVELOPE_MAGIC;
@@ -1369,17 +1387,20 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         /* The engine's frame for this profile, read while its effect is in
          * flight; its length must be this profile's whole payload. */
         uint64_t got = 0;
-        if (item->profile_id != link->cfg.tx_profile_id || item->length != link->tx_payload_cap ||
+        while (shape < link->tx_shapes && item->profile_id != link->tx_shape[shape].profile_id) {
+            shape++;
+        }
+        if (shape == link->tx_shapes || item->length != link->tx_shape[shape].payload_bytes ||
             cyrinx_session_read_tx(link->engine, item->epoch, item->token, p, link->tx_payload_cap, &got) !=
                 CYRINX_STATUS_OK ||
-            got != link->tx_payload_cap) {
+            got != item->length) {
             return false;
         }
         length = (size_t)got;
     }
     uint64_t handle = 0;
-    if (cyrinx_internal_stream_tx_enqueue(link->tx, &link->tx_profile, p, length, last_start(item),
-                                          &handle) != CYRINX_STATUS_OK) {
+    if (cyrinx_internal_stream_tx_enqueue(link->tx, &link->tx_shape[shape].profile, p, length,
+                                          last_start(item), &handle) != CYRINX_STATUS_OK) {
         return false;
     }
     memset(f, 0, sizeof(*f));
@@ -1554,6 +1575,15 @@ static void foreign_frame(cyrinx_link_t *link, uint64_t *counter, uint64_t airti
     engine_control_received(link, NULL, 0, airtime_ticks);
 }
 
+/* What this end's next turn message asks for, before the engine is told of what was heard: it may answer
+ * at once. */
+static void update_wish(cyrinx_link_t *link) {
+    if (link->wishes) {
+        session_set_wish(link->engine,
+                         cyrinx_bulk_choice_dense(&link->choice) ? SESSION_WISH_DENSE : SESSION_WISH_STURDY);
+    }
+}
+
 /* An engine bulk frame: every block with its CRC result, bounded before the
  * engine reads a byte. */
 static void bulk_frame(cyrinx_link_t *link, const cyrinx_stream_rx_event_t *ev, uint32_t blocks,
@@ -1572,6 +1602,8 @@ static void bulk_frame(cyrinx_link_t *link, const cyrinx_stream_rx_event_t *ev, 
     if (bad > 0) {
         link->stats.fragments_damaged++;
     }
+    cyrinx_bulk_choice_received(&link->choice, ev->profile_id, blocks - bad, blocks);
+    update_wish(link);
     cyrinx_session_input_t in;
     input_init(&in, CYRINX_SESSION_INPUT_BULK_RECEIVED, link->now);
     in.epoch = link->epoch;
@@ -1634,6 +1666,8 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         return;
     }
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
+        cyrinx_bulk_choice_received(&link->choice, ev->profile_id, 0, ev->blocks_total);
+        update_wish(link);
         foreign_frame(link, &link->stats.frames_unparsed, air);
         return;
     }
@@ -1722,6 +1756,8 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
                            ? cev->payload_len
                            : 0;
         channel_activity(link, 0);
+        cyrinx_bulk_choice_heard(&link->choice, cev->effective_snr_db);
+        update_wish(link);
         engine_message(link, cev->payload, len,
                        samples_to_ticks(cev->frame_end_sample - cev->frame_start_sample));
     }
@@ -2060,7 +2096,10 @@ static void sense_carrier(cyrinx_link_t *link) {
         bulk = true;
         if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
             settled = true;
-            end = chirp + link->rx_frame_samples > end ? chirp + link->rx_frame_samples : end;
+            /* A receiver of several lengths: the shortest, and then a little at a time. */
+            const uint64_t until =
+                chirp + (link->bulk[r].shapes > 1 ? link->bulk[r].shortest_samples : link->rx_frame_samples);
+            end = until > end ? until : end;
         }
     }
     uint64_t control_from = 0;
@@ -2619,7 +2658,7 @@ static bool in_range(uint64_t v, uint64_t lo, uint64_t hi) {
 }
 
 static bool config_valid(const cyrinx_link_config_t *c) {
-    if (c->reserved0 != 0 || c->reserved1 != 0 || c->random_seed == 0 ||
+    if (c->bulk_choice > 1 || c->reserved1 != 0 || c->random_seed == 0 ||
         (c->second_rx_profile_id != 0 && c->second_rx_profile_id == c->rx_profile_id)) {
         return false;
     }
@@ -2683,6 +2722,27 @@ static cyrinx_abi_status_t lookup_profile(uint32_t id, cyrinx_profile_v2_t *out)
     return out->sample_rate == CYRINX_LINK_SAMPLE_RATE ? CYRINX_STATUS_OK : CYRINX_STATUS_ERR_UNSUPPORTED;
 }
 
+/* The profile `id` and, when `choice` is on and it is one of the four that are chosen among, the others
+ * after it. */
+static cyrinx_abi_status_t lookup_shapes(uint32_t id, bool choice, shape_t *out, uint32_t *out_count) {
+    static const uint32_t chosen[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES] = {CHOICE_PROFILE, 16u, 17u, 18u};
+    const uint32_t count = choice && id == CHOICE_PROFILE ? CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES : 1u;
+    for (uint32_t i = 0; i < count; i++) {
+        out[i].profile_id = i == 0 ? id : chosen[i];
+        cyrinx_abi_status_t st = lookup_profile(out[i].profile_id, &out[i].profile);
+        uint64_t payload = 0;
+        if (st != CYRINX_STATUS_OK) {
+            return st;
+        }
+        if (!link_sizes(&out[i].profile, &out[i].frame_samples, &payload)) {
+            return CYRINX_STATUS_ERR_UNSUPPORTED;
+        }
+        out[i].payload_bytes = (uint32_t)payload;
+    }
+    *out_count = count;
+    return CYRINX_STATUS_OK;
+}
+
 void cyrinx_link_destroy(cyrinx_link_t *link) {
     if (link == NULL) {
         return;
@@ -2724,32 +2784,45 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         (config->allocator->allocate == NULL || config->allocator->release == NULL)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    cyrinx_profile_v2_t tx_profile;
-    cyrinx_profile_v2_t rx_profile[MAX_BULK_RX];
+    shape_t tx_shape[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES];
+    shape_t rx_shape[MAX_BULK_RX][CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES];
+    uint32_t tx_shapes = 0;
+    uint32_t rx_shapes[MAX_BULK_RX] = {0};
     bulk_rx_t bulk[MAX_BULK_RX];
     memset(bulk, 0, sizeof(bulk));
     bulk[0].profile_id = config->rx_profile_id;
     bulk[1].profile_id = config->second_rx_profile_id;
     uint32_t bulk_count = config->second_rx_profile_id != 0 ? 2u : 1u;
-    cyrinx_abi_status_t st = lookup_profile(config->tx_profile_id, &tx_profile);
+    const bool choice = config->bulk_choice != 0;
+    cyrinx_abi_status_t st = lookup_shapes(config->tx_profile_id, choice, tx_shape, &tx_shapes);
     for (uint32_t r = 0; r < bulk_count && st == CYRINX_STATUS_OK; r++) {
-        st = lookup_profile(bulk[r].profile_id, &rx_profile[r]);
+        st = lookup_shapes(bulk[r].profile_id, choice, rx_shape[r], &rx_shapes[r]);
     }
     if (st != CYRINX_STATUS_OK) {
         return st;
     }
     uint64_t tx_frame = 0, tx_payload = 0, rx_frame = 0, rx_payload = 0;
-    bool sizes_ok = link_sizes(&tx_profile, &tx_frame, &tx_payload);
-    for (uint32_t r = 0; r < bulk_count && sizes_ok; r++) {
-        uint64_t payload = 0;
-        sizes_ok = link_sizes(&rx_profile[r], &bulk[r].frame_samples, &payload);
-        bulk[r].payload_cap = (uint32_t)payload;
-        bulk[r].blocks = (uint32_t)(payload / BLOCK_BYTES);
-        rx_frame = bulk[r].frame_samples > rx_frame ? bulk[r].frame_samples : rx_frame;
-        rx_payload = payload > rx_payload ? payload : rx_payload;
+    for (uint32_t i = 0; i < tx_shapes; i++) {
+        tx_frame = tx_shape[i].frame_samples > tx_frame ? tx_shape[i].frame_samples : tx_frame;
+        tx_payload = tx_shape[i].payload_bytes > tx_payload ? tx_shape[i].payload_bytes : tx_payload;
     }
-    if (!sizes_ok) {
-        return CYRINX_STATUS_ERR_UNSUPPORTED;
+    bool wishes = false;
+    for (uint32_t r = 0; r < bulk_count; r++) {
+        bulk[r].shapes = rx_shapes[r];
+        bulk[r].shortest_samples = UINT64_MAX;
+        for (uint32_t i = 0; i < rx_shapes[r]; i++) {
+            const shape_t *s = &rx_shape[r][i];
+            bulk[r].frame_samples =
+                s->frame_samples > bulk[r].frame_samples ? s->frame_samples : bulk[r].frame_samples;
+            bulk[r].shortest_samples =
+                s->frame_samples < bulk[r].shortest_samples ? s->frame_samples : bulk[r].shortest_samples;
+            bulk[r].payload_cap =
+                s->payload_bytes > bulk[r].payload_cap ? s->payload_bytes : bulk[r].payload_cap;
+        }
+        bulk[r].blocks = bulk[r].payload_cap / BLOCK_BYTES;
+        rx_frame = bulk[r].frame_samples > rx_frame ? bulk[r].frame_samples : rx_frame;
+        rx_payload = bulk[r].payload_cap > rx_payload ? bulk[r].payload_cap : rx_payload;
+        wishes = wishes || rx_shapes[r] > 1;
     }
     uint64_t control_samples = 0;
     uint64_t control_max_samples = 0;
@@ -2785,7 +2858,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     link->has_alloc = has_alloc;
     link->cfg = *config;
     link->cfg.allocator = NULL;
-    link->tx_profile = tx_profile;
+    memcpy(link->tx_shape, tx_shape, sizeof(tx_shape));
+    link->tx_shapes = tx_shapes;
+    link->wishes = wishes;
     memcpy(link->bulk, bulk, sizeof(bulk));
     link->bulk_count = bulk_count;
     link->tx_frame_samples = tx_frame;
@@ -2793,7 +2868,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     link->tx_payload_cap = (uint32_t)tx_payload;
     link->rx_payload_cap = (uint32_t)rx_payload;
     link->rx_blocks = (uint32_t)(rx_payload / BLOCK_BYTES);
-    link->tx_blocks = (uint32_t)(tx_payload / BLOCK_BYTES);
+    link->tx_blocks = tx_shape[0].payload_bytes / BLOCK_BYTES;
     link->control_frame_samples = control_samples;
     link->control_max_samples = control_max_samples;
     atomic_init(&link->captured, 0);
@@ -2895,6 +2970,11 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
                                                         : CYRINX_STATUS_ERR_INTERNAL;
     }
 
+    if (tx_shapes > 1) {
+        session_choose_signals(link->engine);
+    }
+    update_wish(link);
+
     /* Transmitter. */
     cyrinx_stream_tx_config_t tc;
     memset(&tc, 0, sizeof(tc));
@@ -2933,8 +3013,12 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         link->rx_alloc.user = &link->alloc;
     }
     for (uint32_t r = 0; r < bulk_count; r++) {
-        st = cyrinx_stream_rx_create(&rx_profile[r], &rc, has_alloc ? &link->rx_alloc : NULL,
-                                     &link->bulk[r].rx);
+        const cyrinx_profile_v2_t *profiles[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES];
+        for (uint32_t i = 0; i < rx_shapes[r]; i++) {
+            profiles[i] = &rx_shape[r][i].profile;
+        }
+        st = cyrinx_internal_stream_rx_create_shapes(profiles, rx_shapes[r], &rc,
+                                                     has_alloc ? &link->rx_alloc : NULL, &link->bulk[r].rx);
         if (st != CYRINX_STATUS_OK) {
             cyrinx_link_destroy(link);
             return st;

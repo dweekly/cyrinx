@@ -1610,6 +1610,14 @@ cyrinx_abi_status_t cyrinx_session_step(cyrinx_session_engine_t *session, const 
     return CYRINX_STATUS_OK;
 }
 
+void session_set_wish(cyrinx_session_engine_t *session, uint8_t wish) {
+    session->wish = wish;
+}
+
+void session_choose_signals(cyrinx_session_engine_t *session) {
+    session->choose_signals = true;
+}
+
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,
                                             cyrinx_session_snapshot_t *out_snapshot) {
     if (session == NULL || !snapshot_output_ok(out_snapshot)) {

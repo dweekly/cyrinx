@@ -649,6 +649,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         }
         session_connection_heard(session);
         conn->turn_sequence = turn->sequence;
+        conn->peer_wish = turn->wish;
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
         conn->spoke_up = false;
         conn->turn_began = session->now;
@@ -679,6 +680,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         return;
     }
     session_connection_heard(session);
+    conn->peer_wish = turn->wish;
     conn->turn = CYRINX_SESSION_TURN_LOCAL;
     conn->turn_began = session->now;
     conn->unanswered = 0;
@@ -819,8 +821,13 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
 static void write_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence,
                        uint8_t *out) {
     session_connection_t *conn = &session->conn;
-    session_turn_t turn = {type,    arg, session->local_wire_id, conn->peer_wire_id, conn->association,
-                           sequence};
+    session_turn_t turn = {type,
+                           arg,
+                           session->local_wire_id,
+                           conn->peer_wire_id,
+                           conn->association,
+                           sequence,
+                           type == SESSION_WIRE_CLOSE ? (uint8_t)SESSION_WISH_NONE : session->wish};
     conn->tx_message = type;
     bool dated = conn->answers_after != UINT64_MAX && conn->handed_at > session->msg.decoded_by;
     if (type != SESSION_WIRE_CLOSE && !dated) {

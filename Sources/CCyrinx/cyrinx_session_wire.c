@@ -153,9 +153,11 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
 }
 
 /* Turn grant, turn return or close, 16 bytes, beacon class:
- *   0  version | type (4 grant, 6 return, 5 close)
+ *   0  version | type (4 grant, 6 return, 5 close; 13 and 14 a grant that
+ *      also wishes for sturdy or dense bulk frames)
  *   1  GRANT: lease in units of 256 ticks (nonzero); RETURN: flags (bit 0:
- *      the sender has more to send; others zero); CLOSE: 0
+ *      the sender has more to send; bit 1, only with bit 0: a short lease
+ *      holds it; bits 2-3 the wish; others zero); CLOSE: 0
  *   2  sender's wire id, u32
  *   6  target's wire id, u32 (never the sender's)
  *  10  association id, u24 (never 0)
@@ -165,8 +167,15 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
  * A version that negotiates a security mechanism will append its MAC before
  * the CRC (and so use the 64-byte class); this version accepts only 16 bytes. */
 void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *out) {
-    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (turn->type & 0x0Fu));
-    out[1] = turn->arg;
+    uint32_t type = turn->type;
+    uint32_t arg = turn->arg;
+    if (type == SESSION_WIRE_GRANT && turn->wish != SESSION_WISH_NONE) {
+        type = turn->wish == SESSION_WISH_DENSE ? SESSION_WIRE_GRANT_DENSE : SESSION_WIRE_GRANT_STURDY;
+    } else if (type == SESSION_WIRE_RETURN) {
+        arg |= (uint32_t)turn->wish << SESSION_RETURN_WISH_SHIFT;
+    }
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (type & 0x0Fu));
+    out[1] = (uint8_t)arg;
     put32(out + 2, turn->sender);
     put32(out + 6, turn->target);
     put24(out + 10, turn->association);
@@ -176,11 +185,19 @@ void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *
 
 bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, session_turn_t *out) {
     uint8_t type = 0;
-    if (!connection_header(data, length, service, &type) ||
-        (type != SESSION_WIRE_GRANT && type != SESSION_WIRE_RETURN && type != SESSION_WIRE_CLOSE)) {
+    if (!connection_header(data, length, service, &type)) {
+        return false;
+    }
+    uint8_t wish = SESSION_WISH_NONE;
+    if (type == SESSION_WIRE_GRANT_STURDY || type == SESSION_WIRE_GRANT_DENSE) {
+        wish = type == SESSION_WIRE_GRANT_DENSE ? SESSION_WISH_DENSE : SESSION_WISH_STURDY;
+        type = SESSION_WIRE_GRANT;
+    }
+    if (type != SESSION_WIRE_GRANT && type != SESSION_WIRE_RETURN && type != SESSION_WIRE_CLOSE) {
         return false;
     }
     memset(out, 0, sizeof(*out));
+    out->wish = wish;
     out->type = type;
     out->arg = data[1];
     out->sender = get32(data + 2);
@@ -196,7 +213,10 @@ bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, s
     case SESSION_WIRE_GRANT:
         return out->arg != 0 && out->sequence != 0;
     default:
-        return (out->arg & ~(SESSION_RETURN_PENDING | SESSION_RETURN_SHORT)) == 0 &&
+        out->wish = (uint8_t)((out->arg & SESSION_RETURN_WISH) >> SESSION_RETURN_WISH_SHIFT);
+        out->arg &= (uint8_t)~SESSION_RETURN_WISH;
+        return out->wish <= SESSION_WISH_DENSE &&
+               (out->arg & ~(SESSION_RETURN_PENDING | SESSION_RETURN_SHORT)) == 0 &&
                out->arg != SESSION_RETURN_SHORT && out->sequence != 0;
     }
 }
@@ -323,6 +343,8 @@ static uint32_t bundle_rank(const uint8_t *part) {
     case SESSION_WIRE_TEXT:
         return 2;
     case SESSION_WIRE_GRANT:
+    case SESSION_WIRE_GRANT_STURDY:
+    case SESSION_WIRE_GRANT_DENSE:
     case SESSION_WIRE_RETURN:
         return 3;
     default:

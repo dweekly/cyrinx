@@ -19,12 +19,14 @@
 #define SESSION_WIRE_GRANT 4u
 #define SESSION_WIRE_CLOSE 5u
 #define SESSION_WIRE_RETURN 6u
-#define SESSION_WIRE_ANNOUNCE 7u /* message announcement (C3-19) */
-#define SESSION_WIRE_ACK 8u      /* acknowledgement fragment (C3-22) */
-#define SESSION_WIRE_DATA 9u     /* header of one data block in a bulk frame (C3-19) */
-#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame: earlier senders (C3-19) */
-#define SESSION_WIRE_TEXT 11u    /* a short message whole, with its announcement */
-#define SESSION_WIRE_BUNDLE 12u  /* two or three of ACK, TEXT and GRANT or RETURN in one frame */
+#define SESSION_WIRE_ANNOUNCE 7u      /* message announcement (C3-19) */
+#define SESSION_WIRE_ACK 8u           /* acknowledgement fragment (C3-22) */
+#define SESSION_WIRE_DATA 9u          /* header of one data block in a bulk frame (C3-19) */
+#define SESSION_WIRE_FILL 10u         /* a block that only pads a bulk frame: earlier senders (C3-19) */
+#define SESSION_WIRE_TEXT 11u         /* a short message whole, with its announcement */
+#define SESSION_WIRE_BUNDLE 12u       /* two or three of ACK, TEXT and GRANT or RETURN in one frame */
+#define SESSION_WIRE_GRANT_STURDY 13u /* a grant, and the sender's wish for bulk frames (session_wish) */
+#define SESSION_WIRE_GRANT_DENSE 14u
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 #define SESSION_WIRE_ASSOC_SECURITY 0x80u
@@ -47,6 +49,8 @@
 /* RETURN flags. */
 #define SESSION_RETURN_PENDING 0x01u /* the responder has something to send */
 #define SESSION_RETURN_SHORT 0x02u   /* with PENDING: one short text, for which a short lease will do */
+#define SESSION_RETURN_WISH 0x0Cu    /* session_wish, never 3 */
+#define SESSION_RETURN_WISH_SHIFT 2u
 
 /* Messages (C3-19). A data block is an 8-byte header and one segment of the
  * message; every segment but the last is block_bytes - 8 bytes long. */
@@ -106,6 +110,10 @@ typedef struct session_assoc {
 } session_assoc_t;
 
 /* Turn grant, turn return or close: addressed like an association message. */
+/* What the sender of a grant or return can receive, and would like: any of the desk profiles 14, 16, 17
+ * and 18, of the sturdy (14, 17) or the dense (16, 18) kind. NONE: only the profile agreed beforehand. */
+enum session_wish { SESSION_WISH_NONE = 0, SESSION_WISH_STURDY = 1, SESSION_WISH_DENSE = 2 };
+
 typedef struct session_turn {
     uint8_t type; /* SESSION_WIRE_GRANT, _RETURN or _CLOSE */
     uint8_t arg;  /* GRANT: lease in SESSION_WIRE_LEASE_UNIT ticks (nonzero); RETURN: flags; CLOSE: 0 */
@@ -113,6 +121,7 @@ typedef struct session_turn {
     uint32_t target;
     uint32_t association; /* 24 bits */
     uint8_t sequence;     /* GRANT: its sequence (nonzero); RETURN: the grant returned; CLOSE: 0 */
+    uint8_t wish;         /* session_wish; CLOSE: NONE. On the wire: a grant's type, a return's flags */
 } session_turn_t;
 
 /* Message announcement: identity, length and digest of one message. */
