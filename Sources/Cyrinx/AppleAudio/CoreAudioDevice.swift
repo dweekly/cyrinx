@@ -226,7 +226,8 @@
             try watchDevice(
                 id, scope: input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput)
             let current = try Self.defaultDevice(input: input)
-            if try current != id || Self.describe(id, input: input) != planned, let listenerBridge {
+            let description = try Self.describe(id, input: input)
+            if current != id || description != planned, let listenerBridge {
                 cyrinx_audio_bridge_post_notice(listenerBridge, CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
             }
             return id
