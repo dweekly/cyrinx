@@ -23,6 +23,7 @@ Sources:
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 DEFAULT_HORIZON_MS = 500.0
 """Observation horizon requested by default, in ms after the main tap.
@@ -103,7 +104,7 @@ def deconvolve(capture, inv, sr, horizon_ms=DEFAULT_HORIZON_MS, pre_tap_ms=PRE_T
 
     inv = np.asarray(inv, dtype=np.float64)
     capture = capture - capture.mean()
-    full = np.convolve(capture, inv, mode="full")
+    full = fftconvolve(capture, inv, mode="full")
     peak = int(np.argmax(np.abs(full)))
 
     # Convolution output is fully overlapped -- every inverse-filter sample
