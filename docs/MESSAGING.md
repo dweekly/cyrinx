@@ -9,8 +9,9 @@ each message. You write no audio code and choose no signal formats.
 There is one for Swift and one for Kotlin, with the same calls, events and rules; the few differences are
 [listed below](#where-swift-and-kotlin-differ). Both are experimental: they are on `main` and not in a release
 or a package registry, and they can still change. They play real sound on a Mac and on Android 9 or newer.
-**It has been tested in simulation, not yet with real sound.** The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real
-sound on their own; that page says how far.
+**It has been tested in simulation, not yet with real sound.** The parts below it, the
+[live link](LIVE_LINK.md) and the audio code, have been tried with real sound on their own; that page says how
+far.
 
 ## Try it without sound
 
@@ -139,7 +140,7 @@ ready.
 - Android 9 or newer. Build the library with your app: include the two modules
   [`cyrinx-audio`](../Apps/HIL/android/cyrinx-audio) and
   [`cyrinx-messaging`](../Apps/HIL/android/cyrinx-messaging) the way
-  [Add Cyrinx to your app](ADD_TO_YOUR_APP.md#android) shows for the first, and depend on `cyrinx-messaging`.
+  [Add Cyrinx to your app](ADD_TO_YOUR_APP.md#android) shows.
 - Ask the person for `RECORD_AUDIO` before `start()`, which throws `MICROPHONE_REFUSED` without it. The library
   adds the permission to your manifest.
 - Android takes the microphone away from an app that has left the screen, so call `stop()` then.
