@@ -93,4 +93,21 @@ class LiveChatRobustnessTest {
         assertEquals(mapOf("idCollision" to 1), client.diagnostics().droppedEnvelopes)
         client.stop()
     }
+
+    @Test
+    fun aMessageReceivedBeforeItsConnectionEndedIsShown() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        // One service after a stall can report all of this at once.
+        port.mailbox += listOf(1L to Script.envelope(1, "last", id = 1), 2L to Script.envelope(1, "first", id = 2))
+        port.events += listOf(
+            Script.received(1), Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 22),
+            Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2), Script.received(2),
+        )
+        client.pumpOnce()
+        assertEquals(emptyMap<String, Int>(), client.diagnostics().droppedEnvelopes)
+        client.stop()
+        val shown = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>()
+        assertEquals(listOf("last", "first"), shown.map { it.message.body })
+    }
 }

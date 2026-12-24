@@ -114,6 +114,15 @@ enum Script {
         return e
     }
 
+    static func received(transfer: UInt64) -> LinkPortEvent {
+        var e = LinkPortEvent(kind: LinkConstants.eventTransfer)
+        e.direction = LinkConstants.directionInbound
+        e.transfer = transfer
+        e.state = LinkConstants.transferTerminal
+        e.outcome = LinkConstants.outcomeReceived
+        return e
+    }
+
     static func rejected(command: UInt64, reason: UInt32) -> LinkPortEvent {
         var e = LinkPortEvent(kind: LinkConstants.eventCommandRejected)
         e.command = command

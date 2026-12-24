@@ -289,7 +289,7 @@ class LiveChatTransportClient(
         for (m in outgoing) {
             if (m.cancelRequested && !m.cancelQueued && m.transfer != 0L && !m.terminal) m.cancelQueued = port.cancel(m.transfer)
         }
-        // Complete messages, also those whose events were lost to a full event queue.
+        // Complete messages whose events were lost to a full event queue.
         while (true) {
             val (transfer, _) = port.mailboxPeek() ?: break
             val bytes = port.claim(transfer) ?: break
@@ -318,8 +318,14 @@ class LiveChatTransportClient(
             LinkCodes.EVENT_TRANSFER ->
                 if (e.direction == LinkCodes.DIRECTION_OUTBOUND) {
                     handleOutbound(e)
-                } else if (e.state == LinkCodes.TRANSFER_TERMINAL && e.outcome != LinkCodes.OUTCOME_RECEIVED) {
-                    inboundTransfersLost += 1
+                } else if (e.state == LinkCodes.TRANSFER_TERMINAL) {
+                    if (e.outcome == LinkCodes.OUTCOME_RECEIVED) {
+                        // Now, while its connection is the current one: a later event in this batch
+                        // may end it, and the message would then have no peer to be checked against.
+                        port.claim(e.transfer)?.let { deliver(it, e.transfer) }
+                    } else {
+                        inboundTransfersLost += 1
+                    }
                 }
             LinkCodes.EVENT_COMMAND_REJECTED -> {
                 val message = outgoing.firstOrNull { it.command != 0L && it.command == e.command }
