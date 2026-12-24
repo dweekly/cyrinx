@@ -8,8 +8,8 @@ import pytest
 import channel
 from channel import LEAD, SPEED, SR
 from core import core
-from rooms import (DEVICES, HELD_SPEED, NOISES, PHONE, SOUNDINGS, Response, Room, _images, band_power, device_filter,
-                   direct_to_reverberant_db, noise, render, track)
+from rooms import (DEVICES, HELD_MEASURED, HELD_SPEED, NOISES, PHONE, SOUNDINGS, Response, Room, _images,
+                   band_power, device_filter, direct_to_reverberant_db, noise, render, track)
 from study import MOTIONS, room_for
 
 ROOM = Room((5.0, 4.0, 2.6), 0.35, (1.2, 1.5, 0.8), (2.0, 1.9, 0.8), seed=3)
@@ -156,11 +156,11 @@ def test_the_second_microphone_is_a_phone_length_away():
 
 
 def test_a_held_phone_moves_as_far_as_measured():
-    """The figures quoted beside HELD_SPEED. In-plane, over two seconds of 60 frames a second."""
-    t = np.arange(120) / 60
-    paths = [track(replace(room_for(s), motion="held", speed=HELD_SPEED), t)[:, :2] * 1000 for s in range(200)]
-    spans = [np.linalg.norm(p[:, None] - p[None], axis=2).max() for p in paths]
-    steps = np.mean([np.linalg.norm(np.diff(p, axis=0), axis=1).mean() for p in paths])
-    assert np.median(spans) == pytest.approx(5.9, abs=0.6)
-    assert 8 < np.percentile(spans, 95) < 12
-    assert steps == pytest.approx(0.1, abs=0.02)
+    t = np.arange(121) / 60
+    paths = [track(replace(ROOM, seed=s, motion="held", speed=HELD_SPEED), t)[:, :2] * 1000 for s in range(4000)]
+    for seconds, (median, over_five, over_three) in HELD_MEASURED.items():
+        n = int(seconds * 60)
+        furthest = np.array([np.linalg.norm(p[:n, None] - p[None, :n], axis=2).max() for p in paths])
+        assert np.median(furthest) == pytest.approx(median, rel=0.1), seconds
+        assert np.mean(furthest > 5) == pytest.approx(over_five, abs=0.05), seconds
+        assert np.mean(furthest > 3) == pytest.approx(over_three, abs=0.05), seconds

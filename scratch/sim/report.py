@@ -152,6 +152,8 @@ def mics(rows, one):
 
 
 def held(rows, one, two):
+    if not (one and two):
+        raise ValueError("the held table needs rooms.jsonl and mics.jsonl beside held.jsonl")
     whole = lambda some, p, motion: sum(r["ok"] == r["blocks"] for r in some
                                         if (r["cell"]["profile"], r["cell"]["motion"]) == (p, motion))
     out = []
