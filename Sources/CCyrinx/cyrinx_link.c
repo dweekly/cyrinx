@@ -76,6 +76,17 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define AIRTIME_MARGIN_TICKS 250u /* added to every computed airtime bound */
 #define MAX_TURN_LEASE (255u * 256u)
 
+/* The latest a device may play audio after it was handed over and still have
+ * its own frame told from a peer's by carrier sense: half a second. */
+#define MAX_PLAYOUT_DELAY_SAMPLES 24000u
+
+/* How long after an MFSK frame its echo can still set off the bulk receiver:
+ * 100 ms, well inside the guard that every station leaves after a frame. */
+#define CONTROL_ECHO_SAMPLES 4800u
+
+/* MFSK frames remembered for that: more than fit in one bulk frame's length. */
+#define CONTROL_HISTORY 4u
+
 /* Transmitter sizing: the engine requests one transmission at a time. */
 #define TX_QUEUE_MESSAGES 8u
 #define TX_PREPARED_SLOTS 2u
@@ -308,12 +319,14 @@ struct cyrinx_link {
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
     uint32_t carrier;       /* a foreign frame is being received */
 
-    cyrinx_link_snapshot_t stats; /* counters; prefix and derived fields filled by snapshot */
-    cyrinx_link_event_t discard;  /* where an event that finds the queue full is written */
-    uint32_t in_step;             /* engine_step is running: further inputs are queued */
-    uint64_t open_capture_pos;    /* capture position when the bearer opened: older frames are ignored */
-    uint64_t current_command;     /* the START or STOP being applied, for the events it causes */
-    uint64_t stop_command;        /* the STOP whose close is still draining */
+    cyrinx_link_snapshot_t stats;              /* counters; prefix and derived fields filled by snapshot */
+    cyrinx_link_event_t discard;               /* where an event that finds the queue full is written */
+    uint32_t in_step;                          /* engine_step is running: further inputs are queued */
+    interval_t control_heard[CONTROL_HISTORY]; /* last MFSK frames decoded, ours or a peer's (capture) */
+    uint32_t control_heard_next;
+    uint64_t open_capture_pos; /* capture position when the bearer opened: older frames are ignored */
+    uint64_t current_command;  /* the START or STOP being applied, for the events it causes */
+    uint64_t stop_command;     /* the STOP whose close is still draining */
     cyrinx_abi_status_t service_status; /* first worker failure in this service call */
 };
 
@@ -1086,6 +1099,37 @@ static bool self_gated(const cyrinx_link_t *link, uint64_t first, uint64_t end) 
     return false;
 }
 
+/* Whether a preamble found at capture position `at` is our own frame, played
+ * later than it was handed to the audio device (#236). The gate above ends a
+ * margin after the frame, but a late frame keeps the receiver waiting past
+ * that. Only the first half second of a transmission counts, so a peer that
+ * starts later inside one still makes the channel busy. */
+static bool own_preamble(const cyrinx_link_t *link, uint64_t at) {
+    uint64_t m = link->cfg.self_gate_margin_samples;
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
+        const interval_t *h = &link->history[i];
+        uint64_t lo = h->first > m ? h->first - m : 0;
+        if (h->used && at >= lo && at < h->first + link->cfg.lead_in_samples + MAX_PLAYOUT_DELAY_SAMPLES) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The sudden end of an MFSK frame's tone looks enough like a chirp to start
+ * the bulk receiver on a frame that is not there, and it then waits a whole
+ * frame length for it. A bulk preamble inside a decoded MFSK frame, or in its
+ * echo, is that false start: no station begins to send there. */
+static bool control_artifact(const cyrinx_link_t *link, uint64_t at) {
+    for (uint32_t i = 0; i < CONTROL_HISTORY; i++) {
+        const interval_t *h = &link->control_heard[i];
+        if (h->used && at >= h->first && at < h->end + CONTROL_ECHO_SAMPLES) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool transmitter_busy(cyrinx_link_t *link) {
     for (uint32_t i = 0; i < TX_QUEUE_MESSAGES; i++) {
         if (link->inflight[i].handle != 0) {
@@ -1373,6 +1417,10 @@ static void handle_frame(cyrinx_link_t *link, const cyrinx_stream_rx_event_t *ev
         return;
     }
     uint64_t air = samples_to_ticks(ev->frame_end_sample - ev->frame_start_sample);
+    if (ev->blocks_ok == 0 && control_artifact(link, ev->frame_start_sample)) {
+        link->stats.frames_ignored++;
+        return;
+    }
     const uint8_t *p = link->rx_payload;
     uint32_t blocks = ev->blocks_total < link->rx_blocks ? ev->blocks_total : link->rx_blocks;
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
@@ -1450,6 +1498,11 @@ static void poll_receivers(cyrinx_link_t *link) {
                 continue;
             }
             link->stats.control_received++;
+            interval_t *heard = &link->control_heard[link->control_heard_next];
+            link->control_heard_next = (link->control_heard_next + 1u) % CONTROL_HISTORY;
+            heard->first = cev.frame_start_sample;
+            heard->end = cev.frame_end_sample;
+            heard->used = 1;
             if (cev.frame_start_sample < link->open_capture_pos) {
                 link->stats.frames_ignored++; /* began before this run's bearer opened */
                 continue;
@@ -1482,7 +1535,8 @@ static void sense_carrier(cyrinx_link_t *link) {
     s.struct_size = CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE;
     s.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION;
     if (cyrinx_stream_rx_snapshot(link->rx, &s) == CYRINX_STATUS_OK &&
-        s.acquisition_state != CYRINX_STREAM_RX_STATE_SEARCHING) {
+        s.acquisition_state != CYRINX_STREAM_RX_STATE_SEARCHING && !own_preamble(link, s.search_position) &&
+        !control_artifact(link, s.search_position)) {
         bulk = true; /* a preamble was found: being refined or awaiting its frame */
     }
     if (link->crx != NULL) {
@@ -1492,7 +1546,9 @@ static void sense_carrier(cyrinx_link_t *link) {
         c.abi_version = CYRINX_CONTROL_RX_SNAPSHOT_ABI_VERSION;
         if (cyrinx_control_rx_snapshot(link->crx, &c) == CYRINX_STATUS_OK &&
             c.state != CYRINX_CONTROL_RX_STATE_SEARCHING) {
-            control = true;
+            control = !own_preamble(link, c.search_position);
+            /* Until that frame is decided, a bulk preamble inside it may be its end. */
+            bulk = bulk && s.search_position < c.search_position;
         }
     }
     bool sensed = bulk || control;
