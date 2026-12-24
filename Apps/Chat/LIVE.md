@@ -49,7 +49,7 @@ are unchanged. iOS runs the simulated transport only.
 | `receipt-confirmed` with any other hash | `failed(integrity)` |
 | outbound terminal `failed(timeout)` or `failed(retries-exhausted)` | `failed(noAcknowledgment)` |
 | `partial`, `cancelled`, `failed(remote-incomplete / remote-refused / ...)` | `failed(partial)`, `failed(cancelled)`, `failed(remoteIncomplete)`, ... |
-| `unconfirmed` (sent in full, never answered: the peer may hold it) | `failed(unconfirmed)` |
+| `unconfirmed` (sent in full, no receipt and no proof of loss: the peer may hold it) | `failed(unconfirmed)` |
 | `rejected` for a send (`queue-full`, `not-connected`) | `failed(queueFull)`, `failed(notConnected)` |
 | inbound `received`, claimed from the mailbox | decoded; `messageReceived` only for a valid envelope from the connected peer with an unseen id and a higher sequence; a skipped sequence is `messageGap` |
 | lifecycle `failed` | `clientFailed(reason)` |
@@ -87,8 +87,8 @@ versions.
   cannot choose a different peer while the link holds one.
 - Retransmission is the link's: the session engine replays lost blocks for
   up to 16 rounds (docs/LIVE_LINK.md). A send that ends without a receipt is
-  `failed(unconfirmed)` when all of it was sent and nothing shows a loss,
-  `failed(partial)` when only some segments were acknowledged, and otherwise
+  `failed(unconfirmed)` when all of it was sent and nothing proves a loss,
+  `failed(partial)` when a loss is proven and some segments were acknowledged, and otherwise
   `failed(noAcknowledgment)`. A receiver acknowledges in its next turn, so an
   end that stops sooner makes its peer report a delivered message as
   unconfirmed (issue #205); the bench lingers 45 s for this.

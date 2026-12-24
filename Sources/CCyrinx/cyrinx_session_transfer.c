@@ -162,7 +162,7 @@ static transfer_t *new_record(cyrinx_session_engine_t *session) {
 
 static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->head = id;
-    msg->acked_since_data = false;
+    msg->loss_proven = false;
     memset(msg->sent, 0, sizeof(msg->sent));
     memset(msg->acked, 0, sizeof(msg->acked));
     memset(msg->owed, 0, sizeof(msg->owed));
@@ -202,16 +202,32 @@ static uint32_t evidence_outcome(const transfer_t *transfer) {
     return transfer->done > 0 ? CYRINX_SESSION_OUTCOME_PARTIAL : CYRINX_SESSION_OUTCOME_FAILED;
 }
 
+/* Every segment was handed to the sink, or the frame on the air carries
+ * those that were not. */
+static bool sent_whole(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    const session_messages_t *msg = &session->msg;
+    if (transfer->state == CYRINX_SESSION_TRANSFER_RENDERED ||
+        transfer->state == CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT) {
+        return true;
+    }
+    if (msg->head != transfer->id || msg->tx_transfer != transfer->id) {
+        return false;
+    }
+    for (uint32_t index = 0; index < transfer->segments; index++) {
+        if (!bit_get(msg->sent, index) && !bit_get(msg->flight, index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* How an outbound message ends without a receipt or refusal: unconfirmed
- * when it is reliable, every segment was handed to the sink, and no
- * acknowledgement came after its last frame (the receiver may hold all of
- * it, #220); otherwise by the evidence. */
+ * when it is reliable, was sent whole and nothing proves that the receiver
+ * misses a part (it may hold all of it, #220); otherwise by the evidence. */
 static uint32_t unanswered_outcome(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
-    bool sent_whole = transfer->state == CYRINX_SESSION_TRANSFER_RENDERED ||
-                      transfer->state == CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT;
     if (transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
-        (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0 && sent_whole &&
-        (session->msg.head != transfer->id || !session->msg.acked_since_data)) {
+        (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0 && sent_whole(session, transfer) &&
+        (session->msg.head != transfer->id || !session->msg.loss_proven)) {
         return CYRINX_SESSION_OUTCOME_UNCONFIRMED;
     }
     return evidence_outcome(transfer);
@@ -746,6 +762,7 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     msg->tx_frame_length = transfer->blocks_per_frame * transfer->block_bytes;
     msg->tx_transfer = transfer->id;
     msg->tx_message = SESSION_WIRE_DATA;
+    msg->loss_proven = false; /* this frame may fill the gap */
     msg->turn_frames++;
     msg->announce_only = false; /* an acknowledgement from here on is for the next round */
     session->tx_token = session_issue_token(session);
@@ -927,6 +944,9 @@ void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status) 
         ensure_plan(session); /* cancelled or ended while on the air: the next may start now */
         return;
     }
+    if (message == SESSION_WIRE_DATA) {
+        msg->decoded_by = session_add_ticks(session->now, session->turn_latency_ticks);
+    }
     if (status != CYRINX_STATUS_OK) {
         /* The sink did not take it: those segments stay unrendered and are
          * planned again in a later turn, within max_rounds. Without its
@@ -944,8 +964,6 @@ void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status) 
         msg->sent[i] |= flight[i];
         msg->owed[i] &= ~flight[i]; /* carried: only a newer acknowledgement can ask again */
     }
-    msg->acked_since_data = false;
-    msg->decoded_by = session_add_ticks(session->now, session->turn_latency_ticks);
     if ((transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0) {
         /* Reliable progress counts acknowledged segments; rendering every
          * segment once moves it to awaitingReceipt (contract section 6.2). */
@@ -1114,6 +1132,19 @@ static void remember_end(cyrinx_session_engine_t *session, bool refused) {
     msg->ack_due = true;
 }
 
+/* Whether an acknowledgement arriving now was composed after every data
+ * frame of the head can have been decoded: it answers a handover of ours
+ * (see transmit_turn) requested later than that. Its arrival time alone
+ * says nothing, because the peer's link may hold a frame back for as long
+ * as it senses a carrier (#220). */
+static bool composed_after_data(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    const session_connection_t *conn = &session->conn;
+    bool on_air = session->tx_token != 0 && session->tx_kind == SESSION_TX_TRANSFER &&
+                  msg->tx_message == SESSION_WIRE_DATA;
+    return !on_air && session->now > conn->answers_after && conn->handed_at > msg->decoded_by;
+}
+
 /* An acknowledgement fragment for one of our reliable messages (C3-22).
  * Every claim is checked against what this endpoint actually sent for that
  * message identity before any of it is applied. */
@@ -1173,6 +1204,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         }
     }
     bool conflict = false;
+    bool gap = false;
     for (uint32_t bit = 0; bit < (uint32_t)ack->bitmap_bytes * 8u; bit++) {
         uint32_t index = start + bit;
         bool held = ((ack->bitmap[bit / 8u] >> (bit % 8u)) & 1u) != 0;
@@ -1184,6 +1216,8 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
             bit_set(claims, index);
         } else if (index < transfer->segments && bit_get(msg->acked, index)) {
             conflict = true; /* withdraws an earlier claim: the earlier one stands */
+        } else if (index < transfer->segments) {
+            gap = true;
         }
     }
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
@@ -1193,7 +1227,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         }
     }
     session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
-    msg->acked_since_data = true;
+    msg->loss_proven = msg->loss_proven || (gap && composed_after_data(session));
     msg->acks_conflicting += conflict ? 1u : 0u;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
         msg->acked[i] |= claims[i];
@@ -1203,6 +1237,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
     msg->refill = msg->planned && msg->announce_only && msg->turn_frames < session->frames_per_turn &&
                   session->conn.turn == CYRINX_SESSION_TURN_LOCAL;
     uint32_t done = bit_count(msg->acked);
+    msg->loss_proven = msg->loss_proven && done < transfer->segments;
     if (done != transfer->done) {
         transfer->done = done;
         publish(session, transfer);
@@ -1462,7 +1497,8 @@ void session_transfer_cancel_all(cyrinx_session_engine_t *session, uint32_t inbo
     }
     rx_clear(session);
     for (transfer_t *transfer = oldest_open(session); transfer != NULL; transfer = oldest_open(session)) {
-        if (unanswered_outcome(session, transfer) == CYRINX_SESSION_OUTCOME_UNCONFIRMED) {
+        if (transfer->state != CYRINX_SESSION_TRANSFER_RENDERING &&
+            unanswered_outcome(session, transfer) == CYRINX_SESSION_OUTCOME_UNCONFIRMED) {
             /* Sent in full and waiting for its receipt: the close or stop
              * ends the wait, not the message, which may have arrived. */
             finish(session, transfer, CYRINX_SESSION_OUTCOME_UNCONFIRMED, inbound_reason);

@@ -102,6 +102,10 @@ final class VirtualAir {
     /// precedes the end of playout by this much. Default 0: TX_DONE at the
     /// frame's end, as before.
     var outputLatency: UInt64 = 0
+    /// Channel wait: how long a frame the engine asked for is held back
+    /// before it plays, as the live link does while it senses a carrier.
+    /// TX_DONE is as much later. Default: none.
+    var holdBack: (_ sender: Int, _ bytes: [UInt8], _ bulk: Bool) -> UInt64 = { _, _, _ in 0 }
     /// Called after every event or command a node handled (an observer, not
     /// a host: it may inject inputs of its own).
     var afterEvent: (Int) -> Void = { _ in }
@@ -261,19 +265,21 @@ final class VirtualAir {
             return
         }
         // Who can hear it is decided when its first sample plays.
-        let listeners = outputLatency == 0 ? runningListeners(except: node) : [:]
+        let held = holdBack(node, bytes, false)
+        let wait = held + outputLatency
+        let listeners = wait == 0 ? runningListeners(except: node) : [:]
         let airtime =
             effect.control_class == CYRINX_CONTROL_CLASS_BEACON
             ? faults.airtime : controlAirtimeTicks(effect.control_class)
-        let start = now + outputLatency
+        let start = now + wait
         frames.append(
             Frame(sender: node, start: start, end: start + airtime, bytes: bytes, listeners: listeners))
-        if outputLatency > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
+        if wait > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
         schedule(at: start + airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
         done.token = effect.token
-        schedule(at: now + airtime, node: node, event: .input(done))
+        schedule(at: now + held + airtime, node: node, event: .input(done))
     }
 
     private func endFrame(_ index: Int) {
@@ -409,18 +415,20 @@ extension VirtualAir {
             return
         }
         // Who can hear it is decided when its first sample plays.
-        let listeners = outputLatency == 0 ? runningListeners(except: node) : [:]
-        let start = now + outputLatency
+        let held = holdBack(node, bytes, true)
+        let wait = held + outputLatency
+        let listeners = wait == 0 ? runningListeners(except: node) : [:]
+        let start = now + wait
         frames.append(
             Frame(
                 sender: node, start: start, end: start + bulkAirtime, bytes: bytes,
                 bulk: (effect.block_bytes, effect.profile_id), listeners: listeners))
-        if outputLatency > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
+        if wait > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
         schedule(at: start + bulkAirtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
         done.token = effect.token
-        schedule(at: now + bulkAirtime, node: node, event: .input(done))
+        schedule(at: now + held + bulkAirtime, node: node, event: .input(done))
     }
 }
 

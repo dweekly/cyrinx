@@ -301,7 +301,10 @@ Terminal outcomes are:
   admitted to the local bounded inbound mailbox;
 - `partial(partialEvidence)`: valid fragments, samples, or receipts exist but
   the complete delivery contract was not met;
-- `failed(error)`: no positive or partial terminal claim is appropriate; and
+- `failed(error)`: no positive or partial terminal claim is appropriate;
+- `unconfirmed(reason)`: outbound, receipt-requiring only; the complete message
+  was sent, no receipt arrived, and nothing proves that the receiver misses a
+  part of it (section 6.2); and
 - `cancelled(stage)`: ordered cancellation became effective before another
   terminal outcome.
 
@@ -331,16 +334,25 @@ stateDiagram-v2
     rendered --> terminal: best-effort complete
     rendered --> terminal: cancel, partial, or fail
     rendered --> awaitingReceipt: receipt required
-    awaitingReceipt --> terminal: receipt confirmed, partial, failed, or cancelled
+    awaitingReceipt --> terminal: receipt confirmed, unconfirmed, partial, failed, or cancelled
 ```
 
 The `rendered` transition is observable even when the next reducer turn commits
 `bestEffortComplete`. It never means the remote microphone captured or decoded
 the signal.
 
-For receipt-requiring delivery, timeout after complete local rendering is
-`failed(timeout)` unless selective receipt evidence proves a meaningful
-partial result. A route interruption after only part of the waveform is
+For receipt-requiring delivery, a message sent whole that ends without a receipt
+or a refusal is `unconfirmed`, whatever ended it (a timeout, spent retries, the
+end of the connection, a local close or stop), unless loss is proven. Loss is
+proven only by an acknowledgement that names a missing part and that the
+receiver composed after every data frame of the message can have been decoded.
+With that proof the outcome is `partial` when some part was acknowledged and
+`failed` otherwise. An acknowledgement that merely arrived after the last frame
+proves nothing: the receiver may have composed it earlier. This replaces the
+earlier rule, under which the timeout was `failed(timeout)` (decided 2026-12-24,
+issue #220). It also takes precedence for such a message where sections 3, 5
+and 8 end transfers as `partial` or `failed`. An explicit cancellation stays
+`cancelled`. A route interruption after only part of the waveform is
 `partial` when the implementation can report the exact rendered range;
 otherwise it is `failed(routeChanged)`.
 

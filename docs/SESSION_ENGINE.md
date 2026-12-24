@@ -296,6 +296,19 @@ zero). Connection ids are unique within an epoch.
   one held or of a message that ended here. A stale receipt, a refused
   announcement or a block no announcement covers does not postpone the
   timeout, and a refused announcement does not prove the responder active.
+- **Unanswered turns (the rule since #220).** Turn numbers run from 1 to 255
+  and then repeat. A responder whose return is held back through 255
+  reclaimed turns could answer the first and be taken to answer the last, and
+  both would hold the turn. An initiator that has reclaimed 254 turns since
+  the last return it accepted therefore ends the connection (`LINK_TIMEOUT`).
+  The limit is the number of turn numbers less one. With the default
+  90,000-tick link timeout a silent peer ends the connection long before.
+- **Channel wait.** The engine starts nothing that does not fit its lease, but
+  `TX_DONE` may come later than that: the live link holds a frame back while
+  it senses a carrier, with no limit, so a responder's frame can play after
+  its lease ended and its turn was reclaimed. No outcome depends on that wait
+  being short ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "`failed` and
+  `partial` need proof").
 - **Last request (the rule since #220).** When the request just sent is the
   last one (by count or by the association lifetime), the attempt records
   that no retry remains: its reply window is only the time to accept the

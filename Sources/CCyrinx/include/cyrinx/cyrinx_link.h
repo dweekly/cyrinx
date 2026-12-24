@@ -197,7 +197,7 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_OUTCOME_FAILED 5u
 #define CYRINX_LINK_OUTCOME_CANCELLED 6u
 #define CYRINX_LINK_OUTCOME_UNCONFIRMED                                                                      \
-    7u /* outbound, reliable: sent in full, no receipt before it ended                                       \
+    7u /* outbound, reliable: sent in full, no receipt and no proof of loss before it ended                  \
         */
 
 /* Reasons for a terminal outcome, a rejection or a connection end. */

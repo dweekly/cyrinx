@@ -182,9 +182,10 @@ Sending:
   played) or `failed` with `RETRIES_EXHAUSTED`.
 - A local `DISCONNECT` or `STOP` cancels every nonterminal transfer at once
   (outbound: `cancelled` with the stage, except a reliable message sent in
-  full and awaiting its receipt, which ends `unconfirmed`; inbound:
+  full and awaiting its receipt, which ends `unconfirmed` unless loss is
+  proven; inbound:
   `cancelled` with `LOCAL_CLOSE` or `STOP_REQUESTED`). A remote close or a
-  link timeout ends them `partial`, `failed` or (sent in full, unanswered)
+  link timeout ends them `partial`, `failed` or (sent in full, no loss proven)
   `unconfirmed` with `CONNECTION_ENDED` when the connection
   becomes terminal (`CLOSED` or `FAILED`, not `CLOSING`); a fatal route loss
   ends them with `TRANSPORT_FATAL`. A received close is applied before the
@@ -300,17 +301,41 @@ Reliable delivery (C3-22):
   receipt again.
 - **Unconfirmed is a result (since #220).** `CYRINX_SESSION_OUTCOME_UNCONFIRMED`
   (7; the six earlier codes keep their values) ends a reliable outbound
-  message whose every segment was handed to the sink when no acknowledgement
-  arrived after its last frame before it ended: rounds spent
+  message that was sent whole (the frame on the air counts) and ended with no
+  receipt, no refusal and no proof of loss: rounds spent
   (`RETRIES_EXHAUSTED`), the connection ended (`CONNECTION_ENDED`,
   `TRANSPORT_FATAL`), or a local `DISCONNECT` or `STOP` (`LOCAL_CLOSE`,
   `STOP_REQUESTED`, where it was `cancelled` before). The message may have
-  arrived. `failed` and `partial` now mean the acknowledgements after the
-  last frame showed that some or all of it is missing; an explicit `CANCEL`
-  stays `cancelled`. On 2026-12-01 over the air three of five short-text
+  arrived. An explicit `CANCEL` stays `cancelled`. On 2026-12-01 over the air three of five short-text
   runs reported `failed` for messages that had arrived, because the receiver
   stopped while it owed the receipt; they would now report unconfirmed. The
   live link passes the code through (`CYRINX_LINK_OUTCOME_UNCONFIRMED`).
+- **`failed` and `partial` need proof (#220, decided 2026-12-24).** An
+  acknowledgement that arrives after the last frame can still have been
+  composed before the receiver decoded that frame: deliveries reorder within
+  `turn_latency_ticks`, and the receiver's link holds a frame back for as long
+  as it senses a carrier. Acknowledgements carry no time and no turn number, so
+  the sender dates them by the turns. One proves loss only if all of this
+  holds:
+  - it arrived more than one `turn_latency_ticks` after the peer's handover
+    (grant or return) that began the turn in which this endpoint last handed
+    over. An endpoint has one transmission outstanding, so whatever the peer
+    composed before that handover had also left before it, and has arrived by
+    then. What comes later answers this endpoint's own handover, however long
+    it was held back. After a reclaimed turn there is no such handover, and
+    nothing counts until the peer's next return;
+  - this endpoint requested that handover more than one `turn_latency_ticks`
+    after the `TX_DONE` of the message's last data frame, so every frame that
+    will ever be decoded had been;
+  - it marks as missing a segment that no acknowledgement ever confirmed, and
+    no data frame of the message is on the air.
+
+  A later data frame of the message withdraws the proof. The only time bound
+  used is `turn_latency_ticks`; there is no bound on how long a link waits for
+  the channel, and none is needed. The cost: the answer to the last data round
+  is normally composed too soon to count, so a message really lost in that
+  round ends `unconfirmed`. A round that only asks, or a grace turn answered
+  late, gives the proof.
 - **A receipt owed at a graceful close (#205).** A `DISCONNECT` of an active
   connection sends a receipt or refusal still owed for a message that ended
   here before its `CLOSE`, in this endpoint's turn, so the sender is
@@ -481,8 +506,15 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
   | profile 14, 11 blocks | 1 in 11 | 66 | 31 | 3 | 5 |
   | profile 12, 42 blocks | 1 in 42 | 90 | 10 | 0 | 3 |
 
+- `CyrinxSessionLossProofTests.swift`: a message really lost still ends `failed`, or
+  `partial`, from either end; an acknowledgement composed early, delayed past
+  a newer grant, held by the link past a reclaim, decoded again during a
+  repair or naming no gap proves nothing; a frame still playing when the
+  connection times out; the 254-turn limit; and 2,000 random schedules with
+  loss, reordering and channel waits, in which no message the receiver
+  admitted is reported `failed` or `partial`;
 - lost acknowledgements, lost receipts (asked for again, one mailbox entry),
-  the round limit (`failed` and `partial`), a full mailbox (refused, never
+  the round limit (`unconfirmed` and `partial`), a full mailbox (refused, never
   confirmed), cancellation while awaiting the receipt;
 - forged acknowledgements for another message id, replayed ones from an
   earlier message, another digest, association or direction, cumulative
