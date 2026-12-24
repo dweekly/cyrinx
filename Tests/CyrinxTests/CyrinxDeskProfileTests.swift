@@ -292,7 +292,7 @@ import Testing
     /// follows it has to find it.
     @Test(arguments: [UInt32(12), 14])
     func clockCorrectedReceiverFollowsAMovingDevice(id: UInt32) throws {
-        let desk = try #require(C3V2.profile(id))
+        let desk = try #require(Self.deskProfile(id))
         for (index, ppm) in [-1000.0, -500, 500, 1000].enumerated() {
             let (payload, rx) = try Self.capture(desk, ppm: ppm, seed: UInt64(id) * 1000 + UInt64(index))
             let decoded = try #require(C3V2.decode(desk, samples: rx))

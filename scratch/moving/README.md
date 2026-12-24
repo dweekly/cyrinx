@@ -25,38 +25,52 @@ it: in some simulated rooms they fitted within 2% while the tones between them w
 strength. The error is instead estimated by making up a channel, receiving it the same way, and seeing how far off the
 answer is.
 
-A start at the wrong speed can settle on a wrong answer. A frame still unfinished after that is started again from two
-other speeds, keeping the blocks already checked.
+The shipped receiver runs first. Its verified blocks are kept, and their bits are known from the start.
+
+Steps 1 to 3 can settle on a wrong answer from a poor start, so a frame still unfinished is started again from two other
+speeds. It is also tried without step 1, because when something blocks the direct sound there is little to hold still and
+following it does harm. Whichever way fits the pilots better goes first.
 
 ## Simulated rooms
 
-Rooms where the whole frame decoded, of 24 (seeds 36 to 59 of `scratch/sim/study.py`), with a microphone that wanders
-as if held in a hand:
+**Rooms held back from development.** The thread that owns the simulator ran commit 725117a on 48 rooms (384 frames) that
+nobody working on this receiver had seen, with a microphone that wanders as if held in a hand. Whole frames, then share of
+blocks in brackets:
 
 | RMS speed | Profile 14 (QPSK): shipped | this | Profile 12 (16-QAM): shipped | this |
 |---:|---:|---:|---:|---:|
-| still | 22 | 24 | 12 | 22 |
-| 1 cm/s | 19 | 24 | 6 | 19 |
-| 3 cm/s | 8 | 23 | 2 | 5 |
-| 10 cm/s | 1 | 10 | 0 | 0 |
+| still | 45 (99%) | 48 (100%) | 29 (82%) | 43 (93%) |
+| 1 cm/s | 34 (83%) | 48 (100%) | 10 (34%) | 30 (78%) |
+| 3 cm/s | 13 (41%) | 39 (89%) | 0 (9%) | 11 (38%) |
+| 10 cm/s | 0 (3%) | 16 (47%) | 0 (0%) | 0 (0%) |
 
-The method was settled on other rooms. Restarting from other speeds was then added after looking at failures in these
-24, so they are not a clean test of that step.
+No block passed its check with wrong contents. One frame came out worse than shipped, 9 blocks to 0, in a room where
+something blocks the direct sound. Keeping the shipped receiver's blocks and trying without step 1 came out of that; with
+them that frame decodes whole.
 
-No block passed its check with wrong contents. The receiver ran only on frames the shipped one did not finish. A frame
-took 2.7 s on average and 8.9 s at most in C, on one core of a busy 2.1 GHz server; the frame itself lasts 3 to 4 s.
+**The current version**, on the 24 rooms its latest changes were checked on (seeds 36 to 59 of `scratch/sim/study.py`), so not
+a clean test. Whole frames:
+
+| RMS speed | Profile 14: shipped | this | Profile 12: shipped | this |
+|---:|---:|---:|---:|---:|
+| 1 cm/s | 19 | 24 | 6 | 21 |
+| 3 cm/s | 8 | 22 | 2 | 7 |
+| 10 cm/s | 1 | 10 | 0 | 1 |
+
+A frame the shipped receiver did not finish took 4.0 s on average and 12 s at most in C, on one core of a busy 2.1 GHz
+server; the frame itself lasts 3 to 4 s.
 
 At 10 cm/s most frames still fail as a whole. In four rooms checked with the true channel given, 16-QAM failed there even so,
 because tones leak into each other within a symbol. That needs shorter symbols or a receiver that undoes the leakage.
 
-A device moving in a straight line at a steady speed, 12 rooms (seeds 6 to 17, used in development), profile 14, both
-receivers including the wide clock search:
+A device carried along an arc at a steady speed, 12 rooms (seeds 6 to 17, used in development), profile 14, both receivers
+including the wide clock search:
 
 | Speed | Shipped: whole frames | this | Shipped: blocks of 132 | this |
 |---:|---:|---:|---:|---:|
-| 3 cm/s | 4 | 11 | 48 | 121 |
-| 10 cm/s | 4 | 7 | 47 | 90 |
-| 30 cm/s | 1 | 5 | 11 | 72 |
+| 3 cm/s | 4 | 11 | 45 | 130 |
+| 10 cm/s | 4 | 8 | 44 | 88 |
+| 30 cm/s | 0 | 4 | 0 | 49 |
 
 Would a better start help? Twelve of the 16-QAM rooms that failed at 3 cm/s were run again with every bit sent given to the
 receiver for its first estimate. Ten still decoded none or one of their 42 blocks; the other two decoded 34 and 42. So in most of
@@ -68,9 +82,9 @@ QPSK, not to improve this receiver's start.
 | File | What it is |
 |---|---|
 | `receiver.py` | The receiver, in Python: `decode(config(14), capture)`. The easier one to read |
-| `moving.c` | The receiver in C, called by `receiver.decode_in_c`. It adds the restarts, and made the table above |
+| `moving.c` | The receiver in C, called by `receiver.decode_in_c`. It adds the restarts, and made the tables above |
 | `core_entry.c` | The parts of the C decoder it reuses, and a decoder that reports how sure it is of each bit |
-| `rooms_eval.py` | The table above: `rooms_eval.py OUT.jsonl 36 60 14,12 0,.01,.03` (needs `scratch/sim`) |
+| `rooms_eval.py` | The tables above: `rooms_eval.py OUT.jsonl 36 60 14,12 0,.01,.03`, `--motion arc` for the second kind (needs `scratch/sim`) |
 | `real.py` | The same comparison on retained recordings whose payloads are known |
 
 Set `OMP_NUM_THREADS=1` when running several at once.

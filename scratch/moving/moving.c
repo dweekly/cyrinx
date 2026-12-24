@@ -2,7 +2,7 @@
  * and the names here follow receiver.py. Research only. Everything lives in memory this call owns. */
 #include "core_entry.c"
 
-enum { MV_SYMBOLS = 40, MV_GROUP = 16, MV_ROUNDS = 24, MV_SPEEDS = 8, MV_NOISES = 3 };
+enum { MV_SYMBOLS = 40, MV_GROUP = 16, MV_ROUNDS = 24, MV_SPEEDS = 8, MV_NOISES = 3, MV_STARTS = 4 };
 #define MV_ITERATIONS 6 /* of the solver, at most: more changed no result worth having */
 #define MV_RANKING 4    /* when only ranking speeds */
 #define MV_CLOSE 1e-3
@@ -13,7 +13,7 @@ static const double mv_noises[MV_NOISES] = {.1, .02, .004};
 
 /* What one decode did, for the research scripts. */
 typedef struct {
-    int found, rounds, solves, shipped; /* shipped: blocks the shipped receiver verified */
+    int found, rounds, solves, shipped, starts; /* shipped: blocks the shipped receiver verified */
     double speed, ppm;
 } mv_report;
 
@@ -438,15 +438,16 @@ static double mv_shift_score(const double *cr, const double *ci, int n, int lo, 
     return sr;
 }
 
-/* Fill Y (S by n) from x with the direct sound held still, and near[t] for the taps it occupies. */
+/* Fill Y (S by n) from x with the direct sound held still, and near[t] for the taps it occupies. Without
+ * `follow`, x is read as it is and no tap counts as direct. */
 static void mv_steady(mv_room *m, const cyrinx_bulk_config *cfg, const double *table, const float *x,
-                      long len, int base, double ppm, mv_complex sent, mv_complex Y, uint8_t *near,
-                      double *scratch) {
+                      long len, int base, double ppm, mv_complex sent, int follow, mv_complex Y,
+                      uint8_t *near, double *scratch) {
     const int N = m->N, S = m->S, n = m->n, sym = N + cfg->cp, width = 10;
     double slide[MV_SYMBOLS] = {0.0}, curve[MV_SYMBOLS], *h = scratch, *cr = h + N, *ci = cr + n;
     double *dr = ci + n, *di = dr + n;
     int top = 0;
-    for (int pass = 0; pass <= 2; ++pass) {
+    for (int pass = follow ? 0 : 2; pass <= 2; ++pass) {
         mv_spline(slide, S, curve);
         for (int s = 0; s < S; ++s) {
             for (int i = 0; i < N; ++i) {
@@ -621,6 +622,69 @@ static double mv_expect(mv_state *q, const double *sure, int every, int bits) {
     return unsure / (double)seen;
 }
 
+/* The capture as one way of reading it gives it, and what follows from its training symbols. */
+typedef struct {
+    mv_complex Y;
+    double *fixed, *moving; /* square roots of tap powers */
+    double *gain;           /* channel power by bin */
+    double level;           /* mean received power */
+    int speed;              /* the best start, its noise as a share of level, and its score */
+    double share, score;
+} mv_view;
+
+/* Tap powers from the training symbols, less a floor of noise read where there is least. Returns -1
+ * when there is nothing to work with. */
+static int mv_look(mv_room *m, mv_view *v, mv_complex sent, const uint8_t *near, double *line, double *line2,
+                   double *sums) {
+    const int N = m->N, n = m->n;
+    memset(line, 0, (size_t)N * sizeof(double));
+    v->level = 0.0;
+    for (int s = 0; s < 2; ++s) {
+        memset(m->fre, 0, (size_t)(N / 2 + 1) * sizeof(double));
+        memset(m->fim, 0, (size_t)(N / 2 + 1) * sizeof(double));
+        for (int k = 0; k < n; ++k) {
+            size_t i = (size_t)s * n + k;
+            m->fre[m->lo + k] = v->Y.re[i] * sent.re[i] + v->Y.im[i] * sent.im[i];
+            m->fim[m->lo + k] = v->Y.im[i] * sent.re[i] - v->Y.re[i] * sent.im[i];
+            v->level += (v->Y.re[i] * v->Y.re[i] + v->Y.im[i] * v->Y.im[i]) / (2.0 * n);
+        }
+        cyrinx_irfft(m->inverse, m->fre, m->fim, m->tap);
+        for (int t = 0; t < N; ++t)
+            line[t] += 0.5 * m->tap[t] * m->tap[t];
+    }
+    mv_box(line, N, 257, line2, sums);
+    qsort(line2, (size_t)N, sizeof(double), mv_compare);
+    double floor_ = line2[N / 20], most = 0.0;
+    mv_box(line, N, 13, line2, sums);
+    for (int t = 0; t < N; ++t) {
+        line2[t] = fmax(line2[t] - floor_, 0.0);
+        most = fmax(most, line2[t]);
+    }
+    if (!(most > 0.0) || !isfinite(v->level))
+        return -1;
+    for (int t = 0; t < N; ++t) {
+        double p = line2[t] + 1e-6 * most;
+        v->fixed[t] = near[t] ? sqrt(MV_STILL * p) : 0.0;
+        v->moving[t] = sqrt(near[t] ? (1.0 - MV_STILL) * p : p);
+    }
+    for (int k = 0; k < n; ++k)
+        line[k] = 0.5 * (v->Y.re[k] * v->Y.re[k] + v->Y.im[k] * v->Y.im[k] + v->Y.re[n + k] * v->Y.re[n + k] +
+                         v->Y.im[n + k] * v->Y.im[n + k]);
+    mv_box(line, n, 33, v->gain, sums);
+    return 0;
+}
+
+/* Work from this view, as if nothing were known yet but its tap powers. */
+static void mv_take(mv_state *q, const mv_view *v) {
+    mv_room *m = &q->room;
+    q->Y = v->Y, m->fixed = v->fixed, m->moving = v->moving;
+    for (int t = 0; t < m->N; ++t)
+        for (int s = 0; s <= m->S; ++s)
+            m->amp[(size_t)t * m->lanes + s] = (float)(s == 0 ? v->fixed[t] : v->moving[t]);
+    for (int s = 0; s < m->S; ++s)
+        memcpy(q->gain + (size_t)s * m->n, v->gain, (size_t)m->n * sizeof(double));
+}
+
 /* Decode one frame of a QPSK or 16-QAM profile. payload holds the frame's payload bytes and valid one
  * flag per block. The shipped receiver runs first, and what it verified is kept and helps the rest.
  * Returns blocks valid, or -1 on bad arguments or no memory. */
@@ -653,7 +717,12 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
     uint8_t *bytes = calloc((size_t)g.cap * 3 + g.info_bits + size + N + g.payload_bytes + g.n_blocks, 1);
     int *owner = malloc((size_t)g.cap * sizeof *owner);
     m->forward = cyrinx_rfft_create(N), m->inverse = cyrinx_irfft_create(N);
-    m->fixed = mv_new(&arena, N), m->moving = mv_new(&arena, N);
+    mv_view views[2]; /* the direct sound held still, and as heard */
+    for (int i = 0; i < 2; ++i)
+        views[i] = (mv_view){.Y = mv_new_complex(&arena, size),
+                             .fixed = mv_new(&arena, N),
+                             .moving = mv_new(&arena, N),
+                             .gain = mv_new(&arena, n)};
     m->tap = mv_new(&arena, N), m->fre = mv_new(&arena, N / 2 + 1), m->fim = mv_new(&arena, N / 2 + 1);
     m->amp = mv_new_float(&arena, taps), m->turn = mv_new_float(&arena, 2 * (size_t)N);
     m->zr = mv_new_float(&arena, taps / 2), m->zi = mv_new_float(&arena, taps / 2);
@@ -662,8 +731,7 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
     m->wr = mv_new_float(&arena, bins), m->wi = mv_new_float(&arena, bins), m->w = mv_new_float(&arena, bins);
     m->r = mv_new_float(&arena, taps), m->y = mv_new_float(&arena, taps);
     m->d = mv_new_float(&arena, taps), m->a = mv_new_float(&arena, taps);
-    q.Y = mv_new_complex(&arena, size), q.x = mv_new_complex(&arena, size),
-    q.seen = mv_new_complex(&arena, size);
+    q.x = mv_new_complex(&arena, size), q.seen = mv_new_complex(&arena, size);
     q.H = mv_new_complex(&arena, size);
     q.spread = mv_new(&arena, size), q.noise = mv_new(&arena, size), q.gain = mv_new(&arena, size);
     q.w = mv_new(&arena, size), q.trial = mv_new_float(&arena, taps);
@@ -721,56 +789,20 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
             else
                 q.spread[i] = 1.0;
         }
-    mv_steady(m, cfg, table, x, (long)len, base, report->ppm, q.x, q.Y, near, steady);
     if (total > 0)
         mv_expect(&q, sure, every, bits);
 
-    /* Tap powers from the training symbols, less a floor of noise read where there is least. */
-    memset(line, 0, (size_t)N * sizeof(double));
-    double level = 0.0;
-    for (int s = 0; s < 2; ++s) {
-        memset(m->fre, 0, (size_t)(N / 2 + 1) * sizeof(double));
-        memset(m->fim, 0, (size_t)(N / 2 + 1) * sizeof(double));
-        for (int k = 0; k < n; ++k) {
-            size_t i = (size_t)s * n + k;
-            m->fre[m->lo + k] = q.Y.re[i] * q.x.re[i] + q.Y.im[i] * q.x.im[i];
-            m->fim[m->lo + k] = q.Y.im[i] * q.x.re[i] - q.Y.re[i] * q.x.im[i];
-            level += (q.Y.re[i] * q.Y.re[i] + q.Y.im[i] * q.Y.im[i]) / (2.0 * n);
-        }
-        cyrinx_irfft(m->inverse, m->fre, m->fim, m->tap);
-        for (int t = 0; t < N; ++t)
-            line[t] += 0.5 * m->tap[t] * m->tap[t];
-    }
-    mv_box(line, N, 257, line2, sums);
-    qsort(line2, (size_t)N, sizeof(double), mv_compare);
-    double floor_ = line2[N / 20], most = 0.0;
-    mv_box(line, N, 13, line2, sums);
     for (int t = 0; t < N; ++t) {
-        line2[t] = fmax(line2[t] - floor_, 0.0);
-        most = fmax(most, line2[t]);
-    }
-    if (!(most > 0.0) || !isfinite(level)) {
-        result = total;
-        goto done;
-    }
-    for (int t = 0; t < N; ++t) {
-        double p = line2[t] + 1e-6 * most;
-        m->fixed[t] = near[t] ? sqrt(MV_STILL * p) : 0.0;
-        m->moving[t] = sqrt(near[t] ? (1.0 - MV_STILL) * p : p);
-        for (int s = 0; s <= S; ++s)
-            m->amp[(size_t)t * lanes + s] = (float)(s == 0 ? m->fixed[t] : m->moving[t]);
         m->turn[2 * t] = (float)cos(2.0 * CYRINX_PI * t / N);
         m->turn[2 * t + 1] = (float)-sin(2.0 * CYRINX_PI * t / N);
     }
-    double *start_gain = mv_new(&arena, n);
-    if (arena.failed)
-        goto done;
-    for (int k = 0; k < n; ++k)
-        line[k] = 0.5 * (q.Y.re[k] * q.Y.re[k] + q.Y.im[k] * q.Y.im[k] + q.Y.re[n + k] * q.Y.re[n + k] +
-                         q.Y.im[n + k] * q.Y.im[n + k]);
-    mv_box(line, n, 33, start_gain, sums);
-    for (int s = 0; s < S; ++s)
-        memcpy(q.gain + (size_t)s * n, start_gain, (size_t)n * sizeof(double));
+    for (int i = 0; i < 2; ++i) {
+        mv_steady(m, cfg, table, x, (long)len, base, report->ppm, q.x, i == 0, views[i].Y, near, steady);
+        if (mv_look(m, &views[i], q.x, near, line, line2, sums) != 0) {
+            result = total;
+            goto done;
+        }
+    }
 
     cyrinx_detrng rng;
     cyrinx_detrng_init(&rng, 1);
@@ -785,32 +817,44 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
     for (int s = 2; s < S; ++s)
         for (int k = 0; k < n; k += every)
             q.hide[(size_t)s * n + k] = mv_uniform(&rng) < 0.2;
-    int speed = 0;
-    double share = 0.0, least = INFINITY;
-    for (int a = 0; a < MV_NOISES; ++a) {
-        for (size_t i = 0; i < size; ++i)
-            q.noise[i] = mv_noises[a] * level;
-        for (int v = 0; v < MV_SPEEDS; v += 2) {
-            double score = mv_unseen(&q, &arena, v);
-            if (score < least)
-                least = score, speed = v, share = mv_noises[a];
+    for (int i = 0; i < 2; ++i) {
+        mv_view *view = &views[i];
+        view->score = INFINITY;
+        mv_take(&q, view);
+        for (int a = 0; a < MV_NOISES; ++a) {
+            for (size_t j = 0; j < size; ++j)
+                q.noise[j] = mv_noises[a] * view->level;
+            for (int v = 0; v < MV_SPEEDS; v += 2) {
+                double score = mv_unseen(&q, &arena, v) / view->level;
+                if (score < view->score)
+                    view->score = score, view->speed = v, view->share = mv_noises[a];
+            }
         }
     }
-    /* A start at the wrong speed can settle on a wrong answer, so a frame left unfinished is started
-     * again from others. Blocks once valid stay, and their bits are known from then on. */
-    const int starts[3] = {speed, speed < 4 ? 5 : 2, speed < 4 ? 7 : 4};
+    /* A start from the wrong view or speed can settle on a wrong answer, so a frame left unfinished is
+     * started again. Blocks once valid stay, and their bits are known from then on. */
+    const int better = views[1].score < views[0].score, best = views[better].speed;
+    const struct {
+        int view, speed;
+    } starts[MV_STARTS] = {{better, best},
+                           {!better, views[!better].speed},
+                           {better, best < 4 ? 5 : 2},
+                           {better, best < 4 ? 7 : 4}};
+    int speed = best;
 
     double points[4];
     int ones[2][4];
     const int count = mv_levels(bits, points, ones), per = bits / 2;
-    for (int t = 0; t < 3 && total < g.n_blocks; ++t) {
+    for (int t = 0; t < MV_STARTS && total < g.n_blocks; ++t) {
         double doubt[MV_ROUNDS + 1] = {INFINITY};
         int warm = 0;
-        speed = starts[t];
+        report->starts = 10 * report->starts + 1 + starts[t].view;
+        const mv_view *view = &views[starts[t].view];
+        const double level = view->level;
+        speed = starts[t].speed;
+        mv_take(&q, view);
         for (size_t i = 0; i < size; ++i)
-            q.noise[i] = share * level;
-        for (int s = 0; s < S; ++s)
-            memcpy(q.gain + (size_t)s * n, start_gain, (size_t)n * sizeof(double));
+            q.noise[i] = view->share * level;
         for (int i = 0; i < g.cap; ++i)
             sure[i] = known[i] ? (value[i] ? -60.0 : 60.0) : 0.0;
         mv_expect(&q, sure, every, bits);
