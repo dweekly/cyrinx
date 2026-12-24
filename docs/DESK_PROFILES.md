@@ -88,8 +88,9 @@ The codec accepted every geometry as specified. Identity digests are in
   for every symbol, so echoes that change during the frame can be followed. Blocks already verified
   are kept, so it never reads fewer. To use it, set the profile's `receiver`, recompute its identity
   with `cyrinx_profile_v2_compute_identity`, and decode with that copy; the sender needs no change.
-  On 584 retained frames, where no device was moved on purpose, it read 452 whole against 314. A frame it has to work on takes seconds of CPU and tens of megabytes. The method, the
-  results and their limits are in [`scratch/moving`](../scratch/moving/README.md).
+  On 546 retained frames, where no device was moved on purpose, it read 424 whole against 290. A
+  frame it has to work on takes seconds of CPU and tens of megabytes. The method, the results and
+  their limits are in [`scratch/moving`](../scratch/moving/README.md).
 
 The code is `Sources/CCyrinx/cyrinx_bulk.c`, moved unchanged from the research decoder
 `scratch/garage/clock_offset.c`, which is now a thin wrapper over it. The receiver is an

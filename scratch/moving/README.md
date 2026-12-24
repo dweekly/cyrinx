@@ -35,21 +35,23 @@ step 1, and from other speeds. With two microphones each has its own channel, an
 
 ## Real recordings
 
-REPLAYED, NOT SIMULATED: 584 frames recorded in November 2026 between the Mac and two phones on a desk, sent at 2.5 ft, 63 cm
-and 20 cm. No device was moved on purpose, so this shows decoding in real echoes, not tolerance of movement. The frames
-include repeats and two microphones of the same sound, so they are not 584 independent tests.
+REPLAYED, NOT SIMULATED: 546 frames recorded in November 2026 between the Mac and two phones on a desk, sent at 2.5 ft, 63 cm
+and 20 cm, one microphone at a time. No device was moved on purpose, so this shows decoding in real echoes, not tolerance of
+movement. The frames include repeats, and pairs of microphones that heard the same frame, so they are not 546 independent
+tests.
 
-| Version | Blocks of 17,496 | Whole frames | Frames worse than usual | Wrong blocks accepted |
+| Version | Blocks of 16,306 | Whole frames of 546 | Frames worse than usual | Wrong blocks accepted |
 |---|---:|---:|---:|---:|
-| Usual receiver | 10,706 | 314 | | 0 |
-| First research version (725117a) | 11,711 | 378 | 64 | 0 |
-| Second research version (66e171b) | 13,680 | 446 | 0 | 0 |
-| The library's version (0071008) | 13,890 | 452 | 0 | 0 |
+| Usual receiver | 9,719 | 290 | | 0 |
+| The library's version (0071008) | 12,823 | 424 | 0 | 0 |
 
-The first version lost frames because it followed the wrong echo: where several arrivals are about equally strong, it jumped
-to a louder one 6 to 12 samples away and "corrected" a movement that never happened. The second version loses none because it
-keeps the usual receiver's blocks. The library's version also chooses what to follow by likeness, not loudness.
-Against the second version it reads 294 more blocks on 44 frames and 84 fewer on 24.
+Of 115 frames where the usual receiver read nothing, 12 came back whole. Left out are six frames whose recording is all zeros
+and 42 whose recording holds the same signal on both microphones, which are counted once. Two recordings were sent with a longer
+silence after the chirp than the receiver expects; the surplus was cut out of them.
+
+An early research version made 64 of these frames worse. It followed the wrong echo: where several arrivals are about equally
+strong, it jumped to a louder one 6 to 12 samples away and "corrected" a movement that never happened. The library's version
+keeps the usual receiver's blocks, and chooses what to follow by likeness, not loudness.
 
 Two microphones help on real sound too. Of 72 frames with two different microphone signals, the library's version read 48 whole
 with both and 31 with the better single one; it read more blocks with both on 29 frames and fewer on none.
@@ -67,13 +69,13 @@ and this one's share of blocks:
 | 1 cm/s | 39 to 48 (100%) | 48 to 48 (100%) | 19 to 39 (87%) | 31 to 46 (100%) |
 | 3 cm/s | 21 to 45 (98%) | 36 to 48 (100%) | 1 to 17 (50%) | 5 to 34 (82%) |
 | 10 cm/s | 1 to 24 (54%) | 2 to 34 (77%) | 0 to 1 (5%) | 0 to 2 (13%) |
-| held in a hand | 23 to 48 (100%) | 43 to 48 (100%) | 9 to 37 (85%) | 13 to 46 (99%) |
+| held in a hand | 28 to 48 | 40 to 48 | 11 to 31 | 21 to 47 |
 
 The second microphone is 14 cm away and shares the late echoes; its noise is separate. "Held in a hand" moves as measured for ten
-people holding a phone to take a photo (arXiv 2111.13738, section 4), extended from two seconds to a whole frame; walking or
-gesturing will be worse. Through a measured phone speaker and Mac microphone, profile 14 with one microphone went from 42, 34, 19,
-1 and 19 to 47, 48, 41, 18 and 45. In all 1,296 frames no block passed its check with wrong contents, and none had fewer blocks than
-with the usual receiver. A frame the usual receiver did not finish took 3.7 s of CPU on average with one microphone and 6.8 s with
+people holding a phone to take a photo (arXiv 2111.13738, table 1 of its supplement), extended from two seconds to a whole frame;
+walking or gesturing will be worse. That row was run later than the others, with 99f20ca. Through a measured phone speaker and
+Mac microphone, profile 14 with one microphone went from 42, 34, 19, 1 and 25 to 47, 48, 41, 18 and 47. No block passed its check
+with wrong contents, and no frame had fewer blocks than with the usual receiver. In the first four rows, a frame the usual receiver did not finish took 3.7 s of CPU on average with one microphone and 6.8 s with
 two, at most 13.2 and 18.5 s, on a cloud server running four at once.
 
 **The library's version**, on the 24 rooms used in development (seeds 36 to 59 of `scratch/sim/study.py`), so not a clean
