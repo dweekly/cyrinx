@@ -202,14 +202,14 @@ final class LinkVirtualChannel {
         return Float((-2 * log(u1)).squareRoot() * cos(2 * Double.pi * u2))
     }
 
-    /// What one end's microphone hears of the next `count` samples.
+    /// What one end's microphone hears during the step just rendered.
     private func capture(
-        _ own: LinkEndpoint, far: LinkEndpoint, start: Int, count: Int, farRate: Double,
-        lost: [Range<Int>], noiseOffset: Int
+        _ own: LinkEndpoint, far: LinkEndpoint, farRate: Double, lost: [Range<Int>], noiseOffset: Int
     ) -> [Float] {
         let spans = lost.map {
             cyrinx_test_lost_span_t(first: Int64($0.lowerBound), end: Int64($0.upperBound))
         }
+        let count = options.chunk
         var out = [Float](repeating: 0, count: count)
         own.rendered.withUnsafeBufferPointer { own in
             far.rendered.withUnsafeBufferPointer { far in
@@ -222,7 +222,8 @@ final class LinkVirtualChannel {
                         self_delay: Int64(options.selfDelay), gain: options.gain,
                         echo_gain: options.echoGain, self_gain: options.selfGain,
                         noise_rms: options.noiseRMS)
-                    cyrinx_test_link_capture(&air, spans, spans.count, Int64(start), Int64(count), &out)
+                    cyrinx_test_link_capture(
+                        &air, spans, spans.count, Int64(position - count), Int64(count), &out)
                 }
             }
         }
@@ -233,15 +234,12 @@ final class LinkVirtualChannel {
         let count = options.chunk
         a.render(count)
         b.render(count)
-        let start = position
         position += count
         let rateBtoA = 1.0 + options.clockPPM * 1e-6
         let rateAtoB = 1.0 / rateBtoA
-        let captureA = capture(
-            a, far: b, start: start, count: count, farRate: rateBtoA, lost: lostSpansFromB, noiseOffset: 0)
+        let captureA = capture(a, far: b, farRate: rateBtoA, lost: lostSpansFromB, noiseOffset: 0)
         let captureB = capture(
-            b, far: a, start: start, count: count, farRate: rateAtoB, lost: lostSpansFromA,
-            noiseOffset: 40503)
+            b, far: a, farRate: rateAtoB, lost: lostSpansFromA, noiseOffset: 40503)
         var mixedB = captureB
         if injectedB < injectIntoB.count {
             for k in 0..<count where injectedB < injectIntoB.count {
