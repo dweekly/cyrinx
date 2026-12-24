@@ -191,16 +191,18 @@
             engine.prepare()
             try engine.start()
             let done = DispatchSemaphore(value: 0)
-            player.scheduleBuffer(buffer, at: nil, options: []) { done.signal() }
+            player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { _ in
+                done.signal()
+            }
             player.play()
             let secs = Double(frameCount) / sampleRate
             let ended = done.wait(timeout: .now() + secs + 10)
-            // small drain
-            usleep(200_000)
+            // An interruption stops the engine, which also ends the buffer.
+            let running = engine.isRunning
             player.stop()
             engine.stop()
             try? session.setActive(false)
-            guard ended == .success else {
+            guard ended == .success, running else {
                 throw StreamCommands.Failure("\(name) did not play to the end in time")
             }
             log("play_pcm done: played \(frameCount) frames (\(String(format: "%.2f", secs))s)")

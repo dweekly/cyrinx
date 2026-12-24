@@ -31,6 +31,7 @@ import contextlib
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import struct
 import subprocess
@@ -177,6 +178,18 @@ def command(backend, scratch, env, timeout):
 
 
 @contextlib.contextmanager
+def phone_quiet_on_error(backend, scratch):
+    """If the block fails, replace the phone's running command by one that does nothing, so it
+    does not play or record after the bench lock is released."""
+    try:
+        yield
+    except BaseException:
+        with contextlib.suppress(Exception):
+            start(backend, scratch, {"CYRINX_CMD": "noop"})
+        raise
+
+
+@contextlib.contextmanager
 def mac_process(cmd, log):
     """A Mac tool running beside the phone's command. It is ended on the way out if it still
     runs, so it cannot play or record after the bench lock is released."""
@@ -248,35 +261,38 @@ def pair(backend, args):
         raise SystemExit("pair plays and records sound: phone backend only")
     import harness as H  # the bench audio lock and Mac volume helpers
 
+    tool = mac_tool("cyrinx-air-send" if args.direction == "m2i" else "cyrinx-air-receive")
     scratch = scratch_dir(f"pair-{args.direction}")
-    with H.exclusive_android_audio_lock(f"ios_stream pair {args.direction}"):
+    seed = secrets.randbits(63)  # new for every run, so no other sender's frame can match
+    code = 0
+    with (H.exclusive_android_audio_lock(f"ios_stream pair {args.direction}"),
+          phone_quiet_on_error(backend, scratch)):
         if args.direction == "m2i":
             # More than any profile's frame holds: one full frame of it is sent.
             source = scratch / "payload.bin"
-            source.write_bytes(payload(1, 0, 1 << 16))
+            source.write_bytes(payload(seed, 0, 1 << 16))
             request = start(backend, scratch, {"CYRINX_CMD": "stream_rx", "CYRINX_PROFILE": str(args.profile),
                                                "CYRINX_SECONDS": str(args.seconds), "CYRINX_OUT": "m2i"})
             time.sleep(4)  # session up and capturing before the Mac plays
-            sent = run([mac_tool("cyrinx-air-send"), "--profile", str(args.profile), "--speakers", args.speakers,
+            sent = run([tool, "--profile", str(args.profile), "--speakers", args.speakers,
                         "--file", str(source), "--frames", "1"], timeout=120)
             (scratch / "mac-send.txt").write_text(sent.stdout + sent.stderr)
             result = finish(backend, scratch, "stream_rx", request, timeout=args.seconds + 60)
             sent_sha, got = printed_hashes(sent.stdout), result.get("frame_sha256", [])
         else:
             log = scratch / "mac-receive.txt"
-            with mac_process([mac_tool("cyrinx-air-receive"), "--profile", str(args.profile), "--seconds",
+            with mac_process([tool, "--profile", str(args.profile), "--seconds",
                               str(args.seconds), "--out", str(scratch / "mac-rx")], log) as receiver:
                 time.sleep(2)
                 result = command(backend, scratch, {"CYRINX_CMD": "stream_tx", "CYRINX_SINK": "speaker",
                                                     "CYRINX_PROFILE": str(args.profile), "CYRINX_FRAMES": "1",
-                                                    "CYRINX_SEED": "1", "CYRINX_SPEAKERS": args.speakers,
+                                                    "CYRINX_SEED": str(seed), "CYRINX_SPEAKERS": args.speakers,
                                                     "CYRINX_OUT": "i2m"}, timeout=120)
                 code = receiver.wait(timeout=args.seconds + 60)
-            if code != 0:
-                raise RuntimeError(f"cyrinx-air-receive ended with {code}: see {log}")
             sent_sha, got = result.get("frame_sha256", []), printed_hashes(log.read_text())
-    ok = bool(sent_sha) and all(s in got for s in sent_sha)
-    summary = {"direction": args.direction, "profile": args.profile, "sent": sent_sha, "received": got,
+    ok = code == 0 and bool(sent_sha) and all(s in got for s in sent_sha)
+    summary = {"direction": args.direction, "profile": args.profile, "seed": seed, "mac_exit": code,
+               "sent": sent_sha, "received": got,
                "pass": ok, "phone": {k: result.get(k) for k in ("route", "session", "timing", "state")}}
     (scratch / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
@@ -288,10 +304,11 @@ def link(backend, args):
         raise SystemExit("link plays and records sound: phone backend only")
     import harness as H
 
+    tool = mac_tool("cyrinx-air-link")
     scratch = scratch_dir("link")
     log = scratch / "mac-link.txt"
-    with H.exclusive_android_audio_lock("ios_stream link"):
-        with mac_process([mac_tool("cyrinx-air-link"), "--send-text", args.mac_text, "--speakers", args.speakers,
+    with H.exclusive_android_audio_lock("ios_stream link"), phone_quiet_on_error(backend, scratch):
+        with mac_process([tool, "--send-text", args.mac_text, "--speakers", args.speakers,
                           "--seconds", str(args.seconds), "--out", str(scratch / "mac")], log) as mac:
             result = command(backend, scratch, {"CYRINX_CMD": "link", "CYRINX_SECONDS": str(args.seconds),
                                                 "CYRINX_SPEAKERS": args.speakers,

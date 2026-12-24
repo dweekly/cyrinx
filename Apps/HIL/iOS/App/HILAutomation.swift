@@ -150,11 +150,14 @@
         private static func bulkDecode(_ env: [String: String]) throws -> [String: Any] {
             let input = try StreamCommands.name(env, "CYRINX_IN", default: "cap.pcm")
             let bin = Double(BulkDemod.SRATE) / Double(BulkDemod.NFFT)
-            let band = bin...(Double(BulkDemod.SRATE) / 2 - bin)
+            let band = 0...Double(BulkDemod.SRATE) / 2
             let fLo = try number(env, "CYRINX_FLO", 1_100, band)
             let fHi = try number(env, "CYRINX_FHI", 23_000, band)
-            guard fHi - fLo >= 16 * bin else {
-                throw StreamCommands.Failure("CYRINX_FHI must be at least \(16 * bin) Hz above CYRINX_FLO")
+            // The bins Cfg uses: neither the first nor the last, and room for two pilots.
+            let (low, high) = (ceil(fLo / bin), floor(fHi / bin))
+            guard low >= 1, high < Double(BulkDemod.NFFT / 2), high - low >= Double(BulkDemod.PILOT_EVERY)
+            else {
+                throw StreamCommands.Failure("no usable band from \(fLo) to \(fHi) Hz")
             }
             let nSym = try count(env, "CYRINX_NSYM", 64, 1...1_024)
             guard BulkDemod.Cfg(fLo: fLo, fHi: fHi, nSym: nSym).nBlocks > 0 else {

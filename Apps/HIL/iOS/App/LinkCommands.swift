@@ -136,7 +136,7 @@
             if let report = audio.sessionReport() { summary["session"] = Report.session(report) }
             try Documents.writeJSON(summary, to: out + ".summary.json")
             log(
-                "link done: sent=\(endpoint.confirmed) received=\(endpoint.received) seconds=\(summary["seconds"] ?? 0)"
+                "link done: receipt_confirmed=\(endpoint.confirmed) received=\(endpoint.received) seconds=\(summary["seconds"] ?? 0)"
             )
             return summary
         }

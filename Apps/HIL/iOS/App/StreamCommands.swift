@@ -20,9 +20,9 @@
     /// CYRINX_IN, CYRINX_OUT (a file name in Documents; letters, digits, dot, underscore, hyphen,
     /// not starting with a dot; at most 80 characters for CYRINX_OUT, which gets suffixes).
     ///
-    /// A command that did not do all it was asked fails: a message that was not played to its end,
-    /// or a microphone that stopped or was still interrupted at the end. Its summary is written
-    /// first, so what did happen is on record.
+    /// A command that did not do all it was asked fails: a message the transmitter did not hand to
+    /// the output whole, or a microphone that stopped, could not be read, gave too little or was
+    /// still interrupted at the end. Its summary is written first, so what did happen is on record.
     ///
     /// Outputs in Documents: OUT.events.jsonl, OUT.summary.json, OUT.frame-NNNN.bin (payloads),
     /// OUT.f32 (stream_tx to a file). Payloads come from the generator the Android app and
@@ -220,8 +220,9 @@
             return summary
         }
 
-        /// Messages waiting in the transmitter at once; its queue holds eight.
-        private static let maxQueued = 8
+        /// Messages waiting in the transmitter at once. Its queue holds eight, and the place of a
+        /// message that has completed is free only a moment later.
+        private static let maxQueued = 7
 
         /// Renders the payloads through a pump with no audio device: the transmitter's output in
         /// 480-frame calls until every message has completed.
@@ -273,6 +274,7 @@
             log("stream_tx route: \(route.summary)")
             if let session = await link.report().session { log("stream_tx session: \(session.summary)") }
             let limit = payloads.count * 10 + 10
+            let deadline = ContinuousClock.now + .seconds(limit)
             let watchdog = Task {
                 try await Task.sleep(for: .seconds(limit))
                 await link.close()
@@ -298,7 +300,8 @@
                     }
                 }
                 if case .state(.failed(let reason)) = event { return "link failed: \(reason)" }
-                if completed == payloads.count {
+                // Closing the link at the limit can still bring a last completion.
+                if completed == payloads.count, ContinuousClock.now < deadline {
                     // Let the tail reach the speaker before stopping.
                     try await Task.sleep(for: .milliseconds(300))
                     return nil
@@ -346,6 +349,7 @@
                 shortfall = "the microphone was still interrupted at the end"
             }
             let report = await link.report()
+            shortfall = shortfall ?? captureShortfall(report, seconds: seconds)
             var summary: [String: Any] = ["profile": profileID, "seconds": seconds]
             summary.merge(Report.link(report)) { $1 }
             summary.merge(frames.summary) { $1 }
@@ -356,6 +360,22 @@
                 "stream_rx done: frames=\(frames.count) valid_frames=\(frames.validCount) state=\(report.state)"
             )
             return summary
+        }
+
+        /// What the events may not have said: they are dropped when nobody reads them in time.
+        private static func captureShortfall(_ report: StreamAudioLink.Report, seconds: Double) -> String? {
+            for case .failed(let reason) in report.lifecycle { return "link failed: \(reason)" }
+            if report.eventsDropped > 0 { return "\(report.eventsDropped) events were lost" }
+            guard let counters = report.counters else { return "nothing was captured" }
+            if counters.captureDroppedCalls + counters.captureDeviceErrors > 0 {
+                return "the microphone could not be read in \(counters.captureDroppedCalls) calls"
+            }
+            // Starting takes up to half a second; after that, nine tenths of the time asked for.
+            let captured = Double(counters.captureFrames) / 48_000
+            guard captured >= 0.9 * seconds - 0.5, captured > 0 else {
+                return "the microphone gave \(captured) s of the \(seconds) s asked for"
+            }
+            return nil
         }
 
         // MARK: - stream_file
@@ -379,29 +399,34 @@
                 configuration: .init(channelCount: UInt32(channels)))
             let pump = try StreamAudioPump(receiver: receiver, transmitter: nil)
             pump.arm()
-            // One channel after the other, then silence: the receiver wants 512 samples after a
-            // frame, which a file that ends with one does not hold.
-            let padded = total + 1_024
-            var planar = [Float](repeating: 0, count: padded * channels)
+            // One channel after the other.
+            var planar = [Float](repeating: 0, count: samples.count)
             for index in samples.indices {
-                planar[index % channels * padded + index / channels] = samples[index]
+                planar[index % channels * total + index / channels] = samples[index]
             }
             let events = try EventLog(out + ".events.jsonl")
             let frames = FrameRecorder(out: out, events: events, log: log, command: "stream_file")
             let started = Date()
             try planar.withUnsafeBufferPointer { all in
-                for offset in stride(from: 0, to: padded, by: 480) {
+                for offset in stride(from: 0, to: total, by: 480) {
                     let pointers = (0..<channels).map { channel in
-                        all.baseAddress.map { $0 + channel * padded + offset }
+                        all.baseAddress.map { $0 + channel * total + offset }
                     }
                     let kept = pointers.withUnsafeBufferPointer {
-                        pump.capture($0, frameCount: min(480, padded - offset))
+                        pump.capture($0, frameCount: min(480, total - offset))
                     }
                     guard kept else { throw Failure("samples were lost at \(offset)") }
                     for event in try pump.service() { try frames.record(event) }
                 }
             }
-            for event in try pump.service() { try frames.record(event) }
+            // A break ends the input: without it the receiver waits for more after the last frame.
+            guard try receiver.declareGap(missingFrames: 0) == .stored else {
+                throw Failure("the end of the file was not taken")
+            }
+            for event in try pump.service() {
+                if case .gap = event { continue }
+                try frames.record(event)
+            }
             var summary: [String: Any] = [
                 "profile": profileID, "channels": channels, "input": input, "samples": total,
                 "wall_seconds": Date().timeIntervalSince(started),
