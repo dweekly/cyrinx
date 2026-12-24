@@ -20,11 +20,12 @@ finished file-transfer product.
 | Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. A 10,000-byte picture takes roughly 10 to 25 seconds once connected, in simulation; it has not been timed with real sound. | On `main`, experimental, not released |
 
 **How long does a text take?** Between two still phones in one quiet garage, a 40-byte text each way was
-confirmed about 12 seconds after the second phone started (median of 6 starts, at half volume). In a
-conversation with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.
+confirmed about 12 seconds after the second phone started (median of 6 starts, at about half volume). In separate
+conversations at full volume, with a 3-second pause before each answer, a text was confirmed about 3 seconds
+after sending. The phones ran the live link, the layer below `SoundMessenger`.
 [Measured on 2026-12-24](docs/research/garage-short-sounds-2026-12-24.md), with the short control sound that has
-since become the default. It has not been tried with a Mac yet. Update both devices: builds from before that
-day use a longer control sound and cannot connect to newer ones.
+since become the default. No Mac has exchanged messages with it yet. Update both devices together: one that
+uses the old default, a longer control sound, cannot connect to one that uses the new.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
@@ -252,10 +253,10 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   real recording has a microphone that turns noisy).
 - [docs/research/garage-short-sounds-2026-12-24.md](docs/research/garage-short-sounds-2026-12-24.md)
   — every attempt of a day of short texts between two still phones in one garage:
-  the short control sounds against the default settings, two quicker ways of taking
+  the short control sounds against the defaults of that day, two quicker ways of taking
   turns, five conversations, about half volume, how soon a phone answers, and one
-  slow text replayed (fresh as of 2026-12-24; revisit when the short sounds become
-  the default, or are tried in a second room, with a moving phone or an iPhone).
+  slow text replayed (fresh as of 2026-12-24; revisit when the short sounds
+  are tried in a second room, with a moving phone or an iPhone).
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Cold starts and a device-pair matrix, 2026-12-02](docs/research/cold-start-matrix-2026-12-02.md): the method, fixed in advance, and every scored attempt of two idle bench devices (a Mac and two Android phones, in pairs) finding each other over sound and exchanging a short text each way with receipts by a deadline, with the stage of each failure; per-pair ranging, sweeps and known-frame recordings. One room. (updated 2026-12-02; update when: the attempts are repeated on a later `main`, in another room, or with an iPhone)
