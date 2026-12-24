@@ -44,10 +44,15 @@ include repeats and two microphones of the same sound, so they are not 584 indep
 | Usual receiver | 10,706 | 314 | | 0 |
 | First research version (725117a) | 11,711 | 378 | 64 | 0 |
 | Second research version (66e171b) | 13,680 | 446 | 0 | 0 |
+| The library's version (0071008) | 13,890 | 452 | 0 | 0 |
 
 The first version lost frames because it followed the wrong echo: where several arrivals are about equally strong, it jumped
 to a louder one 6 to 12 samples away and "corrected" a movement that never happened. The second version loses none because it
 keeps the usual receiver's blocks. The library's version also chooses what to follow by likeness, not loudness.
+Against the second version it reads 294 more blocks on 44 frames and 84 fewer on 24.
+
+Two microphones help on real sound too. Of 72 frames with two different microphone signals, the library's version read 48 whole
+with both and 31 with the better single one; it read more blocks with both on 29 frames and fewer on none.
 
 ## Simulated rooms
 
