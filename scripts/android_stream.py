@@ -18,7 +18,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "Sources/CCyrinx"
-SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_fft.c",
+SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c", "cyrinx_fft.c",
            "cyrinx_stream_rx.c", "cyrinx_stream_tx.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
 PACKAGE = "com.dweekly.cyrinxhil"
 ACTIVITY = f"{PACKAGE}/.MainActivity"

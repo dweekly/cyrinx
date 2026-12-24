@@ -83,6 +83,15 @@ The codec accepted every geometry as specified. Identity digests are in
   found in review and fixed before merge, with regression tests in
   `scratch/garage/test_desk_receiver.py`).
 
+- `CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL = 2`: no profile names it. The clock-corrected
+  receiver runs first. If blocks are missing, the frame is decoded again with a channel estimated
+  for every symbol, so echoes that change during the frame can be followed. Blocks already verified
+  are kept, so it never reads fewer. To use it, set the profile's `receiver`, recompute its identity
+  with `cyrinx_profile_v2_compute_identity`, and decode with that copy; the sender needs no change.
+  On 584 retained frames, where no device was moved on purpose, its research version read 446 whole
+  against 314. A frame it has to work on takes seconds of CPU and tens of megabytes. The method, the
+  results and their limits are in [`scratch/moving`](../scratch/moving/README.md).
+
 The code is `Sources/CCyrinx/cyrinx_bulk.c`, moved unchanged from the research decoder
 `scratch/garage/clock_offset.c`, which is now a thin wrapper over it. The receiver is an
 argument of the internal demodulation function, chosen per decode; nothing in the decode path
