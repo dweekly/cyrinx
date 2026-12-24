@@ -5,7 +5,8 @@ import Testing
 /// An `AVAudioSession` stand-in shaped like an iPhone's: a built-in microphone with three data
 /// sources (front selected, cardioid), a receiver as the default play-and-record output, and a
 /// speaker with two channels. Calls are recorded in order; any call can be made to fail.
-final class FakeAudioSession: AudioSessionControl {
+/// Unchecked: a test drives it from one thread at a time.
+final class FakeAudioSession: AudioSessionControl, @unchecked Sendable {
     struct Failure: Error, CustomStringConvertible {
         let call: String
         var description: String { "fake failure in \(call)" }
@@ -20,6 +21,13 @@ final class FakeAudioSession: AudioSessionControl {
     var headphones = false
     var hasMicrophone = true
     var grantedRate = 48_000.0
+    /// Whether the session is active, as `setActive` and the test's interruptions leave it.
+    var isActive = false
+    /// Runs as each call arrives, before the call takes effect.
+    var onCall: (String) -> Void = { _ in }
+
+    /// Runs before each call and after each read of the session.
+    var onStep: () -> Void = {}
 
     static let speaker = SessionPort(
         kind: .builtInSpeaker, name: "Speaker", uid: "Speaker", channels: ["Speaker 1", "Speaker 2"],
@@ -60,6 +68,8 @@ final class FakeAudioSession: AudioSessionControl {
 
     private func record(_ call: String) throws {
         calls.append(call)
+        onStep()
+        onCall(call)
         if failing.contains(call) { throw Failure(call: call) }
     }
 
@@ -70,7 +80,9 @@ final class FakeAudioSession: AudioSessionControl {
 
     func state() -> SessionState {
         if !hasMicrophone { current.availableInputs = [] }
-        return current
+        let read = current
+        onStep()
+        return read
     }
 
     func setPlayAndRecordMeasurement() throws {
@@ -104,6 +116,7 @@ final class FakeAudioSession: AudioSessionControl {
     }
     func setActive(_ active: Bool) throws {
         try record("active=\(active)")
+        isActive = active
         guard active else { return }
         current.sampleRate = grantedRate
         // The fake's smallest buffer is 64 frames, as some iPhones report.
@@ -141,7 +154,8 @@ final class FakeAudioSession: AudioSessionControl {
         _ session: FakeAudioSession, _ preferences: AudioSessionPreferences = .init(), stereo: Bool = false
     ) throws(StreamAudioError) -> AudioSessionReport {
         try AudioSessionPolicy.configure(
-            session, preferences: preferences, sampleRate: 48_000, stereo: stereo)
+            session, preferences: preferences, sampleRate: 48_000, stereo: stereo
+        ).report
     }
 
     /// Default preferences on an iPhone-shaped session: play-and-record in measurement mode is
@@ -198,8 +212,6 @@ final class FakeAudioSession: AudioSessionControl {
         ) {
             try Self.configure(stuck)
         }
-        // The refused configuration gives the session back.
-        #expect(stuck.calls.last == "active=false")
 
         let wired = FakeAudioSession()
         wired.headphones = true
@@ -310,62 +322,3 @@ final class FakeAudioSession: AudioSessionControl {
         }
     }
 }
-
-#if canImport(os)
-    /// Session notifications turned into bridge notices: only changes to the running route
-    /// post, so the adapter's own reconfiguration cannot loop.
-    @Suite struct AudioSessionWatchTests {
-        static func signature(_ change: (inout SessionState) -> Void = { _ in }) throws
-            -> SessionRouteSignature
-        {
-            let session = FakeAudioSession()
-            _ = try AudioSessionPolicy.configure(
-                session, preferences: .init(), sampleRate: 48_000, stereo: false)
-            var state = session.state()
-            change(&state)
-            return SessionRouteSignature(state)
-        }
-
-        @Test func routeChangesPostOnlyWhenTheRunningRouteChanged() throws {
-            let watch = AudioSessionWatch()
-            let running = try Self.signature()
-            #expect(watch.handle(.routeChanged(reason: "override", current: running)) == 0)  // not running
-            watch.started(running)
-            #expect(watch.snapshot().needsConfiguration == false)
-            #expect(watch.handle(.routeChanged(reason: "categoryChange", current: running)) == 0)
-            #expect(watch.snapshot().routeChangesIgnored == 1)
-            let faster = try Self.signature { $0.sampleRate = 44_100 }
-            #expect(watch.handle(.routeChanged(reason: "routeConfigurationChange", current: faster)) == 2)
-            #expect(watch.snapshot().needsConfiguration)
-            let headset = try Self.signature { $0.outputs = [FakeAudioSession.headphonePort] }
-            #expect(watch.handle(.routeChanged(reason: "newDeviceAvailable", current: headset)) == 1)
-            // Another component taking the session out of measurement mode is a change.
-            let processed = try Self.signature { $0.isMeasurementMode = false }
-            #expect(watch.handle(.routeChanged(reason: "categoryChange", current: processed)) == 1)
-            let otherSource = try Self.signature { $0.inputs[0].selectedDataSourceID = 2 }
-            #expect(
-                watch.handle(.routeChanged(reason: "routeConfigurationChange", current: otherSource)) == 1)
-            watch.stopped()
-            #expect(watch.handle(.routeChanged(reason: "newDeviceAvailable", current: headset)) == 0)
-        }
-
-        @Test func interruptionsAndMediaResets() {
-            let watch = AudioSessionWatch()
-            #expect(watch.handle(.interruptionBegan) == 8)
-            #expect(watch.snapshot().interrupted)
-            #expect(watch.handle(.interruptionEnded(shouldResume: false)) == 8)
-            #expect(!watch.snapshot().interrupted && !watch.snapshot().resumes)
-            #expect(watch.snapshot().needsConfiguration)
-            #expect(watch.handle(.interruptionEnded(shouldResume: true)) == 8)
-            #expect(watch.snapshot().resumes)
-            #expect(watch.handle(.mediaServicesLost) == 8)
-            #expect(watch.snapshot().interrupted && !watch.snapshot().resumes)
-            #expect(watch.handle(.mediaServicesReset) == 8 | 16)
-            let state = watch.snapshot()
-            #expect(!state.interrupted && state.resumes && state.needsConfiguration)
-            #expect(state.interruptions == 1 && state.mediaResets == 1)
-            for _ in 0..<40 { _ = watch.handle(.interruptionBegan) }
-            #expect(watch.snapshot().log.count == 32)
-        }
-    }
-#endif

@@ -2,10 +2,6 @@
 // that it compiles and is tested on every platform with a fake session. The AVAudioSession
 // binding is in RemoteIOAudioDevice.swift (iOS only). See docs/APPLE_AUDIO.md, "iOS".
 
-#if canImport(os)
-    import os
-#endif
-
 /// Which built-in microphone feeds capture on iOS, by the orientation of its AVAudioSession data
 /// source. Ignored on macOS.
 public enum MicrophoneDataSource: String, Sendable, CaseIterable {
@@ -203,7 +199,7 @@ struct SessionState: Equatable, Sendable {
 
 /// The calls the policy makes. `AVAudioSession` on iOS; a fake in tests. Each throwing call
 /// throws the system's error unchanged.
-protocol AudioSessionControl: AnyObject {
+protocol AudioSessionControl: AnyObject, Sendable {
     func state() -> SessionState
     /// Category play-and-record, mode measurement, option default-to-speaker, nothing else.
     func setPlayAndRecordMeasurement() throws
@@ -226,6 +222,7 @@ protocol AudioSessionControl: AnyObject {
 /// Configures a session for raw simultaneous capture and playback and reports what it granted.
 /// Refuses, rather than adapting, when the session would not give play-and-record in measurement
 /// mode, the built-in microphone, or the built-in speaker.
+/// It never deactivates the session: `AudioSessionOwner` knows who else is using it.
 enum AudioSessionPolicy {
     /// The ordered record of every call: "call: ok", "call: failed: error", or a note.
     struct Steps {
@@ -256,24 +253,19 @@ enum AudioSessionPolicy {
 
     static func configure(
         _ session: AudioSessionControl, preferences: AudioSessionPreferences, sampleRate: Double,
-        stereo: Bool
-    ) throws(StreamAudioError) -> AudioSessionReport {
+        stereo: Bool, activated: () -> Void = {}
+    ) throws(StreamAudioError) -> (state: SessionState, report: AudioSessionReport) {
         var steps = Steps()
         try activate(session, preferences: preferences, sampleRate: sampleRate, steps: &steps)
-        do throws(StreamAudioError) {
-            try selectMicrophone(session, preferences: preferences, stereo: stereo, steps: &steps)
-            // Output: the built-in speaker, never the receiver.
-            if !isBuiltInSpeaker(session.state().outputs) {
-                steps.optional("overrideOutputAudioPort(speaker)") { try session.overrideOutputToSpeaker() }
-            }
-            let granted = session.state()
-            try verify(granted)
-            return report(granted, steps: steps.lines)
-        } catch {
-            // A refused configuration does not keep the (non-mixable) session active.
-            try? session.setActive(false)
-            throw error
+        activated()
+        try selectMicrophone(session, preferences: preferences, stereo: stereo, steps: &steps)
+        // Output: the built-in speaker, never the receiver.
+        if !isBuiltInSpeaker(session.state().outputs) {
+            steps.optional("overrideOutputAudioPort(speaker)") { try session.overrideOutputToSpeaker() }
         }
+        let granted = session.state()
+        try verify(granted)
+        return (granted, report(granted, steps: steps.lines))
     }
 
     private static func activate(
@@ -424,10 +416,12 @@ enum AudioSessionPolicy {
         let source = port.selectedDataSource
         let detail =
             source.map { " [\($0.name), \($0.selectedPolarPattern?.rawValue ?? "no pattern")]" } ?? ""
-        return AudioDeviceDescription(
+        var description = AudioDeviceDescription(
             name: port.name + detail, uid: port.uid, sampleRate: state.sampleRate,
             channelCount: state.inputChannels, stereoChannels: state.inputChannels >= 2 ? [0, 1] : [],
             transport: port.kind.name)
+        description.source = source.map { "\($0.id) \($0.selectedPolarPattern?.rawValue ?? "none")" }
+        return description
     }
 
     /// The output as a device description: the built-in speaker at the granted rate and channel
@@ -476,93 +470,3 @@ enum SessionEvent: Equatable, Sendable {
     case mediaServicesReset
     case routeChanged(reason: String, current: SessionRouteSignature)
 }
-
-#if canImport(os)
-    /// Turns session events into the bridge's notice bits and the device's interruption state.
-    /// Notifications arrive on system threads while the link's worker reads the state, so it is
-    /// kept behind a lock. A route change that leaves the running route as it was (for example
-    /// one caused by the adapter's own configuration) posts nothing, so a restart cannot trigger
-    /// another.
-    final class AudioSessionWatch: Sendable {
-        struct State: Equatable, Sendable {
-            var running: SessionRouteSignature?
-            var interrupted = false
-            var resumes = true
-            var needsConfiguration = true
-            var interruptions = 0
-            var routeChangesIgnored = 0
-            var mediaResets = 0
-            /// The last 32 events and what was done, oldest first.
-            var log: [String] = []
-        }
-
-        private let state = OSAllocatedUnfairLock(initialState: State())
-
-        func snapshot() -> State { state.withLock { $0 } }
-
-        /// IO started on this route.
-        func started(_ signature: SessionRouteSignature) {
-            state.withLock {
-                $0.running = signature
-                $0.needsConfiguration = false
-            }
-        }
-
-        /// The session was configured and activated.
-        func configured() { state.withLock { $0.needsConfiguration = false } }
-
-        /// IO stopped; route changes no longer matter.
-        func stopped() { state.withLock { $0.running = nil } }
-
-        /// The session must be configured again before the next start (after deactivation).
-        func invalidate() { state.withLock { $0.needsConfiguration = true } }
-
-        /// Returns the notice bits to post (`CYRINX_AUDIO_BRIDGE_NOTICE_*`); 0 for none.
-        func handle(_ event: SessionEvent) -> UInt32 {
-            state.withLock { state in
-                let bits = Self.apply(event, to: &state)
-                state.log.append("\(event) -> notices \(bits)")
-                if state.log.count > 32 { state.log.removeFirst(state.log.count - 32) }
-                return bits
-            }
-        }
-
-        private static func apply(_ event: SessionEvent, to state: inout State) -> UInt32 {
-            let interruption: UInt32 = 8  // CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION
-            let route: UInt32 = 1  // CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE
-            let rate: UInt32 = 2  // CYRINX_AUDIO_BRIDGE_NOTICE_RATE
-            let dead: UInt32 = 16  // CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
-            switch event {
-            case .interruptionBegan:
-                state.interrupted = true
-                state.interruptions += 1
-                return interruption
-            case .interruptionEnded(let shouldResume):
-                state.interrupted = false
-                state.resumes = shouldResume
-                state.needsConfiguration = true
-                return interruption
-            case .mediaServicesLost:
-                state.interrupted = true
-                state.resumes = false
-                return interruption
-            case .mediaServicesReset:
-                state.interrupted = false
-                state.resumes = true
-                state.needsConfiguration = true
-                state.mediaResets += 1
-                return interruption | dead
-            case .routeChanged(_, let current):
-                guard let running = state.running else { return 0 }
-                guard current != running else {
-                    state.routeChangesIgnored += 1
-                    return 0
-                }
-                state.needsConfiguration = true
-                var changed = running
-                changed.sampleRate = current.sampleRate
-                return changed == current ? rate : route
-            }
-        }
-    }
-#endif
