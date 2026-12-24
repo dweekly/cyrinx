@@ -125,7 +125,7 @@ code with Apple's Accelerate library instead.
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
 | `Tests` | Automated tests and their reference data |
-| `scratch` | Research scripts and lab notes. Useful as a record, not supported |
+| [`scratch`](scratch/README.md) | Research scripts and lab notes. Useful as a record, not supported |
 | `docs` | Design, results and plans. [The full list](#roadmap--documentation-map) is below |
 
 ## Origins and prior work

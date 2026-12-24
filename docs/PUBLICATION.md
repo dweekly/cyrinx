@@ -22,7 +22,8 @@ Decisions locked (2026-06-10):
   36.6 / 27.3 kbps headline, on any platform.
 - **PHY home:** the canonical DSP lives in **portable C**. Swift/vDSP is an
   **Apple acceleration backend**, not the source of truth; the target Android
-  architecture binds the same C via JNI, but that binding is not implemented.
+  architecture binds the same C via JNI, but that binding was not implemented
+  when this was written. It exists now: see [ANDROID_AUDIO.md](ANDROID_AUDIO.md).
   (Resolves the PR 1.1 architecture question below.)
 - **License:** Apache-2.0 (permissive + patent grant). Any vendored FFT must be
   license-compatible (KISS FFT / pocketfft are BSD-3 → OK).
@@ -144,7 +145,7 @@ DSP paths.
 ### Architecture (resolved 2026-06-10): portable C is canonical
 
 The DSP lives in `CCyrinx`; Swift provides the thin Apple binding and vDSP is
-an optional acceleration backend. Android JNI is the target still to complete,
+an optional acceleration backend. Android JNI was then the target still to complete,
 not the current Kotlin architecture. Python validates via `ctypes` and referees
 campaigns independently. Consequences baked into Phase 1:
 
