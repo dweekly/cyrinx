@@ -303,8 +303,8 @@ zero). Connection ids are unique within an epoch.
   texts, governs what this endpoint does; nothing is negotiated, so set it on
   both. After a return that said nothing is waiting, a
   responder that is then given a message does not wait for the next grant. From
-  half a `turn_latency_ticks` after that return has ended, if nothing else was
-  heard, it sends the short text at once, and nothing with it, not even an
+  half a `turn_latency_ticks` after that return has ended, if nothing was
+  heard since it began, it sends the short text at once, and nothing with it, not even an
   acknowledgement it owes. For anything else, and for a text with only one
   round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
