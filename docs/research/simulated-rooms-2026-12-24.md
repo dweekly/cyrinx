@@ -48,7 +48,7 @@ two-way ranging and the Pixel and Moto about 40 cm; the ranging between the Mac 
 never work between devices here, and the Moto's two channels carry the same signal. Without those
 rows, 59 of 60 agree. Always guessing each profile's usual result would get 48. Predicting each
 direction from another direction's measurements drops agreement from 34 of 36 to between 24 and 27
-(one microphone, profiles 11 to 15), so the measured path does carry the information.
+(one microphone, profiles 11 to 15, two noise samples a frame where the main run has four), so the measured path does carry the information.
 
 Simulated / real share of blocks, two microphones where the receiver has two different ones:
 
@@ -70,14 +70,16 @@ within 0.4 ppm, and Moto to Pixel is 21.27 ppm where the other two pairs imply 2
 An outside review (Astra 6.3) and follow-up runs on the same recording found:
 
 - **Simulated frames were given more silence around them than real ones** (14,400 samples before the
-  frame against 3,072). With the same crop, 57 of 60 distinct rows agree, not 59, and the average
-  error in blocks is unchanged (6.2 against 6.3 points). The table above came from the code at
-  `d89c4c0`. The code now crops both alike.
-- **Chance explains much of the error on marginal links.** Real frames were decoded again with added
-  noise 30 dB below the room's own, six times each. Pixel to Moto on profile 11 gave 17, 3, 0, 12,
-  19 and 0 blocks of 21; the untouched recording gave 3. One count on a weak link means little.
-- **Chance does not explain all of it.** Pixel to Moto on profile 12 stayed at 15 to 19 of 42 where
-  the simulation gives 0 to 4, and Moto to Mac on profile 13 still looks too hopeful in simulation.
+  frame against 3,072). The code now crops both alike, and was run again at
+  `e35008d`: 123 of 126 verdicts agree, and 57 of 60 distinct rows, against the single real decode and
+  against the repeated ones described next. The average error in blocks is about the same (6.2 against
+  6.3 points). The table above came from the code at `d89c4c0`.
+- **On weak links the decoder is touchy.** Real frames were decoded again with a trace of the same
+  room's noise added, 30 dB down, six times each. Pixel to Moto on profile 11 gave 5, 5, 12, 0, 17 and
+  12 blocks of 21; the untouched recording gave 3. One count on such a link means little. This is not
+  a measure of what a second transmission would have done, because the original noise is still there.
+- **Something is missing from the model for Moto to Mac, profile 13.** The replay expects 12 to 32
+  blocks of 32. The real frame gives none, and 0 to 2 with the trace added. The cause is not known.
 - **The response is cut above 21.5 kHz, but profiles 11 to 13 reach 23 kHz.** About 14% of the power
   received from Mac to Moto is up there. Removing it from the Mac's real frames changed no verdict.
 
@@ -130,7 +132,7 @@ Whole frames, in the same 100 rooms each time (SIMULATED):
 | 13 (16-QAM, long guard) | 78 | 70 | 37 | 10 | 0 | 0 |
 | 14 (QPSK, narrow band) | 96 | 96 | 79 | 42 | 6 | 1 |
 
-What decides it is how strong the direct sound is compared with all the echoes together. Rooms where
+It goes with how strong the direct sound is compared with all the echoes together. Rooms where
 profile 14 works when still, by that ratio, and how many still work when moving (SIMULATED):
 
 | Direct over reverberant sound | Rooms | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s |
@@ -164,9 +166,11 @@ Whole frames of 100 (SIMULATED):
 | 14 | still | 96 | 93 | 87 |
 | 14 | hand 1 cm/s | 79 | 70 | 65 |
 
-From the Pixel to the Mac, sound at 16 kHz arrives about 12 dB below the average and at 18 kHz about
-34 dB below, so the wide profiles 11 to 13 lose their upper tones in nearly any room. The narrow
-profile 14 stops at 17 kHz, and also has a longer guard. The real frames recorded on 2026-12-02 show the same split in that
+From the Pixel to the Mac, sound at 16 kHz arrives about 12 dB below the sweep's median strength and
+at 18 kHz about 34 dB below, so the wide profiles 11 to 13 lose their upper tones. Profile 14 stops at
+17 kHz. That fall is the main cause but not the only one. In the first 40 rooms, still, profile 11
+got 38 whole frames with all pitches alike, 4 with the measured response, 28 with the measured response
+made level above 15 kHz, and 12 with only the fall above 15 kHz; profile 13 got 33, 0, 25 and 4. The real frames recorded on 2026-12-02 show the same split in that
 direction: no block on 11, 12 or 13, and every block on 14. That is one placement, from sweeps six
 months older, but nothing was adjusted to make them agree.
 
@@ -186,7 +190,9 @@ frames of 100, with one microphone and with two (SIMULATED):
 | 13 | 78 to 98 | 70 to 97 | 37 to 72 | 10 to 20 |
 | 14 | 96 to 100 | 96 to 100 | 79 to 100 | 42 to 77 |
 
-No frame that arrived whole with one microphone was lost by adding the second. This is close to a best
+No frame that arrived whole with one microphone was lost by adding the second. Clicks and speech would
+really reach both microphones. With those shared, 51 of the 53 affected frames that the second
+microphone recovered on profiles 11 and 14 at 1 and 3 cm/s still arrived. This is close to a best
 case. A real second microphone may be weaker, muffled by a case or hand, or no second microphone at all:
 the Moto G's two channels carry the same signal, and the Mac's recording has one.
 
@@ -196,8 +202,8 @@ the Moto G's two channels carry the same signal, and the Mac's recording has one
   error only 5 dB below a 20 kHz tone, so nearly every random room carried false noise. Another
   session found it. The numbers here are from after the fix, and the direct-sound test now covers
   clock offsets.
-- The 30 cm/s movement was first a straight line, which left the room before the frame ended in 16
-  to 21 of 100 rooms, and early echoes kept their strength as their distance changed. At
+- The 30 cm/s movement was first a straight line, which left the room before a desk frame ended in
+  16 to 21 of 100 rooms, and early echoes kept their strength as their distance changed. At
   hand speeds nothing left the room and that strength was at most 1.9 dB out. A test now checks
   that every movement stays inside.
 - The replay's guard against over-trust is the comparison above with a constant guess. The raw 125

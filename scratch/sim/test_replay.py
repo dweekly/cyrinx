@@ -3,6 +3,7 @@ import json
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 import replay
 from channel import resample
@@ -11,7 +12,7 @@ from replay import SR, WORKS, links, predict, sweep
 
 GAP = 12000
 PPM = 28.0
-IDLE = 8
+IDLE = 14  # leaves room tone about twice as long as a frame, so that draws differ
 
 
 def true_response():
@@ -71,6 +72,23 @@ def test_the_prediction_has_the_level_of_the_recording(folder):
     guess = guess[replay.CROP[0]:-replay.CROP[1]]
     assert guess.shape == real.shape == (len(frame["wave"]), 2)
     assert 20 * np.log10(np.std(guess) / np.std(real)) == pytest.approx(0, abs=0.5)
+
+
+def test_the_prediction_starts_when_the_recording_does(folder):
+    link = next(links(folder))
+    frame = link["frames"][1]
+    real = link["heard"][frame["start"] - replay.CROP[0]:][:SR, 0]
+    match = fftconvolve(predict(link, frame["wave"], 0)[:SR, 0], real[::-1])
+    assert abs(int(np.argmax(match)) - (len(real) - 1)) <= 3
+
+
+def test_repeated_decodes_get_a_different_trace_of_noise_each(folder):
+    link = next(links(folder))
+    real = link["heard"][:4 * SR]
+    added = [replay.again(real, link["tone"], d) - real for d in range(2)]
+    for a in added:
+        assert 20 * np.log10(np.std(a) / np.std(link["tone"])) == pytest.approx(-30, abs=0.5)
+    assert abs(np.corrcoef(added[0][:, 0], added[1][:, 0])[0, 1]) < 0.1
 
 
 def test_simulated_and_recorded_frames_agree(folder, tmp_path):

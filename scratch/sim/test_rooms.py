@@ -141,6 +141,9 @@ def test_a_second_microphone_leaves_the_first_alone(motion, speed):
     assert two.shape == (len(one), 2)
     assert np.corrcoef(one, two[:, 0])[0, 1] > 1 - 1e-9
     assert abs(np.corrcoef(two[:LEAD].T)[0, 1]) < 0.05  # separate noise
+    loud = band_power(two[LEAD:, 1]) / band_power(two[LEAD:, 0])
+    assert 0.2 < loud < 5  # and the same frame, about as loud
+    assert band_power(two[LEAD:, 1]) > 20 * band_power(two[:LEAD, 1])
 
 
 def test_the_second_microphone_is_a_phone_length_away():
