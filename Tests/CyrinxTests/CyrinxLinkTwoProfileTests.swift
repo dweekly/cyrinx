@@ -309,6 +309,18 @@ private func frame(_ profile: UInt32, seed: UInt64) -> [Float] {
     return pcm.map { $0 * 0.5 }
 }
 
+/// A phone's settings with the compact control sound.
+private func compactPhone(_ config: inout cyrinx_link_config_t) {
+    let seed = config.random_seed
+    config = .defaults
+    config.random_seed = seed
+    config.tx_profile_id = 14
+    config.rx_profile_id = 12
+    config.second_rx_profile_id = 14
+    config.bearer = CYRINX_LINK_BEARER_MFSK
+    config.control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+}
+
 /// Feed `audio` (then silence, so every frame completes) to a running link that never transmits. With a
 /// `geometry` it also has a control receiver.
 private func listen(
@@ -497,6 +509,30 @@ struct CyrinxLinkTwoProfileListenerTests {
             let both = try listen(rx: 12, second: 14, to: audio, chunk: chunk, geometry: geometry)
             #expect(both == alone, "control \(start) samples after the chirp")
         }
+    }
+
+    /// Heard in the garage: what a phone took for the start of a long frame was the end of its own last
+    /// sound, just after the time in which it ignores that. It then kept quiet for the whole frame.
+    @Test("A false start is given up once the peer is heard to say something else")
+    func peerSpeaksAfterAFalseStart() throws {
+        func receiptSeconds(falseStart: Bool) throws -> Double {
+            let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
+            try #require(exchange(pair, fromA: [1], fromB: [2]))
+            pair.run(seconds: 2.5)  // clear of B's own last sound, which it ignores
+            if falseStart { pair.injectIntoB = frame(14, seed: 7)[..<4096].map { $0 * 0.5 } }
+            pair.run(seconds: 0.3)
+            let start = pair.position
+            let before = pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
+            pair.a.send([3])
+            #expect(
+                pair.run(seconds: 30) {
+                    pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
+                })
+            return Double(pair.position - start) / 48_000
+        }
+        let (clean, disturbed) = (try receiptSeconds(falseStart: false), try receiptSeconds(falseStart: true))
+        print("false start: receipt after \(disturbed) s, \(clean) s without it")
+        #expect(disturbed < clean + 0.5)
     }
 
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")

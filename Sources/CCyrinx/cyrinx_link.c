@@ -26,6 +26,7 @@
 #include "cyrinx/cyrinx_profiles.h"
 #include "cyrinx/cyrinx_session.h"
 #include "cyrinx/cyrinx_stream_rx.h"
+#include "cyrinx_session_internal.h"
 #include "cyrinx_session_wire.h"
 #include "cyrinx_stream_rx_internal.h"
 #include "cyrinx_stream_tx_internal.h"
@@ -297,6 +298,7 @@ struct cyrinx_link {
     cyrinx_profile_v2_t tx_profile;
     uint64_t tx_frame_samples;
     uint64_t rx_frame_samples; /* the longest receive profile's */
+    uint64_t rx_least_samples; /* the shortest one's */
     uint32_t tx_payload_cap;
     uint32_t rx_payload_cap; /* the largest receive profile's, as is rx_blocks */
     uint32_t rx_blocks;
@@ -357,6 +359,7 @@ struct cyrinx_link {
     interval_t history[CYRINX_LINK_TX_HISTORY];
     uint32_t hist_next;
     interval_t heard[HEARD_CONTROL]; /* control frames received from others */
+    interval_t peer_control;         /* the last one that was the connected peer's */
     uint32_t heard_next;
     /* Control events waiting to be handled in order with the bulk frames. */
     cyrinx_control_rx_event_t reports[CONTROL_REPORTS];
@@ -1247,6 +1250,19 @@ static bool in_heard_control(const cyrinx_link_t *link, uint64_t start, uint64_t
     return false;
 }
 
+/* True when the connected peer sent a whole control frame inside the time a bulk frame from `start` would
+ * have taken: it cannot send both at once, so the chirp was something else, such as our own frame before
+ * it, still ringing in the room or late out of the speaker. (A third device's real bulk frame is given up
+ * too: it is not for us.) */
+static bool peer_spoke_since(const cyrinx_link_t *link, uint64_t start, uint64_t *out_end) {
+    const interval_t *h = &link->peer_control;
+    if (!h->used || h->first <= start || h->end > start + link->rx_least_samples) {
+        return false;
+    }
+    *out_end = h->end;
+    return true;
+}
+
 static bool transmitter_busy(cyrinx_link_t *link) {
     for (uint32_t i = 0; i < TX_QUEUE_MESSAGES; i++) {
         if (link->inflight[i].handle != 0) {
@@ -1722,8 +1738,14 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
                            ? cev->payload_len
                            : 0;
         channel_activity(link, 0);
+        uint64_t heard = session_peer_heard(link->engine);
         engine_message(link, cev->payload, len,
                        samples_to_ticks(cev->frame_end_sample - cev->frame_start_sample));
+        if (session_peer_heard(link->engine) != heard) {
+            link->peer_control.first = cev->frame_start_sample;
+            link->peer_control.end = cev->frame_end_sample;
+            link->peer_control.used = 1;
+        }
     }
 }
 
@@ -1912,10 +1934,10 @@ static bool known_chirp(const cyrinx_link_t *link, uint32_t r, uint64_t start) {
     return false;
 }
 
-/* Where to search on from when the bulk chirp at `chirp` lies in a control frame, received or our own, and
- * so is not a bulk frame. False when it may be one. */
+/* Where to search on from when the bulk chirp at `chirp` is known not to be a bulk frame: it lies in a
+ * control frame, received or our own, or the peer has sent one since. False when it may be one. */
 static bool false_chirp(const cyrinx_link_t *link, uint64_t chirp, uint64_t *out_resume) {
-    if (in_heard_control(link, chirp, out_resume)) {
+    if (in_heard_control(link, chirp, out_resume) || peer_spoke_since(link, chirp, out_resume)) {
         return true;
     }
     if (!self_gated(link, chirp, chirp + 1u)) {
@@ -2738,7 +2760,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     if (st != CYRINX_STATUS_OK) {
         return st;
     }
-    uint64_t tx_frame = 0, tx_payload = 0, rx_frame = 0, rx_payload = 0;
+    uint64_t tx_frame = 0, tx_payload = 0, rx_frame = 0, rx_least = UINT64_MAX, rx_payload = 0;
     bool sizes_ok = link_sizes(&tx_profile, &tx_frame, &tx_payload);
     for (uint32_t r = 0; r < bulk_count && sizes_ok; r++) {
         uint64_t payload = 0;
@@ -2746,6 +2768,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         bulk[r].payload_cap = (uint32_t)payload;
         bulk[r].blocks = (uint32_t)(payload / BLOCK_BYTES);
         rx_frame = bulk[r].frame_samples > rx_frame ? bulk[r].frame_samples : rx_frame;
+        rx_least = bulk[r].frame_samples < rx_least ? bulk[r].frame_samples : rx_least;
         rx_payload = payload > rx_payload ? payload : rx_payload;
     }
     if (!sizes_ok) {
@@ -2790,6 +2813,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     link->bulk_count = bulk_count;
     link->tx_frame_samples = tx_frame;
     link->rx_frame_samples = rx_frame;
+    link->rx_least_samples = rx_least;
     link->tx_payload_cap = (uint32_t)tx_payload;
     link->rx_payload_cap = (uint32_t)rx_payload;
     link->rx_blocks = (uint32_t)(rx_payload / BLOCK_BYTES);
