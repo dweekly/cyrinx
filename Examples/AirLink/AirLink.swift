@@ -4,8 +4,9 @@
 //   swift run -c release cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both]
 //       [--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk]
 //       [--geometry s120|s240|s360]
-//       [--tx-profile ID] [--rx-profile ID] [--seed N] [--best-effort] [--linger S]
-//   swift run cyrinx-air-link --dry-run [--send-text TEXT] [--seconds S] [--out DIR] [--bearer ...]
+//       [--tx-profile ID] [--rx-profile ID] [--second-rx-profile ID] [--seed N] [--best-effort] [--linger S]
+//   swift run cyrinx-air-link --dry-run [--dry-run-peer phone|mac] [--send-text TEXT] [--seconds S]
+//       [--out DIR] [--bearer ...]
 //
 // Prints one line per link event (lifecycle, peers, connection, each transfer state) with the
 // message's SHA-256, writes the same as JSON lines to DIR/events.jsonl, every received message
@@ -37,13 +38,20 @@ struct Options {
     var geometry: UInt32?
     var txProfile: UInt32 = 12
     var rxProfile: UInt32 = 14
+    /// A second profile to listen for, or 0 for none.
+    var secondRxProfile: UInt32 = 12
     var seed: UInt64?
     var bestEffort = false
     var linger = 6.0
     var dryRun = false
+    /// The other end of a dry run: a phone, on the Android defaults, or another Mac like this one.
+    enum DryRunPeer { case phone, mac }
+    var dryRunPeer = DryRunPeer.phone
 
     init(_ arguments: [String]) throws {
         var index = 1
+        var secondGiven = false
+        var rxGiven = false
         func value() throws -> String {
             index += 1
             guard index < arguments.count else { throw Usage("missing value for \(arguments[index - 1])") }
@@ -79,7 +87,18 @@ struct Options {
                 default: throw Usage("--geometry s120|s240|s360")
                 }
             case "--tx-profile": txProfile = try number(try value(), "--tx-profile")
-            case "--rx-profile": rxProfile = try number(try value(), "--rx-profile")
+            case "--rx-profile":
+                rxProfile = try number(try value(), "--rx-profile")
+                rxGiven = true
+            case "--second-rx-profile":
+                secondRxProfile = try number(try value(), "--second-rx-profile")
+                secondGiven = true
+            case "--dry-run-peer":
+                switch try value() {
+                case "phone": dryRunPeer = .phone
+                case "mac": dryRunPeer = .mac
+                default: throw Usage("--dry-run-peer phone|mac")
+                }
             case "--seed": seed = try number(try value(), "--seed")
             case "--best-effort": bestEffort = true
             case "--linger": linger = try duration(try value(), "--linger", allowZero: true)
@@ -89,6 +108,8 @@ struct Options {
             }
             index += 1
         }
+        // Naming the profile to listen for means that one alone, unless a second is named too.
+        if rxGiven && !secondGiven { secondRxProfile = 0 }
         if text != nil && file != nil { throw Usage("give at most one of --send-text and --send-file") }
         if geometry != nil && bearer != CYRINX_LINK_BEARER_MFSK { throw Usage("--geometry needs --bearer mfsk") }
         if let text, text.utf8.count > maxMessageBytes {
@@ -357,13 +378,16 @@ func writeSummary(_ value: Any, to directory: URL?) {
     } catch { fail("cannot write \(path.path): \(error)", code: 3) }
 }
 
-func makeConfig(_ options: Options, seed: UInt64, tx: UInt32, rx: UInt32, channels: Int) -> cyrinx_link_config_t {
+func makeConfig(_ options: Options, seed: UInt64, tx: UInt32, rx: UInt32, second: UInt32, channels: Int)
+    -> cyrinx_link_config_t
+{
     var config = cyrinx_link_config_t()
     cyrinx_link_config_init(&config)
     config.bearer = options.bearer
     if let geometry = options.geometry { config.control_geometry = geometry }
     config.tx_profile_id = tx
     config.rx_profile_id = rx
+    config.second_rx_profile_id = second
     config.channel_count = UInt32(channels)
     config.random_seed = seed
     config.max_message_bytes = UInt32(maxMessageBytes)
@@ -407,15 +431,22 @@ func dryRun(_ options: Options) -> Int32 {
     let aDir = directory?.appendingPathComponent("mac")
     let bDir = directory?.appendingPathComponent("peer")
     for dir in [aDir, bDir].compactMap({ $0 }) { makeDirectory(dir) }
-    var aConfig = makeConfig(options, seed: seedA, tx: options.txProfile, rx: options.rxProfile, channels: 1)
-    var bConfig = makeConfig(options, seed: seedB, tx: options.rxProfile, rx: options.txProfile, channels: 1)
+    var aConfig = makeConfig(
+        options, seed: seedA, tx: options.txProfile, rx: options.rxProfile, second: options.secondRxProfile, channels: 1)
+    // The peer runs on its own defaults, not on this end's settings swapped, so a dry run fails
+    // when the two would not hear each other. The phone's are LinkCommands.kt's.
+    guard let mac = try? Options([]) else { return 2 }
+    let peer: (tx: UInt32, rx: UInt32, second: UInt32) =
+        options.dryRunPeer == .phone ? (14, 12, 14) : (mac.txProfile, mac.rxProfile, mac.secondRxProfile)
+    var bConfig = makeConfig(options, seed: seedB, tx: peer.tx, rx: peer.rx, second: peer.second, channels: 1)
     let flags = options.bestEffort ? CYRINX_LINK_SEND_BEST_EFFORT : 0
     let a = Endpoint(
         label: "mac", config: &aConfig, directory: aDir,
         message: options.message() ?? Array("hello from the Mac (dry run)".utf8), flags: flags)
     let b = Endpoint(
         label: "peer", config: &bConfig, directory: bDir, message: Array("hello back (dry run)".utf8), flags: flags)
-    say("dry run: two links in one process, simulated channel; tx \(options.txProfile) rx \(options.rxProfile)")
+    say("dry run: two links in one process, simulated channel; tx \(options.txProfile) "
+        + "rx \(options.rxProfile),\(options.secondRxProfile); peer tx \(peer.tx) rx \(peer.rx),\(peer.second)")
     _ = cyrinx_link_start(a.link, nil)
     _ = cyrinx_link_start(b.link, nil)
     let chunk = 960
@@ -484,12 +515,13 @@ func live(_ options: Options) -> Int32 {
     let seed = options.seed ?? randomSeed()
     let directory = outputDirectory(options)
     var config = makeConfig(
-        options, seed: seed, tx: options.txProfile, rx: options.rxProfile, channels: route.captureChannels.count)
+        options, seed: seed, tx: options.txProfile, rx: options.rxProfile, second: options.secondRxProfile,
+        channels: route.captureChannels.count)
     let endpoint = Endpoint(
         label: "mac", config: &config, directory: directory, message: options.message(),
         flags: options.bestEffort ? CYRINX_LINK_SEND_BEST_EFFORT : 0)
     say("link: bearer \(options.bearer == CYRINX_LINK_BEARER_MFSK ? "mfsk" : "frame") tx \(options.txProfile) "
-        + "rx \(options.rxProfile) channels \(route.captureChannels.count) seed \(seed) "
+        + "rx \(options.rxProfile),\(options.secondRxProfile) channels \(route.captureChannels.count) seed \(seed) "
         + "geometry \(config.control_geometry)")
     let audio: LiveLinkAudioIO
     do {
@@ -538,7 +570,7 @@ do { options = try Options(CommandLine.arguments) } catch let usage as Usage {
     if !usage.message.isEmpty { FileHandle.standardError.write(Data((usage.message + "\n").utf8)) }
     print("usage: cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both] "
         + "[--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk] [--geometry s120|s240|s360] "
-        + "[--tx-profile ID] [--rx-profile ID] [--seed N] [--best-effort] [--linger S] [--dry-run]")
+        + "[--tx-profile ID] [--rx-profile ID] [--second-rx-profile ID] [--dry-run-peer phone|mac] [--seed N] [--best-effort] [--linger S] [--dry-run]")
     exit(usage.message.isEmpty ? 0 : 2)
 } catch { fail("\(error)", code: 2) }
 

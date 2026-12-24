@@ -12,6 +12,12 @@ commands or content hashes.
 Pull requests from the launch push that merged afterwards. All of it is
 experimental; none of this C code has been sent over the air from `main`.
 
+- **Devices of the same kind can connect** (#230): the live link can listen for
+  two sound formats at once, and the Mac chat, `cyrinx-air-link`, the Android
+  chat and the Android `link` command now listen for both that Macs and phones
+  send. Before, two Macs or two phones never heard each other. No wire change
+  ([rules](docs/LIVE_LINK.md)).
+
 - **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
   that was sent whole and got no receipt ends `unconfirmed` unless an
   acknowledgement composed after every frame can have been decoded names a
