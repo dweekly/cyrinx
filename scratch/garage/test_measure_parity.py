@@ -8,6 +8,7 @@ for example), not for any approximation in the port.
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 import acquire
 import delay_spread as ds
@@ -44,7 +45,7 @@ def _capture(taps, lead, tail, noise, seed):
     h = np.zeros(max(d for d, _ in taps) + 1)
     for d, g in taps:
         h[d] += g
-    body = np.convolve(x.astype(np.float64), h)
+    body = fftconvolve(x.astype(np.float64), h)
     cap = np.concatenate([np.zeros(lead), body, np.zeros(tail)])
     return cap + np.random.default_rng(seed).normal(size=len(cap)) * noise
 
@@ -61,8 +62,28 @@ def test_impulse_response_matches_acquire_deconvolve(sounder, lead, tail, horizo
     assert len(ir) == len(ref.ir)
     assert out.horizon_ms == pytest.approx(ref.horizon_ms, abs=1e-9)
     assert (out.support == M.SUPPORT_OK) == (ref.support == acquire.SUPPORT_OK)
-    # FFT against direct convolution: agreement to 1e-12 of the main tap.
+    # Two FFT convolutions, scipy's and the C core's: agreement to 1e-12 of the main tap.
     assert np.max(np.abs(ir - ref.ir)) < 1e-12 * np.max(np.abs(ref.ir))
+
+
+def test_deconvolution_matches_the_convolution_sum(sounder):
+    """Both FFT deconvolutions against the defining sum, evaluated directly at the main tap, at
+    both reflections and at 200 other lags. Summing every lag takes minutes."""
+    cap = _f32(_capture([(0, 1.0), (311, 0.5), (4000, 0.1)], 3_000, 30_000, 1e-4, seed=8))
+    _, inv = F.make_ess(amp=0.5)
+    ref = acquire.deconvolve(cap, inv, F.SR, horizon_ms=500.0)
+    out, ir = sounder.impulse_response(cap, horizon_samples=24_000, pre_tap_samples=240)
+    x = np.asarray(cap, dtype=np.float64)
+    x = x - x.mean()
+    start = 3_000 + len(inv) - 1 - ref.peak_idx  # full-convolution index of ref.ir[0]
+    taps = ref.peak_idx + np.array([0, 311, 4000])
+    others = np.random.default_rng(9).choice(len(ref.ir), 200, replace=False)
+    for i in np.concatenate([taps, others]):
+        n = start + i
+        k = np.arange(max(0, n - len(x) + 1), min(len(inv), n + 1))
+        direct = np.dot(inv[k], x[n - k])
+        assert abs(ref.ir[i] - direct) < 1e-12 * np.max(np.abs(ref.ir)), i
+        assert abs(ir[i] - direct) < 1e-12 * np.max(np.abs(ref.ir)), i
 
 
 def test_noise_reference_matches_python(sounder):

@@ -132,14 +132,14 @@ Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change
 `.github/workflows/mac-gates.yml` runs the gates that need macOS on standard `macos-15` runners
 (3 cores, 7 GB), when the sources, tests, examples, scripts or `scratch/` change. The library
 imports CryptoKit and Accelerate, which do not exist on Linux. Its jobs run side by side; times are
-from the first run, 2026-12-24:
+from pull request #266, 2026-12-24:
 
 | CI job | Local command | Time |
 | --- | --- | --- |
-| swift-test | `swift test`, then `./scripts/test-accelerate.sh` | 25 min |
-| sanitizers (address) | `./scripts/test-sanitizers.sh address` | 43 min |
-| sanitizers (thread) | `./scripts/test-sanitizers.sh thread` | 97 min |
-| research | `./scripts/test-research.sh` | 50 min |
+| swift-test | `swift test`, then `./scripts/test-accelerate.sh` | 10 min |
+| sanitizers (address) | `./scripts/test-sanitizers.sh address` | 7 min |
+| sanitizers (thread) | `./scripts/test-sanitizers.sh thread` | 36 min |
+| research | `./scripts/test-research.sh` | 3 min |
 
 **Not run by any CI; run these locally before merging a change they cover:**
 

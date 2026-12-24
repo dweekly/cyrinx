@@ -13,6 +13,7 @@ import sys
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(
@@ -52,7 +53,7 @@ def acquire_through(channel_ir, noise_rms=0.0, horizon_ms=250.0, seed=1):
     """
     x, inv = F.make_ess()
     rng = np.random.default_rng(seed)
-    captured = np.convolve(x, channel_ir)[: len(x) + len(channel_ir)]
+    captured = fftconvolve(x, channel_ir)[: len(x) + len(channel_ir)]
     if noise_rms > 0:
         captured = captured + rng.normal(0.0, noise_rms, len(captured))
         tone = rng.normal(0.0, noise_rms, int(ROOM_TONE_S * SR))
@@ -92,7 +93,7 @@ def test_a_late_reflection_is_seen_when_the_horizon_covers_it():
     assert out.usable_ms(-10.0) == pytest.approx(150.020833, abs=1e-6)
 
     cropped_ir, cropped_peak = F.deconvolve_ir(
-        np.convolve(F.make_ess()[0], channel([(0.0, 1.0), (150.0, 0.5)]))[: len(F.make_ess()[0]) + SR],
+        fftconvolve(F.make_ess()[0], channel([(0.0, 1.0), (150.0, 0.5)]))[: len(F.make_ess()[0]) + SR],
         F.make_ess()[1],
     )
     assert F.delay_spread(cropped_ir, cropped_peak, sr=SR)["-10dB"] == pytest.approx(0.020833, abs=1e-6)
@@ -100,7 +101,7 @@ def test_a_late_reflection_is_seen_when_the_horizon_covers_it():
 
 def test_a_reading_from_the_freqresp_crop_names_its_horizon():
     x, inv = F.make_ess()
-    ir, peak = F.deconvolve_ir(np.convolve(x, channel([(0.0, 1.0), (150.0, 0.5)]))[: len(x) + SR], inv)
+    ir, peak = F.deconvolve_ir(fftconvolve(x, channel([(0.0, 1.0), (150.0, 0.5)]))[: len(x) + SR], inv)
     acq = acquire.from_freqresp_crop(ir, peak, SR)
     out = ds.measure(acq, ds.NoiseReference.negligible())
     assert out.support == acquire.SUPPORT_HORIZON_TRUNCATED
@@ -110,7 +111,7 @@ def test_a_reading_from_the_freqresp_crop_names_its_horizon():
 
 def test_a_recording_that_ended_early_says_so():
     x, inv = F.make_ess()
-    captured = np.convolve(x, channel([(0.0, 1.0)]))[: len(x) + int(0.02 * SR)]
+    captured = fftconvolve(x, channel([(0.0, 1.0)]))[: len(x) + int(0.02 * SR)]
     acq = acquire.deconvolve(captured, inv, SR, horizon_ms=250.0)
     assert acq.support == acquire.SUPPORT_RECORDING_ENDED_EARLY
     assert not acq.covers_requested_horizon
@@ -442,7 +443,7 @@ def test_a_recording_that_missed_the_horizon_never_decides_the_gate():
     """
     x, inv = F.make_ess()
     ch = channel([(0.0, 1.0), (150.0, 0.5)])
-    short = np.convolve(x, ch)[: len(x) + int(0.02 * SR)]
+    short = fftconvolve(x, ch)[: len(x) + int(0.02 * SR)]
     acq = acquire.deconvolve(short, inv, SR, horizon_ms=500.0)
     out = ds.measure(acq, ds.NoiseReference.negligible())
     assert acq.support == acquire.SUPPORT_RECORDING_ENDED_EARLY

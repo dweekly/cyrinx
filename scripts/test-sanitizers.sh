@@ -16,12 +16,16 @@
 #
 # Each sanitizer builds into its own directory under .build, leaving the normal build alone.
 #
+# Optimized build. The C core is compiled at -O1 and the Swift code at -O, with assertions kept.
+# A debug build spends most of its time in unoptimized signal-processing loops: on 2026-12-24 one
+# clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 in this one.
+#
 # Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SessionConnectionSupport.swift) run
 # hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
 # hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 100, override by
-# setting it). The memory and race checks still cover every code path those tests reach; the
-# full seed counts, and the convergence bounds measured over them, run in `swift test` and
-# ./scripts/check.sh. Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
+# setting it); one that simulates audio for each seed runs a tenth of that. The full seed counts,
+# and the convergence bounds measured over them, run in `swift test` and ./scripts/check.sh.
+# Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
 
 case "${1:-both}" in
@@ -92,10 +96,11 @@ must_catch() {
 must_catch address "$work/overflow.c" "AddressSanitizer"
 must_catch thread "$work/race.c" "ThreadSanitizer"
 
+optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
     echo "== swift test --sanitize=$sanitizer"
-    if ! TSAN_OPTIONS="halt_on_error=1" swift test "--sanitize=$sanitizer" \
+    if ! TSAN_OPTIONS="halt_on_error=1" swift test "--sanitize=$sanitizer" "${optimized[@]}" \
         --build-path ".build/sanitize-$sanitizer" >"$log" 2>&1; then
         # The whole log: the failing assertion can be far above the last lines, and the log is
         # deleted when this script exits unless CYRINX_SANITIZER_LOGS keeps it.

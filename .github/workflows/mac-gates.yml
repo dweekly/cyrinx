@@ -34,6 +34,8 @@ env:
   # The image's default Xcode 16.4 refuses one example's concurrency; see batch-replay.yml.
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
   PYTHONDONTWRITEBYTECODE: "1"
+  # Debug builds spend most of a run in unoptimized signal-processing loops. Assertions stay on.
+  OPTIMIZED: -Xcc -O2 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug
 
 jobs:
   swift-test:
@@ -53,7 +55,7 @@ jobs:
       - name: swift test
         run: >-
           mkdir -p artifacts/ci-logs/xunit &&
-          scripts/ci/step.sh swift-test swift test --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
+          scripts/ci/step.sh swift-test swift test $OPTIMIZED --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
       - name: No skipped or missing tests
         run: |
           ls -l artifacts/ci-logs/xunit/
@@ -67,7 +69,7 @@ jobs:
             exit 1
           fi
       - name: Accelerate FFT backend
-        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh
+        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
