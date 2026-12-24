@@ -75,12 +75,15 @@ CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_tx_snapshot(cyrinx_diag_record
                                                               const cyrinx_stream_tx_snapshot_t *snapshot);
 
 /* One session step: the input given and the result returned, both accepted
- * per their session ABI version 2 prefixes. Message bytes are not recorded:
- * the input's data (a received control message) and each TX_CONTROL
- * effect's control bytes appear as their length and SHA-256. The input's
- * output pointer is not recorded. Rejected: effect_count above
- * CYRINX_SESSION_MAX_EFFECTS, an input data_len or effect length above
- * CYRINX_SESSION_CONTROL_MAX, or NULL data with a nonzero data_len. */
+ * per their session ABI version 3 prefixes. Message bytes are not recorded:
+ * the input's data (a received control message or bulk frame, or a message to
+ * send) and each TX_CONTROL effect's control bytes appear as their length and
+ * SHA-256, a TX_BULK effect as its length only. The input's output pointer is
+ * not recorded. Rejected: effect_count above CYRINX_SESSION_MAX_EFFECTS; an
+ * input data_len above CYRINX_SESSION_MAX_MESSAGE for SEND and BULK_RECEIVED
+ * or above CYRINX_SESSION_CONTROL_MAX for any other input; the same bounds on
+ * the length of a TX_BULK and any other effect; or NULL data with a nonzero
+ * data_len. */
 CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *recorder,
                                                                uint32_t time_domain, uint64_t time,
                                                                const cyrinx_session_input_t *input,

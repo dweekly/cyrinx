@@ -367,6 +367,7 @@ static void expire_peers(cyrinx_session_engine_t *session) {
 /* Publish the whole observation in the change, so a cursor can replay it. */
 static void publish_peer(cyrinx_session_engine_t *session, session_peer_t *peer, uint32_t kind,
                          uint64_t bits) {
+    peer->report_due = false;
     peer->observed_at = session->now;
     peer->observed_generation = session->generation + 1; /* the commit being built */
     uint32_t detail =
@@ -437,8 +438,10 @@ static void refresh_peer(cyrinx_session_engine_t *session, session_peer_t *peer,
                    peer->flags != beacon->flags;
     if (!changed) {
         /* Liveness only: refreshed silently, published at most once per half
-         * expiry so a beacon flood cannot crowd slower observers' queues. */
-        if (session->now < session_add_ticks(peer->observed_at, (session->peer_expiry_ticks + 1) / 2)) {
+         * expiry so a beacon flood cannot crowd slower observers' queues, and
+         * once after a failed connection, so the host learns who is there. */
+        if (!peer->report_due &&
+            session->now < session_add_ticks(peer->observed_at, (session->peer_expiry_ticks + 1) / 2)) {
             return;
         }
         bits = CYRINX_SESSION_PEER_LIVENESS;
@@ -462,7 +465,7 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     uint8_t security =
         (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
     if (peer == NULL) {
-        (void)session_admit_peer(session, beacon);
+        peer = session_admit_peer(session, beacon);
     } else {
         refresh_peer(session, peer, beacon, security);
     }
@@ -470,6 +473,9 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
      * peer's observation and discovery may refuse to admit it again, so the
      * offer is checked against the connection whatever discovery did. */
     session_connection_offer(session, beacon->sender, security, beacon->version_min, beacon->version_max);
+    if (peer != NULL && session_connection_other_heard(session, peer)) {
+        publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, CYRINX_SESSION_PEER_LIVENESS);
+    }
 }
 
 /* Our wire id with another nonce: two endpoints drew the same id, or someone

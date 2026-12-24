@@ -17,4 +17,18 @@ object AppFiles {
         require(file.path.startsWith(root.path + File.separator)) { "path leaves the app files directory: $name" }
         return file
     }
+
+    /**
+     * An input file for an automation command: a name inside [base], an absolute path inside
+     * [base], or a file under [staging], where `adb push` leaves files. Ordinary apps cannot
+     * write to `/data/local/tmp`, so a file there came from the bench computer. Links are
+     * resolved before the check.
+     */
+    fun input(base: File, path: String, staging: File = File("/data/local/tmp")): File {
+        if (!path.startsWith("/")) return resolve(base, path)
+        val file = File(path).canonicalFile
+        val allowed = listOf(base, staging).any { file.path.startsWith(it.canonicalPath + File.separator) }
+        require(allowed) { "path is outside the app files directory and $staging: $path" }
+        return file
+    }
 }

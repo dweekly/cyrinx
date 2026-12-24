@@ -113,7 +113,9 @@ between the two gaps cancels both unknown start times (Peng et al., BeepBeep,
 `cyrinx_measure_chirp_arrivals` finds each chirp's first arrival with
 `rangefind.py`'s rule: the first local maximum of the matched-filter envelope,
 within 30 ms before the strongest peak, that reaches half of it, since the
-direct sound can be weaker than a reflection after it.
+direct sound can be weaker than a reflection after it. No arrival is reported in
+a stretch the caller asked to blank, and a chirp whose peak is at the
+recording's very edge is passed over without ending the search.
 `cyrinx_measure_beepbeep` matches chirps across the two recordings and takes the
 median distance over every usable pair, as `rangefind.estimate` does. The speed
 of sound (from a stated temperature), each device's speaker-to-own-microphone

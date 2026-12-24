@@ -76,7 +76,8 @@ extern "C" {
 /* ---------------- Writing ---------------- */
 
 /* The records drained from one recorder and that recorder's counters, read
- * after the drain. No ABI prefix: it is an element of the array given to the
+ * after the drain: counters that report fewer records drained than are given
+ * here are refused. No ABI prefix: it is an element of the array given to the
  * writer, like cyrinx_diag_route_pair_t. */
 typedef struct cyrinx_diag_bundle_source {
     const uint8_t *records; /* whole records, as cyrinx_diag_recorder_drain wrote them; NULL only with 0 */
@@ -95,8 +96,10 @@ typedef struct cyrinx_diag_bundle_source {
  * Every record of a source must: be whole; carry the source's source_id; be
  * of a kind and schema version this library writes; re-encode to exactly its
  * bytes; have a known time domain, a zero time in domain 0 and zero flags;
- * have a sequence number above the previous record's and below the
- * counters' next_sequence; and, for a session commit, carry no identity the
+ * have a sequence number above the previous record's, below the counters'
+ * next_sequence and within the numbers they count as drained, discarded or
+ * dropped (which refuses counters read before the drain, unless their
+ * totals could also have come after it); and, for a session commit, carry no identity the
  * recorder removes. Anything else is INVALID_ARGUMENT, as are repeated
  * source ids. A source over CYRINX_DIAG_BUNDLE_MAX_BYTES is UNSUPPORTED.
  *

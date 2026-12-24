@@ -1129,6 +1129,15 @@ class SummaryTests(unittest.TestCase):
             CHECKER.apply_summary(legacy, self.fixture_manifest())
         self.assertIn("'The Swift total includes 1 source-declared", str(context.exception))
 
+    def test_upgrade_refuses_to_drop_an_added_sentence(self):
+        legacy = LEGACY_SUMMARY_FIXTURE.replace(
+            "types. Public conformance", "types. Keep those initializers.\nPublic conformance"
+        )
+        self.assertNotEqual(legacy, LEGACY_SUMMARY_FIXTURE)
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            CHECKER.apply_summary(legacy, self.fixture_manifest())
+        self.assertIn("keep the added text", str(context.exception))
+
     def test_pending_entries_are_counted_apart_from_classified_ones(self):
         value = self.fixture_manifest()
         draft = symbol(path="Draft", declaration="struct Draft")
