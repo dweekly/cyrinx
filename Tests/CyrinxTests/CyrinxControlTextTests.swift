@@ -123,7 +123,7 @@ import Testing
             }
             return Control.Piece(samples: Control.interleave(lanes), gapAfter: gap)
         }
-        let cut = piece(Self.silence + text + beacon + long.prefix(40_000), gap: 777)
+        let cut = piece(Self.silence + text + beacon + Array(long.prefix(40_000)), gap: 777)
         let pieces = [cut, piece(Self.silence + long + text + Self.silence, gap: nil)]
         let reference = Control.run(try Self.receiver(channels: channels), pieces, chunk: { $1 })
         let heard = reference.filter { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }

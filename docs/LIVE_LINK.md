@@ -499,7 +499,27 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   Eight earlier launches stopped before any sound, because the script could not
   find `adb`; they are not counted.
 
-Tried over the air without success, later the same evening:
+- The compact control frame with short texts (2026-12-24, a build of `d466f8e`),
+  same phones and bench, full volume, one 40-byte text each way from a cold
+  start. The order and the start differences (0 to 10 seconds) were fixed
+  beforehand, nothing was changed between attempts, and every attempt passed:
+
+  | Median (range), seconds after the second phone started | Compact, 12 starts | Defaults, 6 starts |
+  |---|---:|---:|
+  | Both connected | 12.7 (6.2 to 44.7) | 21.5 (19.3 to 29.6) |
+  | First receipt | 15.2 (8.5 to 47.1) | 36.0 (33.7 to 44.3) |
+  | Both receipts | 19.0 (12.2 to 51.0) | 57.5 (53.2 to 63.6) |
+  | One text, from send to receipt | 5.3 (4.4 to 6.3) | 26.2 (18.9 to 37.8) |
+
+  The three slowest compact starts (30.0, 30.2 and 51.0 seconds) are those in
+  which both phones greeted at the same moment. No request or text had to be
+  sent again. Then ten more texts on one open connection, alternating, 3 seconds
+  after each arrival, all confirmed: the initiator's in 6.2 seconds (median),
+  the responder's in 13.8, because a responder waits to be offered a turn.
+  One placement, a quiet garage, still phones; the two conversations were one
+  run each.
+
+Tried over the air without success, on the evening of 2026-12-02:
 
 - Control messages sent as sequences of tones (the MFSK bearer) instead of
   whole frames: 0 of 20 attempts passed. This used a Mac tool built from PR
