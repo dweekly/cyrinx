@@ -7,7 +7,7 @@ import Testing
 /// returns, at the frame's exact absolute sample range, whatever the chunking.
 @Suite struct CyrinxStreamRXEquivalenceTests {
     static let layouts = [1, 2]
-    static let profileIDs: [UInt32] = Array(1...15)
+    static let profileIDs: [UInt32] = Array(1...16)
 
     /// Every event is a frame, in order, at its encoded offset, with the batch decision.
     static func expectEquivalent(
@@ -96,8 +96,8 @@ import Testing
         }
     }
 
-    /// 32 seeded schedules, round-robin over the 30 profile/layout pairs so every pair runs once
-    /// before any repeats. Each capture holds two frames with a short silence between them.
+    /// 32 seeded schedules, one for each of the 32 profile/layout pairs.
+    /// Each capture holds two frames with a short silence between them.
     @Test(arguments: testCases(Array(0..<32)) { $0 < profileIDs.count * layouts.count })
     func randomChunkSequencesMatchBatch(seed: Int) throws {
         let pairs = Self.profileIDs.flatMap { id in Self.layouts.map { (id, $0) } }

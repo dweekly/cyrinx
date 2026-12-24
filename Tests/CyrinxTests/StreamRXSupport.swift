@@ -83,10 +83,9 @@ enum SRX {
         }
     }
 
-    /// A profile of the whole registry, desk profiles 11 to 15 included.
+    /// A profile of the whole registry, desk profiles 11 to 16 included.
     static func profile(_ id: UInt32) -> cyrinx_profile_v2_t? {
-        var profile = C3V2.emptyProfile()
-        return cyrinx_profile_v2_get_by_id_all(id, &profile) == CYRINX_STATUS_OK ? profile : nil
+        C3V2.registered(id)
     }
 
     /// Profile 8 cut to `symbols` data symbols and restamped: a valid registry-shaped v2 profile

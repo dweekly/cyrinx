@@ -47,7 +47,33 @@ let transformTests = [
     "ReleasedWaveformTests.swift"
 ]
 
-// Helpers those two groups use.
+// Tests of the C core that a pull request also runs on a Mac (scripts/test-package.sh --mac-only).
+// The rest it runs only on Linux. These depend most on the platform: Apple's CryptoKit as an
+// independent reference, number formatting and locales, the allocator, threads, and arithmetic
+// close to a threshold or to zero.
+let macCoreTests = [
+    "CyrinxABIBaseTests.swift",
+    "CyrinxControlEncodeTests.swift",
+    "CyrinxControlRxTests.swift",
+    "CyrinxDiagFuzzTests.swift",
+    "CyrinxDiagJSONTests.swift",
+    "CyrinxDiagKindsTests.swift",
+    "CyrinxDiagRecorderTests.swift",
+    "CyrinxMeasureDecayEdgeTests.swift",
+    "CyrinxStreamTXRealtimeTests.swift",
+    "CyrinxStreamTXThreadTests.swift"
+]
+
+// Helpers that group uses besides the shared ones.
+let macCoreSupport = [
+    "DiagBundleSupport.swift",
+    "DiagFixture.swift",
+    "DiagTestSupport.swift",
+    "MeasureTestSupport.swift",
+    "SessionEngineSupport.swift"
+]
+
+// Helpers more than one group uses.
 let sharedTestSupport = [
     "C3ContractTestSupport.swift",
     "C3V2Support.swift",
@@ -60,12 +86,13 @@ let sharedTestSupport = [
 ]
 
 // Compiling every test file takes minutes, so a script that runs one group compiles only that:
-// it sets CYRINX_TEST_FILES to "apple-only" or "transform". A plain `swift test` compiles them
-// all (nil). A helper missing from the list above is a compile error, not a skipped test.
+// it sets CYRINX_TEST_FILES to "apple-only", "transform" or "mac". A plain `swift test` compiles them
+// all (nil). A helper missing from the lists above is a compile error, not a skipped test.
 let compiledTests: [String]? =
     switch Context.environment["CYRINX_TEST_FILES"] {
     case "apple-only": appleOnlyTests + sharedTestSupport
     case "transform": transformTests + sharedTestSupport
+    case "mac": appleOnlyTests + macCoreTests + macCoreSupport + sharedTestSupport
     default: nil
     }
 

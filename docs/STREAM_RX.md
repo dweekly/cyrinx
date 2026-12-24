@@ -30,7 +30,7 @@ not finished: the decoder still allocates memory in a way its rules forbid
 ## What it is
 
 `Sources/CCyrinx/include/cyrinx/cyrinx_stream_rx.h` declares an opaque
-`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 15, or any
+`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 16, or any
 profile that passes `cyrinx_profile_v2_validate`).
 
 | Call | Side | What it does |
@@ -274,10 +274,10 @@ of either kind to guard.
 Four Swift Testing suites, all digital and deterministic:
 
 - `CyrinxStreamRXEquivalenceTests`: whole capture in one push for profiles 1 to
-  10 in mono and two channels; one-sample pushes; splits on both sides of the
+  16 in mono and two channels; one-sample pushes; splits on both sides of the
   chirp start and end, guard end, first cyclic prefix, symbol ends, frame end
-  and tail margin; 32 seeded chunk schedules round-robin over the 20
-  profile/layout pairs with zero-length pushes and extra process and drain
+  and tail margin; 32 seeded chunk schedules, one for each of the 32
+  profile/layout pairs, with zero-length pushes and extra process and drain
   calls; zero-gap frames; inserted silence; the retained profile 8 replay
   fixture, plain and with periodic dropout; the retained two-microphone golden
   capture, which the batch decoder recovers with maximal-ratio combining; a
@@ -334,7 +334,7 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
 - Clock skew between the two devices, and caller-supplied timestamps: indices
   are receiver sample counts only, and no test feeds skewed audio. What it
   would take: the clock-corrected receiver (`CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`,
-  used by the profiles 11 to 15 the launch push adds) estimates and removes the
+  used by profiles 11 to 16) estimates and removes the
   offset inside each batch decode, and this receiver decodes every frame
   through `cyrinx_batch_decode_v2`, so a profile that selects it gets per-frame
   correction with no change here. The receiver's own parts are skew-tolerant
@@ -344,8 +344,8 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
-  audio; the equivalence suite, which covers profiles 1 to 10, extended to the
-  registered clock-corrected profiles 11 to 15; and, for long sessions, a running offset
+  audio; the equivalence suite, which covers profiles 1 to 16, extended to the
+  registered clock-corrected profiles 11 to 16; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08
