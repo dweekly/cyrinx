@@ -50,15 +50,15 @@ attempts using tones for the short control messages all failed. The tones are no
 part of the claim.
 
 On 2026-12-24 the two phones ran again on the same bench, at full volume. On
-their default settings, 7 of 8 cold starts passed. In the eighth both messages
+the defaults of that time, with longer sounds, 7 of 8 cold starts passed. In the eighth both messages
 arrived, but the second receipt took 141 seconds.
 
 Later that day, with a newer build, came a comparison of two settings. With the
 shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
-are on `main` and off by default, every attempt passed. So did every
-attempt on the default settings:
+are on `main` and are the default since [#310](https://github.com/dweekly/cyrinx/pull/310), every attempt passed. So did every
+attempt with the longer sounds that were the default then:
 
-| Median (range), seconds | Shorter sounds, 12 starts | Default settings, 6 starts |
+| Median (range), seconds | Shorter sounds, 12 starts | Longer sounds, 6 starts |
 |---|---:|---:|
 | Both messages confirmed, from the second phone's start | 19.0 (12.2 to 51.0) | 57.5 (53.2 to 63.6) |
 | One 40-byte message, from send to receipt | 5.3 (4.4 to 6.3) | 26.2 (18.9 to 37.8) |
@@ -77,7 +77,7 @@ earlier in the day, not alternated with these. All 13 cold starts tried with
 #301 (7) or with both (6) passed; the medians to both receipts were 14.0 s and 12.6 s.
 
 At about half volume, on the build with both, 12 of 12 cold starts passed: 12.4 s to
-both receipts with the short sounds and 57.8 s with the default settings (medians, 6
+both receipts with the short sounds and 57.8 s with the longer sounds (medians, 6
 starts each). The signal was still about 30 dB over the noise, so this does not show
 where either begins to fail. Every attempt of the day is in the
 [study](research/garage-short-sounds-2026-12-24.md).
@@ -108,15 +108,15 @@ On `main` now, all of it experimental:
 
 ## What is left before release
 
-| Item | Why it matters | State on 2026-12-24, 22:40 UTC |
+| Item | Why it matters | State on 2026-12-24, 23:20 UTC |
 |---|---|---|
 | Two phones, or two Macs, connect by default ([#277](https://github.com/dweekly/cyrinx/pull/277)) | Each used to listen for a sound the other never makes | DONE. Every device listens for both formats. Tried with two phones; two Macs not yet |
 | Shorter waits while connecting ([#289](https://github.com/dweekly/cyrinx/pull/289)) and shorter sound queues on Android ([#293](https://github.com/dweekly/cyrinx/pull/293)) | Less silence between sounds | DONE |
-| Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | On `main`, off by default. The half-volume trial passed. OPEN: becoming the default in the library and the apps together ([#310](https://github.com/dweekly/cyrinx/pull/310)) |
+| Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | DONE. The default in the library and the apps since [#310](https://github.com/dweekly/cyrinx/pull/310). A device on an older build and one on a newer do not hear each other |
 | Speak as soon as it is quiet ([#301](https://github.com/dweekly/cyrinx/pull/301)); receipt, text and turn in one sound ([#304](https://github.com/dweekly/cyrinx/pull/304)) | Before, the device that answered the call waited about 14 s for its receipt, the other about 6 s | DONE. About 3 s for either phone, on one bench at full volume |
 | The second phone's first text goes with its first receipt ([#313](https://github.com/dweekly/cyrinx/pull/313)) | It used to wait a whole turn | DONE. Simulated only: both receipts 11.3 s after a cold start instead of 14.9 |
-| No waiting for a long sound that was never there ([#317](https://github.com/dweekly/cyrinx/pull/317), [#319](https://github.com/dweekly/cyrinx/pull/319)) | A phone could take the end of its own sound for a long one and stay silent 3.5 s | #317 DONE, #319 OPEN. Shown by replaying the recording in which it happened |
-| Shorter silences after a lost sound | One sound lost can cost more than ten seconds | OPEN. Simulated only |
+| No waiting for a long sound that was never there ([#317](https://github.com/dweekly/cyrinx/pull/317), [#319](https://github.com/dweekly/cyrinx/pull/319)) | A phone could take the end of its own sound for a long one and stay silent 3.5 s | DONE. Shown by replaying the recording in which it happened |
+| Shorter silences after a lost sound ([#325](https://github.com/dweekly/cyrinx/pull/325)) | One sound lost can cost more than ten seconds | OPEN. Simulated only: with one sound in ten lost, a text is confirmed after 5.6 s on average instead of 9.1 |
 | iPhone audio ([#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | OPEN. The code is on `main` and has never run on an iPhone |
 | Cold starts with an iPhone, both ways | the claim | OPEN. Needs someone at the bench, from January 4, 2027 |
 | Cold starts in a second room | the claim | OPEN. Needs someone to carry the devices, from January 4, 2027 |
