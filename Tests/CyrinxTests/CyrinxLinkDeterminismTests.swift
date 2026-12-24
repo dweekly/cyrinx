@@ -70,10 +70,12 @@ struct CyrinxLinkMailboxTests {
 
 @Suite("Live link: determinism")
 struct CyrinxLinkDeterminismTests {
-    @Test("Each of 100 seeds gives byte-identical events and audio over its first 20 s", arguments: 0..<100)
-    func identicalPerSeed(seed: Int) throws {
-        let first = try run(seed: UInt64(seed) &+ 1000, seconds: 20)
-        let second = try run(seed: UInt64(seed) &+ 1000, seconds: 20)
+    @Test(
+        "Each of 100 seeds gives byte-identical events and audio over its first 20 s",
+        .tags(.manySeeds), arguments: testSeeds(100))
+    func identicalPerSeed(seed: UInt64) throws {
+        let first = try run(seed: seed &+ 999, seconds: 20)
+        let second = try run(seed: seed &+ 999, seconds: 20)
         #expect(
             first.transmissions >= 2, "both ends transmitted: there is audio and channel behaviour to compare"
         )
