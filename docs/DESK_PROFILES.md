@@ -36,7 +36,9 @@ phone-to-Mac geometries, which the screen does not send.
 
 On 2026-12-24 profile 16 joined them: the band of profile 14, but four times as many bytes in a frame
 of about the same length. A 10.8 KB message, 44 blocks, fits in one frame of 4.5 seconds instead of
-four of 4.2. It needs a better path than profile 14. Nothing uses it unless a caller asks for it by
+four of 4.2. That is the sound alone, and a link takes messages over 4,096 bytes only when both ends
+raise their limit. It needs a better path: with one of two microphones it lost blocks where profile 14
+lost none. Nothing uses it unless a caller asks for it by
 its number.
 
 ## The profiles
@@ -281,9 +283,10 @@ block over the frame alone, without turns, waits or receipts.
 | 64-QAM 1/2, guard 85 ms | 2875 | 276 of 276 | 276 of 276 |
 | 16-QAM 3/4, guard 43 ms | 3611 | 343 of 384 | 353 of 384 |
 
-With only one of the Pixel's microphones, 16-QAM at rate 2/3 lost blocks: 440 of 564 over the two
-taken separately. A phone that has two should use both. Profile 16 is the fastest of these that lost nothing
-while keeping some room to spare; rate 3/4 and 64-QAM gain a tenth more. This is one room, one placement and two
+One of the Pixel's microphones alone was not always enough. Blocks read, microphone 0 and microphone 1
+together: 132 of 132 for profile 14, 440 of 564 for profile 16 (242 and 198 of 282) and 217 of 552 for
+64-QAM 1/2. So 64-QAM is a tenth faster and also lost nothing with both, but is closer to its limit;
+that is why profile 16 was registered and not 64-QAM. This is one room, one placement and two
 phones. The recordings are in `~/dev/cyrinx-artifacts/garage/rungs-20261224/`.
 
 ### The screen
@@ -306,8 +309,9 @@ phones, every control in full, and both records in block 0:
 - No desk profile is qualified; all six are experimental until the ROADMAP's qualification
   criteria are met. Passing the screen above, once, at one desk, for profiles 11 to 13, is not
   qualification, and profiles 14 to 16 have not been screened.
-- The on-device apps (Android and iOS hardware-in-the-loop) run their own demodulators and do
-  not decode profiles 11 to 16.
+- The Android and iOS test apps accept desk profiles in their streaming commands, which use the C
+  receiver. Their older one-shot commands have demodulators of their own and do not. Profile 16 has
+  been decoded only on a computer, from recordings.
 - The synthetic channel's echo stays inside the guard, so it does not measure what the long
   guard buys. On 2026-11-30 only profiles 2 and 7 were sent over the air; what longer guards buy
   over profiles 1 to 10 as a group has not been measured.

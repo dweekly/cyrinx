@@ -30,7 +30,7 @@ not finished: the decoder still allocates memory in a way its rules forbid
 ## What it is
 
 `Sources/CCyrinx/include/cyrinx/cyrinx_stream_rx.h` declares an opaque
-`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 15, or any
+`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 16, or any
 profile that passes `cyrinx_profile_v2_validate`).
 
 | Call | Side | What it does |
@@ -344,7 +344,7 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
-  audio; the equivalence suite, which covers profiles 1 to 10, extended to the
+  audio; the equivalence suite, which covers profiles 1 to 10, 14 and 16, extended to the
   registered clock-corrected profiles 11 to 16; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.

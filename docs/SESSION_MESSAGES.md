@@ -219,8 +219,8 @@ Receiving:
   any copy, and `BULK_RECEIVED` bounds `aux_len` (1 to 64), `arg1` (9 to 263)
   and `data_len` (`aux_len * arg1`) before reading a byte.
 - A held segment is never overwritten. An identical copy in a later frame
-  counts as `blocks_duplicate`; copies within one frame count once, as whatever
-  the first valid one was. A copy with different bytes ends the message `failed`
+  counts as `blocks_duplicate`; copies within one frame count once. Blocks that
+  fail validation count each time, as `messages_rejected`. A copy with different bytes ends the message `failed`
   with `BLOCK_CONFLICT` and clears its buffer.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a
@@ -506,12 +506,15 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
 - every size above in both directions confirmed in one round per four
   frames on a lossless channel, and both endpoints sending reliably at once;
 - one block lost in every frame, 100 seeds each, four frames' worth of
-  message: rounds to `receiptConfirmed` measured and asserted;
+  message: rounds to `receiptConfirmed` measured and asserted. The repair frame
+  has room for copies, so one lost block in it costs nothing: every message was
+  confirmed in two rounds. Before copies replaced filler, profile 14 needed
+  three or more in 34 of 100 and profile 12 in 10;
 
-  | Geometry | Loss | 2 rounds | 3 rounds | 5 rounds | Asserted bound |
-  |---|---|---:|---:|---:|---:|
-  | profile 14, 11 blocks | 1 in 11 | 66 | 31 | 3 | 5 |
-  | profile 12, 42 blocks | 1 in 42 | 90 | 10 | 0 | 3 |
+  | Geometry | Loss | 2 rounds | Asserted bound |
+  |---|---|---:|---:|
+  | profile 14, 11 blocks | 1 in 11 | 100 | 5 |
+  | profile 12, 42 blocks | 1 in 42 | 100 | 3 |
 
 - `CyrinxSessionLossProofTests.swift`: a message really lost still ends `failed`, or
   `partial`, from either end; an acknowledgement composed early, delayed past

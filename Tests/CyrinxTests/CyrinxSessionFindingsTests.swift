@@ -166,9 +166,10 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         #expect(link.establish())
         link.air.faults.maxDelay = 2000
         var first = true
-        link.air.blockFaults = { _, count in
-            defer { first = false }
-            return (0..<count).map { !(first && $0 == 0) }
+        link.air.tamper = { random, delivery in
+            // Ten blocks in eleven places: the first one goes out twice, and both copies are lost.
+            if first { BlockLoss.firstAndItsCopies(&random, &delivery) }
+            first = false
         }
         let bytes = messageBytes(2480, seed: 6)
         let sent = link.send(0, bytes, reliable: true)
@@ -177,7 +178,9 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
         let delivered = link.claimed[1] == [bytes]
         #expect(delivered)
-        #expect(!first)  // the first frame's lost block did happen
+        let frames = link.air.bulkLog.filter { $0.node == 1 }.map(\.delivery)
+        #expect(frames.count == 2 && frames[0].valid.filter { $0 == 0 }.count == 2)
+        #expect(frames[1].bytes.prefix(256) == frames[0].bytes.prefix(256))  // the repair of that block
     }
 
     // MARK: Playout time against enqueue time

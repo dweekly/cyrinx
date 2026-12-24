@@ -85,6 +85,7 @@ and replies reduce it.
 | 13 | Apart on a desk, more echo | 4 | 171 ms | 8,192 bytes | 15.5 kbps |
 | 14 | Apart on a desk; what a phone sends by default | 2 | 171 ms | 2,816 bytes | 5.3 kbps |
 | 15 | Apart on a desk, for a phone sending | 4 | 171 ms | 5,888 bytes | 11.2 kbps |
+| 16 | Apart on a desk, over a good path; not used by default | 4 | 85 ms | 12,032 bytes | 21.5 kbps |
 
 "By default" means in the command-line tools and sample apps; the C library makes the caller choose.
 Exact values are in [cyrinx_profiles_v2.json](../Tests/Fixtures/profiles/cyrinx_profiles_v2.json).

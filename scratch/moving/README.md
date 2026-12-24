@@ -30,8 +30,8 @@ the same on every pilot. For the same reason, pilots kept out of the estimate ar
 fitted within 2% while the tones between them were off by half their strength. The error is instead estimated by making up a
 channel, receiving it the same way, and seeing how far off the answer is.
 
-A poor start can settle on a wrong answer, so a frame still unfinished is started again, four times in all: with and without
-step 1, and from other speeds. With two microphones each has its own channel, and they share the bits.
+A poor start can settle on a wrong answer, so a frame still unfinished is started again, up to four times in all: with and
+without step 1, and from other speeds. A frame that shows no sign of being read is given up sooner. With two microphones each has its own channel, and they share the bits.
 
 ## Real recordings
 

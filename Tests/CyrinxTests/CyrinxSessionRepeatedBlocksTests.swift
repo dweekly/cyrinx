@@ -97,6 +97,25 @@ import Testing
         #expect(inbound.first?.reason == CYRINX_SESSION_REASON_BLOCK_CONFLICT.rawValue)
     }
 
+    /// The bytes after a short block's end carry nothing, so copies that differ only there are copies. A
+    /// block that fails validation counts each time.
+    @Test func paddingDoesNotMakeADuplicateAndEveryBadBlockCounts() throws {
+        let link = try Self.link(724)
+        let (tag, direction) = link.peerAddress(of: 1)
+        let message = messageBytes(300, seed: 13)
+        link.inject(
+            1,
+            control: makeAnnounce(tag: tag, id: direction | 1, length: 300, digest: digestPrefix(message)))
+        let blocks = makeBlocks(tag: tag, id: direction | 1, message: message)
+        var padded = blocks[1]
+        padded[200] ^= 1
+        link.inject(1, blocks: [blocks[1], padded])
+        #expect(link.nodes[1].snapshot().blocks_duplicate == 0)
+        let other = makeBlocks(tag: tag, id: direction | 2, message: message)[0]  // never announced
+        link.inject(1, blocks: [other, other, other])
+        #expect(link.nodes[1].snapshot().messages_rejected == 3)
+    }
+
     /// Fill blocks, which earlier builds sent, are still passed over.
     @Test func fillBlocksOfEarlierBuildsAreIgnored() throws {
         let link = try Self.link(723)

@@ -1295,18 +1295,20 @@ static void rx_complete(cyrinx_session_engine_t *session, transfer_t *transfer) 
 #define BLOCK_REPEAT 1
 #define BLOCK_ADDED 2
 
-/* One CRC-valid data block: admitted only at its exact place. */
+/* One CRC-valid data block: admitted only at its exact place. `again` says that the same frame already
+ * held this block: a sender fills a frame with copies (transmit_frame), which are not duplicates. */
 static int receive_block(cyrinx_session_engine_t *session, const session_block_t *header,
-                         const uint8_t *block, uint32_t block_bytes, uint32_t profile) {
+                         const uint8_t *block, uint32_t block_bytes, uint32_t profile, bool again) {
     session_messages_t *msg = &session->msg;
+    const uint64_t duplicate = again ? 0u : 1u;
     if (!msg->rx_valid || header->message_id != msg->rx.message_id) {
         if (msg->done_valid && header->message_id == msg->done_message) {
-            msg->blocks_duplicate++; /* it ended here: the sender missed the receipt */
+            msg->blocks_duplicate += duplicate; /* it ended here: the sender missed the receipt */
             msg->ack_due = true;
             return BLOCK_REPEAT;
         }
         if (msg->rx_seen && message_stale(header->message_id, msg->rx_last_message)) {
-            msg->blocks_duplicate++; /* a finished or superseded message */
+            msg->blocks_duplicate += duplicate; /* a finished or superseded message */
             return BLOCK_REPEAT;
         }
         msg->messages_rejected++; /* never announced: nothing to check it against */
@@ -1324,7 +1326,7 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
     msg->ack_due = msg->ack_due || expect->reliable;
     if (bit_get(msg->rx_held, index)) {
         if (memcmp(place, payload, length) == 0) {
-            msg->blocks_duplicate++;
+            msg->blocks_duplicate += duplicate;
             return BLOCK_REPEAT;
         }
         /* A held block is never overwritten: the message cannot be trusted. */
@@ -1363,24 +1365,14 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
     return BLOCK_ADDED;
 }
 
-/* Whether valid block `i` is a copy of an earlier valid block of the same frame: a sender fills the end of
- * a frame with copies (transmit_frame), and one frame says each thing once. */
-static bool copied_before(const uint8_t *data, const uint8_t *valid, uint32_t i, uint32_t block_bytes) {
-    const uint8_t *block = data + (size_t)i * block_bytes;
-    for (uint32_t j = 0; j < i; j++) {
-        if (valid[j] != 0 && memcmp(data + (size_t)j * block_bytes, block, block_bytes) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8_t *data,
                                    const uint8_t *valid, uint32_t blocks, uint32_t block_bytes,
                                    uint32_t profile) {
     session_messages_t *msg = &session->msg;
     bool progressed = false;
     bool heard = false;
+    uint32_t taken[CYRINX_SESSION_MAX_BLOCKS]; /* message and index of each block not rejected */
+    uint32_t count = 0;
     for (uint32_t i = 0; i < blocks; i++) {
         const uint8_t *block = data + (size_t)i * block_bytes;
         session_block_t header;
@@ -1388,14 +1380,22 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
             continue;
         }
         uint8_t type = session_block_decode(block, &header);
-        if (type == SESSION_WIRE_FILL || copied_before(data, valid, i, block_bytes)) {
+        if (type == SESSION_WIRE_FILL) {
             continue;
         }
         if (type != SESSION_WIRE_DATA || !from_peer(session, header.association, header.message_id)) {
             msg->messages_rejected++;
             continue;
         }
-        int kind = receive_block(session, &header, block, block_bytes, profile);
+        const uint32_t name = ((uint32_t)header.message_id << 16) | header.index;
+        bool again = false;
+        for (uint32_t j = 0; j < count && !again; j++) {
+            again = taken[j] == name;
+        }
+        int kind = receive_block(session, &header, block, block_bytes, profile, again);
+        if (kind != BLOCK_REJECTED && !again && count < CYRINX_SESSION_MAX_BLOCKS) {
+            taken[count++] = name;
+        }
         heard = heard || kind != BLOCK_REJECTED;
         progressed = progressed || kind == BLOCK_ADDED;
     }

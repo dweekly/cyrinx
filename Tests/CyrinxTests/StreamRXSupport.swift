@@ -84,7 +84,7 @@ enum SRX {
     }
 
     static func profile(_ id: UInt32) -> cyrinx_profile_v2_t? {
-        C3V2.registryProfile(id: id)
+        C3V2.registered(id)
     }
 
     /// Profile 8 cut to `symbols` data symbols and restamped: a valid registry-shaped v2 profile
