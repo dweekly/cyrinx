@@ -7,7 +7,7 @@
     ///
     /// The audio callbacks call the link's real-time entry points through the C bridge, so no
     /// Swift code runs on an audio thread. Everything else on the link (commands, `service`,
-    /// events) is the caller's: call it from one thread of your choosing while this object runs.
+    /// events) is the caller's: make those calls one at a time while this object runs.
     /// The link is not owned and must outlive this object; its `channel_count` must equal
     /// `route.captureChannels.count`.
     public final class LiveLinkAudioIO {

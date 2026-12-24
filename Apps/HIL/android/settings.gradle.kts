@@ -20,3 +20,4 @@ dependencyResolutionManagement {
 rootProject.name = "CyrinxHILAndroid"
 include(":app")
 include(":cyrinx-audio")
+include(":cyrinx-messaging")
