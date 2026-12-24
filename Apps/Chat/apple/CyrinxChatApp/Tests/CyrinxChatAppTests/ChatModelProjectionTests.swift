@@ -21,7 +21,7 @@ struct ChatModelProjectionTests {
         func stop() async {}
         func connect(toPeer idHex: String) async throws {}
         func disconnect() async {}
-        func send(body: String) async throws -> String { "" }
+        func send(content: ChatContent) async throws -> String { "" }
         func cancelSend(messageIdHex: String) async {}
     }
 

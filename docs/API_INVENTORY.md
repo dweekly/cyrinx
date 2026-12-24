@@ -1,5 +1,17 @@
 # Cyrinx 2.x public API and ABI disposition
 
+## In plain English
+
+Cyrinx 3.0 changes the library's public interface, and programs written for 2.x should not break
+without warning. This inventory lists every public name in the Swift and C interfaces and says what
+will happen to it: kept, kept for now but replaced by something better, marked experimental, or
+replaced because it works in a way 3.0 does not allow. The automatic checks on a pull
+request look only at the inventory's structure. To find public names that are missing from it, run
+`./scripts/check-api-inventory.sh` on a Mac with the pinned Apple toolchain.
+
+"C3-" labels are step numbers in the [3.0 plan](CYRINX_3_PLAN.md). "ABI" is the compiled form of the
+C interface: the sizes and layouts that a program already built depends on.
+
 [`api-inventory.json`](api-inventory.json) is the normative, machine-readable
 C3-01 classification of the public surface present on `main` when this contract
 was frozen. This document explains its scope and the reviewed family decisions.

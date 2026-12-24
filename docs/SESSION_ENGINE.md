@@ -2,23 +2,28 @@
 
 ## In plain English
 
-A Cyrinx session has to keep track of many things at once. Today the engine
-in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
+A Cyrinx session has to keep track of many things at once. Today the engine in
+`Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
 which nearby devices it has heard, what an observer has seen, and one
-connection to another device: which of the two leads, and whose turn it is
-to make sound, so that the two never talk over each other. It also carries
-application messages over a connection, best effort or with a receipt
-(docs/SESSION_MESSAGES.md), tested in simulation only. It
-works like a ledger: the app or platform layer hands it one event at a time
-(a command, a timer firing, a result from the audio side) and it answers with
-the new state and a short list of things to do next, such as "open the audio
+connection to another device: which of the two leads, and whose turn it is to
+make sound, so that the two avoid talking over each other. How well that works
+depends on playback and decoding delays that have not been fully measured on
+real devices. It also carries application messages over a connection, best
+effort or with a receipt ([SESSION_MESSAGES.md](SESSION_MESSAGES.md)). It
+works like a ledger: the app or platform layer hands it one event at a time (a
+command, a timer firing, a result from the audio side) and it answers with the
+new state and a short list of things to do next, such as "open the audio
 route" or "wake me at tick 5000". It never reads a clock, sleeps, or touches
 audio itself, so a test can drive it through exactly the same steps a real
 session would, with a fake clock, and get the same bytes out every time.
 
-This is built and tested in simulation only. Nothing here has been run over
-the air; the audio side and the robust control bearer it will drive are
-being built separately. Plan steps C3-17 and C3-18; every symbol is
+The live link ([LIVE_LINK.md](LIVE_LINK.md)) runs this engine over real sound:
+on one desk, idle devices found each other, connected and exchanged receipted
+messages in 23 of 30 timed attempts
+([study](research/cold-start-matrix-2026-12-02.md)). That was the code of
+2026-12-02. The fixes merged since then, and the rules below for damaged,
+hostile or badly timed input, are tested in simulation only. These are steps
+C3-17 and C3-18 of the [3.0 plan](CYRINX_3_PLAN.md); every symbol is
 experimental.
 
 ## The reducer
@@ -47,6 +52,12 @@ experimental.
 | `ARM_TIMER` | Wake the engine at absolute tick `deadline` | `TIMER_FIRED` with the token at or after the deadline |
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
 | `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink (it may still be playing: see "Playout against enqueue time") |
+
+For a responder's frame inside a granted turn, `TX_CONTROL` and `TX_BULK` carry
+the last tick at which the frame may start and still end inside the lease
+(`deadline`; 0 means any time). A host that waits for a quiet channel must not
+send it later than that: it reports `TX_DONE` with a failure status, and the
+engine plans again in its next turn.
 
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
@@ -332,7 +343,9 @@ zero). Connection ids are unique within an epoch.
 - **Close.** `DISCONNECT` on an `establishing` connection commits `closing`
   and `closed` together and sends nothing. On an `active` one it commits
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at
-  its `TX_DONE`; if no turn comes within one lease plus latency plus two
+  its `TX_DONE`; a responder whose `CLOSE` was not sent (its `TX_DONE` has an
+  error status, for example because the lease ran out first) sends it in its
+  next turn; if no turn comes within one lease plus latency plus two
   control airtimes, it commits `closed` without telling the peer. A receipt
   owed goes first and `CLOSE` waits until it can have been decoded, with a
   longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt
@@ -669,9 +682,10 @@ sanitizer pass runs their first 100 seeds while `swift test` and
 
 ## Not yet built
 
-Message transfers, the mailbox (C3-19) and reliable delivery (C3-22) are
-built and tested in simulation (docs/SESSION_MESSAGES.md). Physical
-demonstrations, the long noise corpus run, and wiring to
-the control bearer (`cyrinx_control.h`) stay open; the turn rule's safety
-over the air depends on the real decode latency staying within
-`turn_latency_ticks`, which has not been measured.
+- A long run on recorded room noise, to show that noise is never taken for a
+  message.
+- Proof that taking turns is safe in every case over the air. It depends on
+  each device decoding within `turn_latency_ticks`, and that delay has not been
+  measured on real devices (issue #236).
+- Demonstrations over the air of the recovery and rejection rules above. The
+  one study so far exchanged short messages only.

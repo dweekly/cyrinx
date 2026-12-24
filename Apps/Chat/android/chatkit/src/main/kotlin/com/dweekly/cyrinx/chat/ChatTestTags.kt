@@ -29,6 +29,14 @@ object ChatTestTags {
      * a composable with it.
      */
     const val MESSAGE_GAP_NOTICE: String = "chat.messageGapNotice"
+
+    // Contact cards: the composer's button, the form's name field and Send, a card in the message
+    // list, and the button on a received card that hands it to the system's contact screen.
+    const val CONTACT_BUTTON: String = "chat.contactButton"
+    const val CONTACT_NAME_FIELD: String = "chat.contactNameField"
+    const val CONTACT_SEND_BUTTON: String = "chat.contactSendButton"
+    const val CONTACT_CARD: String = "chat.contactCard"
+    const val CONTACT_SAVE_BUTTON: String = "chat.contactSaveButton"
 }
 
 /**

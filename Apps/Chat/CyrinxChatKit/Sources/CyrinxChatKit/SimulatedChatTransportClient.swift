@@ -789,7 +789,7 @@ public final class SimulatedChatTransportClient: ChatTransportClient {
         emit(.connectionChanged(.disconnected(reason: "userInitiated")))
     }
 
-    public func send(body: String) async throws -> String {
+    public func send(content: ChatContent) async throws -> String {
         guard tryEnterCommandSpan() else {
             throw ChatSimulatedTransportError.concurrentCommand
         }
@@ -817,10 +817,8 @@ public final class SimulatedChatTransportClient: ChatTransportClient {
         case .connecting, .disconnected:
             throw ChatSimulatedTransportError.notConnected
         }
-        let bodyBytes = [UInt8](body.utf8)
-        guard bodyBytes.count <= ChatEnvelope.maxBodyLength else {
-            throw ChatEnvelopeError.oversizeBody
-        }
+        // Refused before a message ID or a sequence is used up.
+        _ = try content.encodedBody()
 
         let messageId = generateMessageId()
         let messageIdHex = messageId.hexString
@@ -830,7 +828,8 @@ public final class SimulatedChatTransportClient: ChatTransportClient {
         let sequence = nextOutgoingSequence
         nextOutgoingSequence += 1
         let envelope = ChatEnvelope(
-            messageId: messageId, replyToId: nil, senderId: localPeerId, sequence: sequence, body: body
+            messageId: messageId, replyToId: nil, senderId: localPeerId, sequence: sequence,
+            content: content
         )
         // CONTRACT.md §2 point 2: real envelope bytes, through the real
         // codec -- not a shortcut that skips it.
@@ -841,7 +840,7 @@ public final class SimulatedChatTransportClient: ChatTransportClient {
             id: messageId,
             sequence: sequence,
             direction: .outgoing,
-            body: body,
+            content: content,
             senderPeerIdHex: localPeerId.hexString,
             sentAtWallClockMs: sentAtMs,
             status: .queued
@@ -1424,7 +1423,7 @@ public final class SimulatedChatTransportClient: ChatTransportClient {
             id: envelope.messageId,
             sequence: envelope.sequence,
             direction: .incoming,
-            body: envelope.body,
+            content: envelope.content,
             senderPeerIdHex: envelope.senderId.hexString,
             sentAtWallClockMs: clock.nowMs,
             status: .delivered

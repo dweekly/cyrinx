@@ -177,6 +177,11 @@ public final class ChatModel {
     /// 1:1 for the lifetime of one model/transport pair.
     private var nextOutgoingSequence: UInt64 = 1
 
+    /// Commands that wait for the transport to accept a message, and the newest status of every id no
+    /// row has yet. The event stream can report a message, even its failure, before `send` learns its id.
+    private var sendsInFlight = 0
+    private var earlyStatuses: [String: ChatMessageDisplayStatus] = [:]
+
     /// Test/tooling-only observability hook: total events `apply(_:)` has
     /// processed. Not part of the design brief's pinned field list; exists
     /// so `consumeExactly(_:)` callers (this package's tests,
@@ -290,9 +295,22 @@ public final class ChatModel {
     /// `MessageRowView`), so an empty placeholder is honest (visibly "not
     /// applicable") rather than a fabricated value.
     public func send(_ body: String) async {
+        await send(content: .text(body))
+    }
+
+    /// Sends any kind of message; see `send(_:)`.
+    public func send(content: ChatContent) async {
         composerError = nil
+        sendsInFlight += 1
+        defer {
+            sendsInFlight -= 1
+            if sendsInFlight == 0 {
+                droppedStatusUpdates += earlyStatuses.count
+                earlyStatuses = [:]
+            }
+        }
         do {
-            let messageIdHex = try await transport.send(body: body)
+            let messageIdHex = try await transport.send(content: content)
             guard let messageId = Data(hexString: messageIdHex) else {
                 composerError = "Send failed: transport returned an invalid message id."
                 return
@@ -301,10 +319,10 @@ public final class ChatModel {
                 id: messageId,
                 sequence: nextOutgoingSequence,
                 direction: .outgoing,
-                body: body,
+                content: content,
                 senderPeerIdHex: "",
                 sentAtWallClockMs: now(),
-                status: .queued
+                status: earlyStatuses.removeValue(forKey: messageIdHex) ?? .queued
             )
             nextOutgoingSequence += 1
             appendMessage(message)
@@ -403,6 +421,9 @@ public final class ChatModel {
         case .messageStatusChanged(let messageIdHex, let status):
             if let index = messages.firstIndex(where: { $0.id.hexString == messageIdHex }) {
                 messages[index].status = status
+            } else if sendsInFlight > 0 {
+                // Perhaps the message whose id `send` is about to learn.
+                earlyStatuses[messageIdHex] = status
             } else {
                 // Design brief: "unknown idHex is ignored (already-terminal
                 // races) but counted in droppedStatusUpdates."

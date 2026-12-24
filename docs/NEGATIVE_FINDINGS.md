@@ -428,6 +428,17 @@ loopback; numbers are quoted as measured.
     tone, no device nonlinearity or motion. Reproduce with
     `.venv/bin/python scratch/spikes/control_frame_c2/spike.py run --split score` (README there).
 
+30. **In simulation, one strong echo whose length changes slowly breaks desk profiles 11 to 14.**
+    On 2026-12-24 a still direct sound plus one echo lengthening at 3 mm/s lost data
+    on profiles 12 and 13 with the echo at 0.4 of the direct sound's strength, and on profiles
+    11 and 14 at 0.6. The same echoes standing still lost nothing, and the result was nearly the
+    same from 3 to 300 mm/s. The receiver estimates the channel once and holds it through
+    a frame of about four seconds: the same echo step costs nothing before the training symbols
+    and breaks the frame after them. Profile 15 was not tested. Simulated only: two paths, white
+    noise, no hardware response; no moving phone has been recorded to check it. See
+    [the write-up](research/moving-echoes-2026-12-24.md); small cases are tests in
+    `scratch/sim/cases.json`.
+
 ## Measurement-integrity reminders (process, not physics)
 
 - **Set-membership block verification overstates correctness.** Counting any

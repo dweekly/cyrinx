@@ -25,6 +25,11 @@ struct ChatAccessibilityIDTests {
         ("unauthenticatedNotice", ChatAccessibilityID.unauthenticatedNotice, "chat.unauthenticatedNotice"),
         ("errorBanner", ChatAccessibilityID.errorBanner, "chat.errorBanner"),
         ("messageGapNotice", ChatAccessibilityID.messageGapNotice, "chat.messageGapNotice"),
+        ("contactButton", ChatAccessibilityID.contactButton, "chat.contactButton"),
+        ("contactNameField", ChatAccessibilityID.contactNameField, "chat.contactNameField"),
+        ("contactSendButton", ChatAccessibilityID.contactSendButton, "chat.contactSendButton"),
+        ("contactCard", ChatAccessibilityID.contactCard, "chat.contactCard"),
+        ("contactSaveButton", ChatAccessibilityID.contactSaveButton, "chat.contactSaveButton"),
     ]
 
     @Test(
@@ -35,9 +40,9 @@ struct ChatAccessibilityIDTests {
         #expect(entry.value == entry.expected, "ChatAccessibilityID.\(entry.name)")
     }
 
-    @Test("ChatAccessibilityID registry has exactly the 14 constants CONTRACT.md §5 lists")
+    @Test("ChatAccessibilityID registry has exactly the 19 constants CONTRACT.md §5 lists")
     func accessibilityIdCountMatchesContractTable() {
-        #expect(Self.expectedAccessibilityIDs.count == 14)
+        #expect(Self.expectedAccessibilityIDs.count == 19)
     }
 
     /// CONTRACT.md §5's launch/instrumentation-argument table, transcribed

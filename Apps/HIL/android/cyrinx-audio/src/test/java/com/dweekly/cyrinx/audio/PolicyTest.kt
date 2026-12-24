@@ -136,4 +136,14 @@ class PolicyTest {
         assertEquals(0L, estimator.update(30_000 + 6_000, 28_000))
         assertEquals(lost, estimator.declaredFrames)
     }
+
+    /** A first timestamp older than the first read must not raise the estimate. */
+    @Test
+    fun anOldFirstTimestampDoesNotOverstateTheLoss() {
+        val estimator = OverrunEstimator(bufferFrames = 1_000, slackFrames = 480)
+        assertEquals(0L, estimator.update(framePosition = 200, framesRead = 480))
+        // 10,000 frames lost and 800 still buffered: 680 + 10,000 + 800.
+        val lost = estimator.update(11_480, 680)
+        assertTrue("$lost", lost in 1..10_000)
+    }
 }
