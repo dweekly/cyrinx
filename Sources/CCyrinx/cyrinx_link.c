@@ -153,6 +153,8 @@ typedef struct pending_tx {
     uint32_t profile_id; /* TX_BULK */
     uint64_t epoch;
     uint64_t token;
+    uint64_t connection;                       /* engine connection it was composed under, 0 for none */
+    bool obsolete;                             /* that connection has ended: never play it */
     uint8_t bytes[CYRINX_SESSION_CONTROL_MAX]; /* TX_ENGINE; a bulk frame is read when it is sent */
 } pending_tx_t;
 
@@ -671,10 +673,18 @@ static bool pending_push(cyrinx_link_t *link, const pending_tx_t *item, bool at_
     return true;
 }
 
+static bool engine_snapshot(const cyrinx_link_t *link, cyrinx_session_snapshot_t *snap) {
+    memset(snap, 0, sizeof(*snap));
+    snap->struct_size = CYRINX_SESSION_SNAPSHOT_V3_SIZE;
+    snap->abi_version = CYRINX_SESSION_ABI_VERSION;
+    return cyrinx_session_snapshot(link->engine, snap) == CYRINX_STATUS_OK;
+}
+
 static void execute_effects(cyrinx_link_t *link, const cyrinx_session_step_result_t *result) {
     for (uint32_t i = 0; i < result->effect_count && i < CYRINX_SESSION_MAX_EFFECTS; i++) {
         const cyrinx_session_effect_t *fx = &result->effects[i];
         cyrinx_session_input_t in;
+        cyrinx_session_snapshot_t snap;
         pending_tx_t item;
         switch (fx->kind) {
         case CYRINX_SESSION_EFFECT_OPEN_BEARER:
@@ -708,6 +718,7 @@ static void execute_effects(cyrinx_link_t *link, const cyrinx_session_step_resul
             memset(&item, 0, sizeof(item));
             item.epoch = fx->epoch;
             item.token = fx->token;
+            item.connection = engine_snapshot(link, &snap) ? snap.connection.id : 0;
             if (fx->kind == CYRINX_SESSION_EFFECT_TX_CONTROL) {
                 item.kind = TX_ENGINE;
                 item.length =
@@ -854,14 +865,25 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
 /* The engine's connection view, for the peer's wire id. */
 static uint32_t engine_peer_wire(const cyrinx_link_t *link, uint64_t connection) {
     cyrinx_session_snapshot_t snap;
-    memset(&snap, 0, sizeof(snap));
-    snap.struct_size = CYRINX_SESSION_SNAPSHOT_V3_SIZE;
-    snap.abi_version = CYRINX_SESSION_ABI_VERSION;
-    if (cyrinx_session_snapshot(link->engine, &snap) != CYRINX_STATUS_OK ||
-        snap.connection.id != connection) {
+    if (!engine_snapshot(link, &snap) || snap.connection.id != connection) {
         return 0;
     }
     return snap.connection.peer_wire_id;
+}
+
+/* A connection ended while one of its frames was still waiting for the
+ * channel. The channel can stay busy without limit, so the frame could play
+ * long after its peer forgot the connection, and be taken for part of a later
+ * one that drew the same association id (#263). Beacons belong to no
+ * connection, and a CLOSE still tells the peer something true. */
+static void retire_pending(cyrinx_link_t *link, uint64_t connection) {
+    for (uint32_t i = 0; i < link->pend_count; i++) {
+        pending_tx_t *item = &link->pending[(link->pend_head + i) % CYRINX_LINK_MAX_PENDING_TX];
+        uint32_t type = item->kind == TX_ENGINE ? item->bytes[0] & 0x0Fu : SESSION_WIRE_DATA;
+        if (item->connection == connection && type != SESSION_WIRE_BEACON && type != SESSION_WIRE_CLOSE) {
+            item->obsolete = true;
+        }
+    }
 }
 
 static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t *c) {
@@ -894,6 +916,9 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     }
     link->conn.state = state;
     link->conn.role = c->detail;
+    if (state == CYRINX_LINK_CONNECTION_CLOSED || state == CYRINX_LINK_CONNECTION_FAILED) {
+        retire_pending(link, c->handle);
+    }
     emit_connection(link, map_reason(c->reason))->value = c->reason; /* the engine's own reason */
 }
 
@@ -1216,6 +1241,14 @@ static bool channel_clear(const cyrinx_link_t *link) {
  * decides what to send and when (turns); the link only waits while a foreign
  * frame is being received or within the guard after one. */
 static void pump_transmit(cyrinx_link_t *link) {
+    while (link->pend_count > 0 && link->pending[link->pend_head].obsolete) {
+        /* Dropped even while the channel is busy: the engine sends nothing
+         * else until this frame is reported done. */
+        pending_tx_t item = link->pending[link->pend_head];
+        link->pend_head = (link->pend_head + 1u) % CYRINX_LINK_MAX_PENDING_TX;
+        link->pend_count--;
+        transmit_done(link, item.epoch, item.token, false);
+    }
     if (link->closing || link->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING || transmitter_busy(link) ||
         !channel_clear(link) || link->pend_count == 0) {
         return;
@@ -2143,6 +2176,29 @@ static bool config_valid(const cyrinx_link_config_t *c) {
            c->tail_samples <= CYRINX_STREAM_TX_MAX_PAD_SAMPLES && c->self_gate_margin_samples <= 480000u;
 }
 
+/* The turn lease in ticks: an announcement, the frames of a full turn, two
+ * acknowledgement fragments and the return. When the configured silence limit
+ * is too short for that, shorten it until this configuration's own checks hold
+ * (config_v3_valid and judge_timing in the session engine), down to a turn with
+ * one bulk frame. When nothing fits, the full lease goes to the engine, whose
+ * own check then decides. */
+static uint64_t turn_lease(uint64_t control_air, uint64_t bulk_air, uint64_t silence, uint64_t idle_poll) {
+    uint64_t full = 3u * control_air + (uint64_t)ENGINE_FRAMES_PER_TURN * bulk_air;
+    full = (full + SESSION_WIRE_LEASE_UNIT - 1u) / SESSION_WIRE_LEASE_UNIT * SESSION_WIRE_LEASE_UNIT;
+    if (full > MAX_TURN_LEASE) {
+        full = MAX_TURN_LEASE;
+    }
+    uint64_t least = 3u * control_air + bulk_air;
+    for (uint64_t lease = full; lease >= least; lease -= SESSION_WIRE_LEASE_UNIT) {
+        uint64_t turn = lease + ENGINE_TURN_LATENCY;
+        if (3u * turn + control_air < silence && idle_poll + 2u * turn < silence &&
+            turn + ENGINE_TURN_LATENCY + CYRINX_SESSION_MAX_IDLE_POLL_TICKS + control_air < silence) {
+            return lease;
+        }
+    }
+    return full;
+}
+
 static cyrinx_abi_status_t lookup_profile(uint32_t id, cyrinx_profile_v2_t *out) {
     memset(out, 0, sizeof(*out));
     out->struct_size = CYRINX_PROFILE_V2_SIZE;
@@ -2289,13 +2345,8 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrin
     uint64_t control_air = c->bearer == CYRINX_LINK_BEARER_MFSK
                                ? samples_to_ticks(control_max_samples) + 1u + pad_ticks
                                : bulk_air;
-    /* A turn holds an announcement, the frames, two acknowledgement
-     * fragments and the return. */
-    uint64_t lease = 3u * control_air + (uint64_t)ENGINE_FRAMES_PER_TURN * bulk_air;
-    lease = (lease + 255u) / 256u * 256u;
-    if (lease > MAX_TURN_LEASE) {
-        lease = MAX_TURN_LEASE;
-    }
+    uint64_t lease =
+        turn_lease(control_air, bulk_air, c->establish_timeout_ticks, c->responder_holdoff_ticks);
     cyrinx_session_config_t sc;
     cyrinx_session_config_init_v3(&sc);
     sc.random_seed = c->random_seed;

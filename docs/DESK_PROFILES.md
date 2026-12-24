@@ -87,6 +87,12 @@ vectors, the released-waveform pins and the replay fixtures pass unchanged.
 On this Mac (M4, `-O2`) a clock-corrected decode of one 4.2 s frame took about 0.08 s with one
 microphone and 0.11 s with two, against 0.03 s for the released receiver.
 
+Those times are from before the 2026-12-24 speedup. It gave the same payloads, block validity and
+microphone choice on 168 simulated frames, with error measures equal to about one part in 10^15,
+in a half to a third of the CPU time on x86-64 Linux; see
+[`scratch/decoder_bench`](../scratch/decoder_bench/README.md) to repeat the comparison. Since then
+"bit for bit" above holds for decoded results, not for every intermediate value.
+
 ## How the profile type carries it
 
 - `cyrinx_profile_v2_t.reserved0` is now `receiver`, at the same offset; the structure is still
