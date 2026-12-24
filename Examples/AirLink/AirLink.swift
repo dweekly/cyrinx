@@ -37,8 +37,8 @@ struct Options {
     var capture = CaptureLayout.automatic
     var seconds = 120.0
     var out: String?
-    var bearer = CYRINX_LINK_BEARER_FRAME
-    /// Control-bearer geometry; nil keeps the link's default (S240_K165).
+    var bearer = CYRINX_LINK_BEARER_MFSK
+    /// Control-bearer geometry; nil keeps the link's default (COMPACT).
     var geometry: UInt32?
     var txProfile: UInt32 = 12
     var rxProfile: UInt32 = 14

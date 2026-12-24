@@ -166,8 +166,9 @@ typedef struct cyrinx_link_config {
 } cyrinx_link_config_t;
 
 /* Write the defaults (docs/LIVE_LINK.md), including the ABI prefix. Bearer
- * FRAME, profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
- * S240_K165, random_seed 0 (must be set). */
+ * MFSK with the COMPACT control frame, which also turns short texts on;
+ * profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
+ * random_seed 0 (must be set). Both ends need the same bearer and geometry. */
 CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 /* ---------------- Events ---------------- */

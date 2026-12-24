@@ -31,14 +31,13 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
     private var destroyed = false
     private var eventScratch = cyrinx_link_event_t()
 
-    /// The link configuration the chat uses: the frame bearer (the one that has crossed the air),
-    /// a message limit sized to one chat envelope, and the C defaults otherwise.
+    /// The link configuration the chat uses: a message limit sized to one chat envelope, and the
+    /// C defaults otherwise, the control sound among them.
     public static func chatConfig(profiles: ChatLinkProfiles, channels: Int, seed: UInt64)
         -> cyrinx_link_config_t
     {
         var config = cyrinx_link_config_t()
         cyrinx_link_config_init(&config)
-        config.bearer = CYRINX_LINK_BEARER_FRAME
         config.tx_profile_id = profiles.tx
         config.rx_profile_id = profiles.rx
         config.second_rx_profile_id = profiles.secondRx

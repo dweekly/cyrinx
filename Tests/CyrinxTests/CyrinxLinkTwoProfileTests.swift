@@ -84,10 +84,11 @@ enum ShippedLinkEndpoint: String, CaseIterable, Sendable {
     }
 }
 
-/// Two links with the library's default timing, each on the given profiles.
-private func pair(_ a: LinkProfiles, _ b: LinkProfiles, seed: UInt64, stereo: Bool = false) throws
-    -> LinkVirtualChannel
-{
+/// Two links with the library's defaults, each on the given profiles. `wholeFrames` sends control
+/// messages in whole frames, as every link did by default before December 2026.
+private func pair(
+    _ a: LinkProfiles, _ b: LinkProfiles, seed: UInt64, stereo: Bool = false, wholeFrames: Bool = false
+) throws -> LinkVirtualChannel {
     func endpoint(_ name: String, _ profiles: LinkProfiles, seed: UInt64) throws -> LinkEndpoint {
         let end = try LinkEndpoint(name: name) {
             $0.random_seed = seed
@@ -95,6 +96,7 @@ private func pair(_ a: LinkProfiles, _ b: LinkProfiles, seed: UInt64, stereo: Bo
             $0.rx_profile_id = profiles.rx
             $0.second_rx_profile_id = profiles.secondRx
             $0.channel_count = stereo ? 2 : 1
+            if wholeFrames { $0.bearer = CYRINX_LINK_BEARER_FRAME }
         }
         end.channelCount = stereo ? 2 : 1
         return end
@@ -180,11 +182,11 @@ struct CyrinxLinkShippedPairTests {
     }
 
     @Test(
-        "An updated endpoint still works with an old one of the other kind",
+        "An updated endpoint set to whole-frame control works with an old one of the other kind",
         arguments: [ShippedLinkEndpoint.macChat, .androidChat])
     func newWithOld(endpoint: ShippedLinkEndpoint) throws {
         let old = endpoint.isPhone ? LinkProfiles.oldMac : .oldPhone
-        try expectExchange(try pair(try endpoint.profiles(), old, seed: 5))
+        try expectExchange(try pair(try endpoint.profiles(), old, seed: 5, wholeFrames: true))
     }
 
     private static let newMac = LinkProfiles(tx: 12, rx: 14, secondRx: 12)
@@ -197,7 +199,7 @@ struct CyrinxLinkShippedPairTests {
         "Two of a kind cannot connect while one of them listens only for the other kind",
         arguments: unconnectable)
     func oldSameKind(a: LinkProfiles, b: LinkProfiles) throws {
-        let channel = try pair(a, b, seed: 6)
+        let channel = try pair(a, b, seed: 6, wholeFrames: true)
         #expect(!exchange(channel, fromA: [1], fromB: [2], seconds: 120))
         #expect(!channel.a.isConnected && !channel.b.isConnected)
         #expect(!channel.b.events.contains { $0.kind == CYRINX_LINK_EVENT_PEER_FOUND })
@@ -205,8 +207,8 @@ struct CyrinxLinkShippedPairTests {
 
     @Test("Listening for a second format changes no event and no sample of a Mac with an old phone")
     func sameAsOneReceiver() throws {
-        let one = try pair(.oldMac, .oldPhone, seed: 7)
-        let two = try pair(LinkProfiles(tx: 12, rx: 14, secondRx: 12), .oldPhone, seed: 7)
+        let one = try pair(.oldMac, .oldPhone, seed: 7, wholeFrames: true)
+        let two = try pair(LinkProfiles(tx: 12, rx: 14, secondRx: 12), .oldPhone, seed: 7, wholeFrames: true)
         let fromA = linkTestPayload(300, seed: 7)
         let fromB = linkTestPayload(700, seed: 8)
         try #require(exchange(one, fromA: fromA, fromB: fromB, seconds: 120))
