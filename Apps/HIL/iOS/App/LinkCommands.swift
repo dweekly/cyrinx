@@ -232,6 +232,7 @@
 
         static let outcomes = [
             "none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled",
+            "unconfirmed",
         ]
         static let states = ["none", "accepted", "rendering", "rendered", "awaiting-receipt", "receiving", "terminal"]
 
