@@ -67,11 +67,6 @@ seconds and the other after 13.8 (medians). The setting has not been tried with 
 moving devices. Longer messages still travel in the longer sounds; that has been simulated with this setting,
 but not measured with real sound.
 
-The library has changed since that trial. Once both sides are quiet, the phone that did not open the connection
-no longer waits for its turn, and a confirmation, a text and "your turn" can share one sound. In simulation a
-40-byte text is now confirmed in 2.9 seconds for the phone that opened the connection and 2.5 for the other
-(medians). **These are not yet measured with real sound**, so expect real times to differ.
-
 To use it, choose it on both devices before connecting, because they do not negotiate it. In C or Swift, set
 `bearer` to `CYRINX_LINK_BEARER_MFSK` and `control_geometry` to `CYRINX_CONTROL_GEOMETRY_COMPACT`. On Android,
 set `bearerMfsk = true` and `geometry = 4` in `LinkConfig`.
