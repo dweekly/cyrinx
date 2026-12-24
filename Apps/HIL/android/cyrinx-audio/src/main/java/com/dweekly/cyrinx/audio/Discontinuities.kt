@@ -99,7 +99,7 @@ class DiscontinuityRing(val capacity: Int) {
  * Lower-bound overrun estimate from audio timestamps, allocation-free.
  *
  * The platform's frame position P (frames captured since start, at the timestamp's instant) and
- * the frames read R satisfy (P - P0) - (R - R0) = lost + buffered(now) - buffered(start), where
+ * the frames read R, the read that [update] follows included, satisfy (P - P0) - (R - R0) = lost + buffered(now) - buffered(start), where
  * buffered frames lie in [0, bufferFrames]. So lost >= excess - bufferFrames. [update] returns
  * the frames not yet declared by that bound, after [slackFrames] of tolerance, or 0. The break
  * in continuity is therefore reported; the count it gives is a lower bound, never an

@@ -163,9 +163,9 @@ def main():
                 [str(tool), *(["--send-file", args.mac_file] if args.mac_file else ["--send-text", mac_text]),
                  "--speakers", args.speakers, "--seconds", str(args.seconds),
                  "--bearer", args.bearer, "--tx-profile", "12", "--rx-profile", "14", "--out", str(mac_dir)],
-                stdout=log, stderr=subprocess.STDOUT, timeout=args.seconds + 90)
+                stdout=log, stderr=subprocess.STDOUT, timeout=args.seconds + 130)
         facts["mac_exit"] = mac.returncode
-        facts["phone_done"] = harness.logcat_wait(f"link done: request={request} ", args.seconds + 90)
+        facts["phone_done"] = harness.logcat_wait(f"link done: request={request} ", args.seconds + 130)
         for name in phone_files(request):
             pull(name, unique(folder, f"phone.{name[len(request) + 1:]}"))
         unique(folder, "phone.log.txt").write_text(harness.android_request_log(request))

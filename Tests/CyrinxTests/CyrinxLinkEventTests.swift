@@ -184,6 +184,35 @@ struct CyrinxLinkEventTests {
         #expect(responder.snapshot().transmissions == sent)
     }
 
+    @Test("A responder whose worker stalled sends its close in the next turn, not in the initiator's")
+    func staleCloseWaitsForAnotherTurn() throws {
+        let pair = try makeLinkPair(seed: 11)
+        try #require(Self.connect(pair))
+        let a = try #require(pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE))
+        let (responder, initiator) =
+            a.role == CYRINX_LINK_ROLE_RESPONDER ? (pair.a, pair.b) : (pair.b, pair.a)
+        pair.run(seconds: 5)
+        _ = responder.disconnectCommand()
+        // The responder has just decoded a grant: its close waits out the guard after that frame.
+        let heard = responder.snapshot().frames_received
+        let sent = responder.snapshot().transmissions
+        try #require(
+            pair.run(seconds: 60) {
+                responder.snapshot().frames_received > heard && responder.snapshot().transmissions == sent
+            })
+        responder.stalled = true
+        pair.run(seconds: 7)
+        let start = responder.rendered.count
+        responder.stalled = false
+        responder.service()
+        pair.run(seconds: 0.4)
+        #expect(!responder.rendered[start...].contains { $0 != 0 })
+        #expect(responder.connection(CYRINX_LINK_CONNECTION_CLOSED) == nil)
+        pair.run(seconds: 60) { initiator.connection(CYRINX_LINK_CONNECTION_CLOSED) != nil }
+        let told = try #require(initiator.connection(CYRINX_LINK_CONNECTION_CLOSED))
+        #expect(told.reason == CYRINX_LINK_REASON_REMOTE_CLOSE)
+    }
+
     /// One end as the test tools run it: once its own message and the peer's are done it waits
     /// `linger`, then disconnects, and stops once the connection has closed.
     private final class Tool {

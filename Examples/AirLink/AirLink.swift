@@ -538,11 +538,12 @@ func live(_ options: Options) -> Int32 {
         }
     }
     // Disconnect before stopping. The peer may still wait for the receipt of its last message, which
-    // goes out in this end's next turn: a disconnect sends it first, a stop does not. That takes at
-    // most about one turn (36 s with profiles 12 and 14). Then let the speaker finish.
+    // goes out in this end's next turn: a disconnect sends it first, a stop does not. The engine gives
+    // up by itself, after at most 61 s with profiles 12 and 14 and 83 s with the slower control
+    // format. Then half a second for what the speaker still holds, an allowance, not a measurement.
     if endpoint.connectionLive {
         _ = cyrinx_link_disconnect(endpoint.link, nil)
-        serve(atMost: 45) { endpoint.connectionLive }
+        serve(atMost: 90) { endpoint.connectionLive }
         serve(atMost: 0.5) { true }
     }
     // Stop the link while audio still runs, so the transmitter drains and stop completes.

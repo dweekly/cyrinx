@@ -223,6 +223,7 @@ class LiveLinkAudio(
     private val threadPriority: Int? = -19, // THREAD_PRIORITY_URGENT_AUDIO
     /** Consecutive read or write errors after which that direction gives up. */
     private val maxConsecutiveErrors: Int = 10,
+    private val newThread: (Runnable, String) -> Thread = { body, name -> Thread(body, name) },
 ) {
     private val running = AtomicBoolean(false)
     private val captureBuffer: ByteBuffer =
@@ -261,10 +262,19 @@ class LiveLinkAudio(
 
     fun start() {
         check(running.compareAndSet(false, true)) { "already running" }
-        capture.start()
-        render.start()
-        launch("cyrinx-link-capture", ::captureLoop)
-        launch("cyrinx-link-render", ::renderLoop)
+        try {
+            capture.start()
+            render.start()
+            launch("cyrinx-link-capture", ::captureLoop)
+            launch("cyrinx-link-render", ::renderLoop)
+        } catch (t: Throwable) {
+            try {
+                stop() // whatever did start
+            } catch (s: Throwable) {
+                t.addSuppressed(s)
+            }
+            throw t
+        }
     }
 
     private fun launch(name: String, loop: () -> Unit) {
@@ -279,7 +289,14 @@ class LiveLinkAudio(
                 link.release()
             }
         }
-        threads += Thread(body, name).also { it.start() }
+        val thread = newThread(body, name)
+        try {
+            thread.start()
+        } catch (t: Throwable) {
+            link.release() // the body never runs
+            throw t
+        }
+        threads += thread
     }
 
     /**
@@ -346,11 +363,12 @@ class LiveLinkAudio(
             if (n == 0) continue
             consecutiveErrors = 0
             // As in ReceiveStream: a route change or a short read breaks continuity before the
-            // samples that follow it, and the platform's frame count shows what it dropped.
+            // samples that follow it, and the platform's frame count, which includes this read,
+            // shows what it dropped.
             if (capture.consumeRouteChange() || shortRead) link.declareGap(0)
             shortRead = n < chunkFrames
             val position = capture.framePosition()
-            val lost = if (position >= 0) estimator.update(position, framesCaptured) else 0L
+            val lost = if (position >= 0) estimator.update(position, framesCaptured + n) else 0L
             if (lost > 0) {
                 framesLost += lost
                 link.declareGap(lost)

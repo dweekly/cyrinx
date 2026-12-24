@@ -724,9 +724,7 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
         conn->handed_at = session->now;
         conn->answers_after = session_add_ticks(conn->turn_began, session->turn_latency_ticks);
     }
-    /* A close says something true however late it is heard. */
-    uint64_t start_by =
-        type == SESSION_WIRE_CLOSE ? 0 : session_start_by(session, session->control_airtime_ticks);
+    uint64_t start_by = session_start_by(session, session->control_airtime_ticks);
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, start_by);
     effect->length = SESSION_WIRE_CONNECTION_SIZE;
@@ -887,7 +885,7 @@ static uint64_t backoff(const cyrinx_session_engine_t *session) {
     return session->establish_retry_ticks << (doublings < 3 ? doublings : 3);
 }
 
-void session_connection_tx_done(cyrinx_session_engine_t *session) {
+void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status) {
     session_connection_t *conn = &session->conn;
     uint8_t message = conn->tx_message;
     conn->tx_message = 0;
@@ -937,6 +935,12 @@ void session_connection_tx_done(cyrinx_session_engine_t *session) {
         conn->reclaim_at = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
     } else if (message == SESSION_WIRE_CLOSE) {
+        if (status != CYRINX_STATUS_OK && conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
+            /* Not sent, for one because the lease ran out while the channel
+             * was busy: the next grant carries it, if that comes in time. */
+            conn->close_pending = true;
+            return;
+        }
         set_state(session, CYRINX_SESSION_CONNECTION_CLOSED, conn->reason);
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
         session_commit(session);

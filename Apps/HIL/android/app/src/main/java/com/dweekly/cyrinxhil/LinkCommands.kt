@@ -298,11 +298,13 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
                     Thread.sleep(10)
                 }
                 // Disconnect before stopping. The peer may still wait for the receipt of its last
-                // message, which goes out in this end's next turn (at most about 36 s): a
-                // disconnect sends it first, a stop does not. Then let the speaker finish.
+                // message, which goes out in this end's next turn: a disconnect sends it first,
+                // a stop does not. The engine gives up by itself, after at most 61 s with profiles
+                // 12 and 14 and 83 s with the slower control format. Then half a second for what
+                // the speaker still holds, an allowance, not a measurement.
                 if (recorder.connectionLive && audio.failure == null) {
                     link.disconnect()
-                    recorder.serve(45_000) { recorder.connectionLive && audio.failure == null }
+                    recorder.serve(90_000) { recorder.connectionLive && audio.failure == null }
                     recorder.serve(500) { audio.failure == null }
                 }
                 link.stop() // with audio still running, so the transmitter drains and stop completes

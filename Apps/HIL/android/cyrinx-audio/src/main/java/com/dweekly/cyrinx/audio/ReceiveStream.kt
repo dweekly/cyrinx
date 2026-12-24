@@ -258,7 +258,7 @@ class ReceiveStream(
                 if (position >= 0) {
                     if (firstFramePosition < 0) firstFramePosition = position
                     lastFramePosition = position
-                    val lost = estimator.update(position, framesRead)
+                    val lost = estimator.update(position, framesRead + n) // both include this read
                     if (lost > 0) {
                         ring.record(DiscontinuityKind.OVERRUN_ESTIMATE, framesRead, lost, position)
                         declare(lost)

@@ -213,11 +213,44 @@ class LiveLinkAudioTest {
         assertEquals(1, link.users.get())
     }
 
+    /** Reads of different lengths: the estimate counts the read that the position includes. */
+    @Test(timeout = 20_000)
+    fun aShortFirstReadDoesNotOverstateTheLoss() {
+        // 680 of 11,680 frames read and at most 1,000 more in the platform's buffer: 10,000 lost.
+        val capture = FakeCapture(listOf(Triple(200, 200L, false), Triple(480, 11_680L, false)))
+        val link = FakeLink()
+        val audio = audio(link, capture, silent)
+        audio.start()
+        assertTrue(capture.done.await(10, TimeUnit.SECONDS))
+        assertTrue(audio.stop())
+        assertEquals(10_000L, audio.framesLost)
+    }
+
+    @Test(timeout = 20_000)
+    fun aThreadThatCannotStartLeavesNothingBehind() {
+        val capture = FakeCapture()
+        val link = FakeLink()
+        val audio = LiveLinkAudio(link, capture, silent, chunkFrames = 480, threadPriority = null) { body, name ->
+            object : Thread(body, name) {
+                override fun start() {
+                    if (name.endsWith("render")) throw OutOfMemoryError("unable to create native thread")
+                    super.start()
+                }
+            }
+        }
+        val refused = runCatching { audio.start() }.exceptionOrNull()
+        assertTrue("$refused", refused is OutOfMemoryError)
+        assertEquals("the microphone is stopped", 0L, capture.stopped.count)
+        assertEquals("only the owner holds the link", 1, link.users.get())
+    }
+
     @Test(timeout = 20_000)
     fun aStuckThreadKeepsTheLinkUntilItReturns() {
+        val reading = CountDownLatch(1)
         val unstick = CountDownLatch(1)
         val stuck = object : PcmCapture by FakeCapture() {
             override fun read(buffer: ByteBuffer, frames: Int): Int {
+                reading.countDown()
                 unstick.await()
                 return PcmCapture.END_OF_INPUT
             }
@@ -225,6 +258,7 @@ class LiveLinkAudioTest {
         val link = FakeLink()
         val audio = audio(link, stuck, silent)
         audio.start()
+        reading.await()
         assertFalse(audio.stop(joinMillis = 100))
         link.release() // what LiveLink.close does
         assertEquals("the stuck thread still holds the link", 1, link.users.get())
