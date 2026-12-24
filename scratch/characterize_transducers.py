@@ -274,8 +274,8 @@ def run_android_local_loopback():
     subprocess.run(["adb", "shell", "am", "start", "-n", "com.dweekly.cyrinxhil/com.dweekly.cyrinxhil.MainActivity"], capture_output=True)
     time.sleep(1.0)
     
-    # 1. Start raw background capture to a file on Android internal cache directory
-    capture_bin = "/data/data/com.dweekly.cyrinxhil/cache/capture.bin"
+    # 1. Start raw background capture to a file in the app's own files directory
+    capture_bin = "capture.bin"
     tmp_bin = "/data/local/tmp/capture.bin"
     print("[AndroidLoopback] Starting raw microphone capture...")
     subprocess.run([
@@ -312,14 +312,14 @@ def run_android_local_loopback():
         
     print("[AndroidLoopback] Exporting sandboxed capture file using adb run-as...")
     # Copy from sandboxed app space to public local tmp using app privileges
-    subprocess.run(["adb", "shell", "run-as", "com.dweekly.cyrinxhil", "cp", "cache/capture.bin", tmp_bin], capture_output=True)
+    subprocess.run(["adb", "shell", "run-as", "com.dweekly.cyrinxhil", "cp", "files/capture.bin", tmp_bin], capture_output=True)
     
     print("[AndroidLoopback] Pulling exported capture binary to Mac...")
     subprocess.run(["adb", "pull", tmp_bin, local_bin], capture_output=True)
     
     # Clean up phone temp files
     subprocess.run(["adb", "shell", "rm", tmp_bin], capture_output=True)
-    subprocess.run(["adb", "shell", "run-as", "com.dweekly.cyrinxhil", "rm", "cache/capture.bin"], capture_output=True)
+    subprocess.run(["adb", "shell", "run-as", "com.dweekly.cyrinxhil", "rm", "files/capture.bin"], capture_output=True)
     
     if not os.path.exists(local_bin) or os.path.getsize(local_bin) < 4000:
         print("❌ Error: Local capture binary was not retrieved successfully.")

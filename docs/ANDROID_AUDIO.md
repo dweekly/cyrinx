@@ -197,7 +197,9 @@ The HIL app's activity is exported, so any app on the phone can send it an inten
 commands record the microphone and play sound, so they run only in a debuggable build and
 otherwise log `refused`. File names they take are confined to the app's own files directory:
 absolute paths, `..` and symbolic links that leave it are refused. The host puts input files
-there with `adb shell run-as`.
+there with `adb shell run-as`. The app's older commands (`rec_pcm`, `play_pcm`, `playrec_pcm`,
+`bulk_decode` and the file commands) follow the same rules, except that the ones that read a file
+also take it from `/data/local/tmp`.
 
 | Command | Does |
 |---|---|

@@ -125,7 +125,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private var outgoing: [Outgoing] = []
     /// The ids of every message shown. Never forgotten: a repeat would make two rows with one key.
     private var deliveredIds: Set<Data> = []
-    private var lastDeliveredSequence: [Data: UInt64] = [:]
+    /// By connection. Earlier ones are kept for messages that are still to be reported.
+    private var lastDeliveredSequence: [UInt64: UInt64] = [:]
     private var diagnosticsState = LiveChatDiagnostics()
 
     private struct Outgoing {
@@ -361,10 +362,10 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         {
             outgoing[index].cancelQueued = port.cancel(transfer: outgoing[index].transfer)
         }
-        // Complete messages, also those whose events were lost to a full event queue.
+        // Complete messages whose events were lost to a full event queue.
         while let entry = port.mailboxPeek() {
             guard let bytes = port.claim(transfer: entry.transfer) else { break }
-            deliver(bytes, transfer: entry.transfer)
+            deliver(bytes, transfer: entry.transfer, from: connectionPeer, over: scopeConnection)
         }
     }
 
@@ -389,9 +390,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         case LinkConstants.eventTransfer:
             if e.direction == LinkConstants.directionOutbound {
                 handleOutbound(e)
-            } else if e.state == LinkConstants.transferTerminal && e.outcome != LinkConstants.outcomeReceived
-            {
-                diagnosticsState.inboundTransfersLost += 1
+            } else if e.state == LinkConstants.transferTerminal {
+                handleInboundEnd(e)
             }
         case LinkConstants.eventCommandRejected:
             if let index = outgoing.firstIndex(where: { $0.command == e.command && $0.command != 0 }) {
@@ -432,7 +432,6 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                 // A new connection is a new sequence scope at both ends.
                 scopeConnection = e.connection
                 nextSequence = 1
-                lastDeliveredSequence = [:]
             }
             connectionPeer = e.peerWireId
             observePeer(e.peerWireId, tick: e.tick)
@@ -443,6 +442,18 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             setConnection(.disconnected(reason: e.reason == 0 ? "transportFault" : reason))
         default:
             break
+        }
+    }
+
+    private func handleInboundEnd(_ e: LinkPortEvent) {
+        guard e.outcome == LinkConstants.outcomeReceived else {
+            diagnosticsState.inboundTransfersLost += 1
+            return
+        }
+        // Checked against the connection it came over, which may already have ended: the link
+        // reports the end first when both fall in one service, or when its mailbox was full.
+        if let bytes = port.claim(transfer: e.transfer) {
+            deliver(bytes, transfer: e.transfer, from: e.peerWireId, over: e.connection)
         }
     }
 
@@ -512,8 +523,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     }
 
     /// A complete message from the mailbox: hostile until the envelope decoder and the checks
-    /// below accept it.
-    private func deliver(_ bytes: [UInt8], transfer: UInt64) {
+    /// below accept it. `sender` and `scope` are the peer and the connection it came over.
+    private func deliver(_ bytes: [UInt8], transfer: UInt64, from sender: UInt32?, over scope: UInt64?) {
         func drop(_ cause: String) { diagnosticsState.droppedEnvelopes[cause, default: 0] += 1 }
         if terminal { return drop("afterDisconnect") }
         guard bytes.count <= ChatEnvelope.maxAnyEncodedLength else { return drop("oversize") }
@@ -525,14 +536,14 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         } catch {
             return drop("envelope")
         }
-        guard let peer = connectionPeer, envelope.senderId == Self.wireBytes(peer) else {
+        guard let sender, let scope, envelope.senderId == Self.wireBytes(sender) else {
             return drop("senderMismatch")
         }
         guard !deliveredIds.contains(envelope.messageId) else { return drop("duplicate") }
         // An id already used by one of our own messages would make two rows with one key.
         let idHex = Self.hex(envelope.messageId)
         guard !outgoing.contains(where: { $0.idHex == idHex }) else { return drop("idCollision") }
-        let last = lastDeliveredSequence[envelope.senderId] ?? 0
+        let last = lastDeliveredSequence[scope] ?? 0
         guard envelope.sequence > last else { return drop("staleSequence") }
         // A forged envelope with a huge sequence would make every later real one stale.
         guard envelope.sequence - last <= Self.maxSequenceJump else { return drop("sequenceJump") }
@@ -540,7 +551,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             // No retransmission exists below this layer: a skipped sequence will not arrive later.
             emit(.messageGap(fromSequence: last + 1, toSequence: envelope.sequence - 1))
         }
-        lastDeliveredSequence[envelope.senderId] = envelope.sequence
+        lastDeliveredSequence[scope] = envelope.sequence
         deliveredIds.insert(envelope.messageId)
         let message = ChatMessage(
             id: envelope.messageId, sequence: envelope.sequence, direction: .incoming,
@@ -549,7 +560,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             status: .delivered)
         diagnosticsState.inbound.append(
             .init(
-                messageIdHex: Self.hex(envelope.messageId), sequence: envelope.sequence,
+                messageIdHex: idHex, sequence: envelope.sequence,
                 senderIdHex: Self.hex(envelope.senderId), envelopeSHA256: Self.hex(Self.sha256(bytes)),
                 envelopeBytes: bytes.count, linkTransfer: transfer))
         emit(.messageReceived(message))

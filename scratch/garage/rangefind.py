@@ -103,30 +103,40 @@ def arrivals(rx, rising, max_count, mask_around=None):
     A device's own chirp is far louder at its own microphone than the other
     device's, and a loud chirp of the wrong shape still leaves a low smear in
     this correlation. ``mask_around`` (arrivals of the loud shape) blanks those
-    stretches so the smear is not mistaken for a quiet chirp.
+    stretches so the smear is not mistaken for a quiet chirp; no arrival is
+    reported inside one. A peak at the recording's very edge cannot be placed
+    between samples, so that chirp is passed over.
     """
     mf = envelope(rx, rising)
     work = mf.copy()
+    blanked = np.zeros(len(mf), dtype=bool)
     if mask_around is not None:
         blank = int((CHIRP_S + 0.015) * SR)
         for t in mask_around:
-            work[max(0, int(t) - blank):int(t) + blank] = 0.0
+            blanked[max(0, int(t) - blank):max(0, int(t) + blank)] = True
+    work[blanked] = 0.0
     floor = 8.0 * np.median(mf)
     period = MAC_PERIOD_S if rising else PERIOD_S
     guard = int(0.4 * period * SR)
     found = []
-    for _ in range(max_count):
+    while len(found) < max_count:
         peak = int(np.argmax(work))
-        if work[peak] < floor or peak < 2 or peak > len(mf) - 2:
+        if work[peak] < floor or work[peak] == 0.0:
             break
+        if peak < 2 or peak > len(mf) - 2:
+            work[max(0, peak - guard):peak + guard] = 0.0
+            continue
         lo = max(1, peak - int(FIRST_ARRIVAL_LOOKBACK_S * SR))
         first = peak
         for i in range(lo, peak):
-            if mf[i] >= FIRST_ARRIVAL_FRACTION * mf[peak] and mf[i] >= mf[i - 1] and mf[i] >= mf[i + 1]:
+            if not blanked[i] and mf[i] >= FIRST_ARRIVAL_FRACTION * mf[peak] and mf[i] >= mf[i - 1] and mf[i] >= mf[i + 1]:
                 first = i
                 break
         a, b, c = mf[first - 1], mf[first], mf[first + 1]
-        denom = a - 2 * b + c
+        # Placed between samples only at a true peak, which the start of a stretch cleared above need not be,
+        # with both neighbors outside the blanks. Then it moves by at most half a sample.
+        placed = b >= a and b >= c and not blanked[first - 1] and not blanked[first + 1]
+        denom = a - 2 * b + c if placed else 0.0
         found.append(first + (0.5 * (a - c) / denom if denom < 0 else 0.0))
         work[max(0, peak - guard):peak + guard] = 0.0
     return np.sort(np.array(found))

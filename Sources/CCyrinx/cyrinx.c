@@ -6,6 +6,7 @@
 #include "cyrinx_version_internal.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -531,6 +532,22 @@ static int cyrinx_send_internal(cyrinx_session_t *session, cyrinx_frame_type_t f
     return rc;
 }
 
+/* value * scale truncated toward zero and held to [low, high]; 0 for a NaN. Converting an out-of-range float
+ * to an integer is undefined in C, and in practice wraps a large measurement to an unrelated small one. */
+static int32_t cyrinx_scale_report_field(float value, float scale, int32_t low, int32_t high) {
+    float scaled = value * scale;
+    if (isnan(scaled)) {
+        return 0;
+    }
+    if (scaled <= (float)low) {
+        return low;
+    }
+    if (scaled >= (float)high) {
+        return high;
+    }
+    return (int32_t)scaled;
+}
+
 static void cyrinx_encode_ack_report(const cyrinx_channel_report_t *report,
                                      uint8_t out[CYRINX_ACK_REPORT_PAYLOAD_BYTES]) {
     memset(out, 0, CYRINX_ACK_REPORT_PAYLOAD_BYTES);
@@ -538,10 +555,10 @@ static void cyrinx_encode_ack_report(const cyrinx_channel_report_t *report,
         return;
     }
 
-    int16_t snr = (int16_t)(report->snr_db * 10.0f);
-    int16_t evm = (int16_t)(report->evm_pct * 10.0f);
-    int16_t cfo = (int16_t)(report->cfo_hz * 10.0f);
-    uint16_t per = (uint16_t)(report->per_2s * 1000.0f);
+    int16_t snr = (int16_t)cyrinx_scale_report_field(report->snr_db, 10.0f, INT16_MIN, INT16_MAX);
+    int16_t evm = (int16_t)cyrinx_scale_report_field(report->evm_pct, 10.0f, INT16_MIN, INT16_MAX);
+    int16_t cfo = (int16_t)cyrinx_scale_report_field(report->cfo_hz, 10.0f, INT16_MIN, INT16_MAX);
+    uint16_t per = (uint16_t)cyrinx_scale_report_field(report->per_2s, 1000.0f, 0, UINT16_MAX);
 
     cyrinx_write_u16_be(out + 0, (uint16_t)snr);
     cyrinx_write_u16_be(out + 2, (uint16_t)evm);
@@ -856,7 +873,8 @@ int cyrinx_send_stream(cyrinx_session_t *session, const uint8_t *data, size_t le
 
         uint16_t seq = session->next_tx_seq++;
 
-        uint8_t attempts = 0;
+        /* Wider than the limit, so a limit of 255 is reached too. */
+        uint32_t attempts = 0;
         int rc = CYRINX_OK;
         bool delivered = false;
 

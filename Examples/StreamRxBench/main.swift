@@ -9,7 +9,9 @@
 // sent, in order, so a run also reports duplicate, missing and reordered deliveries.
 //
 //   swift run -c release cyrinx-stream-rx-bench [--profile 3] [--frames 40] [--channels 1]
-//       [--chunk 480] [--repeats 5] [--json PATH]
+//       [--chunk 480] [--repeats 5] [--json PATH] [--min-rtf 4]
+//
+// --min-rtf fails the run when any repeat is slower than that many times real time.
 import CCyrinx
 import CRealtimeProbe
 import Foundation
@@ -21,6 +23,7 @@ struct Options {
     var chunk = 480
     var repeats = 5
     var json: String?
+    var minimumFactor = 0.0
 
     init(_ arguments: [String]) {
         var index = 1
@@ -43,6 +46,11 @@ struct Options {
             case "--chunk": chunk = positive(Int(CYRINX_STREAM_RX_MAX_CHUNK_FRAMES))
             case "--repeats": repeats = positive()
             case "--json": json = value
+            case "--min-rtf":
+                guard let parsed = Double(value), parsed.isFinite, parsed > 0 else {
+                    fail("--min-rtf needs a positive number, got \(value)")
+                }
+                minimumFactor = parsed
             default: fail("unknown option \(flag)")
             }
             index += 2
@@ -341,3 +349,6 @@ if let path = options.json {
 }
 // The real-time push path must not touch the allocator; the measurements are kept either way.
 if pushAllocations != 0 { fail("push path made \(pushAllocations) allocator calls") }
+if slowest.factor < options.minimumFactor {
+    fail(String(format: "slowest run %.2fx real time, %.2fx needed", slowest.factor, options.minimumFactor))
+}

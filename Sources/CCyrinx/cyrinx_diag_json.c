@@ -284,10 +284,10 @@ static void put_bool(json_writer *w, bool value) {
     put_text(w, value ? "true" : "false");
 }
 
-/* One pass over a bundle that cyrinx_diag_bundle_open accepted. */
-static void write_bundle_json(json_writer *w, const uint8_t *data, size_t length,
-                              const cyrinx_diag_bundle_info_t *info,
-                              const cyrinx_diag_bundle_manifest_t *manifest) {
+/* One pass over a parsed bundle. */
+static void write_bundle_json(json_writer *w, const uint8_t *data, const diag_parsed_bundle *bundle) {
+    const cyrinx_diag_bundle_info_t *info = &bundle->info;
+    const cyrinx_diag_bundle_manifest_t *manifest = &bundle->manifest;
     bool first = true;
     put(w, "{", 1);
     put_key(w, "format", &first);
@@ -310,12 +310,8 @@ static void write_bundle_json(json_writer *w, const uint8_t *data, size_t length
     put_key(w, "sources", &first);
     put(w, "[", 1);
     for (uint32_t s = 0; s < info->source_count; ++s) {
-        size_t offset = 0;
-        size_t records_length = 0;
-        if (cyrinx_diag_bundle_records(data, length, s, &offset, &records_length) != CYRINX_STATUS_OK) {
-            continue; /* not reached for an opened bundle */
-        }
-        const uint8_t *records = data + offset;
+        const uint8_t *records = data + bundle->records_offset[s];
+        const size_t records_length = (size_t)bundle->records_length[s];
         bool source_first = true;
         put(w, s == 0u ? "{" : ",{", s == 0u ? 1u : 2u);
         put_key(w, "source_index", &source_first);
@@ -346,29 +342,27 @@ static void write_bundle_json(json_writer *w, const uint8_t *data, size_t length
     put_key(w, "raw_sections", &first);
     put(w, "[", 1);
     for (uint32_t r = 0; r < info->raw_count; ++r) {
-        cyrinx_diag_raw_info_t raw;
-        memset(&raw, 0, sizeof(raw));
-        raw.struct_size = CYRINX_DIAG_RAW_INFO_V1_SIZE;
-        raw.abi_version = CYRINX_DIAG_RAW_INFO_ABI_VERSION;
-        if (cyrinx_diag_bundle_raw(data, length, r, &raw) != CYRINX_STATUS_OK) {
-            continue;
+        const cyrinx_diag_raw_info_t *raw = &bundle->raw[r];
+        uint8_t digest[32] = {0};
+        if (w->out != NULL) { /* measuring needs only the digest's length */
+            cyrinx_sha256(data + raw->offset, (size_t)raw->length, digest);
         }
         bool raw_first = true;
         put(w, r == 0u ? "{" : ",{", r == 0u ? 1u : 2u);
         put_key(w, "content", &raw_first);
-        put_u64(w, raw.content);
+        put_u64(w, raw->content);
         put_key(w, "source_id", &raw_first);
-        put_u64(w, raw.source_id);
+        put_u64(w, raw->source_id);
         put_key(w, "start", &raw_first);
-        put_u64(w, raw.start);
+        put_u64(w, raw->start);
         put_key(w, "channels", &raw_first);
-        put_u64(w, raw.channels);
+        put_u64(w, raw->channels);
         put_key(w, "sample_rate", &raw_first);
-        put_u64(w, raw.sample_rate);
+        put_u64(w, raw->sample_rate);
         put_key(w, "bytes", &raw_first);
-        put_u64(w, raw.length);
+        put_u64(w, raw->length);
         put_key(w, "sha256", &raw_first);
-        put_hex(w, raw.sha256, 32);
+        put_hex(w, digest, 32);
         put(w, "}", 1);
     }
     put(w, "]}\n", 3);
@@ -394,25 +388,14 @@ cyrinx_abi_status_t cyrinx_diag_bundle_to_json(const uint8_t *data, size_t lengt
     if (out != NULL && ranges_overlap(data, length, out, out_capacity)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    cyrinx_diag_bundle_info_t info;
-    memset(&info, 0, sizeof(info));
-    info.struct_size = CYRINX_DIAG_BUNDLE_INFO_V1_SIZE;
-    info.abi_version = CYRINX_DIAG_BUNDLE_INFO_ABI_VERSION;
-    cyrinx_abi_status_t status = cyrinx_diag_bundle_open(data, length, &info);
-    if (status != CYRINX_STATUS_OK) {
-        return status;
-    }
-    cyrinx_diag_bundle_manifest_t manifest;
-    memset(&manifest, 0, sizeof(manifest));
-    manifest.struct_size = CYRINX_DIAG_BUNDLE_MANIFEST_V1_SIZE;
-    manifest.abi_version = CYRINX_DIAG_BUNDLE_MANIFEST_ABI_VERSION;
-    status = cyrinx_diag_bundle_manifest(data, length, &manifest);
+    diag_parsed_bundle bundle;
+    cyrinx_abi_status_t status = cyrinx_diag_internal_bundle_parse(data, length, true, &bundle);
     if (status != CYRINX_STATUS_OK) {
         return status;
     }
     /* Measure first, so a refused call writes nothing but the size. */
     json_writer measure = {NULL, 0u, 0u};
-    write_bundle_json(&measure, data, length, &info, &manifest);
+    write_bundle_json(&measure, data, &bundle);
     if (measure.pos > CYRINX_DIAG_JSON_MAX_BYTES) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
     }
@@ -421,7 +404,7 @@ cyrinx_abi_status_t cyrinx_diag_bundle_to_json(const uint8_t *data, size_t lengt
         return CYRINX_STATUS_ERR_BUFFER_TOO_SMALL;
     }
     json_writer w = {out, out_capacity, 0u};
-    write_bundle_json(&w, data, length, &info, &manifest);
+    write_bundle_json(&w, data, &bundle);
     *out_bytes = (size_t)w.pos;
     return CYRINX_STATUS_OK;
 }

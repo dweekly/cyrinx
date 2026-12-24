@@ -83,6 +83,7 @@ enum SRX {
         }
     }
 
+    /// A profile of the whole registry, desk profiles 11 to 16 included.
     static func profile(_ id: UInt32) -> cyrinx_profile_v2_t? {
         C3V2.registered(id)
     }
