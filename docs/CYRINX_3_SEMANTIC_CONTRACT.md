@@ -346,10 +346,10 @@ or a refusal is `unconfirmed`, whatever ended it (a timeout, spent retries, the
 end of the connection, a local close or stop), unless loss is proven. Loss is
 proven only by an acknowledgement that names a missing part and that the
 receiver composed after every data frame of the message can have been decoded.
-A local close or stop that finds loss proven, or the last frame still rendering,
-leaves the message `cancelled`.
 With that proof the outcome is `partial` when some part was acknowledged and
-`failed` otherwise. An acknowledgement that merely arrived after the last frame
+`failed` otherwise, except that a local close or stop leaves the message
+`cancelled`, as it does when the last frame is still rendering. An
+acknowledgement that merely arrived after the last frame
 proves nothing: the receiver may have composed it earlier. This replaces the
 earlier rule, under which the timeout was `failed(timeout)` (decided 2026-12-24,
 issue #220). It also takes precedence for such a message where sections 3, 5

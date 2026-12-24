@@ -7,7 +7,8 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
 private let unconfirmed = CYRINX_SESSION_OUTCOME_UNCONFIRMED
 private let failed = CYRINX_SESSION_OUTCOME_FAILED
 private let partial = CYRINX_SESSION_OUTCOME_PARTIAL
-private let (grantType, returnType, ackType): (UInt8, UInt8, UInt8) = (4, 6, 8)
+private let ackType: UInt8 = 8
+private let (grantType, returnType): (UInt8, UInt8) = (4, 6)
 private let latency: UInt64 = 2000  // the default turn_latency_ticks
 
 private let oneBlock = BulkGeometry(profile: 14, blockBytes: 256, blocks: 1)
