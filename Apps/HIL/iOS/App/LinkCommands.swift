@@ -14,7 +14,8 @@
     ///
     /// Keys: CYRINX_TX_PROFILE (14) and CYRINX_RX_PROFILE (12), the phone's side of the Mac
     /// tool's defaults; CYRINX_SEED, CYRINX_SPEAKERS, CYRINX_CAPTURE, CYRINX_MIC, CYRINX_PATTERN,
-    /// CYRINX_LINGER (6 s after delivery), CYRINX_OUT. Outputs in Documents: OUT.events.jsonl,
+    /// CYRINX_LINGER (6 s after the message each way ended), CYRINX_OUT. Outputs in Documents:
+    /// OUT.events.jsonl,
     /// OUT.received-<transfer>.bin, OUT.summary.json (with the session report and the timing
     /// anchors). Debug builds only (see StreamCommands). Never changes a volume.
     enum LinkCommands {
@@ -48,7 +49,9 @@
                 return generatedMessage(count)
             }
             guard let text = env["CYRINX_SEND_TEXT"] else { return nil }
-            guard text.utf8.count <= maxMessageBytes else { throw StreamCommands.Failure("CYRINX_SEND_TEXT too long") }
+            guard (1...maxMessageBytes).contains(text.utf8.count) else {
+                throw StreamCommands.Failure("CYRINX_SEND_TEXT needs 1 to \(maxMessageBytes) bytes")
+            }
             return Array(text.utf8)
         }
 
@@ -69,8 +72,12 @@
             -> [String: Any]
         {
             let seconds = try StreamCommands.seconds(env, default: 240)
-            let linger = Double(env["CYRINX_LINGER"] ?? "6") ?? 6
-            let out = try StreamCommands.name(env, "CYRINX_OUT", default: "link")
+            let linger = Double(env["CYRINX_LINGER"] ?? "6") ?? .nan
+            guard (0...3_600).contains(linger) else {
+                throw StreamCommands.Failure("CYRINX_LINGER needs a number of seconds in 0...3600")
+            }
+            let out = try StreamCommands.outputPrefix(env, default: "link")
+            let message = try message(env)
             let tx: UInt32 = try StreamCommands.integer(env, "CYRINX_TX_PROFILE", default: 14)
             let rx: UInt32 = try StreamCommands.integer(env, "CYRINX_RX_PROFILE", default: 12)
             var seed: UInt64 = try StreamCommands.integer(env, "CYRINX_SEED", default: 0)
@@ -81,16 +88,19 @@
             let session = try StreamCommands.session(env)
             let route = try LiveLinkAudioIO.plan(
                 speakers: try StreamCommands.choice(env, "CYRINX_SPEAKERS", default: .both),
-                capture: try StreamCommands.choice(env, "CYRINX_CAPTURE", default: .automatic), session: session)
+                capture: try StreamCommands.choice(env, "CYRINX_CAPTURE", default: .automatic),
+                session: session)
             log("link route: \(route.summary)")
             var configuration = config(tx: tx, rx: rx, channels: route.captureChannels.count, seed: seed)
             let flags = env["CYRINX_BEST_EFFORT"] == "1" ? CYRINX_LINK_SEND_BEST_EFFORT : 0
             let endpoint = try LinkEndpoint(
-                label: "phone", config: &configuration, out: out, message: try message(env), flags: flags, log: log)
+                label: "phone", config: &configuration, out: out, message: message, flags: flags,
+                log: log)
             let audio = try LiveLinkAudioIO(link: endpoint.link, route: route, session: session)
+            defer { audio.stop() }  // also after an error; stopping twice does nothing
             try audio.start()
             if let report = audio.sessionReport() { log("link session: \(report.summary)") }
-            _ = cyrinx_link_start(endpoint.link, nil)
+            try endpoint.start()
             let started = Date()
             var doneAt: Date?
             var notices: UInt32 = 0
@@ -109,12 +119,14 @@
                 Thread.sleep(forTimeInterval: 0.01)
             }
             let timing = audio.timing()
+            let interrupted = audio.isInterrupted
             audio.stop()
             let counters = audio.counters()
             var summary = endpoint.summary(seed: seed)
             summary["route"] = route.summary
             summary["seconds"] = Date().timeIntervalSince(started)
             summary["notices"] = notices
+            summary["interrupted_at_end"] = interrupted
             summary["capture_frames"] = counters.captureFrames
             summary["render_frames"] = counters.renderFrames
             summary["capture_max_frames"] = counters.captureMaxFrames
@@ -123,7 +135,9 @@
             if let timing { summary["timing"] = Report.timing(timing) }
             if let report = audio.sessionReport() { summary["session"] = Report.session(report) }
             try Documents.writeJSON(summary, to: out + ".summary.json")
-            log("link done: delivered=\(endpoint.delivered) seconds=\(summary["seconds"] ?? 0)")
+            log(
+                "link done: sent=\(endpoint.confirmed) received=\(endpoint.received) seconds=\(summary["seconds"] ?? 0)"
+            )
             return summary
         }
 
@@ -132,21 +146,24 @@
         /// Two links in this process through a simulated channel (each end hears the other 10 ms
         /// late at half amplitude, a 35 ms echo, itself, and a little noise), as
         /// `cyrinx-air-link --dry-run` does. No audio. CYRINX_SECONDS bounds simulated time.
-        private static func selftest(_ env: [String: String], log: @escaping @Sendable (String) -> Void) throws
+        private static func selftest(_ env: [String: String], log: @escaping @Sendable (String) -> Void)
+            throws
             -> [String: Any]
         {
             let limit = Int(try StreamCommands.seconds(env, default: 300) * 48_000)
-            let out = try StreamCommands.name(env, "CYRINX_OUT", default: "link_selftest")
+            let out = try StreamCommands.outputPrefix(env, default: "link_selftest")
             var configA = config(tx: 14, rx: 12, channels: 1, seed: 3)
             var configB = config(tx: 12, rx: 14, channels: 1, seed: 4)
             let a = try LinkEndpoint(
                 label: "phone", config: &configA, out: out + ".phone",
-                message: try message(env) ?? Array("hello from the phone (selftest)".utf8), flags: 0, log: log)
+                message: try message(env) ?? Array("hello from the phone (selftest)".utf8), flags: 0, log: log
+            )
             let b = try LinkEndpoint(
-                label: "peer", config: &configB, out: out + ".peer", message: Array("hello back (selftest)".utf8),
+                label: "peer", config: &configB, out: out + ".peer",
+                message: Array("hello back (selftest)".utf8),
                 flags: 0, log: log)
-            _ = cyrinx_link_start(a.link, nil)
-            _ = cyrinx_link_start(b.link, nil)
+            try a.start()
+            try b.start()
             let channel = SimulatedChannel()
             let started = Date()
             var position = 0
@@ -159,13 +176,16 @@
                 if doneAt == nil && a.finished && b.finished { doneAt = position }
                 if let doneAt, position - doneAt >= 6 * 48_000 { break }
             }
+            // Each message has its receipt, and the other end holds exactly its bytes.
+            let passed = a.confirmed && b.confirmed && a.holds(b.message) && b.holds(a.message)
             let summary: [String: Any] = [
-                "simulated_seconds": Double(position) / 48_000, "wall_seconds": Date().timeIntervalSince(started),
-                "ends": [a.summary(seed: 3), b.summary(seed: 4)], "passed": a.delivered && b.delivered,
+                "simulated_seconds": Double(position) / 48_000,
+                "wall_seconds": Date().timeIntervalSince(started),
+                "ends": [a.summary(seed: 3), b.summary(seed: 4)], "passed": passed,
             ]
             try Documents.writeJSON(summary, to: out + ".summary.json")
-            log("link_selftest done: phone delivered=\(a.delivered) peer delivered=\(b.delivered)")
-            guard a.delivered && b.delivered else { throw StreamCommands.Failure("a message was not delivered") }
+            log("link_selftest done: passed=\(passed) receipts: phone=\(a.confirmed) peer=\(b.confirmed)")
+            guard passed else { throw StreamCommands.Failure("a message or its receipt did not arrive") }
             return summary
         }
     }
@@ -221,12 +241,15 @@
         private let out: String
         private let events: EventLog
         private let log: (String) -> Void
-        private let message: [UInt8]?
+        let message: [UInt8]?
         private let flags: UInt32
+        private var startCommand: UInt64 = 0
         private var sentCommand: UInt64 = 0
         private(set) var outboundOutcome: UInt32?
         private(set) var inbound: [(outcome: UInt32, sha: String, bytes: UInt64)] = []
         private(set) var stopped = false
+        /// SHA-256 of every message taken from the link, over the bytes taken.
+        private var claimed: [String] = []
         private var connectedAt: UInt64?
         private var discoveredAt: UInt64?
 
@@ -234,12 +257,16 @@
             "none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled",
             "unconfirmed",
         ]
-        static let states = ["none", "accepted", "rendering", "rendered", "awaiting-receipt", "receiving", "terminal"]
+        static let states = [
+            "none", "accepted", "rendering", "rendered", "awaiting-receipt", "receiving", "terminal",
+        ]
 
         init(
             label: String, config: inout cyrinx_link_config_t, out: String, message: [UInt8]?, flags: UInt32,
             log: @escaping (String) -> Void
         ) throws {
+            // First, so that a failure here leaves no link behind.
+            events = try EventLog(out + ".events.jsonl")
             var created: OpaquePointer?
             let status = cyrinx_link_create(&config, &created)
             guard status == CYRINX_STATUS_OK, let created else {
@@ -251,14 +278,23 @@
             self.message = message
             self.flags = flags
             self.log = log
-            events = try EventLog(Documents.url(out + ".events.jsonl"))
         }
 
         deinit { cyrinx_link_destroy(link) }
 
-        var delivered: Bool {
-            outboundOutcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED
-                || inbound.contains { $0.outcome == CYRINX_LINK_OUTCOME_RECEIVED }
+        /// This end's message got its receipt.
+        var confirmed: Bool { outboundOutcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED }
+
+        /// A whole message arrived and was taken.
+        var received: Bool { !claimed.isEmpty }
+
+        func holds(_ message: [UInt8]?) -> Bool { message.map { claimed.contains(sha256($0)) } ?? false }
+
+        func start() throws {
+            let status = cyrinx_link_start(link, &startCommand)
+            guard status == CYRINX_STATUS_OK else {
+                throw StreamCommands.Failure("cyrinx_link_start: status \(status)")
+            }
         }
 
         var finished: Bool { (message == nil || outboundOutcome != nil) && !inbound.isEmpty }
@@ -268,13 +304,16 @@
         }
 
         func service() throws {
-            _ = cyrinx_link_service(link)
+            let status = cyrinx_link_service(link)
             var event = cyrinx_link_event_t()
             while true {
                 event.struct_size = CYRINX_LINK_EVENT_V1_SIZE
                 event.abi_version = CYRINX_LINK_ABI_VERSION
                 guard cyrinx_link_poll_event(link, &event) == CYRINX_STATUS_OK else { break }
                 try handle(event)
+            }
+            guard status == CYRINX_STATUS_OK else {
+                throw StreamCommands.Failure("cyrinx_link_service: status \(status)")
             }
         }
 
@@ -309,19 +348,32 @@
                         outboundOutcome = e.outcome
                     } else {
                         inbound.append((e.outcome, digest, e.bytes))
-                        if e.outcome == CYRINX_LINK_OUTCOME_RECEIVED { try claim(e.transfer, bytes: e.bytes, into: &record) }
+                        if e.outcome == CYRINX_LINK_OUTCOME_RECEIVED {
+                            try claim(e.transfer, bytes: e.bytes, into: &record)
+                        }
                     }
                 }
+            case CYRINX_LINK_EVENT_COMMAND_REJECTED:
+                record["command"] = e.command
+                record["status"] = e.status
+                record["reason"] = e.reason
             default:
                 record["value"] = e.value
             }
-            let line = record.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            let line = record.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(
+                separator: " ")
             // Peer-supplied text reaches the log only escaped; the JSON keeps it raw.
             log("link event: " + LiveLinkText.terminalSafe(line))
             try events.write(record)
+            if e.kind == CYRINX_LINK_EVENT_COMMAND_REJECTED, [startCommand, sentCommand].contains(e.command) {
+                let what = e.command == startCommand ? "start" : "message"
+                throw StreamCommands.Failure("\(label): the link refused the \(what): status \(e.status)")
+            }
         }
 
-        private func claim(_ transfer: UInt64, bytes expected: UInt64, into record: inout [String: Any]) throws {
+        private func claim(_ transfer: UInt64, bytes expected: UInt64, into record: inout [String: Any])
+            throws
+        {
             var length = 0
             var bytes = [UInt8](repeating: 0, count: max(Int(clamping: expected), 1))
             let status = bytes.withUnsafeMutableBufferPointer {
@@ -332,9 +384,10 @@
                 return
             }
             bytes = Array(bytes.prefix(length))
+            claimed.append(sha256(bytes))
             record["claimed_sha256"] = sha256(bytes)
             if let text = String(bytes: bytes, encoding: .utf8), text.count <= 200 { record["text"] = text }
-            try Data(bytes).write(to: try Documents.url("\(out).received-\(transfer).bin"))
+            try Documents.write(Data(bytes), to: "\(out).received-\(transfer).bin")
         }
 
         private func sendOnce() throws {
@@ -342,20 +395,23 @@
             let status = message.withUnsafeBufferPointer {
                 cyrinx_link_send(link, $0.baseAddress, $0.count, flags, &sentCommand)
             }
-            guard status == CYRINX_STATUS_OK else { throw StreamCommands.Failure("cyrinx_link_send: status \(status)") }
+            guard status == CYRINX_STATUS_OK else {
+                throw StreamCommands.Failure("cyrinx_link_send: status \(status)")
+            }
             log("link send: end=\(label) bytes=\(message.count) sha256=\(sha256(message))")
         }
 
         func summary(seed: UInt64) -> [String: Any] {
             var s: [String: Any] = [
-                "end": label, "seed": seed, "delivered": delivered,
+                "end": label, "seed": seed, "receipt_confirmed": confirmed, "received": received,
+                "claimed_sha256": claimed,
                 "inbound": inbound.map {
                     ["outcome": Self.name(Self.outcomes, $0.outcome), "sha256": $0.sha, "bytes": $0.bytes]
                 },
             ]
             if let discoveredAt { s["discovered_ms"] = discoveredAt }
             if let connectedAt { s["connected_ms"] = connectedAt }
-            if let message {
+            if let message, sentCommand != 0 {
                 s["sent_sha256"] = sha256(message)
                 s["sent_bytes"] = message.count
             }

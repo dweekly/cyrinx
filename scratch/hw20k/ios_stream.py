@@ -17,13 +17,17 @@ Acoustic bench only, phone backend, under the bench audio lock (harness.py):
   ios_stream.py --device D17P pair --direction i2m --profile 8
   ios_stream.py --device D17P link --seconds 240 --mac-text "hello from the Mac"
 
-`pair` sends one frame of generated payload each way between the Mac's cyrinx-air-send /
-cyrinx-air-receive (release builds under .build/release) and the phone, and passes when the
-receiver's payload SHA-256 equals the sender's. Every run writes its pulled files and a
-summary under artifacts/ios-stream/<run> (not tracked).
+`pair` sends one full frame of generated payload in the direction given, between the Mac's
+cyrinx-air-send / cyrinx-air-receive (release builds under .build/release) and the phone. It
+passes when both ends finished without error and the frame received has the SHA-256 of the one
+sent. `link` passes when each end holds exactly the other's text, both have their receipts and
+the Mac's tool ended without error. Every launch carries a fresh request id, and only a result
+with that id is accepted. Every run writes a summary under artifacts/ios-stream/<run> (not
+tracked).
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -32,6 +36,7 @@ import struct
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -56,6 +61,14 @@ def payload(seed, index, length):
         out += digest[: length - len(out)]
         counter += 1
     return bytes(out)
+
+
+def parse_result(path):
+    """The result in the file, or None when there is none that can be read yet."""
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
 
 
 class Simulator:
@@ -88,7 +101,7 @@ class Simulator:
 
     def read_result(self):
         path = self.container() / "result.json"
-        return json.loads(path.read_text()) if path.exists() else None
+        return parse_result(path)
 
 
 class Phone:
@@ -131,27 +144,58 @@ class Phone:
             self.pull("result.json", local)
         except RuntimeError:
             return None
-        data = json.loads(local.read_text())
-        return None if data.get("stale") else data
+        return parse_result(local)
 
 
-def command(backend, scratch, env, timeout):
-    """Launch one command and wait for its result.json."""
+def start(backend, scratch, env):
+    """Launch one command and return the request id its result will carry."""
     if isinstance(backend, Phone):
         backend.clear_result(scratch)
     else:
         backend.clear_result()
-    backend.launch(env)
+    request = uuid.uuid4().hex
+    backend.launch({**env, "CYRINX_REQUEST": request})
+    return request
+
+
+def finish(backend, scratch, name, request, timeout):
+    """Wait for the result of that request; raise unless the command did all it was asked."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         time.sleep(2)
         result = backend.read_result(scratch) if isinstance(backend, Phone) else backend.read_result()
-        if result and result.get("cmd") == env["CYRINX_CMD"]:
-            (scratch / f"{env['CYRINX_CMD']}.result.json").write_text(json.dumps(result, indent=2))
+        if result and result.get("request") == request:
+            (scratch / f"{name}.result.json").write_text(json.dumps(result, indent=2))
             if not result.get("ok"):
-                raise RuntimeError(f"{env['CYRINX_CMD']} failed: {result.get('err') or result.get('refused')}")
+                raise RuntimeError(f"{name} failed: {result.get('err')}")
             return result
-    raise TimeoutError(f"{env['CYRINX_CMD']}: no result within {timeout} s")
+    raise TimeoutError(f"{name}: no result within {timeout} s (a Release build refuses commands and writes none)")
+
+
+def command(backend, scratch, env, timeout):
+    return finish(backend, scratch, env["CYRINX_CMD"], start(backend, scratch, env), timeout)
+
+
+@contextlib.contextmanager
+def mac_process(cmd, log):
+    """A Mac tool running beside the phone's command. It is ended on the way out if it still
+    runs, so it cannot play or record after the bench lock is released."""
+    with open(log, "w") as out:
+        process = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def printed_hashes(text):
+    return [line.split("sha256=")[1].split()[0] for line in text.splitlines() if "sha256=" in line]
 
 
 def scratch_dir(label):
@@ -169,8 +213,8 @@ def roundtrip(backend, args):
                                     str(args.profile), "CYRINX_OUT": "rtrx"}, timeout=300)
     expected = tx["sha256"]
     generated = [hashlib.sha256(payload(1, i, tx["payload_bytes"])).hexdigest() for i in range(3)]
-    ok = rx["frame_sha256"] == expected == generated
-    print(f"roundtrip: sent {expected}\n  decoded {rx['frame_sha256']}\n  host generator agrees: "
+    ok = rx["frame_sha256"] == tx["frame_sha256"] and expected == generated
+    print(f"roundtrip: sent {tx['frame_sha256']}\n  decoded {rx['frame_sha256']}\n  host generator agrees: "
           f"{generated == expected}\n  {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
@@ -207,35 +251,30 @@ def pair(backend, args):
     scratch = scratch_dir(f"pair-{args.direction}")
     with H.exclusive_android_audio_lock(f"ios_stream pair {args.direction}"):
         if args.direction == "m2i":
-            backend.clear_result(scratch)
-            backend.launch({"CYRINX_CMD": "stream_rx", "CYRINX_PROFILE": str(args.profile),
-                            "CYRINX_SECONDS": str(args.seconds), "CYRINX_OUT": "m2i"})
+            # More than any profile's frame holds: one full frame of it is sent.
+            source = scratch / "payload.bin"
+            source.write_bytes(payload(1, 0, 1 << 16))
+            request = start(backend, scratch, {"CYRINX_CMD": "stream_rx", "CYRINX_PROFILE": str(args.profile),
+                                               "CYRINX_SECONDS": str(args.seconds), "CYRINX_OUT": "m2i"})
             time.sleep(4)  # session up and capturing before the Mac plays
             sent = run([mac_tool("cyrinx-air-send"), "--profile", str(args.profile), "--speakers", args.speakers,
-                        "--frames", "1"], timeout=120)
+                        "--file", str(source), "--frames", "1"], timeout=120)
             (scratch / "mac-send.txt").write_text(sent.stdout + sent.stderr)
-            result = None
-            deadline = time.time() + args.seconds + 60
-            while time.time() < deadline and not (result and result.get("cmd") == "stream_rx"):
-                time.sleep(3)
-                result = backend.read_result(scratch)
-            if not result:
-                raise TimeoutError("stream_rx produced no result")
-            sent_sha = [line.split("sha256=")[1].split()[0] for line in sent.stdout.splitlines() if "sha256=" in line]
-            got = result.get("frame_sha256", [])
+            result = finish(backend, scratch, "stream_rx", request, timeout=args.seconds + 60)
+            sent_sha, got = printed_hashes(sent.stdout), result.get("frame_sha256", [])
         else:
-            mac_out = scratch / "mac-rx"
-            receiver = subprocess.Popen([mac_tool("cyrinx-air-receive"), "--profile", str(args.profile),
-                                         "--seconds", str(args.seconds), "--out", str(mac_out)],
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            time.sleep(2)
-            result = command(backend, scratch, {"CYRINX_CMD": "stream_tx", "CYRINX_SINK": "speaker",
-                                                "CYRINX_PROFILE": str(args.profile), "CYRINX_FRAMES": "1",
-                                                "CYRINX_SEED": "1", "CYRINX_OUT": "i2m"}, timeout=120)
-            output, _ = receiver.communicate(timeout=args.seconds + 60)
-            (scratch / "mac-receive.txt").write_text(output)
-            sent_sha = result.get("sha256", [])
-            got = [line.split("sha256=")[1].split()[0] for line in output.splitlines() if "sha256=" in line]
+            log = scratch / "mac-receive.txt"
+            with mac_process([mac_tool("cyrinx-air-receive"), "--profile", str(args.profile), "--seconds",
+                              str(args.seconds), "--out", str(scratch / "mac-rx")], log) as receiver:
+                time.sleep(2)
+                result = command(backend, scratch, {"CYRINX_CMD": "stream_tx", "CYRINX_SINK": "speaker",
+                                                    "CYRINX_PROFILE": str(args.profile), "CYRINX_FRAMES": "1",
+                                                    "CYRINX_SEED": "1", "CYRINX_SPEAKERS": args.speakers,
+                                                    "CYRINX_OUT": "i2m"}, timeout=120)
+                code = receiver.wait(timeout=args.seconds + 60)
+            if code != 0:
+                raise RuntimeError(f"cyrinx-air-receive ended with {code}: see {log}")
+            sent_sha, got = result.get("frame_sha256", []), printed_hashes(log.read_text())
     ok = bool(sent_sha) and all(s in got for s in sent_sha)
     summary = {"direction": args.direction, "profile": args.profile, "sent": sent_sha, "received": got,
                "pass": ok, "phone": {k: result.get(k) for k in ("route", "session", "timing", "state")}}
@@ -250,17 +289,37 @@ def link(backend, args):
     import harness as H
 
     scratch = scratch_dir("link")
+    log = scratch / "mac-link.txt"
     with H.exclusive_android_audio_lock("ios_stream link"):
-        mac = subprocess.Popen([mac_tool("cyrinx-air-link"), "--send-text", args.mac_text, "--speakers",
-                                args.speakers, "--seconds", str(args.seconds), "--out", str(scratch / "mac")],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        result = command(backend, scratch, {"CYRINX_CMD": "link", "CYRINX_SECONDS": str(args.seconds),
-                                            "CYRINX_SEND_TEXT": args.phone_text, "CYRINX_OUT": "link"},
-                         timeout=args.seconds + 120)
-        output, _ = mac.communicate(timeout=args.seconds + 120)
-    (scratch / "mac-link.txt").write_text(output)
-    print(json.dumps({k: result.get(k) for k in ("delivered", "outbound_outcome", "inbound", "timing")}, indent=2))
-    return 0 if result.get("delivered") else 1
+        with mac_process([mac_tool("cyrinx-air-link"), "--send-text", args.mac_text, "--speakers", args.speakers,
+                          "--seconds", str(args.seconds), "--out", str(scratch / "mac")], log) as mac:
+            result = command(backend, scratch, {"CYRINX_CMD": "link", "CYRINX_SECONDS": str(args.seconds),
+                                                "CYRINX_SPEAKERS": args.speakers,
+                                                "CYRINX_SEND_TEXT": args.phone_text, "CYRINX_OUT": "link"},
+                             timeout=args.seconds + 120)
+            code = mac.wait(timeout=args.seconds + 120)
+    summary = link_summary(scratch / "mac", code, result, args.mac_text, args.phone_text)
+    (scratch / "summary.json").write_text(json.dumps(summary, indent=2))
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["pass"] else 1
+
+
+def link_summary(mac_dir, mac_exit, phone, mac_text, phone_text):
+    """Whether each end holds exactly the other's text and both got their receipts."""
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    path = mac_dir / "summary.json"
+    mac = json.loads(path.read_text()) if path.exists() else {}
+    mac_has = [digest(p.read_bytes()) for p in sorted(mac_dir.glob("received-*.bin"))]
+    checks = {
+        "mac_tool_ended_well": mac_exit == 0,
+        "mac_has_phone_text": digest(phone_text.encode()) in mac_has,
+        "phone_has_mac_text": digest(mac_text.encode()) in phone.get("claimed_sha256", []),
+        "mac_receipt": mac.get("outbound_outcome") == "receipt-confirmed",
+        "phone_receipt": phone.get("outbound_outcome") == "receipt-confirmed",
+    }
+    return {"pass": all(checks.values()), **checks, "mac_exit": mac_exit, "timing": phone.get("timing")}
 
 
 def main():

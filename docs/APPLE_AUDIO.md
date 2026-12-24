@@ -61,17 +61,17 @@ Device IO is stopped (`AudioOutputUnitStop`, synchronous) before any configurati
 | Call | Why | Cost |
 |---|---|---|
 | category `.playAndRecord` (required) | the only category with simultaneous capture and playback on the built-in route | by default it plays to the receiver (earpiece); handled by the next column's option and the override below |
-| mode `.measurement` (required) | "minimize the effect of system-supplied signal processing for input and/or output audio signals": no automatic gain or equalization; the voice modes (`.voiceChat`, `.videoChat`) instead select chat processing and Bluetooth HFP | the header: it "disables some dynamics processing on input and output resulting in a lower output playback level" |
+| mode `.measurement` (required) | "minimize the effect of system-supplied signal processing for input and/or output audio signals". The header does not promise that no gain or equalization is left; the voice modes (`.voiceChat`, `.videoChat`) instead select chat processing and Bluetooth HFP | the header: it "disables some dynamics processing on input and output resulting in a lower output playback level" |
 | option `.defaultToSpeaker`, and no other | speaker instead of receiver when nothing else is connected; no `.mixWithOthers` (other apps' audio would play into the microphone), no Bluetooth options (a headset microphone), no ducking | the session is non-mixable: activating it stops other apps' audio, and a higher-priority session (a call) interrupts it |
 | echo-cancelled input left off | `setPrefersEchoCancelledInput` is valid only with mode default and would process the input; the report records `isEchoCancelledInputEnabled` (iOS 18.2 and later) | none |
 | `setAllowHapticsAndSystemSoundsDuringRecording(false)` | the header's default, set explicitly so system sounds do not play while capturing | system sounds are silent while the link captures |
 | `setPrefersNoInterruptionsFromSystemAlerts(true)` | the header: with the "Banner" call style, ringtones and alerts do not interrupt | none; with "Full Screen" style, or once a call is accepted, the session is interrupted anyway |
 | `setPreferredSampleRate(48000)` | every registered profile runs at 48 kHz | a granted rate other than 48 kHz is refused by planning (`sampleRateMismatch`); nothing resamples |
-| `setPreferredIOBufferDuration(0.001)` | ask for the smallest buffer the system allows; the bridge accepts any callback length | more callbacks per second; the grant is reported, not assumed |
+| `setPreferredIOBufferDuration(0.001)` | ask for the smallest buffer the system allows; callbacks of any length up to `MaximumFramesPerSlice` (4,096 frames) are used, and a longer capture callback is counted as an error and its frames declared missing | more callbacks per second; the grant is reported, not assumed |
 | `setActive(true)` (required) | | interrupts non-mixable audio of other apps |
 | `setPreferredInput(built-in microphone)` (required) | never a headset or Bluetooth microphone | |
 | data source by orientation: bottom by default (`AudioSessionPreferences.microphone`: bottom, front, back, system default) | the bottom data source is the iPhone's primary microphone; the choice is the caller's | a source the device does not expose keeps the system's selection, recorded in the steps |
-| polar pattern: omnidirectional by default (`polarPattern`); `CaptureLayout.stereo` asks for `.stereo` and the portrait input orientation | an omnidirectional pattern is one capsule with no beamforming; cardioid, subcardioid and stereo combine microphones | an unsupported pattern keeps the source's selection, recorded; stereo without the stereo pattern leaves one channel, which planning refuses |
+| polar pattern: omnidirectional by default (`polarPattern`); `CaptureLayout.stereo` asks for `.stereo` and the portrait input orientation | an omnidirectional pattern is one capsule with no beamforming; cardioid, subcardioid and stereo combine microphones | an unsupported pattern keeps the source's selection, recorded; for stereo, planning checks that two channels were granted, not that the pattern is the stereo one; one channel is refused |
 | `setPreferredInputNumberOfChannels(1 or 2)` | | |
 | `overrideOutputAudioPort(.speaker)`, only when the route is not the built-in speaker alone | the receiver, wired headphones or a Bluetooth output would otherwise play the signal | the header: the override lasts until the next route change; the adapter re-applies it on restart |
 
@@ -94,7 +94,7 @@ An app has one audio session, so all links in a process share it through `AudioS
 - An interruption, a loss of media services or their reset voids every held claim before any link hears of it. A link that was told to wait for its caller keeps waiting, whatever happens to other links.
 - An automatic restart gets a new claim only when the interruption ended with the hint to resume. A caller's `start()` always tries.
 
-Session events become the bridge's notice bits through `AudioSessionWatch`, and the link handles them on its worker, as it does Core Audio listeners on macOS. What a notice means is read from the claim when it is handled, so a late notice about an interruption that is over changes nothing:
+Session events become the bridge's notice bits through `AudioSessionWatch`, and `StreamAudioLink` handles them on its worker, as it does Core Audio listeners on macOS; the "Link" column below is what it does. `LiveLinkAudioIO` only hands the notices to its caller (`takeNotices()`), who decides whether to stop or start again. The HIL app's `link` command records them and does not restart. What a notice means is read from the claim when it is handled, so a late notice about an interruption that is over changes nothing:
 
 | Notification | Claim | Notice | Link |
 |---|---|---|---|

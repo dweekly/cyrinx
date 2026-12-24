@@ -27,11 +27,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Capture needs record permission, which only a person can grant, once, in the system
         // dialog. Ask at launch so the dialog is up before any stream command needs it; a
         // command that finds permission undetermined or denied fails with permissionDenied.
-        if AVAudioApplication.shared.recordPermission == .undetermined {
-            AVAudioApplication.requestRecordPermission { granted in
-                NSLog("CyrinxHILiOS record permission granted=%@", granted ? "true" : "false")
+        // Release builds refuse commands, so they don't ask.
+        #if DEBUG
+            if AVAudioApplication.shared.recordPermission == .undetermined {
+                AVAudioApplication.requestRecordPermission { granted in
+                    NSLog("CyrinxHILiOS record permission granted=%@", granted ? "true" : "false")
+                }
             }
-        }
+        #endif
         return true
     }
 }
@@ -57,6 +60,6 @@ struct AutomationStatusView: View {
             }
         }
         .padding()
-        .onReceive(timer) { _ in lines = HILAutomation.logLines.suffix(60).map { $0 } }
+        .onReceive(timer) { _ in lines = HILAutomation.logSnapshot(last: 60) }
     }
 }

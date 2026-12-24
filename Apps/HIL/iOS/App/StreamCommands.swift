@@ -18,11 +18,17 @@
     /// (automatic|mono|stereo), CYRINX_MIC (bottom|front|back|systemDefault), CYRINX_PATTERN
     /// (omnidirectional|cardioid|subcardioid|stereo|systemDefault), CYRINX_SECONDS, CYRINX_CH,
     /// CYRINX_IN, CYRINX_OUT (a file name in Documents; letters, digits, dot, underscore, hyphen,
-    /// not starting with a dot).
+    /// not starting with a dot; at most 80 characters for CYRINX_OUT, which gets suffixes).
+    ///
+    /// A command that did not do all it was asked fails: a message that was not played to its end,
+    /// or a microphone that stopped or was still interrupted at the end. Its summary is written
+    /// first, so what did happen is on record.
     ///
     /// Outputs in Documents: OUT.events.jsonl, OUT.summary.json, OUT.frame-NNNN.bin (payloads),
     /// OUT.f32 (stream_tx to a file). Payloads come from the generator the Android app and
-    /// scripts/android_stream.py share, so the host checks bytes by hash.
+    /// scripts/android_stream.py share, so the host checks bytes by hash. A received frame carries
+    /// the payload filled with zeros to the profile's size: its hash is `frame_sha256`, for the
+    /// sender too, and `sha256` is the payload's alone.
     ///
     /// These commands record the microphone and play sound. They exist only in Debug builds;
     /// a Release build refuses them. Their only input is the process environment given at
@@ -64,8 +70,7 @@
                 done.wait()
                 return try box.get()
             #else
-                log("\(cmd) refused: stream automation is available only in Debug builds")
-                return ["refused": true]
+                throw Failure("commands run only in Debug builds")
             #endif
         }
 
@@ -85,8 +90,17 @@
 
         static func name(_ env: [String: String], _ key: String, default fallback: String) throws -> String {
             let value = env[key] ?? fallback
-            guard Documents.isSafeName(value) else { throw Failure("\(key) must be a plain file name, got \(value)") }
+            guard Documents.isSafeName(value) else {
+                throw Failure("\(key) must be a plain file name, got \(value)")
+            }
             return value
+        }
+
+        /// The prefix of a command's output files: short enough for the longest suffix.
+        static func outputPrefix(_ env: [String: String], default fallback: String) throws -> String {
+            let prefix = try name(env, "CYRINX_OUT", default: fallback)
+            guard prefix.utf8.count <= 80 else { throw Failure("CYRINX_OUT is longer than 80 characters") }
+            return prefix
         }
 
         static func integer<T: FixedWidthInteger>(_ env: [String: String], _ key: String, default fallback: T)
@@ -116,14 +130,16 @@
         static func session(_ env: [String: String]) throws -> AudioSessionPreferences {
             AudioSessionPreferences(
                 microphone: try choice(env, "CYRINX_MIC", default: MicrophoneDataSource.bottom),
-                polarPattern: try choice(env, "CYRINX_PATTERN", default: MicrophonePolarPattern.omnidirectional))
+                polarPattern: try choice(
+                    env, "CYRINX_PATTERN", default: MicrophonePolarPattern.omnidirectional))
         }
 
         // MARK: - session_probe
 
         private static func probe(_ env: [String: String], log: (String) -> Void) throws -> [String: Any] {
             let configuration = StreamAudioLink.Configuration(
-                receiveProfileID: 8, transmit: true, speakers: try choice(env, "CYRINX_SPEAKERS", default: .both),
+                receiveProfileID: 8, transmit: true,
+                speakers: try choice(env, "CYRINX_SPEAKERS", default: .both),
                 capture: try choice(env, "CYRINX_CAPTURE", default: .automatic), session: try session(env))
             let probed: (route: StreamAudioRoute, session: AudioSessionReport?)
             var notes: [String] = []
@@ -141,7 +157,8 @@
             if let session = probed.session { log("session_probe session: \(session.summary)") }
             for step in probed.session?.steps ?? [] { log("session_probe step: \(step)") }
             return [
-                "route": probed.route.summary, "session": probed.session.map(Report.session) as Any, "notes": notes,
+                "route": probed.route.summary, "session": probed.session.map(Report.session) as Any,
+                "notes": notes,
             ]
         }
 
@@ -158,17 +175,21 @@
             guard (1...64).contains(frames), (0...profile.payloadByteCount).contains(bytes) else {
                 throw Failure("CYRINX_FRAMES 1...64 and CYRINX_PAYLOAD_BYTES 0...\(profile.payloadByteCount)")
             }
-            let out = try name(env, "CYRINX_OUT", default: "stream_tx")
+            let out = try outputPrefix(env, default: "stream_tx")
             let payloads = (0..<frames).map { StreamPayloads.generate(seed: seed, index: $0, length: bytes) }
             for (index, payload) in payloads.enumerated() {
                 log("stream_tx payload: index=\(index) bytes=\(payload.count) sha256=\(sha256(payload))")
             }
             let sink = env["CYRINX_SINK"] ?? "speaker"
-            let events = try EventLog(Documents.url(out + ".events.jsonl"))
+            let events = try EventLog(out + ".events.jsonl")
             var summary: [String: Any] = [
                 "profile": profileID, "frames": frames, "seed": seed, "payload_bytes": bytes, "sink": sink,
                 "sha256": payloads.map(sha256),
+                "frame_sha256": payloads.map {
+                    sha256($0 + [UInt8](repeating: 0, count: profile.payloadByteCount - $0.count))
+                },
             ]
+            var shortfall: String?
             switch sink {
             case "file":
                 let samples = try renderToFile(payloads, profile: profile, events: events)
@@ -181,15 +202,26 @@
                     transmit: true, speakers: try choice(env, "CYRINX_SPEAKERS", default: .both),
                     session: try session(env))
                 let link = StreamAudioLink(configuration: configuration)
-                let report = try await sendOverSpeaker(link, payloads, profileID: profileID, events: events, log: log)
-                summary.merge(Report.link(report)) { $1 }
-                log("stream_tx done: sink=speaker state=\(report.state)")
+                do {
+                    shortfall = try await sendOverSpeaker(
+                        link, payloads, profileID: profileID, events: events, log: log)
+                } catch {
+                    shortfall = String(describing: error)
+                }
+                await link.close()  // also after an error: nothing keeps playing
+                summary.merge(Report.link(await link.report())) { $1 }
+                log("stream_tx done: sink=speaker \(shortfall ?? "every message completed")")
             default:
                 throw Failure("CYRINX_SINK speaker|file, got \(sink)")
             }
+            summary["failure"] = shortfall
             try Documents.writeJSON(summary, to: out + ".summary.json")
+            if let shortfall { throw Failure("stream_tx: \(shortfall)") }
             return summary
         }
+
+        /// Messages waiting in the transmitter at once; its queue holds eight.
+        private static let maxQueued = 8
 
         /// Renders the payloads through a pump with no audio device: the transmitter's output in
         /// 480-frame calls until every message has completed.
@@ -197,17 +229,25 @@
             throws -> [Float]
         {
             let pump = try StreamAudioPump(receiver: nil, transmitter: try StreamTransmitter())
-            for payload in payloads { _ = try pump.send(payload, profile: profile) }
+            var queued = 0
             pump.outputChannelMask = 1
             pump.arm()
             var samples: [Float] = []
             var buffer = [Float](repeating: 0, count: 480)
             var completed = 0
             var calls = 0
-            while completed < payloads.count, calls < 100_000 {
+            while completed < payloads.count, calls < 100_000 * payloads.count {
+                while queued < payloads.count, queued - completed < maxQueued {
+                    _ = try pump.send(payloads[queued], profile: profile)
+                    queued += 1
+                }
                 for event in try pump.service() {
                     try events.write(Report.event(event))
-                    if case .transmit(let tx) = event, tx.kind == .completed { completed += 1 }
+                    guard case .transmit(let tx) = event else { continue }
+                    if tx.kind == .cancelled {
+                        throw Failure("the transmitter cancelled message \(tx.message)")
+                    }
+                    if tx.kind == .completed { completed += 1 }
                 }
                 buffer.withUnsafeMutableBufferPointer { out in
                     var channel: UnsafeMutablePointer<Float>? = out.baseAddress
@@ -222,29 +262,49 @@
             return samples
         }
 
+        /// Sends every payload and returns nil, or what kept one from completing. A timer closes the
+        /// link at the time limit, because an interrupted link may send no event at all. The caller
+        /// closes the link.
         private static func sendOverSpeaker(
             _ link: StreamAudioLink, _ payloads: [[UInt8]], profileID: UInt32, events: EventLog,
             log: @escaping @Sendable (String) -> Void
-        ) async throws -> StreamAudioLink.Report {
+        ) async throws -> String? {
             let route = try await link.start()
             log("stream_tx route: \(route.summary)")
             if let session = await link.report().session { log("stream_tx session: \(session.summary)") }
-            for payload in payloads { _ = try await link.send(payload, profileID: profileID) }
+            let limit = payloads.count * 10 + 10
+            let watchdog = Task {
+                try await Task.sleep(for: .seconds(limit))
+                await link.close()
+            }
+            defer { watchdog.cancel() }
+            var queued = 0
             var completed = 0
-            let deadline = Date().addingTimeInterval(Double(payloads.count) * 10 + 10)
+            func refill() async throws {
+                while queued < payloads.count, queued - completed < maxQueued {
+                    _ = try await link.send(payloads[queued], profileID: profileID)
+                    queued += 1
+                }
+            }
+            try await refill()
             for await event in link.events {
                 try events.write(Report.event(event))
                 if case .transmit(let tx) = event {
                     log("stream_tx event: kind=\(tx.kind) message=\(tx.message) sample=\(tx.sampleIndex)")
-                    if tx.kind == .completed || tx.kind == .cancelled { completed += 1 }
+                    if tx.kind == .cancelled { return "message \(tx.message) was cancelled" }
+                    if tx.kind == .completed {
+                        completed += 1
+                        try await refill()
+                    }
                 }
-                if case .state(.failed(let reason)) = event { throw Failure("link failed: \(reason)") }
-                if completed == payloads.count || Date() > deadline { break }
+                if case .state(.failed(let reason)) = event { return "link failed: \(reason)" }
+                if completed == payloads.count {
+                    // Let the tail reach the speaker before stopping.
+                    try await Task.sleep(for: .milliseconds(300))
+                    return nil
+                }
             }
-            // Let the tail reach the speaker before stopping.
-            try await Task.sleep(for: .milliseconds(300))
-            await link.close()
-            return await link.report()
+            return "\(completed) of \(payloads.count) messages completed within \(limit) s"
         }
 
         // MARK: - stream_rx
@@ -254,61 +314,92 @@
         {
             let profileID: UInt32 = try integer(env, "CYRINX_PROFILE", default: 8)
             let seconds = try seconds(env, default: 30)
-            let out = try name(env, "CYRINX_OUT", default: "stream_rx")
+            let out = try outputPrefix(env, default: "stream_rx")
             let configuration = StreamAudioLink.Configuration(
                 receiveProfileID: profileID, capture: try choice(env, "CYRINX_CAPTURE", default: .automatic),
                 session: try session(env))
+            let events = try EventLog(out + ".events.jsonl")
             let link = StreamAudioLink(configuration: configuration)
             let route = try await link.start()
             log("stream_rx route: \(route.summary)")
             if let session = await link.report().session { log("stream_rx session: \(session.summary)") }
-            let events = try EventLog(Documents.url(out + ".events.jsonl"))
             let frames = FrameRecorder(out: out, events: events, log: log, command: "stream_rx")
             let stopper = Task {
                 try? await Task.sleep(for: .seconds(seconds))
                 await link.close()
             }
-            for await event in link.events { try frames.record(event) }
+            var shortfall: String?
+            do {
+                for await event in link.events {
+                    try frames.record(event)
+                    if case .state(.failed(let reason)) = event {
+                        shortfall = "link failed: \(reason)"
+                        break
+                    }
+                }
+            } catch {
+                shortfall = String(describing: error)
+            }
             stopper.cancel()
+            await link.close()  // also after an error: the microphone does not stay on
+            if shortfall == nil, frames.interrupted {
+                shortfall = "the microphone was still interrupted at the end"
+            }
             let report = await link.report()
             var summary: [String: Any] = ["profile": profileID, "seconds": seconds]
             summary.merge(Report.link(report)) { $1 }
             summary.merge(frames.summary) { $1 }
+            summary["failure"] = shortfall
             try Documents.writeJSON(summary, to: out + ".summary.json")
-            log("stream_rx done: frames=\(frames.count) valid_frames=\(frames.validCount) state=\(report.state)")
+            if let shortfall { throw Failure("stream_rx: \(shortfall)") }
+            log(
+                "stream_rx done: frames=\(frames.count) valid_frames=\(frames.validCount) state=\(report.state)"
+            )
             return summary
         }
 
         // MARK: - stream_file
 
-        private static func decodeFile(_ env: [String: String], log: @escaping @Sendable (String) -> Void) throws
+        private static func decodeFile(_ env: [String: String], log: @escaping @Sendable (String) -> Void)
+            throws
             -> [String: Any]
         {
             let profileID: UInt32 = try integer(env, "CYRINX_PROFILE", default: 8)
             let channels: Int = try integer(env, "CYRINX_CH", default: 1)
             guard (1...2).contains(channels) else { throw Failure("CYRINX_CH 1 or 2") }
             let input = try name(env, "CYRINX_IN", default: "stream_tx.f32")
-            let out = try name(env, "CYRINX_OUT", default: "stream_file")
+            let out = try outputPrefix(env, default: "stream_file")
             let samples = try Documents.readFloat32(input)
+            guard !samples.isEmpty, samples.count.isMultiple(of: channels) else {
+                throw Failure("\(input): \(samples.count) samples are not whole \(channels)-channel frames")
+            }
             let total = samples.count / channels
             let receiver = try StreamReceiver(
                 profile: try BatchPHY.Profile(id: profileID),
                 configuration: .init(channelCount: UInt32(channels)))
             let pump = try StreamAudioPump(receiver: receiver, transmitter: nil)
             pump.arm()
-            let planar = (0..<channels).map { c in stride(from: c, to: total * channels, by: channels).map { samples[$0] } }
-            let events = try EventLog(Documents.url(out + ".events.jsonl"))
+            // One channel after the other, then silence: the receiver wants 512 samples after a
+            // frame, which a file that ends with one does not hold.
+            let padded = total + 1_024
+            var planar = [Float](repeating: 0, count: padded * channels)
+            for index in samples.indices {
+                planar[index % channels * padded + index / channels] = samples[index]
+            }
+            let events = try EventLog(out + ".events.jsonl")
             let frames = FrameRecorder(out: out, events: events, log: log, command: "stream_file")
             let started = Date()
-            var offset = 0
-            while offset < total {
-                let count = min(480, total - offset)
-                let pointers: [UnsafePointer<Float>?] = planar.map { channel in
-                    channel.withUnsafeBufferPointer { $0.baseAddress! + offset }
+            try planar.withUnsafeBufferPointer { all in
+                for offset in stride(from: 0, to: padded, by: 480) {
+                    let pointers = (0..<channels).map { channel in
+                        all.baseAddress.map { $0 + channel * padded + offset }
+                    }
+                    let kept = pointers.withUnsafeBufferPointer {
+                        pump.capture($0, frameCount: min(480, padded - offset))
+                    }
+                    guard kept else { throw Failure("samples were lost at \(offset)") }
+                    for event in try pump.service() { try frames.record(event) }
                 }
-                pointers.withUnsafeBufferPointer { _ = pump.capture($0, frameCount: count) }
-                for event in try pump.service() { try frames.record(event) }
-                offset += count
             }
             for event in try pump.service() { try frames.record(event) }
             var summary: [String: Any] = [
@@ -336,7 +427,9 @@
                 var hasher = SHA256()
                 hasher.update(data: Data("cyrinx-stream-payload-v1".utf8))
                 withUnsafeBytes(of: seed.littleEndian) { hasher.update(bufferPointer: $0) }
-                withUnsafeBytes(of: UInt32(truncatingIfNeeded: index).littleEndian) { hasher.update(bufferPointer: $0) }
+                withUnsafeBytes(of: UInt32(truncatingIfNeeded: index).littleEndian) {
+                    hasher.update(bufferPointer: $0)
+                }
                 withUnsafeBytes(of: counter.littleEndian) { hasher.update(bufferPointer: $0) }
                 out += Array(hasher.finalize()).prefix(length - out.count)
                 counter += 1
@@ -349,7 +442,8 @@
         SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The app's Documents directory, the only place commands read or write.
+    /// The app's Documents directory, the only place commands read or write. Links are not
+    /// followed, since one could lead out of it.
     enum Documents {
         static func isSafeName(_ name: String) -> Bool {
             guard (1...128).contains(name.utf8.count), !name.hasPrefix(".") else { return false }
@@ -366,18 +460,61 @@
         }
 
         static func writeJSON(_ value: Any, to name: String) throws {
-            let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: try url(name))
+            try write(
+                JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys]),
+                to: name)
+        }
+
+        /// A new empty file under this name. One that is there already is removed first; where that
+        /// is a link, the link goes and not the file it leads to.
+        static func create(_ name: String) throws -> FileHandle {
+            let path = try url(name).path
+            _ = unlink(path)
+            return try open(path, O_WRONLY | O_CREAT | O_EXCL, "create", name)
+        }
+
+        /// Writes the file whole: a reader finds the old one or the new one.
+        static func write(_ data: Data, to name: String) throws {
+            let part = "part-\(UUID().uuidString)"
+            do {
+                let handle = try create(part)
+                defer { try? handle.close() }
+                try handle.write(contentsOf: data)
+                guard rename(try url(part).path, try url(name).path) == 0 else {
+                    throw StreamCommands.Failure("cannot write \(name): \(String(cString: strerror(errno)))")
+                }
+            } catch {
+                if let left = try? url(part).path { _ = unlink(left) }
+                throw error
+            }
+        }
+
+        static func read(_ name: String) throws -> Data {
+            let handle = try open(try url(name).path, O_RDONLY | O_NONBLOCK, "read", name)
+            defer { try? handle.close() }
+            return try handle.readToEnd() ?? Data()
+        }
+
+        private static func open(_ path: String, _ flags: Int32, _ verb: String, _ name: String) throws
+            -> FileHandle
+        {
+            let descriptor = Darwin.open(path, flags | O_NOFOLLOW | O_CLOEXEC, 0o644)
+            guard descriptor >= 0 else {
+                throw StreamCommands.Failure("cannot \(verb) \(name): \(String(cString: strerror(errno)))")
+            }
+            return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         }
 
         static func writeFloat32(_ samples: [Float], to name: String) throws {
             let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }  // little-endian on iOS
-            try data.write(to: try url(name))
+            try write(data, to: name)
         }
 
         static func readFloat32(_ name: String) throws -> [Float] {
-            let data = try Data(contentsOf: try url(name))
-            guard data.count % 4 == 0 else { throw StreamCommands.Failure("\(name) is not whole float32 samples") }
+            let data = try read(name)
+            guard data.count % 4 == 0 else {
+                throw StreamCommands.Failure("\(name) is not whole float32 samples")
+            }
             return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         }
     }
@@ -386,12 +523,7 @@
     final class EventLog {
         private let handle: FileHandle
 
-        init(_ url: URL) throws {
-            guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
-                throw StreamCommands.Failure("cannot create \(url.lastPathComponent)")
-            }
-            handle = try FileHandle(forWritingTo: url)
-        }
+        init(_ name: String) throws { handle = try Documents.create(name) }
 
         deinit { try? handle.close() }
 
@@ -409,6 +541,8 @@
         private let command: String
         private(set) var count = 0
         private(set) var validCount = 0
+        /// The link was interrupted and has not run since.
+        private(set) var interrupted = false
         private var gaps = 0
         private var hashes: [String] = []
 
@@ -428,7 +562,7 @@
                 log(
                     "\(command) frame: index=\(count) start=\(frame.frameStartSample) blocks=\(frame.blocksOK)"
                         + "/\(frame.blockValidity.count) mask=\(mask) sha256=\(digest)")
-                try Data(frame.payload).write(to: try Documents.url(String(format: "%@.frame-%04d.bin", out, count)))
+                try Documents.write(Data(frame.payload), to: String(format: "%@.frame-%04d.bin", out, count))
                 if frame.blocksOK > 0 { validCount += 1 }
                 hashes.append(digest)
                 count += 1
@@ -437,6 +571,8 @@
                 log("\(command) gap: \(gap.startSample)..\(gap.endSample)")
             case .state(let state):
                 log("\(command) state: \(state)")
+                if state == .interrupted { interrupted = true }
+                if state == .running { interrupted = false }
             default:
                 break
             }
@@ -460,7 +596,8 @@
             case .gap(let gap): return ["kind": "gap", "start": gap.startSample, "end": gap.endSample]
             case .transmit(let tx):
                 return [
-                    "kind": "transmit", "event": "\(tx.kind)", "message": tx.message, "sample": tx.sampleIndex,
+                    "kind": "transmit", "event": "\(tx.kind)", "message": tx.message,
+                    "sample": tx.sampleIndex,
                     "rendered_first": tx.renderedFirst, "rendered_count": tx.renderedCount,
                 ]
             case .state(let state): return ["kind": "state", "state": "\(state)"]
@@ -498,7 +635,8 @@
             }
             if let render = timing.render {
                 out["render"] = [
-                    "position": render.position, "host_seconds": render.hostSeconds as Any, "frames": render.frames,
+                    "position": render.position, "host_seconds": render.hostSeconds as Any,
+                    "frames": render.frames,
                 ]
             }
             if let latency = timing.latency {
