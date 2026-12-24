@@ -1061,12 +1061,10 @@ static bool announce_equal(const session_announce_t *a, const session_announce_t
 
 static void receive_announce(cyrinx_session_engine_t *session, const session_announce_t *announce) {
     session_messages_t *msg = &session->msg;
-    const session_connection_t *conn = &session->conn;
-    if (conn->id != 0 && conn->role == CYRINX_SESSION_ROLE_RESPONDER &&
-        announce->association == conn->association && (announce->message_id & MESSAGE_FROM_INITIATOR) != 0) {
-        session_connection_confirm(session);
-    }
-    if (!from_peer(session, announce->association, announce->message_id)) {
+    bool first = session_connection_confirmable(session) &&
+                 announce->association == session->conn.association &&
+                 (announce->message_id & MESSAGE_FROM_INITIATOR) != 0;
+    if (!first && !from_peer(session, announce->association, announce->message_id)) {
         msg->messages_rejected++; /* another association, or our own heard back */
         return;
     }
@@ -1099,6 +1097,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
         msg->messages_rejected++;
         return;
     }
+    session_connection_confirm(session);
     session_connection_heard(session);
     /* A newer message supersedes the one in progress. */
     transfer_t *previous = find_transfer(session, msg->rx_transfer);

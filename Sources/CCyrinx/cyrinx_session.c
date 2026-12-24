@@ -610,6 +610,12 @@ static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
         return CYRINX_STATUS_OK;
     }
     session->tx_kind = SESSION_TX_NONE;
+    /* A peer that did not hear our greeting began its own at the latest one
+     * latency bound from now; it takes that airtime and another bound. */
+    if (session->sought_until != 0) {
+        session->sought_until = session_add_ticks(session->now, 2u * session->turn_latency_ticks +
+                                                                    session->control_airtime_ticks);
+    }
     /* Sent or not, the next beacon waits a full randomized interval. */
     session->next_beacon_at =
         session_add_ticks(session_add_ticks(session->now, session->beacon_interval_ticks),
@@ -646,7 +652,9 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     beacon.flags = (session->association_flags & CYRINX_SESSION_ACCEPT_INBOUND) != 0
                        ? SESSION_BEACON_FLAG_ACCEPTING
                        : 0u;
+    session->sought_until = 0;
     if (session_peer_count(session) == 0) {
+        session->sought_until = UINT64_MAX;          /* until it is out */
         beacon.flags |= SESSION_BEACON_FLAG_SEEKING; /* whoever answers is not talking over our own request */
     }
     session->sent_wire_id[1] = session->sent_wire_id[0];
@@ -941,6 +949,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             session->inbound_window_end = 0;
             session->busy_until = 0;
             session->greeted_by = 0;
+            session->sought_until = 0;
             session->deferrals = 0;
             session->collision_count = 0;
             session->collision_window_end = 0;

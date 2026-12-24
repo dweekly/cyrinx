@@ -179,7 +179,7 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
         let snapshot = engine.snapshot()
         let id = snapshot.local_wire_id
         let nonce = UInt16(snapshot.local_nonce)
-        var expected: [UInt8] = [0x11, 0x11, 0xBE, 0xEF, UInt8(id >> 24), UInt8((id >> 16) & 0xFF)]
+        var expected: [UInt8] = [0x11, 0x22, 0xBE, 0xEF, UInt8(id >> 24), UInt8((id >> 16) & 0xFF)]
         expected += [UInt8((id >> 8) & 0xFF), UInt8(id & 0xFF), UInt8(nonce >> 8), UInt8(nonce & 0xFF)]
         #expect(Array(bytes.prefix(10)) == expected)
         #expect(

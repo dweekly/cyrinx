@@ -171,33 +171,59 @@ final class HandPair {
         let pair = try HandPair()
         _ = pair.connect()
         pair.done()
-        #expect(sentControl(pair.fire())?.first == 0x12, "the retry")
+        #expect(sentControl(pair.fire())?.first == 0x22, "the retry")
         let requestDone = pair.engine.now + 1130
         pair.done(at: requestDone)
         pair.engine.now += 400
-        // This may answer the first request; one to the second may be on the air.
+        // This answers the first request; one to the second may be on the air.
+        // (A third was never sent: nothing can answer it.)
+        pair.hear(
+            makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag, number: 3)
+        )
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
         pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
         let send = pair.send([1, 2, 3])
         #expect(send.status == CYRINX_STATUS_OK && sentControl(send) == nil)
         // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units).
         #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256)
-        #expect(sentControl(pair.fire())?.first == 0x17, "then the message goes first")
+        #expect(sentControl(pair.fire())?.first == 0x27, "then the message goes first")
+    }
+
+    @Test("An acceptance that answers the last request is the last one: the initiator may speak at once")
+    func anAnswerToTheLastRequestNeedsNoHoldOff() throws {
+        let pair = try HandPair()
+        _ = pair.connect()
+        pair.done()
+        pair.fire()
+        pair.done()
+        pair.hear(
+            makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag, number: 2)
+        )
+        #expect(sentControl(pair.send([1, 2, 3]))?.first == 0x27)
     }
 
     /// Ticks from CONNECT, right after a 5,000-tick frame, to the first request.
-    private func requestDelay(afterHearing frames: [[UInt8]]) throws -> UInt64 {
+    private func requestDelay(afterHearing frames: [[UInt8]], greetingAgo: UInt64? = nil) throws -> UInt64 {
         let engine = try SessionEngine {
             $0.beacon_interval_ticks = 60_000
             $0.beacon_jitter_ticks = 60_000
         }
         let open = engine.step(CYRINX_SESSION_INPUT_START).effects(CYRINX_SESSION_EFFECT_OPEN_BEARER)
         engine.complete(try #require(open.first))
+        if let greetingAgo {
+            let own = try #require(engine.fireTimer().effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first)
+            engine.step(CYRINX_SESSION_INPUT_TX_DONE) {
+                $0.epoch = own.epoch
+                $0.token = own.token
+            }
+            engine.now += greetingAgo
+        }
         for frame in frames { engine.receive(frame, airtime: 5000) }
-        let peer = try #require(engine.peers().first { $0.wire_id == 0x55 })
+        let peer = try #require(engine.peers().last)
         let heard = engine.now
         var step = engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
-        while sentControl(step)?.first != 0x12 { step = engine.fireTimer() }
+        while sentControl(step)?.first != 0x22 { step = engine.fireTimer() }
         return engine.now - heard
     }
 
@@ -211,11 +237,22 @@ final class HandPair {
         #expect(try requestDelay(afterHearing: [makeBeacon(sender: 0x66, nonce: 2), greeting]) >= 5000)
     }
 
+    @Test("Of two greetings that crossed, only the smaller wire id's sender answers at once")
+    func crossedGreetingsAreNotBothAnsweredAtOnce() throws {
+        // Two latency bounds and an airtime after our own ended, theirs can still have crossed it.
+        let (low, high) = (
+            makeBeacon(sender: 1, nonce: 1, flags: 2), makeBeacon(sender: .max, nonce: 1, flags: 2)
+        )
+        #expect(try requestDelay(afterHearing: [high], greetingAgo: 7000) <= 300)
+        #expect(try requestDelay(afterHearing: [low], greetingAgo: 7000) >= 5000)
+        #expect(try requestDelay(afterHearing: [low], greetingAgo: 7200) <= 300)
+    }
+
     @Test("A message sent as the acceptance arrives goes at once, before any grant")
     func theFirstMessageNeedsNoGrant() throws {
         let pair = try HandPair()
         pair.activeInitiator()
-        #expect(sentControl(pair.send([1, 2, 3]))?.first == 0x17)
+        #expect(sentControl(pair.send([1, 2, 3]))?.first == 0x27)
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
     }
 
@@ -231,9 +268,14 @@ final class HandPair {
         pair.hear(makeAnnounce(tag: tag, id: 0x0001, length: 3, digest: digest))
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
         #expect(pair.engine.snapshot().messages_rejected == 2)
+        // Nor does one that is refused: longer than any message we take, or numbered zero.
+        pair.hear(makeAnnounce(tag: tag, id: 0x8001, length: 70_000, digest: digest))
+        pair.hear(makeAnnounce(tag: tag, id: 0x8000, length: 3, digest: digest))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+        #expect(pair.engine.snapshot().messages_rejected == 3 && pair.engine.snapshot().control_rejected == 1)
         pair.hear(makeAnnounce(tag: tag, id: 0x8001, length: 3, digest: digest))
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
-        #expect(pair.engine.snapshot().messages_rejected == 2)
+        #expect(pair.engine.snapshot().messages_rejected == 3)
         // It confirms; it hands nothing over: the responder stays silent until a grant.
         #expect(pair.inFlight == nil && pair.connection.turn != CYRINX_SESSION_TURN_LOCAL)
         pair.engine.now += 10_000
@@ -327,7 +369,7 @@ final class HandPair {
                     pair.connection.state == CYRINX_SESSION_CONNECTION_FAILED.rawValue, "\(path) \(viaPeer)")
                 #expect(pair.connection.reason == CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY.rawValue)
                 let answered = pair.inFlight.map { effect in withUnsafeBytes(of: effect.control) { $0[0] } }
-                #expect(answered != 0x13, "\(path) \(viaPeer): no acceptance sent")
+                #expect(answered != 0x23, "\(path) \(viaPeer): no acceptance sent")
             }
         }
     }
