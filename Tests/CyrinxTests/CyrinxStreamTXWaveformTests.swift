@@ -34,7 +34,7 @@ import Testing
         return cases
     }()
 
-    /// Every profile the transmitter accepts (the full registry, desk profiles 11 to 16
+    /// Every profile the transmitter accepts (the full registry, desk profiles 11 to 18
     /// included) has all six payload cases, so a newly registered profile joins every test here.
     @Test func everyRegisteredProfileAndBoundaryIsCovered() {
         let ids = StreamTX.registryIDs

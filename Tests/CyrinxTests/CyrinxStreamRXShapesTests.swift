@@ -6,27 +6,9 @@ import Testing
 /// One receiver that listens for several profiles with the same preamble: it reports each frame once
 /// its own length is in, as the profile it was sent with.
 @Suite struct CyrinxStreamRXShapesTests {
-    /// `id` with another number of data symbols (and guard interval), as a valid test profile.
-    static func variant(of id: UInt32, symbols: UInt32, guardSamples: UInt32? = nil) -> cyrinx_profile_v2_t? {
-        guard var profile = SRX.profile(id) else { return nil }
-        profile.id = 900 + id * 20 + symbols
-        profile.symbol_count = symbols
-        if let guardSamples { profile.cyclic_prefix = guardSamples }
-        profile.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
-        for blocks in UInt32(1)...64 {
-            profile.block_count = blocks
-            guard C3V2.restamp(&profile) == CYRINX_STATUS_OK else { return nil }
-            if cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK { return profile }
-        }
-        return nil
-    }
-
-    /// A three-symbol QPSK sound, a four-symbol 16-QAM one, and profiles 14 and 16. Not in order of length.
+    /// Two long sounds and two short ones. Not in order of length.
     static func family() throws -> [cyrinx_profile_v2_t] {
-        [
-            try #require(SRX.profile(14)), try #require(variant(of: 14, symbols: 3, guardSamples: 4_096)),
-            try #require(SRX.profile(16)), try #require(variant(of: 16, symbols: 4)),
-        ]
+        try [14, 17, 16, 18].map { try #require(SRX.profile($0)) }
     }
 
     struct Heard: Equatable {
