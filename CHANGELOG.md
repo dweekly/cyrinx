@@ -19,6 +19,11 @@ experimental; none of this C code has been sent over the air from `main`.
   and a delivered message could be reported lost. No wire change. Simulation
   only ([rules](docs/SESSION_MESSAGES.md)).
 
+- **A device moving at a steady speed** (2026-12-24): when the clock search of
+  the desk receiver does not settle, it now looks wider. In simulation that
+  takes steady movement from about 10 cm/s to about 70 cm/s, and frames that
+  settled before decode exactly as they did. No wire change. Simulation only
+  ([table](docs/DESK_PROFILES.md)).
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
   false-detection suites. Simulation only.
