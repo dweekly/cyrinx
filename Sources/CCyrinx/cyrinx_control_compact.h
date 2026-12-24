@@ -1,0 +1,66 @@
+/* The compact control frame: control geometry 4. Internal to the C core.
+ *
+ * One coded OFDM frame carries a whole control message: 0.64 s for a slot of up to 16 bytes and
+ * 0.81 s for 64. The public description is in cyrinx/cyrinx_control.h and docs/CONTROL_BEARER.md.
+ * The reference modem is scratch/spikes/control_frame_c2/compact_ofdm.py.
+ */
+#ifndef CYRINX_CONTROL_COMPACT_H
+#define CYRINX_CONTROL_COMPACT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cyrinx/cyrinx_control.h"
+#include "cyrinx/cyrinx_fft.h"
+
+enum {
+    COMPACT_FFT = 4096,
+    COMPACT_PREFIX = 4096, /* cyclic prefix, 85.3 ms */
+    COMPACT_SYMBOL = COMPACT_PREFIX + COMPACT_FFT,
+    COMPACT_CHIRP = 4096,
+    COMPACT_GAP = 2048,
+    COMPACT_FIRST_BIN = 171, /* 2 to 10 kHz */
+    COMPACT_CARRIERS = 683,
+    COMPACT_PILOT_EVERY = 8,
+    COMPACT_PILOTS = 86,
+    COMPACT_DATA = COMPACT_CARRIERS - COMPACT_PILOTS,
+    COMPACT_TRAINING = 2,
+    COMPACT_MAX_DATA_SYMBOLS = 2,
+    COMPACT_MAX_LLR = 2 * COMPACT_DATA * COMPACT_MAX_DATA_SYMBOLS,
+    /* Each symbol is read this many samples early, inside its cyclic prefix, so sound that arrives
+     * before the strongest path does not reach into the next symbol. */
+    COMPACT_BACKOFF = 512
+};
+
+/* Data symbols and total samples of a frame with this slot size. */
+uint32_t compact_data_symbols(uint32_t slot);
+uint64_t compact_frame_samples(uint32_t slot);
+
+/* Write the symbols that follow the chirp and gap. out holds
+ * compact_frame_samples(slot) - COMPACT_CHIRP - COMPACT_GAP samples. */
+void compact_encode_symbols(const uint8_t *payload, uint32_t payload_len, uint32_t slot, double amplitude,
+                            float *out);
+
+/* Receiver working memory, allocated once. */
+typedef struct compact_work {
+    double time[COMPACT_FFT];
+    double re[COMPACT_FFT / 2 + 1];
+    double im[COMPACT_FFT / 2 + 1];
+    double channel_re[COMPACT_CARRIERS];
+    double channel_im[COMPACT_CARRIERS];
+    double raw_noise[COMPACT_CARRIERS];
+    double noise[COMPACT_CARRIERS];
+    double llr[CYRINX_CONTROL_RX_MAX_CHANNELS][COMPACT_MAX_LLR];
+    double combined[COMPACT_MAX_LLR];
+} compact_work_t;
+
+/* Soft bits of one channel's frame. frame points at the located chirp start, with
+ * compact_frame_samples(slot) samples readable. */
+void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
+                       double *llr);
+
+/* Decode soft bits. True when the CRC, type, length and padding are all right. */
+bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t *payload_len);
+
+#endif /* CYRINX_CONTROL_COMPACT_H */

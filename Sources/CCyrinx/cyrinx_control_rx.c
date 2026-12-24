@@ -4,7 +4,7 @@
  * (scratch/spikes/bootstrap_bearer_c3_11/mfsk_stream.py, on the C3-11 research
  * branch) with every decision pinned to absolute sample positions:
  *   - SEARCH: the normalized matched-filter correlation with the preamble
- *     chirp is evaluated in blocks of CORR_HOP lags on a grid anchored at the
+ *     chirp is evaluated in blocks of hop lags on a grid anchored at the
  *     start of the current continuous segment; a block is computed only when
  *     all of its samples have arrived (or the segment has ended), so its
  *     values never depend on chunking. The first lag at or above the
@@ -51,17 +51,16 @@ _Static_assert(sizeof(cyrinx_control_rx_snapshot_t) == CYRINX_CONTROL_RX_SNAPSHO
 _Static_assert(offsetof(cyrinx_control_rx_snapshot_t, producer_position) == 32, "snapshot v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_snapshot_t, detection_threshold) == 176, "snapshot v1 layout");
 
-/* Correlation blocks: CORR_HOP lags per block of CORR_FFT samples. */
-enum {
-    CORR_FFT = CYRINX_CONTROL_RX_CORRELATION_FFT,
-    CORR_HOP = CORR_FFT - CHIRP_SAMPLES + 1,
-    CORR_SLOTS = 2
-};
+/* Correlation blocks: rx->hop lags (CORR_FFT less the geometry's chirp, plus one) per block of
+ * CORR_FFT samples. */
+enum { CORR_FFT = CYRINX_CONTROL_RX_CORRELATION_FFT, CORR_SLOTS = 2 };
 /* Every index the worker forms is a position at most the ceiling plus a sum of
  * frame, block and window lengths, each far below 2^62, so none can wrap. */
 _Static_assert(CYRINX_CONTROL_RX_MAX_POSITION <= UINT64_MAX / 2u, "index arithmetic headroom");
-_Static_assert(CYRINX_CONTROL_RX_REFINE_BEFORE + CYRINX_CONTROL_RX_REFINE_AFTER < CORR_HOP,
+_Static_assert(CYRINX_CONTROL_RX_REFINE_BEFORE + CYRINX_CONTROL_RX_REFINE_AFTER <
+                   CORR_FFT - CHIRP_SAMPLES + 1,
                "the refinement window spans at most two blocks");
+_Static_assert((int)COMPACT_CHIRP <= (int)CHIRP_SAMPLES, "CHIRP_SAMPLES is the longest chirp");
 
 typedef struct gap_record {
     uint64_t ring_index; /* ring_write count at which the gap occurs */
@@ -71,7 +70,7 @@ typedef struct gap_record {
 
 typedef struct corr_slot {
     uint64_t start; /* absolute lag of entry 0 */
-    uint32_t valid; /* lags with a full window; CORR_HOP unless the segment ended */
+    uint32_t valid; /* lags with a full window; the hop unless the segment ended */
     bool used;
     double *dot[CYRINX_CONTROL_RX_MAX_CHANNELS];
     double *rho[CYRINX_CONTROL_RX_MAX_CHANNELS]; /* |normalized correlation| per channel */
@@ -95,6 +94,8 @@ struct cyrinx_control_rx {
     uint64_t context_bytes;
     uint32_t wlen;
     uint32_t max_symbols;
+    uint32_t chirp; /* the geometry's chirp samples */
+    uint32_t hop;   /* lags per correlation block */
 
     /* ingress ring (shared) */
     float *ring;
@@ -157,6 +158,10 @@ struct cyrinx_control_rx {
     uint32_t energy_symbols[CYRINX_CONTROL_RX_MAX_CHANNELS];
     double *combined;
 
+    /* worker: the compact geometry instead */
+    compact_work_t *compact;
+    cyrinx_rfft_plan *compact_rfft;
+
     /* worker: events */
     cyrinx_control_rx_event_t *events;
     uint32_t event_head;
@@ -201,6 +206,10 @@ void cyrinx_control_rx_destroy(cyrinx_control_rx_t *rx) {
         }
     }
     free(rx->combined);
+    free(rx->compact);
+    if (rx->compact_rfft != NULL) {
+        cyrinx_rfft_destroy(rx->compact_rfft);
+    }
     free(rx->ref_re);
     free(rx->ref_im);
     free(rx->fft_time);
@@ -286,6 +295,8 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
     }
     rx->context_bytes = sizeof *rx;
     rx->geometry = g;
+    rx->chirp = g->chirp_samples;
+    rx->hop = CORR_FFT - g->chirp_samples + 1u;
     rx->channels = config->channel_count;
     const uint32_t mask = config->class_mask == 0 ? CYRINX_CONTROL_CLASS_MASK_ALL : config->class_mask;
     /* frame length grows with the slot, so slot order is frame order */
@@ -321,39 +332,49 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
      * latest sample it waits for: at most the longest frame, the refinement
      * window, one correlation hop and one FFT block (see pinned_low). */
     rx->history_capacity = max_frame + CYRINX_CONTROL_RX_REFINE_BEFORE + CYRINX_CONTROL_RX_REFINE_AFTER +
-                           (uint64_t)CORR_HOP + (uint64_t)CORR_FFT;
+                           (uint64_t)rx->hop + (uint64_t)CORR_FFT;
 
     bool ok = true;
     rx->ring = (float *)counted_calloc(rx, (size_t)(rx->ring_capacity * rx->channels), sizeof(float));
     ok = ok && rx->ring != NULL;
     for (uint32_t c = 0; c < rx->channels; ++c) {
         rx->history[c] = (float *)counted_calloc(rx, (size_t)rx->history_capacity, sizeof(float));
-        rx->energy[c] = (double *)counted_calloc(rx, (size_t)max_symbols * TONES, sizeof(double));
-        ok = ok && rx->history[c] != NULL && rx->energy[c] != NULL;
+        ok = ok && rx->history[c] != NULL;
+        if (!g->compact) {
+            rx->energy[c] = (double *)counted_calloc(rx, (size_t)max_symbols * TONES, sizeof(double));
+            ok = ok && rx->energy[c] != NULL;
+        }
         for (uint32_t s = 0; s < CORR_SLOTS; ++s) {
-            rx->slots[s].dot[c] = (double *)counted_calloc(rx, CORR_HOP, sizeof(double));
-            rx->slots[s].rho[c] = (double *)counted_calloc(rx, CORR_HOP, sizeof(double));
+            rx->slots[s].dot[c] = (double *)counted_calloc(rx, rx->hop, sizeof(double));
+            rx->slots[s].rho[c] = (double *)counted_calloc(rx, rx->hop, sizeof(double));
             ok = ok && rx->slots[s].dot[c] != NULL && rx->slots[s].rho[c] != NULL;
         }
     }
     for (uint32_t s = 0; s < CORR_SLOTS; ++s) {
-        rx->slots[s].rho_max = (double *)counted_calloc(rx, CORR_HOP, sizeof(double));
+        rx->slots[s].rho_max = (double *)counted_calloc(rx, rx->hop, sizeof(double));
         ok = ok && rx->slots[s].rho_max != NULL;
     }
-    rx->combined = (double *)counted_calloc(rx, (size_t)max_symbols * TONES, sizeof(double));
+    if (g->compact) {
+        rx->compact = (compact_work_t *)counted_calloc(rx, 1, sizeof *rx->compact);
+        rx->compact_rfft = cyrinx_rfft_create(COMPACT_FFT);
+        ok = ok && rx->compact != NULL && rx->compact_rfft != NULL;
+    } else {
+        rx->combined = (double *)counted_calloc(rx, (size_t)max_symbols * TONES, sizeof(double));
+        ok = ok && rx->combined != NULL;
+    }
     rx->ref_re = (double *)counted_calloc(rx, CORR_FFT / 2 + 1, sizeof(double));
     rx->ref_im = (double *)counted_calloc(rx, CORR_FFT / 2 + 1, sizeof(double));
     rx->spec_re = (double *)counted_calloc(rx, CORR_FFT / 2 + 1, sizeof(double));
     rx->spec_im = (double *)counted_calloc(rx, CORR_FFT / 2 + 1, sizeof(double));
     rx->fft_time = (double *)counted_calloc(rx, CORR_FFT, sizeof(double));
-    rx->window_energy = (double *)counted_calloc(rx, CORR_HOP, sizeof(double));
+    rx->window_energy = (double *)counted_calloc(rx, rx->hop, sizeof(double));
     rx->events =
         (cyrinx_control_rx_event_t *)counted_calloc(rx, rx->max_events, sizeof(cyrinx_control_rx_event_t));
     rx->rfft = cyrinx_rfft_create(CORR_FFT);
     rx->irfft = cyrinx_irfft_create(CORR_FFT);
-    ok = ok && rx->combined != NULL && rx->ref_re != NULL && rx->ref_im != NULL && rx->spec_re != NULL &&
-         rx->spec_im != NULL && rx->fft_time != NULL && rx->window_energy != NULL && rx->events != NULL &&
-         rx->rfft != NULL && rx->irfft != NULL;
+    ok = ok && rx->ref_re != NULL && rx->ref_im != NULL && rx->spec_re != NULL && rx->spec_im != NULL &&
+         rx->fft_time != NULL && rx->window_energy != NULL && rx->events != NULL && rx->rfft != NULL &&
+         rx->irfft != NULL;
     if (!ok) {
         cyrinx_control_rx_destroy(rx);
         return CYRINX_STATUS_ERR_INTERNAL;
@@ -361,7 +382,7 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
     /* matched-filter reference: the unit-amplitude chirp, as the spike */
     double energy = 0.0;
     for (uint32_t i = 0; i < CORR_FFT; ++i) {
-        const double v = i < CHIRP_SAMPLES ? chirp_sample(i, 1.0) : 0.0;
+        const double v = i < rx->chirp ? chirp_sample(g, i, 1.0) : 0.0;
         rx->fft_time[i] = v;
         energy += v * v;
     }
@@ -497,7 +518,7 @@ static uint64_t hist_end(const cyrinx_control_rx_t *rx) {
 }
 
 static uint64_t block_start(const cyrinx_control_rx_t *rx, uint64_t lag) {
-    return rx->seg_start + ((lag - rx->seg_start) / CORR_HOP) * CORR_HOP;
+    return rx->seg_start + ((lag - rx->seg_start) / rx->hop) * rx->hop;
 }
 
 static uint64_t min_u64(uint64_t a, uint64_t b) {
@@ -645,9 +666,9 @@ static corr_slot_t *get_block(cyrinx_control_rx_t *rx, uint64_t start, const cor
     rx->slot_next = (rx->slot_next + 1u) % CORR_SLOTS;
     const uint64_t have = end - start;
     slot->start = start;
-    slot->valid = have >= CHIRP_SAMPLES ? (uint32_t)min_u64(have - CHIRP_SAMPLES + 1u, CORR_HOP) : 0u;
+    slot->valid = have >= rx->chirp ? (uint32_t)min_u64(have - rx->chirp + 1u, rx->hop) : 0u;
     slot->used = true;
-    for (uint32_t j = 0; j < CORR_HOP; ++j) {
+    for (uint32_t j = 0; j < rx->hop; ++j) {
         slot->rho_max[j] = 0.0;
     }
     if (slot->valid == 0) {
@@ -670,13 +691,13 @@ static corr_slot_t *get_block(cyrinx_control_rx_t *rx, uint64_t start, const cor
         cyrinx_irfft(rx->irfft, rx->spec_re, rx->spec_im, rx->fft_time);
         /* window energies, sliding from a direct sum at lag 0 of the block */
         double e = 0.0;
-        for (uint32_t i = 0; i < CHIRP_SAMPLES; ++i) {
+        for (uint32_t i = 0; i < rx->chirp; ++i) {
             e += (double)x[i] * (double)x[i];
         }
         double e_max = 0.0;
         for (uint32_t j = 0; j < slot->valid; ++j) {
             if (j > 0) {
-                const double out = x[j - 1], in = x[j + CHIRP_SAMPLES - 1];
+                const double out = x[j - 1], in = x[j + rx->chirp - 1];
                 e += in * in - out * out;
             }
             const double ej = e > 0.0 ? e : 0.0;
@@ -833,6 +854,33 @@ static bool decode_energies(const double *energy, const layout_t *l, uint32_t sl
     return true;
 }
 
+/* The compact geometry's counterpart of the energy path below: channel 0, channel 1, then the sum of
+ * their soft bits. Returns the path that decoded, or 0. */
+static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t usable,
+                               decode_result_t *out) {
+    memset(out, 0, sizeof *out);
+    compact_work_t *w = rx->compact;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        if ((usable & (1u << c)) == 0) {
+            continue;
+        }
+        compact_soft_bits(w, rx->compact_rfft, rx->history[c] + (rx->start[c] - rx->hist_base), slot,
+                          w->llr[c]);
+        if (compact_decide(w->llr[c], slot, out->payload, &out->payload_len)) {
+            return c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
+        }
+    }
+    if (rx->channels == 2 && usable == 3u) {
+        for (uint32_t i = 0; i < COMPACT_MAX_LLR; ++i) {
+            w->combined[i] = w->llr[0][i] + w->llr[1][i];
+        }
+        if (compact_decide(w->combined, slot, out->payload, &out->payload_len)) {
+            return CYRINX_CONTROL_RX_PATH_COMBINED;
+        }
+    }
+    return 0;
+}
+
 static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t kind) {
     cyrinx_control_rx_event_t *e = &rx->events[(rx->event_head + rx->event_count) % rx->max_events];
     rx->event_count++;
@@ -845,16 +893,16 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
     return e;
 }
 
-/* Try class k of the current candidate on each path. */
 /* Try class k on the channels in `usable` (bit c: channel c's frame is
  * wholly present), then on the combined energies when both channels are. */
 static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usable) {
     const layout_t *l = &rx->class_layout[k];
     const uint32_t cls = rx->class_id[k];
     const uint32_t slot = class_slot(cls);
+    const bool compact = rx->geometry->compact;
     decode_result_t r;
-    uint32_t path = 0;
-    for (uint32_t c = 0; c < rx->channels && path == 0; ++c) {
+    uint32_t path = compact ? decode_compact(rx, slot, usable, &r) : 0;
+    for (uint32_t c = 0; !compact && c < rx->channels && path == 0; ++c) {
         if ((usable & (1u << c)) == 0) {
             continue;
         }
@@ -863,7 +911,7 @@ static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usabl
             path = c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
-    if (path == 0 && rx->channels == 2 && usable == 3u) {
+    if (!compact && path == 0 && rx->channels == 2 && usable == 3u) {
         const size_t n = (size_t)l->symbols * TONES;
         double sum[2] = {0.0, 0.0};
         for (uint32_t c = 0; c < 2; ++c) {
@@ -907,7 +955,7 @@ static void to_search(cyrinx_control_rx_t *rx, uint64_t from) {
 static int dsp_step(cyrinx_control_rx_t *rx) {
     if (rx->state == CYRINX_CONTROL_RX_STATE_SEARCHING) {
         const uint64_t s = rx->search_position;
-        if (rx->seg_end_known && (rx->seg_end < CHIRP_SAMPLES || s > rx->seg_end - CHIRP_SAMPLES)) {
+        if (rx->seg_end_known && (rx->seg_end < rx->chirp || s > rx->seg_end - rx->chirp)) {
             return STEP_SEGMENT_DONE;
         }
         const uint64_t bs = block_start(rx, s);
@@ -924,7 +972,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
             }
         }
         rx->search_position = max_u64(s, bs + block->valid);
-        if (block->valid < CORR_HOP) {
+        if (block->valid < rx->hop) {
             return STEP_SEGMENT_DONE; /* the segment ended inside this block */
         }
         return STEP_PROGRESS;
@@ -932,7 +980,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
     if (rx->state == CYRINX_CONTROL_RX_STATE_REFINING) {
         const uint64_t lo = refine_low(rx);
         const uint64_t hi = rx->detect + CYRINX_CONTROL_RX_REFINE_AFTER;
-        if (rx->seg_end_known && (rx->seg_end < CHIRP_SAMPLES || hi > rx->seg_end - CHIRP_SAMPLES)) {
+        if (rx->seg_end_known && (rx->seg_end < rx->chirp || hi > rx->seg_end - rx->chirp)) {
             rx->abandoned++;
             to_search(rx, hi + 1u);
             return STEP_PROGRESS;
@@ -942,7 +990,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
             return STEP_WAIT;
         }
         /* the window spans at most two blocks (REFINE_BEFORE + REFINE_AFTER
-         * < CORR_HOP); the first is kept while the second is found */
+         * < hop); the first is kept while the second is found */
         const corr_slot_t *last = get_block(rx, block_start(rx, hi), first);
         if (last == NULL) {
             return STEP_WAIT;

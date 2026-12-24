@@ -31,6 +31,22 @@
  * each symbol it ignores so the previous symbol's echo can decay) are a named,
  * versioned set selected at create, not constants. Transmitter and receiver
  * must use the same geometry.
+ *
+ * Wire format, version CYRINX_CONTROL_WIRE_VERSION_COMPACT (2), used by
+ * CYRINX_CONTROL_GEOMETRY_COMPACT only:
+ *   frame   = linear chirp of 4096 samples, falling from 10 to 2 kHz (the bulk
+ *             profiles' chirps rise, so neither receiver often takes one for
+ *             the other), 2048 samples of silence, two known training symbols, then one data symbol (8- and
+ *             16-byte slots) or two (64-byte slot);
+ *   symbol  = a 4096-point OFDM symbol after a 4096-sample cyclic prefix, on
+ *             the 683 carriers from 2 to 10 kHz; every eighth is a known pilot;
+ *   body    = [0xC2][payload length, 1 byte][payload, zero-padded to the class
+ *             slot][CRC-32 of the preceding bytes, LE];
+ *   coding  = body bits scrambled, K=7 rate-1/2 convolutional code (133, 171)
+ *             with six tail bits, repeated to fill every data carrier,
+ *             interleaved over all of them, QPSK.
+ * The fixed sequences are in cyrinx_control_compact_tables.h. The classes,
+ * slots and class search are those of version 1.
  */
 #ifndef CYRINX_CONTROL_H
 #define CYRINX_CONTROL_H
@@ -42,6 +58,7 @@ extern "C" {
 #endif
 
 #define CYRINX_CONTROL_WIRE_VERSION 1u
+#define CYRINX_CONTROL_WIRE_VERSION_COMPACT 2u /* the frame of CYRINX_CONTROL_GEOMETRY_COMPACT */
 #define CYRINX_CONTROL_SAMPLE_RATE 48000u
 
 /* ---------------- Message classes ---------------- */
@@ -60,7 +77,9 @@ extern "C" {
 #define CYRINX_CONTROL_GEOMETRY_S120_K45 1u
 #define CYRINX_CONTROL_GEOMETRY_S240_K165 2u
 #define CYRINX_CONTROL_GEOMETRY_S360_K285 3u
-#define CYRINX_CONTROL_GEOMETRY_COUNT 3u
+/* Not MFSK but one coded OFDM frame: 0.64 s for a slot of 8 or 16 bytes, 0.81 s for 64. */
+#define CYRINX_CONTROL_GEOMETRY_COMPACT 4u
+#define CYRINX_CONTROL_GEOMETRY_COUNT 4u
 
 #define CYRINX_CONTROL_GEOMETRY_ABI_VERSION 1u
 #define CYRINX_CONTROL_GEOMETRY_V1_SIZE 104u
@@ -77,11 +96,11 @@ typedef struct cyrinx_control_geometry {
     uint32_t chirp_ramp_samples;  /* raised-cosine ramp at each chirp end */
     uint32_t gap_samples;         /* silence between chirp and first symbol */
     uint32_t symbol_ramp_samples; /* raised-cosine ramp at each symbol end */
-    uint32_t tone_count;          /* 128 */
-    uint32_t blocks_per_symbol;   /* 8 */
+    uint32_t tone_count;          /* 128 tones; COMPACT: 683 carriers */
+    uint32_t blocks_per_symbol;   /* 8; COMPACT: 0 */
     uint32_t reserved0;
-    double low_hz;              /* lowest tone and chirp start */
-    double high_hz;             /* highest tone and chirp end */
+    double low_hz;              /* lowest tone; COMPACT: lowest carrier, where the chirp ends */
+    double high_hz;             /* highest tone; COMPACT: highest carrier, where the chirp starts */
     double amplitude;           /* chirp amplitude and symbol peak */
     double erasure_ratio;       /* best/second tone energy below this marks an erasure */
     double detection_threshold; /* default normalized chirp-correlation threshold */

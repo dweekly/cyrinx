@@ -30,22 +30,22 @@ cyrinx_abi_status_t cyrinx_control_geometry_get(uint32_t geometry_id, cyrinx_con
     v.struct_size = CYRINX_CONTROL_GEOMETRY_V1_SIZE;
     v.abi_version = CYRINX_CONTROL_GEOMETRY_ABI_VERSION;
     v.id = g->id;
-    v.wire_version = CYRINX_CONTROL_WIRE_VERSION;
+    v.wire_version = g->compact ? CYRINX_CONTROL_WIRE_VERSION_COMPACT : CYRINX_CONTROL_WIRE_VERSION;
     v.sample_rate = SAMPLE_RATE;
     v.symbol_samples = g->symbol_samples;
     v.skip_samples = g->skip_samples;
-    v.chirp_samples = CHIRP_SAMPLES;
+    v.chirp_samples = g->chirp_samples;
     v.chirp_ramp_samples = CHIRP_RAMP;
-    v.gap_samples = GAP_SAMPLES;
-    v.symbol_ramp_samples = SYMBOL_RAMP;
-    v.tone_count = TONES;
-    v.blocks_per_symbol = BLOCKS;
+    v.gap_samples = g->gap_samples;
+    v.symbol_ramp_samples = g->compact ? 0 : SYMBOL_RAMP;
+    v.tone_count = g->compact ? COMPACT_CARRIERS : TONES;
+    v.blocks_per_symbol = g->compact ? 0 : BLOCKS;
     v.low_hz = LOW_HZ;
-    v.high_hz = HIGH_HZ;
-    v.amplitude = AMPLITUDE;
-    v.erasure_ratio = ERASURE_RATIO;
+    v.high_hz = g->compact ? COMPACT_HIGH_HZ : HIGH_HZ;
+    v.amplitude = g->amplitude;
+    v.erasure_ratio = g->compact ? 0.0 : ERASURE_RATIO;
     v.detection_threshold = DEFAULT_THRESHOLD;
-    v.max_erasures = RS_PARITY;
+    v.max_erasures = g->compact ? 0 : RS_PARITY;
     memcpy(out, &v, sizeof v);
     return CYRINX_STATUS_OK;
 }
@@ -130,16 +130,23 @@ cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint32_t message
         }
         return CYRINX_STATUS_ERR_BUFFER_TOO_SMALL;
     }
+    size_t o = 0;
+    for (uint32_t i = 0; i < g->chirp_samples; ++i) {
+        out_pcm[o++] = (float)chirp_sample(g, i, g->amplitude);
+    }
+    for (uint32_t i = 0; i < g->gap_samples; ++i) {
+        out_pcm[o++] = 0.0f;
+    }
+    if (g->compact) {
+        compact_encode_symbols(payload, (uint32_t)payload_len, slot, g->amplitude, out_pcm + o);
+        if (out_written != NULL) {
+            *out_written = (size_t)total;
+        }
+        return CYRINX_STATUS_OK;
+    }
     uint8_t stream[MAX_STREAM];
     layout_t l;
     build_stream(payload, payload_len, slot, stream, &l);
-    size_t o = 0;
-    for (uint32_t i = 0; i < CHIRP_SAMPLES; ++i) {
-        out_pcm[o++] = (float)chirp_sample(i, AMPLITUDE);
-    }
-    for (uint32_t i = 0; i < GAP_SAMPLES; ++i) {
-        out_pcm[o++] = 0.0f;
-    }
     const uint32_t slen = g->symbol_samples;
     for (uint32_t s = 0; s < l.symbols; ++s) {
         const uint8_t *nib = stream + (size_t)s * BLOCKS;

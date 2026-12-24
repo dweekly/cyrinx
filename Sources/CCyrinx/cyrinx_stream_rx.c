@@ -1275,6 +1275,14 @@ cyrinx_abi_status_t cyrinx_stream_rx_drain(cyrinx_stream_rx_t *rx, cyrinx_stream
     return CYRINX_STATUS_OK;
 }
 
+bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
+    if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
+        return false;
+    }
+    *out_start = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
+    return true;
+}
+
 cyrinx_abi_status_t cyrinx_stream_rx_snapshot(const cyrinx_stream_rx_t *rx,
                                               cyrinx_stream_rx_snapshot_t *out_snapshot) {
     if (rx == NULL || !cyrinx_abi_accepts(out_snapshot, CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE,

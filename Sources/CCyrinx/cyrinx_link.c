@@ -28,6 +28,7 @@
 #include "cyrinx/cyrinx_stream_rx.h"
 #include "cyrinx/cyrinx_stream_tx.h"
 #include "cyrinx_session_wire.h"
+#include "cyrinx_stream_rx_internal.h"
 
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "64-bit atomics must be lock-free");
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "32-bit atomics must be lock-free");
@@ -80,6 +81,12 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define TX_QUEUE_MESSAGES 8u
 #define TX_PREPARED_SLOTS 2u
 #define MAX_RX_LOOPS 64u
+#define HEARD_CONTROL 8u /* recent control frames remembered */
+#define HEARD_CONTROL_SLACK                                                                                  \
+    4096u /* samples around one in which its chirp or echo can look like a bulk chirp */
+/* Longest the control receiver takes to report a frame after its last sample: one correlation block,
+ * the refinement window and the service interval. */
+#define CONTROL_REPORT_DELAY 24000u
 #define MAX_PENDING_INPUTS 8u
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
 
@@ -210,6 +217,10 @@ typedef struct pending_send {
     uint8_t sha[32];
 } pending_send_t;
 
+/* What carrier sense has found. SHORT: a chirp that may still prove to be a control frame. LONG: a bulk
+ * frame, as far as anyone can tell. */
+enum { CARRIER_NONE = 0, CARRIER_SHORT = 1, CARRIER_LONG = 2 };
+
 enum { CTL_IDLE = 0, CTL_ARMED = 1, CTL_DONE = 2 };
 
 struct cyrinx_link {
@@ -279,6 +290,8 @@ struct cyrinx_link {
     inflight_t inflight[TX_QUEUE_MESSAGES];
     interval_t history[CYRINX_LINK_TX_HISTORY];
     uint32_t hist_next;
+    interval_t heard[HEARD_CONTROL]; /* control frames received from others */
+    uint32_t heard_next;
 
     /* Engine executor. */
     uint64_t cursor;
@@ -304,7 +317,7 @@ struct cyrinx_link {
     /* Channel state. */
     uint64_t busy_until;    /* tick before which nothing starts */
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
-    uint32_t carrier;       /* a foreign frame is being received */
+    uint32_t carrier;       /* CARRIER_*: a foreign frame is being received */
 
     cyrinx_link_snapshot_t stats; /* counters; prefix and derived fields filled by snapshot */
     cyrinx_link_event_t discard;  /* where an event that finds the queue full is written */
@@ -1061,6 +1074,26 @@ static bool self_gated(const cyrinx_link_t *link, uint64_t first, uint64_t end) 
     return false;
 }
 
+static void remember_control(cyrinx_link_t *link, uint64_t first, uint64_t end) {
+    link->heard[link->heard_next].first = first;
+    link->heard[link->heard_next].end = end;
+    link->heard[link->heard_next].used = 1;
+    link->heard_next = (link->heard_next + 1u) % HEARD_CONTROL;
+}
+
+/* True when a bulk chirp found at `start` lies in a control frame we received. The control and bulk
+ * chirps share frequencies, so the bulk receiver sometimes takes one for the other and would then
+ * hold the channel for a whole bulk frame. */
+static bool in_heard_control(const cyrinx_link_t *link, uint64_t start) {
+    for (uint32_t i = 0; i < HEARD_CONTROL; i++) {
+        const interval_t *h = &link->heard[i];
+        if (h->used && start + HEARD_CONTROL_SLACK >= h->first && start < h->end + HEARD_CONTROL_SLACK) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool transmitter_busy(cyrinx_link_t *link) {
     for (uint32_t i = 0; i < TX_QUEUE_MESSAGES; i++) {
         if (link->inflight[i].handle != 0) {
@@ -1342,6 +1375,16 @@ static void handle_frame(cyrinx_link_t *link, const cyrinx_stream_rx_event_t *ev
     uint64_t air = samples_to_ticks(ev->frame_end_sample - ev->frame_start_sample);
     const uint8_t *p = link->rx_payload;
     uint32_t blocks = ev->blocks_total < link->rx_blocks ? ev->blocks_total : link->rx_blocks;
+    if (link->crx != NULL && in_heard_control(link, ev->frame_start_sample)) {
+        uint32_t valid = 0;
+        for (uint32_t i = 0; i < blocks; i++) {
+            valid += link->rx_validity[i] != 0 ? 1u : 0u;
+        }
+        if (valid == 0) {
+            link->stats.frames_ignored++; /* a control frame mistaken for a bulk frame */
+            return;
+        }
+    }
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
         foreign_frame(link, &link->stats.frames_unparsed, air);
         return;
@@ -1429,6 +1472,7 @@ static void poll_receivers(cyrinx_link_t *link) {
                                    cev.payload_len <= CYRINX_SESSION_CONTROL_MAX
                                ? cev.payload_len
                                : 0;
+            remember_control(link, cev.frame_start_sample, cev.frame_end_sample);
             channel_activity(link, 0);
             engine_message(link, cev.payload, len,
                            samples_to_ticks(cev.frame_end_sample - cev.frame_start_sample));
@@ -1440,7 +1484,9 @@ static void poll_receivers(cyrinx_link_t *link) {
 }
 
 /* Carrier sense: a receiver has found a preamble that is not ours and is
- * waiting for the rest of the frame. */
+ * waiting for the rest of the frame. With a control receiver, a chirp the bulk
+ * receiver finds holds the channel only as long as a control frame until the
+ * control receiver has had time to claim it, and not at all once it has. */
 static void sense_carrier(cyrinx_link_t *link) {
     bool bulk = false;
     bool control = false;
@@ -1452,6 +1498,16 @@ static void sense_carrier(cyrinx_link_t *link) {
         s.acquisition_state != CYRINX_STREAM_RX_STATE_SEARCHING) {
         bulk = true; /* a preamble was found: being refined or awaiting its frame */
     }
+    uint64_t pos = atomic_load_explicit(&link->captured, memory_order_acquire);
+    uint64_t chirp = 0;
+    bool unsettled = false; /* the bulk chirp may still be a control frame */
+    if (bulk && link->crx != NULL && cyrinx_internal_stream_rx_candidate(link->rx, &chirp)) {
+        if (in_heard_control(link, chirp) || self_gated(link, chirp, chirp + 1u)) {
+            bulk = false;
+        } else {
+            unsettled = pos < chirp + link->control_max_samples + CONTROL_REPORT_DELAY;
+        }
+    }
     if (link->crx != NULL) {
         cyrinx_control_rx_snapshot_t c;
         memset(&c, 0, sizeof(c));
@@ -1462,23 +1518,27 @@ static void sense_carrier(cyrinx_link_t *link) {
             control = true;
         }
     }
-    bool sensed = bulk || control;
-    uint64_t pos = atomic_load_explicit(&link->captured, memory_order_acquire);
-    if (sensed && (transmitter_busy(link) || self_gated(link, pos, pos + 1u))) {
-        sensed = false; /* our own signal, or too close to it to tell */
+    uint32_t sensed = bulk && !unsettled ? CARRIER_LONG : (bulk || control ? CARRIER_SHORT : CARRIER_NONE);
+    if (sensed != CARRIER_NONE && (transmitter_busy(link) || self_gated(link, pos, pos + 1u))) {
+        sensed = CARRIER_NONE; /* our own signal, or too close to it to tell */
     }
-    if (sensed && !link->carrier) {
-        if (link->pend_count > 0) {
+    if (sensed > link->carrier) {
+        if (link->pend_count > 0 && link->carrier == CARRIER_NONE) {
             link->stats.carrier_deferrals++; /* something was ready to go and now waits */
         }
-        uint64_t air = samples_to_ticks(bulk ? link->rx_frame_samples : link->control_frame_samples);
+        uint64_t samples = sensed == CARRIER_LONG ? link->rx_frame_samples : link->control_frame_samples;
+        if (sensed == CARRIER_LONG && link->crx != NULL && pos > chirp) {
+            /* part of the frame has already gone by */
+            samples = samples > pos - chirp ? samples - (pos - chirp) : 0;
+        }
+        uint64_t air = samples_to_ticks(samples);
         channel_activity(link, air);
         engine_control_received(link, NULL, 0, air);
     }
-    if (sensed) {
+    if (sensed != CARRIER_NONE) {
         link->last_activity = link->now;
     }
-    link->carrier = sensed ? 1u : 0u;
+    link->carrier = sensed;
 }
 
 /* ======================================================================

@@ -45,6 +45,9 @@ class Geometry:
     backoff: int = 512
     refine_before: int = 480
     refine_after: int = 2400
+    # The comparison ran with a rising chirp. The C core sends a falling one, which the bulk receiver
+    # (whose own chirp rises) mistakes for its preamble less often. Nothing else differs.
+    falling: bool = False
 
     @property
     def bins(self):
@@ -81,7 +84,8 @@ def _rng_bits(seed, n):
 def chirp(g=G):
     t = np.arange(g.chirp) / SR
     dur = g.chirp / SR
-    ph = 2 * np.pi * (g.f_lo * t + 0.5 * (g.f_hi - g.f_lo) / dur * t ** 2)
+    f0, f1 = (g.f_hi, g.f_lo) if g.falling else (g.f_lo, g.f_hi)
+    ph = 2 * np.pi * (f0 * t + 0.5 * (f1 - f0) / dur * t ** 2)
     x = np.sin(ph)
     ramp = int(0.008 * SR)
     w = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)

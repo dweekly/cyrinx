@@ -9,6 +9,8 @@
 #ifndef CYRINX_STREAM_RX_INTERNAL_H
 #define CYRINX_STREAM_RX_INTERNAL_H
 
+#include <stdbool.h>
+
 #include "cyrinx/cyrinx_stream_rx.h"
 
 #define CYRINX_STREAM_RX_FAULT_ALLOCATE_IN_PUSH 1u
@@ -21,5 +23,9 @@
 
 /* Set the fault flags read by the next producer calls. Exclusive, like reset. */
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
+
+/* Worker. Where the chirp of the frame now being located or awaited starts. False while the receiver
+ * is only searching. */
+bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
 
 #endif /* CYRINX_STREAM_RX_INTERNAL_H */
