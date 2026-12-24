@@ -20,7 +20,7 @@
  * Events are generated on the control thread only, by `harvest`, from what
  * render published. Render never touches the event queue.
  */
-#include "cyrinx/cyrinx_stream_tx.h"
+#include "cyrinx_stream_tx_internal.h"
 
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -74,6 +74,7 @@ typedef struct tx_slot {
     uint8_t *payload;
     uint64_t payload_len;
     uint64_t frame_samples;
+    uint64_t start_by; /* on the renderer's caller's clock; 0 for any time */
     const float *pcm;
     uint32_t pcm_index;
     uint32_t profile_id;
@@ -411,6 +412,13 @@ void cyrinx_stream_tx_destroy(cyrinx_stream_tx_t *tx) {
 cyrinx_abi_status_t cyrinx_stream_tx_enqueue(cyrinx_stream_tx_t *tx, const cyrinx_profile_v2_t *profile,
                                              const uint8_t *payload, size_t payload_len,
                                              uint64_t *out_message) {
+    return cyrinx_internal_stream_tx_enqueue(tx, profile, payload, payload_len, 0, out_message);
+}
+
+cyrinx_abi_status_t cyrinx_internal_stream_tx_enqueue(cyrinx_stream_tx_t *tx,
+                                                      const cyrinx_profile_v2_t *profile,
+                                                      const uint8_t *payload, size_t payload_len,
+                                                      uint64_t start_by, uint64_t *out_message) {
     if (tx == NULL || profile == NULL || out_message == NULL || (payload == NULL && payload_len != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -452,6 +460,7 @@ cyrinx_abi_status_t cyrinx_stream_tx_enqueue(cyrinx_stream_tx_t *tx, const cyrin
     }
     slot->payload_len = (uint64_t)payload_len;
     slot->frame_samples = frame_samples;
+    slot->start_by = start_by;
     slot->pcm = NULL;
     slot->pcm_index = NO_PCM;
     slot->profile_id = registered.id;
@@ -565,6 +574,11 @@ static void finish_active(cyrinx_stream_tx_t *tx, uint64_t at, bool completed) {
 }
 
 cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, size_t sample_count) {
+    return cyrinx_internal_stream_tx_render(tx, out, sample_count, 0);
+}
+
+cyrinx_abi_status_t cyrinx_internal_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, size_t sample_count,
+                                                     uint64_t ahead) {
     if (tx == NULL || (out == NULL && sample_count != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -632,6 +646,10 @@ cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, 
             slot->pre_samples = (uint32_t)tx->pre_len;
             tx->was_idle = false;
             atomic_store_explicit(&tx->active_message, slot->seq + 1, memory_order_relaxed);
+            if (slot->start_by != 0 && clock + i + ahead > slot->start_by) {
+                finish_active(tx, clock + i, false); /* too late to begin */
+                continue;
+            }
         }
 
         tx_slot *slot = tx->active;

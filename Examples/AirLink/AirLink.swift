@@ -17,8 +17,8 @@
 // channel (a delay, an echo, noise) and plays nothing.
 //
 // Once both messages are done (or after --seconds) a live run waits --linger seconds and then
-// disconnects, which first sends the receipt the peer may still wait for. That can take up to one
-// turn, so a run can last about 45 s longer than --seconds.
+// disconnects, which first sends the receipt the peer may still wait for. That can take more
+// than one turn, so a run can last up to about 100 s longer than --seconds.
 import CCyrinx
 import CryptoKit
 import Cyrinx

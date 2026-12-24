@@ -227,6 +227,19 @@ class LiveLinkAudioTest {
     }
 
     @Test(timeout = 20_000)
+    fun aThreadThatCannotBeCreatedLeavesNothingBehind() {
+        val capture = FakeCapture()
+        val link = FakeLink()
+        val audio = LiveLinkAudio(link, capture, silent, chunkFrames = 480, threadPriority = null) { body, name ->
+            if (name.endsWith("render")) throw OutOfMemoryError("no memory for a thread")
+            Thread(body, name)
+        }
+        assertTrue(runCatching { audio.start() }.exceptionOrNull() is OutOfMemoryError)
+        assertEquals("the microphone is stopped", 0L, capture.stopped.count)
+        assertEquals("only the owner holds the link", 1, link.users.get())
+    }
+
+    @Test(timeout = 20_000)
     fun aThreadThatCannotStartLeavesNothingBehind() {
         val capture = FakeCapture()
         val link = FakeLink()

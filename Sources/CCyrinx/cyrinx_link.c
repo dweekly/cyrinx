@@ -26,8 +26,8 @@
 #include "cyrinx/cyrinx_profiles.h"
 #include "cyrinx/cyrinx_session.h"
 #include "cyrinx/cyrinx_stream_rx.h"
-#include "cyrinx/cyrinx_stream_tx.h"
 #include "cyrinx_session_wire.h"
+#include "cyrinx_stream_tx_internal.h"
 
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "64-bit atomics must be lock-free");
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "32-bit atomics must be lock-free");
@@ -253,9 +253,10 @@ struct cyrinx_link {
     _Atomic uint64_t ctl_first_pub; /* render clock of an armed frame's first sample, plus one; 0 before */
     float *ctl_pcm;
     uint64_t ctl_capacity;
-    uint64_t ctl_len;   /* written by the worker before arming */
-    uint64_t ctl_pos;   /* render-owned while armed */
-    uint64_t ctl_first; /* render-owned, published by CTL_DONE */
+    uint64_t ctl_len;      /* written by the worker before arming */
+    uint64_t ctl_start_by; /* so is this: last link sample it may start at, 0 for any */
+    uint64_t ctl_pos;      /* render-owned while armed */
+    uint64_t ctl_first;    /* render-owned, published by CTL_DONE */
     uint64_t ctl_end;
     pending_tx_t ctl_item; /* worker-owned: what is armed */
 
@@ -485,6 +486,13 @@ cyrinx_abi_status_t cyrinx_link_declare_gap(cyrinx_link_t *link, uint64_t missin
     return status;
 }
 
+/* How far the link's clock, the later of capture and render, is ahead of a
+ * render position. */
+static uint64_t capture_lead(const cyrinx_link_t *link, uint64_t position) {
+    uint64_t captured = atomic_load_explicit(&link->captured, memory_order_relaxed);
+    return captured > position ? captured - position : 0;
+}
+
 cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t sample_count) {
     if (link == NULL || (out == NULL && sample_count != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
@@ -499,12 +507,17 @@ cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t s
         if (link->crx != NULL && atomic_load_explicit(&link->ctl_state, memory_order_acquire) == CTL_ARMED) {
             /* An MFSK control frame is armed: it owns the output until its
              * last sample (or a cancellation) and the transmitter is idle. */
+            bool late = false;
             if (link->ctl_pos == 0) {
                 link->ctl_first = pos + done;
+                late = link->ctl_start_by != 0 &&
+                       pos + done + capture_lead(link, pos + done) > link->ctl_start_by;
+            }
+            if (link->ctl_pos == 0 && !late) {
                 atomic_store_explicit(&link->ctl_first_pub, pos + done + 1u, memory_order_release);
             }
             uint64_t remain = link->ctl_len - link->ctl_pos;
-            if (atomic_load_explicit(&link->ctl_cancel, memory_order_acquire) != 0) {
+            if (late || atomic_load_explicit(&link->ctl_cancel, memory_order_acquire) != 0) {
                 remain = 0;
             }
             size_t n = remain < left ? (size_t)remain : left;
@@ -520,7 +533,9 @@ cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t s
             }
             continue;
         }
-        (void)cyrinx_stream_tx_render(link->tx, out + done, left);
+        uint64_t ahead =
+            capture_lead(link, pos + done) + atomic_load_explicit(&link->ctl_total, memory_order_relaxed);
+        (void)cyrinx_internal_stream_tx_render(link->tx, out + done, left, ahead);
         done = sample_count;
     }
     atomic_store_explicit(&link->rendered, pos + sample_count, memory_order_release);
@@ -1136,6 +1151,12 @@ static uint64_t frame_transfer(const cyrinx_link_t *link, const uint8_t *frame) 
 }
 
 /* Hand one engine transmission to the bearer. */
+/* The last sample of the item's last starting tick, 0 for any. Checked again
+ * where its first sample is rendered: the worker may stall in between. */
+static uint64_t last_start(const pending_tx_t *item) {
+    return item->start_by == 0 ? 0 : (item->start_by + 1u) * CYRINX_LINK_SAMPLES_PER_TICK - 1u;
+}
+
 static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     link->stats.transmissions++;
     if (item->kind == TX_ENGINE && link->crx != NULL) {
@@ -1156,6 +1177,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         memset(link->ctl_pcm + total, 0, (size_t)tail * sizeof(float));
         link->ctl_item = *item;
         link->ctl_len = total + tail;
+        link->ctl_start_by = last_start(item);
         link->ctl_pos = 0;
         atomic_store_explicit(&link->ctl_first_pub, 0, memory_order_relaxed);
         atomic_store_explicit(&link->ctl_cancel, 0, memory_order_relaxed);
@@ -1189,7 +1211,8 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         length = (size_t)got;
     }
     uint64_t handle = 0;
-    if (cyrinx_stream_tx_enqueue(link->tx, &link->tx_profile, p, length, &handle) != CYRINX_STATUS_OK) {
+    if (cyrinx_internal_stream_tx_enqueue(link->tx, &link->tx_profile, p, length, last_start(item),
+                                          &handle) != CYRINX_STATUS_OK) {
         return false;
     }
     memset(f, 0, sizeof(*f));

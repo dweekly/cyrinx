@@ -160,59 +160,6 @@ struct CyrinxLinkEventTests {
         #expect(ends[1].connection == first.connection && ends[1].peer_wire_id == first.peer_wire_id)
     }
 
-    @Test("A responder whose worker stalled does not speak in the initiator's turn")
-    func staleReturnIsDropped() throws {
-        let pair = try makeLinkPair(seed: 11)
-        try #require(Self.connect(pair))
-        let a = try #require(pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE))
-        let responder = a.role == CYRINX_LINK_ROLE_RESPONDER ? pair.a : pair.b
-        pair.run(seconds: 5)
-        // The responder has just decoded a grant: its return waits out the guard after that frame.
-        let heard = responder.snapshot().frames_received
-        let sent = responder.snapshot().transmissions
-        try #require(
-            pair.run(seconds: 60) {
-                responder.snapshot().frames_received > heard && responder.snapshot().transmissions == sent
-            })
-        responder.stalled = true
-        pair.run(seconds: 45)
-        let start = responder.rendered.count
-        responder.stalled = false
-        responder.service()
-        pair.run(seconds: 0.4)
-        #expect(!responder.rendered[start...].contains { $0 != 0 })
-        #expect(responder.snapshot().transmissions == sent)
-    }
-
-    @Test("A responder whose worker stalled sends its close in the next turn, not in the initiator's")
-    func staleCloseWaitsForAnotherTurn() throws {
-        let pair = try makeLinkPair(seed: 11)
-        try #require(Self.connect(pair))
-        let a = try #require(pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE))
-        let (responder, initiator) =
-            a.role == CYRINX_LINK_ROLE_RESPONDER ? (pair.a, pair.b) : (pair.b, pair.a)
-        pair.run(seconds: 5)
-        _ = responder.disconnectCommand()
-        // The responder has just decoded a grant: its close waits out the guard after that frame.
-        let heard = responder.snapshot().frames_received
-        let sent = responder.snapshot().transmissions
-        try #require(
-            pair.run(seconds: 60) {
-                responder.snapshot().frames_received > heard && responder.snapshot().transmissions == sent
-            })
-        responder.stalled = true
-        pair.run(seconds: 7)
-        let start = responder.rendered.count
-        responder.stalled = false
-        responder.service()
-        pair.run(seconds: 0.4)
-        #expect(!responder.rendered[start...].contains { $0 != 0 })
-        #expect(responder.connection(CYRINX_LINK_CONNECTION_CLOSED) == nil)
-        pair.run(seconds: 60) { initiator.connection(CYRINX_LINK_CONNECTION_CLOSED) != nil }
-        let told = try #require(initiator.connection(CYRINX_LINK_CONNECTION_CLOSED))
-        #expect(told.reason == CYRINX_LINK_REASON_REMOTE_CLOSE)
-    }
-
     /// One end as the test tools run it: once its own message and the peer's are done it waits
     /// `linger`, then disconnects, and stops once the connection has closed.
     private final class Tool {
@@ -266,5 +213,86 @@ struct CyrinxLinkEventTests {
             let out = end.terminal(direction: Self.outbound)
             #expect(out.map(\.outcome) == [CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED], "\(end.name)")
         }
+    }
+}
+
+/// A responder may only start a frame while its turn lasts.
+extension CyrinxLinkEventTests {
+    @Test("A responder whose worker stalled does not speak in the initiator's turn")
+    func staleReturnIsDropped() throws {
+        let pair = try makeLinkPair(seed: 11)
+        try #require(Self.connect(pair))
+        let a = try #require(pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE))
+        let responder = a.role == CYRINX_LINK_ROLE_RESPONDER ? pair.a : pair.b
+        pair.run(seconds: 5)
+        // The responder has just decoded a grant: its return waits out the guard after that frame.
+        let heard = responder.snapshot().frames_received
+        let sent = responder.snapshot().transmissions
+        try #require(
+            pair.run(seconds: 60) {
+                responder.snapshot().frames_received > heard && responder.snapshot().transmissions == sent
+            })
+        responder.stalled = true
+        pair.run(seconds: 45)
+        let start = responder.rendered.count
+        responder.stalled = false
+        responder.service()
+        pair.run(seconds: 0.4)
+        #expect(!responder.rendered[start...].contains { $0 != 0 })
+        #expect(responder.snapshot().transmissions == sent)
+    }
+
+    @Test(
+        "A frame handed to the transmitter in time does not start after the turn is over",
+        arguments: [CYRINX_LINK_BEARER_FRAME, CYRINX_LINK_BEARER_MFSK])
+    func lateStartIsDropped(bearer: UInt32) throws {
+        let pair = try makeLinkPair(
+            seed: 11, configureA: { $0.bearer = bearer }, configureB: { $0.bearer = bearer })
+        try #require(Self.connect(pair))
+        let a = try #require(pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE))
+        let responder = a.role == CYRINX_LINK_ROLE_RESPONDER ? pair.a : pair.b
+        pair.run(seconds: 5)
+        // The responder's worker has just handed over a return; the speaker has not begun it.
+        let sent = responder.snapshot().transmissions
+        try #require(pair.run(seconds: 60) { responder.snapshot().transmissions > sent })
+        responder.stalled = true
+        responder.speakerStalled = true
+        pair.run(seconds: 45)
+        let start = responder.rendered.count
+        responder.speakerStalled = false
+        pair.run(seconds: 5)
+        #expect(!responder.rendered[start...].contains { $0 != 0 })
+        // The engine is told and answers a later grant.
+        responder.stalled = false
+        #expect(pair.run(seconds: 60) { responder.snapshot().transmissions > sent + 1 })
+    }
+
+    @Test("A responder whose worker stalled sends its close in the next turn, not in the initiator's")
+    func staleCloseWaitsForAnotherTurn() throws {
+        let pair = try makeLinkPair(seed: 11)
+        try #require(Self.connect(pair))
+        let a = try #require(pair.a.connection(CYRINX_LINK_CONNECTION_ACTIVE))
+        let (responder, initiator) =
+            a.role == CYRINX_LINK_ROLE_RESPONDER ? (pair.a, pair.b) : (pair.b, pair.a)
+        pair.run(seconds: 5)
+        _ = responder.disconnectCommand()
+        // The responder has just decoded a grant: its close waits out the guard after that frame.
+        let heard = responder.snapshot().frames_received
+        let sent = responder.snapshot().transmissions
+        try #require(
+            pair.run(seconds: 60) {
+                responder.snapshot().frames_received > heard && responder.snapshot().transmissions == sent
+            })
+        responder.stalled = true
+        pair.run(seconds: 7)
+        let start = responder.rendered.count
+        responder.stalled = false
+        responder.service()
+        pair.run(seconds: 0.4)
+        #expect(!responder.rendered[start...].contains { $0 != 0 })
+        #expect(responder.connection(CYRINX_LINK_CONNECTION_CLOSED) == nil)
+        pair.run(seconds: 60) { initiator.connection(CYRINX_LINK_CONNECTION_CLOSED) != nil }
+        let told = try #require(initiator.connection(CYRINX_LINK_CONNECTION_CLOSED))
+        #expect(told.reason == CYRINX_LINK_REASON_REMOTE_CLOSE)
     }
 }

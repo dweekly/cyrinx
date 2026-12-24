@@ -232,6 +232,7 @@ class LiveLinkAudio(
     private val renderBuffer: ByteBuffer =
         ByteBuffer.allocateDirect(chunkFrames * render.encoding.bytesPerSample).order(ByteOrder.nativeOrder())
     private val estimator = OverrunEstimator(capture.bufferFrames.toLong(), chunkFrames.toLong())
+    private var framesBefore = 0L // captured before this start: the platform's count starts at 0
     private val threads = ArrayList<Thread>()
 
     @Volatile var captureErrors = 0L
@@ -262,6 +263,8 @@ class LiveLinkAudio(
 
     fun start() {
         check(running.compareAndSet(false, true)) { "already running" }
+        estimator.reset()
+        framesBefore = framesCaptured
         try {
             capture.start()
             render.start()
@@ -278,7 +281,6 @@ class LiveLinkAudio(
     }
 
     private fun launch(name: String, loop: () -> Unit) {
-        link.retain()
         val body = Runnable {
             try {
                 prioritize()
@@ -290,13 +292,14 @@ class LiveLinkAudio(
             }
         }
         val thread = newThread(body, name)
+        threads += thread // known to stop() before it runs; one that never ran is not alive
+        link.retain()
         try {
             thread.start()
         } catch (t: Throwable) {
             link.release() // the body never runs
             throw t
         }
-        threads += thread
     }
 
     /**
@@ -368,7 +371,7 @@ class LiveLinkAudio(
             if (capture.consumeRouteChange() || shortRead) link.declareGap(0)
             shortRead = n < chunkFrames
             val position = capture.framePosition()
-            val lost = if (position >= 0) estimator.update(position, framesCaptured + n) else 0L
+            val lost = if (position >= 0) estimator.update(position, framesCaptured + n - framesBefore) else 0L
             if (lost > 0) {
                 framesLost += lost
                 link.declareGap(lost)

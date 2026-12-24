@@ -64,6 +64,7 @@ class ReceiveStream(
     private val running = AtomicBoolean(false)
     private val captureAlive = AtomicBoolean(false)
     private val consumedPosition = AtomicLong(0)
+    private var framesBefore = 0L // read before this start: the platform's count starts at 0
     private var captureThread: Thread? = null
     private var workerThread: Thread? = null
     private var workerDone = CountDownLatch(0)
@@ -142,6 +143,7 @@ class ReceiveStream(
     }
 
     private fun launch() {
+        framesBefore = framesRead
         capture.start()
         running.set(true)
         captureAlive.set(true)
@@ -258,7 +260,7 @@ class ReceiveStream(
                 if (position >= 0) {
                     if (firstFramePosition < 0) firstFramePosition = position
                     lastFramePosition = position
-                    val lost = estimator.update(position, framesRead + n) // both include this read
+                    val lost = estimator.update(position, framesRead + n - framesBefore)
                     if (lost > 0) {
                         ring.record(DiscontinuityKind.OVERRUN_ESTIMATE, framesRead, lost, position)
                         declare(lost)
