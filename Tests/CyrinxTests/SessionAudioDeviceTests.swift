@@ -182,13 +182,18 @@
             let running = try rig.link(FakeAudioUnit())
             try await running.start()
             let calls = rig.session.calls
+            try Self.probe(rig)
+            #expect(rig.session.calls == calls)
+            await running.close()
+        }
+
+        /// A probe whose route changes between its reads. Synchronous, as a device is not Sendable.
+        static func probe(_ rig: SessionRig) throws {
             let probe = rig.device()
             _ = try probe.defaultInput()
             rig.plugHeadphones()
             #expect(throws: StreamAudioError.self) { try probe.defaultOutput() }
             probe.relinquish()
-            #expect(rig.session.calls == calls)
-            await running.close()
         }
 
         /// Two running links hear of the same route change: the first to restart configures the
