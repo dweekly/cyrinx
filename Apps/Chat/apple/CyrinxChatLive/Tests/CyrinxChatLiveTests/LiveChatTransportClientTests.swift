@@ -225,6 +225,11 @@ struct LiveChatTransportClientTests {
         await #expect(throws: LiveChatTransportError.linkBusyWithAnotherPeer) {
             try await client.connect(toPeer: Script.peerHex)
         }
+        // A message for the device that was connected before does not go to this one.
+        await #expect(throws: LiveChatTransportError.linkBusyWithAnotherPeer) {
+            try await client.send(content: .text("x"), onlyTo: Script.peerHex)
+        }
+        _ = try await client.send(content: .text("x"), onlyTo: "01020304")
         await client.stop()
         await #expect(throws: ChatSimulatedTransportError.terminal) { try await client.start() }
     }

@@ -40,6 +40,10 @@ object ChatEnvelopeCodec {
      * ../../../ENVELOPE.md section 4. */
     const val MAX_ENVELOPE_LEN: Int = 3 + ID_LEN + ID_LEN + 1 + MAX_SENDER_ID_LEN + SEQUENCE_LEN + 2 + MAX_BODY_LEN
 
+    /** The largest encoded envelope of any kind: a picture part. */
+    const val MAX_ANY_ENVELOPE_LEN: Int =
+        MAX_ENVELOPE_LEN - MAX_BODY_LEN + ChatPicturePart.HEADER_LENGTH + ChatPicturePart.MAX_DATA_LENGTH
+
     /**
      * Decodes one envelope from `data`, per the 11-step strict sequential parse
      * order in ../../../ENVELOPE.md section 2. Throws the matching
@@ -159,7 +163,7 @@ object ChatEnvelopeCodec {
         val bodyBytes = envelope.content.encodedBody()
 
         val flags = if (envelope.replyToId != null) FLAG_REPLY_TO_PRESENT else 0
-        val out = ByteArray(MAX_ENVELOPE_LEN)
+        val out = ByteArray(3 + ID_LEN + ID_LEN + 1 + MAX_SENDER_ID_LEN + SEQUENCE_LEN + 2 + bodyBytes.size)
         var offset = 0
 
         fun putByte(v: Int) {

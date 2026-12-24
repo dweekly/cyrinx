@@ -192,7 +192,7 @@ sealed class ChatMessageDisplayStatus {
 | `id` | opaque bytes (128-bit) | Same value as the envelope's `messageId`. |
 | `sequence` | `UInt64` / `Long` | The envelope's `sequence` field (`ENVELOPE.md` §1.2): nonzero, sender-local, strictly increasing within the sending client's current connection scope (see §2's outgoing-sequence-assignment rule below). This — not `sentAtWallClockMs` — is the real cross-message ordering evidence; see `ENVELOPE.md` §6. |
 | `direction` | `incoming \| outgoing` | |
-| `content` | `ChatContent` | What the message carries: `text(String)` or `contact(ChatContact)` (`ENVELOPE.md` §11). |
+| `content` | `ChatContent` | What the message carries: `text(String)`, `contact(ChatContact)` (`ENVELOPE.md` §11), `picturePart(ChatPicturePart)` (§12) or `pictureStatus(ChatPictureStatus)` (§13). The last two never become a row in the message list: `ChatPictureExchange` in each kit turns them into one row for each picture. |
 | `body` | `String` | Derived: the text of a text message, empty for every other kind. |
 | `senderPeerIdHex` | `String` | Lowercase hex. |
 | `sentAtWallClockMs` | `Int64` / `Long` | **Display metadata only — see `ENVELOPE.md` §6. Peer clocks are not synchronized; never use this for cross-peer ordering.** |
@@ -355,6 +355,8 @@ protocol ChatTransportClient {
     /// delivery caveat. The returned string is the new message's
     /// `messageIdHex`.
     func send(content: ChatContent) async throws -> String
+    /// The same, but fails when the current connection is with any other peer.
+    func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String
     func cancelSend(messageIdHex: String) async
 }
 
@@ -380,13 +382,17 @@ interface ChatTransportClient {
      * messageIdHex.
      */
     suspend fun send(content: ChatContent): String
+    /** The same, but fails when the current connection is with any other peer. */
+    suspend fun send(content: ChatContent, onlyTo: String): String = send(content)
     suspend fun send(body: String): String = send(ChatContent.Text(body))
     suspend fun cancelSend(messageIdHex: String)
 }
 ```
 
 Content that breaks a limit of `ENVELOPE.md` is refused by `send` with an
-error, before a sequence is used or an event is emitted. The trace formats of §4 are
+error, before a sequence is used or an event is emitted. The live link connects by
+itself, so its `onlyTo` check and the acceptance are one step; the simulated
+transport has one peer only, and its `onlyTo` is a plain `send`. The trace formats of §4 are
 unchanged and carry `body` only.
 
 **DECISION (not pinned by the brief):** the Kotlin `connect` parameter name
@@ -1033,6 +1039,11 @@ Swift: `enum ChatAccessibilityID`. Kotlin: `object ChatTestTags`.
 | `contactSendButton` | `chat.contactSendButton` |
 | `contactCard` | `chat.contactCard` |
 | `contactSaveButton` | `chat.contactSaveButton` |
+| `pictureButton` | `chat.pictureButton` |
+| `pictureRow` | `chat.pictureRow` |
+| `pictureStatus` | `chat.pictureStatus` |
+| `pictureStopButton` | `chat.pictureStopButton` |
+| `pictureContinueButton` | `chat.pictureContinueButton` |
 
 Launch/instrumentation arguments:
 
