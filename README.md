@@ -16,8 +16,13 @@ finished file-transfer product.
 
 | Situation | What was measured | Where the code is |
 |---|---|---|
-| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. | Released in 2.0 |
-| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. Each device decoded for itself. | On `main`, experimental, not released |
+| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. Each device decoded for itself. **Messages move at about 2 kbps, in simulation:** a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
+
+**Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
+devices take turns, and today every "your turn" and "got it" is a sound of about 4 seconds. The desk
+formats also have long guard times for echoes and carry less in each sound.
+[How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has the figures.
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer
 two-way link, two Macs together, or two phones on their default settings. The older formats tried
@@ -44,6 +49,7 @@ anyone can run.
 
 | You want to | Start with |
 |---|---|
+| Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md) |
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
@@ -125,7 +131,7 @@ code with Apple's Accelerate library instead.
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
 | `Tests` | Automated tests and their reference data |
-| `scratch` | Research scripts and lab notes. Useful as a record, not supported |
+| [`scratch`](scratch/README.md) | Research scripts and lab notes. Useful as a record, not supported |
 | `docs` | Design, results and plans. [The full list](#roadmap--documentation-map) is below |
 
 ## Origins and prior work

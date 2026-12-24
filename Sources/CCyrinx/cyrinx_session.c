@@ -596,7 +596,7 @@ static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
     if (session->tx_kind == SESSION_TX_CONNECTION) {
         session->tx_kind = SESSION_TX_NONE;
         session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
-        session_connection_tx_done(session); /* may commit */
+        session_connection_tx_done(session, input->status); /* may commit */
         return CYRINX_STATUS_OK;
     }
     session->tx_kind = SESSION_TX_NONE;

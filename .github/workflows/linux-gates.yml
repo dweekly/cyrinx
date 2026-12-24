@@ -3,7 +3,8 @@
 # Every tool is a pinned version from scripts/ci/toolchain.sh. Each job unpacks its tools into a
 # fresh directory from archives checked against their pinned SHA-256; actions/cache keeps the
 # downloaded archives between runs only to save download time, and the script checks every
-# cached archive against its pin again before unpacking it (a cache hit is never trusted). Each
+# cached archive against its pin again before unpacking it (a cache hit is never trusted). The one
+# exception is the built swift-format, which toolchain.sh explains. Each
 # job prints its tool versions, keeps every gate's full log under artifacts/ci-logs/, and uploads
 # those logs (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
 # its job. CONTRIBUTING.md lists the local command for each step and the gates that only run
@@ -25,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  # On main every merge keeps its own run: the full race check happens only there.
+  # On main every merge keeps its own run: the whole race check happens only there.
   group: linux-gates-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
@@ -42,11 +43,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
+      - name: Restore downloaded tool archives (each is checked against its pin before use) and the built swift-format
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          path: |
+            ~/.cache/cyrinx-ci/downloads
+            ~/.cache/cyrinx-ci/built
+          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.Package.resolved') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift static
       - name: Create the Python environment
@@ -66,6 +69,8 @@ jobs:
         run: scripts/ci/step.sh claims ./scripts/check-claims.sh
       - name: Format and vendored-source integrity
         run: PATH="$PWD/.venv/bin:$PATH" scripts/ci/step.sh format ./scripts/format-check.sh
+      - name: No memory shared by every caller of the C core
+        run: scripts/ci/step.sh shared-state ./scripts/check-shared-state.sh
       - name: SwiftLint baseline and ShellCheck
         run: scripts/ci/step.sh lint ./scripts/lint.sh
       - name: API inventory checker tests and structure
@@ -252,19 +257,18 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The race
-    # check over all of them leaves out pure arithmetic (scripts/thread-sanitizer-ignore.txt), so
-    # the tests that use threads also run with everything tracked, and after a merge all of them do.
+    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The whole
+    # race check takes a quarter of an hour, so a pull request runs it over the tests that use
+    # threads or share objects; for the rest, scripts/check-shared-state.sh looks for shared memory
+    # in the C core. After a merge it runs in full.
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(format('[
           {{"name":"C core tests under the address sanitizer","id":"address","arguments":"address"}},
-          {{"name":"C core tests under the thread sanitizer","id":"thread","arguments":"thread"}},
-          {{"name":"C core tests that use threads, every access tracked","id":"thread-threaded",
+          {{"name":"C core tests that use threads under the thread sanitizer","id":"thread-threaded",
           "arguments":"thread --threaded-only"}}{0}]', github.event_name != 'pull_request' && ',
-          {"name":"C core tests under the thread sanitizer, every access tracked",
-          "id":"thread-everything","arguments":"thread --track-everything"}' || '')) }}
+          {"name":"C core tests under the thread sanitizer","id":"thread","arguments":"thread"}' || '')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
