@@ -22,12 +22,15 @@ conflicts from the data instead of by hand:
 
 It refuses to start when either file holds staged or unstaged edits that git's
 merge did not produce (--force-overwrite overrides), and outside a merge in
-progress it needs explicit --ours/--theirs. It always works in the checkout
+progress it needs explicit --ours/--theirs, and --base where the two sides have
+several merge bases whose inventories differ. It always works in the checkout
 the command is run in.
 
 As a git merge driver (`--merge-driver %O %A %B %P`) it does steps 1 and 3
 only: during a merge the working tree does not yet hold the merged sources, so
-nothing is regenerated and nothing is checked; run the check afterwards.
+nothing is regenerated and nothing is checked; run the check afterwards. Where
+git would keep a document with outdated totals without calling the driver for
+it, the driver stops the merge on the JSON file so that this script can be run.
 
 Exit codes: 0 resolved; 1 a real conflict or a failing check (details on
 stderr); 2 usage error.
@@ -225,6 +228,22 @@ def _split_at_heading(units: list[str]) -> tuple[list[str], list[str]]:
     return units, []
 
 
+def _append_to_revision(base: list[str], revised: list[str], added: list[str]) -> list[str]:
+    """One side appended to `base`, the other revised it: keep the appended text
+    under the heading it was written below."""
+    lead, sections = _split_at_heading(revised)
+    if not sections:
+        return revised + added
+    if any(unit.startswith("#") for unit in base):
+        raise MergeConflict(
+            "docs/API_INVENTORY.md: one side changed headings where the other added text; "
+            "the section the text belongs to is ambiguous. The text begins:\n"
+            + "\n".join(f"  {unit[:72]}" for unit in added)
+        )
+    added_lead, added_sections = _split_at_heading(added)
+    return lead + added_lead + sections + added_sections
+
+
 def _resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[str]:
     """Settle a paragraph-level conflict where both sides only added text."""
 
@@ -263,9 +282,9 @@ def _resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[s
     if ours[-size:] == base and theirs[-size:] == base:
         return ordered(ours[:-size], theirs[:-size]) + base
     if ours[:size] == base:
-        return theirs + ours[size:]
+        return _append_to_revision(base, theirs, ours[size:])
     if theirs[:size] == base:
-        return ours + theirs[size:]
+        return _append_to_revision(base, ours, theirs[size:])
     if ours[-size:] == base:
         return ours[:-size] + theirs
     if theirs[-size:] == base:
@@ -417,6 +436,48 @@ def default_refs(ours: str | None, theirs: str | None) -> tuple[str, str]:
     return ours or "HEAD", theirs or "MERGE_HEAD"
 
 
+def single_base(ours_ref: str, theirs_ref: str) -> str:
+    """The merge base of two refs, refused when there is more than one.
+
+    Two branches that merged each other's history have several. None of them is
+    then the common state: one may lack a record another already holds.
+    """
+    result = git("merge-base", "--all", ours_ref, theirs_ref, check=False)
+    bases = result.stdout.split()
+    if result.returncode != 0 or not bases:
+        raise CHECKER.InventoryError(
+            f"{ours_ref} and {theirs_ref} have no merge base; pass --base REF"
+        )
+    contents = {(show(base, JSON_PATH), show(base, DOC_PATH)) for base in bases}
+    if len(contents) > 1:
+        raise CHECKER.InventoryError(
+            f"{ours_ref} and {theirs_ref} have {len(bases)} merge bases with different "
+            "inventories (" + ", ".join(base[:12] for base in bases) + "); pass --base REF, "
+            "the commit that holds what both sides started from"
+        )
+    return bases[0]
+
+
+def base_texts(ours_ref: str, theirs_ref: str) -> tuple[str | None, str | None]:
+    """Both files at the merge base: git's own base for a conflicted path of the
+    merge in progress (with several merge bases it is their merge), else the
+    single merge base's."""
+    merge_head = verify("MERGE_HEAD")
+    in_progress = (
+        merge_head is not None
+        and verify(ours_ref) == verify("HEAD")
+        and verify(theirs_ref) == merge_head
+    )
+    texts: list[str | None] = []
+    for path in (JSON_PATH, DOC_PATH):
+        staged = git("show", f":1:{path}", check=False) if in_progress else None
+        text = staged.stdout if staged is not None and staged.returncode == 0 else None
+        if text is None or "<<<<<<< " in text:  # the bases themselves conflict
+            text = show(single_base(ours_ref, theirs_ref), path)
+        texts.append(text)
+    return texts[0], texts[1]
+
+
 def c_headers(manifest: dict[str, Any] | None) -> set[str]:
     return {
         str(symbol.get("source", "")).rsplit("/", 1)[-1]
@@ -447,20 +508,50 @@ def _clean_text_merge(base: str | None, ours: str, theirs: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def _without_labels(text: str | None) -> str | None:
+    """Conflict markers without their labels, which `git checkout --merge` changes."""
+    if text is None:
+        return None
+    return re.sub(r"^(<{7}|\|{7}|>{7}) .*$", r"\1", text, flags=re.MULTILINE)
+
+
 def local_edits(root: Path) -> list[str]:
     """List target files holding work this script would overwrite.
 
-    A target is safe to rewrite only in a state git itself produced: unmerged
-    with conflict markers still in the file, or (not unmerged) with the index
-    and working tree both holding HEAD's version, the incoming side's version,
-    or git's clean text merge of the two. Anything else is somebody's edit.
+    A target is safe to rewrite only in a state git itself produced. During a
+    merge git's default strategy records what it wrote, conflict markers and
+    merge driver results included, as the tree AUTO_MERGE: the file, and the
+    index unless the path is still unmerged, must hold exactly that. Outside a
+    merge both must hold HEAD's version.
+
+    Without AUTO_MERGE (an older git, another strategy) a file is accepted when
+    it is unmerged with conflict markers still in it, or when index and working
+    tree both hold HEAD's version, the incoming side's version, or git's clean
+    text merge of the two.
     """
     merging = verify("MERGE_HEAD") is not None
+    automatic = (
+        merging
+        and git("rev-parse", "-q", "--verify", "AUTO_MERGE^{tree}", check=False).returncode == 0
+    )
     edited: list[str] = []
     for path in (JSON_PATH, DOC_PATH):
         file_path = root / path
         worktree = file_path.read_text(encoding="utf-8") if file_path.exists() else None
-        if git("-C", str(root), "ls-files", "-u", "--", path).stdout.strip():
+        unmerged = bool(git("-C", str(root), "ls-files", "-u", "--", path).stdout.strip())
+        if automatic:
+            written = _blob(f"AUTO_MERGE:{path}", root)
+            if unmerged:
+                if _without_labels(worktree) != _without_labels(written):
+                    edited.append(f"{path} (conflict already edited by hand, not staged)")
+            else:
+                index = _blob(f":{path}", root)
+                if index != written:
+                    edited.append(f"{path} (staged changes)")
+                if worktree != index:
+                    edited.append(f"{path} (unstaged changes)")
+            continue
+        if unmerged:
             if worktree is None or "<<<<<<< " not in worktree:
                 edited.append(f"{path} (conflict already edited by hand, not staged)")
             continue
@@ -480,7 +571,9 @@ def local_edits(root: Path) -> list[str]:
                     if base_ref.returncode == 0 and base_ref.stdout.strip()
                     else None
                 )
-                accepted.append(_clean_text_merge(base, head, incoming))
+                clean = _clean_text_merge(base, head, incoming)
+                if clean is not None:
+                    accepted.append(clean)
         if index not in accepted:
             edited.append(f"{path} (staged changes)")
     return edited
@@ -508,15 +601,12 @@ def resolve(
             "--force-overwrite replaces it."
         )
     if base_ref is None:
-        base_result = git("merge-base", ours_ref, theirs_ref, check=False)
-        if base_result.returncode != 0:
-            raise CHECKER.InventoryError(
-                f"{ours_ref} and {theirs_ref} have no merge base; pass --base REF"
-            )
-        base_ref = base_result.stdout.split()[0]
+        base_json, base_doc = base_texts(ours_ref, theirs_ref)
+    else:
+        base_json, base_doc = show(base_ref, JSON_PATH), show(base_ref, DOC_PATH)
     ours = parse_inventory(show(ours_ref, JSON_PATH), ours_ref)
     theirs = parse_inventory(show(theirs_ref, JSON_PATH), theirs_ref)
-    base = parse_inventory(show(base_ref, JSON_PATH), base_ref)
+    base = parse_inventory(base_json, base_ref or "merge base")
     if ours is None or theirs is None:
         raise CHECKER.InventoryError(f"{JSON_PATH} is missing on one side")
     manifest, provenance = merge_manifests(base, ours, theirs)
@@ -525,7 +615,7 @@ def resolve(
     ours_doc, theirs_doc = show(ours_ref, DOC_PATH), show(theirs_ref, DOC_PATH)
     if ours_doc is None or theirs_doc is None:
         raise CHECKER.InventoryError(f"{DOC_PATH} is missing on one side")
-    document = merge_documents(show(base_ref, DOC_PATH), ours_doc, theirs_doc, manifest)
+    document = merge_documents(base_doc, ours_doc, theirs_doc, manifest)
     (root / JSON_PATH).write_text(CHECKER.manifest_text(manifest), encoding="utf-8")
     (root / DOC_PATH).write_text(document, encoding="utf-8")
 
@@ -570,6 +660,36 @@ def resolve(
     return 0
 
 
+def merging_ref() -> str:
+    """`git merge` names the commit being merged in a GITHEAD_<sha> variable;
+    a rebase or cherry-pick does not."""
+    heads = [
+        key.removeprefix("GITHEAD_")
+        for key in os.environ
+        if re.fullmatch(r"GITHEAD_[0-9a-f]{40,64}", key)
+    ]
+    if len(heads) != 1:
+        raise CHECKER.InventoryError(
+            "cannot identify the commit being merged; run "
+            "./scripts/resolve-api-inventory.sh after the merge stops"
+        )
+    return heads[0]
+
+
+def document_left_stale(merged: dict[str, Any]) -> bool:
+    """Whether git will take the document from one side without calling this
+    driver (the sides agree, or only one changed it) although its generated
+    blocks do not describe the merged JSON."""
+    try:
+        theirs_ref = merging_ref()
+        base = show(single_base("HEAD", theirs_ref), DOC_PATH)
+    except CHECKER.InventoryError:
+        return False  # not a plain merge: the document's own driver call decides
+    ours, theirs = show("HEAD", DOC_PATH), show(theirs_ref, DOC_PATH)
+    taken = theirs if ours == base else ours if theirs in (ours, base) else None
+    return taken is not None and CHECKER.apply_summary(taken, merged) != taken
+
+
 def merge_driver(base_path: str, current_path: str, other_path: str, path: str) -> int:
     """Git merge driver: write the merge of %O/%A/%B into %A (= current)."""
     texts = {
@@ -584,22 +704,19 @@ def merge_driver(base_path: str, current_path: str, other_path: str, path: str) 
                 parse_inventory(texts["theirs"], "theirs") or {},
             )
             result = CHECKER.manifest_text(merged)
+            if document_left_stale(merged):
+                Path(current_path).write_text(result, encoding="utf-8")
+                print(
+                    f"api-inventory merge driver: {path} is merged, but {DOC_PATH} still has "
+                    "the old totals; run ./scripts/resolve-api-inventory.sh",
+                    file=sys.stderr,
+                )
+                return 1
         else:
             # The document's numbers come from the merged JSON, which git has
-            # not written yet. `git merge` names the commit being merged in a
-            # GITHEAD_<sha> variable; without it (rebase, cherry-pick) fall back.
-            heads = [
-                key.removeprefix("GITHEAD_")
-                for key in os.environ
-                if re.fullmatch(r"GITHEAD_[0-9a-f]{40,64}", key)
-            ]
-            if len(heads) != 1:
-                raise CHECKER.InventoryError(
-                    "cannot identify the commit being merged; run "
-                    "./scripts/resolve-api-inventory.sh after the merge stops"
-                )
-            theirs_ref = heads[0]
-            base_ref = git("merge-base", "HEAD", theirs_ref).stdout.split()[0]
+            # not written yet.
+            theirs_ref = merging_ref()
+            base_ref = single_base("HEAD", theirs_ref)
             merged, _ = merge_manifests(
                 parse_inventory(show(base_ref, JSON_PATH), "base"),
                 parse_inventory(show("HEAD", JSON_PATH), "ours") or {},

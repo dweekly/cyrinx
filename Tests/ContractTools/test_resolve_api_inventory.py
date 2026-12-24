@@ -322,6 +322,61 @@ class ResolveTests(SyntheticHistory):
             repository.resolve()
         self.assertIn("conflict already edited by hand", str(context.exception))
 
+    def test_refuses_an_edit_that_left_the_conflict_markers(self):
+        repository = self.repository
+        repository.git("checkout", "-q", "add-x")
+        repository.git("merge", "--no-commit", "add-y", check=False)
+        with (repository.path / "docs" / "API_INVENTORY.md").open("a") as handle:
+            handle.write("\nA rationale beside the markers.\n")
+        self.assertIn("<<<<<<< ", repository.read("docs/API_INVENTORY.md"))
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            repository.resolve()
+        self.assertIn("conflict already edited by hand", str(context.exception))
+        self.assertIn("A rationale", repository.read("docs/API_INVENTORY.md"))
+        # The way out the message names: git writes its conflict again.
+        repository.git("checkout", "--merge", "--", "docs/API_INVENTORY.md")
+        self.assertEqual(repository.resolve(), 0)
+
+    def test_refuses_to_undo_a_staged_resolution(self):
+        repository = self.repository
+        document = "docs/API_INVENTORY.md"
+        for commands in (
+            (("checkout", "--theirs", "--", document), ("add", document)),
+            (("rm", "-qf", document),),
+        ):
+            with self.subTest(command=commands[0][0]):
+                repository.git("checkout", "-q", "add-x")
+                repository.git("merge", "--no-commit", "add-y", check=False)
+                for command in commands:
+                    repository.git(*command)
+                before = repository.git("ls-files", "-s", document).stdout
+                with self.assertRaises(CHECKER.InventoryError) as context:
+                    repository.resolve()
+                self.assertIn("API_INVENTORY.md (staged changes)", str(context.exception))
+                self.assertEqual(repository.git("ls-files", "-s", document).stdout, before)
+                repository.git("reset", "-q", "--hard")
+
+    def test_refuses_to_pick_one_of_several_merge_bases(self):
+        # Both sides merge add-x and add-y. The reviewed decision then changes
+        # on one side only, but add-x, one of the two bases, lacks ADD_Y.
+        repository = self.repository
+        both = [SWIFT, KEEP, DROP, ADD_X, ADD_Y]
+        for branch, ours, theirs in (("left", "add-x", "add-y"), ("right", "add-y", "add-x")):
+            repository.git("checkout", "-q", "-b", branch, ours)
+            repository.git("merge", "--no-commit", theirs, check=False)
+            repository.commit_state(f"merge {branch}", both)
+        decided = c_symbol("cyrinx_y", "y.h", decision="Kept for C3-05.")
+        repository.git("checkout", "-q", "left")
+        repository.commit_state("decide", [SWIFT, KEEP, DROP, ADD_X, decided])
+        bases = repository.git("merge-base", "--all", "left", "right").stdout.split()
+        self.assertEqual(len(bases), 2)
+        with self.assertRaises(CHECKER.InventoryError) as context:
+            repository.resolve(ours="left", theirs="right")
+        self.assertIn("2 merge bases", str(context.exception))
+        self.assertEqual(repository.resolve(ours="left", theirs="right", base="right"), 0)
+        records = json.loads(repository.read("docs/api-inventory.json"))["symbols"]
+        self.assertIn("Kept for C3-05.", [record["decision"] for record in records])
+
     def test_requires_explicit_refs_outside_a_merge(self):
         repository = self.repository
         repository.git("checkout", "-q", "add-x")
@@ -397,6 +452,22 @@ class ResolveTests(SyntheticHistory):
             "Intro.\n\nMore about the intro.\n\n## New section\n\nIts text.", merged
         )
 
+    def test_appended_text_stays_under_its_heading_when_the_other_side_adds_one(self):
+        appended = SUMMARY_FIXTURE.replace("Intro.", "Intro.\n\nRetention note.")
+        revised = SUMMARY_FIXTURE.replace("Intro.", "Intro, revised.\n\n## New\n\nIts text.")
+        expected = "Intro, revised.\n\nRetention note.\n\n## New\n\nIts text."
+        for ours, theirs in ((appended, revised), (revised, appended)):
+            merged = RESOLVER.merge_prose(SUMMARY_FIXTURE, ours, theirs)
+            self.assertIn(expected, merged)
+
+    def test_appended_text_is_not_placed_under_a_renamed_heading(self):
+        base = SUMMARY_FIXTURE.replace("Intro.", "Intro.\n\n## Retain\n\nOld.")
+        appended = base.replace("Old.", "Old.\n\nRetention note.")
+        revised = base.replace("## Retain\n\nOld.", "## Deprecate\n\nNew.")
+        with self.assertRaises(RESOLVER.MergeConflict) as context:
+            RESOLVER.merge_prose(base, appended, revised)
+        self.assertIn("Retention note.", str(context.exception))
+
     def test_hard_breaks_and_trailing_spaces_survive(self):
         base = SUMMARY_FIXTURE.replace("Intro.", "Line one\nline two")
         ours = SUMMARY_FIXTURE.replace("Intro.", "Line one  \nline two")
@@ -459,6 +530,43 @@ class MergeDriverTests(SyntheticHistory):
         self.assertEqual(
             sorted(results[0][1].split("\n\n")), sorted(results[1][1].split("\n\n"))
         )
+
+    def test_driver_stops_when_git_would_keep_a_stale_document(self):
+        # Each side adds one function to a.h, so both documents read the same
+        # and git takes them without calling the driver, at one function short.
+        self.configure()
+        repository = self.repository
+        repository.git(
+            "config", "merge.api-inventory.driver", f"{DRIVER} --merge-driver %O %A %B %P"
+        )
+        for name in ("one", "two"):
+            repository.git("checkout", "-q", "-b", name, "main")
+            repository.commit_state(name, [SWIFT, KEEP, DROP, c_symbol(f"cyrinx_{name}", "a.h")])
+        merge = repository.git("merge", "-m", "merge", "one", check=False)
+        self.assertNotEqual(merge.returncode, 0)
+        self.assertIn("still has the old totals", merge.stderr)
+        self.assertEqual(repository.resolve(), 0)
+        self.assertTrue(repository.check())
+        self.assertIn("The 5 classified", repository.read("docs/API_INVENTORY.md"))
+
+    def test_resolver_accepts_what_the_driver_wrote(self):
+        # The merge stops on another file; the inventory files are the driver's.
+        self.configure()
+        repository = self.repository
+        repository.git(
+            "config", "merge.api-inventory.driver", f"{DRIVER} --merge-driver %O %A %B %P"
+        )
+        for branch in ("add-x", "add-y"):
+            repository.git("checkout", "-q", branch)
+            (repository.path / "source.c").write_text(f"{branch}\n", encoding="utf-8")
+            repository.git("add", "source.c")
+            repository.git("commit", "-qm", "source")
+        merge = repository.git("merge", "add-x", check=False)
+        self.assertNotEqual(merge.returncode, 0)
+        self.assertEqual(
+            repository.git("diff", "--name-only", "--diff-filter=U").stdout.split(), ["source.c"]
+        )
+        self.assertEqual(repository.resolve(), 0)
 
     def test_driver_fails_when_text_merges_cleanly_but_reviews_conflict(self):
         self.configure()

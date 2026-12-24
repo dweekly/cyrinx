@@ -252,7 +252,7 @@ search paths, and runs `swift-symbolgraph-extract` at public access with
 
 - source-declared public types, cases, properties, initializers, methods, and
   global functions;
-- the seven conformance-generated initializers still emitted by that mode; and
+- the conformance-generated initializers still emitted by that mode; and
 - conformance relationships, excluding the toolchain-only
   `Swift.SendableMetatype` marker.
 
