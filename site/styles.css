@@ -530,51 +530,56 @@ p {
   background: #f0ede5;
 }
 
-.signal-flow {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(7rem, 1fr) auto) minmax(7rem, 1fr);
-  align-items: center;
-  gap: 0.65rem;
+.signal-figure {
   margin: 2.5rem 0 3rem;
 }
 
-.signal-flow div {
-  min-height: 8.5rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--card);
+.signal-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.signal-flow div span,
+.signal-figure .signal-narrow {
+  display: none;
+  max-width: 26rem;
+  margin: 0 auto;
+}
+
+.signal-figure text {
+  fill: var(--ink);
+  font-family: var(--body);
+  font-size: 14px;
+}
+
+.signal-figure .h {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.signal-figure .s {
+  fill: var(--ink-soft);
+  font-size: 13px;
+}
+
+.signal-figure .n {
+  fill: var(--card);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.signal-figure figcaption {
+  margin-top: 1.2rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
 .step-number {
   display: block;
   margin-bottom: 1.2rem;
   color: var(--violet);
   font-family: var(--mono);
   font-size: 0.72rem;
-}
-
-.signal-flow div strong,
-.signal-flow div small {
-  display: block;
-}
-
-.signal-flow div strong {
-  line-height: 1.25;
-}
-
-.signal-flow div small {
-  margin-top: 0.3rem;
-  color: var(--ink-soft);
-  font-size: 0.78rem;
-  line-height: 1.35;
-}
-
-.signal-flow > b {
-  color: var(--violet);
-  font-family: var(--mono);
-  font-weight: 400;
 }
 
 .plain-steps {
@@ -903,17 +908,12 @@ code {
     border-bottom: 0;
   }
 
-  .signal-flow {
-    grid-template-columns: 1fr;
+  .signal-figure .signal-wide {
+    display: none;
   }
 
-  .signal-flow div {
-    min-height: 0;
-  }
-
-  .signal-flow > b {
-    justify-self: center;
-    transform: rotate(90deg);
+  .signal-figure .signal-narrow {
+    display: block;
   }
 }
 
