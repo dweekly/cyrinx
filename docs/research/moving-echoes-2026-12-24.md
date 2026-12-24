@@ -87,7 +87,14 @@ with that receiver.
 and changes only when that happens. Blocks decoded for profile 12 with the echo at 0.6 of the
 direct sound, clock-corrected receiver (SIMULATED):
 
-@STEPS@
+| Step taken | 1 mm | 2 mm | 4 mm | 8 mm | 16 mm |
+| --- | --- | --- | --- | --- | --- |
+| before the training | 42 | 42 | 42 | 42 | 42 |
+| just after it | 42 | 40 | 0 | 0 | 0 |
+| half way | 42 | 42 | 33 | 0 | 0 |
+| in the last tenth | 42 | 42 | 42 | 42 | 42 |
+
+Of 42 blocks.
 
 The echo ends up in the same place in every row. Moving before the training symbols costs nothing;
 moving just after them breaks the frame. The pilots inside the frame are used for one phase and one
