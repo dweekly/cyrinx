@@ -1,6 +1,31 @@
 # Negative Findings — Things That Did Not Work (and Why)
 
-Fresh as of 2026-07-17. A durable record of dead ends, disproved hypotheses,
+## In plain English
+
+This is the project's list of failures: ideas that did not help, beliefs that turned out wrong, and
+faults that took a long time to find. It is kept so that nobody repeats them. The numbered entries are
+for people working on the code; these are the lessons that matter most to anyone else:
+
+- **On the desk tested, echoes were the problem, not weak sound.** Echoes ran into the next piece of
+  the signal. Longer gaps between pieces and a better receiver made it work there, at the cost of
+  speed (entries 1 and 13).
+- **Several "impossible" results were faults in our own code.** One method seemed broken until the bug
+  was found in the test program (entry 12), and desk distances were written off before the
+  receiver was improved (entry 13).
+- **Phone speakers cannot answer in silent, ultrasonic sound.** They could not hold a steady enough
+  tone above about 18 kHz on the two phones tested (entries 9 and 10).
+- **One speaker beats two playing the same thing** at close range, and a soft cloth under the phone
+  beats bare metal (entries 7 and 8).
+- **A frame full of zeros gets lost** unless its bytes are scrambled first (entry 26).
+- **Pushing further for speed did not pay off** in the touching-distance tests: still shorter gaps were
+  erratic, and less error correction lost too many blocks (entries 21 and 22).
+
+Entries keep their original wording and are corrected by dated notes, so an early sentence can be
+overruled by a later one in the same entry. Terms are in the [glossary](GLOSSARY.md).
+
+## About this record
+
+Started 2026-07-17; later entries carry their own dates. A durable record of dead ends, disproved hypotheses,
 and hard-won "don't do that" results from the acoustic-link work, so they are
 never rediscovered the expensive way. Each entry: what was tried, what was
 measured, and the takeaway. Positive results live in
