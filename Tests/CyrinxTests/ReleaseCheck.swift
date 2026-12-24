@@ -9,6 +9,9 @@ import Testing
 /// missed it in the next. Counting them finds it every time, without a sanitizer too.
 ///
 /// An object to be watched stores a `ReleaseCheck`, which leaves the count when that object goes.
+/// `SessionEngine` and `LinkEndpoint` do. Memory that the C code itself loses is left to the
+/// sanitizer and to the tests that count allocations. An object made outside a test's own task, or in
+/// an XCTest, is found but not traced to its test.
 final class ReleaseCheck: Sendable {
     private let id: UInt64
 
@@ -38,7 +41,7 @@ final class ReleaseCheck: Sendable {
     }
 
     private static let live: Live = {
-        atexit { ReleaseCheck.report() }
+        precondition(atexit { ReleaseCheck.report() } == 0)
         return Live()
     }()
 
@@ -49,6 +52,11 @@ final class ReleaseCheck: Sendable {
         guard !remaining.isEmpty else { return }
         for owner in remaining { print("error: never released: \(owner)") }
         fflush(nil)
+        // `_exit` skips the leak check that the address sanitizer makes on Linux when a process ends, so
+        // make it now. It ends the process itself if it finds a leak.
+        if let leakCheck = dlsym(dlopen(nil, RTLD_NOW), "__lsan_do_leak_check") {
+            unsafeBitCast(leakCheck, to: (@convention(c) () -> Void).self)()
+        }
         _exit(1)
     }
 }

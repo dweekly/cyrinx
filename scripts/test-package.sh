@@ -68,9 +68,9 @@ if [ "$ran" -ne "$swift_testing" ]; then
     echo "expected $swift_testing Swift Testing tests to run (@Test in Tests), found $ran" >&2
     exit 1
 fi
-# Swift Testing counts a skipped test as run. Its lines start with a symbol; a test's own output
-# may say "skipped" too.
-if grep -E '^[^[:alnum:][:space:][]+ +(Test|Suite) .* skipped[.:]' "$log" >&2; then
+# Swift Testing counts a skipped or cancelled test as run. A symbol outside ASCII precedes "Test" or
+# "Suite" in its lines, not in a test's own output, which may say "skipped" too.
+if LC_ALL=C grep -E '[^[:alnum:][:space:][:punct:]] +(Test|Suite) .* (skipped[.:]|was cancelled after)' "$log" >&2; then
     echo "a skipped test has not passed" >&2
     exit 1
 fi
