@@ -42,6 +42,10 @@ _Static_assert(offsetof(cyrinx_link_config_t, reserved1) == 168, "link config v1
 _Static_assert(sizeof(cyrinx_link_event_t) == CYRINX_LINK_EVENT_V1_SIZE, "link event v1 size");
 _Static_assert(offsetof(cyrinx_link_event_t, sequence) == 56, "link event v1 layout");
 _Static_assert(offsetof(cyrinx_link_event_t, sha256) == 136, "link event v1 layout");
+_Static_assert(sizeof(cyrinx_link_mailbox_entry_t) == CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE,
+               "link mailbox entry v1 size");
+_Static_assert(offsetof(cyrinx_link_mailbox_entry_t, transfer) == 16, "link mailbox entry v1 layout");
+_Static_assert(offsetof(cyrinx_link_mailbox_entry_t, sha256) == 48, "link mailbox entry v1 layout");
 _Static_assert(sizeof(cyrinx_link_snapshot_t) == CYRINX_LINK_SNAPSHOT_V1_SIZE, "link snapshot v1 size");
 _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 layout");
 
@@ -214,7 +218,12 @@ typedef struct xfer {
 typedef struct mailbox {
     uint32_t used;
     uint32_t length;
+    uint32_t peer_wire;
+    uint32_t reserved;
     uint64_t transfer;
+    uint64_t connection; /* the one it arrived on */
+    uint64_t peer;
+    uint8_t sha[32];
     uint8_t *data;
 } mailbox_t;
 
@@ -2073,7 +2082,8 @@ static void sense_carrier(cyrinx_link_t *link) {
  * ====================================================================== */
 
 static void apply_send(cyrinx_link_t *link, command_t *cmd) {
-    if (link->conn.state != CYRINX_LINK_CONNECTION_ACTIVE) {
+    /* arg: the only connection it may go to, or 0 for whichever is active. */
+    if (link->conn.state != CYRINX_LINK_CONNECTION_ACTIVE || (cmd->arg != 0 && cmd->arg != link->conn.id)) {
         emit_reject(link, cmd->id, CYRINX_STATUS_ERR_STATE, CYRINX_LINK_REASON_NOT_CONNECTED);
         return;
     }
@@ -2199,8 +2209,12 @@ static void process_claims(cyrinx_link_t *link) {
             slot->used = 1;
             slot->length = (uint32_t)out.value;
             slot->transfer = x->id;
+            slot->connection = x->connection;
+            slot->peer = x->peer;
+            slot->peer_wire = x->peer_wire;
             x->bytes = out.value;
             cyrinx_sha256(slot->data, slot->length, x->sha);
+            memcpy(slot->sha, x->sha, sizeof(slot->sha));
             x->has_sha = 1;
             x->outcome = CYRINX_LINK_OUTCOME_RECEIVED;
             x->reason = CYRINX_LINK_REASON_NONE;
@@ -2358,13 +2372,26 @@ cyrinx_abi_status_t cyrinx_link_stop(cyrinx_link_t *link, uint64_t *out_command)
     return push_command(link, CMD_STOP, 0, 0, NULL, 0, out_command);
 }
 
-cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,
-                                     uint32_t flags, uint64_t *out_command) {
+static cyrinx_abi_status_t push_send(cyrinx_link_t *link, uint64_t connection, const uint8_t *payload,
+                                     size_t length, uint32_t flags, uint64_t *out_command) {
     if (link == NULL || (payload == NULL && length != 0) || length > link->cfg.max_message_bytes ||
         (flags & ~CYRINX_LINK_SEND_BEST_EFFORT) != 0) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    return push_command(link, CMD_SEND, flags, 0, payload, length, out_command);
+    return push_command(link, CMD_SEND, flags, connection, payload, length, out_command);
+}
+
+cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,
+                                     uint32_t flags, uint64_t *out_command) {
+    return push_send(link, 0, payload, length, flags, out_command);
+}
+
+cyrinx_abi_status_t cyrinx_link_send_on(cyrinx_link_t *link, uint64_t connection, const uint8_t *payload,
+                                        size_t length, uint32_t flags, uint64_t *out_command) {
+    if (connection == 0) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    return push_send(link, connection, payload, length, flags, out_command);
 }
 
 cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t transfer, uint64_t *out_command) {
@@ -2421,11 +2448,7 @@ cyrinx_abi_status_t cyrinx_link_claim(cyrinx_link_t *link, uint64_t transfer, ui
     return CYRINX_STATUS_ERR_NOT_FOUND;
 }
 
-cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t *out_transfer,
-                                             size_t *out_length) {
-    if (link == NULL || out_transfer == NULL) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
+static const mailbox_t *oldest_message(const cyrinx_link_t *link) {
     const mailbox_t *oldest = NULL;
     for (uint32_t i = 0; i < link->cfg.mailbox_capacity; i++) {
         const mailbox_t *m = &link->mailbox[i];
@@ -2433,6 +2456,15 @@ cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t
             oldest = m; /* transfer ids only grow, so the smallest is the oldest */
         }
     }
+    return oldest;
+}
+
+cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t *out_transfer,
+                                             size_t *out_length) {
+    if (link == NULL || out_transfer == NULL) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    const mailbox_t *oldest = oldest_message(link);
     if (oldest == NULL) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
     }
@@ -2440,6 +2472,30 @@ cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t
     if (out_length != NULL) {
         *out_length = oldest->length;
     }
+    return CYRINX_STATUS_OK;
+}
+
+cyrinx_abi_status_t cyrinx_link_mailbox_peek_entry(const cyrinx_link_t *link,
+                                                   cyrinx_link_mailbox_entry_t *out_entry) {
+    if (link == NULL ||
+        !cyrinx_abi_accepts(out_entry, CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE, CYRINX_LINK_ABI_VERSION)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    const mailbox_t *oldest = oldest_message(link);
+    if (oldest == NULL) {
+        return CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    cyrinx_link_mailbox_entry_t entry;
+    memset(&entry, 0, sizeof(entry));
+    entry.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE;
+    entry.abi_version = CYRINX_LINK_ABI_VERSION;
+    entry.peer_wire_id = oldest->peer_wire;
+    entry.transfer = oldest->transfer;
+    entry.connection = oldest->connection;
+    entry.peer = oldest->peer;
+    entry.length = oldest->length;
+    memcpy(entry.sha256, oldest->sha, sizeof(entry.sha256));
+    memcpy(out_entry, &entry, CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE);
     return CYRINX_STATUS_OK;
 }
 

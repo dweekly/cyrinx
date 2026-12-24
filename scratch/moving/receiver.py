@@ -34,10 +34,10 @@ class Report(C.Structure):
 
 
 def config(profile):
-    """The desk profiles, 11 to 15."""
+    """The desk profiles, 11 to 16."""
     f_hi, bits, cp, n_sym = {11: (23000, 2, 4096, 13), 12: (23000, 4, 4096, 13), 13: (23000, 4, 8192, 10),
-                             14: (17000, 2, 8192, 10), 15: (17000, 4, 8192, 10)}[profile]
-    return Config(300, f_hi, 8, bits, b"1/2", n_sym, 8192, cp, 48000, 0.5, 3.3, 2000, 16000)
+                             14: (17000, 2, 8192, 10), 15: (17000, 4, 8192, 10), 16: (17000, 4, 4096, 15)}[profile]
+    return Config(300, f_hi, 8, bits, b"2/3" if profile == 16 else b"1/2", n_sym, 8192, cp, 48000, 0.5, 3.3, 2000, 16000)
 
 
 _LIB = None

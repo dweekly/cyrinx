@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.audio.LinkEvent
+import com.dweekly.cyrinx.audio.LinkMailboxEntry
 import com.dweekly.cyrinx.chat.ChatEnvelope
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEnvelopeKind
@@ -57,9 +58,20 @@ class ScriptedLinkPort : LinkPort {
 
     override fun pollEvent(): LinkEvent? = events.removeFirstOrNull()
 
-    override fun mailboxPeek(): Pair<Long, Int>? = mailbox.firstOrNull()?.let { it.first to it.second.size }
+    /** The connection the messages in the mailbox arrived on. */
+    var mailboxConnection = 1L
+
+    /** How many claims to fail, leaving the message where it is. */
+    var refuseClaims = 0
+
+    override fun mailboxPeek(): LinkMailboxEntry? =
+        mailbox.firstOrNull()?.let { LinkMailboxEntry(it.first, mailboxConnection, 1, Script.PEER, it.second.size) }
 
     override fun claim(transfer: Long): ByteArray? {
+        if (refuseClaims > 0) {
+            refuseClaims -= 1
+            return null
+        }
         val index = mailbox.indexOfFirst { it.first == transfer }
         return if (index < 0) null else mailbox.removeAt(index).second
     }
