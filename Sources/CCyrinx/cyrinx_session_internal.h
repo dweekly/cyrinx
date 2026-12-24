@@ -72,23 +72,26 @@ typedef struct session_messages {
     uint64_t plan[SESSION_SEGMENT_WORDS];   /* still to send in this turn */
     uint64_t flight[SESSION_SEGMENT_WORDS]; /* carried by the frame on the air */
     uint64_t acked[SESSION_SEGMENT_WORDS];  /* reliable: segments the receiver acknowledged */
+    uint64_t owed[SESSION_SEGMENT_WORDS];   /* reliable: known repairs no frame has carried since */
+    uint32_t repair_next;                   /* repairs are chosen from here on, in turn */
+    uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
-    bool acked_since_data;                  /* reliable: an acknowledgement arrived after the last frame */
+    bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
     bool planned;                           /* the head's plan for this turn is made */
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
     bool deferred;                          /* the head waited for a fuller turn in this one (counted once) */
-    bool announce_only;                     /* this turn's round planned no frame: the announcement alone */
+    bool announce_only;                     /* this turn's round asks first and planned nothing never sent */
     bool acked_this_turn;                   /* receiver: this turn's acknowledgement went out */
     bool grace_this_turn;                   /* the head's grace turn was granted from this turn */
-    bool refill;                            /* an acknowledgement came during an announcement-only round */
+    bool refill;                            /* an acknowledgement came before that round's first frame */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
-    uint64_t decoded_by;  /* the head's last data frame can have been decoded by this tick */
+    uint64_t decoded_by;  /* the head's last data frame, taken or not, is decoded by this tick or never */
     /* The transmission in flight. */
     uint64_t tx_transfer;
-    uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE or SESSION_WIRE_DATA */
+    uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE, _DATA or _ACK */
     uint32_t tx_frame_length;
     /* Inbound: the announced message being reassembled. */
     bool rx_valid;
@@ -138,11 +141,17 @@ typedef struct session_connection {
     uint64_t next_request_at;
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
     uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
+    uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
     uint64_t hold_until;        /* initiator: no turn transmission before this tick */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
+    uint64_t turn_began;        /* our turn began: the peer's handover was decoded; UINT64_MAX: reclaimed */
+    uint64_t handed_at;         /* our latest handover (grant or return) was requested */
+    uint64_t answers_after;     /* what arrives after this tick was composed after that handover */
+    uint32_t unanswered;        /* initiator: turns reclaimed since the last return */
+    uint64_t numbers_from;      /* initiator: the next block of turn numbers starts no earlier */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
@@ -299,6 +308,13 @@ struct cyrinx_session_engine {
     uint32_t queue_head;
     uint32_t queue_count;
 
+    /* Per-step ceilings (CYRINX_SESSION_MAX_EFFECTS and _CHANGES unless a
+     * test lowered them) and whether this step reached one. */
+    uint32_t max_effects;
+    uint32_t max_changes;
+    bool output_overflow;
+    cyrinx_session_effect_t scratch_effect; /* written instead of an effect over the ceiling */
+
     /* Per-step scratch. */
     cyrinx_session_event_t pending;
     cyrinx_session_step_result_t *result;
@@ -310,8 +326,10 @@ uint64_t session_add_ticks(uint64_t now, uint64_t ticks);
 uint64_t session_issue_token(cyrinx_session_engine_t *session);
 uint64_t session_jitter(cyrinx_session_engine_t *session, uint64_t span);
 uint64_t session_next_random(cyrinx_session_engine_t *session);
-void session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flags, uint64_t token,
-                  uint64_t deadline);
+/* Request an effect; returns it for the caller to fill in (a scratch effect,
+ * never NULL, when the step's ceiling is reached: the step then fails). */
+cyrinx_session_effect_t *session_emit(cyrinx_session_engine_t *session, uint32_t kind, uint32_t flags,
+                                      uint64_t token, uint64_t deadline);
 void session_add_change(cyrinx_session_engine_t *session, uint32_t kind, uint32_t state, uint32_t reason,
                         uint32_t detail, uint64_t handle, uint64_t value);
 void session_commit(cyrinx_session_engine_t *session);
@@ -390,6 +408,8 @@ void session_transfer_connection_ended(cyrinx_session_engine_t *session);
 /* A local DISCONNECT or STOP was accepted: every nonterminal transfer is
  * cancelled now (inbound ones with `inbound_reason`). */
 void session_transfer_cancel_all(cyrinx_session_engine_t *session, uint32_t inbound_reason);
+/* Closing: a receipt or refusal is owed, or an acknowledgement is on the air. */
+bool session_transfer_receipt_outstanding(const cyrinx_session_engine_t *session);
 /* Closing: send a receipt or refusal still owed, if `budget` ticks hold it;
  * true when one was requested. */
 bool session_transfer_flush_receipt(cyrinx_session_engine_t *session, uint64_t budget);

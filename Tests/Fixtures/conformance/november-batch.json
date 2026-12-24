@@ -211,7 +211,7 @@
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 1.2277942162199516,
+          "value": 1.2228920842780013,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
@@ -1218,15 +1218,15 @@
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 0.29910883607518807,
+          "value": 0.25281471473688616,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
-          "value": 0.5969835236018423,
+          "value": 0.6327968520673763,
           "tolerance": 1e-09
         },
         "mrc_holdout_pilot_rms": {
-          "value": 0.3089587808987598,
+          "value": 0.2621955430485223,
           "tolerance": 1e-09
         }
       }
@@ -1262,15 +1262,15 @@
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 0.2961267139855103,
+          "value": 0.26240546755739735,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
-          "value": 0.6921705731498818,
+          "value": 0.6428136612261703,
           "tolerance": 1e-09
         },
         "mrc_holdout_pilot_rms": {
-          "value": 0.3034071696748776,
+          "value": 0.2719210749280765,
           "tolerance": 1e-09
         }
       }
@@ -1392,15 +1392,15 @@
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 0.3067811110146818,
+          "value": 0.26529067037191834,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
-          "value": 0.6209903560411493,
+          "value": 0.7183974352690551,
           "tolerance": 1e-09
         },
         "mrc_holdout_pilot_rms": {
-          "value": 0.318001508352078,
+          "value": 0.275604385490346,
           "tolerance": 1e-09
         }
       }
@@ -1428,23 +1428,23 @@
       "samples": 201536,
       "channels": 2,
       "pcm_sha256": "1f71345256206b8c12ea3c1a0e05668f33f67984c35635acacc5251716b58e3a",
-      "mask": "111111111111111111111111011111111111111111",
-      "valid_payload_sha256": "a936057d341613b170d044b3a4f3dbfab7cd745bbc1490d1be0b39cbea47d3de",
+      "mask": "111111111111111111111111111111111111111111",
+      "valid_payload_sha256": "47e0c3772b14c48110ffe1fd91b0319e70a13b9b19b89c7e60846bc7d68f8bd1",
       "receiver": 1,
       "reason": 1,
       "clipping": 0,
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 0.3086214496807326,
+          "value": 0.2656153287050932,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
-          "value": 0.638712704127498,
+          "value": 0.6342028862276214,
           "tolerance": 1e-09
         },
         "mrc_holdout_pilot_rms": {
-          "value": 0.3084646312980872,
+          "value": 0.2642635997221903,
           "tolerance": 1e-09
         }
       }
@@ -1566,15 +1566,15 @@
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 0.2311266591312366,
+          "value": 0.1427836761066229,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
-          "value": 0.47192431441716404,
+          "value": 0.27950700682522506,
           "tolerance": 1e-09
         },
         "mrc_holdout_pilot_rms": {
-          "value": 0.24940940147179505,
+          "value": 0.15391768442430462,
           "tolerance": 1e-09
         }
       }
@@ -1610,15 +1610,15 @@
       "nonfinite": 0,
       "metrics": {
         "evm_rms": {
-          "value": 0.22157575500704793,
+          "value": 0.1331650123574118,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {
-          "value": 0.45729519860210543,
+          "value": 0.3700913501796848,
           "tolerance": 1e-09
         },
         "mrc_holdout_pilot_rms": {
-          "value": 0.2294468058344807,
+          "value": 0.14098000812533548,
           "tolerance": 1e-09
         }
       }
