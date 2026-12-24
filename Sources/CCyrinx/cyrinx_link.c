@@ -2087,6 +2087,14 @@ static void sense_carrier(cyrinx_link_t *link) {
     bool bulk = false;    /* a preamble was found: being located or awaiting its frame */
     bool settled = false; /* one of them has outlasted any control frame */
     uint64_t end = 0;     /* where the last such frame ends */
+    /* Where frames differ in length, the shortest, and then a little at a time. The receiver that knows only
+     * one length finds the chirps of the others' frames too. */
+    uint64_t least = link->rx_frame_samples;
+    for (uint32_t r = 0; r < link->bulk_count; r++) {
+        if (link->bulk[r].shapes > 1 && link->bulk[r].shortest_samples < least) {
+            least = link->bulk[r].shortest_samples;
+        }
+    }
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t chirp = 0;
         if (!cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, &chirp) ||
@@ -2096,9 +2104,7 @@ static void sense_carrier(cyrinx_link_t *link) {
         bulk = true;
         if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
             settled = true;
-            /* A receiver of several lengths: the shortest, and then a little at a time. */
-            const uint64_t until =
-                chirp + (link->bulk[r].shapes > 1 ? link->bulk[r].shortest_samples : link->rx_frame_samples);
+            const uint64_t until = chirp + least;
             end = until > end ? until : end;
         }
     }
