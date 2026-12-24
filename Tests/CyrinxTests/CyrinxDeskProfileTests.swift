@@ -287,6 +287,20 @@ import Testing
         print("desk profile \(id), clock-corrected vs released: " + row.joined(separator: "; "))
     }
 
+    /// A device carried towards or away from the other stretches the frame like a clock offset of
+    /// v / c: 1000 ppm is 34 cm/s. That is past the search for audio clocks, so the wider one that
+    /// follows it has to find it.
+    @Test(arguments: [UInt32(12), 14])
+    func clockCorrectedReceiverFollowsAMovingDevice(id: UInt32) throws {
+        let desk = try #require(Self.deskProfile(id))
+        for (index, ppm) in [-1000.0, -500, 500, 1000].enumerated() {
+            let (payload, rx) = try Self.capture(desk, ppm: ppm, seed: UInt64(id) * 1000 + UInt64(index))
+            let decoded = try #require(C3V2.decode(desk, samples: rx))
+            let ok = Self.verifiedBlocks(decoded, payload)
+            #expect(ok == decoded.mask.count, "profile \(id) at \(ppm) ppm: \(ok) of \(decoded.mask.count)")
+        }
+    }
+
     /// The batch replay's desk fixture, made by the Python reference modem through its own channel
     /// with a 45 ppm clock offset (scratch/hw20k/desk_replay_capture.py): the released receiver
     /// loses blocks of it and the profile's own receiver recovers the transmitted bytes.
