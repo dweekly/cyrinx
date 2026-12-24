@@ -166,7 +166,9 @@ therefore help in these rooms; that is an inference, and no recording has tested
 .venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
 ```
 
-The recording is kept outside the repository. Rows and tables are in `scratch/sim/results/`.
+The random-room rows and tables are in `scratch/sim/results/`. The recording and the replay's rows
+are kept outside the repository. The committed random-room, motion and timing rows were made at
+`cad6aa6`; a sample of 180 conditions decoded the same after the faster decoder of #271.
 
 (Fresh as of 2026-12-24; revisit when a moving device is recorded, when a second room is replayed,
 or when the receiver tracks the channel within a frame.)
