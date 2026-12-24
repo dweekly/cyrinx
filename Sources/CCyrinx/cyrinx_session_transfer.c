@@ -901,17 +901,25 @@ static void held_span(const session_messages_t *msg, uint32_t *first, uint32_t *
  * last held segment (three-byte bitmaps in the 16-byte class while two
  * suffice, else 51-byte bitmaps in the 64-byte class); for a reliable
  * message that already ended here, its receipt or refusal again. */
+static uint32_t ack_bitmap(uint32_t span) {
+    return span > 2u * 8u * SESSION_ACK_SHORT_BITMAP ? SESSION_ACK_LONG_BITMAP : SESSION_ACK_SHORT_BITMAP;
+}
+
+/* Segments from the first missing one to the last held. */
+static uint32_t ack_span(const session_messages_t *msg) {
+    uint32_t first = 0;
+    uint32_t end = 0;
+    held_span(msg, &first, &end);
+    return end > first ? end - first : 0;
+}
+
 /* Fragments in this turn's acknowledgement (one for a receipt or refusal). */
 static uint32_t ack_fragments(const session_messages_t *msg) {
     if (!msg->rx_valid || !msg->rx.reliable) {
         return 1;
     }
-    uint32_t first = 0;
-    uint32_t end = 0;
-    held_span(msg, &first, &end);
-    uint32_t span = end > first ? end - first : 0;
-    uint32_t bytes =
-        span > 2u * 8u * SESSION_ACK_SHORT_BITMAP ? SESSION_ACK_LONG_BITMAP : SESSION_ACK_SHORT_BITMAP;
+    uint32_t span = ack_span(msg);
+    uint32_t bytes = ack_bitmap(span);
     uint32_t fragments = span == 0 ? 1u : (span + bytes * 8u - 1u) / (bytes * 8u);
     return fragments < MAX_ACK_FRAGMENTS ? fragments : MAX_ACK_FRAGMENTS;
 }
@@ -928,9 +936,7 @@ static uint32_t write_ack(cyrinx_session_engine_t *session, uint8_t *out) {
         uint32_t first = 0;
         uint32_t end = 0;
         held_span(msg, &first, &end);
-        uint32_t span = end > first ? end - first : 0;
-        uint32_t bytes =
-            span > 2u * 8u * SESSION_ACK_SHORT_BITMAP ? SESSION_ACK_LONG_BITMAP : SESSION_ACK_SHORT_BITMAP;
+        uint32_t bytes = ack_bitmap(end > first ? end - first : 0);
         uint32_t bits = bytes * 8u;
         uint32_t start = first + msg->ack_sent * bits; /* first <= 1024, so no wrap */
         ack.message_id = msg->rx.message_id;
@@ -984,6 +990,17 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
 
 /* ---------------- Bundles ---------------- */
 
+/* The acknowledgement owed is one of BUNDLE_ACK bytes: a receipt, a refusal,
+ * or one fragment with the short bitmap. One with a long bitmap goes out by
+ * itself, and so does the finding that nothing reliable is left to
+ * acknowledge (write_ack returns 0). */
+static bool ack_fits_bundle(const session_messages_t *msg) {
+    if (!msg->rx_valid || !msg->rx.reliable) {
+        return msg->done_valid;
+    }
+    return ack_fragments(msg) == 1u && ack_bitmap(ack_span(msg)) == SESSION_ACK_SHORT_BITMAP;
+}
+
 session_bundle_t session_transfer_bundle(cyrinx_session_engine_t *session, uint64_t budget) {
     session_messages_t *msg = &session->msg;
     session_bundle_t bundle = {false, false, false};
@@ -991,7 +1008,7 @@ session_bundle_t session_transfer_bundle(cyrinx_session_engine_t *session, uint6
         return bundle;
     }
     bool owes = msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
-    bundle.ack = owes && (msg->rx_valid || msg->done_valid) && ack_fragments(msg) == 1u;
+    bundle.ack = owes && ack_fits_bundle(msg);
     const transfer_t *transfer = find_transfer(session, msg->head);
     bool planned = msg->planned && transfer != NULL && !terminal(transfer);
     uint32_t size = BUNDLE_HEAD + (bundle.ack ? BUNDLE_ACK : 0u) + BUNDLE_TURN;
@@ -1006,9 +1023,9 @@ session_bundle_t session_transfer_bundle(cyrinx_session_engine_t *session, uint6
         bundle.text = false;
         return bundle;
     }
-    /* Nothing planned is left for this turn, and no best-effort message could
+    /* Nothing planned is left for this turn, no repair is due, and no best-effort message could
      * follow the text at once, as it could follow no reliable one. */
-    bool more = planned && !bundle.text && (msg->announce_due || !plan_empty(msg));
+    bool more = planned && !bundle.text && (msg->announce_due || msg->refill || !plan_empty(msg));
     bool next =
         bundle.text && (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) == 0 && open_outbound(session) > 1u;
     bundle.ends = !more && !next;

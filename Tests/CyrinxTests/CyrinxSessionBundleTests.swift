@@ -101,6 +101,63 @@ func bundleParts(_ bytes: [UInt8]) -> [[UInt8]] {
         #expect(link.claimed[1] == [[1]])
     }
 
+    @Test("An acknowledgement with a long bitmap goes in a frame of its own, not beside a text")
+    func longAcknowledgement() throws {
+        let link = try flaggedLink(seed: 26, flags: CYRINX_SESSION_BUNDLE)
+        try #require(link.establish())
+        let (air, reply) = (link.air, [UInt8](repeating: 3, count: 202))
+        // The first segment is damaged until the reply has gone out; all others arrive.
+        var answered = false
+        air.tamper = { _, delivery in
+            let size = Int(delivery.blockBytes)
+            for block in 0..<delivery.valid.count where !answered {
+                let bytes = delivery.bytes[(block * size)...].prefix(8)
+                if wireType(Array(bytes)) == 9 && bytes.suffix(2).allSatisfy({ $0 == 0 }) {
+                    delivery.valid[block] = 0
+                }
+            }
+        }
+        air.afterEvent = { node in
+            guard node == 1, !answered, air.frames.filter({ $0.bulk != nil }).count >= 6 else { return }
+            answered = true
+            link.send(1, reply, reliable: true)
+        }
+        defer {
+            air.afterEvent = { _ in }
+            air.tamper = { _, _ in }
+        }
+        let message = messageBytes(60 * 248, seed: 26)
+        let sent = link.send(0, message, reliable: true)
+        link.run(until: air.now + 400_000) { answered && link.settled }
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+        #expect(link.claimed == [[reply], [message]])
+        let control = air.frames.filter { $0.bulk == nil }.map(\.bytes)
+        #expect(control.contains { wireType($0) == 8 && $0.count == 64 }, "the long bitmap was used")
+        #expect(control.allSatisfy { $0.count <= 248 })
+    }
+
+    @Test("An acknowledgement no longer due leaves no empty part in a bundle")
+    func nothingLeftToAcknowledge() throws {
+        let link = try flaggedLink(seed: 27, flags: CYRINX_SESSION_BUNDLE)
+        try #require(link.establish())
+        let (tag, direction) = link.peerAddress(of: 1)
+        // A reliable message, begun and then given up for a best-effort one.
+        let (first, second) = (messageBytes(496, seed: 1), messageBytes(496, seed: 2))
+        link.inject(
+            1,
+            control: makeAnnounce(
+                tag: tag, id: direction | 0x100, length: 496, digest: digestPrefix(first), reliable: true))
+        link.inject(1, blocks: [makeBlocks(tag: tag, id: direction | 0x100, message: first)[0]])
+        link.inject(
+            1,
+            control: makeAnnounce(tag: tag, id: direction | 0x101, length: 496, digest: digestPrefix(second)))
+        let sent = link.send(1, [6], reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(1, sent.handle)?.outcome == confirmed)
+        #expect(link.air.frames.flatMap { bundleParts($0.bytes) }.allSatisfy { !$0.isEmpty })
+        #expect(link.nodes[0].snapshot().control_rejected == 0)
+    }
+
     @Test("Cancelled or closed while a bundle is on the air: no false outcome, and the connection ends once")
     func endedOnTheAir() throws {
         for closing in [false, true] {
