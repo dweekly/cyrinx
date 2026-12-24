@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat.app
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatPeer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,6 +18,13 @@ class ChatWaitingTextTest {
         }
         assertTrue(live(null).copy(clientFailedReason = "transportFault").liveEnded)
         assertTrue("ended" in live("stopped").waitingText)
+    }
+
+    @Test
+    fun anEndedSessionOffersNoDevices() {
+        val peer = ChatPeer(ByteArray(16) { 1 }, 0)
+        assertEquals(emptyList<ChatPeer>(), live("userInitiated").copy(peers = listOf(peer)).offeredPeers)
+        assertEquals(listOf(peer), live("timeout").copy(peers = listOf(peer)).offeredPeers)
     }
 
     @Test

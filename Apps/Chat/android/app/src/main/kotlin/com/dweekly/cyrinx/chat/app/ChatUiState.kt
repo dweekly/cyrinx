@@ -139,6 +139,10 @@ data class ChatUiState(
             liveTransport &&
                 (clientFailedReason != null || (connection as? ChatConnectionState.Disconnected)?.reason in ENDED)
 
+    /** The devices to offer: none once the session has ended, because connecting could only fail. */
+    val offeredPeers: List<ChatPeer>
+        get() = if (liveEnded) emptyList() else peers
+
     /** What the empty device list says. */
     val waitingText: String
         get() =

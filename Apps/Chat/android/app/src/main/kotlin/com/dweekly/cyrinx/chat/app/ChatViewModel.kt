@@ -10,6 +10,7 @@ import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
 import com.dweekly.cyrinx.chat.ChatPicture
+import com.dweekly.cyrinx.chat.ChatReasonStrings
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.SimulatedChatPair
@@ -397,6 +398,9 @@ class ChatViewModel(
         _uiState.update { it.copy(transientError = null) }
     }
 
+    /** This session is by sound: decided once, when it was created, and kept through rotations. */
+    val isLive: Boolean get() = liveTransportFactory != null
+
     @Volatile private var liveClient: LiveChatTransportClient? = null
     private var liveStarted = false
     private var liveEnded = false
@@ -461,7 +465,15 @@ class ChatViewModel(
             backgroundJob =
                 teardownScope.launch {
                     kotlinx.coroutines.delay(graceMs)
-                    val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient } ?: return@launch
+                    val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient }
+                    if (client == null) {
+                        // Still opening the audio, or it never opened: nothing else will say it ended.
+                        _uiState.update {
+                            if (it.liveEnded) return@update it
+                            it.copy(connection = ChatConnectionState.Disconnected(ChatReasonStrings.STOPPED))
+                        }
+                        return@launch
+                    }
                     liveLog("chat live ended: in the background for ${graceMs / 1000} s")
                     // Decided: coming back to the foreground no longer stops it.
                     withContext(NonCancellable) { pictures.command.withLock { client.disconnect() } }

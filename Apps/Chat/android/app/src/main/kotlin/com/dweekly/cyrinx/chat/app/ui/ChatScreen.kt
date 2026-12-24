@@ -18,12 +18,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +55,11 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
         }
     val showingConversation = uiState.connection !is ChatConnectionState.Disconnected
     val canSend = uiState.connection is ChatConnectionState.Connected || uiState.connection is ChatConnectionState.Degraded
+
+    // The screen stays on while a session by sound runs, and not on its "ended" screen.
+    val view = LocalView.current
+    val keepScreenOn = uiState.liveTransport && !uiState.liveEnded
+    SideEffect { view.keepScreenOn = keepScreenOn }
 
     Scaffold(
         modifier = modifier,
@@ -132,7 +139,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                 )
             } else {
                 PeerBrowser(
-                    peers = uiState.peers,
+                    peers = uiState.offeredPeers,
                     onConnect = { peerIdHex -> viewModel.connectToPeer(peerIdHex) },
                     modifier = Modifier.weight(1f),
                     waitingText = uiState.waitingText,

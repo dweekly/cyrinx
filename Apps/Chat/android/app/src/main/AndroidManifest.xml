@@ -9,8 +9,10 @@
       (Apps/Chat/LIVE.md).
     -->
 
+    <!-- No backup and no transfer to a new phone: the person's own contact card stays on this device. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@android:drawable/ic_dialog_info"
         android:label="@string/app_name"
         android:roundIcon="@android:drawable/ic_dialog_info"
@@ -24,6 +26,11 @@
         <!-- Not exported: only StartActivity, after the person's tap, starts a sound session. -->
         <activity-alias
             android:name=".SoundChat"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+        <!-- Not exported: it ends a sound session (LaunchChoice.replacesSession). -->
+        <activity-alias
+            android:name=".Demo"
             android:exported="false"
             android:targetActivity=".MainActivity" />
         <activity

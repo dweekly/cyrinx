@@ -33,13 +33,19 @@ fun StartScreen(
         ) {
             Text("Cyrinx Chat", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Send messages, contact cards and small pictures to a device beside you, using only sound. " +
+                "Send messages, contact cards and small pictures to a Mac beside you, using only sound. " +
                     "No internet, no Bluetooth, no account.",
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                "Open the app on both devices, turn the media volume up and keep them close together. " +
-                    "You will hear chirps. Connecting can take a minute or two, and does not always work.",
+                "The other device must be a Mac running Cyrinx Chat in live mode. Two Android phones can't " +
+                    "chat with each other yet, because neither listens for the sound the other makes.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Turn the media volume up and keep the two close together. You will hear chirps. " +
+                    "Connecting can take a minute or two, and does not always work. Leaving the app ends " +
+                    "the session after about ten seconds.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(

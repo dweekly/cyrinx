@@ -40,10 +40,13 @@ class StartActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!buildHasSound(this)) {
-            startActivity(Intent(this, MainActivity::class.java))
+            startActivity(choice(LaunchChoice.DEMO))
             finish()
             return
         }
+        // A rotation must not lose the explanation and the way to the settings. The permission
+        // dialog's own answer, if it is newer, arrives after this.
+        microphoneDenied = savedInstanceState?.getBoolean(MICROPHONE_DENIED) == true
         enableEdgeToEdge()
         setContent {
             ChatTheme {
@@ -53,7 +56,7 @@ class StartActivity : ComponentActivity() {
                     onSound = {
                         if (hasMicrophone()) startSound() else microphone.launch(Manifest.permission.RECORD_AUDIO)
                     },
-                    onDemo = { startActivity(Intent(this, MainActivity::class.java)) },
+                    onDemo = { startActivity(choice(LaunchChoice.DEMO)) },
                     onOpenSettings = {
                         startActivity(
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
@@ -62,6 +65,11 @@ class StartActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(MICROPHONE_DENIED, microphoneDenied)
     }
 
     override fun onStart() {
@@ -74,14 +82,13 @@ class StartActivity : ComponentActivity() {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun startSound() {
-        startActivity(
-            Intent().setComponent(ComponentName(this, SOUND_CHAT)).putExtra(ChatLaunchArgs.SIMULATED, "false"),
-        )
+        startActivity(choice(LaunchChoice.SOUND_CHAT).putExtra(ChatLaunchArgs.SIMULATED, "false"))
     }
 
+    private fun choice(name: String) = Intent().setComponent(ComponentName(this, name))
+
     companion object {
-        /** The alias of [MainActivity] that only this app can start. */
-        const val SOUND_CHAT = "com.dweekly.cyrinx.chat.app.SoundChat"
+        private const val MICROPHONE_DENIED = "microphoneDenied"
 
         /** cyrinx-audio needs Android 9 to describe the microphone it records from. */
         const val MIN_SOUND_SDK = 28
