@@ -746,7 +746,7 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
     uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
     silence = turn > silence ? turn : silence;
     return other->first_heard > conn->last_heard &&
-           session->now >= session_add_ticks(conn->last_heard, silence) &&
+           session->now > session_add_ticks(conn->last_heard, silence) &&
            (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
 }
 

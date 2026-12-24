@@ -52,6 +52,8 @@ class ReceiveStream(
     var state: State = State.NEW
         private set
 
+    private val closing = Any()
+
     @Volatile
     var failure: String? = null
         private set
@@ -199,7 +201,7 @@ class ReceiveStream(
         val stuck = captureThread?.isAlive == true || workerThread?.isAlive == true
         if (!stuck) engine.destroy() // a thread still inside the context would use freed memory
         capture.release()
-        state = State.CLOSED
+        synchronized(closing) { state = State.CLOSED }
     }
 
     fun discontinuities(): List<Discontinuity> = synchronized(discontinuityLog) { discontinuityLog.toList() }
@@ -209,7 +211,9 @@ class ReceiveStream(
 
     private fun fail(reason: String) {
         if (failure == null) failure = reason
-        if (state != State.CLOSED) state = State.FAILED // a thread that outlived close() changes nothing
+        // A thread that outlived close() changes nothing. Not this object's own lock: stop() holds it while
+        // it waits for the thread that may be failing.
+        synchronized(closing) { if (state != State.CLOSED) state = State.FAILED }
         running.set(false)
     }
 

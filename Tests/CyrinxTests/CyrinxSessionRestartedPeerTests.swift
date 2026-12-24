@@ -7,7 +7,7 @@ import Testing
 struct CyrinxSessionRestartedPeerTests {
     private static let active = CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
     private static let failed = CYRINX_SESSION_CONNECTION_FAILED.rawValue
-    /// The shortest silence with the default configuration: a full turn (24,576 ticks), two latency bounds
+    /// The longest silence that is waited out with the default configuration: a full turn (24,576 ticks), two latency bounds
     /// (2,000), a control message (3,200) and an idle poll: ours (8,000) for an initiator, the longest allowed
     /// (30,000) for a responder, which is not told. The link timeout is 90,000.
     private static let initiatorSilence: UInt64 = 39_776
@@ -47,7 +47,7 @@ struct CyrinxSessionRestartedPeerTests {
 
     @Test("A new device heard after the silence began ends a responder's connection, not a tick early")
     func endsAfterTheSilence() throws {
-        for (wait, ended) in [(Self.responderSilence - 1, false), (Self.responderSilence, true)] {
+        for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
             let (pair, heard) = try Self.connected(initiator: false)
             Self.pass(pair, until: heard + 5000)
             Self.beacon(pair)
@@ -125,7 +125,7 @@ struct CyrinxSessionRestartedPeerTests {
         let heard = pair.engine.now
         Self.pass(pair, until: heard + 5000)
         Self.beacon(pair)
-        for (wait, ended) in [(Self.responderSilence + 499, false), (Self.responderSilence + 500, true)] {
+        for (wait, ended) in [(Self.responderSilence + 500, false), (Self.responderSilence + 501, true)] {
             Self.pass(pair, until: heard + wait)
             Self.beacon(pair)
             #expect(pair.connection.state == (ended ? Self.failed : Self.active), "after \(wait)")
