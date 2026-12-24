@@ -1,5 +1,14 @@
 # PRD vs. As-Built: Cyrinx Acoustic Link
 
+## In plain English
+
+Cyrinx began in February 2026 as a design for sending data with sound too high to hear, at about 4 to
+8 kbps. This page compares that design with what was running by June 2026: audible sound at 36.6 kbps.
+Giving up on being inaudible made most of the difference, because it allowed a much wider range of
+pitches. It is a snapshot of June 2026. Later results are in [RESULTS.md](RESULTS.md).
+
+"PRD" is the original product requirements document.
+
 Fresh as of 2026-06-09. Contrasts the original research brief ("Cyrinx: A
 High-Fidelity Adaptive Ultrasonic Transport Protocol," PRD/research report,
 Feb 2026) with the system that actually achieved the measured goodput goal

@@ -2,7 +2,7 @@
 
 Fresh as of 2026-07-17. The publication record contains two separate papers:
 
-- `cyrinx-acoustic-link.tex` / `.pdf` (28 pages): the Cyrinx 1.0 system paper,
+- `cyrinx-acoustic-link.tex` / `.pdf` (29 pages): the Cyrinx 1.0 system paper,
   historical bidirectional measurements, channel/defect study, robustness
   supplement, and accounting errata.
 - `cyrinx-2-goodput.tex` / `.pdf` (11 pages): the Pixel-specific Cyrinx 2.0
