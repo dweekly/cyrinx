@@ -248,7 +248,7 @@ struct SoundMessengerLifecycleTests {
     func stopWhileAsking() async throws {
         let sound = ScriptedSound()
         let messenger = SoundMessenger(configuration: .init(), sound: sound)
-        sound.whileAsking = { await messenger.stop() }
+        sound.whileAsking = { [weak messenger] in await messenger?.stop() }
         try await messenger.start()
         #expect(sound.attached == 0)
         #expect(await Reader(messenger).task.value == [.stopped])
