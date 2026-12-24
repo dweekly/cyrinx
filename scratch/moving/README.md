@@ -49,6 +49,11 @@ took 2.7 s on average and 8.9 s at most in C, on one core of a busy 2.1 GHz serv
 At 10 cm/s most frames still fail as a whole. In four rooms checked with the true channel given, 16-QAM failed there even so,
 because tones leak into each other within a symbol. That needs shorter symbols or a receiver that undoes the leakage.
 
+Would a better start help? Twelve of the 16-QAM rooms that failed at 3 cm/s were run again with every bit sent given to the
+receiver for its first estimate. Ten still decoded none or one of their 42 blocks; the other two decoded 34 and 42. So in most of
+these rooms the limit is how well a changing room can be measured from one frame at all, and the answer there is to send
+QPSK, not to improve this receiver's start.
+
 ## Files
 
 | File | What it is |
