@@ -7,7 +7,7 @@ import Testing
 
 /// Real C links, no sound: two `LiveChatTransportClient`s over `JoinedLinkPair` exchange chat
 /// envelopes both ways with receipts. Simulation only; not over-the-air evidence.
-@Suite("Live chat over two joined C links (no audio)")
+@Suite("Live chat over two joined C links (no audio)", .serialized)
 struct JoinedLinkChatTests {
     @Test("the mirrored constants equal cyrinx_link.h")
     func constants() {

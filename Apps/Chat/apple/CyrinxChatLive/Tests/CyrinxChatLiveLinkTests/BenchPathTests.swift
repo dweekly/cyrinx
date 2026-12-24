@@ -17,15 +17,16 @@ struct BenchPathTests {
             "bench-path-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         let pair = try JoinedLinkPair(seed: 5)
-        let clientA = LiveChatTransportClient(port: pair.a)
-        let clientB = LiveChatTransportClient(port: pair.b)
+        let ports = [PacedPort(pair.a), PacedPort(pair.b)]
+        let clientA = LiveChatTransportClient(port: ports[0])
+        let clientB = LiveChatTransportClient(port: ports[1])
         let modelA = ChatModel(transport: clientA)
         let modelB = ChatModel(transport: clientB)
         modelA.start()
         modelB.start()
         try await clientA.start()
         try await clientB.start()
-        pair.start { usleep(2000) }  // about ten times real time; the adapters pump on their own
+        pair.startPaced(ports)  // the adapters pump on their own
         let pathA = dir.appendingPathComponent("a.json").path
         let pathB = dir.appendingPathComponent("b.json").path
         // Each end lingers past one turn (about 39 s simulated, so about 4 s here) so it can
@@ -49,6 +50,7 @@ struct BenchPathTests {
             #expect(result["local_wire_id"] is String)
             let counters = try #require(result["link_counters"] as? [String: Any])
             #expect((counters["captured_samples"] as? NSNumber)?.intValue ?? 0 > 0)
+            #expect(counters["receiver_overflows"] as? NSNumber == 0)
             #expect((counters["transmissions"] as? NSNumber)?.intValue ?? 0 > 0)
         }
         #expect(passA && passB)
