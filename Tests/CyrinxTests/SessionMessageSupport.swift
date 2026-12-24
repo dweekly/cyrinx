@@ -75,10 +75,13 @@ final class MessageLink {
         seed: UInt64, faults: AirFaults = AirFaults(),
         configure: @escaping (Int, inout cyrinx_session_config_t) -> Void = { _, _ in }
     ) throws {
+        var speaking = false
         air = try VirtualAir(count: 2, seed: seed, faults: faults) { index, config in
             config.max_message_bytes = CYRINX_SESSION_MAX_MESSAGE
             configure(index, &config)
+            speaking = speaking || config.association_flags & CYRINX_SESSION_SPEAK_UP != 0
         }
+        if speaking { air.soundSensedAfter = 200 }  // which the flag asks of a host
     }
 
     var nodes: [SessionEngine] { air.nodes }

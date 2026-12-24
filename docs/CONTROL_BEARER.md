@@ -202,9 +202,9 @@ tone four times the signal's level, 943 before and all of them now (simulated).
 In white noise and with a clock offset the bound changes nothing measurable.
 
 **The text classes** carry a whole short message in one burst, so a text needs no
-announcement followed by a four-second bulk frame. They are off by default: a
-receiver tries them only when its `class_mask` names them
-(`CYRINX_CONTROL_CLASS_MASK_TEXT`), and nothing in the library sends them yet.
+announcement followed by a four-second bulk frame. A receiver tries them only
+when its `class_mask` names them (`CYRINX_CONTROL_CLASS_MASK_TEXT`); the live
+link sends and hears them with the compact frame.
 Both last the same time. The shorter one has more protection, so a message of up
 to 140 bytes should use it.
 
@@ -224,12 +224,15 @@ class on, no wrong message accepted):
 | Long text, 248 bytes | 1.15 s | 40 | 37 | 15 | 0 | 17 | 23 |
 | One-symbol bulk frame, announced | 1.69 s | 35 | 16 | 3 | 0 | 0 | 7 |
 
-**What is not established.** The text classes have not been sent through air. The
-falling chirp has not been sent through air.
-The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
-night's recordings at one desk
-([study](research/cold-start-matrix-2026-12-02.md)). Moving devices have not been tested through
-air. The detection threshold is the tones' 0.12; it has not been set for the
+**What was sent through air.** Beacons, capabilities and 140-byte texts, between
+two still phones in one quiet garage: 12 of 12 cold starts passed on 2026-12-24
+([LIVE_LINK.md](LIVE_LINK.md#what-has-and-has-not-been-shown)). The same frame
+with a rising chirp, earlier: 116 of 116 decoded, offline, from one night's
+recordings at one desk ([study](research/cold-start-matrix-2026-12-02.md)).
+
+**What is not established.** The 248-byte text has not been sent through air, nor
+has any of these between a Mac and a phone. Moving devices have not been tested
+through air. The detection threshold is the tones' 0.12; it has not been set for the
 falling chirp.
 
 ## Streaming receiver
@@ -474,13 +477,16 @@ sample for sample), which the batch decoder decodes.
   streaming receiver's decisions do not depend on chunking or threading, and
   its producer path does not allocate; the delivery and false-detection counts
   above, on synthetic channels only.
-- Not established: anything about this C implementation over the air. The
-  only acoustic evidence for this waveform is the Python floor's earlier
-  decodes and the spike's simulated and measured-room results, which used the
-  Python code. Which geometry and threshold should be the defaults is open (issue #152 asks for the polarity check in that comparison).
-- Not built: integration with the queued transmitter (`cyrinx_stream_tx.h`,
-  which today renders bulk frames only) and with the session engine; Swift
-  and JNI bindings; the C3-12 merge gate's cross-binding interoperation.
+- Established over air, in one quiet garage: the compact frame between two still
+  phones ("What was sent through air" above). The live link
+  ([LIVE_LINK.md](LIVE_LINK.md)) connects this bearer to the session engine and
+  uses the compact frame by default.
+- Not established: the tones through this C implementation. Twenty attempts at
+  a cold start over them failed on 2026-12-02
+  ([study](research/cold-start-matrix-2026-12-02.md)). Which threshold should be
+  the default is open too.
+- Not built: Swift and JNI bindings of their own; the queued transmitter
+  (`cyrinx_stream_tx.h`) still renders bulk frames only.
 
 ## What a session engine calls
 

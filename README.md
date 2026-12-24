@@ -20,11 +20,14 @@ finished file-transfer product.
 | Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. **Messages move at about 2 kbps, in simulation:** a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
-devices take turns, and with the default settings every "your turn" and "got it" is a sound of about 4 seconds. The desk
-formats also have long guard times for echoes and carry less in each sound.
-A faster setting for short texts, off by default so far, was tried on 2026-12-24 between two still
-phones at full volume in one quiet garage. The first 40-byte text each way was confirmed 5.3 seconds after
-sending (median), against 26 with the default.
+devices take turns, and with the default settings every "your turn" and "got it" is a sound of about 4
+seconds. The desk formats also have long guard times for echoes and carry less in each sound.
+
+A faster setting for short texts, off by default so far, was
+[tried on 2026-12-24](docs/research/garage-short-sounds-2026-12-24.md) between two still phones in one quiet
+garage. A 40-byte text each way was confirmed about 12 seconds after the second phone started, against 58 with
+the default (medians of 6 starts each, at half volume). In a conversation with a 3-second pause before each
+answer, a text was confirmed about 3 seconds after sending.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has the figures.
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer
@@ -52,7 +55,7 @@ anyone can run.
 
 | You want to | Start with |
 |---|---|
-| Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md) |
+| Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md), step by step, then [MESSAGING.md](docs/MESSAGING.md) for the whole library |
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
@@ -95,13 +98,15 @@ Two things that catch people out:
 
 Newer code on `main`, all experimental and not in 2.0:
 
-- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including five
+- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including six
   for devices apart on a desk.
 - [Streaming on a Mac](docs/APPLE_AUDIO.md) and [on Android](docs/ANDROID_AUDIO.md): sending and
   listening continuously. Android runs the same C code as the Mac. (The Android test app also keeps an
   older Kotlin decoder, `BulkDemod.kt`, for one fixed format;
   [which one is used where](Apps/HIL/android/README.md).)
-- [The live link](docs/LIVE_LINK.md): finding a device, connecting, messages and receipts.
+- [`SoundMessenger`](docs/MESSAGING.md): a small library for apps, in Swift and Kotlin, that finds a device,
+  connects and sends messages. Tested in simulation only.
+- [The live link](docs/LIVE_LINK.md): the C code below it, which does the finding, the turns and the receipts.
 
 Messages are **not encrypted or authenticated**. The optional encryption code is experimental and
 unaudited; see [SECURITY.md](SECURITY.md).
@@ -131,6 +136,7 @@ code with Apple's Accelerate library instead.
 |---|---|
 | `Sources/CCyrinx` | The C core: codec, streaming, sessions and messages. The one implementation meant to ship |
 | `Sources/Cyrinx` | Swift API and Mac audio |
+| `Sources/CyrinxMessaging` | `SoundMessenger`, the messaging library for apps, in Swift. The Kotlin one is in `Apps/HIL/android/cyrinx-messaging` |
 | `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has only a simulated chat, and pictures have only been sent in simulation so far |
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
@@ -244,6 +250,12 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   frame, how the desk receiver now uses the second one alone, and how it avoids
   mixing two senders; mostly simulated (fresh as of 2026-12-24; revisit when a
   real recording has a microphone that turns noisy).
+- [docs/research/garage-short-sounds-2026-12-24.md](docs/research/garage-short-sounds-2026-12-24.md)
+  — every attempt of a day of short texts between two still phones in one garage:
+  the short control sounds against the default settings, two quicker ways of taking
+  turns, five conversations, about half volume, how soon a phone answers, and one
+  slow text replayed (fresh as of 2026-12-24; revisit when the short sounds become
+  the default, or are tried in a second room, with a moving phone or an iPhone).
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Cold starts and a device-pair matrix, 2026-12-02](docs/research/cold-start-matrix-2026-12-02.md): the method, fixed in advance, and every scored attempt of two idle bench devices (a Mac and two Android phones, in pairs) finding each other over sound and exchanging a short text each way with receipts by a deadline, with the stage of each failure; per-pair ranging, sweeps and known-frame recordings. One room. (updated 2026-12-02; update when: the attempts are repeated on a later `main`, in another room, or with an iPhone)

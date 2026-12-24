@@ -38,6 +38,7 @@ import java.util.concurrent.Executors
  * Every event goes to logcat as one "link event:" line (peer text escaped) and to
  * files/<out_name>.events.jsonl; received messages to files/<out_name>.received-<transfer>.bin;
  * a summary to files/<out_name>.summary.json. File names are confined to the app's directory.
+ * A name whose files are already there is refused.
  * The command never changes a volume.
  */
 class LinkCommands(private val context: Context, private val log: (String) -> Unit) {
@@ -219,7 +220,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
     // ---------------- link (microphone and speaker) ----------------
 
     private fun runLive(intent: Intent, requestId: String) {
-        val outName = name(intent, "out_name") ?: requestId
+        val outName = AppFiles.unusedRun(context.filesDir, name(intent, "out_name") ?: requestId)
         val seconds = intent.getIntExtra("seconds", 120).coerceIn(1, 3600)
         val lingerMs = intent.getIntExtra("linger_ms", 6000).coerceIn(0, 60_000).toLong()
         val channels = intent.getIntExtra("channels", 2)
@@ -236,7 +237,12 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
             ),
             channels = channels,
             seed = seed,
-            bearerMfsk = intent.getStringExtra("bearer") == "mfsk",
+            bearerMfsk = when (val bearer = intent.getStringExtra("bearer")) {
+                null -> null
+                "mfsk" -> true
+                "frame" -> false
+                else -> throw IllegalArgumentException("bearer must be frame or mfsk, not $bearer")
+            },
             geometry = intent.getIntExtra("geometry", 0),
         )
         val capture = try {
@@ -281,7 +287,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         val audio = LiveLinkAudio(link, capture, render)
         log(
             "link begin: request=$requestId tx=${config.txProfile} rx=${config.rxProfile},${config.secondRxProfile} channels=${config.channels} " +
-                "bearer=${if (config.bearerMfsk) "mfsk" else "frame"} seed=${config.seed} seconds=$seconds out=$outName " +
+                "bearer=${when (config.bearerMfsk) { null -> "default"; true -> "mfsk"; false -> "frame" }} geometry=${config.geometry} seed=${config.seed} seconds=$seconds out=$outName " +
                 "capture=${capture.describe()} render=${render.describe()}",
         )
         val started = System.nanoTime()
@@ -341,7 +347,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
      * binding and the C link on the phone without playing or recording anything.
      */
     private fun runSelfTest(intent: Intent, requestId: String) {
-        val outName = name(intent, "out_name") ?: requestId
+        val outName = AppFiles.unusedRun(context.filesDir, name(intent, "out_name") ?: requestId)
         val seconds = intent.getIntExtra("seconds", 120).coerceIn(1, 600)
         val seed = intent.getStringExtra("seed")?.toLongOrNull()?.takeIf { it != 0L } ?: 7L
         val message = requestedMessage(intent.getStringExtra("send_text") ?: "self-test from the phone end", 0)!!

@@ -374,13 +374,23 @@ static bool plan_empty(const session_messages_t *msg);
  * and the next one is planned instead. */
 static uint32_t ack_fragments(const session_messages_t *msg);
 
+/* Whether an acknowledgement is to go out in this turn. Not one that lists parts
+ * while the peer may still be sending them (see partial_from): held up on its way,
+ * it would seem to answer the peer's next handover and prove a loss that is none. */
+static bool ack_owed(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    bool partial = msg->rx_valid && msg->rx.reliable;
+    return msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0) &&
+           !(partial && session->now < session->conn.partial_from);
+}
+
 /* What the turn leaves for this endpoint's messages: acknowledgements owed
  * go first. Planning and the starvation bound use this one budget. */
 static uint64_t plan_budget(const cyrinx_session_engine_t *session) {
     const session_messages_t *msg = &session->msg;
     uint64_t budget = turn_budget(session);
     /* A turn nobody lent sends no acknowledgement (pump_floor). */
-    bool owes = !session->conn.spoke_up && msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
+    bool owes = !session->conn.spoke_up && ack_owed(session);
     uint64_t owed = owes ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
     return budget > owed ? budget - owed : 0u;
 }
@@ -541,6 +551,12 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
     }
 }
 
+/* The turn in use was lent anew: its plan stands, and what came with the grant is
+ * acknowledged too. */
+void session_transfer_turn_renewed(cyrinx_session_engine_t *session) {
+    session->msg.acked_this_turn = session->msg.acked_this_turn && session->msg.ack_sent > 0;
+}
+
 void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
     msg->planned = false;
@@ -586,8 +602,19 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session) {
     return false;
 }
 
+/* Whether the turn lent is one that something hangs on: the list of what is missing of
+ * the peer's message is still owed, or the peer has this turn only to send its receipt. */
+bool session_transfer_waits(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    return (msg->rx_valid && msg->rx.reliable && msg->ack_due) || session_transfer_grace(session);
+}
+
+bool session_transfer_queued(const cyrinx_session_engine_t *session) {
+    return open_outbound(session) > 0;
+}
+
 bool session_transfer_pending(const cyrinx_session_engine_t *session) {
-    return open_outbound(session) > 0 || session->msg.ack_due;
+    return session_transfer_queued(session) || session->msg.ack_due;
 }
 
 bool session_transfer_text_first(const cyrinx_session_engine_t *session) {
@@ -772,7 +799,7 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
     announce.length = transfer->length;
     announce.segment_bytes = (uint8_t)transfer->segment_bytes;
     memcpy(announce.digest, transfer->digest, 4);
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     session->msg.tx_transfer = transfer->id;
     session->msg.tx_message = SESSION_WIRE_ANNOUNCE;
@@ -821,7 +848,7 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     msg->loss_proven = false; /* this frame may fill the gap */
     msg->turn_frames++;
     msg->announce_only = false; /* an acknowledgement from here on is for the next round */
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
@@ -859,7 +886,7 @@ static uint32_t write_text(cyrinx_session_engine_t *session, const transfer_t *t
  * that holds it. */
 static void transmit_stored(cyrinx_session_engine_t *session, uint32_t kind, uint32_t length) {
     bool small = length <= CYRINX_SESSION_CONTROL_MAX;
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = kind;
     cyrinx_session_effect_t *effect = session_emit(
         session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token,
@@ -982,7 +1009,7 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
     }
     msg->tx_transfer = 0;
     msg->tx_message = SESSION_WIRE_ACK;
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token,
@@ -1013,7 +1040,7 @@ session_bundle_t session_transfer_bundle(cyrinx_session_engine_t *session, uint6
     if ((session->association_flags & CYRINX_SESSION_BUNDLE) == 0 || !connection_active(session)) {
         return bundle;
     }
-    bool owes = msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
+    bool owes = ack_owed(session);
     bundle.ack = owes && ack_fits_bundle(msg);
     const transfer_t *transfer = find_transfer(session, msg->head);
     bool planned = msg->planned && transfer != NULL && !terminal(transfer);
@@ -1087,7 +1114,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
     /* One acknowledgement per turn (its fragments together): one that falls
      * due later in the turn, say for a frame decoded after the grant, waits
      * for the next turn, so a turn never owes more than rounds count on. */
-    bool owes = msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
+    bool owes = ack_owed(session);
     if (owes && budget >= session->control_airtime_ticks && transmit_ack(session)) {
         return true;
     }
@@ -1294,6 +1321,12 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
             return;
         }
         session_connection_heard(session);
+        if (msg->rx_repeats < session->max_rounds) {
+            /* Its sender still tries. Not without end: a sender that never gets a
+             * block through runs out of rounds, and this must not outlast it. */
+            msg->rx_repeats++;
+            msg->rx_last_at = session->now;
+        }
         if (msg->rx.reliable) {
             msg->ack_due = true; /* the sender asks where we are */
         }
@@ -1322,10 +1355,13 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
            CYRINX_SESSION_REASON_SUPERSEDED);
     msg->rx_seen = true;
     msg->rx_last_message = announce->message_id;
+    msg->rx_last_segments = segments;
+    msg->rx_last_segment_bytes = announce->segment_bytes;
     msg->rx = *announce;
     msg->rx_valid = true;
     msg->rx_segments = segments;
     msg->rx_last_at = session->now;
+    msg->rx_repeats = 0;
     msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
 }
@@ -1454,10 +1490,12 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
     }
 }
 
-/* What one block was: rejected, a recognized repeat, or a new segment. */
+/* What one block was: rejected, a recognized repeat, a new segment, or of a message older than the
+ * newest one announced. Nothing says whether that one was ever announced, so it proves nothing. */
 #define BLOCK_REJECTED 0
 #define BLOCK_REPEAT 1
 #define BLOCK_ADDED 2
+#define BLOCK_OLD 3
 static int receive_block(cyrinx_session_engine_t *session, const session_block_t *header,
                          const uint8_t *block, uint32_t block_bytes, uint32_t profile, bool again);
 static void rx_progressed(cyrinx_session_engine_t *session);
@@ -1530,14 +1568,21 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
     session_messages_t *msg = &session->msg;
     const uint64_t duplicate = again ? 0u : 1u;
     if (!msg->rx_valid || header->message_id != msg->rx.message_id) {
-        if (msg->done_valid && header->message_id == msg->done_message) {
-            msg->blocks_duplicate += duplicate; /* it ended here: the sender missed the receipt */
-            msg->ack_due = true;
+        if (msg->rx_seen && header->message_id == msg->rx_last_message) {
+            if (block_bytes - SESSION_WIRE_BLOCK_HEADER != msg->rx_last_segment_bytes ||
+                header->index >= msg->rx_last_segments) {
+                msg->messages_rejected++; /* no block of the message that ended here */
+                return BLOCK_REJECTED;
+            }
+            msg->blocks_duplicate += duplicate;
+            if (msg->done_valid && header->message_id == msg->done_message) {
+                msg->ack_due = true; /* the sender missed the receipt */
+            }
             return BLOCK_REPEAT;
         }
         if (msg->rx_seen && message_stale(header->message_id, msg->rx_last_message)) {
-            msg->blocks_duplicate += duplicate; /* a finished or superseded message */
-            return BLOCK_REPEAT;
+            msg->blocks_duplicate += duplicate;
+            return BLOCK_OLD;
         }
         msg->messages_rejected++; /* never announced: nothing to check it against */
         return BLOCK_REJECTED;
@@ -1624,7 +1669,7 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
         if (kind != BLOCK_REJECTED && !again && count < CYRINX_SESSION_MAX_BLOCKS) {
             taken[count++] = name;
         }
-        heard = heard || kind != BLOCK_REJECTED;
+        heard = heard || kind == BLOCK_REPEAT || kind == BLOCK_ADDED;
         progressed = progressed || kind == BLOCK_ADDED;
     }
     if (heard) {
@@ -1644,6 +1689,7 @@ static void rx_progressed(cyrinx_session_engine_t *session) {
         return;
     }
     msg->rx_last_at = session->now;
+    msg->rx_repeats = 0;
     if (transfer->done < transfer->segments) {
         publish(session, transfer); /* receiving, with progress */
         return;

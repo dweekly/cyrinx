@@ -35,8 +35,10 @@
  *   - render (real-time safe): cyrinx_link_render. One thread at a time. It
  *     copies prepared PCM (or writes silence) and advances a counter, under the
  *     same restrictions.
- *   - worker: every other call, serialized on one thread (the caller's
- *     choice). The worker may run concurrently with the two real-time roles.
+ *   - worker: every other call, one at a time. They may come from different
+ *     threads if each call has returned, and is visible to the next thread,
+ *     before the next one begins, as under a mutex or in a Swift actor. The
+ *     worker may run concurrently with the two real-time roles.
  * create and destroy are exclusive: no other call may be in progress or
  * follow destroy.
  *
@@ -90,11 +92,14 @@ extern "C" {
  * by the bulk receiver. */
 #define CYRINX_LINK_BEARER_FRAME 1u
 /* The engine's control messages travel on the control bearer
- * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot, or
- * capability, 64-byte slot): a beacon is 1.13 s at S120_K45, 2.09 s at
- * S240_K165, 3.05 s at S360_K285 and 0.64 s at COMPACT, which is not MFSK but
- * is chosen the same way, by control_geometry.
- * Received by a control receiver; bulk frames are unchanged. */
+ * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot,
+ * capability, 64-byte slot, or at COMPACT one of the two text classes): a
+ * beacon is 1.13 s at S120_K45, 2.09 s at S240_K165, 3.05 s at S360_K285 and
+ * 0.64 s at COMPACT, which is not MFSK but is chosen the same way, by
+ * control_geometry. Received by a control receiver. Messages still travel in
+ * bulk frames, with one exception: at COMPACT a message of up to 238 bytes
+ * goes inside one control frame of 0.81 or 1.15 s, in place of an
+ * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts"). */
 #define CYRINX_LINK_BEARER_MFSK 2u
 
 /* ---------------- Allocator ---------------- */
@@ -142,8 +147,8 @@ typedef struct cyrinx_link_config {
     uint64_t connect_timeout_ticks;    /* engine establish_retry_ticks: spacing of association requests */
     uint64_t establish_timeout_ticks;  /* engine link_timeout_ticks: silence that fails a connection */
     uint64_t receipt_timeout_ticks;    /* unused since the engine carries messages; must be nonzero */
-    uint64_t reassembly_timeout_ticks; /* engine reassembly_timeout_ticks: no new block this long ends an
-                                        * inbound message */
+    uint64_t reassembly_timeout_ticks; /* engine reassembly_timeout_ticks: no new block, nor a repeated
+                                        * announcement, this long ends an inbound message */
     uint64_t turn_guard_ticks;         /* quiet time after channel activity before any transmission; also
                                         * the engine's lbt_guard_ticks */
     uint64_t
@@ -164,8 +169,9 @@ typedef struct cyrinx_link_config {
 } cyrinx_link_config_t;
 
 /* Write the defaults (docs/LIVE_LINK.md), including the ABI prefix. Bearer
- * FRAME, profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
- * S240_K165, random_seed 0 (must be set). */
+ * MFSK with the COMPACT control frame, which also turns short texts on;
+ * profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
+ * random_seed 0 (must be set). Both ends need the same bearer and geometry. */
 CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 /* ---------------- Events ---------------- */
@@ -217,7 +223,7 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_REASON_TIMEOUT 1u           /* association, link silence or reassembly timeout */
 #define CYRINX_LINK_REASON_NOT_CONNECTED 2u     /* no active connection, or the one asked for has ended */
 #define CYRINX_LINK_REASON_REMOTE_INCOMPLETE 3u /* not produced since the engine carries messages */
-#define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* the peer's mailbox was full */
+#define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* its mailbox was full, or it gave up on it */
 #define CYRINX_LINK_REASON_STOPPED 5u           /* the transport stopped */
 #define CYRINX_LINK_REASON_TRANSPORT_FAILED 6u  /* the transport failed */
 #define CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER 7u
@@ -292,7 +298,7 @@ typedef struct cyrinx_link_snapshot {
     uint64_t captured_samples; /* sample frames pushed or declared missing */
     uint64_t rendered_samples;
     uint64_t frames_received;    /* bulk frames found, each once whatever the number of receive profiles */
-    uint64_t control_received;   /* MFSK control messages delivered */
+    uint64_t control_received;   /* control messages the control receiver delivered */
     uint64_t self_frames_gated;  /* own frames dropped by the sample-position gate */
     uint64_t self_frames_by_id;  /* own frames that passed the gate and were dropped by sender id */
     uint64_t frames_unparsed;    /* frames with no valid header, or of a foreign format */
@@ -346,7 +352,12 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *ou
  * cancel is seen on the transfer it ends (the terminal event names the
  * transfer and the send's id, not the cancel's). CYRINX_STATUS_ERR_BUSY when
  * the command queue is full; INVALID_ARGUMENT for NULL link or payload with a
- * nonzero length, a payload over max_message_bytes, or unknown flags. */
+ * nonzero length, a payload over max_message_bytes, or unknown flags.
+ *
+ * Messages in the mailbox can still be claimed after a stop. Claim what is
+ * there before you call cyrinx_link_stop: a message for which the mailbox had
+ * no room is moved into it as the stop is carried out, and is lost if there is
+ * still none, even when its sender has been told that it was delivered. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_start(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_stop(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,

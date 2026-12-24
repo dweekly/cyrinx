@@ -197,7 +197,7 @@ class DTMFCodec(config: SessionConfig) {
             if (windowRms(windowStart) < minLeaderRms) {
                 return Int.MIN_VALUE
             }
-            val nibble = decodeNibbleAtSample(windowStart) ?: return Int.MIN_VALUE
+            val nibble = decodeNibbleAtSample(windowStart)?.nibble ?: return Int.MIN_VALUE
             if (nibble == 0) {
                 score += 1
             }
@@ -214,13 +214,14 @@ class DTMFCodec(config: SessionConfig) {
         val from = max(0, nominalStart - searchRadius)
         val to = min(maxStart, nominalStart + searchRadius)
         var bestStart = -1
-        var bestScore = Int.MIN_VALUE
+        // Many starts read the sync symbols correctly. Prefer the one that hears its tones most strongly.
+        var best = SyncScore(Int.MIN_VALUE, -Float.MAX_VALUE)
         val coarseStep = max(4, symbolSamples / 24)
         var candidate = from
         while (candidate <= to) {
-            val score = scoreSyncAt(candidate)
-            if (score > bestScore) {
-                bestScore = score
+            val scored = scoreSyncAt(candidate)
+            if (scored.isBetterThan(best)) {
+                best = scored
                 bestStart = candidate
             }
             candidate += coarseStep
@@ -229,29 +230,38 @@ class DTMFCodec(config: SessionConfig) {
             val fineFrom = max(from, bestStart - coarseStep)
             val fineTo = min(to, bestStart + coarseStep)
             for (fineCandidate in fineFrom..fineTo) {
-                val score = scoreSyncAt(fineCandidate)
-                if (score > bestScore) {
-                    bestScore = score
+                val scored = scoreSyncAt(fineCandidate)
+                if (scored.isBetterThan(best)) {
+                    best = scored
                     bestStart = fineCandidate
                 }
             }
         }
-        return if (bestScore >= syncNibbles.size - 1) bestStart else null
+        return if (best.score >= syncNibbles.size - 1) bestStart else null
     }
 
-    private fun scoreSyncAt(start: Int): Int {
+    /** How many sync symbols read correctly from one start, and how strongly all of them are heard. */
+    private data class SyncScore(val score: Int, val strength: Float) {
+        fun isBetterThan(other: SyncScore) =
+            score > other.score || (score == other.score && strength > other.strength)
+    }
+
+    private fun scoreSyncAt(start: Int): SyncScore {
         var score = 0
+        var strength = 0f
         for (index in syncNibbles.indices) {
-            val nibble = decodeNibbleAt(start, index) ?: return Int.MIN_VALUE
-            if (nibble == syncNibbles[index]) {
+            val decoded = decodeNibbleAtSample(start + (index * symbolSamples))
+                ?: return SyncScore(Int.MIN_VALUE, 0f)
+            if (decoded.nibble == syncNibbles[index]) {
                 score += 1
             }
+            strength += decoded.strength
         }
-        return score
+        return SyncScore(score, strength)
     }
 
     private fun decodeNibbleAt(start: Int, nibbleIndex: Int): Int? {
-        return decodeNibbleAtSample(start + (nibbleIndex * symbolSamples))
+        return decodeNibbleAtSample(start + (nibbleIndex * symbolSamples))?.nibble
     }
 
     private fun decodeRepeatedNibbleAt(start: Int, nibbleIndex: Int): Int? {
@@ -262,7 +272,9 @@ class DTMFCodec(config: SessionConfig) {
         return majorityNibble(values)
     }
 
-    private fun decodeNibbleAtSample(windowStart: Int): Int? {
+    private data class Heard(val nibble: Int, val strength: Float)
+
+    private fun decodeNibbleAtSample(windowStart: Int): Heard? {
         val windowEnd = windowStart + symbolSamples
         if (windowStart < 0 || windowEnd > rxBuffer.size) {
             return null
@@ -289,7 +301,7 @@ class DTMFCodec(config: SessionConfig) {
         }
         val row = rowMagnitudes.indices.maxByOrNull { rowMagnitudes[it] } ?: return null
         val col = colMagnitudes.indices.maxByOrNull { colMagnitudes[it] } ?: return null
-        return ((row shl 2) or col) and 0xF
+        return Heard(((row shl 2) or col) and 0xF, rowMagnitudes[row] + colMagnitudes[col])
     }
 
     private fun makeReference(freqHz: Int, gain: Float): FloatArray {

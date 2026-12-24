@@ -1,8 +1,10 @@
 package com.dweekly.cyrinx.chat.app.live
 
+import com.dweekly.cyrinx.chat.ChatConnectionState
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.hexToByteArray
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -31,6 +33,7 @@ class LiveChatRobustnessTest {
         client.pumpOnce()
         client.send("second")
         assertEquals(listOf(1L, 1L), port.sent.map { ChatEnvelopeCodec.decode(it.second).sequence })
+        assertEquals(listOf(1L, 2L), port.sentOn)
         client.stop()
         val received = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }
         assertEquals(listOf("a1", "a2", "b1"), received)
@@ -86,17 +89,27 @@ class LiveChatRobustnessTest {
     }
 
     @Test
-    fun lostLinkEventsFailEveryOpenMessage() = runTest {
+    fun lostLinkEventsEndTheSessionAfterHandingOverWhatArrived() = runTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
         val id = client.send("x")
         port.events += Script.event(LinkCodes.EVENT_EVENTS_LOST, value = 3)
+        port.mailbox += 1L to Script.envelope(1, "arrived", id = 77)
+        port.refuseCommands = 1
         client.pumpOnce()
         assertEquals(3L, client.diagnostics().linkEventsLost)
-        client.stop()
-        val failed = allEvents(client).filterIsInstance<ChatEvent.MessageStatusChanged>()
+        // The connection it knows may be gone, so it takes no more messages for it.
+        assertTrue(runCatching { client.send("y") }.exceptionOrNull() is ChatTransportError)
+        // It stops by itself, also when the link was too busy to take the stop at first.
+        val events = allEvents(client)
+        assertEquals(1, port.stopCount) // accepted the second time
+        assertEquals(1, port.shutDownCount)
+        val failed = events.filterIsInstance<ChatEvent.MessageStatusChanged>()
             .any { it.messageIdHex == id && it.status == ChatMessageDisplayStatus.Failed("linkEventsLost") }
         assertTrue(failed)
+        assertEquals(1, events.filterIsInstance<ChatEvent.MessageReceived>().size)
+        assertEquals(1, events.filterIsInstance<ChatEvent.ClientFailed>().size)
+        assertEquals(ChatConnectionState.Disconnected("linkEventsLost"), (events.last() as ChatEvent.ConnectionChanged).state)
     }
 
     @Test
