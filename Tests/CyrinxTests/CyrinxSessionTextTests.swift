@@ -344,7 +344,7 @@ extension CyrinxSessionTextTests {
         #expect(waiting.air.frames.first { $0.start >= late.at }.map { wireType($0.bytes) } == 4)
     }
 
-    @Test("A reply sent just after a long message was received does not wait for that message's airtime again")
+    @Test("A reply sent just after a long message was received does not wait out its airtime again")
     func repliesAfterALongMessage() throws {
         let link = try speakingLink(seed: 15)
         try #require(link.establish())
