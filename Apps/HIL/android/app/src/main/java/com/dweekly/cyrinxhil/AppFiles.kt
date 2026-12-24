@@ -20,13 +20,14 @@ object AppFiles {
 
     /**
      * The name of a link run whose files (`<name>.events.jsonl`, `<name>.summary.json`,
-     * `<name>.received-…`) do not exist yet. A name used before is refused: a message or summary
+     * `<name>.received-<n>.bin`) do not exist yet. A name used before is refused: a message or summary
      * the earlier run left would read as this one's.
      */
     fun unusedRun(base: File, name: String): String {
         val run = resolve(base, name)
-        val marks = listOf(".events.jsonl", ".summary.json", ".received-")
-        val left = run.parentFile?.list().orEmpty().firstOrNull { file -> marks.any { file.startsWith(run.name + it) } }
+        val used = Regex(Regex.escape(run.name) + """\.(events\.jsonl|summary\.json|received-\d+\.bin)""")
+        val files = requireNotNull(run.parentFile?.list()) { "cannot list the directory of $name" }
+        val left = files.firstOrNull { used.matches(it) }
         require(left == null) { "out_name $name was used by an earlier run ($left exists); give each run a new one" }
         return name
     }

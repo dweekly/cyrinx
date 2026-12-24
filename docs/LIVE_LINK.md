@@ -129,11 +129,17 @@ are refused by the engine (message ids carry the sender's direction, and
 association messages name their sender).
 
 A device plays sound some time after it was handed over, so it hears its own
-frame late. Carrier sense therefore ignores a pending chirp, of either receiver
-or of the control receiver, that starts up to half a second (or
-`self_gate_margin_samples`, if longer) after one of its own transmissions did.
-Later than that, the link takes its own sound for another station's and keeps
-the channel free for a frame that nobody is sending.
+frame late. The link measures that delay each time it decodes one of its own
+beacons, for delays up to half a second (or `self_gate_margin_samples`, if
+longer), and starts afresh at each `START`. Carrier sense then ignores a
+pending chirp, of either receiver or of the control receiver, that starts
+within about 30 ms of where the link's own sound is expected. Any other chirp
+may be another station's, also one that starts during this link's transmission,
+and holds the channel. Until the first own beacon has been decoded, a late own
+frame does too, once: with playback more than about 200 ms late, the next
+transmission waits for a frame that nobody is sending. A device that never
+decodes its own beacons, because it listens for another format only or hardly
+hears its own speaker, keeps that behavior.
 
 ## Bearer mapping and airtime
 
@@ -244,7 +250,7 @@ worker thread:
   delivered the frame.
 - Carrier sense ignores a pending chirp in two cases: it lies between the start
   of a frame the other receiver read and that frame's data, or it is this
-  endpoint's own transmission heard back, up to half a second late. Any other pending chirp of either
+  endpoint's own transmission heard back. Any other pending chirp of either
   receiver holds the channel.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame

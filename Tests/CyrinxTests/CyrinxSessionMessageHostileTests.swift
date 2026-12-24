@@ -2,6 +2,8 @@ import CCyrinx
 import Foundation
 import Testing
 
+private let ackType: UInt8 = 8
+
 private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
 
 /// Announcements and blocks from an unauthenticated peer, delivered straight
@@ -150,6 +152,9 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
             link.run(until: link.air.now + 400_000) { link.nodes[0].snapshot().connection.state == failed }
             return try #require(link.air.connectionLog.last { $0.node == 0 && $0.state == failed }).tick
         }
+        func receipts(_ link: MessageLink) -> Int {
+            link.air.frames.filter { $0.sender == 0 && $0.bulk == nil && wireType($0.bytes) == ackType }.count
+        }
         let timeout = try failedAt(ended().0)
         let (link, id) = try ended()
         link.run(until: timeout - 1000)
@@ -163,8 +168,10 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
             case "past the end": makeBlock(tag: tag, id: id, index: 1, segment: segment)
             default: makeBlock(tag: tag, id: id, index: 0, segment: segment) + [0]
             }
+        let before = receipts(link)
         link.inject(0, blocks: [forged])
         #expect(try (failedAt(link) > timeout) == credited)
+        #expect((receipts(link) > before) == credited)
     }
 
     @Test func anAnnouncementFloodCannotExhaustTheTransferTable() throws {

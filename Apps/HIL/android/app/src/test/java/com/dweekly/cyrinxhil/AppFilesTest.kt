@@ -102,6 +102,9 @@ class AppFilesTest {
             } catch (_: IllegalArgumentException) {
             }
             assertEquals("a.b", AppFiles.unusedRun(base, "a.b"))
+            // Files of runs whose names begin with "b" are not those of a run named "b".
+            File(base, "b.events.jsonl.old.events.jsonl").writeText("x")
+            File(base, "b.received-old.summary.json").writeText("x")
             assertEquals("b", AppFiles.unusedRun(base, "b"))
         }
     }
