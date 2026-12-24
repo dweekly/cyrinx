@@ -169,7 +169,19 @@ jobs:
           # Ask Google's repository and its Maven Central mirror before Central, which rate-limits
           # (HTTP 429) some hosted runners; the script explains why.
           mkdir -p "$gradle_home/init.d"
-          cp scripts/ci/gradle-repositories.init.gradle.kts "$gradle_home/init.d/"
+          cp scripts/ci/gradle-repositories.init.gradle.kts scripts/ci/gradle-cache.init.gradle.kts \
+            "$gradle_home/init.d/"
+      - name: Restore what Gradle downloaded and compiled on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-cache
+        with:
+          path: &gradle-cache-paths |
+            ~/.gradle/caches/build-cache-1
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          # Gradle checks each compiled piece against its inputs, so an older cache is only slower.
+          key: &gradle-cache-key cyrinx-gradle-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.init.gradle.kts', 'Apps/**/*.kts', 'Apps/**/gradle-wrapper.properties', 'Apps/**/*.kt') }}
+          restore-keys: cyrinx-gradle-
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
@@ -183,10 +195,10 @@ jobs:
         run: scripts/ci/step.sh envelope-oracle .venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test
       - name: Chat (chatkit check, JVM-17 consumer, app unit tests, debug build)
         working-directory: Apps/Chat/android
-        run: ../../../scripts/ci/step.sh chat-gradle ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug :app:assemblePreview
+        run: ../../../scripts/ci/step.sh chat-gradle ./gradlew --no-daemon --build-cache check :app:testDebugUnitTest :app:assembleDebug :app:assemblePreview
       - name: HIL (unit tests, debug build)
         working-directory: Apps/HIL/android
-        run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon --build-cache testDebugUnitTest assembleDebug
       - name: No skipped or missing tests (the three suites above, and any other module with tests)
         run: |
           # The Gradle test tasks this job runs, each by its own results directory, so results from
@@ -200,6 +212,12 @@ jobs:
             -e Apps/Chat/android/app -e Apps/HIL/android/app || true)
           scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
             "${required[@]}" "${others[@]/%//build/test-results}"
+      - name: Save what Gradle downloaded and compiled for later runs
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        with:
+          path: *gradle-cache-paths
+          key: *gradle-cache-key
       - name: Keep the chat app to install by hand (Apps/Chat/LIVE.md)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -306,7 +324,8 @@ jobs:
 
   core-sanitizers:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    # Pull requests use arm64 machines, as phones and current Macs are; main covers x86_64.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The whole
     # race check takes a quarter of an hour, so a pull request runs it over the tests that use
@@ -315,11 +334,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(format('[
-          {{"name":"C core tests under the address sanitizer","id":"address","arguments":"address"}},
-          {{"name":"C core tests that use threads under the thread sanitizer","id":"thread-threaded",
-          "arguments":"thread --threaded-only"}}{0}]', github.event_name != 'pull_request' && ',
-          {"name":"C core tests under the thread sanitizer","id":"thread","arguments":"thread"}' || '')) }}
+        include:
+          - name: C core tests under the address sanitizer
+            id: address
+            arguments: address
+          - name: >-
+              ${{ github.event_name == 'pull_request' && 'C core tests that use threads under the thread sanitizer'
+              || 'C core tests under the thread sanitizer' }}
+            id: thread
+            arguments: thread ${{ github.event_name == 'pull_request' && '--threaded-only' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -328,7 +351,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-chatkit-swift-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          key: cyrinx-tools-${{ runner.arch == 'ARM64' && 'swift-arm64' || 'chatkit-swift' }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
       - name: Install the locales the JSON export tests switch to
