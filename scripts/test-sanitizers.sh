@@ -172,16 +172,10 @@ if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
     echo "suites: $suites"
 fi
 
-# How many Swift Testing tests must run: a file compiled out by `#if`, or a suite the filter
-# misses, would otherwise go unnoticed. Tests in an `#if os(iOS)` block are not counted: neither macOS
-# nor Linux compiles them.
-expected="$(for file in $files; do
-    awk '/^ *#if os\(iOS\)$/ { ios = 1 } !ios { print } /^ *#endif/ { ios = 0 }' "Tests/CyrinxTests/$file"
-done | grep -c '@Test')"
-# The same for the older XCTest tests, counted only in the files that import XCTest.
-expected_xctest="$(for file in $files; do
-    if grep -qx 'import XCTest' "Tests/CyrinxTests/$file"; then cat "Tests/CyrinxTests/$file"; fi
-done | grep -cE '^ *func test' || true)"
+# How many tests must run, so that none goes missing unnoticed.
+# shellcheck disable=SC2086 # one word per file
+counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
+read -r expected expected_xctest <<<"$counts"
 
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
@@ -209,8 +203,13 @@ for sanitizer in "${sanitizers[@]}"; do
         echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
         exit 1
     fi
-    if [ "$expected_xctest" -gt 0 ] && ! grep -q "Executed $expected_xctest tests" "$log"; then
-        echo "expected $expected_xctest XCTest tests to run (func test in Tests/CyrinxTests)" >&2
+    # Swift Testing counts a skipped test as run.
+    if grep -E '(Test|Suite) .* skipped' "$log" >&2; then
+        echo "a skipped test has not passed" >&2
+        exit 1
+    fi
+    if [ "$expected_xctest" -gt 0 ] && ! grep -q "Executed $expected_xctest tests, with 0 failures" "$log"; then
+        echo "expected $expected_xctest XCTest tests to run and none to be skipped" >&2
         exit 1
     fi
 done

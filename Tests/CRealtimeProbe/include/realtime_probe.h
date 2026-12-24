@@ -8,7 +8,8 @@
  * Mechanism: in a build without a sanitizer, libmalloc's process-wide
  * malloc_logger hook, which libmalloc calls for every allocation and
  * deallocation in every zone (the hook Instruments and MallocStackLogging
- * use). Under AddressSanitizer or ThreadSanitizer, which replace the allocator,
+ * use). On Linux, the probe's own malloc family, which passes on to glibc's. Under
+ * AddressSanitizer or ThreadSanitizer, which replace the allocator,
  * the sanitizers' __sanitizer_install_malloc_and_free_hooks. Each mechanism is
  * proved by cyrinx_rt_probe_allocate_once, a negative control that allocates
  * and frees once inside a window and must be counted. */
@@ -17,7 +18,7 @@
 
 #include <stdint.h>
 
-/* "malloc_logger" or "sanitizer_hooks". */
+/* "malloc_logger", "malloc_replaced" or "sanitizer_hooks". */
 const char *cyrinx_rt_probe_mechanism(void);
 
 /* Open a counting window on the calling thread. Returns 0, or -1 if every
