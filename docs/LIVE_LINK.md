@@ -525,6 +525,24 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   One placement, a quiet garage, still phones; the two conversations were one
   run each.
 
+- The same comparison at about half volume, later that day, with a build in which
+  each turn is one sound (PR #304): 12 of 12 passed, no text or request was sent
+  twice, and decoding both phones' recordings afterwards found every sound (79
+  compact, 117 whole frames).
+
+  | Median (range), seconds after the second phone started | Compact, 6 starts | Whole frames, 6 starts |
+  |---|---:|---:|
+  | Both connected | 7.0 (5.5 to 10.4) | 23.9 (19.7 to 30.5) |
+  | First receipt | 8.5 (7.1 to 11.9) | 38.4 (34.1 to 45.1) |
+  | Both receipts | 12.4 (10.9 to 15.7) | 57.8 (53.2 to 64.3) |
+  | Send to receipt, the phone that opened | 3.2 (3.0 to 3.4) | 19.0 (18.8 to 19.4) |
+  | Send to receipt, the other phone | 5.3 (5.3 to 5.5) | 33.4 (33.1 to 33.6) |
+
+  The sound still arrived about 30 dB above the noise, so this does not show where
+  either begins to fail. The first two starts were both whole frames, because a
+  fault in the script stopped the first compact ones before any sound; from the
+  third pair on the two alternated. Same placement, still phones.
+
 Tried over the air without success, on the evening of 2026-12-02:
 
 - Control messages sent as sequences of tones (the MFSK bearer) instead of
