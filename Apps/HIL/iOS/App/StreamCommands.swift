@@ -371,9 +371,11 @@
                 return "the microphone could not be read in \(counters.captureDroppedCalls) calls"
             }
             // Starting takes up to half a second; after that, nine tenths of the time asked for.
-            let captured = Double(counters.captureFrames) / 48_000
+            // What the receiver had no room for was read from the microphone but never heard.
+            let lost = report.receiver?.overflowDroppedSamples ?? 0
+            let captured = (Double(counters.captureFrames) - Double(lost)) / 48_000
             guard captured >= 0.9 * seconds - 0.5, captured > 0 else {
-                return "the microphone gave \(captured) s of the \(seconds) s asked for"
+                return "the receiver got \(captured) s of the \(seconds) s asked for"
             }
             return nil
         }

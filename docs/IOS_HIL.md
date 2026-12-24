@@ -301,8 +301,10 @@ audio input and output on a silent virtual device:
   a short payload from the app, each with the sender's hash.
 
 Not provoked: a transmission that never completes, a recording or playback that
-stalls, a microphone that cannot be read, lost events, and an interruption that
-lasts to the end. The code that reports them has been read, not run.
+stalls, a microphone that cannot be read, a receiver that falls behind the
+microphone, lost events, and an interruption that lasts to the end. The code that
+reports them has been read, not run. An interruption in the last 10 ms or so of a
+recording is not reported.
 
 Not run: anything on a physical iPhone. On 2026-12-02 neither D15P (iPhone 15
 Pro Max, iOS 26.7.2) nor D17P (iPhone 17 Pro Max, iOS 27.2.1) enumerated on the
