@@ -147,7 +147,8 @@ classes through the same calls, and two text classes of its own.
   sender then picks the short or the long one from what it has left. Two
   dense frames in a row that mostly fail lead back to the sturdy signal, however
   good the measurement and whatever arrived before. Below a measured 3 dB the
-  dense signal is never tried. A second channel that only repeats the first, at any level,
+  dense signal is never started, though a run of good frames can keep it a
+  little longer. A second channel that only repeats the first, at any level,
   adds nothing. The thresholds come from an exploratory simulation (SIMULATED,
   400 rooms, whose script and results are not in this repository): 44 blocks took 17.9 s
   on average with profiles 14 and 16 to choose from, and 23.9 s with 14 alone.

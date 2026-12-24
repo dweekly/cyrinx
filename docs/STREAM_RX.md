@@ -154,24 +154,32 @@ much is in, and so on, so each frame is reported at its own length and the
 event's `profile_id` says which profile it was. That holds for a frame with at
 least one valid block; one of which nothing could be read is reported once, as
 the longest profile, and only when that length is in: until then the receiver
-cannot know that nothing longer was coming. If a readable frame began inside
-that span, the unreadable one is not reported at all, because the report would
-come after its successor's.
+cannot know that nothing longer was coming. If a readable frame that began
+inside that span has been reported by then, the unreadable one is not reported
+at all. One that began so late in the span that it is still coming in does not
+prevent the report. Events come in the order in which frames are settled, so of
+two that overlap the later one can come first.
 
 A frame that waits for a longer length does not stop the search. It goes on a
-list of at most 16, the faintest chirp dropping out when that is full, and the
+list of at most 16, the quietest chirp dropping out when that is full, and the
 receiver goes on looking behind it. So neither an echo nor an unreadable chirp
 delays the next frame by more than a decode takes, and a sender may cut one
 frame off and start another, louder or quieter. What is decoded next depends
 on positions in the stream only: the decode that is due first goes first, and
 the search is held back to a fixed distance from it. Pushing the same audio in
 pieces of any size therefore gives the same events in the same order, as long
-as nothing overflows.
+as nothing overflows. Two rare cases are left, as in the receiver for one
+profile: a chirp exactly on the detection threshold, and a chirp whose peak
+search a gap interrupts.
+
+A chirp just after a frame's own (within its preamble) is dropped as its echo
+if every block of that frame was valid. After one that was read in part it is
+decoded too, because another microphone may hold a cleaner copy.
 
 One valid block names the profile, so the profiles must be ones that cannot be
 read as each other: guard intervals at least 1,024 samples apart, or equal ones
-with a different modulation, code rate or number of symbols. The receiver
-refuses others. The buffers are sized for the longest frame and the largest
+with a different modulation, code rate or number of symbols, all with the same
+transform size and each with its own number. The receiver refuses others. The buffers are sized for the longest frame and the largest
 payload. The extra cost is one failed decode for each profile shorter than the
 frame, and for an echo or an unreadable chirp up to one for each profile.
 

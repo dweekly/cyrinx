@@ -5,7 +5,9 @@
  * starts from the effective_snr_db of the last control burst it heard, and corrects itself from what then
  * arrives: where rooms and devices differ from the simulated ones the thresholds came from, the
  * correction takes over. Two dense frames in a row that mostly fail always lead back to the sturdy signal,
- * and whole frames after that earn the dense one another try, unless the path measures below 3 dB. The one
+ * whatever sturdy ones came between, and whole frames after that earn the dense one another try, unless the
+ * path measures below 3 dB. A measurement that swings by more than a decibel around 15 dB can still switch
+ * the wish each time. The one
  * that sends then picks the length, from what it has left to send. Plain arithmetic on a caller-owned struct;
  * not thread-safe. */
 #ifndef CYRINX_BULK_CHOICE_H

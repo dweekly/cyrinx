@@ -229,6 +229,28 @@ import Testing
         #expect(nearFirst > one - 0.1 && nearFirst < one + 1.2, "\(nearFirst) of two, \(one) of one")
     }
 
+    /// Shared noise that reaches the second microphone at another time than the signal does is weakened on
+    /// some carriers when the two are added, and that is a real gain: decoded that way (SIMULATED), profile
+    /// 16 needs about 3 dB less.
+    @Test(arguments: [48, 128])
+    func sharedNoiseThatArrivesAtAnotherTimeIsAGain(late: Int) throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = Self.silence + frame + Self.silence
+        let noise = Control.noise(stream.count, rms: (power * 3).squareRoot() * pow(10, -12.0 / 20), seed: 21)
+        let near = Control.add(stream, noise)
+        let far = Control.add([Float](repeating: 0, count: late) + stream.dropLast(late), noise)
+        func read(_ channels: [[Float]]) throws -> Double {
+            let events = Control.run(
+                try Self.receiver(channels: UInt32(channels.count)),
+                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+            return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
+        }
+        let (one, two) = (try read([near]), try read([near, far]))
+        #expect(two > one + 1.5 && two < one + 3.5, "\(two) of two, \(one) of one")
+    }
+
     /// Exactly no noise at all is still a number, within the measure's range.
     @Test func silenceBetweenTheSymbolsIsNotInfinite() throws {
         let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
