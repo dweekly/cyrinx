@@ -213,6 +213,10 @@ public final class StreamAudioPump {
     /// while no capture or render call can run; the sample positions are kept.
     func resetTiming() { cyrinx_audio_bridge_reset_timing(bridge) }
 
+    /// The next capture comes from another device, whose sample times cannot be compared with the
+    /// last one's. Only while no capture call can run.
+    func forgetDeviceTime() { cyrinx_audio_bridge_forget_device_time(bridge) }
+
     /// Real-time capture entry: `channels` holds one buffer of `frameCount` samples per device
     /// channel. `sampleTime` is the device time of the first frame when the source has one; a
     /// forward jump is declared as missing frames. Returns false when samples were lost.
@@ -261,6 +265,13 @@ public final class StreamAudioPump {
             if case .gap(let gap) = event { gap.startSample != end || gap.endSample != end } else { true }
         }
         return events
+    }
+
+    /// Cancels every unfinished message and returns the events. Only while no render call can run.
+    func cancelMessages() throws(StreamAudioError) -> [StreamAudioEvent] {
+        guard let transmitter else { return [] }
+        do { try transmitter.reset() } catch { throw .stream(error) }
+        return try service()
     }
 
     private static func service(_ receiver: StreamReceiver, into events: inout [StreamAudioEvent])

@@ -342,6 +342,10 @@ void cyrinx_audio_bridge_reset_timing(cyrinx_audio_bridge_t *bridge) {
     anchor_reset(&bridge->render_anchor);
 }
 
+void cyrinx_audio_bridge_forget_device_time(cyrinx_audio_bridge_t *bridge) {
+    bridge->has_expected_time = 0;
+}
+
 uint32_t cyrinx_audio_bridge_active_calls(const cyrinx_audio_bridge_t *bridge) {
     return atomic_load_explicit(&((cyrinx_audio_bridge_t *)bridge)->active_calls, memory_order_acquire);
 }
@@ -429,6 +433,7 @@ int cyrinx_audio_bridge_capture_timed(cyrinx_audio_bridge_t *bridge, const float
         if (bridge->capture_started) {
             bridge->missing_frames += jumped + frames;
             bump(bridge, C_CAPTURE_DISARMED_FRAMES, frames);
+            result = frames > 0;
         }
         goto done;
     }

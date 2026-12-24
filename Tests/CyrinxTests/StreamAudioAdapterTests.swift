@@ -114,6 +114,15 @@ import Testing
 extension StreamAudioAdapterTests {
     // MARK: - Discontinuities, layouts and counters
 
+    /// One capture call; whether it kept every sample.
+    static func captures(_ pump: StreamAudioPump, _ samples: [Float], at time: Double) -> Bool {
+        samples.withUnsafeBufferPointer { samples in
+            withUnsafePointer(to: samples.baseAddress) {
+                pump.capture(.init(start: $0, count: 1), frameCount: samples.count, sampleTime: time)
+            }
+        }
+    }
+
     /// Device-time jumps become declared gaps of exactly the lost length; a backward step is a
     /// zero-length break; frames delivered while disarmed are declared when re-armed.
     @Test func discontinuitiesAreDeclaredExactly() throws {
@@ -128,7 +137,7 @@ extension StreamAudioAdapterTests {
         Fixture.capture(bridge: pump.bridge, block, chunks: [1_000], startTime: 6_480)  // 480 lost
         Fixture.capture(bridge: pump.bridge, block, chunks: [1_000], startTime: 7_000)  // overlap
         pump.disarm()
-        Fixture.capture(bridge: pump.bridge, block, chunks: [1_000], startTime: 8_000)  // dropped
+        #expect(!Self.captures(pump, block[0], at: 8_000))  // dropped, and it says so
         pump.arm()
         Fixture.capture(bridge: pump.bridge, block, chunks: [1_000], startTime: 9_100)  // 100 lost
         pump.requestBreak()

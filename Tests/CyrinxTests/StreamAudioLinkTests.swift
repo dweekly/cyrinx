@@ -160,31 +160,6 @@
                 await link.report().lifecycle == [.idle, .running, .stopped, .running, .stopped, .closed])
         }
 
-        /// A frame that ends just before the stop is delivered by it, with no gap reported.
-        @Test func stopDecodesAFrameThatJustEnded() async throws {
-            let (raw, _) = try Fixture.shortReceiveProfile()
-            let capture = try #require(SRX.capture(raw, channels: 1, silences: [1_000, 0], seed: 41))
-            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
-            let link = try Self.link(wire: wire)
-            let watchdog = Self.watchdog(link)
-            var reader = EventReader(link)
-            try await link.start()
-            // The capture without the silence after its frame.
-            let end = capture.frameStarts[0] + capture.frameSamples
-            let planar = Fixture.planar(capture).map { Array($0[..<end]) }
-            let bridge = Int(bitPattern: try #require(wire.bridge))
-            await Fixture.onAudioThread {
-                Fixture.capture(
-                    bridge: OpaquePointer(bitPattern: bridge)!, planar, chunks: [end], startTime: 0)
-            }
-            await link.stop()
-            let events = await reader.read { $0.contains(.state(.stopped)) }
-            #expect(events.frames.map(\.frameStartSample) == [UInt64(capture.frameStarts[0])])
-            #expect(events.gaps.isEmpty)
-            await link.close()
-            watchdog.cancel()
-        }
-
         /// A route change to a compatible device restarts IO and reports the new route; one the
         /// contexts cannot use stops the link with a stated reason.
         @Test func routeChangesAreReportedNotHidden() async throws {
@@ -580,4 +555,87 @@
         }
     }
 
+    extension StreamAudioLinkTests {
+        /// A frame that ends just before the stop is delivered by it, with no gap reported.
+        @Test func stopDecodesAFrameThatJustEnded() async throws {
+            let (raw, _) = try Fixture.shortReceiveProfile()
+            let capture = try #require(SRX.capture(raw, channels: 1, silences: [1_000, 0], seed: 41))
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            let watchdog = Self.watchdog(link)
+            var reader = EventReader(link)
+            try await link.start()
+            // The capture without the silence after its frame.
+            let end = capture.frameStarts[0] + capture.frameSamples
+            let planar = Fixture.planar(capture).map { Array($0[..<end]) }
+            let bridge = Int(bitPattern: try #require(wire.bridge))
+            await Fixture.onAudioThread {
+                Fixture.capture(
+                    bridge: OpaquePointer(bitPattern: bridge)!, planar, chunks: [end], startTime: 0)
+            }
+            await link.stop()
+            let events = await reader.read { $0.contains(.state(.stopped)) }
+            #expect(events.frames.map(\.frameStartSample) == [UInt64(capture.frameStarts[0])])
+            #expect(events.gaps.isEmpty)
+            await link.close()
+            watchdog.cancel()
+        }
+
+        /// Another microphone's clock says nothing about the time since the last one's samples: the
+        /// change is a break of no stated length, not the difference of the two clocks.
+        @Test func anotherInputDeviceIsABreakWithoutALength() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1, name: "one"), output: nil)
+            let link = try Self.link(wire: wire)
+            let block = [[Float](repeating: 0, count: 1_000)]
+            for (name, time) in [("one", 0.0), ("two", 100_000), ("two", 101_500)] {
+                wire.state.withLock { $0.input = Fixture.description(channels: 1, name: name) }
+                try await link.start()
+                let bridge = Int(bitPattern: try #require(wire.bridge))
+                await Fixture.onAudioThread {
+                    Fixture.capture(
+                        bridge: OpaquePointer(bitPattern: bridge)!, block, chunks: [1_000], startTime: time)
+                }
+                await link.stop()
+            }
+            await link.close()
+            var reader = EventReader(link)
+            let gaps = await reader.read { _ in false }.gaps
+            #expect(gaps.map(\.startSample) == [1_000, 2_000])
+            #expect(gaps.map { $0.endSample - $0.startSample } == [0, 500])
+        }
+
+        /// The speakers chosen while running stay chosen when the link plans its route again.
+        @Test func chosenSpeakersSurviveARestart() async throws {
+            let wire = FakeWire(input: nil, output: Fixture.description(channels: 2))
+            let link = try Self.link(wire: wire, transmit: true, receive: false, speakers: .both)
+            #expect(try await link.start().speakerChannels == [0, 1])
+            try await link.setSpeakers(.right)
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            await link.service()
+            #expect(wire.state.withLock { $0.starts } == 2)
+            #expect(await link.report().route?.speakerChannels == [1])
+            await link.stop()
+            #expect(try await link.start().speakerChannels == [1])
+            await link.close()
+        }
+
+        /// Closing ends every message with an event and refuses new ones; stopping keeps them.
+        @Test func closeCancelsWhatWasNotSent() async throws {
+            let wire = FakeWire(input: nil, output: Fixture.description(channels: 2))
+            let link = try Self.link(wire: wire, transmit: true, receive: false)
+            var reader = EventReader(link)
+            try await link.start()
+            let message = try await link.send([1, 2, 3], profileID: 8)
+            await link.stop()
+            #expect(await link.report().transmitter?.messagesCancelled == 0)
+            await link.close()
+            let events = await reader.read { _ in false }
+            #expect(events.transmits.map(\.kind) == [.accepted, .cancelled])
+            #expect(events.transmits.allSatisfy { $0.message == message })
+            #expect(events.states.last == .closed)
+            await #expect(throws: StreamAudioError.notRunning) { try await link.send([4], profileID: 8) }
+            // Ending the stream is not a reader leaving.
+            #expect(await !link.report().consumerGone)
+        }
+    }
 #endif

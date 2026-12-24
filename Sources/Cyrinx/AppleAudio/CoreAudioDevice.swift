@@ -35,18 +35,13 @@
             stop()
             do throws(StreamAudioError) {
                 listenerBridge = bridge
-                addListener(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice)
-                addListener(
-                    AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice)
                 if input, let description = route.input {
-                    guard let id = try Self.defaultDevice(input: true) else { throw .noDevice("input") }
-                    try watchDevice(id, scope: kAudioObjectPropertyScopeInput)
+                    let id = try openDefault(description, input: true)
                     try startInput(bridge: bridge, device: id, description: description)
                     inputDevice = id
                 }
                 if output, let description = route.output {
-                    guard let id = try Self.defaultDevice(input: false) else { throw .noDevice("output") }
-                    try watchDevice(id, scope: kAudioObjectPropertyScopeOutput)
+                    let id = try openDefault(description, input: false)
                     try startOutput(
                         bridge: bridge, device: id, channels: description.channelCount,
                         clientRate: route.sampleRate)
@@ -216,6 +211,27 @@
             if status == noErr { listeners.append((object, address)) }
         }
 
+        /// Follows the default device of one direction and returns the planned one. When something
+        /// changed since the route was planned, before anything here listened, a route notice makes the
+        /// link plan again; until then the planned device runs, not another one with its layout.
+        private func openDefault(_ planned: AudioDeviceDescription, input: Bool) throws(StreamAudioError)
+            -> AudioObjectID
+        {
+            let selector =
+                input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice
+            addListener(AudioObjectID(kAudioObjectSystemObject), selector)
+            guard let id = Self.device(uid: planned.uid) else {
+                throw .noDevice("\(input ? "input" : "output") \(planned.name)")
+            }
+            try watchDevice(
+                id, scope: input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput)
+            let current = try Self.defaultDevice(input: input)
+            if try current != id || Self.describe(id, input: input) != planned, let listenerBridge {
+                cyrinx_audio_bridge_post_notice(listenerBridge, CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            }
+            return id
+        }
+
         private func watchDevice(_ id: AudioObjectID, scope: AudioObjectPropertyScope)
             throws(StreamAudioError)
         {
@@ -224,6 +240,7 @@
             addListener(id, kAudioDevicePropertyDeviceIsAlive)
             addListener(id, kAudioDevicePropertyStreamConfiguration, scope: scope)
             addListener(id, kAudioDevicePropertyDataSource, scope: scope)
+            addListener(id, kAudioDevicePropertyPreferredChannelsForStereo, scope: scope)
         }
     }
 
@@ -235,6 +252,22 @@
                 input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice
             let id: AudioObjectID = try property(AudioObjectID(kAudioObjectSystemObject), selector)
             return id == kAudioObjectUnknown ? nil : id
+        }
+
+        /// The device with this identity, or nil when it is gone.
+        static func device(uid: String) -> AudioObjectID? {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var wanted = uid as CFString
+            var id = AudioObjectID(kAudioObjectUnknown)
+            var size = UInt32(MemoryLayout<AudioObjectID>.size)
+            let status = withUnsafePointer(to: &wanted) { wanted in
+                AudioObjectGetPropertyData(
+                    AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size),
+                    wanted, &size, &id)
+            }
+            return status == noErr && id != kAudioObjectUnknown ? id : nil
         }
 
         static func describe(_ id: AudioObjectID, input: Bool) throws(StreamAudioError)
