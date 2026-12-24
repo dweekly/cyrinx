@@ -66,14 +66,18 @@ The codec accepted every geometry as specified. Identity digests are in
      best explains it is found by search. The search bound is +/-150 ppm: consumer audio clocks
      are specified to about +/-50 ppm each, so two devices can differ by about 100, and 150 is
      the bound the research decoder used for the results this receiver was promoted on.
-  2. A second estimate is taken on the capture as corrected by the first and added to it.
+  2. A second estimate is taken on the capture as corrected by the first and added to it. If
+     that has not settled (a last step over 5 ppm, or under 0.7 of the training energy explained),
+     the device may be moving: carrying it at speed v stretches the frame by v / c, 2900 ppm per
+     m/s. The search then starts again at +/-1000 ppm for up to six passes, and its result is used
+     only if it explains at least 0.05 more of the training energy.
   3. Every channel is resampled by the total from its original samples (Kaiser-windowed sinc,
      128 taps, beta 5, 1024 phases). Below 0.05 ppm nothing is resampled.
   4. The released automatic two-input selection and demodulation run with a coherent pilot
      timing fit in place of the released fit: starting from the released estimate, it searches
      for the per-symbol timing slope at which all pilots add up in phase.
 
-  A capture with no frame to estimate from is demodulated as given. The estimate never leaves
+  A capture with no frame to estimate from is demodulated as given. No single estimate leaves
   its search bound, and the coherent search never moves more than pi / pilot_every from the
   released estimate, where slopes would agree on every pilot and differ between them (both
   found in review and fixed before merge, with regression tests in
@@ -123,6 +127,26 @@ in a half to a third of the CPU time on x86-64 Linux; see
   registry round trip covers all fifteen.
 
 ## Evidence
+
+### A device moving at a steady speed (simulated)
+
+The wider search was added on 2026-12-24. SIMULATED, with the random rooms of the synthetic channel
+(`scratch/sim`), still echoes and the whole frame stretched by a steady movement; profiles 12, 14 and
+15, 18 to 21 frames a row, streaming and batch receivers alike. Share of blocks verified:
+
+| Speed | Stretch | Before | With the wider search |
+|---:|---:|---:|---:|
+| 0, clocks up to 60 ppm apart | | 0.995 | 0.995, the same error measure on every frame |
+| 10 cm/s | 300 ppm | 0.99 | 0.99 |
+| 17 cm/s | 500 ppm | 0 | 0.99 |
+| 34 cm/s | 1000 ppm | 0 | 0.999 |
+| 69 cm/s | 2000 ppm | 0 | 0.89 |
+| 1.2 m/s | 3500 ppm | 0 | 0.16 |
+
+A capture that needs the wider search takes about twice as long to decode. This covers only
+movement that stretches the whole frame alike. Echoes that change length by different amounts, as they
+do around a hand-held device, are a separate problem that this does not solve. No moving device has
+been recorded yet.
 
 ### Digital loopback through a synthetic desk channel
 

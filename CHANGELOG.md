@@ -60,6 +60,15 @@ Pull requests from the launch push that merged afterwards. All of it is
 experimental, and none of it had been sent over the air from `main` when it
 merged; the entry above records what has been since.
 
+- **A device moving at a steady speed** (2026-12-24): when the clock search of
+  the desk receiver does not settle, it now looks wider. In simulation that
+  takes steady movement from about 10 cm/s to about 70 cm/s, and frames that
+  settled before decode exactly as they did. No wire change. Simulation only
+  ([table](docs/DESK_PROFILES.md)).
+- **An infinite sample no longer hides a good frame** (#94, 2026-12-24): the
+  search for a frame's start skips positions that touch a NaN or infinite
+  sample. NaN was already skipped, by a search that took far longer; both now
+  take the fast one.
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
   false-detection suites. Simulation only.
