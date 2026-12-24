@@ -167,19 +167,19 @@ class Path:
             return np.zeros(count)
         if self.still is not None:
             return rooms._filter(window, self.still, self.length - 1, count)
-        fine = rooms.track(self.room, (start + np.arange(0, count + 1, 48)) / SR)
-        moved = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))])
+        moved = rooms.path_length(self.room, (start + np.arange(0, count + 1, 48)) / SR)
         knots = max(1, int(np.ceil(moved[-1] / rooms.STEP)))
         edges = np.unique(np.rint(np.interp(np.linspace(0, moved[-1], knots + 1), moved,
                                             np.arange(len(moved)) * 48.0)).astype(int))
         edges[0], edges[-1] = 0, count
         out = np.zeros(count)
-        spots = rooms.track(self.room, (start + edges) / SR)
-        for j, (at, spot) in enumerate(zip(edges, spots, strict=True)):  # crossfade between knots, as rooms does
+        times = (start + edges) / SR
+        spots = zip(edges, rooms.track(self.room, times), rooms.source_track(self.room, times), strict=True)
+        for j, (at, spot, source) in enumerate(spots):  # crossfade between knots, as rooms does
             a, b = edges[max(j - 1, 0)], edges[min(j + 1, len(edges) - 1)]
             fade = np.concatenate([(np.arange(a, at) - a) / max(at - a, 1),
                                    1 - (np.arange(at, b) - at) / max(b - at, 1)])
-            out[a:b] += fade * rooms._filter(window, self.response.at(spot + self.place), self.length - 1 + a, b - a)
+            out[a:b] += fade * rooms._filter(window, self.response.at(spot + self.place, source), self.length - 1 + a, b - a)
         return out
 
 
@@ -363,7 +363,8 @@ def _steps(heard):
 
 HOLDS = {"still": ("still", 0.0, 1), "held": ("held", rooms.HELD_SPEED, 1),
          "held, 2 mics": ("held", rooms.HELD_SPEED, 2), "moved 3 cm/s": ("hand", 0.03, 1),
-         "moved 10 cm/s": ("hand", 0.1, 1)}
+         "moved 10 cm/s": ("hand", 0.1, 1),
+         "both held": ("held", rooms.HELD_SPEED, 1)}
 CORES = []
 
 
@@ -374,7 +375,7 @@ def open_core(path):
 def one(job):
     seed, hold, sound, texts, sizes, pause, decode = job
     motion, speed, mics = HOLDS[hold]
-    room = replace(room_for(seed), motion=motion, speed=speed, mics=mics)
+    room = replace(room_for(seed), motion=motion, speed=speed, mics=mics, both=hold.startswith("both"))
     settings = {} if sound == 14 else dict(tx_profile_id=sound, rx_profile_id=sound)
     result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode)
     return dict(evidence_class=EVIDENCE, seed=seed, hold=hold, sound=sound, decode=decode, room=room.describe(),
