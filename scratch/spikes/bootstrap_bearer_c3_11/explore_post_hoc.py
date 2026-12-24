@@ -67,13 +67,17 @@ def decode(x, start, n, t_sym, skip_s):
 
 def main(run_dir):
     with open(os.path.join(run_dir, "manifest.json")) as fh:
-        want = json.load(fh)["input_sha256"]
+        manifest = json.load(fh)
+    want = manifest["input_sha256"]
+    # Runs before the 2026-12-24 rerun cut their channels 5 ms before the strongest arrival.
+    rerun = os.path.basename(os.path.normpath(run_dir)) == "run-20261224T075353Z"
+    pre_tap_ms = manifest.get("channel_pre_tap_ms", 50.0 if rerun else 5.0)
     for name in [s + ".npz" for s in spike.CROSSCAL]:
         if spike.sha256_file(os.path.join(spike.ARTIFACTS, name)) != want.get(name):
             sys.exit(f"{name} differs from the run's recorded input")
     with tempfile.TemporaryDirectory() as tmp:     # the arrays are in memory once loaded
         spike.CACHE = os.path.join(tmp, "channels.npz")
-        spike.build_channel_cache()
+        spike.build_channel_cache(pre_tap_ms=pre_tap_ms)
         ch = spike.channels()
     out = {"label": "post hoc, non-deciding; simulated through measured responses (retained replay)",
            "symbol_duration": [], "preamble_rho": []}

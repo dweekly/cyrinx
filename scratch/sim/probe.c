@@ -95,8 +95,10 @@ int sim_batch(uint32_t id, int receiver, double fraction, int force, const float
 
 /* Push the whole capture in audio-sized chunks. The payload and mask are those of the delivered
  * frame with the most CRC-valid blocks: a receiver may first deliver an empty frame for a faint
- * early arrival and then the real one, and both count as delivered. Returns the number of frames
- * delivered, or a negative status. */
+ * early arrival and then the real one. sim_stream_blocks holds the valid blocks of each frame, in
+ * order. Returns the number of frames delivered, or a negative status. */
+int sim_stream_blocks[64];
+
 int sim_stream(uint32_t id, double fraction, const float *x, size_t n, uint8_t *payload, size_t payload_cap,
                uint8_t *mask, size_t mask_cap, double *evm, long long *start) {
     cyrinx_profile_v2_t p;
@@ -127,6 +129,8 @@ int sim_stream(uint32_t id, double fraction, const float *x, size_t n, uint8_t *
             status = cyrinx_stream_rx_drain(rx, &event, spare, payload_cap, spare + payload_cap, mask_cap);
             if (status != CYRINX_STATUS_OK || event.kind != CYRINX_STREAM_RX_EVENT_FRAME)
                 break;
+            if (frames < 64)
+                sim_stream_blocks[frames] = (int)event.blocks_ok;
             ++frames;
             if ((int)event.blocks_ok > best) {
                 best = (int)event.blocks_ok;

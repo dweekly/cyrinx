@@ -1,4 +1,4 @@
-"""The smallest conditions the studies found that break the modem, and neighbours it survives.
+"""Small conditions that the studies found to break the modem, and neighbours it survives.
 
 SIMULATED. A case under "breaks" is a known defect, not wanted behaviour. When a receiver change
 fixes one its test fails here: move the case to "survives", so that it stays fixed.

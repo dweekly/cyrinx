@@ -18,7 +18,7 @@ What it found on 2026-12-24 is in
 | `core.py`, `probe.c` | Builds the C core from this checkout, with the synchronizer's decisions logged and its early-arrival fraction adjustable |
 | `attribute.py` | Says which stage lost a frame, by changing one thing and decoding again |
 | `study.py`, `report.py` | The two studies, `timing` and `motion`, and their tables |
-| `cases.json`, `test_cases.py` | The smallest known failures, and nearby conditions that must keep working |
+| `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
 | `results/` | The rows and tables behind the write-up |
 

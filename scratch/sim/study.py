@@ -74,10 +74,10 @@ def run(cell):
                  for name, f in RULES.items()}
         row["lock_error"] = {name: None if d.lock() is None else d.lock() - first for name, d in rules.items()}
         rules["two-candidate"] = two_candidate(rules["strongest"], rules["0.15"])
-        rules["best timing"] = best_timing(profile, x, payload, channel)
+        rules["best arrival"] = best_timing(profile, x, payload, channel)
         streamed = core().stream(profile, x, payload)
         rules["streaming 0.35"] = streamed
-        row["stream_frames"] = streamed.frames
+        row["stream_frames"] = streamed.delivered
         row["ok"] = {name: d.ok for name, d in rules.items()}
         row["evm"] = {name: d.evm for name, d in rules.items()}
     else:

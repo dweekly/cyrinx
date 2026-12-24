@@ -79,11 +79,15 @@ def render(wave, channel):
         out += path.gain * _at(fine, since - path.delay_at(np.maximum(since, 0.0) / SR))
     first = int(round(min(p.delay for p in channel.paths)))
     power = np.mean(out[LEAD + first:LEAD + first + len(wave)] ** 2)
+    if power <= 1e-12 * np.mean(np.square(wave, dtype=float)):
+        raise ValueError("the paths cancel: nothing arrives")
     noise = np.random.default_rng([17, channel.seed]).normal(size=n)
     out += noise * np.sqrt(power) * 10 ** (-channel.snr_db / 20)
     return (out * (0.5 / np.max(np.abs(out)))).astype(np.float32)
 
 
-def arrivals(channel):
-    """Each path's first sample in the capture, earliest first."""
-    return sorted(LEAD + int(round(p.delay)) for p in channel.paths)
+def arrivals(channel, at=0):
+    """Where each path puts the transmission's start, in capture samples, earliest first, judged
+    `at` transmitted samples into it: with movement or a clock offset the answer drifts."""
+    fast = 1.0 + channel.ppm * 1e-6
+    return sorted(LEAD + int(round((at + p.delay_at(at / SR)) * fast - at)) for p in channel.paths)

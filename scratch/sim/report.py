@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from study import ECHOES, ON_TIME, RATIOS, SPEEDS
 
-RULE_ORDER = ("strongest", "0.50", "0.35", "0.25", "0.15", "two-candidate", "best timing", "streaming 0.35")
+RULE_ORDER = ("strongest", "0.50", "0.35", "0.25", "0.15", "two-candidate", "best arrival", "streaming 0.35")
 
 
 def load(path):
@@ -80,9 +80,10 @@ def timing(rows):
                         f"{100 * sum(r['ok'][name] for r in mine) / sum(r['blocks'] for r in mine):.1f}%"])
         table(f"Timing rules at {snr} dB, {len(mine)} conditions", [
             "Rule", "Late", "Early", "No lock", "Whole frames", "Blocks"], out)
-    extra = [r for r in rows if r["stream_frames"] > 1]
+    extra = [r for r in rows if len(r["stream_frames"]) > 1]
     print(f"\nThe streaming receiver delivered more than one frame for the one sent in {len(extra)} of {len(rows)} "
-          f"conditions; in {sum(r['ok']['streaming 0.35'] == r['blocks'] for r in extra)} of those one was whole.")
+          f"conditions; in {sum(r['ok']['streaming 0.35'] == r['blocks'] for r in extra)} of those one was whole, and in "
+          f"{sum(r['stream_frames'][0] == 0 for r in extra)} the first had no valid block.")
     top = [r for r in rows if r["cell"]["snr"] == max(q["cell"]["snr"] for q in rows)]
     table("Whole frames by early-to-late ratio, least noise", ["Rule"] + [str(q) for q in RATIOS], [
         [name] + [f"{sum(r['ok'][name] == r['blocks'] for r in top if r['cell']['ratio'] == q)}"

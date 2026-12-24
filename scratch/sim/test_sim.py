@@ -34,6 +34,31 @@ def test_a_fractional_delay_keeps_high_frequencies(hz):
     assert residual_db(middle(x, *span), middle(want, *span)) < -60
 
 
+@pytest.mark.parametrize("hz", [1000, 16000, 22900])
+def test_a_half_sample_delay_keeps_its_strength_and_phase(hz):
+    """Judged on the delayed path alone, against a reference with no delay in the same capture:
+    a tone's own gain and phase are free in the test above, so a wrong or missing echo could pass."""
+    wave = np.concatenate([tone(hz), np.zeros(SR // 2)])
+    x = render(wave, Channel((Path(0.0), Path(SR // 2 + 0.5, 0.5)), QUIET)).astype(float)
+    t = np.arange(4000, SR // 2 - 4000)
+    turn = np.exp(-2j * np.pi * hz * t / SR)
+    direct, echo = (np.sum(x[LEAD + at + t] * turn) for at in (0, SR // 2))
+    assert echo / direct == pytest.approx(0.5 * np.exp(-2j * np.pi * hz * 0.5 / SR), abs=1e-3)
+
+
+def test_paths_that_cancel_are_refused():
+    with pytest.raises(ValueError, match="cancel"):
+        render(tone(1000), Channel((Path(0.0), Path(0.0, -1.0)), 20.0))
+
+
+def test_arrivals_follow_movement_and_the_clock():
+    channel = Channel((Path(0.0), Path(4000.0, speed=0.3)), 30.0, 80.0)
+    late = SR * 4
+    drift = late * 80e-6
+    assert arrivals(channel) == [LEAD, LEAD + 4000]
+    assert arrivals(channel, late) == pytest.approx([LEAD + drift, LEAD + 4000 + drift + 0.3 * 4 / SPEED * SR], abs=1)
+
+
 @pytest.mark.parametrize("speed", [0.01, 1.0])
 def test_doppler_follows_from_the_changing_delay(speed):
     wave = tone(16000)
@@ -77,7 +102,8 @@ def test_the_instrumented_core_decodes_as_the_shipped_one(profile, unedited):
         x = render(wave, Channel(paths, snr, 20.0))
         for run in ("batch", "stream"):
             a, b = getattr(core(), run)(profile, x, payload), getattr(unedited, run)(profile, x, payload)
-            assert (a.status, a.ok, a.crc, a.evm) == (b.status, b.ok, b.crc, b.evm)
+            assert (a.status, a.ok, a.crc, a.evm, a.frames, a.delivered, a.good) == (
+                b.status, b.ok, b.crc, b.evm, b.frames, b.delivered, b.good)
             assert not b.decisions
             assert a.decisions
 
@@ -116,4 +142,4 @@ def test_an_empty_first_frame_does_not_hide_the_real_one():
     rescan, and deliver the real one. Scoring only the first would call that a lost frame."""
     wave, payload = core().encode(12, 1)
     got = core().stream(12, render(wave, Channel((Path(0.0, 0.15), Path(600.0)), 25.0, seed=1)), payload)
-    assert got.frames == 2 and got.full
+    assert got.delivered == (0, 42) and got.full

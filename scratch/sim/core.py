@@ -92,6 +92,8 @@ class Decode:
     evm: float
     frames: int = 1
     decisions: list = field(default_factory=list)  # (stage, strongest, chosen, forced)
+    delivered: tuple = ()  # valid blocks of each frame the streaming receiver delivered, in order
+    good: tuple = ()       # which blocks count in `ok`
 
     @property
     def full(self):
@@ -137,7 +139,8 @@ class Core:
         rows = C.c_int.in_dll(self.lib, "sim_log_count").value
         log = ((C.c_int * 4) * LOG_ROWS).in_dll(self.lib, "sim_log")
         return Decode(status, int((good & same).sum()), blocks, int(good.sum()), evm, frames,
-                      [(STAGES[r[0]], r[1], r[2], bool(r[3])) for r in list(log)[:rows]])
+                      [(STAGES[r[0]], r[1], r[2], bool(r[3])) for r in list(log)[:rows]],
+                      good=tuple((good & same).tolist()))
 
     def batch(self, profile, x, payload, fraction=SHIPPED, force=None, receiver=None):
         """Decode one capture. `force` is the sample to take as the frame's start."""
@@ -160,7 +163,9 @@ class Core:
             _p(mask), C.c_size_t(blocks), C.byref(evm), C.byref(start))
         if frames < 0:
             raise RuntimeError(f"streaming receiver: {frames}")
-        return self._score(0 if frames else 1, payload, out, mask, evm.value, frames)
+        got = self._score(0 if frames else 1, payload, out, mask, evm.value, frames)
+        got.delivered = tuple((C.c_int * 64).in_dll(self.lib, "sim_stream_blocks")[:frames])
+        return got
 
 
 def _p(a):
