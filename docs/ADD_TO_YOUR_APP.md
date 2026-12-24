@@ -195,6 +195,10 @@ dependencies {
 This repository is tested with Android plugin 9.2.1. The libraries need version 9 or newer, which compiles
 Kotlin without a separate plugin.
 
+Android Studio knows where the SDK is. To build from a terminal, set `ANDROID_HOME` to it, or write
+`sdk.dir=` and its path in `local.properties`. The first build prints CMake deprecation warnings and says that
+it cannot strip `libcyrinx_audio.so`; both are harmless.
+
 **3. Ask for the microphone** at run time, before you start. The library adds `RECORD_AUDIO` and
 `MODIFY_AUDIO_SETTINGS` to your app's permissions; the person must still allow the microphone.
 
@@ -321,6 +325,8 @@ example.
 - **It connects but messages are not confirmed.** Try a shorter message, and move the devices closer.
 - **`start` says that the sound can't be used, on a Mac.** Set the input and output to 48,000 Hz in Audio MIDI
   Setup, or choose the built-in devices.
-- **The package does not build and names a minimum version.** Add the `platforms` line shown above.
+- **The build says that `CyrinxMessaging` "requires minimum platform version 13.0".** Add the `platforms` line
+  shown above.
+- **Gradle says "SDK location not found".** Set `ANDROID_HOME`, as described under Android.
 - **Still stuck.** [LIVE_LINK.md](LIVE_LINK.md) explains the link in depth, lists its limits and says what has
   and has not been shown.
