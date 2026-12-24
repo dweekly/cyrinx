@@ -169,12 +169,13 @@ import Testing
 extension CyrinxControlRxTests {
     /// A stereo frame whose channel 0 lost its chirp is timed by channel 1's chirp, never by an
     /// arbitrary position on the channel that has none.
-    @Test func aChannelWithoutAChirpNeverTimesAMessage() throws {
-        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+    @Test(arguments: [(CYRINX_CONTROL_GEOMETRY_S120_K45, 5_760), (CYRINX_CONTROL_GEOMETRY_COMPACT, 4_096)])
+    func aChannelWithoutAChirpNeverTimesAMessage(geometry: UInt32, chirp: Int) throws {
+        let ack = try #require(Control.encode(geometry, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
         var muted = ack
-        for n in 0..<5_760 { muted[n] = 0 }
+        for n in 0..<chirp { muted[n] = 0 }
         let tail = [Float](repeating: 0, count: 4_800)
-        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        let receiver = try ControlReceiver(ControlReceiver.config(geometry: geometry, channels: 2))
         let samples = Control.interleave([muted + tail, ack + tail])
         let events = Control.run(receiver, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 })
         #expect(events.count == 1)
@@ -330,6 +331,40 @@ extension CyrinxControlRxTests {
         edges.append(2 * 7_777 + capability + ack)
         return edges.sorted()
     }()
+
+    /// The compact frame's decisions do not depend on how the audio is cut into pushes either:
+    /// three classes in noise, two back to back, a declared gap and a frame the gap cuts.
+    @Test(arguments: [UInt32(1), 2])
+    func compactDecisionsDoNotDependOnChunking(channels: UInt32) throws {
+        var random = Control.Random(state: 0xC0DE + UInt64(channels))
+        let geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+        let ack = try #require(Control.encode(geometry, 1, random.bytes(8)))
+        let beacon = try #require(Control.encode(geometry, 2, random.bytes(16)))
+        let capability = try #require(Control.encode(geometry, 3, random.bytes(40)))
+        let silence = [Float](repeating: 0, count: 7_777)
+        func piece(_ mono: [Float], gap: UInt64?) -> Control.Piece {
+            let lanes = (0..<channels).map { _ in
+                Control.add(mono, Control.noise(mono.count, rms: 0.1, seed: random.next()))
+            }
+            return Control.Piece(samples: Control.interleave(lanes), gapAfter: gap)
+        }
+        let first = piece(silence + ack + beacon + silence + Array(capability.prefix(20_000)), gap: 12_345)
+        let pieces = [first, piece(silence + capability + silence + ack + silence, gap: nil)]
+        func events(chunk: (Int, Int) -> Int, processNow: () -> Bool) throws -> [[UInt8]] {
+            let config = ControlReceiver.config(geometry: geometry, channels: channels, ingress: 1_440_000)
+            let receiver = try ControlReceiver(config)
+            return Control.run(receiver, pieces, chunk: chunk, processNow: processNow).map(Control.bytes)
+        }
+        let reference = try events(chunk: { $1 }, processNow: { true })
+        #expect(reference.count == 5, "four messages and one gap")
+        for seed in 0..<4 {
+            var local = Control.Random(state: UInt64(seed))
+            let sizes = [1, 7, 128, 480, 4_096, 16_384, 50_000]
+            let cut = try events(
+                chunk: { _, _ in sizes[local.below(sizes.count)] }, processNow: { local.below(3) == 0 })
+            #expect(cut == reference, "random \(seed)")
+        }
+    }
 
     static func referenceEvents(_ pieces: [Control.Piece], channels: UInt32) throws -> [[UInt8]] {
         let receiver = try ControlReceiver(ControlReceiver.config(channels: channels, ingress: 1_440_000))

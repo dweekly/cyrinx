@@ -15,8 +15,8 @@ import Testing
         let symbols: [UInt32] = [5_760, 11_520, 17_280]
         let skips: [UInt32] = [2_160, 7_920, 13_680]
         #expect(CYRINX_CONTROL_GEOMETRY_S240_K165 == 2 && CYRINX_CONTROL_GEOMETRY_S360_K285 == 3)
-        #expect(Control.geometries == [1, 2, 3])
-        for (index, id) in Control.geometries.enumerated() {
+        #expect(Control.geometries == [1, 2, 3, 4])
+        for (index, id) in Control.toneGeometries.enumerated() {
             let symbol = symbols[index]
             let skip = skips[index]
             var geometry = Control.emptyGeometry()
@@ -33,19 +33,36 @@ import Testing
         }
         var geometry = Control.emptyGeometry()
         #expect(cyrinx_control_geometry_get(0, &geometry) == CYRINX_STATUS_ERR_NOT_FOUND)
-        #expect(cyrinx_control_geometry_get(4, &geometry) == CYRINX_STATUS_ERR_NOT_FOUND)
+        #expect(cyrinx_control_geometry_get(5, &geometry) == CYRINX_STATUS_ERR_NOT_FOUND)
         geometry.abi_version = 2
         #expect(cyrinx_control_geometry_get(1, &geometry) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         #expect(geometry.id == 0)
         #expect(cyrinx_control_geometry_get(1, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
-    /// Chirp 5760 + gap 2400 + symbols; 6, 8 and 25 symbols for the three classes.
+    /// The compact geometry: 683 carriers from 2 to 10 kHz and its own wire version.
+    @Test func compactGeometryDeclaresItsParameters() {
+        var geometry = Control.emptyGeometry()
+        #expect(cyrinx_control_geometry_get(CYRINX_CONTROL_GEOMETRY_COMPACT, &geometry) == CYRINX_STATUS_OK)
+        #expect(geometry.id == CYRINX_CONTROL_GEOMETRY_COMPACT)
+        #expect(geometry.wire_version == CYRINX_CONTROL_WIRE_VERSION_COMPACT)
+        #expect(geometry.symbol_samples == 8_192 && geometry.skip_samples == 4_096)
+        #expect(geometry.chirp_samples == 4_096 && geometry.gap_samples == 2_048)
+        #expect(geometry.tone_count == 683 && geometry.blocks_per_symbol == 0)
+        #expect(geometry.low_hz == 2_000 && geometry.high_hz == 10_000 && geometry.amplitude == 0.5)
+        #expect(geometry.max_erasures == 0 && geometry.erasure_ratio == 0)
+        #expect(geometry.detection_threshold > 0 && geometry.detection_threshold < 1)
+    }
+
+    /// Chirp 5760 + gap 2400 + symbols; 6, 8 and 25 symbols for the three classes. The compact
+    /// frame is 4096 + 2048 + symbols of 8192: two for training and one or two of data.
     @Test func frameLengthsFollowTheLayout() {
         #expect(Control.classes == [CYRINX_CONTROL_CLASS_ACK, CYRINX_CONTROL_CLASS_BEACON, 3])
         let symbols = [6, 8, 25]
         let symbolSamples = [5_760, 11_520, 17_280]
-        for geometry in Control.geometries {
+        let compact = CYRINX_CONTROL_GEOMETRY_COMPACT
+        #expect(Control.classes.map { Control.frameSamples(compact, $0) } == [30_720, 30_720, 38_912])
+        for geometry in Control.toneGeometries {
             for messageClass in Control.classes {
                 let expected =
                     5_760 + 2_400 + symbols[Int(messageClass) - 1] * symbolSamples[Int(geometry) - 1]
@@ -60,7 +77,9 @@ import Testing
         #expect(samples == 7)
     }
 
-    /// Every class at every geometry agrees with mfsk.modulate within the declared tolerance.
+    /// Every class at every geometry agrees with the Python reference within the declared
+    /// tolerance: mfsk.modulate, and compact_ofdm.encode for the compact geometry (which has no
+    /// 8-byte slot, so its ACK is checked only by the receiver's tests).
     @Test func framesMatchThePythonReference() throws {
         let manifest = try Control.pcmManifest()
         #expect(manifest.format == "cyrinx-control-pcm-v1")
@@ -74,21 +93,24 @@ import Testing
             #expect(Control.frameSamples(fixture.geometry, fixture.class) == fixture.frameSamples)
             let pcm = try #require(Control.encode(fixture.geometry, fixture.class, fixture.payload))
             #expect(pcm.count == fixture.frameSamples)
+            let tones = fixture.geometry != CYRINX_CONTROL_GEOMETRY_COMPACT
             var worst: Float = 0
             for (index, value) in reference.enumerated() {
                 let sample = pcm[index * fixture.stride]
                 worst = max(worst, abs(sample - value))
-                if sample.bitPattern == value.bitPattern { exact += 1 }
+                if tones && sample.bitPattern == value.bitPattern { exact += 1 }
             }
-            compared += reference.count
+            if tones { compared += reference.count }
             #expect(Double(worst) <= manifest.floatAbsTol, "\(fixture.file): worst \(worst)")
             #expect(pcm.allSatisfy { abs($0) <= 0.6 + 1e-6 })
             covered.insert("\(fixture.geometry)-\(fixture.class)")
         }
-        #expect(covered.count == 9)
+        #expect(covered.count == 13)
         #expect(compared > 400_000)
         // On macOS every sample is bit-identical (measured 2026-12-01); the tolerance is for a C
         // library whose sine differs from numpy's in the last bits. Nine in ten must still match.
+        // The compact frame is a sum of 683 carriers where the reference uses an FFT, so its last
+        // bits differ and only the tolerance applies.
         #expect(exact * 10 > compared * 9)
     }
 
@@ -114,6 +136,26 @@ import Testing
         let padded = try #require(
             Control.encode(geometry, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 0, 0, 0, 0, 0]))
         #expect(short != padded)
+    }
+
+    /// A payload lying in the output buffer is read before it is overwritten.
+    @Test func payloadMayOverlapTheOutput() throws {
+        for geometry in Control.geometries {
+            let payload = Array(UInt8(1)...16)
+            let expected = try #require(Control.encode(geometry, CYRINX_CONTROL_CLASS_BEACON, payload))
+            var pcm = [Float](repeating: 0, count: expected.count)
+            var written = 0
+            let status = pcm.withUnsafeMutableBytes { raw -> cyrinx_abi_status_t in
+                raw.copyBytes(from: payload)
+                let samples = raw.bindMemory(to: Float.self)
+                let bytes = UnsafeRawPointer(raw.baseAddress!).assumingMemoryBound(to: UInt8.self)
+                return cyrinx_control_encode(
+                    geometry, CYRINX_CONTROL_CLASS_BEACON, bytes, payload.count, samples.baseAddress,
+                    samples.count, &written)
+            }
+            #expect(status == CYRINX_STATUS_OK && written == expected.count)
+            #expect(pcm == expected, "geometry \(geometry)")
+        }
     }
 
     @Test func badArgumentsAreRefusedWithoutWriting() {
