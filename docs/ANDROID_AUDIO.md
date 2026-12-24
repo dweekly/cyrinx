@@ -96,6 +96,7 @@ Queues:
 | Discontinuity ring | 256 records | further records counted as dropped from the ring |
 | Transmit commands | 64 | `send` throws `CyrinxException(BUSY)` |
 | C transmit queue | 8 messages by default | `send` throws `CyrinxException(BUSY)` (`CYRINX_STREAM_TX_STATUS_QUEUE_FULL`) |
+| `AudioTrack` playback queue | 2 times the platform's minimum buffer, growing to 4 | the writer blocks; see "Playback delay" |
 
 ## Audio source and format choice
 
@@ -129,6 +130,56 @@ cannot prove which physical transducer plays; `describe()` records what it repor
 more. Short writes, write errors, routing changes and increases in `AudioTrack.underrunCount`
 are recorded.
 
+## Playback delay
+
+Sound handed to `AudioTrack` waits behind what is already queued, so the queue's length is
+delay in every exchange. `RenderRequest.bufferMultiple` sets it in units of
+`AudioTrack.getMinBufferSize`; `maxBufferMultiple` sets the space allocated. The queue starts
+at 2 times the minimum. When `underrunCount` has risen since the last write, the adapter asks
+for one minimum more (`PlaybackQueue`), up to 4 times, and it never asks for less on the same
+track. Android may grant another size or refuse, and may lengthen the queue itself on a new
+route. Writes are 480 frames (10 ms) by default.
+
+The track asks for `PERFORMANCE_MODE_LOW_LATENCY`. Without a request, Android can put a media
+track with a long buffer on a power-saving output, which adds delay of its own; both test phones
+did. The request is a hint: on some routes or devices it is not granted, and `performance_mode`
+in `describe()` says what was.
+
+`describe()` reports the minimum, the limit at the start and now, the allocated space, how often
+the limit was raised, the underruns and the performance mode. `link` writes this under `render`
+in `NAME.summary.json` and prints `output_underruns` and `queue_frames` in its last log line;
+`stream_tx` has it in `report.render`.
+
+Measured on 2026-12-24, phones in the garage at full media volume, 20 frames of profile 14 per
+run, one phone sending and the other decoding. The delay is from handing a sample to
+`AudioTrack` to its arrival in the sender's own microphone recording, so it includes the
+microphone side. Every run had 0 underruns and 20 of 20 frames decoded.
+
+| Queue | Mode | Pixel 7a | Moto G (2026) | Runs per phone |
+|---|---|---:|---:|---:|
+| 4 times the minimum, as before | not asked | 475, 468 ms | 494, 492 ms | 2 |
+| 2 times | not asked | 332, 313 ms | 322, 323 ms | 2 |
+| **2 times, the default now** | low latency | **280, 269 ms** | **206, 201 ms** | 2 |
+| 1 time | not asked | 228 ms | 228 ms | 1 |
+| 1 time | low latency | 189 ms | 127 ms | 1 |
+
+Without the low-latency request both phones put the track on the deep-buffer output; with it, on
+the fast output (`dumpsys media.audio_flinger`). The recorded level was the same within 0.3 dB.
+The delays rest on log times, and repeats differed by up to 19 ms.
+
+Three cold-start exchanges with `link`, where each phone also listens, decodes and records while
+it plays, passed with 0 underruns and an unchanged queue over about 110 to 120 s of playback each.
+The delay in them was 285 ms on the Pixel and 209 ms on the Moto (medians of 3), against 437 and
+483 ms with the old queue. From finding each other to the second receipt took 55.3 to 55.5 s,
+against 56.3 to 56.5 s in five exchanges with the old queue and the same signals.
+In each, the Pixel also counted one damaged frame. The one examined was the Moto's last
+transmission, cut off when its run ended, after both receipts.
+
+One time the minimum also played without a gap in these runs, and would save about 80 ms more.
+It is not the default, because it has one run per phone and none with the phone decoding too.
+No underrun happened on a phone, so growth after one is covered by tests with a stand-in for
+the track only. Bluetooth and wired outputs were not tried.
+
 Volume: nothing in the library changes volume on its own. `VolumeTransaction.apply(index)`
 records the prior media index, sets the new one and reads it back (a mismatch restores the
 prior index and throws); `restore()` puts it back and confirms it. The `stream_tx` command uses
@@ -152,6 +203,7 @@ there with `adb shell run-as`.
 |---|---|
 | `stream_rx --es action start\|stop\|status` | decode the microphone continuously; per frame one log line with the block mask and payload SHA-256; `NAME.events.jsonl`, `NAME.payloads.bin`, `NAME.summary.json` |
 | `stream_tx` | send `frames` generated payloads (`seed`, `payload_bytes`) or a file (`path`) with `profile`, to `sink=speaker` or `sink=file` (`NAME.f32`); `NAME.tx.jsonl`, `NAME.tx.summary.json`; optional `media_volume` |
+| `link`, `stream_tx` queue options | `queue_multiple`, `queue_max_multiple` (times the platform minimum), `performance_mode` (0 none, 1 low latency, 2 power saving), for measurements |
 | `stream_file` | decode a float32 file through the same JNI path; reports worker CPU time and real-time factors |
 | `stream_selftest` | lifecycle checks on the native path with files |
 | `stream_profiles` | list registered profiles |

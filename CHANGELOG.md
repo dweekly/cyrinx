@@ -28,6 +28,10 @@ Experimental. The over-the-air results are from one desk in one room.
   [Android](docs/ANDROID_AUDIO.md)). From a file on a Pixel 7a, the receiver
   processed at least 22.7 seconds of audio per second of processor time
   (PR #224).
+- **Sound leaves an Android phone sooner.** From handing over a sample to
+  recording it with the phone's own microphone went from about 470 to 275 ms on a Pixel 7a and from about 493 to
+  204 ms on a Moto G (2026), with no gap in the sound and every frame decoded
+  ([measurements](docs/ANDROID_AUDIO.md#playback-delay)).
 - **Connections, turns and messages in the session engine** (PRs #166, #168,
   #170 to #172): choosing which device leads, best-effort messages, and
   reliable ones with receipts.
@@ -42,6 +46,13 @@ Experimental. The over-the-air results are from one desk in one room.
   each way between two phones, from the start of both to the second receipt,
   takes 53 seconds instead of 72 (means of 10 and 20 runs, all completed). Not
   yet tried over the air (PR #289).
+- **Small pictures in the chat apps**, with progress, stop and going on after a
+  lost connection. Tested in simulation only
+  ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
+- **An Android chat app to install and start by hand**, built by CI and
+  unpublished. It chats with a Mac in live mode; two Android phones can't chat
+  yet. Nothing listens or plays before the person taps "Chat by sound"
+  ([how](Apps/Chat/LIVE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal

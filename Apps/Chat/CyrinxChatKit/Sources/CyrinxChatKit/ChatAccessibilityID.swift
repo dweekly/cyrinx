@@ -38,6 +38,13 @@ public enum ChatAccessibilityID {
     public static let contactSendButton = "chat.contactSendButton"
     public static let contactCard = "chat.contactCard"
     public static let contactSaveButton = "chat.contactSaveButton"
+    /// Pictures: the composer's button, a picture in the message list, what is said about it, and the
+    /// buttons that stop it or go on with it.
+    public static let pictureButton = "chat.pictureButton"
+    public static let pictureRow = "chat.pictureRow"
+    public static let pictureStatus = "chat.pictureStatus"
+    public static let pictureStopButton = "chat.pictureStopButton"
+    public static let pictureContinueButton = "chat.pictureContinueButton"
 }
 
 /// Launch/instrumentation argument keys. Apps/Chat/CONTRACT.md §5. Apple:

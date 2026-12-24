@@ -32,7 +32,7 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
     private var eventScratch = cyrinx_link_event_t()
 
     /// The link configuration the chat uses: the frame bearer (the one that has crossed the air),
-    /// a message limit sized to one chat envelope with room to spare, and the C defaults otherwise.
+    /// a message limit sized to one chat envelope, and the C defaults otherwise.
     public static func chatConfig(profiles: ChatLinkProfiles, channels: Int, seed: UInt64)
         -> cyrinx_link_config_t
     {
@@ -48,9 +48,9 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         return config
     }
 
-    /// Twice the largest chat envelope (2,126 bytes): the adapter refuses anything larger before it
-    /// reaches the link, and the receiver drops it before decoding.
-    public static let chatMaxMessageBytes = 4096
+    /// Room for the largest chat envelope, a picture part of 32,139 bytes: the adapter refuses
+    /// anything larger before it reaches the link, and the receiver drops it before decoding.
+    public static let chatMaxMessageBytes = 32_768
 
     public init(config: cyrinx_link_config_t) throws(CLinkPortError) {
         var config = config

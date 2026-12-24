@@ -5,7 +5,7 @@ import Foundation
 
 /// A fake link: events and mailbox entries are scripted by the test, commands are recorded.
 final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
-    var maxMessageBytes = 4096
+    var maxMessageBytes = 32_768
     var events: [LinkPortEvent] = []
     var mailbox: [(transfer: UInt64, bytes: [UInt8])] = []
     var sent: [(command: UInt64, payload: [UInt8])] = []

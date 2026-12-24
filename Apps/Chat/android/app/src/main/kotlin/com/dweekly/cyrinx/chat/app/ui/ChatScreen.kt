@@ -18,11 +18,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,13 +44,22 @@ import com.dweekly.cyrinx.chat.app.ChatViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
+fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave: () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var composerText by rememberSaveable { mutableStateOf("") }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
 
+    val pictureActions =
+        remember(viewModel) {
+            PictureActions(viewModel::cancelPicture, viewModel::resumePicture, viewModel::sendPictureToCurrentPeer)
+        }
     val showingConversation = uiState.connection !is ChatConnectionState.Disconnected
     val canSend = uiState.connection is ChatConnectionState.Connected || uiState.connection is ChatConnectionState.Degraded
+
+    // The screen stays on while a session by sound runs, and not on its "ended" screen.
+    val view = LocalView.current
+    val keepScreenOn = uiState.liveTransport && !uiState.liveEnded
+    SideEffect { view.keepScreenOn = keepScreenOn }
 
     Scaffold(
         modifier = modifier,
@@ -58,6 +70,10 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                     if (showingConversation) {
                         IconButton(onClick = { viewModel.disconnect() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to peer list")
+                        }
+                    } else {
+                        IconButton(onClick = onLeave) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to the start")
                         }
                     }
                 },
@@ -103,6 +119,8 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                 MessageList(
                     messages = uiState.messages,
                     gapNotices = uiState.messageGapNotices,
+                    pictures = uiState.pictureRows,
+                    pictureActions = pictureActions,
                     modifier = Modifier.weight(1f),
                     onOpeningContacts = viewModel::onOpeningSystemScreen,
                 )
@@ -115,12 +133,16 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                         composerText = ""
                     },
                     onSendContact = viewModel::sendContact,
+                    onOpeningPicker = viewModel::onOpeningSystemScreen,
+                    pictureRecipient = { viewModel.pictureRecipient },
+                    onSendPicture = viewModel::sendPicture,
                 )
             } else {
                 PeerBrowser(
-                    peers = uiState.peers,
+                    peers = uiState.offeredPeers,
                     onConnect = { peerIdHex -> viewModel.connectToPeer(peerIdHex) },
                     modifier = Modifier.weight(1f),
+                    waitingText = uiState.waitingText,
                 )
             }
         }

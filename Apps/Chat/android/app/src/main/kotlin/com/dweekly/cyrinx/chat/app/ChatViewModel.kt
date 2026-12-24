@@ -9,6 +9,8 @@ import com.dweekly.cyrinx.chat.ChatEnvelopeError
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import com.dweekly.cyrinx.chat.ChatPicture
+import com.dweekly.cyrinx.chat.ChatReasonStrings
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.SimulatedChatPair
@@ -18,6 +20,7 @@ import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
 import com.dweekly.cyrinx.chat.toHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
@@ -26,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -93,7 +98,7 @@ class ChatViewModel(
     private val overrideLocalPeerIdHex: String? = null,
     /**
      * Live mode (`chat.simulated false`): builds the live transport once the microphone permission
-     * is granted ([startLive]). Null outside debuggable builds, where live mode only shows
+     * is granted ([startLive]). Null without a trusted launch: live mode then only shows
      * [LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON]. Apps/Chat/LIVE.md.
      */
     private val liveTransportFactory: ((CoroutineScope) -> LiveChatTransportClient)? = null,
@@ -101,11 +106,43 @@ class ChatViewModel(
     private val liveBench: LiveChatBench? = null,
     private val liveResultWriter: (name: String, json: String) -> Boolean = { _, _ -> false },
     private val liveLog: (String) -> Unit = {},
+    /** Whether the system's own decoder can show a received picture. */
+    canDecodePicture: (ChatPicture) -> Boolean = ChatPictureImages::canDecode,
 ) : ViewModel() {
     private val ownedScope: CoroutineScope = scope
     private val timeSourceRef: VirtualTimeSource = timeSource
 
     private val _uiState = MutableStateFlow(ChatUiState())
+    /**
+     * This client's own outgoing-message `sequence` counter, mirrored locally
+     * because [ChatTransportClient.send] returns only `messageIdHex`
+     * (CONTRACT.md section 1.8), never the assigned `sequence` -- so
+     * [sendMessage] cannot read it off the send() result the way it reads
+     * `idHex`. DECISION (not pinned by any brief available to this lane):
+     * starts at `1` and increments by exactly `1` per ACCEPTED `send()` (the
+     * increment below only runs after `client.send(body)` has already
+     * returned successfully), mirroring CONTRACT.md section 2's own pinned
+     * "Outgoing sequence assignment" rule for the transport's real counter
+     * exactly -- both start at 1 and increment once per accepted send(), and
+     * this sample has no reconnection-scope reset (CONTRACT.md section 2:
+     * "there is no reconnection-scope reset in this sample") and only ever
+     * calls `send()` through this one client (see this class's own doc
+     * comment: "the design brief's product scope is a single local device's
+     * view of one conversation"), so nothing else can advance the transport's
+     * real counter out from under this mirror. [AtomicLong] because
+     * [sendMessage] launches a new coroutine per call on [ownedScope], which
+     * MAY run on a multi-threaded dispatcher (matches
+     * SimulatedChatTransportClient's own "[scope] ... MAY be backed by a
+     * genuinely multi-threaded dispatcher" note) -- though in practice
+     * chatkit's own per-client `commandInFlight` guard already serializes
+     * concurrent `send()` attempts to at most one accepted call at a time, so
+     * this is defense in depth, not the only thing preventing a race. */
+    private val nextOutgoingSequence = AtomicLong(1L)
+    private val pictures =
+        ChatPictures(
+            ownedScope, _uiState, { transportClient }, canDecodePicture, timeSourceRef::nowMs,
+            onAccepted = { nextOutgoingSequence.getAndIncrement() },
+        )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     /** `null` when [ChatLaunchConfig.simulated] is `false` -- the live SDK
@@ -133,7 +170,7 @@ class ChatViewModel(
             // path, but nothing depends on it actually doing anything.
             transportClient = transportClientOverride
             localPeerIdHex = overrideLocalPeerIdHex
-            ownedScope.launch { transportClientOverride.start() }
+            ownedScope.launch { pictures.command.withLock { transportClientOverride.start() } }
             ownedScope.launch { transportClientOverride.events.collect(::applyEvent) }
         } else if (config.simulated) {
             val pair = SimulatedChatPair.create(config.scenario, config.seed, ownedScope, timeSourceRef)
@@ -145,7 +182,7 @@ class ChatViewModel(
             // B represents "the other simulated device" and is never otherwise
             // exposed outside this class -- the design brief's product scope is
             // a single local device's view of one conversation.
-            ownedScope.launch { pair.clientA.start() }
+            ownedScope.launch { pictures.command.withLock { pair.clientA.start() } }
             ownedScope.launch { pair.clientB.start() }
             ownedScope.launch { pair.clientA.events.collect(::applyEvent) }
         } else if (liveTransportFactory != null) {
@@ -171,32 +208,6 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * This client's own outgoing-message `sequence` counter, mirrored locally
-     * because [ChatTransportClient.send] returns only `messageIdHex`
-     * (CONTRACT.md section 1.8), never the assigned `sequence` -- so
-     * [sendMessage] cannot read it off the send() result the way it reads
-     * `idHex`. DECISION (not pinned by any brief available to this lane):
-     * starts at `1` and increments by exactly `1` per ACCEPTED `send()` (the
-     * increment below only runs after `client.send(body)` has already
-     * returned successfully), mirroring CONTRACT.md section 2's own pinned
-     * "Outgoing sequence assignment" rule for the transport's real counter
-     * exactly -- both start at 1 and increment once per accepted send(), and
-     * this sample has no reconnection-scope reset (CONTRACT.md section 2:
-     * "there is no reconnection-scope reset in this sample") and only ever
-     * calls `send()` through this one client (see this class's own doc
-     * comment: "the design brief's product scope is a single local device's
-     * view of one conversation"), so nothing else can advance the transport's
-     * real counter out from under this mirror. [AtomicLong] because
-     * [sendMessage] launches a new coroutine per call on [ownedScope], which
-     * MAY run on a multi-threaded dispatcher (matches
-     * SimulatedChatTransportClient's own "[scope] ... MAY be backed by a
-     * genuinely multi-threaded dispatcher" note) -- though in practice
-     * chatkit's own per-client `commandInFlight` guard already serializes
-     * concurrent `send()` attempts to at most one accepted call at a time, so
-     * this is defense in depth, not the only thing preventing a race. */
-    private val nextOutgoingSequence = AtomicLong(1L)
-
     /** Applies one consumed [ChatEvent] via [ChatProjection.reduce] and records
      * the resulting projection to [modelTraceRecorder] (if attached). Uses
      * [MutableStateFlow.update]'s compare-and-swap loop (not a plain `.value =`
@@ -207,9 +218,17 @@ class ChatViewModel(
      * `update` actually committed (its LAST invocation, by construction of
      * `MutableStateFlow.update`'s retry loop), never once per retry. */
     private fun applyEvent(event: ChatEvent) {
+        val onlyPictures = pictures.handle(event)
         var committed: ChatUiState? = null
         _uiState.update { current ->
-            val next = ChatProjection.reduce(current, event)
+            val reduced = ChatProjection.reduce(current, event)
+            // A picture's own messages get no row, and their statuses are not strays.
+            val next =
+                if (onlyPictures) {
+                    reduced.copy(messages = current.messages, droppedStatusUpdates = current.droppedStatusUpdates)
+                } else {
+                    reduced
+                }
             committed = next
             next
         }
@@ -241,22 +260,58 @@ class ChatViewModel(
      */
     fun sendMessage(body: String) {
         if (body.isEmpty()) return
-        ownedScope.launch { send(body) }
+        val recipient = pictures.peer
+        ownedScope.launch { send(ChatContent.Text(body), recipient) }
     }
 
     /** Sends the person's own contact card; same rules as [sendMessage]. */
     fun sendContact(contact: ChatContact) {
-        ownedScope.launch { send(ChatContent.Contact(contact)) }
+        val recipient = pictures.peer
+        ownedScope.launch { send(ChatContent.Contact(contact), recipient) }
     }
+
+    /** The device a picture chosen now is for. Ask before the person starts to choose, which can take long
+     * enough for another device to connect. */
+    val pictureRecipient: String? get() = pictures.peer
+
+    /** Makes a picture ready off the main thread, then queues it for [recipient]. [prepare] gives null when the original
+     * cannot be opened, or not made small enough. */
+    fun sendPicture(recipient: String, prepare: () -> ChatPicture?) {
+        ownedScope.launch(Dispatchers.IO) {
+            val picture = prepare()
+            if (picture != null) {
+                sendPicture(picture, recipient)
+            } else {
+                _uiState.update { it.copy(transientError = "This picture can't be sent.") }
+            }
+        }
+    }
+
+    /** Queues a picture; its row in [ChatUiState.pictureRows] shows how it goes. */
+    internal fun sendPicture(picture: ChatPicture, recipient: String) {
+        val queued = pictures.send(picture, recipient)
+        _uiState.update { it.copy(transientError = if (queued) null else "Too many unfinished pictures. Stop one first.") }
+    }
+
+    fun cancelPicture(rowId: String) = pictures.cancel(rowId)
+
+    fun resumePicture(rowId: String) = pictures.resume(rowId)
+
+    fun sendPictureToCurrentPeer(rowId: String) = pictures.sendToCurrentPeer(rowId)
 
     /** The composer's send; returns the accepted message id, or null when refused. */
     internal suspend fun send(body: String): String? = if (body.isEmpty()) null else send(ChatContent.Text(body))
 
-    internal suspend fun send(content: ChatContent): String? {
+    /** Sends [content] to [recipient], the device on the screen when the person sent it, even if another
+     * connects before this message's turn comes. */
+    internal suspend fun send(content: ChatContent, recipient: String? = pictures.peer): String? {
         val client = transportClient ?: return null
-        run {
+        // Held until the row exists, so that sequences and rows keep the order of the messages, and a
+        // picture's part sees that the person is waiting.
+        pictures.command.withLock {
+            val gapsBefore = pictures.eventGaps
             try {
-                val idHex = client.send(content)
+                val idHex = if (recipient != null) client.send(content, onlyTo = recipient) else client.send(content)
                 // Only advances after client.send() has already returned
                 // successfully -- see [nextOutgoingSequence]'s doc comment for
                 // why this mirrors, rather than reads, the transport's own
@@ -276,6 +331,7 @@ class ChatViewModel(
                         }
                     withMessage.copy(transientError = null)
                 }
+                pictures.messageAppeared(idHex, gapsBefore)
                 // A status that arrived before the row existed was dropped by the reducer: take the
                 // adapter's current one.
                 liveClient?.diagnostics()?.outbound?.firstOrNull { it.messageIdHex == idHex }?.let { latest ->
@@ -323,7 +379,7 @@ class ChatViewModel(
         val client = transportClient ?: return
         ownedScope.launch {
             try {
-                client.connect(peerIdHex)
+                pictures.command.withLock { client.connect(peerIdHex) }
                 _uiState.update { it.copy(connectedPeerIdHex = peerIdHex, transientError = null) }
             } catch (e: ChatTransportError) {
                 _uiState.update { it.copy(transientError = e.message ?: "Connect failed") }
@@ -333,7 +389,7 @@ class ChatViewModel(
 
     fun disconnect() {
         val client = transportClient ?: return
-        ownedScope.launch { client.disconnect() }
+        ownedScope.launch { pictures.command.withLock { client.disconnect() } }
     }
 
     /** Clears [ChatUiState.transientError] once the UI has shown it (e.g. after
@@ -341,6 +397,9 @@ class ChatViewModel(
     fun dismissTransientError() {
         _uiState.update { it.copy(transientError = null) }
     }
+
+    /** This session is by sound: decided once, when it was created, and kept through rotations. */
+    val isLive: Boolean get() = liveTransportFactory != null
 
     @Volatile private var liveClient: LiveChatTransportClient? = null
     private var liveStarted = false
@@ -376,12 +435,12 @@ class ChatViewModel(
             transportClient = client
             launch { client.events.collect(::applyEvent) }
             try {
-                client.start()
+                pictures.command.withLock { client.start() }
             } catch (e: ChatTransportError) {
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
             }
-            liveBench?.run(uiState, client, { text -> send(text) }, { client.disconnect() }, liveResultWriter, liveLog)
+            liveBench?.run(uiState, client, { text -> send(text) }, { pictures.command.withLock { client.disconnect() } }, liveResultWriter, liveLog)
         }
     }
 
@@ -406,9 +465,18 @@ class ChatViewModel(
             backgroundJob =
                 teardownScope.launch {
                     kotlinx.coroutines.delay(graceMs)
-                    val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient } ?: return@launch
+                    val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient }
+                    if (client == null) {
+                        // Still opening the audio, or it never opened: nothing else will say it ended.
+                        _uiState.update {
+                            if (it.liveEnded) return@update it
+                            it.copy(connection = ChatConnectionState.Disconnected(ChatReasonStrings.STOPPED))
+                        }
+                        return@launch
+                    }
                     liveLog("chat live ended: in the background for ${graceMs / 1000} s")
-                    client.disconnect()
+                    // Decided: coming back to the foreground no longer stops it.
+                    withContext(NonCancellable) { pictures.command.withLock { client.disconnect() } }
                 }
         }
     }
@@ -434,7 +502,9 @@ class ChatViewModel(
     override fun onCleared() {
         // The live link must stop with its audio still running, then release it; that outlives
         // this view model's own scope.
-        synchronized(this) { liveEnded = true; liveClient }?.let { client -> teardownScope.launch { client.stop() } }
+        synchronized(this) { liveEnded = true; liveClient }?.let { client ->
+            teardownScope.launch { pictures.command.withLock { client.stop() } }
+        }
         ownedScope.cancel()
     }
 

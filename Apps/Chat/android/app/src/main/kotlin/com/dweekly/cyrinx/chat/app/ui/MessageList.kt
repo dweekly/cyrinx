@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -26,9 +27,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatMessage
+import com.dweekly.cyrinx.chat.ChatPictureExchange
 import com.dweekly.cyrinx.chat.ChatTestTags
 import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import com.dweekly.cyrinx.chat.app.ChatMessageGapNotice
+import com.dweekly.cyrinx.chat.app.ChatMessageListRow
+import com.dweekly.cyrinx.chat.app.interleave
 import com.dweekly.cyrinx.chat.app.labeledLines
 import com.dweekly.cyrinx.chat.app.visible
 import com.dweekly.cyrinx.chat.toHexString
@@ -47,39 +51,9 @@ import com.dweekly.cyrinx.chat.toHexString
  */
 private const val MESSAGE_GAP_NOTICE_TEST_TAG: String = "chat.messageGapNotice"
 
-/** One row this list can render, in display order: either a real
- * [ChatMessage] or a [ChatMessageGapNotice]'s system caption -- pin 3: "the
- * caption is a message-list row with the new accessibility tag," not a
- * banner. Built by [interleaveWithGapNotices]. */
-private sealed class ChatMessageListRow {
-    data class MessageRow(val message: ChatMessage) : ChatMessageListRow()
-
-    data class GapNoticeRow(val notice: ChatMessageGapNotice) : ChatMessageListRow()
-}
-
-/** Interleaves [gapNotices] into [messages] by each notice's own
- * [ChatMessageGapNotice.afterMessageCount] -- e.g. `afterMessageCount == 0`
- * renders before the first message row; `afterMessageCount == messages.size`
- * renders after the last. Multiple notices anchored at the same position
- * render in their own (already consumption-ordered) relative order. */
-private fun interleaveWithGapNotices(
-    messages: List<ChatMessage>,
-    gapNotices: List<ChatMessageGapNotice>,
-): List<ChatMessageListRow> {
-    if (gapNotices.isEmpty()) return messages.map { ChatMessageListRow.MessageRow(it) }
-    val noticesByPosition = gapNotices.groupBy { it.afterMessageCount }
-    val rows = mutableListOf<ChatMessageListRow>()
-    noticesByPosition[0]?.forEach { rows.add(ChatMessageListRow.GapNoticeRow(it)) }
-    messages.forEachIndexed { index, message ->
-        rows.add(ChatMessageListRow.MessageRow(message))
-        noticesByPosition[index + 1]?.forEach { rows.add(ChatMessageListRow.GapNoticeRow(it)) }
-    }
-    return rows
-}
-
 /** The one conversation's message list (design brief: "message list with
  * per-message status"), interleaved with any [gapNotices] system captions
- * (sequence amendment; see [interleaveWithGapNotices]). Auto-scrolls to the
+ * (sequence amendment) and [pictures]; see [interleave]. Auto-scrolls to the
  * newest row as the list grows. [gapNotices] defaults to empty so existing
  * callers that only ever showed [messages] (no gap has ever been consumed)
  * are unaffected. */
@@ -87,10 +61,12 @@ private fun interleaveWithGapNotices(
 fun MessageList(
     messages: List<ChatMessage>,
     gapNotices: List<ChatMessageGapNotice> = emptyList(),
+    pictures: List<ChatPictureExchange.Row> = emptyList(),
+    pictureActions: PictureActions = PictureActions(),
     modifier: Modifier = Modifier,
     onOpeningContacts: () -> Unit = {},
 ) {
-    val rows = interleaveWithGapNotices(messages, gapNotices)
+    val rows = remember(messages, gapNotices, pictures) { interleave(messages, gapNotices, pictures) }
     val listState = rememberLazyListState()
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty()) listState.animateScrollToItem(rows.size - 1)
@@ -106,12 +82,14 @@ fun MessageList(
                 when (row) {
                     is ChatMessageListRow.MessageRow -> row.message.id.toHexString()
                     is ChatMessageListRow.GapNoticeRow -> "gapNotice-$index"
+                    is ChatMessageListRow.Picture -> row.row.id
                 }
             },
         ) { _, row ->
             when (row) {
                 is ChatMessageListRow.MessageRow -> MessageRow(row.message, onOpeningContacts)
                 is ChatMessageListRow.GapNoticeRow -> GapNoticeRow(row.notice)
+                is ChatMessageListRow.Picture -> PictureRow(row.row, pictureActions)
             }
         }
     }
@@ -162,6 +140,8 @@ private fun MessageRow(message: ChatMessage, onOpeningContacts: () -> Unit) {
             is ChatContent.Text -> ChatDisplayText.visible(content.text)
             is ChatContent.Contact ->
                 content.contact.visible().let { "contact card. " + (listOf(it.name) + it.labeledLines().map { (label, value) -> "$label $value" }).joinToString(", ") }
+            // Never in the list: ChatPictures takes these.
+            is ChatContent.PicturePart, is ChatContent.PictureStatus -> ""
         }
     val rowDescription = (if (isOutgoing) "You: " else "Peer: ") + description
 
@@ -189,6 +169,7 @@ private fun MessageRow(message: ChatMessage, onOpeningContacts: () -> Unit) {
                         Text(text = description, color = bubbleTextColor, style = MaterialTheme.typography.bodyLarge)
                     is ChatContent.Contact ->
                         ContactCard(content.contact.visible(), !isOutgoing, bubbleTextColor, onOpeningContacts)
+                    is ChatContent.PicturePart, is ChatContent.PictureStatus -> Unit
                 }
             }
             if (isOutgoing) {

@@ -23,8 +23,10 @@ on:
     paths: *inputs
 
 concurrency:
+  # On main a run that has started finishes, and only the newest merge waits behind it. Cancelling
+  # there meant that merges close together left main without a finished run.
   group: batch-replay-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The replay probes are single-threaded. The Swift binding's concurrent calls run under
 # ThreadSanitizer with the other macOS-only tests, in mac-gates.yml.
