@@ -26,9 +26,11 @@ permissions:
   contents: read
 
 concurrency:
-  # On main every merge keeps its own run: the whole race check happens only there.
-  group: linux-gates-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  # A pull request's newer push replaces the run of the one before. On main a run that has started
+  # finishes, and of the merges that arrive meanwhile only the newest gets one: it holds the others'
+  # changes too. GitHub gives the account 20 machines at once, which every merge's own run used up.
+  group: linux-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PIP_NO_CACHE_DIR: "1"
@@ -214,7 +216,8 @@ jobs:
             "${required[@]}" "${others[@]/%//build/test-results}"
       - name: Save what Gradle downloaded and compiled for later runs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        # Only main saves: a pull request reads main's cache and cannot change it.
+        if: github.event_name != 'pull_request' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: *gradle-cache-paths
           key: *gradle-cache-key

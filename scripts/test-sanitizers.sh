@@ -199,8 +199,6 @@ for sanitizer in "${sanitizers[@]}"; do
         exit 1
     fi
     grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
-    echo "slowest tests (seconds, while others ran beside them):"
-    sed -nE 's/^.*Test (.*) passed after ([0-9.]+) seconds.*$/\2 \1/p' "$log" | sort -rn | sed -n 1,12p
     if ! grep -q "Test run with $expected tests" "$log"; then
         echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
         exit 1
