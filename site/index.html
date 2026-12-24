@@ -319,14 +319,87 @@
 <section class="section" id="use">
   <div class="section-heading">
     <p class="eyebrow">Use Cyrinx</p>
-    <h2>How can I use it in my own project?</h2>
+    <h2>How do I add it to my app?</h2>
     <p>
-      The fast codec released in version 2.0 turns a block of bytes into
-      audio samples, and a recording back into bytes. Your app does the rest,
-      including playing, recording, splitting long messages and trying again.
-      It is not a ready-made AirDrop replacement.
+      There are two ways in. One finds the other device and sends messages for
+      you, and is still a preview. The other is the fast codec from version
+      2.0, where your app does the playing, recording and retrying.
     </p>
   </div>
+
+  <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
+  <p class="route-intro">
+    Two copies of your app find each other by sound, swap short messages such
+    as a contact card, and learn whether each one arrived. This works on a Mac
+    and on Android 9 or newer, with a Mac talking to a phone. Live sound on an
+    iPhone is not ready.
+  </p>
+
+  <div class="integration-grid">
+    <article class="integration-card">
+      <p class="label">Swift · Mac</p>
+      <h3>Connect and send</h3>
+      <pre><code>let route = try LiveLinkAudioIO.plan(
+    speakers: .both, capture: .automatic)
+let link = try SoundLink(
+    sendProfile: 12, receiveProfile: 14,
+    microphones: route.captureChannels.count)
+let audio = try LiveLinkAudioIO(
+    link: link.handle, route: route)
+try audio.start()
+try link.start()
+
+// About 100 times a second:
+for event in try link.update() {
+    switch event {
+    case .connected: try link.send(myCard)
+    case .received(let bytes): show(bytes)
+    case .delivered: showTick()
+    case .notDelivered: offerToRetry()
+    case .disconnected, .stopped: break
+    }
+}</code></pre>
+      <p class="code-note">
+        <code>SoundLink</code> is one short file that you copy into your app.
+        <code>show</code>, <code>showTick</code> and <code>offerToRetry</code>
+        are yours to write.
+      </p>
+    </article>
+
+    <article class="integration-card">
+      <p class="label">What to expect</p>
+      <h3>Slow to connect, and audible</h3>
+      <ul class="check-list">
+        <li>
+          In 30 tests on one desk, two devices found each other, swapped a short
+          text and confirmed it within 90 seconds 23 times. The typical wait
+          was about 70 seconds.
+        </li>
+        <li>
+          Once connected, a contact card takes about 4 seconds to play. This is
+          calculated, and leaves out waiting for turns and confirmation.
+        </li>
+      </ul>
+      <h3>Know before you ship</h3>
+      <ul class="dash-list">
+        <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
+        <li>Nothing proves who sent it, so ask before you save anything</li>
+        <li>It is on the main branch, not in a release, and can change</li>
+        <li>On Android you build it from source, with no package to download</li>
+      </ul>
+      <p class="start-link">
+        <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md">Follow the step-by-step guide</a>
+        for Mac and Android. It starts with a silent example you can run.
+      </p>
+    </article>
+  </div>
+
+  <h3 class="route-title">Turn bytes into sound yourself (version 2.0)</h3>
+  <p class="route-intro">
+    The released codec turns a block of bytes into audio samples, and a
+    recording back into bytes, on a Mac, an iPhone or anything that compiles C.
+    Your app does the rest, including splitting long messages and trying again.
+  </p>
 
   <div class="integration-grid">
     <article class="integration-card">

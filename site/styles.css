@@ -698,6 +698,19 @@ code {
   border-color: var(--amber);
 }
 
+.route-title {
+  margin: 3rem 0 0.6rem;
+  font-size: 1.45rem;
+}
+
+.route-intro {
+  max-width: var(--measure);
+  margin-bottom: 1.5rem;
+  color: var(--ink-soft);
+}
+
+.integration-card .check-list,
+.integration-card .dash-list,
 .responsibility-grid ul,
 .status-grid ul {
   margin: 1rem 0 0;
@@ -705,6 +718,8 @@ code {
   list-style: none;
 }
 
+.integration-card .check-list li,
+.integration-card .dash-list li,
 .responsibility-grid li,
 .status-grid li {
   position: relative;

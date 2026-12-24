@@ -87,6 +87,7 @@ let package = Package(
         .executable(name: "cyrinx-example-large-payload", targets: ["ExampleLargePayload"]),
         .executable(name: "cyrinx-example-android-hil", targets: ["ExampleAndroidHIL"]),
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
+        .executable(name: "cyrinx-example-add-to-your-app", targets: ["ExampleAddToYourApp"]),
         .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
         .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
         .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"]),
@@ -149,6 +150,11 @@ let package = Package(
             name: "ExampleAdaptiveBulk",
             dependencies: ["Cyrinx"],
             path: "Examples/AdaptiveBulk"
+        ),
+        .executableTarget(
+            name: "ExampleAddToYourApp",
+            dependencies: ["CCyrinx", .target(name: "Cyrinx", condition: .when(platforms: [.macOS]))],
+            path: "Examples/AddToYourApp"
         ),
         .executableTarget(
             name: "SimulationBench",
