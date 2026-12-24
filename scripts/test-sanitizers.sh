@@ -133,6 +133,7 @@ apple_files="$(sed -n '/appleOnlyTests = \[/,/\]/s/.*"\(.*\.swift\)".*/\1/p' Pac
 [ -n "$apple_files" ] || { echo "Package.swift lists no Apple-only tests" >&2; exit 1; }
 if [ "$apple_only" -eq 1 ]; then
     files="$apple_files"
+    export CYRINX_TEST_FILES=apple-only # Package.swift: compile these and their helpers only
 else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
@@ -169,7 +170,9 @@ done | grep -cE '^ *func test' || true)"
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
-    flags=("--sanitize=$sanitizer" "${optimized[@]}" --build-path ".build/sanitize-$sanitizer")
+    build=".build/sanitize-$sanitizer"
+    [ "$apple_only" -eq 0 ] || build="$build-apple-only"
+    flags=("--sanitize=$sanitizer" "${optimized[@]}" --build-path "$build")
     if [ "$sanitizer" = thread ] && [ "$track_everything" -eq 0 ] && [ "${#filter[@]}" -eq 0 ]; then
         flags+=(-Xcc "-fsanitize-ignorelist=$ROOT_DIR/scripts/thread-sanitizer-ignore.txt")
     fi

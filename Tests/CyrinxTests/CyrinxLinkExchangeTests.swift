@@ -338,6 +338,22 @@ struct CyrinxLinkExchangeTests {
         #expect(pair.a.snapshot().control_received > 0 && pair.b.snapshot().control_received > 0)
     }
 
+    /// The longest control frame (9.2 s) needs a turn too long for the default silence limit, so
+    /// the link shortens the turn instead of refusing its own defaults (#246).
+    @Test("The longest MFSK control geometry works with the default timeouts")
+    func mfskLongestGeometry() throws {
+        let mfsk: (inout cyrinx_link_config_t) -> Void = {
+            $0.bearer = CYRINX_LINK_BEARER_MFSK
+            $0.control_geometry = CYRINX_CONTROL_GEOMETRY_S360_K285
+        }
+        let pair = try makeLinkPair(seed: 61, configureA: mfsk, configureB: mfsk)
+        let fromA = Array("over the longest symbols".utf8)
+        let fromB = Array("and back".utf8)
+        #expect(exchange(pair, fromA: fromA, fromB: fromB))
+        try expectDelivered(fromA, from: pair.a, to: pair.b)
+        try expectDelivered(fromB, from: pair.b, to: pair.a)
+    }
+
     @Test("Stopping mid-session closes the connection and reaches stopped")
     func stopClosesConnection() throws {
         let pair = try makeLinkPair(seed: 71)
