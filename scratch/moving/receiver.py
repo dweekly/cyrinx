@@ -28,6 +28,7 @@ SOUND = 343.0                              # m/s
 SPEEDS = (0.0, .001, .003, .006, .01, .02, .04, .1)  # m/s, tried in turn
 NOISES = (.1, .02, .004)                   # of the received power, likewise
 STILL = .97                                # share of the direct sound taken to be fixed once re-timed
+ITERATIONS = 10                            # of conjugate gradients in one solve
 GROUP = 16                                 # bins that share one time correlation
 
 
@@ -51,9 +52,9 @@ _LIB = None
 def lib():
     global _LIB
     if _LIB is None:
-        out = Path(tempfile.mkdtemp(prefix="cyrinx-moving-")) / "core_entry.so"
+        out = Path(tempfile.mkdtemp(prefix="cyrinx-moving-")) / "moving.so"
         subprocess.run(["clang", "-std=c11", "-O2", "-shared", "-fPIC", "-w", "-Dkiss_fft_scalar=double",
-                        f"-I{CORE / 'include'}", f"-I{CORE / 'kissfft'}", f"-I{CORE}", str(HERE / "core_entry.c"),
+                        f"-I{CORE / 'include'}", f"-I{CORE / 'kissfft'}", f"-I{CORE}", str(HERE / "moving.c"),
                         str(CORE / "cyrinx_fft.c"), str(CORE / "kissfft/kiss_fft.c"),
                         str(CORE / "kissfft/kiss_fftr.c"), "-o", str(out), "-lm"], check=True)
         _LIB = C.CDLL(str(out))
@@ -229,8 +230,8 @@ class Room:
 
     def _root(self, v):
         if v not in self.roots:
-            lam, U = np.linalg.eigh(np.sinc(2 * self.hz[:, None, None] * v * self.lag / SOUND))
-            self.roots[v] = (U * np.sqrt(np.maximum(lam, 0))[:, None, :]).astype(np.float32)
+            K = np.sinc(2 * self.hz[:, None, None] * v * self.lag / SOUND)
+            self.roots[v] = np.linalg.cholesky(K + 1e-6 * np.eye(self.S)).astype(np.float32)
         return self.roots[v]
 
     def _groups(self, a):
@@ -256,8 +257,9 @@ class Room:
         """u: (symbols + 1) rows of unit normals, the first for the fixed taps."""
         return self._mix(self._root(v), self._to_bins(self.moving * u[1:])) + self._to_bins(self.fixed * u[0])
 
-    def solve(self, v, seen, weight, iters=30):
-        """Most likely channel given it was `seen` with these weights (1 / variance; 0: not seen)."""
+    def solve(self, v, seen, weight, start=None):
+        """Most likely channel, and its u, given it was `seen` with these weights (1 / variance; 0: not
+        seen). Starting from the last answer to a similar question saves most of the work."""
         R, w = self._root(v), weight.astype(np.float32)
 
         def back(r):
@@ -277,20 +279,24 @@ class Room:
 
         r = back(w * seen)
         u, y = np.zeros_like(r), pre(r)
+        first = float((r * y).sum())
+        if start is not None:
+            u = start.copy()
+            r = r - u - back(w * self.channel(v, u))
+            y = pre(r)
         d, rho = y.copy(), float((r * y).sum())
-        first = rho
-        for _ in range(iters):
+        for _ in range(ITERATIONS):
             a = d + back(w * self.channel(v, d))
             step = rho / float((d * a).sum())
             u += step * d
             r = r - step * a
             y = pre(r)
             new = float((r * y).sum())
-            if new < 1e-5 * first:
+            if new < 1e-4 * first:
                 break
             d = y + new / rho * d
             rho = new
-        return self.channel(v, u)
+        return self.channel(v, u), u
 
 
 def decode(cfg, capture, rounds=24, log=None):
@@ -317,24 +323,29 @@ def decode(cfg, capture, rounds=24, log=None):
     gain = np.tile(_box(np.abs(f.Y[:2]) ** 2, 33).mean(0), (S, 1))
     rng = np.random.default_rng(1)
 
-    def fit(v, heard, noise, use=True):
+    def fit(v, heard, noise, use=True, start=None):
         a2 = np.abs(x) ** 2
         ok = (a2 > 1e-3) & use
         a2 = np.maximum(a2, 1e-3)
-        return room.solve(v, np.where(ok, heard * x.conj() / a2, 0), np.where(ok, a2 / (noise + gain * spread), 0))
+        return room.solve(v, np.where(ok, heard * x.conj() / a2, 0), np.where(ok, a2 / (noise + gain * spread), 0),
+                          start)
 
     # Speed and noise: whichever best predicts a fifth of the pilots from the rest. This only ranks
     # them. It is no measure of the error between pilots, which can be far larger.
     held = pilot & (rng.random((S, n)) < .2)
 
     def unseen(v, noise, hide):
-        return (np.abs(f.Y - fit(v, f.Y, noise, ~hide) * x) ** 2)[hide].mean()
+        return (np.abs(f.Y - fit(v, f.Y, noise, ~hide)[0] * x) ** 2)[hide].mean()
 
     v, share = min(((v, q) for q in NOISES for v in SPEEDS[::2]), key=lambda o: unseen(o[0], o[1] * level, held))
     noise = np.full((S, n), share * level)
 
     known, value = np.zeros(f.cap, bool), np.zeros(f.cap, np.uint8)
     got, out = np.zeros(f.blocks, np.uint8), np.zeros((f.blocks, 256), np.uint8)
+    # One made-up channel and noise, used throughout to see how far off an estimate lands.
+    normal = rng.normal(size=(S + 1, cfg.nfft)).astype(np.float32)
+    hiss = (rng.normal(size=(S, n)) + 1j * rng.normal(size=(S, n))) * np.sqrt(.5)
+    ours = theirs = None
     doubt = [np.inf]
     for r in range(rounds):
         if r in (1, 3, 7, 13):  # choose the speed again, now that data bins can be predicted too
@@ -350,21 +361,21 @@ def decode(cfg, capture, rounds=24, log=None):
                 i = best
             v = SPEEDS[i]
         for _ in range(3 if r == 0 else 1):
-            H = fit(v, f.Y, noise)
-            # The error to expect: make up a channel, hear it the same way, and see how far off the
-            # same estimate lands.
-            G = room.channel(v, rng.normal(size=(S + 1, cfg.nfft)).astype(np.float32))
-            hiss = (rng.normal(size=G.shape) + 1j * rng.normal(size=G.shape)) * np.sqrt(.5)
+            H, ours = fit(v, f.Y, noise, start=ours)
+            # The error to expect: hear the made-up channel the same way, and estimate it the same way.
+            G = room.channel(v, normal)
             heard = G * x + hiss * np.sqrt(noise + gain * spread)
-            guess = fit(v, heard, noise)
+            guess, theirs = fit(v, heard, noise, start=theirs)
             miss = np.abs(guess - G) ** 2
             miss = .5 * _box(miss, 129) + .5 * _box(miss.mean(0), 129) * miss.mean(1)[:, None] / miss.mean()
-            # Scale the noise by what is left at the pilots over what this model says should be.
+            # Scale the noise by what is left at the pilots over what this model says should be: first
+            # symbol by symbol, so that a click in one says nothing about the others, then by frequency.
             left = (np.abs(f.Y - H * x) ** 2)[2:, f.pilots]
             due = (np.abs(heard - guess * x) ** 2)[2:, f.pilots]
-            by_symbol = np.clip(left.mean(1) / due.mean(1), .1, 10)
+            by_symbol = np.clip(left.mean(1) / due.mean(1), .1, 100)
+            left, due = left / (by_symbol * due.mean(1))[:, None], due / due.mean(1)[:, None]
             by_bin = np.interp(np.arange(n), f.pilots, np.clip(_box(left.mean(0), 31) / _box(due.mean(0), 31), .1, 10))
-            noise = noise * np.outer(np.r_[by_symbol[[0, 0]], by_symbol], by_bin) / (left.mean() / due.mean())
+            noise = noise * np.outer(np.r_[1, 1, by_symbol], by_bin)
             noise = np.maximum(noise, 1e-6 * level)
         strength = np.abs(H[2:, D]) ** 2 + 1e-15
         llr = _demap(f.Y[2:, D] * H[2:, D].conj() / strength, (noise + miss)[2:, D] / strength, bits).reshape(-1)
@@ -387,3 +398,25 @@ def decode(cfg, capture, rounds=24, log=None):
         if r > 8 and doubt[-1] > .995 * doubt[-4]:
             break  # no longer getting surer
     return int(got.sum()), out, got
+
+
+class Report(C.Structure):
+    _fields_ = [("found", C.c_int), ("rounds", C.c_int), ("solves", C.c_int), ("speed", C.c_double),
+                ("ppm", C.c_double)]
+
+
+def decode_in_c(cfg, capture, scrambler=1):
+    """The same receiver in moving.c, which also starts again from other speeds when blocks are missing.
+
+    Returns blocks valid, payload (blocks, 256), validity by block and a Report."""
+    size = (C.c_int * 7)()
+    if lib().tr_geometry(C.byref(cfg), size) != 0:
+        raise ValueError("unsupported frame")
+    blocks, payload_bytes = size[5], size[6]
+    payload, valid, report = np.zeros(payload_bytes, np.uint8), np.zeros(blocks, np.uint8), Report()
+    x = np.ascontiguousarray(capture, np.float32)
+    ok = lib().mv_decode(C.byref(cfg), C.c_uint32(scrambler), _p(x), C.c_size_t(len(x)), _p(payload), _p(valid),
+                         C.byref(report))
+    if ok < 0:
+        raise ValueError("unsupported frame, or out of memory")
+    return ok, payload.reshape(blocks, -1), valid.astype(bool), report

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay retained range-ladder recordings through the shipped receiver and receiver.py.
+"""Replay retained range-ladder recordings through the shipped receiver and moving.c.
 
 Retained-replay evidence, not an over-the-air run: real rooms, real speakers and microphones, but
 no device was being moved on purpose. Every frame's payload is known, so each block is checked
@@ -69,15 +69,14 @@ def one(job):
     own = receiver.Config(row["f_lo"], row["f_hi"], row["pilot_every"], row["bits_per_bin"], row["rate"].encode(),
                           row["n_sym"], row["nfft"], row["cp"], 48000, row["amp"], 3.3, 2000, 16000)
     r = dict(file=name, row=number, cell=cell, mic=mic, frame=i, bits=row["bits_per_bin"], shipped=ok)
-    start = time.time()
-    f = receiver.Steady(own, window)
-    r |= dict(blocks=f.blocks, found=bool(f.ok))
-    if f.ok and (ok < f.blocks or run):
-        f.scrambler, log = 0, []
-        _, out, mask = receiver.decode(own, f, log=log)
+    start = time.process_time()
+    blocks = len(payloads[0]) // 256
+    r |= dict(blocks=blocks, found=ok > 0)
+    if ok < blocks or run:
+        _, out, mask, report = receiver.decode_in_c(own, window, scrambler=0)
         right, wrong = matches(out, mask, payloads)
-        r |= dict(new=right, wrong=wrong, speed=log[-1]["speed"], first_speed=log[0]["speed"], rounds=len(log),
-                  seconds=round(time.time() - start, 2), ppm=round(f.ppm, 1), slide=f.slide.round(2).tolist())
+        r |= dict(new=right, wrong=wrong, found=bool(report.found), speed=report.speed, rounds=report.rounds,
+                  seconds=round(time.process_time() - start, 2), ppm=round(report.ppm, 1))
     return r
 
 

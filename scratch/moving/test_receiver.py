@@ -38,6 +38,25 @@ def test_recovers_a_frame_with_a_moving_echo(speed):
     assert valid.all()
 
 
+@pytest.mark.parametrize("profile, speed", [(14, 0.0), (14, 0.01), (12, 0.001)])
+def test_c_version_recovers_a_frame_with_a_moving_echo(profile, speed):
+    cfg = receiver.config(profile)
+    wave, sent = transmission(cfg)
+    ok, got, valid, report = receiver.decode_in_c(cfg, heard(wave, speed))
+    assert report.found
+    assert ok == len(sent)
+    assert np.array_equal(got, sent)
+    assert valid.all()
+
+
+@pytest.mark.parametrize("capture", [np.zeros(220000), np.zeros(10), np.full(220000, np.nan),
+                                     np.random.default_rng(2).normal(size=220000) * .1])
+def test_c_version_gives_no_blocks_without_a_frame(capture):
+    ok, _, valid, _ = receiver.decode_in_c(receiver.config(14), capture)
+    assert ok == 0
+    assert not valid.any()
+
+
 def test_noise_gives_no_blocks():
     cfg = receiver.config(14)
     x = np.random.default_rng(2).normal(size=220000).astype(np.float32) * .1
