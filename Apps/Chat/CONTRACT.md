@@ -18,7 +18,7 @@ spec-stage report.
 
 These types are consumed by the UI models (`Apple ChatModel`, `Android
 ChatViewModel`) and produced by any `ChatTransportClient` implementation —
-the simulated one here, or the live Cyrinx 3 SDK adapter added in C3-31. The
+the simulated one here, or the live one described in `LIVE.md`. The
 UI layer never touches Cyrinx C/JNI directly (see `README.md`).
 
 ### 1.1 `ChatPeer`
@@ -192,7 +192,8 @@ sealed class ChatMessageDisplayStatus {
 | `id` | opaque bytes (128-bit) | Same value as the envelope's `messageId`. |
 | `sequence` | `UInt64` / `Long` | The envelope's `sequence` field (`ENVELOPE.md` §1.2): nonzero, sender-local, strictly increasing within the sending client's current connection scope (see §2's outgoing-sequence-assignment rule below). This — not `sentAtWallClockMs` — is the real cross-message ordering evidence; see `ENVELOPE.md` §6. |
 | `direction` | `incoming \| outgoing` | |
-| `body` | `String` | Decoded UTF-8 text. |
+| `content` | `ChatContent` | What the message carries: `text(String)` or `contact(ChatContact)` (`ENVELOPE.md` §11). |
+| `body` | `String` | Derived: the text of a text message, empty for every other kind. |
 | `senderPeerIdHex` | `String` | Lowercase hex. |
 | `sentAtWallClockMs` | `Int64` / `Long` | **Display metadata only — see `ENVELOPE.md` §6. Peer clocks are not synchronized; never use this for cross-peer ordering.** |
 | `status` | `ChatMessageDisplayStatus` | |
@@ -203,7 +204,8 @@ struct ChatMessage: Equatable, Identifiable {
     let id: Data
     var sequence: UInt64
     var direction: Direction
-    var body: String
+    var content: ChatContent
+    var body: String { get }
     var senderPeerIdHex: String
     var sentAtWallClockMs: Int64
     var status: ChatMessageDisplayStatus
@@ -215,14 +217,14 @@ data class ChatMessage(
     val id: ByteArray,
     val sequence: Long,
     val direction: Direction,
-    val body: String,
+    val content: ChatContent,
     val senderPeerIdHex: String,
     val sentAtWallClockMs: Long,
     val status: ChatMessageDisplayStatus,
 ) {
     enum class Direction { INCOMING, OUTGOING }
     override fun equals(other: Any?) = other is ChatMessage && id.contentEquals(other.id) &&
-        sequence == other.sequence && direction == other.direction && body == other.body &&
+        sequence == other.sequence && direction == other.direction && content == other.content &&
         senderPeerIdHex == other.senderPeerIdHex &&
         sentAtWallClockMs == other.sentAtWallClockMs && status == other.status
     override fun hashCode() = id.contentHashCode()
@@ -352,8 +354,12 @@ protocol ChatTransportClient {
     /// Returns on queue acceptance, NOT delivery — see §1.5's honest-
     /// delivery caveat. The returned string is the new message's
     /// `messageIdHex`.
-    func send(body: String) async throws -> String
+    func send(content: ChatContent) async throws -> String
     func cancelSend(messageIdHex: String) async
+}
+
+extension ChatTransportClient {
+    func send(body: String) async throws -> String  // send(content: .text(body))
 }
 ```
 
@@ -373,10 +379,15 @@ interface ChatTransportClient {
      * delivery caveat. The returned string is the new message's
      * messageIdHex.
      */
-    suspend fun send(body: String): String
+    suspend fun send(content: ChatContent): String
+    suspend fun send(body: String): String = send(ChatContent.Text(body))
     suspend fun cancelSend(messageIdHex: String)
 }
 ```
+
+Content that breaks a limit of `ENVELOPE.md` is refused by `send` with an
+error, before a sequence is used or an event is emitted. The trace formats of §4 are
+unchanged and carry `body` only.
 
 **DECISION (not pinned by the brief):** the Kotlin `connect` parameter name
 (`peerIdHex`) is chosen to match the Swift argument label's *meaning*
@@ -1017,6 +1028,11 @@ Swift: `enum ChatAccessibilityID`. Kotlin: `object ChatTestTags`.
 | `unauthenticatedNotice` | `chat.unauthenticatedNotice` |
 | `errorBanner` | `chat.errorBanner` |
 | `messageGapNotice` | `chat.messageGapNotice` |
+| `contactButton` | `chat.contactButton` |
+| `contactNameField` | `chat.contactNameField` |
+| `contactSendButton` | `chat.contactSendButton` |
+| `contactCard` | `chat.contactCard` |
+| `contactSaveButton` | `chat.contactSaveButton` |
 
 Launch/instrumentation arguments:
 
@@ -1024,7 +1040,7 @@ Launch/instrumentation arguments:
 |---|---|---|
 | `chat.scenario` | `String` | One of the six scenario names in §3. |
 | `chat.seed` | `UInt64` decimal | Seed for the scenario's PRNG, §2. |
-| `chat.simulated` | `Bool`, default `true` | `false` selects the live SDK adapter — not available until C3-31; default stays `true` through C3-28–C3-30. |
+| `chat.simulated` | `Bool`, default `true` | `false` selects the live link on macOS and in debuggable Android builds; see `LIVE.md` for what else each needs. |
 
 Apple: process launch arguments, e.g. `-chat.scenario happyPair`. Android:
 instrumentation args / `Intent` extras with the identical keys (e.g.

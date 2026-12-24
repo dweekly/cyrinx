@@ -68,6 +68,6 @@ final class UnavailableTransport: ChatTransportClient, @unchecked Sendable {
     func stop() async { continuation.finish() }
     func connect(toPeer idHex: String) async throws { throw ChatSimulatedTransportError.unknownPeer }
     func disconnect() async {}
-    func send(body: String) async throws -> String { throw ChatSimulatedTransportError.notConnected }
+    func send(content: ChatContent) async throws -> String { throw ChatSimulatedTransportError.notConnected }
     func cancelSend(messageIdHex: String) async {}
 }

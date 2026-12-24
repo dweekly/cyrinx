@@ -26,7 +26,7 @@ struct LiveChatReceiveFuzzTests {
         var generator = Generator(state: 0x5EED)
         var expected: [String] = []
         var lastSequence: UInt64 = 0
-        var seenIds: Set<Data> = []
+        var shownIds: Set<Data> = []
         let valid = Script.envelope(sequence: 1, body: "seed message", id: 0x11)
         for round in 0..<3000 {
             var bytes: [UInt8]
@@ -46,11 +46,11 @@ struct LiveChatReceiveFuzzTests {
             // What a correct receiver must do with these bytes, decided independently here.
             if let envelope = try? ChatEnvelopeCodec.decode(Data(bytes)),
                 envelope.senderId == Data([0xB1, 0xA2, 0xC3, 0xD4]),
-                !seenIds.contains(envelope.messageId)
+                !shownIds.contains(envelope.messageId)
             {
-                seenIds.insert(envelope.messageId)
                 if envelope.sequence > lastSequence && envelope.sequence - lastSequence <= 1024 {
                     lastSequence = envelope.sequence
+                    shownIds.insert(envelope.messageId)
                     expected.append(envelope.body)
                 }
             }

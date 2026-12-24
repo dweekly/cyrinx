@@ -1,15 +1,10 @@
 package com.dweekly.cyrinx.chat
 
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
-
 /**
  * Envelope v1 strict codec, big-endian, sequential parse. Byte-layout, error
  * taxonomy, and the "canonical encoding" round-trip guarantee are pinned in
  * ../../../ENVELOPE.md; this object is the Kotlin realization checked against
- * ../../../fixtures/chat-envelope-golden.json (22 vectors), not against the Swift
+ * ../../../fixtures/chat-envelope-golden.json, not against the Swift
  * codec directly (per ENVELOPE.md's opening paragraph).
  */
 object ChatEnvelopeCodec {
@@ -30,7 +25,8 @@ object ChatEnvelopeCodec {
      * ../../../ENVELOPE.md section 1.2, the C3-28 sequence amendment. */
     const val SEQUENCE_LEN: Int = 8
 
-    /** Inclusive upper bound of `bodyLen`. ../../../ENVELOPE.md section 1.2. */
+    /** Inclusive upper bound of a text's `bodyLen`; [ChatEnvelopeKind.maxBodyLength] has every
+     * kind's. ../../../ENVELOPE.md section 1.2. */
     const val MAX_BODY_LEN: Int = 2048
 
     /** `flags` bit0 marks `replyToId` presence; bits 1-7 are undefined in v1 and
@@ -115,28 +111,13 @@ object ChatEnvelopeCodec {
         val bodyLenHi = takeByte("bodyLen")
         val bodyLenLo = takeByte("bodyLen")
         val bodyLen = (bodyLenHi shl 8) or bodyLenLo
-        if (bodyLen > MAX_BODY_LEN) throw ChatEnvelopeError.OversizeBody(bodyLen)
+        if (bodyLen > kind.maxBodyLength) throw ChatEnvelopeError.OversizeBody(bodyLen)
 
         // Step 10: body bytes.
         val bodyBytes = takeBytes(bodyLen, "body")
 
-        // Step 11: strict UTF-8 validation. java.nio's REPORT-mode decoder rejects
-        // lone/invalid lead bytes, truncated multi-byte sequences, overlong
-        // encodings, and encoded surrogate halves -- verified against every
-        // reject_invalid_utf8_* golden vector and cross-checked against a standalone
-        // javac/java probe (see the C3-28 spec-stage report) before being wired in
-        // here, per this repo's "write small test programs to validate a hypothesis"
-        // convention.
-        val body =
-            try {
-                StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bodyBytes))
-                    .toString()
-            } catch (e: CharacterCodingException) {
-                throw ChatEnvelopeError.InvalidUtf8("body is not valid UTF-8: ${e.message}")
-            }
+        // Step 11: the body by kind (strict UTF-8 for a text, section 11 for a contact card).
+        val content = ChatContent.decode(kind, bodyBytes)
 
         // Step 12: no trailing bytes.
         if (offset != data.size) {
@@ -144,27 +125,20 @@ object ChatEnvelopeCodec {
             throw ChatEnvelopeError.Malformed("$trailing trailing byte(s) after a complete envelope")
         }
 
-        return ChatEnvelope(version, kind, messageId, replyToId, senderId, sequence, body)
+        return ChatEnvelope(version, messageId, replyToId, senderId, sequence, content)
     }
 
     /**
      * Encodes `envelope` to its unique canonical byte form. Throws the matching
      * [ChatEnvelopeError] if any bound is violated; per ../../../ENVELOPE.md
      * section 3, an encoder only ever needs to guard `unknownVersion`,
-     * `unknownKind`, `malformed` (bad ID/senderId lengths, zero sequence),
-     * `oversizeBody`, and `invalidUtf8` -- `truncated` and trailing-byte
+     * `unknownKind` (impossible here: the kind is a closed enum), `malformed` (bad
+     * ID/senderId lengths, zero sequence, a refused contact field), `oversizeBody`,
+     * and `invalidUtf8` -- `truncated` and trailing-byte
      * `malformed` only arise when parsing an externally supplied buffer.
      */
     fun encode(envelope: ChatEnvelope): ByteArray {
         if (envelope.version != VERSION) throw ChatEnvelopeError.UnknownVersion(envelope.version)
-        // ChatEnvelopeKind is a closed enum with only TEXT defined, so an
-        // "unknownKind" value cannot be constructed in Kotlin; this branch exists
-        // only so the encoder's guard list textually matches ENVELOPE.md section 3's
-        // five named guards, and to stay correct if a v2 kind is ever added here
-        // without updating this check.
-        if (ChatEnvelopeKind.fromWireByte(envelope.kind.wireByte) == null) {
-            throw ChatEnvelopeError.UnknownKind(envelope.kind.wireByte)
-        }
         if (envelope.messageId.size != ID_LEN) {
             val actual = envelope.messageId.size
             throw ChatEnvelopeError.Malformed("messageId must be exactly $ID_LEN bytes, got $actual")
@@ -182,18 +156,7 @@ object ChatEnvelopeCodec {
         }
         if (envelope.sequence == 0L) throw ChatEnvelopeError.Malformed("sequence must be nonzero")
 
-        val bodyBytes =
-            try {
-                val encoder =
-                    StandardCharsets.UTF_8.newEncoder()
-                        .onMalformedInput(CodingErrorAction.REPORT)
-                        .onUnmappableCharacter(CodingErrorAction.REPORT)
-                val buffer = encoder.encode(java.nio.CharBuffer.wrap(envelope.body))
-                ByteArray(buffer.remaining()).also { buffer.get(it) }
-            } catch (e: CharacterCodingException) {
-                throw ChatEnvelopeError.InvalidUtf8("body is not valid UTF-8: ${e.message}")
-            }
-        if (bodyBytes.size > MAX_BODY_LEN) throw ChatEnvelopeError.OversizeBody(bodyBytes.size)
+        val bodyBytes = envelope.content.encodedBody()
 
         val flags = if (envelope.replyToId != null) FLAG_REPLY_TO_PRESENT else 0
         val out = ByteArray(MAX_ENVELOPE_LEN)

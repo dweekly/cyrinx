@@ -21,7 +21,7 @@ the air.
 | `hopped_mfsk.py` | Candidate (c): transmitter and blind receiver |
 | `clib_core.py` | ctypes binding to the C core built from this checkout: control encoder and streaming receiver (b), batch codec |
 | `bearer.py` | Candidate (d): the live link's frame-bearer envelope in a profile 12 or 14 frame |
-| `channels.py` | Development links (C3-11's) and scoring links (estimated from 2026-11-30 ladder frames) |
+| `channels.py` | Development links (C3-11's, which until 2026-12-24 lost sound arriving over 5 ms before the strongest arrival; the scoring links are not affected) and scoring links (estimated from 2026-11-30 ladder frames) |
 | `spike.py` | Trials, transactions, false acquisition, report (`run`, `report`) |
 | `explore_post_hoc.py` | Post hoc, non-deciding: extra attenuation margin |
 | `test_c2.py` | Synthetic tests with positive and negative controls, run by `scripts/test-research.sh` |
