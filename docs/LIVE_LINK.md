@@ -257,6 +257,10 @@ worker thread:
   of a frame the other receiver read and that frame's data, or it is this
   endpoint's own transmission heard back. Any other pending chirp of either
   receiver holds the channel.
+- A pending chirp is given up once the connected peer has sent a whole control
+  frame that began after it and ended before a bulk frame from that chirp could
+  have. The peer cannot send both at once, so the chirp was something else, most
+  often the end of this endpoint's own last sound, heard late.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
 once. The capture callback copies its samples into a second ring; it still does
