@@ -231,6 +231,9 @@ tap.
 **Rerun, `run-20261224T075353Z`** (commit `6a06b6c`, 12 workers, Apple M4 Mac,
 296 s): **the decision does not change.** MFSK is selected at step 4 again and
 every E1 to E5 outcome is the same.
+One retained value was edited by hand after the run: `host` in `manifest.json`
+reads `mac-m4` in place of the machine's network name. The post hoc exploration
+was not run, so there is no `post_hoc_exploration.json`.
 
 No required cell went from pass to fail. One went from fail to pass: MFSK in
 `measured-rotated-run1-m2p-att0`, where the 99% beacon time went from 6.15 to
