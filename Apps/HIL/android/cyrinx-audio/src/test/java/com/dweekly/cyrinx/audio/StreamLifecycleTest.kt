@@ -34,8 +34,9 @@ class StreamLifecycleTest {
         var bound = false
         var destroyed = false
 
-        /** How many gap records the receiver has; events not drained keep theirs. */
-        var gapRecords = Int.MAX_VALUE
+        /** With one event slot, process() hands out one event at a time and takes no gap while it is taken. */
+        var oneSlot = false
+        private var heldBack: Pair<Long, Long>? = null // a gap declared while the one record was in use
 
         private fun note(name: String) {
             calls += name
@@ -48,6 +49,7 @@ class StreamLifecycleTest {
 
         override fun push(frames: Int): Int {
             note("push")
+            if (frames == 0 && !publishHeldBack()) return CyrinxStatus.BUSY
             pushed.addAndGet(frames.toLong())
             producer.addAndGet(frames.toLong())
             return CyrinxStatus.OK
@@ -56,18 +58,27 @@ class StreamLifecycleTest {
         @Synchronized
         override fun declareGap(missingFrames: Long): Int {
             note("declareGap")
-            if (pendingGaps.size + pending.size >= gapRecords) return CyrinxStatus.BUSY
             gaps.incrementAndGet()
             val start = producer.get()
             producer.addAndGet(missingFrames)
-            pendingGaps += start to producer.get()
-            return CyrinxStatus.OK
+            val gap = start to producer.get()
+            heldBack = heldBack?.copy(second = gap.second) ?: gap
+            return if (publishHeldBack()) CyrinxStatus.OK else CyrinxStatus.BUSY
+        }
+
+        private fun publishHeldBack(): Boolean {
+            val gap = heldBack ?: return true
+            if (oneSlot && pendingGaps.isNotEmpty()) return false
+            pendingGaps += gap
+            heldBack = null
+            return true
         }
 
         private val pendingGaps = Collections.synchronizedList(ArrayList<Pair<Long, Long>>())
 
         override fun process(): Int {
             note("process")
+            if (oneSlot) return processOne()
             synchronized(pendingGaps) {
                 val end = pendingGaps.firstOrNull()?.first ?: Long.MIN_VALUE
                 while (tail > 0 && consumer + framesPerEvent <= end) {
@@ -81,6 +92,19 @@ class StreamLifecycleTest {
             while (consumer + framesPerEvent + tail <= target) {
                 consumer += framesPerEvent
                 pending += frame(consumer)
+            }
+            return CyrinxStatus.OK
+        }
+
+        private fun processOne(): Int {
+            if (pending.isNotEmpty()) return CyrinxStatus.BUSY
+            val end = pendingGaps.firstOrNull()?.first
+            if (consumer + framesPerEvent + (if (end == null) tail else 0) <= (end ?: producer.get())) {
+                consumer += framesPerEvent
+                pending += frame(consumer)
+            } else if (end != null) {
+                val (s, e) = pendingGaps.removeAt(0)
+                pending += gap(s, e)
             }
             return CyrinxStatus.OK
         }
@@ -304,14 +328,20 @@ class StreamLifecycleTest {
     }
 
     @Test
-    fun theEndMarkWaitsForAFreeRecord() {
-        // The reader fell behind, so the receiver has no record free when the input ends.
-        val engine = FakeRxEngine(tail = 512).also { it.gapRecords = 1 }
-        val stream = ReceiveStream(engine, ScriptedCapture(List(6) { 480 }), options(queue = 1))
+    fun theEndMarkWaitsForAFreeRecordAndIsGivenOnce() {
+        // The reader fell behind, so the receiver's one gap record is in use when the input ends: by the short
+        // read at 2,400, declared when samples followed it.
+        val engine = FakeRxEngine(framesPerEvent = 480, tail = 512).also { it.oneSlot = true }
+        val stream = ReceiveStream(
+            engine, ScriptedCapture(List(4) { 480 } + listOf(240, 480, 240, 480)), options(queue = 1),
+        )
         stream.start()
         Thread.sleep(200)
-        assertEquals(2880L, collect(stream).filterIsInstance<RxEvent.Frame>().last().frameEndSample)
+        val events = collect(stream)
         stream.close()
+        assertEquals(2, stream.gapsDelivered.toInt())
+        assertEquals(3, engine.gaps.get()) // two short reads and the end
+        assertEquals(7, events.filterIsInstance<RxEvent.Frame>().size)
     }
 
     @Test

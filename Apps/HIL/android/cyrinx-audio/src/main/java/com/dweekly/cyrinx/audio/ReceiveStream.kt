@@ -209,19 +209,14 @@ class ReceiveStream(
 
     private fun fail(reason: String) {
         if (failure == null) failure = reason
-        state = State.FAILED
+        if (state != State.CLOSED) state = State.FAILED // a thread that outlived close() changes nothing
         running.set(false)
     }
 
     @Volatile private var pushedFrames = 0L
 
-    /**
-     * Mark the end of the input, so the receiver decodes a last frame at once instead of waiting for the
-     * samples after it. Called on the worker thread, after the capture thread has ended. False while the
-     * receiver has no record free for the mark, or for a gap before it: try again after the next process.
-     */
-    private fun endInput(): Boolean =
-        engine.push(0) != CyrinxStatus.BUSY && engine.declareGap(0) != CyrinxStatus.BUSY
+    /** Hand the receiver a gap it still holds back. False while it has no record free: process, then retry. */
+    private fun gapsAreIn(): Boolean = engine.push(0) != CyrinxStatus.BUSY
 
     private fun declare(missing: Long) {
         engine.declareGap(missing)
@@ -315,7 +310,8 @@ class ReceiveStream(
         val cpu = options.threadCpuNanos
         val cpuStart = cpu()
         var inputEnded = false
-        var endMark = -1L // where endInput() declared its break, until that comes back as an event
+        var endDeclared = false
+        var endMark = -1L // where the end was declared, until that comes back as an event
         var fullSinceNanos = 0L
         try {
             while (true) {
@@ -364,8 +360,14 @@ class ReceiveStream(
                     fullSinceNanos = 0L
                 }
                 if (captureDone) {
-                    if (!inputEnded && endInput()) {
+                    if (!endDeclared && gapsAreIn()) {
+                        // Say that the input has ended, so the receiver decodes a last frame at once instead of
+                        // waiting for the samples after it. Once only: when no record is free, it keeps the mark.
+                        engine.declareGap(0)
                         endMark = engine.snapshot().producerPosition
+                        endDeclared = true
+                    }
+                    if (endDeclared && !inputEnded && gapsAreIn()) {
                         inputEnded = true
                         continue
                     }

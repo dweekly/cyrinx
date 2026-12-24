@@ -198,7 +198,7 @@ class TransmitStream(
 
     private fun fail(reason: String) {
         if (failure == null) failure = reason
-        state = State.FAILED
+        if (state != State.CLOSED) state = State.FAILED // a thread that outlived close() changes nothing
         running.set(false)
     }
 
