@@ -67,9 +67,9 @@ Two Swift Testing suites, digital and hardware-free:
 
 ```sh
 # Device discovery and a render to a file; plays nothing.
-swift run cyrinx-air-send --speakers both --bytes 1000 --frames 3 --dry-run /tmp/air-send.wav
+swift run cyrinx-air-send --profile 12 --speakers both --bytes 1000 --frames 3 --dry-run /tmp/air-send.wav
 # Decode a file through the same bridge; records nothing.
-swift run cyrinx-air-receive --out /tmp/air-rx --dry-run /tmp/air-send.wav
+swift run cyrinx-air-receive --profile 12 --out /tmp/air-rx --dry-run /tmp/air-send.wav
 
 # Acoustic bench only: these play and record.
 swift run -c release cyrinx-air-send --profile 8 --speakers right --bytes 27392 --frames 5

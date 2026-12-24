@@ -12,6 +12,8 @@ import CryptoKit
 import Cyrinx
 import Foundation
 
+#if os(macOS)
+
 struct Options {
     var profileID: UInt32?
     var seconds: Double = 30
@@ -29,8 +31,16 @@ struct Options {
         }
         while index < arguments.count {
             switch arguments[index] {
-            case "--profile": profileID = UInt32(try value())
-            case "--seconds": seconds = Double(try value()) ?? seconds
+            case "--profile":
+                let text = try value()
+                guard let parsed = UInt32(text) else { throw Usage("--profile needs a profile ID, got \(text)") }
+                profileID = parsed
+            case "--seconds":
+                let text = try value()
+                guard let parsed = Double(text), parsed.isFinite, parsed > 0 else {
+                    throw Usage("--seconds needs a positive number, got \(text)")
+                }
+                seconds = parsed
             case "--out": out = try value()
             case "--channels":
                 let text = try value()
@@ -92,12 +102,19 @@ func readWAV(_ path: String) -> (channels: [[Float]], rate: Double) {
         let id = String(decoding: bytes[offset..<offset + 4], as: UTF8.self)
         let size = u32(offset + 4)
         let body = offset + 8
+        // A chunk that claims more than the file holds, or a format chunk too short for its
+        // fields, is a damaged file: refuse it rather than read past the end.
+        guard size <= bytes.count - body || id == "data" else { fail("\(path): chunk \(id) runs past the end") }
         if id == "fmt " {
+            guard size >= 16, body + 16 <= bytes.count else { fail("\(path): format chunk too short") }
             format = u16(body)
             count = u16(body + 2)
             rate = u32(body + 4)
             bits = u16(body + 14)
-            if format == 0xFFFE { format = u16(body + 24) }  // WAVE_FORMAT_EXTENSIBLE subformat
+            if format == 0xFFFE {  // WAVE_FORMAT_EXTENSIBLE subformat
+                guard size >= 26, body + 26 <= bytes.count else { fail("\(path): extensible format chunk too short") }
+                format = u16(body + 24)
+            }
         } else if id == "data" {
             guard count > 0, (format == 1 && bits == 16) || (format == 3 && bits == 32) else {
                 fail("\(path): only 16-bit PCM or 32-bit float is supported")
@@ -187,7 +204,12 @@ final class FrameWriter {
         }
         if !extra.isEmpty { lines.append(extra) }
         for line in lines { say(line) }
-        try? Data((lines.joined(separator: "\n") + "\n").utf8).write(to: directory.appendingPathComponent("summary.txt"))
+        let path = directory.appendingPathComponent("summary.txt")
+        do {
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: path)
+        } catch {
+            fail("cannot write \(path.path): \(error)")
+        }
     }
 }
 
@@ -243,7 +265,7 @@ struct AirReceive {
             let receiver = try StreamReceiver(
                 profile: profile,
                 configuration: .init(
-                    channelCount: UInt32(route.captureChannels.count), ingressCapacityFrames: UInt64(frames + 1)))
+                    channelCount: UInt32(route.captureChannels.count)))
             let pump = try StreamAudioPump(receiver: receiver, transmitter: nil)
             try pump.setInputChannels(route.captureChannels)
             pump.arm()
@@ -300,3 +322,14 @@ struct AirReceive {
                 + "eventsDropped=\(report.eventsDropped)")
     }
 }
+#else
+// The live device path is macOS-only (StreamAudioLink); elsewhere the tool only says so, so the
+// package's executable targets still build for iOS.
+@main
+struct AirReceive {
+    static func main() {
+        FileHandle.standardError.write(Data("cyrinx-air-receive: macOS only\n".utf8))
+        exit(2)
+    }
+}
+#endif

@@ -9,9 +9,10 @@ including the attached iPhone, and that sound may be played (David, 2026-12-02).
 
 **Stage.** Prototype-sized experiments inside an MVP repository; gates stay on.
 
-**Assumptions the coordinator is working under, not yet confirmed by David.** The first
-score is a short message completing from cold, both ways, by a deadline; sustained rate is
-second. The iPhone is in scope for measurement; whether it is in the 3.0 envelope is open.
+**Decided by David on 2026-12-02** (see the [synthesis](SYNTHESIS.md)): the first score
+is a short message completing from cold, both ways, by a deadline, and sustained rate is
+second; the launch bar is a developer preview with a named envelope; iPhone is in scope
+for 3.0, so a fifth lane builds the iOS streaming adapter.
 
 **Lanes.**
 1. *Air.* A cold-start scoreboard run from `main`: Mac with each Android phone, then
@@ -41,8 +42,7 @@ second. The iPhone is in scope for measurement; whether it is in the 3.0 envelop
   simulated, and then by paired over-the-air trials.
 
 **Out of scope.** A second room, the sealed corpus, live sounding sweeps, new chat
-features, any change to registered profile numbers already released, an iOS streaming
-adapter unless lane 1 finds it is a few hours' work.
+features, any change to registered profile numbers already released, the sealed evaluation set.
 
 **What this cannot show.** Everything here is still one room. More device pairs and
 poses-as-they-lie widen the device axis only.

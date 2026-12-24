@@ -166,12 +166,17 @@ and either confirm or kill specific redesign claims before any redesign is funde
 Not now: live sounding sweeps, per-bin loading, OTFS, more chat features, any promise of
 a stable interface.
 
-## Decisions that are David's
+## Decisions (David, 2026-12-02)
 
-- What "high performance" ranks first: a short message completing quickly from cold at
-  normal volume, or sustained file rate. The reviewers and the coordinator would put the
-  first one first.
-- The supported envelope for 3.0: which rooms, distances and devices, and whether iPhone
-  is in it (there is no iOS adapter yet).
-- Whether he will make the second-room and corpus recordings (about one to two days of
-  moving hardware), or wants that scoped down.
+Asked as four questions with the options named; these are his answers.
+
+- **What 3.0 optimises first: a cold short message.** Two idle devices find each other
+  and exchange a short message both ways, with receipts, by a deadline, at normal volume.
+  Sustained file rate is second.
+- **The launch bar: a developer preview.** Named builds, placements and volumes; X of Y
+  cold attempts within T seconds; two rooms; every planned attempt counted. Not the
+  wider bar of unseen rooms and devices with rate adaptation.
+- **iPhone is in scope for 3.0.** An iOS streaming adapter is to be built and iPhone
+  belongs in the launch claim.
+- **Still open:** who makes the second-room recordings and when. David is away for days
+  to weeks and cannot move hardware.

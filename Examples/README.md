@@ -100,6 +100,6 @@ Demonstrates:
 `--dry-run` renders to, or decodes from, a WAV file through the same real-time bridge and uses no audio IO. Without it these play and record sound; see [docs/APPLE_AUDIO.md](../docs/APPLE_AUDIO.md).
 
 ```bash
-swift run cyrinx-air-send --speakers both --bytes 1000 --frames 3 --dry-run /tmp/air-send.wav
-swift run cyrinx-air-receive --out /tmp/air-rx --dry-run /tmp/air-send.wav
+swift run cyrinx-air-send --profile 12 --speakers both --bytes 1000 --frames 3 --dry-run /tmp/air-send.wav
+swift run cyrinx-air-receive --profile 12 --out /tmp/air-rx --dry-run /tmp/air-send.wav
 ```
