@@ -14,7 +14,10 @@ This adds two ways to test the modem without playing any sound.
   work here", and poor at "how much gets through" when a link is on the edge.
 - **Rooms made up at random.** A hundred rooms of different sizes and echo, with five kinds of
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
-@PLAIN@
+  With everything still, the sturdiest desk setting got its whole four-second frame through in 96
+  of the 100. With the microphone drifting as if held, that fell to 79 at 1 cm/s, 42 at 3 cm/s and
+  6 at 10 cm/s. The faster settings fell further.
+
 Neither says how a real phone in a real hand behaves. No retained recording has a moving device.
 
 ## The replay
@@ -99,14 +102,41 @@ anyone should expect. Comparisons within them, still against moving and one prof
 use the same rooms. "Hand" is smooth random wandering at up to 3 Hz with that root-mean-square
 speed, and "arc" is steady motion around a 30 cm circle. Neither was fitted to real hand movement.
 
-@ROOMS@
+Whole frames, in the same 100 rooms each time (SIMULATED):
 
-## Two mistakes worth recording
+| Profile | Still | Hand 3 mm/s | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s | Arc 30 cm/s |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 8 | 8 | 7 | 5 | 0 | 0 |
+| 11 (QPSK) | 93 | 89 | 58 | 31 | 1 | 0 |
+| 12 (16-QAM) | 68 | 58 | 33 | 8 | 0 | 0 |
+| 13 (16-QAM, long guard) | 78 | 70 | 37 | 10 | 0 | 0 |
+| 14 (QPSK, narrow band) | 96 | 96 | 79 | 42 | 6 | 1 |
+
+What decides it is how strong the direct sound is compared with all the echoes together. Rooms where
+profile 14 works when still, by that ratio, and how many still work when moving (SIMULATED):
+
+| Direct over reverberant sound | Rooms | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s |
+| --- | --- | --- | --- | --- |
+| under 0 dB | 31 | 18 | 1 | 0 |
+| 0 to 5 dB | 30 | 25 | 7 | 0 |
+| 5 to 10 dB | 12 | 12 | 12 | 1 |
+| over 10 dB | 23 | 23 | 22 | 5 |
+
+This fits the [moving-echo result](moving-echoes-2026-12-24.md): the receiver measures the channel
+once and holds it for the frame, so what matters is how much of the sound is echo and how far the
+microphone goes before the frame ends. Holding a phone closer, or pointing the speaker at it, should
+therefore help in these rooms; that is an inference, and no recording has tested it.
+
+## Mistakes worth recording
 
 - The first version applied the clock offset by straight-line interpolation. At 40 ppm that adds an
   error only 5 dB below a 20 kHz tone, so nearly every random room carried false noise. Another
   session found it. The numbers here are from after the fix, and the direct-sound test now covers
   clock offsets.
+- The 30 cm/s movement was first a straight line, which left the room before the frame ended in 16
+  to 21 of 100 rooms, and early echoes kept their strength as their distance changed. At
+  hand speeds nothing left the room and that strength was at most 1.9 dB out. A test now checks
+  that every movement stays inside.
 - The replay's guard against over-trust is the comparison above with a constant guess. The raw 125
   of 126 would have been easy to over-read.
 
