@@ -175,10 +175,10 @@ Sending:
   its peer's answer, and refuses a reliable one (`TIMING_INCOMPATIBLE`) when
   its lease cannot hold the responder's acknowledgement and return
   (docs/SESSION_ENGINE.md, lease admission).
-- The initiator sends no message before a return, or an admitted message
-  from the responder, proved its responder active; then it sends its
-  messages before granting the turn, and grants a full lease at once so the
-  responder can answer or send its own.
+- The initiator may send as soon as it is active: the responder accepted, and
+  an announcement under the accepted association makes it active as a first
+  grant would. It sends its messages before granting the turn, and grants a
+  full lease at once so the responder can answer or send its own.
 - `rendering` is committed when a message is planned for a turn (its first
   transmission is then scheduled, contract section 6.2); `rendered` when
   every segment's frame was handed to the sink, and `bestEffortComplete` in

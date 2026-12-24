@@ -90,6 +90,23 @@ final class HandPair {
         return nil
     }
 
+    /// Hand the engine a reliable message for profile 14.
+    @discardableResult
+    func send(_ bytes: [UInt8]) -> SessionStep {
+        let step = bytes.withUnsafeBufferPointer { data in
+            engine.step(CYRINX_SESSION_INPUT_SEND) {
+                $0.handle = connection.id
+                $0.data = UnsafeRawPointer(data.baseAddress)
+                $0.data_len = UInt64(data.count)
+                $0.arg0 = 14
+                $0.arg1 = UInt32(CYRINX_SESSION_SEND_RELIABLE)
+                $0.value = 256 << 32 | 11
+            }
+        }
+        note(step)
+        return step
+    }
+
     /// Connect and be accepted: an active initiator holding the turn.
     func activeInitiator() {
         _ = connect()
@@ -116,10 +133,10 @@ final class HandPair {
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
         #expect(pair.connection.role == CYRINX_SESSION_ROLE_INITIATOR)
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
-        // Nothing before the hold-off: a duplicate request's acceptance could still be on the air.
+        // One request draws one acceptance, so nothing else is due: the first
+        // grant waits only a moment (300 ticks), for the application to send.
         #expect(sentControl(accepted) == nil)
-        // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units).
-        #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256)
+        #expect(pair.engine.timerDeadline == requestDone + 400 + 300)
         let grant = try #require(pair.fire().effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first)
         let idleLease: UInt8 = 13  // 3200 / 256 + 1 units: room for a return only
         #expect(
@@ -149,6 +166,79 @@ final class HandPair {
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
     }
 
+    @Test("After a retry the initiator is silent until an acceptance of the last request would be over")
+    func aRetriedRequestKeepsTheHoldOff() throws {
+        let pair = try HandPair()
+        _ = pair.connect()
+        pair.done()
+        #expect(sentControl(pair.fire())?.first == 0x12, "the retry")
+        let requestDone = pair.engine.now + 1130
+        pair.done(at: requestDone)
+        pair.engine.now += 400
+        // This may answer the first request; one to the second may be on the air.
+        pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+        let send = pair.send([1, 2, 3])
+        #expect(send.status == CYRINX_STATUS_OK && sentControl(send) == nil)
+        // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units).
+        #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256)
+        #expect(sentControl(pair.fire())?.first == 0x17, "then the message goes first")
+    }
+
+    /// Ticks from CONNECT, right after a 5,000-tick frame, to the first request.
+    private func requestDelay(afterHearing frames: [[UInt8]]) throws -> UInt64 {
+        let engine = try SessionEngine {
+            $0.beacon_interval_ticks = 60_000
+            $0.beacon_jitter_ticks = 60_000
+        }
+        let open = engine.step(CYRINX_SESSION_INPUT_START).effects(CYRINX_SESSION_EFFECT_OPEN_BEARER)
+        engine.complete(try #require(open.first))
+        for frame in frames { engine.receive(frame, airtime: 5000) }
+        let peer = try #require(engine.peers().first { $0.wire_id == 0x55 })
+        let heard = engine.now
+        var step = engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
+        while sentControl(step)?.first != 0x12 { step = engine.fireTimer() }
+        return engine.now - heard
+    }
+
+    @Test("A lone peer's greeting is answered at once; with anyone else about, the request waits its turn")
+    func aGreetingIsAnsweredAtOnce() throws {
+        let greeting = makeBeacon(sender: 0x55, nonce: 1, flags: 2)
+        #expect(try requestDelay(afterHearing: [greeting]) <= 300)
+        #expect(try requestDelay(afterHearing: [greeting, []]) >= 5000, "something was heard since")
+        let knowsSomeone = makeBeacon(sender: 0x55, nonce: 1)
+        #expect(try requestDelay(afterHearing: [knowsSomeone]) >= 5000, "the peer may be asking us")
+        #expect(try requestDelay(afterHearing: [makeBeacon(sender: 0x66, nonce: 2), greeting]) >= 5000)
+    }
+
+    @Test("A message sent as the acceptance arrives goes at once, before any grant")
+    func theFirstMessageNeedsNoGrant() throws {
+        let pair = try HandPair()
+        pair.activeInitiator()
+        #expect(sentControl(pair.send([1, 2, 3]))?.first == 0x17)
+        #expect(pair.connection.turn == CYRINX_SESSION_TURN_LOCAL)
+    }
+
+    @Test("An announcement under the accepted association makes the responder active; no other does")
+    func anAnnouncementConfirmsTheAssociation() throws {
+        let pair = try HandPair(heard: false)
+        let tag: UInt32 = 0x5A_5A5A
+        pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: tag))
+        pair.done()
+        let digest: [UInt8] = [1, 2, 3, 4]
+        // Another association, and a message id only a responder uses.
+        pair.hear(makeAnnounce(tag: tag + 1, id: 0x8001, length: 3, digest: digest))
+        pair.hear(makeAnnounce(tag: tag, id: 0x0001, length: 3, digest: digest))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+        #expect(pair.engine.snapshot().messages_rejected == 2)
+        pair.hear(makeAnnounce(tag: tag, id: 0x8001, length: 3, digest: digest))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+        #expect(pair.engine.snapshot().messages_rejected == 2)
+        // It confirms; it hands nothing over: the responder stays silent until a grant.
+        #expect(pair.inFlight == nil && pair.connection.turn != CYRINX_SESSION_TURN_LOCAL)
+        pair.engine.now += 10_000
+        #expect(sentControl(pair.fire()) == nil)
+    }
 }
 
 /// C3-18: commands, invalid transitions, the stop and failure cascades, and

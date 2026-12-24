@@ -183,7 +183,7 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
         expected += [UInt8((id >> 8) & 0xFF), UInt8(id & 0xFF), UInt8(nonce >> 8), UInt8(nonce & 0xFF)]
         #expect(Array(bytes.prefix(10)) == expected)
         #expect(
-            bytes[12] == 0x01 && bytes[13] == 0, "accepting inbound (the default), not seeking, no security")
+            bytes[12] == 0x03 && bytes[13] == 0, "accepting inbound (the default), knows nobody, no security")
         let crc = sessionCRC16(Array(bytes.prefix(14)))
         #expect(bytes[14] == UInt8(crc >> 8) && bytes[15] == UInt8(crc & 0xFF))
         // Not accepting inbound: the flag is clear (landing review of #166, round 6).
@@ -193,7 +193,7 @@ private func firstBeacon(_ engine: SessionEngine) -> cyrinx_session_effect_t? {
             $0.association_flags = 0
         }
         let quiet = try #require(firstBeacon(closed))
-        #expect(withUnsafeBytes(of: quiet.control) { $0[12] } == 0)
+        #expect(withUnsafeBytes(of: quiet.control) { $0[12] } == 0x02)
     }
 
     @Test func foundUpdatedEchoForeignServiceAndCorruptFrames() throws {

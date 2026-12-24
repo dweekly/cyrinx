@@ -348,10 +348,18 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
         return;
     }
     judge_timing(session, request);
-    /* A repeat while our acceptance is still on the air needs no second one:
-     * the initiator's hold-off covers only one. */
-    if (!repeated || !accept_on_air(session)) {
+    /* A repeat is answered only if it can be the requester's retry, which
+     * comes establish_retry_ticks or more after its last request ended. An
+     * earlier one is another copy of a request already answered, and a
+     * requester that heard that answer may be speaking by now. Nor does a
+     * repeat need a second acceptance while the first is on the air. */
+    uint64_t retry = session->establish_retry_ticks > session->turn_latency_ticks
+                         ? session->establish_retry_ticks - session->turn_latency_ticks
+                         : 0;
+    bool copy = repeated && session->now < session_add_ticks(conn->answered_at, retry);
+    if (!copy && (!repeated || !accept_on_air(session))) {
         conn->accept_pending = true;
+        conn->answered_at = session->now;
     }
     if (!repeated) {
         conn->adopted_at = session->now;
@@ -535,6 +543,7 @@ static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t
     judge_timing(session, request);
     conn->accept_pending = true;
     conn->adopted_at = session->now;
+    conn->answered_at = session->now;
     conn->deadline = session_add_ticks(session->now, session->link_timeout_ticks);
 }
 
@@ -563,13 +572,20 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     conn->requesting = false;
     conn->role = CYRINX_SESSION_ROLE_INITIATOR;
     conn->turn = CYRINX_SESSION_TURN_LOCAL;
-    /* A duplicate of our last request may still draw another acceptance:
-     * hold off until that one would be over. */
-    uint64_t hold = conn->last_request_done == 0
+    /* After a retry the acceptance may answer an earlier request, and one to
+     * the last may still follow: hold off until that one would be over. The
+     * responder answers one request once (adopt_request), so after a single
+     * request nothing else is due. */
+    uint64_t hold = conn->last_request_done == 0 || conn->attempts < 2
                         ? session->now
                         : session_add_ticks(conn->last_request_done, remote_window(session));
     conn->hold_until = hold > session->now ? hold : session->now;
-    conn->next_poll_at = conn->hold_until; /* the first grant confirms the association */
+    /* The first grant confirms the association. A moment before it lets the
+     * application, told of the connection just now, put a message first. */
+    uint64_t first = session_add_ticks(session->now, session->lbt_guard_ticks);
+    conn->next_poll_at = conn->hold_until > first ? conn->hold_until : first;
+    /* A message may go before the responder ever held a turn: its
+     * announcement confirms the association as a grant would. */
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
     session_transfer_turn_started(session);
 }
@@ -632,12 +648,23 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     conn->turn_began = session->now;
     conn->unanswered = 0;
     conn->reclaim_at = UINT64_MAX;
-    conn->confirmed = true; /* the responder is active: messages may follow (C3-19) */
     conn->peer_pending = (turn->arg & SESSION_RETURN_PENDING) != 0;
     /* A peer with more to send gets the turn back as soon as ours is done. */
     conn->next_poll_at =
         conn->peer_pending ? session->now : session_add_ticks(session->now, session->idle_poll_ticks);
     session_transfer_turn_started(session);
+}
+
+/* Responder: a valid announcement under the association we accepted shows, as
+ * a grant would, that the initiator heard our acceptance. */
+void session_connection_confirm(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (!session_connection_live(session) || conn->role != CYRINX_SESSION_ROLE_RESPONDER ||
+        conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || conn->timing_refused) {
+        return;
+    }
+    conn->accept_pending = false;
+    set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
 }
 
 bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
@@ -740,6 +767,14 @@ static uint64_t lease_left(const cyrinx_session_engine_t *session) {
                : 0;
 }
 
+/* Whether a first request would answer the greeting of the only peer we know,
+ * who then knew nobody, with nothing heard since: that peer has stopped to
+ * listen, it cannot be asking us, and we know of nobody else who might speak. */
+static bool answers_greeting(const cyrinx_session_engine_t *session) {
+    return session->conn.attempts == 0 && session->greeted_by == session->conn.peer_wire_id &&
+           session_peer_count(session) == 1;
+}
+
 static void pump_establishing(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->accept_pending) {
@@ -750,7 +785,8 @@ static void pump_establishing(cyrinx_session_engine_t *session) {
     if (!conn->requesting || session->now < conn->next_request_at || requests_spent(session)) {
         return;
     }
-    if (session->now < session->busy_until && conn->deferrals < MAX_REQUEST_DEFERRALS) {
+    if (session->now < session->busy_until && conn->deferrals < MAX_REQUEST_DEFERRALS &&
+        !answers_greeting(session)) {
         /* Listen before talk, as for beacons: requests contend for the air. */
         conn->deferrals++;
         conn->next_request_at = session_add_ticks(
