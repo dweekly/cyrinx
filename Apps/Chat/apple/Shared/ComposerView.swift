@@ -10,6 +10,7 @@ struct ComposerView: View {
     let model: ChatModel
     @Binding var text: String
     @FocusState private var isFocused: Bool
+    @State private var showsContactForm = false
 
     /// Sends are accepted only while connected; a live handshake takes seconds, so the draft
     /// stays in the field until then.
@@ -26,6 +27,16 @@ struct ComposerView: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            Button {
+                showsContactForm = true
+            } label: {
+                Image(systemName: "person.crop.circle.badge.plus")
+                    .accessibilityHidden(true)
+            }
+            .disabled(!canSend)
+            .accessibilityIdentifier(ChatAccessibilityID.contactButton)
+            .accessibilityLabel("Send your contact card")
+            PictureButton(model: model, canSend: canSend)
             TextField("Message", text: $text, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...5)
@@ -43,6 +54,11 @@ struct ComposerView: View {
             .accessibilityLabel("Send")
         }
         .padding(12)
+        .sheet(isPresented: $showsContactForm) {
+            ContactFormView(canSend: canSend) { contact in
+                Task { await model.send(content: .contact(contact)) }
+            }
+        }
     }
 
     private func send() {

@@ -9,7 +9,9 @@ import Testing
 /// Each sweep prints its delivery table (`control-channel:` lines), the source of the tables in
 /// docs/CONTROL_BEARER.md. Seeds are fixed, so a given FFT backend reproduces the counts.
 @Suite(.serialized) struct CyrinxControlChannelTests {
-    static let trials = 12
+    /// The seeds of one row. A sanitizer run takes only the first: each seed is one more long
+    /// computation through the same code.
+    static func seeds(_ count: Int) -> [Int] { testCases(Array(0..<count)) { $0 == 0 } }
 
     /// Frame RMS over the symbols (the chirp and gap excluded), the reference for SNR.
     static func symbolRMS(_ frame: [Float]) -> Double {
@@ -68,24 +70,25 @@ import Testing
         for geometry in Control.geometries {
             for messageClass in Control.classes {
                 var outcome = Outcome()
-                for seed in 0..<4 {
+                for seed in Self.seeds(4) {
                     outcome.add(
                         try Self.trial(
                             geometry: geometry, messageClass: messageClass, snr: nil,
                             seed: UInt64(seed) + 100 * UInt64(messageClass)))
                 }
-                #expect(outcome.delivered == 4, "geometry \(geometry) class \(messageClass)")
+                #expect(outcome.delivered == outcome.trials, "geometry \(geometry) class \(messageClass)")
             }
         }
     }
 
     /// Additive white Gaussian noise over the whole band, SNR against the symbols' RMS.
     @Test func whiteNoiseDeliveryRates() throws {
+        let seeds = Self.seeds(12)
         var rates: [Double: [UInt32: Int]] = [:]
         for snr in [0.0, -6.0, -10.0, -14.0] {
             for geometry in Control.geometries {
                 var outcome = Outcome()
-                for seed in 0..<Self.trials {
+                for seed in seeds {
                     outcome.add(
                         try Self.trial(
                             geometry: geometry, messageClass: CYRINX_CONTROL_CLASS_BEACON,
@@ -96,13 +99,13 @@ import Testing
             }
         }
         for geometry in Control.geometries {
-            #expect(rates[0]?[geometry] == Self.trials)
-            #expect(rates[-6]?[geometry] == Self.trials)
+            #expect(rates[0]?[geometry] == seeds.count)
+            #expect(rates[-6]?[geometry] == seeds.count)
         }
         // Every geometry integrates the same 75 ms window per symbol (symbol minus skip), so white
         // noise affects them alike; -10 dB is a regression floor, -14 dB the measured edge.
         for geometry in Control.geometries {
-            #expect(rates[-10]![geometry]! >= Self.trials - 2)
+            #expect(rates[-10]![geometry]! >= seeds.count - 2)
         }
     }
 
@@ -130,7 +133,7 @@ import Testing
         for ppm in [0.0, 8, -8, 30, -30, 60, -60] {
             for geometry in Control.geometries {
                 var outcome = Outcome()
-                for seed in 0..<4 {
+                for seed in Self.seeds(4) {
                     outcome.add(
                         try Self.trial(
                             geometry: geometry, messageClass: CYRINX_CONTROL_CLASS_BEACON, snr: 20,
@@ -139,7 +142,7 @@ import Testing
                             expectedStart: { Int((Double($0) / (1 + ppm / 1_000_000)).rounded()) }))
                 }
                 Self.report("clock ppm=\(ppm) snr=20dB", geometry, outcome)
-                #expect(outcome.delivered == 4, "ppm \(ppm) geometry \(geometry)")
+                #expect(outcome.delivered == outcome.trials, "ppm \(ppm) geometry \(geometry)")
             }
         }
     }
@@ -171,12 +174,13 @@ import Testing
     /// 123 ms, 20 dB SNR. The expected start is the direct path's; the refinement may lock on an
     /// early reflection, so a start within its window counts.
     @Test func echoDeliveryRates() throws {
+        let seeds = Self.seeds(8)
         var rates: [String: [UInt32: Int]] = [:]
         for (t10, drr) in [(45.0, -6.0), (80.0, -6.0), (123.0, -6.0), (123.0, -12.0), (250.0, -12.0)] {
             let condition = "echo t10=\(t10)ms drr=\(drr)dB snr=20dB"
             for geometry in Control.geometries {
                 var outcome = Outcome()
-                for seed in 0..<8 {
+                for seed in seeds {
                     let channelSeed = UInt64(seed) &* 104_729 &+ UInt64(t10 - drr)
                     outcome.add(
                         try Self.trial(
@@ -194,11 +198,11 @@ import Testing
         // 80 ms and degrades at 123 ms, where the previous symbol's tail reaches its 75 ms window.
         for (condition, row) in rates where !condition.contains("t10=250") {
             for geometry in Control.geometries where geometry != 1 || !condition.contains("t10=123") {
-                #expect(row[geometry]! >= 6, "\(condition) geometry \(geometry)")
+                #expect(row[geometry]! >= seeds.count - 2, "\(condition) geometry \(geometry)")
             }
         }
         // At a 250 ms decay the longest skip still decodes.
         let long = try #require(rates["echo t10=250.0ms drr=-12.0dB snr=20dB"])
-        #expect(long[3]! >= 6)
+        #expect(long[3]! >= seeds.count - 2)
     }
 }

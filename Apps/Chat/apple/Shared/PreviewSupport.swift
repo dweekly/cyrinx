@@ -13,6 +13,6 @@ struct PreviewTransport: ChatTransportClient {
     func stop() async {}
     func connect(toPeer idHex: String) async throws {}
     func disconnect() async {}
-    func send(body: String) async throws -> String { Data(repeating: 0, count: 16).hexString }
+    func send(content: ChatContent) async throws -> String { Data(repeating: 0, count: 16).hexString }
     func cancelSend(messageIdHex: String) async {}
 }

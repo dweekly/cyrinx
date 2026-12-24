@@ -37,7 +37,7 @@ enum class DiscontinuityKind(val code: Long) {
 }
 
 /**
- * One record: [kind] at adapter frame [atFrame] (frames read or written by the adapter so far),
+ * One record: [kind] at adapter frame [atFrame] (frames read, or rendered for playback, so far),
  * with [missingFrames] lost or unplayed (0 when unknown or none) and a kind-specific [detail].
  */
 data class Discontinuity(val kind: DiscontinuityKind, val atFrame: Long, val missingFrames: Long, val detail: Long)
@@ -99,11 +99,15 @@ class DiscontinuityRing(val capacity: Int) {
  * Lower-bound overrun estimate from audio timestamps, allocation-free.
  *
  * The platform's frame position P (frames captured since start, at the timestamp's instant) and
- * the frames read R satisfy (P - P0) - (R - R0) = lost + buffered(now) - buffered(start), where
+ * the frames read R, the read that [update] follows included, satisfy (P - P0) - (R - R0) = lost + buffered(now) - buffered(start), where
  * buffered frames lie in [0, bufferFrames]. So lost >= excess - bufferFrames. [update] returns
  * the frames not yet declared by that bound, after [slackFrames] of tolerance, or 0. The break
  * in continuity is therefore reported; the count it gives is a lower bound, never an
  * overstatement.
+ *
+ * Both counts are since the same start. A timestamp may be older than the read, which only lowers
+ * P. For P0 that would raise the estimate, so P0 is at least R0: the platform had captured what
+ * was read.
  */
 class OverrunEstimator(private val bufferFrames: Long, private val slackFrames: Long) {
     private var baseline = false
@@ -116,7 +120,7 @@ class OverrunEstimator(private val bufferFrames: Long, private val slackFrames: 
     fun update(framePosition: Long, framesRead: Long): Long {
         if (!baseline) {
             baseline = true
-            p0 = framePosition
+            p0 = maxOf(framePosition, framesRead)
             r0 = framesRead
             return 0
         }

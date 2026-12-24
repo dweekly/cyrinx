@@ -34,7 +34,7 @@ static uint16_t get16(const uint8_t *in) {
 }
 
 /* Beacon, 16 bytes:
- *   0  version (high nibble) | type 1 (low nibble)
+ *   0  beacon format 1 (high nibble) | type 1 (low nibble)
  *   1  supported wire versions: min (high nibble) | max (low nibble)
  *   2  service id, u16
  *   4  sender's ephemeral wire id, u32
@@ -44,7 +44,7 @@ static uint16_t get16(const uint8_t *in) {
  *  13  seek target: low byte of the sought peer's wire id
  *  14  CRC-16 of bytes 0..13 */
 void session_beacon_encode(const session_beacon_t *beacon, uint8_t *out) {
-    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_BEACON);
+    out[0] = (uint8_t)((SESSION_BEACON_FORMAT << 4) | SESSION_WIRE_BEACON);
     out[1] = (uint8_t)((beacon->version_min << 4) | (beacon->version_max & 0x0Fu));
     put16(out + 2, beacon->service);
     put16(out + 4, (uint16_t)(beacon->sender >> 16));
@@ -58,7 +58,7 @@ void session_beacon_encode(const session_beacon_t *beacon, uint8_t *out) {
 
 bool session_beacon_decode(const uint8_t *data, size_t length, session_beacon_t *out) {
     if (data == NULL || length != SESSION_WIRE_BEACON_SIZE ||
-        data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_BEACON) ||
+        data[0] != ((SESSION_BEACON_FORMAT << 4) | SESSION_WIRE_BEACON) ||
         get16(data + 14) != session_crc16(data, 14)) {
         return false;
     }
@@ -111,7 +111,8 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
 
 /* Association request or acceptance, 16 bytes, beacon class:
  *   0  version | type (2 request, 3 accept)
- *   1  required security mechanism (0 = none)
+ *   1  bit 7: the sender requires security; bits 0-6: the request's number in
+ *      its attempt, 1 to 64, or in an acceptance the number it answers
  *   2  sender's wire id, u32
  *   6  target's wire id, u32 (never the sender's)
  *  10  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
@@ -121,7 +122,7 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
  *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13 */
 void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (assoc->type & 0x0Fu));
-    out[1] = assoc->security;
+    out[1] = (uint8_t)((assoc->security ? SESSION_WIRE_ASSOC_SECURITY : 0u) | assoc->number);
     put32(out + 2, assoc->sender);
     put32(out + 6, assoc->target);
     put24(out + 10, assoc->association);
@@ -137,14 +138,16 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
     }
     memset(out, 0, sizeof(*out));
     out->type = type;
-    out->security = data[1];
+    out->security = (data[1] & SESSION_WIRE_ASSOC_SECURITY) != 0;
+    out->number = (uint8_t)(data[1] & ~SESSION_WIRE_ASSOC_SECURITY);
     out->sender = get32(data + 2);
     out->target = get32(data + 6);
     out->association = get24(data + 10);
     out->timing = data[13];
     /* Timing 0 is valid only in an acceptance, where it refuses the pairing. */
     return (out->timing != 0 || type == SESSION_WIRE_ASSOC_ACCEPT) && out->sender != 0 && out->target != 0 &&
-           out->sender != out->target && out->association != 0;
+           out->sender != out->target && out->association != 0 && out->number != 0 &&
+           out->number <= SESSION_WIRE_MAX_REQUESTS;
 }
 
 /* Turn grant, turn return or close, 16 bytes, beacon class:
@@ -158,7 +161,7 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
  *      returned; CLOSE: 0
  *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13
  * A version that negotiates a security mechanism will append its MAC before
- * the CRC (and so use the 64-byte class); version 1 accepts only 16 bytes. */
+ * the CRC (and so use the 64-byte class); this version accepts only 16 bytes. */
 void session_turn_encode(const session_turn_t *turn, uint16_t service, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (turn->type & 0x0Fu));
     out[1] = turn->arg;
@@ -228,7 +231,8 @@ bool session_announce_decode(const uint8_t *data, size_t length, uint16_t servic
     out->length = field & SESSION_ANNOUNCE_LENGTH_MASK;
     out->segment_bytes = data[9];
     memcpy(out->digest, data + 10, 4);
-    return out->association != 0 && out->message_id != 0 && out->length != 0 && out->segment_bytes != 0;
+    return out->association != 0 && (out->message_id & 0x7FFFu) != 0 && out->length != 0 &&
+           out->segment_bytes != 0;
 }
 
 /* Data block header, 8 bytes, at the start of every block of a bulk frame;

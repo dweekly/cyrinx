@@ -8,7 +8,7 @@ import Foundation
 public enum ChatEnvelopeError: Error, Equatable {
     /// `version` byte is not `0x01` (ENVELOPE.md §1.1).
     case unknownVersion
-    /// `kind` byte is not `0x01` (ENVELOPE.md §1.1).
+    /// `kind` byte is not one this version defines (ENVELOPE.md §1.1).
     case unknownKind
     /// Undefined `flags` bit set; `senderIdLen` outside `1..32`; trailing
     /// bytes after a complete envelope (ENVELOPE.md §5).
@@ -16,8 +16,8 @@ public enum ChatEnvelopeError: Error, Equatable {
     /// Buffer ends before a field (of any kind) can be fully read
     /// (ENVELOPE.md §5).
     case truncated
-    /// `bodyLen` exceeds 2048, checked before reading body bytes
-    /// (ENVELOPE.md §5, §2 step 8).
+    /// `bodyLen` exceeds its kind's limit, checked before reading body bytes
+    /// (ENVELOPE.md §5, §2 step 9).
     case oversizeBody
     /// `body` bytes, once fully read, do not form strict, valid UTF-8
     /// (ENVELOPE.md §5, §2 step 10).
@@ -25,17 +25,21 @@ public enum ChatEnvelopeError: Error, Equatable {
 }
 
 /// Chat envelope v1 value type: the decoded/pre-encode form of the wire
-/// layout pinned in Apps/Chat/ENVELOPE.md §1. `version` and `kind` are not
-/// stored fields -- v1 defines exactly one value for each (`0x01`), so the
-/// codec always writes those constants and a successful decode always
-/// implies them; storing them would only ever hold one legal value.
+/// layout pinned in Apps/Chat/ENVELOPE.md §1. `version` is not a stored
+/// field: v1 defines exactly one value for it. The `kind` byte is `content`'s
+/// case.
 public struct ChatEnvelope: Equatable, Sendable {
     /// Wire `version` byte (ENVELOPE.md §1.1, offset 0). The only value v1
     /// accepts on decode or emits on encode.
     public static let version: UInt8 = 0x01
-    /// Wire `kind` byte (ENVELOPE.md §1.1, offset 1). `0x01` = text, the
-    /// only kind v1 defines.
+    /// Wire `kind` byte (ENVELOPE.md §1.1, offset 1): `0x01` = text.
     public static let kindText: UInt8 = 0x01
+    /// `0x02` = a contact card (ENVELOPE.md §11).
+    public static let kindContact: UInt8 = 0x02
+    /// `0x03` = one part of a picture (ENVELOPE.md §12).
+    public static let kindPicturePart: UInt8 = 0x03
+    /// `0x04` = what the receiver kept of a picture (ENVELOPE.md §13).
+    public static let kindPictureStatus: UInt8 = 0x04
 
     /// `messageId` width in bytes (ENVELOPE.md §1.1, offset 3): a 128-bit
     /// opaque ID, always present.
@@ -57,12 +61,16 @@ public struct ChatEnvelope: Equatable, Sendable {
     /// handling near that boundary is client-layer behavior, per
     /// ENVELOPE.md §10's `sequence_max_u64_accepted` note).
     public static let minSequence: UInt64 = 1
-    /// `bodyLen` valid maximum in bytes (ENVELOPE.md §1.2): `>2048` is
+    /// `bodyLen` valid maximum of a text in bytes (ENVELOPE.md §1.2): `>2048` is
     /// `oversizeBody`. Matches the Phase F product-scope 2 KiB body cap
     /// (Apps/Chat/README.md "Scope").
     public static let maxBodyLength = 2048
 
-    /// Maximum possible encoded envelope size, per ENVELOPE.md §4:
+    /// The largest encoded envelope of any kind: a picture part.
+    public static let maxAnyEncodedLength =
+        maxEncodedLength - maxBodyLength + ChatPicturePart.headerLength + ChatPicturePart.maxDataLength
+
+    /// The largest encoded text, per ENVELOPE.md §4:
     /// `version(1) + kind(1) + flags(1) + messageId(16) + replyToId(16)
     /// + senderIdLen(1) + senderId(32 max) + sequence(8) + bodyLen(2)
     /// + body(2048 max) = 2126 bytes`. The `body_max_2048` golden vector
@@ -91,20 +99,30 @@ public struct ChatEnvelope: Equatable, Sendable {
     /// skipped message (see `CONTRACT.md` §2's outgoing-sequence-
     /// assignment, reorder-window, and `messageGap` rules).
     public var sequence: UInt64
-    /// Decoded/to-be-encoded UTF-8 text. Every Swift `String` is already
-    /// valid Unicode, so the encoder's `invalidUtf8` guard (ENVELOPE.md §3)
-    /// can never actually fire from this initializer -- only the decoder's
-    /// UTF-8 validation of externally supplied bytes can produce that
-    /// error. `body.utf8.count` (not `body.count`, which counts grapheme
-    /// clusters) is what the encoder checks against `maxBodyLength`.
-    public var body: String
+    /// The decoded/to-be-encoded body, by kind. A text's limit is on its UTF-8 bytes, not on
+    /// `String.count`, which counts grapheme clusters.
+    public var content: ChatContent
 
-    public init(messageId: Data, replyToId: Data? = nil, senderId: Data, sequence: UInt64, body: String) {
+    /// The text of a text message; empty for every other kind.
+    public var body: String {
+        if case .text(let text) = content { return text }
+        return ""
+    }
+
+    public init(
+        messageId: Data, replyToId: Data? = nil, senderId: Data, sequence: UInt64, content: ChatContent
+    ) {
         self.messageId = messageId
         self.replyToId = replyToId
         self.senderId = senderId
         self.sequence = sequence
-        self.body = body
+        self.content = content
+    }
+
+    public init(messageId: Data, replyToId: Data? = nil, senderId: Data, sequence: UInt64, body: String) {
+        self.init(
+            messageId: messageId, replyToId: replyToId, senderId: senderId, sequence: sequence,
+            content: .text(body))
     }
 }
 
@@ -121,13 +139,13 @@ public struct ChatEnvelope: Equatable, Sendable {
 public enum ChatEnvelopeCodec {
     /// Encodes `envelope` to its canonical wire form. Throws `.malformed` if
     /// `messageId`/`replyToId` are the wrong width or `senderId` is outside
-    /// `1..32` bytes, `.oversizeBody` if the body's UTF-8 byte length
-    /// exceeds 2048. `.unknownVersion`/`.unknownKind`/`.invalidUtf8` are
-    /// listed by ENVELOPE.md §3 as errors an encoder must be able to raise
-    /// in principle, but are unreachable through this API: `version`/`kind`
-    /// are fixed v1 constants (not caller-supplied fields on
-    /// `ChatEnvelope`), and `body: String` is always already valid Unicode
-    /// by construction of the Swift `String` type.
+    /// `1..32` bytes or a contact card breaks its own rules, and
+    /// `.oversizeBody` if the body exceeds its kind's limit.
+    /// `.unknownVersion`/`.unknownKind`/`.invalidUtf8` are listed by
+    /// ENVELOPE.md §3 as errors an encoder must be able to raise in
+    /// principle, but are unreachable through this API: the version is a
+    /// constant, the kind is an enum case, and a Swift `String` is always
+    /// valid Unicode.
     public static func encode(_ envelope: ChatEnvelope) throws -> Data {
         guard envelope.messageId.count == ChatEnvelope.messageIdLength else {
             throw ChatEnvelopeError.malformed
@@ -144,10 +162,7 @@ public enum ChatEnvelopeCodec {
         guard envelope.sequence >= ChatEnvelope.minSequence else {
             throw ChatEnvelopeError.malformed
         }
-        let bodyBytes = [UInt8](envelope.body.utf8)
-        guard bodyBytes.count <= ChatEnvelope.maxBodyLength else {
-            throw ChatEnvelopeError.oversizeBody
-        }
+        let bodyBytes = try envelope.content.encodedBody()
 
         let hasReplyTo = envelope.replyToId != nil
         var out = [UInt8]()
@@ -157,7 +172,7 @@ public enum ChatEnvelopeCodec {
                 + 1 + envelope.senderId.count + ChatEnvelope.sequenceLength + 2 + bodyBytes.count
         )
         out.append(ChatEnvelope.version)
-        out.append(ChatEnvelope.kindText)
+        out.append(envelope.content.kindByte)
         out.append(hasReplyTo ? 0x01 : 0x00)
         out.append(contentsOf: envelope.messageId)
         if let replyToId = envelope.replyToId {
@@ -205,7 +220,9 @@ public enum ChatEnvelopeCodec {
 
         // Step 2: kind (ENVELOPE.md §2.2).
         let kind = try takeByte()
-        guard kind == ChatEnvelope.kindText else { throw ChatEnvelopeError.unknownKind }
+        guard let maxBodyLength = ChatContent.maxBodyLength(kindByte: kind) else {
+            throw ChatEnvelopeError.unknownKind
+        }
 
         // Step 3: flags; any bit outside bit0 set is malformed (ENVELOPE.md §2.3).
         let flags = try takeByte()
@@ -256,26 +273,18 @@ public enum ChatEnvelopeCodec {
         let bodyLenHi = try takeByte()
         let bodyLenLo = try takeByte()
         let bodyLen = (Int(bodyLenHi) << 8) | Int(bodyLenLo)
-        guard bodyLen <= ChatEnvelope.maxBodyLength else { throw ChatEnvelopeError.oversizeBody }
+        guard bodyLen <= maxBodyLength else { throw ChatEnvelopeError.oversizeBody }
 
         // Step 10: body bytes (ENVELOPE.md §2.10).
         let bodyBytes = try take(bodyLen)
 
-        // Step 11: strict UTF-8 validation (ENVELOPE.md §2.11). Foundation's
-        // `String(bytes:encoding:.utf8)` performs strict validation --
-        // overlong encodings, truncated multibyte sequences, and lone
-        // continuation/lead bytes are all rejected, returning `nil` -- as
-        // opposed to the standard library's `String(decoding:as:)`, which
-        // *repairs* invalid input with U+FFFD rather than failing. This
-        // choice was verified empirically against all three invalid-UTF-8
-        // golden-vector shapes (0xFF lead byte, truncated multibyte,
-        // overlong 2-byte encoding) before being relied on here; see the
-        // C3-28 spec-stage report for the probe. `String(validating:as:)`
-        // (Swift 6 stdlib) would be the more obvious choice but requires
-        // macOS 15+ / iOS 18+, newer than this package's macOS 13 / iOS 17
-        // floor (Package.swift, matching the repository root's minimums).
-        guard let body = String(bytes: bodyBytes, encoding: .utf8) else {
-            throw ChatEnvelopeError.invalidUtf8
+        // Step 11: the body by kind (ENVELOPE.md §2.11).
+        let content: ChatContent
+        switch kind {
+        case ChatEnvelope.kindContact: content = .contact(try ChatContact.decode(bodyBytes))
+        case ChatEnvelope.kindPicturePart: content = .picturePart(try ChatPicturePart.decode(bodyBytes))
+        case ChatEnvelope.kindPictureStatus: content = .pictureStatus(try ChatPictureStatus.decode(bodyBytes))
+        default: content = .text(try strictUTF8(bodyBytes))
         }
 
         // Step 12: no trailing bytes (ENVELOPE.md §2.12).
@@ -286,7 +295,18 @@ public enum ChatEnvelopeCodec {
             replyToId: replyToId.map { Data($0) },
             senderId: Data(senderId),
             sequence: sequence,
-            body: body
+            content: content
         )
     }
+}
+
+/// Strict UTF-8 decoding that keeps every scalar. `String(decoding:as:)` replaces invalid input with
+/// U+FFFD instead of failing, so the result is accepted only when its bytes are the input's.
+/// Foundation's `String(bytes:encoding: .utf8)` is strict too, but some versions drop a leading byte
+/// order mark, and the value would then encode to other bytes than it came from (seen on Linux,
+/// 2026-12-24). `String(validating:as:)` needs macOS 15 and iOS 18.
+func strictUTF8(_ bytes: some Collection<UInt8>) throws -> String {
+    let text = String(decoding: bytes, as: UTF8.self)
+    guard text.utf8.elementsEqual(bytes) else { throw ChatEnvelopeError.invalidUtf8 }
+    return text
 }

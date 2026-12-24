@@ -37,6 +37,9 @@ bool cyrinx_internal_receiver_supported(uint32_t receiver);
  *   released one. A capture with no frame to estimate from is demodulated as
  *   given.
  *
+ * CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL is accepted and treated as the
+ * clock-corrected receiver; cyrinx_internal_bulk_demodulate_echo_following does the rest.
+ *
  * Returns -1 for an unsupported scrambler mode or receiver, before any output
  * is written. */
 long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
@@ -54,6 +57,14 @@ long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
 /* Estimate passes: the second estimate is taken on the capture as corrected by
  * the first, where each symbol is less smeared, and the two are summed. */
 #define CYRINX_RECEIVER_CLOCK_PASSES 2
+/* That search has settled when its last step was small and explained most of the training energy.
+ * Otherwise the receiver searches again, wider and in more passes, for a device that is moving:
+ * 1000 ppm is 34 cm/s, and passes add up. The wide result must explain this much more. */
+#define CYRINX_RECEIVER_CLOCK_SETTLED_PPM 5.0
+#define CYRINX_RECEIVER_CLOCK_SETTLED_COHERENCE 0.7
+#define CYRINX_RECEIVER_CLOCK_WIDE_ABS_PPM 1000.0
+#define CYRINX_RECEIVER_CLOCK_WIDE_PASSES 6
+#define CYRINX_RECEIVER_CLOCK_WIDE_GAIN 0.05
 
 /* out[i] = in evaluated at time i * (1 + ppm * 1e-6), by Kaiser-windowed
  * (beta 5) sinc interpolation over 128 taps with a 1024-phase table. Samples
@@ -81,5 +92,45 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
  * failure. */
 int cyrinx_internal_clock_correct(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
                                   double max_abs_ppm, int passes, float *work, double *ppm_out);
+
+/* What cyrinx_internal_bulk_demodulate_echo_following did, for tests and the research scripts. */
+typedef struct {
+    int shipped; /* blocks the clock-corrected receiver had already verified */
+    int inputs;  /* microphones used */
+    int starts, rounds, solves;
+    double speed[2]; /* of the echoes, metres a second, as last fitted for each microphone */
+    double ppm;
+} cyrinx_echo_report;
+
+/* As above with CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL: the clock-corrected receiver, and then,
+ * for a frame it could not finish, the slower one of cyrinx_bulk_echo.c. `report` may be NULL. */
+long cyrinx_internal_bulk_demodulate_echo_following(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                                    const float *rx, size_t rx_len, const float *rx2,
+                                                    size_t rx2_len, uint8_t *out_payload, size_t out_cap,
+                                                    int *blocks_ok, int *blocks_total, double *evm_rms,
+                                                    uint8_t *block_valid_out, size_t block_valid_cap,
+                                                    cyrinx_bulk_diversity_diagnostics *diagnostics,
+                                                    cyrinx_echo_report *report);
+
+/* Pieces of cyrinx_bulk.c that cyrinx_bulk_echo.c shares. */
+#define CYRINX_CLOCK_TAPS 128    /* resampler filter length, samples */
+#define CYRINX_CLOCK_PHASES 1024 /* fractional-delay table resolution */
+
+/* The rate-1/2 code's generators, for the register (newest input << 6) | state. */
+#define CYRINX_CONV_G0 0171 /* octal 171 == 121 */
+#define CYRINX_CONV_G1 0133 /* octal 133 == 91 */
+
+/* n unit-magnitude symbols with phases drawn from `seed`: the training symbols and pilots. */
+void cyrinx_internal_phase_symbols(uint64_t seed, int n, double *re, double *im);
+void cyrinx_internal_scramble_framed_bits(uint32_t payload_scrambler, uint8_t *bits, size_t n);
+/* Sum over i of (re + j im)[i] * exp(j (start + step i)). */
+void cyrinx_internal_sum_with_ramp(const double *re, const double *im, double start, double step, int n,
+                                   double *sum_re, double *sum_im);
+/* The clock-corrected receiver's correction and synchronization: the clock offset, and where the first
+ * training symbol starts in the capture resampled by it. *table receives the resampler's filters, row p
+ * reading p / CYRINX_CLOCK_PHASES of a sample after tap CYRINX_CLOCK_TAPS / 2 - 1; the caller frees it,
+ * also after a failure. Returns 0, or -1 when no frame fits or memory runs out. */
+int cyrinx_internal_clock_front(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len, double **table,
+                                double *ppm_out, int *base_out);
 
 #endif /* CYRINX_BULK_INTERNAL_H */

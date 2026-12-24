@@ -34,6 +34,16 @@ class ChatTestTagsTest {
             ),
             Triple("ERROR_BANNER", ChatTestTags.ERROR_BANNER, "chat.errorBanner"),
             Triple("MESSAGE_GAP_NOTICE", ChatTestTags.MESSAGE_GAP_NOTICE, "chat.messageGapNotice"),
+            Triple("CONTACT_BUTTON", ChatTestTags.CONTACT_BUTTON, "chat.contactButton"),
+            Triple("CONTACT_NAME_FIELD", ChatTestTags.CONTACT_NAME_FIELD, "chat.contactNameField"),
+            Triple("CONTACT_SEND_BUTTON", ChatTestTags.CONTACT_SEND_BUTTON, "chat.contactSendButton"),
+            Triple("CONTACT_CARD", ChatTestTags.CONTACT_CARD, "chat.contactCard"),
+            Triple("CONTACT_SAVE_BUTTON", ChatTestTags.CONTACT_SAVE_BUTTON, "chat.contactSaveButton"),
+            Triple("PICTURE_BUTTON", ChatTestTags.PICTURE_BUTTON, "chat.pictureButton"),
+            Triple("PICTURE_ROW", ChatTestTags.PICTURE_ROW, "chat.pictureRow"),
+            Triple("PICTURE_STATUS", ChatTestTags.PICTURE_STATUS, "chat.pictureStatus"),
+            Triple("PICTURE_STOP_BUTTON", ChatTestTags.PICTURE_STOP_BUTTON, "chat.pictureStopButton"),
+            Triple("PICTURE_CONTINUE_BUTTON", ChatTestTags.PICTURE_CONTINUE_BUTTON, "chat.pictureContinueButton"),
         )
 
     @Test
@@ -44,8 +54,8 @@ class ChatTestTagsTest {
     }
 
     @Test
-    fun testTagRegistryHasExactlyTheFourteenConstantsContractTableLists() {
-        assertEquals(14, expectedTestTags.size)
+    fun testTagRegistryHasExactlyTheNineteenConstantsContractTableLists() {
+        assertEquals(24, expectedTestTags.size)
     }
 
     /** CONTRACT.md section 5's launch/instrumentation-argument table,

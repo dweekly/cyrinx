@@ -3,7 +3,9 @@
 // comparison against modem.py (the same way BulkDemod.kt was validated).
 //
 // Build & run:
-//   swiftc -O scratch/hw20k/validate_swift_decode.swift \
+//   mkdir -p /tmp/swiftdecode.src   # top-level code must be in a file named main.swift
+//   cp scratch/hw20k/validate_swift_decode.swift /tmp/swiftdecode.src/main.swift
+//   swiftc -O /tmp/swiftdecode.src/main.swift \
 //          Apps/HIL/iOS/App/BulkDemod.swift -o /tmp/swiftdecode
 //   /tmp/swiftdecode /tmp/ref_capture.pcm <channels> <fLo> <fHi> <nSym> <nPayloads> <seedBase>
 //
@@ -22,7 +24,8 @@ let nSym = args.count > 5 ? Int(args[5])! : 64
 let nPayloads = args.count > 6 ? Int(args[6])! : 1
 let seedBase = args.count > 7 ? UInt64(args[7])! : 1_000
 
-let dec = BulkDemod.decodeCapture(path: path, channels: channels, fLo: fLo, fHi: fHi,
+let data = try Data(contentsOf: URL(fileURLWithPath: path))
+let dec = BulkDemod.decodeCapture(data, channels: channels, fLo: fLo, fHi: fHi,
                                   nSym: nSym, nPayloads: nPayloads,
                                   payloadSeedBase: seedBase) { print($0) }
 let spanS = Double(dec.spanSamples) / Double(BulkDemod.SRATE)

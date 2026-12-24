@@ -27,7 +27,7 @@ public enum PHYStubMode: Sendable {
     }
 }
 
-/// PHY stub configuration aligned to PRD defaults.
+/// Settings for the PHY stubs. The defaults come from the original product plan.
 public struct PHYStubConfig: Sendable {
     public var mode: PHYStubMode
     public var sampleRateHz: UInt32
@@ -199,7 +199,7 @@ public enum PHYStub {
         return Array(symbols.prefix(symbolCount))
     }
 
-    /// Returns PRD-aligned default config for the selected stub mode.
+    /// Returns the C core's default config for the selected stub mode.
     public static func defaultConfig(for mode: PHYStubMode) -> PHYStubConfig {
         var c = cyrinx_phy_stub_config_t(mode: mode.cValue, sample_rate_hz: 0, fft_size: 0, cp_samples: 0)
         cyrinx_phy_stub_default_config(mode.cValue, &c)

@@ -1,6 +1,32 @@
 # Cyrinx Roadmap
 
-Fresh as of 2026-07-18. This is the globally stack-ranked plan for turning the
+## In plain English
+
+Cyrinx sends data between devices with sound. This page lists what the project wants to do next, most
+important first, and what must be shown before each step counts as done. The steps are called ranks:
+Rank 1 comes first because the later ones depend on it.
+
+**Where it stands (2026-12-24).** The first four ranks have working code, all of it experimental.
+Swift and Android run the same C decoder. The Mac and two Android phones can listen and send
+continuously. Idle devices find each other, connect and swap a short message each way with receipts,
+which worked in 23 of 30 timed attempts on one desk: 15 of 20 between a Mac and a phone, and 8 of 10
+between two phones whose formats were set by hand
+([study](docs/research/cold-start-matrix-2026-12-02.md)). None of the four has passed all of its own
+tests yet.
+
+**What comes next.** The nearest goal is a developer preview of version 3.0: short messages both ways
+between idle devices, in two rooms, with an iPhone included. The second room and the iPhone have not
+been tried. After that come choosing a speed automatically (Ranks 5 and 6), an interface that stays
+stable (Rank 6), and packages to install with testing in unfamiliar rooms (Rank 7). Ranks 8 to 15 are
+research that may lead nowhere, and some of it has already been stopped.
+
+The detail below was mostly written in July 2026. The status table was brought up to date on
+2026-12-24. [The 3.0 plan](docs/CYRINX_3_PLAN.md) tracks Ranks 1 to 7 step by step and is the more
+current record of what is built. Terms are explained in the [glossary](docs/GLOSSARY.md).
+
+## How this page is used
+
+This is the globally stack-ranked plan for turning the
 Cyrinx 2 physical-layer result into a reusable acoustic transport library.
 Completed implementation and measurement history belongs in
 [CHANGELOG.md](CHANGELOG.md); the currently validated state is summarized in
@@ -135,13 +161,13 @@ referee, not a second shipping modem.
 
 | Rank | Outcome | Current maturity | Primary dependency | Promotion result |
 |---:|---|---|---|---|
-| 1 | One canonical DSP/metrics contract | INTEGRATION-GAP | none | Swift/JNI use the same C bulk PHY |
-| 2 | Streaming bulk/bootstrap PHY | PLANNED-SPIKE | 1 | bounded continuous PCM processing |
-| 3 | On-device Apple and Android audio paths | INTEGRATION-GAP | 1–2 | no host DSP in the accepted path |
-| 4 | Burst session/event envelope | INTEGRATION-GAP | 2–3 | manual-profile best-effort messages |
-| 5 | Sounding and negotiation | BENCH-SPIKE | 5a: 1,3; 5c: 4,5a/b | bidirectional measured setup |
-| 6 | Public API, adaptation, and ARQ | BENCH-SPIKE | 4–5 | peer transport across changing cells |
-| 7 | Packaged held-out qualification | BENCH-SPIKE | 1–6 | evidence-backed SDK defaults |
+| 1 | One canonical DSP/metrics contract | INTEGRATION-GAP: Swift and a test JNI binding use the C decoder; sign-off open | none | Swift/JNI use the same C bulk PHY |
+| 2 | Streaming bulk/bootstrap PHY | QUALIFICATION-GAP: receiver, transmitter and control signal merged; decoder memory use and live timing open | 1 | bounded continuous PCM processing |
+| 3 | On-device Apple and Android audio paths | INTEGRATION-GAP: Mac and Android merged and used over the air; iPhone in open pull requests, never run on one | 1–2 | no host DSP in the accepted path |
+| 4 | Burst session/event envelope | QUALIFICATION-GAP: discovery, connections and messages merged; 23 of 30 attempts on one desk, all with receipts, so best effort is untested by them | 2–3 | manual-profile best-effort messages |
+| 5 | Sounding and negotiation | INTEGRATION-GAP: some measurements are in the C library; nothing negotiates with them | 5a: 1,3; 5c: 4,5a/b | bidirectional measured setup |
+| 6 | Public API, adaptation, and ARQ | INTEGRATION-GAP: resending lost pieces is merged; adaptation and a stable interface not started | 4–5 | peer transport across changing cells |
+| 7 | Packaged held-out qualification | BENCH-SPIKE: a diagnostic file format is merged; packages and held-out testing not started | 1–6 | evidence-backed SDK defaults |
 | 8 | Single-stream waveform improvements | BENCH-SPIKES STOPPED; no integration | 5 | only a newly preregistered win may enter the bulk PHY |
 | 9 | N-mic diversity | N=2 LIBRARY-SHIPPED; N>2 PLANNED-SPIKE | 2–5 | verified input arrays |
 | 10 | Directional/fixed-3-ft rates | DEFERRED | 5–8 | separate range profiles |
@@ -201,17 +227,18 @@ fixture schema and initial raw/retained replay corpus here; every later spike
 extends that corpus, while Rank 7 owns withheld policy qualification and public
 corpus packaging.
 
-**Open defect — payload scrambling (recorded 2026-11-22, unscheduled).** The
-bulk codec has no scrambler, and the sparse, zero-padded frames tested decoded
-no blocks in digital loopback on all five registered profiles
-([NEGATIVE_FINDINGS entry 26](docs/NEGATIVE_FINDINGS.md)). The C batch contract
-zero-pads a short payload, the Swift binding rejects one, and the two need to
-agree. The cause is measured: an all-zero fill concentrates the data bins on one
+**Mostly solved — payload scrambling (recorded 2026-11-22, updated
+2026-12-24).** The five released profiles have no scrambler, and frames of
+zeros, or of a little data followed by zeros, decoded no blocks on them in
+digital loopback
+([NEGATIVE_FINDINGS entry 26](docs/NEGATIVE_FINDINGS.md)). The cause is measured: an all-zero fill concentrates the data bins on one
 constellation point and the transmitter's amplitude clip removes the resulting
 peaks. David chose on 2026-11-22 to add scrambled profiles under new IDs
-beside the existing five, which stay as released. The design is proposed in
-[docs/SCRAMBLER_PLAN.md](docs/SCRAMBLER_PLAN.md) and awaits his approval; no
-codec change has been made.
+beside the existing five, which stay as released. Profiles 6 to 15 are
+scrambled and accept a payload of any length up to a full frame
+([docs/SCRAMBLER_PLAN.md](docs/SCRAMBLER_PLAN.md)). On the five released
+profiles the caller should still fill a frame with varied bytes, because one
+that is mostly zeros can be lost.
 
 ## Rank 2 — Streaming bulk/bootstrap PHY and burst transmitter
 
@@ -1104,9 +1131,15 @@ successful masked mode remains labeled cover-dependent.
 
 ## Research tool — measured-channel replay simulator
 
-**Maturity:** PLANNED-SPIKE. Nothing is built. Not on the library critical
-path; it exists to screen candidates for ranks 8–11 before hardware time is
-spent.
+**Maturity:** BENCH-SPIKE, in `scratch/sim/`. Not on the library critical path;
+it exists to screen candidates for ranks 8–11 before hardware time is spent.
+The replay of one garage session agreed with the real result on whether a frame
+worked in 57 to 59 of 60 informative cases (depending on the crop), with still devices, and was poor at how many
+blocks arrive on marginal links
+([rooms and replay, 2026-12-24](docs/research/simulated-rooms-2026-12-24.md)).
+Synthetic echoes and random rooms
+([moving echoes](docs/research/moving-echoes-2026-12-24.md)) look for conditions
+that break the receiver, and their passes are not evidence.
 
 **Outcome:** replay the modem's transmit waveform through impulse responses,
 room tone and clock offsets that this project measured, for each microphone
@@ -1130,7 +1163,8 @@ carry an evidence class and support no product claim
 
 **Needs from hardware:** a pose sweep (face up, face down, upright, handheld),
 each with a sweep, a speaker-matrix capture and a short ladder, because replay
-cannot invent a pose nobody measured.
+cannot invent a pose nobody measured; and a phone moved by hand beside a still
+control, because no retained recording has a moving device.
 
 ## Explicit deferrals
 
@@ -1149,7 +1183,8 @@ cannot invent a pose nobody measured.
 
 ## Maintenance and external work
 
-- Keep `CHANGELOG.md`, `docs/NEGATIVE_FINDINGS.md`, the experiment ledger, and
+- Keep the changelog (`changelog.d/`, collected into `CHANGELOG.md` at a
+  release), `docs/NEGATIVE_FINDINGS.md`, the experiment ledger, and
   `scratch/hw20k/NOTES.md` current as spikes land or stop.
 - Extend golden vectors whenever a candidate is promoted; do not make a bench
   artifact a release dependency.

@@ -42,7 +42,7 @@ PPM_SET = (-60, -30, -8, 0, 8, 30, 60)
 MASTER_SEED = 2026113011
 ARTIFACTS = os.environ.get("CYRINX_GARAGE_ARTIFACTS", os.path.expanduser("~/dev/cyrinx-artifacts/garage"))
 RESULTS = os.path.join(HERE, "results")
-CACHE = os.environ.get("CYRINX_C3_11_CACHE", os.path.join("/tmp", "cyrinx-c3-11-channels.npz"))
+CACHE = os.environ.get("CYRINX_C3_11_CACHE", os.path.join("/tmp", "cyrinx-c3-11-channels-pre50.npz"))
 IR_HORIZON_MS = 500.0
 
 CONFIGS = ("dcss-legacy-band", "dcss-in-band", "mfsk")
@@ -136,7 +136,7 @@ def acq_events(rcv):
 
 
 # ------------------------------------------------------------------ channels
-def build_channel_cache(path=None):
+def build_channel_cache(path=None, pre_tap_ms=None):
     """Deconvolve the retained crosscal recordings once (measured responses + room tone)."""
     path = path or CACHE                      # run() moves CACHE into its staging directory
     import acquire
@@ -153,7 +153,8 @@ def build_channel_cache(path=None):
             cap = np.asarray(cap, float)
             if not np.any(cap):
                 continue
-            acq = acquire.deconvolve(cap, inv, SR, horizon_ms=IR_HORIZON_MS)
+            acq = acquire.deconvolve(cap, inv, SR, horizon_ms=IR_HORIZON_MS,
+                                     pre_tap_ms=acquire.CHANNEL_PRE_TAP_MS if pre_tap_ms is None else pre_tap_ms)
             key = f"{short}-{link}"
             arrays[f"ir:{key}"] = acq.ir
             arrays[f"tone:{key}"] = np.asarray(tone, float)
@@ -659,6 +660,7 @@ STAGE_ONLY = ("records.jsonl", "progress.json", "progress.json.tmp", "channels.n
 
 
 def fingerprint():
+    import acquire
     """Code and input hashes of a run, recorded in its manifest."""
     paths = [npz(s) for s in CROSSCAL + [SELFCAL] + LADDERS]
     code = ("preregistration.json", "spike.py", "dcss.py", "mfsk_stream.py")
@@ -667,7 +669,8 @@ def fingerprint():
         "scratch/garage/acquire.py", "scratch/hw20k/freqresp.py"]
     return {"code_sha256": {p: sha256_file(os.path.join(ROOT, p)) for p in code},
             "input_sha256": {os.path.basename(p): sha256_file(p) for p in paths if os.path.exists(p)},
-            "missing_inputs": missing_inputs()}
+            "missing_inputs": missing_inputs(),
+            "channel_pre_tap_ms": acquire.CHANNEL_PRE_TAP_MS}
 
 
 def read_records(stage):

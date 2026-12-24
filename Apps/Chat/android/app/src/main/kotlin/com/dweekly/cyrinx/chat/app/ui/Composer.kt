@@ -8,12 +8,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -21,6 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatPicture
 import com.dweekly.cyrinx.chat.ChatTestTags
 
 /**
@@ -33,12 +40,34 @@ import com.dweekly.cyrinx.chat.ChatTestTags
  * draft never loses it to a transient state change.
  */
 @Composable
-fun Composer(text: String, onTextChange: (String) -> Unit, enabled: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
+fun Composer(
+    text: String,
+    onTextChange: (String) -> Unit,
+    enabled: Boolean,
+    onSend: () -> Unit,
+    onSendContact: (ChatContact) -> Unit,
+    onOpeningPicker: () -> Unit,
+    pictureRecipient: () -> String?,
+    onSendPicture: (recipient: String, prepare: () -> ChatPicture?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val canSend = enabled && text.isNotEmpty()
+    var showsContactForm by rememberSaveable { mutableStateOf(false) }
+    if (showsContactForm) {
+        ContactFormSheet(canSend = enabled, onSend = onSendContact, onDismiss = { showsContactForm = false })
+    }
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        IconButton(
+            onClick = { showsContactForm = true },
+            enabled = enabled,
+            modifier = Modifier.testTag(ChatTestTags.CONTACT_BUTTON),
+        ) {
+            Icon(Icons.Filled.PersonAdd, contentDescription = "Send your contact card")
+        }
+        PictureButton(enabled = enabled, onOpeningPicker = onOpeningPicker, recipient = pictureRecipient, onSend = onSendPicture)
         OutlinedTextField(
             value = text,
             onValueChange = onTextChange,

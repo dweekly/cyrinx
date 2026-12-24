@@ -62,6 +62,28 @@ struct LiveChatTransportClientTests {
             ])
     }
 
+    @Test("a contact card crosses in both directions; a bad one is refused before the link sees it")
+    func contactCard() async throws {
+        let port = ScriptedLinkPort()
+        let client = try await connected(port)
+        let card = ChatContent.contact(ChatContact(name: "Ada", phones: ["+1 555 0100"]))
+        _ = try await client.send(content: card)
+        let payload = try #require(port.sent.first).payload
+        #expect(try ChatEnvelopeCodec.decode(Data(payload)).content == card)
+        await #expect(throws: (any Error).self) {
+            try await client.send(content: .contact(ChatContact(name: "")))
+        }
+        #expect(port.sent.count == 1)
+        port.mailbox.append((1, Script.envelope(sequence: 1, content: card)))
+        client.pumpOnce()
+        await client.stop()
+        let received = await allEvents(client).compactMap { kind -> ChatContent? in
+            if case .messageReceived(let message) = kind { return message.content }
+            return nil
+        }
+        #expect(received == [card])
+    }
+
     @Test("a receipt for different bytes is not delivery")
     func receiptHashMismatch() async throws {
         let port = ScriptedLinkPort()
@@ -203,6 +225,11 @@ struct LiveChatTransportClientTests {
         await #expect(throws: LiveChatTransportError.linkBusyWithAnotherPeer) {
             try await client.connect(toPeer: Script.peerHex)
         }
+        // A message for the device that was connected before does not go to this one.
+        await #expect(throws: LiveChatTransportError.linkBusyWithAnotherPeer) {
+            try await client.send(content: .text("x"), onlyTo: Script.peerHex)
+        }
+        _ = try await client.send(content: .text("x"), onlyTo: "01020304")
         await client.stop()
         await #expect(throws: ChatSimulatedTransportError.terminal) { try await client.start() }
     }

@@ -14,19 +14,40 @@ public struct BulkPHY: Sendable {
     /// Uniform bit-loading configuration (every data subcarrier carries
     /// `bitsPerBin` bits). Mixed per-bin loading arrives with the adaptive
     /// sounder. Defaults to the stable Cyrinx 1.x 16-QAM r3/4 control profile.
+    ///
+    /// Sender and receiver must use the same values, except `amplitude` and `clipSigma`, which only
+    /// shape what is sent.
     public struct Configuration: Sendable {
+        /// Lower edge of the band, in hertz. Only tones inside the band are used, pilots included.
         public var lowFrequencyHz: Double
+        /// Upper edge of the band, in hertz.
         public var highFrequencyHz: Double
+        /// One tone in this many carries a known pattern, which the receiver uses to measure the
+        /// room. A larger number leaves more tones for data and measures less finely.
         public var pilotEvery: Int
+        /// Bits each data tone carries per symbol: 1, 2, 4, 6 or 8. More is faster and more fragile.
         public var bitsPerBin: Int
+        /// Error-correction rate: "1/2", "2/3", "3/4" or "5/6". Checksums and padding take a little
+        /// more, so slightly less than this fraction of the bits sent is payload.
         public var rate: String
+        /// Data symbols in one frame. More makes a longer frame that spends less of itself on setup.
         public var symbolCount: Int
+        /// Samples in one symbol before the guard. Tones are `sampleRate / fftSize` hertz apart.
         public var fftSize: Int
+        /// Guard in samples before each symbol. It reduces interference from echoes of the symbol
+        /// before.
         public var cyclicPrefix: Int
+        /// Samples per second.
         public var sampleRate: Int
+        /// Peak level of the frame, above 0 and up to 1. Louder is not always better: a small speaker
+        /// distorts.
         public var amplitude: Double
+        /// Peaks of the data signal above this many standard deviations are clipped; above 0 and up to
+        /// 10. The sweep at the start is not clipped.
         public var clipSigma: Double
+        /// Start frequency of the sweep that marks the start of a frame, in hertz. 0 means 2,000.
         public var chirpF0: Double
+        /// End frequency of that sweep, in hertz. 0 means 16,000.
         public var chirpF1: Double
 
         public init(
@@ -227,10 +248,15 @@ public struct BulkPHY: Sendable {
     /// Derived frame geometry: how many payload bytes a frame carries and how
     /// many samples it spans.
     public struct Geometry: Sendable {
+        /// Bytes of data in one frame; `encode` takes exactly this many.
         public let payloadBytes: Int
+        /// Blocks of 256 data bytes in one frame, each with its own checksum.
         public let blockCount: Int
+        /// Length of one frame in samples.
         public let frameSamples: Int
+        /// Coded bits in one symbol, before error correction is removed.
         public let bitsPerSymbol: Int
+        /// Tones in use, pilots included.
         public let usedBins: Int
     }
 
@@ -288,9 +314,16 @@ public struct BulkPHY: Sendable {
 
     /// Result of decoding a captured frame.
     public struct Decoded: Sendable {
+        /// The whole frame's bytes, blocks that failed their checksum included. When `isComplete` is
+        /// false this result does not say which those are. `BatchPHY.decode` does, for a frame sent
+        /// with one of its profiles.
         public let payload: Data
+        /// Blocks whose checksum matched.
         public let blocksOK: Int
+        /// Blocks in the frame.
         public let blockCount: Int
+        /// Error vector magnitude as a fraction: how far the received pilot tones, whose values are
+        /// known, landed from where they should.
         public let evmRMS: Double
         /// Automatic-diversity evidence, or nil for mono and unconditional MRC decoding.
         public let automaticDiversity: AutomaticDiversityDiagnostics?

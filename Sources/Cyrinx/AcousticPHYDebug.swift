@@ -3,9 +3,14 @@ import Foundation
 /// Decoded acoustic frame metadata for offline interoperability testing.
 public struct AcousticPHYDecodeResult: Sendable {
     public let frame: Data
+    /// Signal-to-noise ratio of the frame's preamble, in dB.
     public let snrDB: Float
+    /// Error vector magnitude of the preamble, in percent. Lower is cleaner.
     public let evmPct: Float
+    /// A guess at the packet error rate, 0 to 1, from how well the preamble matched. No packets
+    /// are counted.
     public let per2s: Float
+    /// Always false: this decoder does not set it.
     public let crcFail: Bool
 
     init(decoded: AcousticDecodedFrame) {

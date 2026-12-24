@@ -15,16 +15,18 @@ import com.dweekly.cyrinx.chat.app.ui.ChatScreen
 import com.dweekly.cyrinx.chat.app.ui.ChatTheme
 
 /**
- * Single-activity host, per the design brief's small-sample-app scope. Reads
+ * The chat screen, by sound or as a demonstration; [StartActivity] is the screen before it. Reads
  * `chat.scenario`/`chat.seed`/`chat.simulated` from this Activity's own
  * launching `Intent` extras (CONTRACT.md section 5: "Android: instrumentation
  * args / `Intent` extras with the identical keys, e.g. `am start -e
  * chat.scenario happyPair`").
  *
- * Live mode (`-e chat.simulated false`, debuggable builds only; Apps/Chat/LIVE.md) asks for the
- * microphone through the system permission dialog before any audio opens, keeps the screen on
- * while it runs, and ends the live session when the app leaves the foreground (not on rotation),
- * so no audio thread outlives the visible activity.
+ * Live mode (`-e chat.simulated false`; Apps/Chat/LIVE.md) starts when the person chooses it in
+ * [StartActivity], or from the adb shell in debuggable builds. The microphone permission comes
+ * before any audio opens, and the screen stays on while the session runs. The session survives a
+ * rotation and a short time in the background ([ChatViewModel.BACKGROUND_GRACE_MS], or
+ * [ChatViewModel.SYSTEM_SCREEN_GRACE_MS] after opening a system screen), then ends. Ending lets
+ * the last sound play out, so the audio closes a moment later.
  */
 class MainActivity : ComponentActivity() {
     private val launchConfig by lazy { ChatLaunchConfig.fromIntent(intent) }
@@ -33,7 +35,7 @@ class MainActivity : ComponentActivity() {
         ChatViewModelFactory(
             launchConfig,
             this,
-            if (live) LiveChatBench.fromExtras { key -> intent?.extras?.getString(key) } else null,
+            if (liveFromShell) LiveChatBench.fromExtras { key -> intent?.extras?.getString(key) } else null,
             liveTrusted = live,
         )
     }
@@ -47,20 +49,26 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    /** Live mode and its bench run start only from a trusted launch: a debuggable build AND the
+    /** Live mode starts only from a trusted launch: the person's own tap in [StartActivity], whose
+     * alias other apps cannot start, or the adb shell ([liveFromShell]). */
+    private val live: Boolean by lazy {
+        !launchConfig.simulated && (intent?.component?.className == LaunchChoice.SOUND_CHAT || liveFromShell)
+    }
+
+    /** The bench run, too, needs a launch from the shell: a debuggable build AND the
      * shell-only property `debug.cyrinx.chat.live` set to 1 (`adb shell setprop`) AND a launch
      * through the shell-only `.LiveLaunch` alias. The exported launcher cannot be driven into
-     * recording or sending by another app's intent. Read once, so teardown never depends on a
-     * property changed later. */
-    private val live: Boolean by lazy {
+     * recording or sending by another app's intent. Only starting depends on this: a rotation reads
+     * the property again, so teardown asks the view model instead ([ChatViewModel.isLive]). */
+    private val liveFromShell: Boolean by lazy {
         !launchConfig.simulated && ChatViewModelFactory.isDebuggable(this) && fromLiveLaunch(intent) &&
             trustedLiveLaunch()
     }
 
     /** The debug-only alias `.LiveLaunch` (debug manifest) is protected by the DUMP permission,
-     * which the adb shell holds and ordinary apps cannot: only it may start live mode. */
+     * which the adb shell holds and ordinary apps cannot: only it may start a bench run. */
     private fun fromLiveLaunch(intent: android.content.Intent?) =
-        intent?.component?.className == "$packageName.LiveLaunch"
+        intent?.component?.className == LaunchChoice.LIVE_LAUNCH
 
     private fun trustedLiveLaunch(): Boolean =
         try {
@@ -70,11 +78,13 @@ class MainActivity : ComponentActivity() {
             false
         }
 
-    /** singleTask: a later launch with chat arguments replaces this session with a fresh one. */
+    /** singleTask: a later start arrives here, and may replace this session with a fresh activity and
+     * view model. See [LaunchChoice.replacesSession]. */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        val keys = intent.extras?.keySet().orEmpty()
-        if (fromLiveLaunch(intent) && keys.any { it.startsWith("chat.") }) {
+        val hasChatArguments = intent.extras?.keySet().orEmpty().any { it.startsWith("chat.") }
+        val ended = viewModel.uiState.value.liveEnded
+        if (LaunchChoice.replacesSession(intent.component?.className, hasChatArguments, viewModel.isLive, ended)) {
             finish()
             startActivity(intent)
         }
@@ -82,14 +92,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android ended the process and brings the screen back: the session is gone, and a new one
+        // needs the person's tap. A rotation keeps its session, held in the non-configuration instance.
+        if (live && !liveFromShell && savedInstanceState != null && lastNonConfigurationInstance == null) {
+            finish()
+            return
+        }
         enableEdgeToEdge()
         setContent {
             ChatTheme {
-                ChatScreen(viewModel = viewModel)
+                ChatScreen(viewModel = viewModel, onLeave = ::finish)
             }
         }
-        if (live) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (liveFromShell) {
             // A trusted live launch shows over the lock screen and wakes the display, as the HIL
             // app does: behind the keyguard the activity stops at once and its session would end
             // (the first bench run with diagnostics showed exactly that).
@@ -102,6 +117,8 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
                 )
             }
+        }
+        if (live) {
             val granted =
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
@@ -115,11 +132,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (live) viewModel.onForegrounded()
+        if (viewModel.isLive) viewModel.onForegrounded()
     }
 
     override fun onStop() {
         super.onStop()
-        if (live && !isChangingConfigurations) viewModel.onBackgrounded()
+        if (viewModel.isLive && !isChangingConfigurations) viewModel.onBackgrounded()
     }
 }

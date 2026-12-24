@@ -86,7 +86,11 @@ public struct VDSPDCSSConfig: Sendable {
 
 /// vDSP-backed modulators and demodulators for ultrasonic waveforms.
 public enum VDSPPHY {
-    /// Maps payload bytes to OFDM frames with arbitrary mode and returns real-valued waveform samples.
+    /// Maps payload bytes to OFDM frames and returns real-valued waveform samples.
+    ///
+    /// `mode` is 1 for QPSK, 2 for 16-QAM or 3 for 64-QAM; any other value means QPSK. The mode is
+    /// not sent, so the receiver must use the same one. A payload over 65,535 bytes is cut to that
+    /// without an error.
     public static func modulateOFDM(
         payload: [UInt8],
         mode: UInt8,
@@ -99,7 +103,14 @@ public enum VDSPPHY {
         #endif
     }
 
-    /// Demodulates real-valued OFDM waveform samples of arbitrary mode back into payload bytes.
+    /// Demodulates real-valued OFDM waveform samples back into payload bytes, with `mode` as for
+    /// `modulateOFDM`.
+    ///
+    /// `samples` must start at the first sample of the waveform: nothing here searches for it, and
+    /// there is no checksum. The decoder tries eight orientations of the signal and takes the first
+    /// whose length field fits, so damaged input can come back as wrong bytes rather than an error.
+    /// With `expectedLength` it prefers one of that length, but when none matches it can still return
+    /// another length: check the count and the content yourself.
     public static func demodulateOFDM(
         samples: [Float],
         mode: UInt8,

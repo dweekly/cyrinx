@@ -1,4 +1,5 @@
 import CCyrinx
+import CLinkChannel
 import Foundation
 
 /// One `cyrinx_link_t` and everything a test needs to read from it.
@@ -26,7 +27,9 @@ final class LinkEndpoint {
 
     func render(_ count: Int) {
         let start = rendered.count
-        rendered.append(contentsOf: repeatElement(0, count: count))
+        // An array, not `repeatElement`: unoptimized, that appends one sample at a time.
+        rendered += [Float](repeating: 0, count: count)
+        guard !speakerStalled else { return }
         rendered.withUnsafeMutableBufferPointer { buffer in
             _ = cyrinx_link_render(link, buffer.baseAddress! + start, count)
         }
@@ -41,8 +44,13 @@ final class LinkEndpoint {
     var channelCount = 1
     /// When false, events stay in the link's queue (to exercise its overflow).
     var pollsEvents = true
+    /// When true the worker is stalled: audio goes on, the link is not serviced.
+    var stalled = false
+    /// When true the speaker asks for nothing (silence is heard) while the microphone goes on.
+    var speakerStalled = false
 
     func service() {
+        guard !stalled else { return }
         _ = cyrinx_link_service(link)
         guard pollsEvents else { return }
         var event = cyrinx_link_event_t()
@@ -200,40 +208,30 @@ final class LinkVirtualChannel {
         return Float((-2 * log(u1)).squareRoot() * cos(2 * Double.pi * u2))
     }
 
-    /// The far end's rendering at fractional position `t` of its clock, 0 outside what exists.
-    private func sample(_ source: UnsafeBufferPointer<Float>, at t: Double, lost: [Range<Int>]) -> Float {
-        guard t >= 0 else { return 0 }
-        let i = Int(t)
-        guard i + 1 < source.count else { return 0 }
-        if !lost.isEmpty {
-            for span in lost where span.contains(i) || span.contains(i + 1) { return 0 }
-        }
-        let frac = Float(t - Double(i))
-        return source[i] * (1 - frac) + source[i + 1] * frac
-    }
-
-    // swiftlint:disable:next function_parameter_count
-    private func captureFor(
-        _ own: UnsafeBufferPointer<Float>, far: UnsafeBufferPointer<Float>, start: Int, count: Int,
-        farRate: Double, lost: [Range<Int>], noiseOffset: Int
+    /// What one end's microphone hears during the step just rendered.
+    private func capture(
+        _ own: LinkEndpoint, far: LinkEndpoint, farRate: Double, lost: [Range<Int>], noiseOffset: Int
     ) -> [Float] {
+        let spans = lost.map {
+            cyrinx_test_lost_span_t(first: Int64($0.lowerBound), end: Int64($0.upperBound))
+        }
+        let count = options.chunk
         var out = [Float](repeating: 0, count: count)
-        let mask = Self.noiseLength - 1
-        for k in 0..<count {
-            let n = start + k
-            var value: Float = 0
-            let direct = Double(n - options.delay) * farRate
-            value += options.gain * sample(far, at: direct, lost: lost)
-            let echo = Double(n - options.delay - options.echoDelay) * farRate
-            value += options.echoGain * sample(far, at: echo, lost: lost)
-            let selfIndex = n - options.selfDelay
-            if selfIndex >= 0 && selfIndex < own.count {
-                value += options.selfGain * own[selfIndex]
+        own.rendered.withUnsafeBufferPointer { own in
+            far.rendered.withUnsafeBufferPointer { far in
+                noise.withUnsafeBufferPointer { noise in
+                    var air = cyrinx_test_link_air_t(
+                        own: own.baseAddress, own_count: Int64(own.count), far: far.baseAddress,
+                        far_count: Int64(far.count), far_rate: farRate, noise: noise.baseAddress,
+                        noise_mask: Int64(noise.count - 1), noise_offset: Int64(noiseOffset),
+                        delay: Int64(options.delay), echo_delay: Int64(options.echoDelay),
+                        self_delay: Int64(options.selfDelay), gain: options.gain,
+                        echo_gain: options.echoGain, self_gain: options.selfGain,
+                        noise_rms: options.noiseRMS)
+                    cyrinx_test_link_capture(
+                        &air, spans, spans.count, Int64(position - count), Int64(count), &out)
+                }
             }
-            if options.noiseRMS > 0 {
-                value += options.noiseRMS * noise[(n + noiseOffset) & mask]
-            }
-            out[k] = value
         }
         return out
     }
@@ -242,24 +240,12 @@ final class LinkVirtualChannel {
         let count = options.chunk
         a.render(count)
         b.render(count)
-        let start = position
         position += count
         let rateBtoA = 1.0 + options.clockPPM * 1e-6
         let rateAtoB = 1.0 / rateBtoA
-        let captureA = a.rendered.withUnsafeBufferPointer { own in
-            b.rendered.withUnsafeBufferPointer { far in
-                captureFor(
-                    own, far: far, start: start, count: count, farRate: rateBtoA, lost: lostSpansFromB,
-                    noiseOffset: 0)
-            }
-        }
-        let captureB = b.rendered.withUnsafeBufferPointer { own in
-            a.rendered.withUnsafeBufferPointer { far in
-                captureFor(
-                    own, far: far, start: start, count: count, farRate: rateAtoB, lost: lostSpansFromA,
-                    noiseOffset: 40503)
-            }
-        }
+        let captureA = capture(a, far: b, farRate: rateBtoA, lost: lostSpansFromB, noiseOffset: 0)
+        let captureB = capture(
+            b, far: a, farRate: rateAtoB, lost: lostSpansFromA, noiseOffset: 40503)
         var mixedB = captureB
         if injectedB < injectIntoB.count {
             for k in 0..<count where injectedB < injectIntoB.count {
@@ -267,8 +253,8 @@ final class LinkVirtualChannel {
                 injectedB += 1
             }
         }
-        a.capture(captureA)
-        b.capture(mixedB)
+        a.capture(a.channelCount == 2 ? captureA.flatMap { [$0, $0] } : captureA)
+        b.capture(b.channelCount == 2 ? mixedB.flatMap { [$0, $0] } : mixedB)
         a.service()
         b.service()
     }

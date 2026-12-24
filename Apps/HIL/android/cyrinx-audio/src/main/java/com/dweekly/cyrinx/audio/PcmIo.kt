@@ -30,7 +30,7 @@ interface PcmCapture {
     /** Frames the platform has captured since start, at its latest timestamp, or -1. */
     fun framePosition(): Long
 
-    /** True once after the platform reported a routing change. */
+    /** True once after the platform reported one or more routing changes. */
     fun consumeRouteChange(): Boolean
 
     fun stop()
@@ -45,10 +45,16 @@ interface PcmCapture {
     }
 }
 
-/** A PCM sink the render thread writes. [write] must not allocate. */
+/**
+ * A PCM sink the render thread writes. Implementations: [AudioTrackRender] (the speaker) and
+ * [FilePcmRender]. [write], [framePosition], [underrunCount] and [consumeRouteChange] run on the
+ * render thread and must not allocate.
+ */
 interface PcmRender {
     val sampleRate: Int
     val encoding: PcmEncoding
+
+    /** Most frames the platform holds between a write and the speaker; 0 when not applicable. */
     val bufferFrames: Int
 
     fun start()
@@ -62,8 +68,10 @@ interface PcmRender {
     /** The platform's cumulative underrun count, or -1. */
     fun underrunCount(): Int
 
+    /** True once after the platform reported one or more routing changes. */
     fun consumeRouteChange(): Boolean
 
+    /** Stop at once. [AudioTrackRender] discards sound it has accepted but not yet played. */
     fun stop()
 
     fun release()

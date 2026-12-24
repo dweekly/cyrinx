@@ -2,6 +2,25 @@ import CCyrinx
 import CyrinxChatLive
 import Foundation
 
+/// The sound formats (profiles) one end of a chat sends in and listens for. Every kind of device
+/// listens for what every kind sends, so any two can find each other (issue #230).
+public struct ChatLinkProfiles: Sendable, Equatable {
+    public var tx: UInt32
+    public var rx: UInt32
+    /// A second profile to listen for, or 0 for none.
+    public var secondRx: UInt32
+
+    public init(tx: UInt32, rx: UInt32, secondRx: UInt32) {
+        self.tx = tx
+        self.rx = rx
+        self.secondRx = secondRx
+    }
+
+    public static let mac = ChatLinkProfiles(tx: 12, rx: 14, secondRx: 12)
+    /// What the Android chat uses (`LiveLinkPort.kt`), for a simulated phone.
+    public static let phone = ChatLinkProfiles(tx: 14, rx: 12, secondRx: 14)
+}
+
 /// A `LinkPort` over one C live link (`cyrinx_link_t`). Worker calls only; whoever drives the
 /// link's clock (the Mac's audio devices, or `JoinedLinkPair`) is stopped by `shutdown()` through
 /// the closure given to `onShutdown` before the link is destroyed.
@@ -13,24 +32,25 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
     private var eventScratch = cyrinx_link_event_t()
 
     /// The link configuration the chat uses: the frame bearer (the one that has crossed the air),
-    /// a message limit sized to one chat envelope with room to spare, and the C defaults otherwise.
-    public static func chatConfig(txProfile: UInt32, rxProfile: UInt32, channels: Int, seed: UInt64)
+    /// a message limit sized to one chat envelope, and the C defaults otherwise.
+    public static func chatConfig(profiles: ChatLinkProfiles, channels: Int, seed: UInt64)
         -> cyrinx_link_config_t
     {
         var config = cyrinx_link_config_t()
         cyrinx_link_config_init(&config)
         config.bearer = CYRINX_LINK_BEARER_FRAME
-        config.tx_profile_id = txProfile
-        config.rx_profile_id = rxProfile
+        config.tx_profile_id = profiles.tx
+        config.rx_profile_id = profiles.rx
+        config.second_rx_profile_id = profiles.secondRx
         config.channel_count = UInt32(channels)
         config.random_seed = seed
         config.max_message_bytes = UInt32(chatMaxMessageBytes)
         return config
     }
 
-    /// Twice the largest chat envelope (2,126 bytes): the adapter refuses anything larger before it
-    /// reaches the link, and the receiver drops it before decoding.
-    public static let chatMaxMessageBytes = 4096
+    /// Room for the largest chat envelope, a picture part of 32,139 bytes: the adapter refuses
+    /// anything larger before it reaches the link, and the receiver drops it before decoding.
+    public static let chatMaxMessageBytes = 32_768
 
     public init(config: cyrinx_link_config_t) throws(CLinkPortError) {
         var config = config

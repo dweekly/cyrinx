@@ -33,11 +33,16 @@
 # or package revisions) it was installed from, written last. `install` and `shell` reuse an entry
 # whose pin matches this checkout's and reinstall any other. `github` always installs into a
 # directory that did not exist before the call, so a job runs only tools it unpacked itself from
-# verified archives.
+# verified archives, with one exception. Building swift-format takes seven minutes, so the built
+# program is kept in $CYRINX_BUILT_DIR (default ~/.cache/cyrinx-ci/built, also restored by the
+# workflow), named by the digest of everything it was built from. It has no published digest to
+# check it against. It only formats and checks source, in a job with no secrets and a read-only
+# token, and GitHub does not let a pull request write a cache that main or another one reads.
 set -euo pipefail
 
 TOOLS="${CYRINX_TOOLCHAIN_DIR:-$HOME/.cache/cyrinx-ci/tools}"
 DOWNLOADS="${CYRINX_DOWNLOAD_DIR:-$HOME/.cache/cyrinx-ci/downloads}"
+BUILT="${CYRINX_BUILT_DIR:-$HOME/.cache/cyrinx-ci/built}"
 
 SWIFT_VERSION="6.4.2"
 SWIFT_URL="https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz"
@@ -170,15 +175,27 @@ install_jdk() { archive "$(jdk_dir)" "$JDK_URL" "$JDK_SHA256"; }
 install_kotlin() { archive "$(kotlin_dir)" "$KOTLIN_URL" "$KOTLIN_SHA256"; }
 
 install_static() {
-    local bin
+    local bin built
     install_swift
     if ! current "$(format_dir)" "$(format_pin)"; then
-        unpack "$(format_dir)" "$SWIFT_FORMAT_URL" "$SWIFT_FORMAT_SHA256"
-        echo "building swift-format $SWIFT_FORMAT_VERSION" >&2
-        cp "$SWIFT_FORMAT_RESOLVED" "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION/Package.resolved"
-        (cd "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION" &&
-            PATH="$(swift_bin):$PATH" swift build -c release --product swift-format \
-                --only-use-versions-from-resolved-file --disable-experimental-prebuilts >&2)
+        built="$BUILT/swift-format-$(format_pin | sha256sum | cut -c1-64)"
+        # It loads the Swift libraries by path, so run it before trusting that it works here.
+        if [ -x "$built" ] && [ "$("$built" --version 2>/dev/null)" = "$SWIFT_FORMAT_VERSION" ]; then
+            echo "reusing the built swift-format $SWIFT_FORMAT_VERSION" >&2
+            rm -rf "$(format_dir)" "$(format_dir).pin"
+            mkdir -p "$(dirname "$(format_bin)")"
+            cp "$built" "$(format_bin)"
+        else
+            unpack "$(format_dir)" "$SWIFT_FORMAT_URL" "$SWIFT_FORMAT_SHA256"
+            echo "building swift-format $SWIFT_FORMAT_VERSION" >&2
+            cp "$SWIFT_FORMAT_RESOLVED" "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION/Package.resolved"
+            (cd "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION" &&
+                PATH="$(swift_bin):$PATH" swift build -c release --product swift-format \
+                    --only-use-versions-from-resolved-file --disable-experimental-prebuilts >&2)
+            mkdir -p "$BUILT"
+            cp "$(format_bin)" "$built.tmp"
+            mv "$built.tmp" "$built"
+        fi
         seal "$(format_dir)" "$(format_pin)"
     fi
     archive "$TOOLS/swiftlint-$SWIFTLINT_VERSION" "$SWIFTLINT_URL" "$SWIFTLINT_SHA256"

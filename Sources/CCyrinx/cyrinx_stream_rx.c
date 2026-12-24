@@ -148,8 +148,13 @@ struct cyrinx_stream_rx {
     uint64_t peak;
     int secondary_peak; /* PEAK_PENDING: peak found on a secondary channel, primary check due */
     uint64_t preroll;   /* FRAME_PENDING: extra decode lead, SRX_PREROLL when the primary did not confirm */
+    int has_last_frame; /* the four last_* fields describe a frame */
+    int paired;         /* set once by the live link: hold after a frame with no valid block */
+    int held;           /* paired: no search or decode until the link releases it */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
+    cyrinx_internal_stream_rx_cut_fn on_cut;
+    void *on_cut_context;
     uint64_t suppressed_candidates;
     uint64_t suppressed_duplicates;
     uint32_t reacquiring;
@@ -393,6 +398,8 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->peak = 0;
     rx->secondary_peak = 0;
     rx->preroll = 0;
+    rx->has_last_frame = 0;
+    rx->held = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
     rx->suppressed_candidates = 0;
@@ -948,6 +955,13 @@ static void srx_resume_after(cyrinx_stream_rx_t *rx, uint64_t pos) {
     rx->preroll = 0;
 }
 
+/* First sample of the pending frame's decode window. */
+static uint64_t srx_window_start(const cyrinx_stream_rx_t *rx) {
+    uint64_t lead = SRX_LEAD + rx->preroll;
+    uint64_t start = rx->peak > lead ? rx->peak - lead : 0;
+    return start < rx->hist_start ? rx->hist_start : start;
+}
+
 /* Whether a decoded candidate duplicates the frame delivered last: every one of
  * its CRC-valid blocks (at least one) was also valid there and carries the same
  * bytes. A candidate with a valid block the delivered frame lacked brings data
@@ -974,16 +988,17 @@ static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, const uint8_t *payl
 }
 
 /* Decode the pending frame over [peak - LEAD, end) and queue the FRAME event.
+ * With `cut_short` the audio ended before the frame's nominal length: the
+ * candidate is settled only when a CRC-valid block proves a frame, and
+ * otherwise left pending with *out_settled = 0 for the caller to abandon.
  * A status other than OK or ERR_DECODE (the decoder could not run, for example
  * for want of memory) is returned without queuing anything or moving on, so
  * the caller can retry the same frame. */
-static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end) {
+static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end, int cut_short,
+                                            int *out_settled) {
     srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
-    uint64_t lead = SRX_LEAD + rx->preroll;
-    uint64_t start = rx->peak > lead ? rx->peak - lead : 0;
-    if (start < rx->hist_start) {
-        start = rx->hist_start;
-    }
+    *out_settled = 0;
+    uint64_t start = srx_window_start(rx);
     uint32_t slot = 0;
     cyrinx_stream_rx_event_t *event = srx_queue_tail(rx, &slot);
     uint8_t *payload = rx->event_payload + (size_t)slot * rx->payload_bytes;
@@ -1029,9 +1044,14 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
      * nominal end: a transmission can stop early and the next frame start
      * inside the nominal span. */
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
+    if (cut_short && valid == 0) {
+        return CYRINX_STATUS_OK;
+    }
+    *out_settled = 1;
+    /* A frame recovered from audio that was cut short ends where the audio does. */
+    uint64_t frame_end = cut_short ? end : rx->peak + rx->frame_samples;
     srx_resume_after(rx, rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
-    if (rx->frames_delivered > 0 && rx->peak >= rx->last_frame_start &&
-        rx->peak + SRX_LEAD < rx->last_frame_end) {
+    if (rx->has_last_frame && rx->peak >= rx->last_frame_start && rx->peak + SRX_LEAD < rx->last_frame_end) {
         if (valid == 0) {
             /* Inside the span of a delivered frame with no CRC-valid block of
              * its own: an echo of that frame (or a correlation in its data),
@@ -1054,7 +1074,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     event->blocks_total = rx->n_blocks;
     event->blocks_ok = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
     event->frame_start_sample = rx->peak;
-    event->frame_end_sample = rx->peak + rx->frame_samples;
+    event->frame_end_sample = frame_end;
     event->window_start_sample = start;
     event->window_end_sample = end;
     event->payload_bytes = status == CYRINX_STATUS_OK ? result.payload_bytes_produced : 0;
@@ -1072,8 +1092,10 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     if (rx->reacquiring && rx->peak >= rx->reacquire_from) {
         rx->reacquiring = 0;
     }
+    rx->held = rx->paired && valid == 0;
+    rx->has_last_frame = 1;
     rx->last_frame_start = rx->peak;
-    rx->last_frame_end = rx->peak + rx->frame_samples;
+    rx->last_frame_end = frame_end;
     memcpy(rx->last_payload, payload, (size_t)rx->payload_bytes);
     memcpy(rx->last_validity, validity, rx->n_blocks);
     return CYRINX_STATUS_OK;
@@ -1128,6 +1150,50 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
     return 1;
 }
 
+/* ---------------- Beside a receiver of another profile (cyrinx_link.c) ---------------- */
+
+void cyrinx_internal_stream_rx_pair(cyrinx_stream_rx_t *rx) {
+    rx->paired = 1;
+}
+
+bool cyrinx_internal_stream_rx_release(cyrinx_stream_rx_t *rx) {
+    bool was_held = rx->held != 0;
+    rx->held = 0;
+    return was_held;
+}
+
+bool cyrinx_internal_stream_rx_may_read(const cyrinx_stream_rx_t *rx, uint64_t start) {
+    uint64_t next = rx->search_pos;
+    if (cyrinx_internal_stream_rx_candidate(rx, &next) && rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING &&
+        rx->channels > 1) {
+        /* The primary's chirp can lie this far before the secondary's trigger. */
+        uint64_t back = SRX_LEAD + SRX_PREROLL;
+        next = next > back ? next - back : 0;
+    }
+    return next <= start || next - start <= SRX_PEAK_LAGS;
+}
+
+void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t start, uint64_t end) {
+    /* A block of the frame was valid, so it went on past its chirp and guard:
+     * a chirp found there is its echo, not the start of another frame. */
+    uint64_t resume = start + SRX_CHIRP_LEN + (uint64_t)CYRINX_BULK_GUARD;
+    if (rx->has_last_frame && rx->last_frame_start >= resume) {
+        return;
+    }
+    rx->has_last_frame = 1;
+    rx->last_frame_start = start;
+    rx->last_frame_end = end;
+    memset(rx->last_validity, 0, rx->n_blocks); /* nothing of it was delivered here: no duplicates */
+    uint64_t pending = 0;
+    if (cyrinx_internal_stream_rx_candidate(rx, &pending)) {
+        if (pending + SRX_PEAK_LAGS >= start && pending < resume) {
+            srx_resume_after(rx, resume);
+        }
+    } else if (rx->search_pos < resume && resume <= srx_hist_end(rx)) {
+        rx->search_pos = resume;
+    }
+}
+
 /* Give up a pending detection, keeping the scan moving past it. */
 static void srx_abandon_pending(cyrinx_stream_rx_t *rx) {
     if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
@@ -1155,7 +1221,9 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
         }
         int at_gap = gap != NULL && read == gap->stored_index;
 
-        if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
+        if (rx->held) {
+            /* Paused: nothing is searched or decoded, but audio still leaves the ring. */
+        } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
             uint64_t after = hist_end - rx->peak; /* peak <= hist_end in this state */
             /* An unconfirmed secondary peak can precede the primary's frame by up
              * to the peak search span, so its tail is that much longer. */
@@ -1167,7 +1235,8 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                     return CYRINX_STATUS_ERR_BUSY;
                 }
                 uint64_t end = full ? rx->peak + rx->frame_samples + tail : hist_end;
-                cyrinx_abi_status_t status = srx_decode_frame(rx, end);
+                int settled = 0;
+                cyrinx_abi_status_t status = srx_decode_frame(rx, end, 0, &settled);
                 if (status != CYRINX_STATUS_OK) {
                     return status;
                 }
@@ -1189,6 +1258,9 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             uint64_t avail = limit - read;
             if (rx->hist_len + avail > rx->hist_cap) {
                 srx_compact(rx);
+            }
+            if (rx->hist_len == rx->hist_cap && rx->held) {
+                return CYRINX_STATUS_OK; /* the ring keeps the rest */
             }
             if (rx->hist_len == rx->hist_cap) {
                 /* Not reachable with the enforced minimum history; kept so a
@@ -1216,10 +1288,32 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             continue;
         }
 
-        if (at_gap) {
+        if (at_gap && !rx->held) {
             if (srx_queue_full(rx)) {
                 rx->process_blocked += 1;
                 return CYRINX_STATUS_ERR_BUSY;
+            }
+            /* The frame can be whole although its nominal length does not fit
+             * before the gap: a sender whose clock runs fast plays it in fewer
+             * samples, and an unconfirmed secondary peak can lie after the
+             * primary's. Try it when the window can hold a frame. */
+            if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING &&
+                hist_end - srx_window_start(rx) >= rx->frame_samples) {
+                int settled = 0;
+                cyrinx_abi_status_t status = srx_decode_frame(rx, hist_end, 1, &settled);
+                if (status != CYRINX_STATUS_OK) {
+                    return status;
+                }
+                if (settled) {
+                    continue;
+                }
+            }
+            uint64_t start = 0, resume = 0;
+            if (rx->on_cut != NULL && cyrinx_internal_stream_rx_candidate(rx, &start) &&
+                rx->on_cut(rx->on_cut_context, start, rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING,
+                           &resume)) {
+                cyrinx_internal_stream_rx_dismiss(rx, resume);
+                continue;
             }
             srx_abandon_pending(rx);
             uint32_t slot = 0;
@@ -1273,6 +1367,33 @@ cyrinx_abi_status_t cyrinx_stream_rx_drain(cyrinx_stream_rx_t *rx, cyrinx_stream
     rx->ev_head = (rx->ev_head + 1) % rx->max_events;
     rx->ev_count -= 1;
     return CYRINX_STATUS_OK;
+}
+
+bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
+    if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
+        return false;
+    }
+    *out_start = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
+    return true;
+}
+
+bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
+    return rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING &&
+           cyrinx_internal_stream_rx_candidate(rx, out_start);
+}
+
+void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume) {
+    if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
+        return;
+    }
+    rx->frames_abandoned += 1;
+    srx_resume_after(rx, resume);
+}
+
+void cyrinx_internal_stream_rx_on_cut(cyrinx_stream_rx_t *rx, cyrinx_internal_stream_rx_cut_fn cut,
+                                      void *context) {
+    rx->on_cut = cut;
+    rx->on_cut_context = context;
 }
 
 cyrinx_abi_status_t cyrinx_stream_rx_snapshot(const cyrinx_stream_rx_t *rx,

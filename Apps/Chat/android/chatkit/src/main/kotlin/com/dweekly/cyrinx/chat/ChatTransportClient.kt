@@ -34,7 +34,18 @@ interface ChatTransportClient {
      * [ChatMessageDisplayStatus]'s honest-delivery caveat. The returned string is
      * the new message's `messageIdHex`.
      */
-    suspend fun send(body: String): String
+    suspend fun send(content: ChatContent): String
+
+    /** Like [send], but fails when the current connection is with any peer but [onlyTo]. A transport whose
+     * connections change without being asked checks that together with taking the message. */
+    suspend fun send(content: ChatContent, onlyTo: String): String = send(content)
+
+    /** Sends a text. */
+    suspend fun send(body: String): String = send(ChatContent.Text(body))
 
     suspend fun cancelSend(messageIdHex: String)
+
+    /** The peer of the current connection, when the transport chose it itself (the live link does).
+     * Null otherwise: the peer is then the one [connect] named. */
+    val connectedPeerIdHex: String? get() = null
 }

@@ -10,13 +10,19 @@ the link's real progress: queued, then transmitting while its frames play
 (tens of seconds), then delivered only when the other side's receipt confirms
 it holds exactly those bytes, or failed with a reason.
 
-This is plan step C3-31 as a pre-packaging integration, stacked on the
-unmerged `feature/live-link` branch. It is not the C3-31 merge gate, which
-needs the packaged SDK (C3-27); the apps here link the repository's C core
-directly. Everything shown so far is without sound: a scripted fake link, and
-two real C links joined in one process. No chat message has crossed the air
-through this code yet; `scratch/garage/chat_smoke.py` is the bench run that
-would show it.
+One chat message each way has crossed the air, between the Mac chat client and
+each of two Android phones, on one desk on 2026-12-01. Two earlier runs failed
+because Android stopped the chat app while the phone was locked. That was an
+earlier version of this code on a branch, before the link used its present
+protocol, and the Mac side ran without its window
+([record](../../docs/LAUNCH_PUSH_2026-11-30.md)). No run of the current chat apps
+over the air is recorded. The link under them has been run: see
+[the cold-start study](../../docs/research/cold-start-matrix-2026-12-02.md).
+The tests here use no sound: a scripted fake link, and two real C links joined
+in one process.
+
+The apps build the repository's C code from source. Building them on a packaged
+library instead is planned for 3.0.
 
 ## What is connected
 
@@ -24,12 +30,12 @@ would show it.
 |---|---|---|
 | Adapter | `apple/CyrinxChatLive`, `LiveChatTransportClient` over a `LinkPort` | `android/app/.../live/LiveChatTransportClient.kt` over a `LinkPort` |
 | Link | `CLinkPort` over `cyrinx_link_t`; `MacLiveLink` on the default devices through `LiveLinkAudioIO` | `LiveLinkPort` over cyrinx-audio's `LiveLink` and `LiveLinkAudio` (built in place from `Apps/HIL/android/cyrinx-audio`) |
-| Profiles | transmit 12, receive 14 | transmit 14, receive 12, stereo unprocessed capture |
-| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | `-e chat.simulated false`, debuggable builds only |
+| Profiles | transmit 12, receive 14 and 12 | transmit 14, receive 12 and 14, stereo unprocessed capture |
+| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | "Chat by sound" on the start screen (debug and preview builds), or `-e chat.simulated false` from a computer (debuggable builds only) |
 | Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
-| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug manifest only, removed from the release manifest |
-| Trusted launch | the app's own launch arguments | debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
-| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | leaving the app ends the session |
+| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug and preview builds, removed from the release manifest |
+| Trusted launch | the app's own launch arguments | the person's tap, through the `.SoundChat` alias that other apps cannot start; from a computer: debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
+| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | the session ends about 10 s after leaving the app (up to 120 s after opening a system screen such as the picture picker), and its last sound plays out |
 | Without a window | `chat-live-peer` (same model and adapter) | none |
 
 The simulated pair stays the default on both platforms, and its golden traces
@@ -54,10 +60,10 @@ are unchanged. iOS runs the simulated transport only.
 | inbound `received`, claimed from the mailbox | decoded; `messageReceived` only for a valid envelope from the connected peer with an unseen id and a higher sequence; a skipped sequence is `messageGap` |
 | lifecycle `failed` | `clientFailed(reason)` |
 
-Received bytes are hostile: anything over 2,126 bytes, any decode error, a
-sender other than the connected peer, a repeated message id, an older
-sequence or one more than 1,024 ahead of the last is dropped and counted
-(diagnostics), never shown.
+Received bytes are hostile: anything over 32,139 bytes, any decode error, a
+sender other than the connected peer, the id of any message already in the
+conversation, an older sequence or one more than 1,024 ahead of the last is
+dropped and counted (diagnostics), never shown.
 
 Peer text is displayed as plain text (never Markdown or links) through
 `ChatDisplayText`, the same rule on both platforms: every code point of
@@ -103,8 +109,35 @@ versions.
   counter; the Android rows take the wire sequence).
 - Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
   whose events were lost to a full link event queue stays in the mailbox.
-- Android: leaving the app (not rotating) ends the live session; relaunch to
-  start a new one.
+- Android: leaving the app (not rotating) for 10 seconds ends the live session,
+  or for 120 seconds when the app itself opened the contacts app or the photo
+  picker;
+  relaunch to start a new one.
+
+## Pictures
+
+A picture goes as one to a few large messages ([`ENVELOPE.md`](ENVELOPE.md) §12).
+The app sends one at a time and lets any waiting text go first, but a part already
+on the air is not interrupted: in simulation, a text queued behind one from a phone
+took 47 seconds. The app offers three sizes. "Small", the first choice, fits two
+sound frames from a phone; "medium" fits one part of four frames, and "large" three
+parts.
+
+A picture goes only to the device that was connected when you began to choose it. If
+another one is connected by then, the picture waits and asks.
+
+Times below are SIMULATED (engine as at commit 772c90f), with two links joined in memory, mild echo and no loss.
+They count from the connection to the receipt. No picture has crossed the air yet.
+
+| Picture | Phone to phone | Mac to phone |
+|---|---|---|
+| 5,361 bytes (small), one part | 36 s | 30 s |
+| 10,800 bytes, one part | 44 s | 34 s |
+| 32,400 bytes, three parts of 10,800 | 116 s | 87 s |
+| 32,400 bytes, one part | 108 s | 43 s |
+
+Phone to phone also needs a receiver that listens for the format phones send, which
+this app does not have yet.
 
 ## Running it
 
@@ -129,7 +162,16 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
-By hand: launch the Mac app with `-chat.simulated false` (it asks for the
+To try the Android app, you need an Android phone and a Mac running Cyrinx Chat in live mode, built from
+this repository (below). **Two Android phones can't chat with each other yet**: neither listens for the
+format the other sends. To install the phone's app without a computer: open the latest successful
+`linux-gates` run on `main` in this repository's Actions tab, sign in to GitHub, download
+`cyrinx-chat-android-preview`, unpack it, open the APK on an Android phone (9 or newer) and allow the
+installation. Tap "Chat by sound" and allow the microphone. Nothing listens or plays before that tap.
+GitHub's machine signs each build with its own debug key, so uninstall the old one before installing a
+new one if Android refuses it. It is an experiment, not a release.
+
+By hand from a computer: launch the Mac app with `-chat.simulated false` (it asks for the
 microphone first) and the phone app with
 `adb shell setprop debug.cyrinx.chat.live 1` then
 `adb shell am start -n com.dweekly.cyrinx.chat.app/.LiveLaunch --es chat.simulated false`

@@ -14,7 +14,8 @@ data class ReceiveOptions(
     val readFrames: Int = 480,
     /** Kotlin event queue capacity. When it is full the worker stops draining the C queue, so
      * the C queue fills and process stops; capture continues into the C ingress ring, whose
-     * overflow is an exact gap. No event is dropped. */
+     * overflow is an exact gap. No event is dropped while capture runs; after it ends, see
+     * [ReceiveStream.stop]. */
     val eventQueueCapacity: Int = 64,
     val discontinuityCapacity: Int = 256,
     /** Discontinuity records retained for the report; later ones are counted only. */
@@ -64,6 +65,7 @@ class ReceiveStream(
     private val running = AtomicBoolean(false)
     private val captureAlive = AtomicBoolean(false)
     private val consumedPosition = AtomicLong(0)
+    private var framesBefore = 0L // read before this start: the platform's count starts at 0
     private var captureThread: Thread? = null
     private var workerThread: Thread? = null
     private var workerDone = CountDownLatch(0)
@@ -129,7 +131,11 @@ class ReceiveStream(
         launch()
     }
 
-    /** Reset the C receiver (generation + 1) and start again. From STOPPED only. */
+    /**
+     * Reset the C receiver (generation + 1) and start again. From STOPPED only. Events already in
+     * the Kotlin queue stay ahead of the new ones. The counts of reads, errors and events here go
+     * on; the C receiver's own counters start again from zero.
+     */
     @Synchronized
     fun restart() {
         check(state == State.STOPPED) { "restart from $state" }
@@ -142,6 +148,7 @@ class ReceiveStream(
     }
 
     private fun launch() {
+        framesBefore = framesRead
         capture.start()
         running.set(true)
         captureAlive.set(true)
@@ -151,13 +158,24 @@ class ReceiveStream(
         workerThread = Thread(::workerLoop, "cyrinx-rx-worker").also { it.start() }
     }
 
-    /** Next event, waiting up to [timeoutMillis]; null on timeout. */
+    /** Next event, waiting up to [timeoutMillis]; null on timeout. Once the worker has
+     * ended, returns only what had already reached the Kotlin queue. */
     fun poll(timeoutMillis: Long): RxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /** Wait until the worker has finished after the input ended or [stop]. */
     fun awaitWorker(timeoutMillis: Long): Boolean = workerDone.await(timeoutMillis, TimeUnit.MILLISECONDS)
 
-    /** Stop capture, let the worker consume what was pushed, and join both threads. */
+    /**
+     * Stop capture, let the worker consume what was pushed, and join both threads, waiting up to
+     * [joinMillis] for each. If one is still running then, the state is FAILED.
+     *
+     * Two things can be lost. A last frame is decoded only once a little sound after it has
+     * arrived (512 samples, or 1,024 when only the second microphone heard it clearly) or a gap
+     * follows it, and stopping does not declare a gap, so stopping right at its end can drop it.
+     * And if the Kotlin event queue has been full for over 2 seconds, counting time before the
+     * stop, the worker gives up on what is still in the C receiver: poll from another thread
+     * meanwhile.
+     */
     @Synchronized
     fun stop(joinMillis: Long = 10_000) {
         if (state != State.RUNNING && state != State.FAILED) return
@@ -258,7 +276,7 @@ class ReceiveStream(
                 if (position >= 0) {
                     if (firstFramePosition < 0) firstFramePosition = position
                     lastFramePosition = position
-                    val lost = estimator.update(position, framesRead)
+                    val lost = estimator.update(position, framesRead + n - framesBefore)
                     if (lost > 0) {
                         ring.record(DiscontinuityKind.OVERRUN_ESTIMATE, framesRead, lost, position)
                         declare(lost)

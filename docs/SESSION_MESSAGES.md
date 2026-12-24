@@ -18,8 +18,16 @@ pieces it holds, the sender plays only the missing ones again, and the
 sender reports the message delivered only when the receiver says it has
 put the whole message in its mailbox. A message with a missing piece is
 never delivered; the receiver reports it partial only if at least one piece
-arrived. Everything here is exercised in simulation only; no frame
-of this protocol has been sent between two devices yet.
+arrived.
+
+Short reliable messages have been exchanged this way over the air between a
+Mac and two Android phones on one desk
+([study](research/cold-start-matrix-2026-12-02.md)), with the code of
+2026-12-02. An earlier branch also moved 20,000 bytes each way between the Mac
+and a Pixel 7a, with receipts ([record](LAUNCH_PUSH_2026-11-30.md)); whether any
+piece had to be sent again was not established. Longer messages on the merged
+code, best-effort messages, recovery rules changed since then, and the handling
+of damaged or hostile input have been tested in simulation only.
 
 ## How the host drives it
 
@@ -73,7 +81,7 @@ has no message framing of its own; the stand-in it once had was removed. It:
    reassembles nothing itself.
 5. Reads outcomes from the commit cursor and collects messages with `CLAIM`.
 
-## Wire formats (session wire version 1)
+## Wire formats (session wire version 2)
 
 Multi-byte fields are big-endian. The association id is the connection's
 24-bit id. Message ids are 15 bits (1 to 32767, per connection, per
@@ -86,9 +94,9 @@ Announcement, 16 bytes, beacon class:
 
 | Offset | Field |
 |---:|---|
-| 0 | version 1 (high nibble) \| type 7 |
+| 0 | version 2 (high nibble) \| type 7 |
 | 1 | association id, u24, never 0 |
-| 4 | message id, u16, never 0 |
+| 4 | message id, u16; its low 15 bits never 0 |
 | 6 | bit 23: reliable (a receipt is required); bits 0-22: length in bytes, never 0 |
 | 9 | segment bytes, u8, never 0: every segment but the last is this long |
 | 10 | the first four bytes of the SHA-256 of the whole message |
@@ -99,7 +107,7 @@ per-block CRC covers it, so it has no CRC of its own):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 1 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
+| 0 | version 2 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
@@ -114,7 +122,7 @@ Acknowledgement fragment, 13 to 64 bytes (C3-22):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 1 \| type 8 |
+| 0 | version 2 \| type 8 |
 | 1 | association id, u24, never 0 |
 | 4 | the acknowledged message's id, u16 |
 | 6 | the first two bytes of its announced digest |
@@ -167,10 +175,10 @@ Sending:
   its peer's answer, and refuses a reliable one (`TIMING_INCOMPATIBLE`) when
   its lease cannot hold the responder's acknowledgement and return
   (docs/SESSION_ENGINE.md, lease admission).
-- The initiator sends no message before a return, or an admitted message
-  from the responder, proved its responder active; then it sends its
-  messages before granting the turn, and grants a full lease at once so the
-  responder can answer or send its own.
+- The initiator may send as soon as it is active: the responder accepted, and
+  an announcement under the accepted association makes it active as a first
+  grant would. It sends its messages before granting the turn, and grants a
+  full lease at once so the responder can answer or send its own.
 - `rendering` is committed when a message is planned for a turn (its first
   transmission is then scheduled, contract section 6.2); `rendered` when
   every segment's frame was handed to the sink, and `bestEffortComplete` in
@@ -336,9 +344,10 @@ Reliable delivery (C3-22):
   channel, and none is needed. The cost: the answer to the last data round is
   normally composed too soon to count, so a message really lost in that round
   ends `unconfirmed`. A round that only asks, or a grace turn answered late,
-  gives the proof. One known gap: a refusal held over from an earlier
-  connection that drew the same 24-bit id can still end a delivered message
-  `failed` (#263).
+  gives the proof. One condition is the host's: a frame still waiting for
+  the channel when its connection ends must never play. A refusal held over
+  into a later connection that drew the same 24-bit id could end a delivered
+  message `failed`; the live link drops such frames (#263).
 - **A receipt owed at a graceful close (#205).** A `DISCONNECT` of an active
   connection sends a receipt or refusal still owed for a message that ended
   here before its `CLOSE`, in this endpoint's turn, so the sender is
@@ -442,21 +451,14 @@ message in a later one.
 - **Not in this version:** priority classes, deadlines and profile policies
   from `SendOptions` (section 8.1).
 
-## Depends on the parked connection pull request
+## How it fits with connections
 
-This builds on `feature/c3-18-election` (PR #166), whose open question is
-what happens when the initiator's turn lease is shorter than a responder
-needs. Messages inherit it; locally, a responder refuses sends its own lease
-cannot carry, and a message whose peer's full grants never fit spends a
-round per such grant and ends within `max_rounds`. Refusing such a pairing
-before either side is active, the recommended answer, would remove the
-case. The integration with
-#166's code is limited to: a `turn started` hook at each place a turn
-begins, the transfer module's transmissions ahead of the grant (initiator,
-only after a return confirmed the responder) and the return (responder), the
-pending flag, a full lease after a turn that carried messages, cancelling
-transfers on a local `DISCONNECT`, and ending them when the connection
-becomes terminal.
+Messages use the connections and turns of [SESSION_ENGINE.md](SESSION_ENGINE.md).
+A pairing whose turns are too short to carry a message is refused before either
+side becomes active (issue #220, PR #244). The two parts meet wherever a
+turn begins or ends, in the "more to send" flag and the turn's length, and when
+a connection ends: a graceful close sends a receipt still owed, and cancelling,
+stopping or losing the connection gives every open message an outcome.
 
 ## Tests
 

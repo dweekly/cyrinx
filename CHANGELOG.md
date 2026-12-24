@@ -5,20 +5,112 @@ by date. Forward-looking work lives in [ROADMAP.md](ROADMAP.md). The repository
 has public v1.0.0 and v2.0.0 releases; intervening research milestones remain
 date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
-commands or content hashes.
+commands or content hashes. Newer entries wait in [changelog.d](changelog.d/README.md),
+one file each, until a release collects them here.
+
+## Unreleased — live messages between devices, 2026-12-02 to 2026-12-24
+
+Experimental. The over-the-air results are from one desk in one room.
+
+- **Idle devices find each other and exchange a message by sound.** A Mac and
+  two Android phones, in pairs, passed 23 of 30 timed attempts on 2026-12-02,
+  from `main`: 14 of 15 near full volume and 9 of 15 at about half. A repeat
+  series stopped early (3 passes, one attempt cut off), and the Mac was also
+  doing unrelated work. Half the
+  receipts took longer than about 70 seconds. A separate test build that sent
+  the control messages as sequences of tones completed 0 of 20, on a busy Mac
+  ([study](docs/research/cold-start-matrix-2026-12-02.md)).
+- **The live link** (PRs #156 to #161, #181), which joins listening, sending
+  and the conversation rules, with a Mac command-line tool and Android commands
+  ([docs/LIVE_LINK.md](docs/LIVE_LINK.md)).
+- **Each frame-level session answers its own peer.** A session made with
+  `cyrinx_open` answers a peer's handshake at most once a second. That limit was
+  shared by every session in the process, so one session's answer kept the
+  others silent for a second.
+- **Streaming audio in** (PRs #135, #136, #217) and adapters for macOS (PR
+  #140) and Android (PRs #142, #199 to #201)
+  ([receiver](docs/STREAM_RX.md), [macOS](docs/APPLE_AUDIO.md),
+  [Android](docs/ANDROID_AUDIO.md)). From a file on a Pixel 7a, the receiver
+  processed at least 22.7 seconds of audio per second of processor time
+  (PR #224).
+- **Sound leaves an Android phone sooner.** From handing over a sample to
+  recording it with the phone's own microphone went from about 470 to 275 ms on a Pixel 7a and from about 493 to
+  204 ms on a Moto G (2026), with no gap in the sound and every frame decoded
+  ([measurements](docs/ANDROID_AUDIO.md#playback-delay)).
+- **Connections, turns and messages in the session engine** (PRs #166, #168,
+  #170 to #172): choosing which device leads, best-effort messages, and
+  reliable ones with receipts.
+- **Chat apps on the live link** (PRs #169, #175 to #179, #242) for macOS and
+  Android ([Apps/Chat/LIVE.md](Apps/Chat/LIVE.md)).
+- **Contact cards in the chat apps**, on macOS, iOS and Android, checked by
+  shared test files and in simulation. Not yet sent over the air
+  ([format](Apps/Chat/ENVELOPE.md)).
+- **Connecting without needless waits.** The first message follows the
+  acceptance at once, where 3 to 6 seconds of silence and an empty turn came
+  first, and a lone greeting is answered at once. In simulation a short text
+  each way between two phones, from the start of both to the second receipt,
+  takes 53 seconds instead of 72 (means of 10 and 20 runs, all completed). Not
+  yet tried over the air (PR #289).
+- **Small pictures in the chat apps**, with progress, stop and going on after a
+  lost connection. Tested in simulation only
+  ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
+- **An Android chat app to install and start by hand**, built by CI and
+  unpublished. It chats with a Mac in live mode; two Android phones can't chat
+  yet. Nothing listens or plays before the person taps "Chat by sound"
+  ([how](Apps/Chat/LIVE.md)).
+- **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
+  #255, #257, #258, #260). A pairing that could never carry a message is
+  refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal
+  limits end the session cleanly where the library used to abort the program.
+  Simulation only.
+- **"Failed" now needs proof** (PR #262, decided 2026-12-24): a reliable
+  message that was sent whole and got neither a receipt nor a refusal ends
+  `unconfirmed`, unless an acknowledgement composed after every frame can have
+  been decoded names a missing part. Before, any acknowledgement after the last frame was enough,
+  and a delivered message could be reported lost. One rare way for that to
+  happen remained, and PR #270 fixed it in the live link (issue #263). No wire change. Simulation
+  only ([rules](docs/SESSION_MESSAGES.md)).
+- **Frames can be timed from an arrival earlier than the loudest** (PR #231),
+  if it is strong enough to trust. This matters when an echo is stronger than
+  the direct sound. This changes
+  the decoded results of some retained recordings.
+- **Decoding takes a half to a third of the processor time** (PR #271),
+  measured on Linux with simulated frames. The speeds quoted above are from
+  before this.
+- **A control frame no longer hides the frame behind it** (PR #275): with tones
+  for control messages, the receiver could take the end of one for the start of
+  a bulk frame, wait a whole frame for it, and miss a real one. A 40-byte message
+  each way with 240 ms tones takes 52 s in simulation instead of 77 s.
+  Simulation only ([link](docs/LIVE_LINK.md)).
+- **Devices of the same kind can connect** (PR #277, issue #230): the live link
+  can listen for two sound formats at once, and the Mac chat, `cyrinx-air-link`,
+  the Android chat and the Android `link` command now listen for both that Macs
+  and phones send. Before, two Macs or two phones never heard each other. Two
+  phones then passed 7 of 8 timed attempts; two Macs are untested over the air.
+  No wire change ([rules](docs/LIVE_LINK.md)).
+- **An experimental receiver that follows changing echoes**, off unless a
+  program asks for it. It takes over when the usual one leaves a frame
+  unfinished. On 546 recorded frames, with no device moved on purpose, it read
+  424 whole where the usual receiver read 290. It takes
+  seconds of processor time per frame
+  ([how and how well](scratch/moving/README.md)).
+- **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
 ## Unreleased — landing, 2026-12-01 to 2026-12-02
 
 Pull requests from the launch push that merged afterwards. All of it is
-experimental; none of this C code has been sent over the air from `main`.
+experimental, and none of it had been sent over the air from `main` when it
+merged; the entry above records what has been since.
 
-- **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
-  that was sent whole and got no receipt ends `unconfirmed` unless an
-  acknowledgement composed after every frame can have been decoded names a
-  missing part. Before, any acknowledgement after the last frame was enough,
-  and a delivered message could be reported lost. No wire change. Simulation
-  only ([rules](docs/SESSION_MESSAGES.md)).
-
+- **A device moving at a steady speed** (2026-12-24): when the clock search of
+  the desk receiver does not settle, it now looks wider. In simulation that
+  takes steady movement from about 10 cm/s to about 70 cm/s, and frames that
+  settled before decode exactly as they did. No wire change. Simulation only
+  ([table](docs/DESK_PROFILES.md)).
+- **An infinite sample no longer hides a good frame** (#94, 2026-12-24): the
+  search for a frame's start skips positions that touch a NaN or infinite
+  sample. NaN was already skipped, by a search that took far longer; both now
+  take the fast one.
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
   false-detection suites. Simulation only.
@@ -342,7 +434,7 @@ that session that is still in open pull requests is not listed here.
   reliability gate, +347-block same-capture receiver replay, separately classed
   69.652 kbps zero-gap result, rejected branches, calibration limitations,
   ultrasonic asymmetry, implementation drift, and evidence-availability gap.
-  The 28-page Cyrinx 1.0 paper remains a separate historical record.
+  The Cyrinx 1.0 paper remains a separate historical record.
 - **Cyrinx 2.0 reached 65.875 kbps in the accepted Pixel schedule class.**
   The prospective Mac-to-Pixel campaign used five 64-symbol frames with four
   250 ms gaps, CP 96, pilot spacing 16, 64-QAM rate 2/3, 48 kHz stereo

@@ -62,16 +62,15 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         #expect(link.claimed[0].count == 1)
     }
 
-    /// Every return is lost: the initiator reclaims its turns, and a message
-    /// it admitted from the responder proves the responder active, so its
-    /// own message goes.
-    @Test func anAdmittedMessageFromTheResponderLetsTheInitiatorSend() throws {
+    /// Every return is lost: the initiator reclaims its turns, and messages
+    /// still go both ways.
+    @Test func lostReturnsStopNeitherMessage() throws {
         let link = try MessageLink(seed: 103)
         link.air.dropFrame = { sender, bytes, bulk in sender == 1 && !bulk && wireType(bytes) == 6 }
         #expect(link.establish())
         link.send(1, [1])
         link.send(0, [9])
-        link.run(until: link.air.now + 500_000) { link.claimed[1].count == 1 }
+        link.run(until: link.air.now + 500_000) { link.claimed.allSatisfy { !$0.isEmpty } }
         #expect(link.claimed[0] == [[1]] && link.claimed[1] == [[9]])
     }
 

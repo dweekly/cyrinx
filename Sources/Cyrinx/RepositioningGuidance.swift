@@ -48,12 +48,20 @@ public enum RepositioningHint: Sendable, Equatable {
 
 /// Measured channel metrics fed to the guidance evaluator.
 public struct ChannelMetrics: Sendable {
+    /// Median signal-to-noise ratio across tones, in dB.
     public var medianSNRdB: Double
+    /// Largest sample magnitude in the recording. 0.98 or more counts as clipping.
     public var rxPeak: Double
+    /// Time for the remaining echo energy to fall by 15 dB, in milliseconds.
     public var delaySpreadMs: Double
+    /// Guard between symbols in use, in milliseconds.
     public var cyclicPrefixMs: Double
+    /// Signal-to-noise ratio of the high band minus the low band, in dB. Negative means the high
+    /// band is weaker.
     public var highFreqRolloffDB: Double
+    /// Phase coherence from 0 to 1, where 1 is fully coherent.
     public var coherence: Double
+    /// Whether the signal is above 18 kHz.
     public var isUltrasonic: Bool
 
     public init(
@@ -74,8 +82,11 @@ public struct ChannelMetrics: Sendable {
 /// The chosen hint plus the severity (0 none, 1 advisory, 2 strong) and the
 /// metric value that triggered it.
 public struct RepositioningAdvice: Sendable {
+    /// What to tell the user.
     public let hint: RepositioningHint
+    /// 0 none, 1 advisory, 2 strong.
     public let severity: Int
+    /// The measurement that triggered the hint, in its own unit, or 0 when the hint is `.ok`.
     public let evidence: Double
 }
 

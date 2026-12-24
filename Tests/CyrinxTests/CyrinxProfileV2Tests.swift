@@ -135,7 +135,7 @@ import Testing
         #expect(C3V2.restamp(&unsupported) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
 
         var unknownReceiver = scrambled
-        unknownReceiver.receiver = 2
+        unknownReceiver.receiver = 7
         #expect(cyrinx_profile_v2_validate(&unknownReceiver) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         // No identity exists for a receiver the library does not implement either.
         #expect(C3V2.restamp(&unknownReceiver) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)

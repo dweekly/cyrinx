@@ -59,7 +59,38 @@ on decode. Future versions bump this byte -- ENVELOPE.md is explicit that
 version bumps never use flag bits."""
 
 KIND_TEXT = 0x01
-"""The only message kind defined in v1 (offset 1)."""
+"""A text message (offset 1): the body is UTF-8."""
+
+KIND_CONTACT = 0x02
+"""A contact card (ENVELOPE.md Section 11): the body is tag-length-value fields."""
+
+MAX_CONTACT_LEN = 1024
+"""Body cap of a contact card, in bytes."""
+
+KIND_PICTURE_PART = 0x03
+"""One part of a picture (ENVELOPE.md Section 12)."""
+
+PICTURE_HEADER_LEN = 61
+MAX_PART_DATA_LEN = 32_000
+MIN_PART_DATA_LEN = 1024
+MAX_PICTURE_LEN = 65_536
+MAX_PICTURE_SIDE = 1024
+
+KIND_PICTURE_STATUS = 0x04
+"""What the receiver kept of a picture (ENVELOPE.md Section 13)."""
+
+PICTURE_STATUS_LEN = 21
+PICTURE_STATES = {1: "holding", 2: "complete", 3: "refused"}
+
+CONTACT_FIELDS = {
+    1: ("name", 1),
+    2: ("phones", 3),
+    3: ("emails", 3),
+    4: ("organization", 1),
+    5: ("webAddresses", 2),
+    6: ("note", 1),
+}
+"""Contact field tag -> (JSON name, how many a card may hold)."""
 
 FLAG_REPLY_TO_PRESENT = 0x01
 """Bit 0 of the flags byte (offset 2). Every other bit must be zero; a set
@@ -184,17 +215,18 @@ ERROR_CLASSES_BY_NAME = {
 @dataclasses.dataclass(frozen=True)
 class DecodedEnvelope:
     version: int
-    kind: str  # "text" is the only value v1 defines
+    kind: str  # a name in KINDS
     message_id: bytes
     reply_to_id: Optional[bytes]
     sender_id: bytes
     sequence: int  # nonzero u64, ENVELOPE.md §1.2
-    body: str  # already UTF-8-validated
+    body: str  # already UTF-8-validated; empty for every kind but "text"
+    fields: Optional[dict] = None  # what the body holds, for every kind but "text"
 
     def to_json_dict(self) -> dict:
         """Field order matches the "decoded" object shape in ENVELOPE.md's
         golden-vector JSON schema exactly."""
-        return {
+        out = {
             "version": self.version,
             "kind": self.kind,
             "messageIdHex": self.message_id.hex(),
@@ -203,6 +235,157 @@ class DecodedEnvelope:
             "sequence": self.sequence,
             "body": self.body,
         }
+        if self.fields is not None:
+            out[self.kind] = self.fields
+        return out
+
+
+# ---------------------------------------------------------------------------
+# Contact cards (ENVELOPE.md Section 11)
+# ---------------------------------------------------------------------------
+
+
+def _is_single_line(value: str) -> bool:
+    """No C0 or C1 control, DEL, U+2028 or U+2029."""
+    return not any(
+        ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F or ord(c) in (0x2028, 0x2029) for c in value
+    )
+
+
+def decode_contact(body: bytes) -> dict:
+    """Decode a complete contact body; the first violation raises."""
+    if len(body) > MAX_CONTACT_LEN:
+        raise OversizeBodyError(f"contact of {len(body)} bytes")
+    values: dict = {}
+    last = 0
+    pos = 0
+    while pos < len(body):
+        tag = body[pos]
+        name, limit = CONTACT_FIELDS.get(tag, ("", 0))
+        if tag < last or len(values.get(name, [])) >= limit:
+            raise MalformedError(f"contact field tag {tag} unknown, out of order or repeated")
+        last = tag
+        if pos + 1 >= len(body):
+            raise TruncatedError("contact field without a length")
+        length = body[pos + 1]
+        if length == 0:
+            raise MalformedError("empty contact field")
+        pos += 2
+        if len(body) - pos < length:
+            raise TruncatedError("contact field cut short")
+        try:
+            value = body[pos : pos + length].decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise InvalidUtf8Error(str(exc)) from exc
+        if not _is_single_line(value):
+            raise MalformedError("control character in a contact field")
+        values.setdefault(name, []).append(value)
+        pos += length
+    if "name" not in values:
+        raise MalformedError("contact without a name")
+    return {
+        name: values.get(name, []) if limit > 1 else values.get(name, [None])[0]
+        for name, limit in CONTACT_FIELDS.values()
+    }
+
+
+def encode_contact(contact: dict) -> bytes:
+    """Pack a card's fields in tag order. `encode_strict` checks the result by decoding it."""
+    out = bytearray()
+    for tag, (name, limit) in CONTACT_FIELDS.items():
+        value = contact[name]
+        for item in value if limit > 1 else [value] if value is not None else []:
+            try:
+                raw = item.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise InvalidUtf8Error(str(exc)) from exc
+            if len(raw) > 255:
+                raise MalformedError(f"contact {name} of {len(raw)} bytes")
+            out += bytes([tag, len(raw)]) + raw
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# Pictures (ENVELOPE.md Sections 12 and 13)
+# ---------------------------------------------------------------------------
+
+
+def decode_picture_part(body: bytes) -> dict:
+    if len(body) < PICTURE_HEADER_LEN:
+        raise TruncatedError("picture part header cut short")
+    total = int.from_bytes(body[48:52], "big")
+    offset = int.from_bytes(body[52:56], "big")
+    width = int.from_bytes(body[57:59], "big")
+    height = int.from_bytes(body[59:61], "big")
+    data = body[61:]
+    if not (
+        body[56] == 1
+        and 1 <= total <= MAX_PICTURE_LEN
+        and offset < total
+        and 1 <= width <= MAX_PICTURE_SIDE
+        and 1 <= height <= MAX_PICTURE_SIDE
+        and 1 <= len(data) <= total - offset
+        and (len(data) >= MIN_PART_DATA_LEN or len(data) == total - offset)
+    ):
+        raise MalformedError("picture part field out of range")
+    return {
+        "pictureIdHex": body[:16].hex(),
+        "digestHex": body[16:48].hex(),
+        "totalLength": total,
+        "offset": offset,
+        "width": width,
+        "height": height,
+        "dataHex": data.hex(),
+    }
+
+
+def encode_picture_part(part: dict) -> bytes:
+    """Pack a part. `encode_strict` checks the result by decoding it."""
+    return (
+        bytes.fromhex(part["pictureIdHex"])
+        + bytes.fromhex(part["digestHex"])
+        + part["totalLength"].to_bytes(4, "big")
+        + part["offset"].to_bytes(4, "big")
+        + b"\x01"
+        + part["width"].to_bytes(2, "big")
+        + part["height"].to_bytes(2, "big")
+        + bytes.fromhex(part["dataHex"])
+    )
+
+
+def decode_picture_status(body: bytes) -> dict:
+    if len(body) < PICTURE_STATUS_LEN:
+        raise TruncatedError("picture status cut short")
+    held = int.from_bytes(body[17:21], "big")
+    state = PICTURE_STATES.get(body[16])
+    allowed = {"holding": held >= 0, "complete": held > 0, "refused": held == 0}.get(state, False)
+    if len(body) != PICTURE_STATUS_LEN or not allowed or held > MAX_PICTURE_LEN:
+        raise MalformedError("picture status field out of range")
+    return {"pictureIdHex": body[:16].hex(), "state": state, "held": held}
+
+
+def encode_picture_status(status: dict) -> bytes:
+    state = next(byte for byte, name in PICTURE_STATES.items() if name == status["state"])
+    return bytes.fromhex(status["pictureIdHex"]) + bytes([state]) + status["held"].to_bytes(4, "big")
+
+
+KINDS = {
+    KIND_TEXT: ("text", MAX_BODY_LEN, None, None),
+    KIND_CONTACT: ("contact", MAX_CONTACT_LEN, decode_contact, encode_contact),
+    KIND_PICTURE_PART: (
+        "picturePart",
+        PICTURE_HEADER_LEN + MAX_PART_DATA_LEN,
+        decode_picture_part,
+        encode_picture_part,
+    ),
+    KIND_PICTURE_STATUS: (
+        "pictureStatus",
+        PICTURE_STATUS_LEN,
+        decode_picture_status,
+        encode_picture_status,
+    ),
+}
+"""kind byte -> (JSON name, largest body, body decoder, body encoder); a text has no codec of its own."""
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +416,7 @@ def decode_envelope(data: bytes) -> DecodedEnvelope:
         raise UnknownVersionError(f"unsupported envelope version {version:#04x}")
 
     kind_byte = take(1)[0]
-    if kind_byte != KIND_TEXT:
+    if kind_byte not in KINDS:
         raise UnknownKindError(f"unsupported message kind {kind_byte:#04x}")
 
     flags = take(1)[0]
@@ -268,30 +451,37 @@ def decode_envelope(data: bytes) -> DecodedEnvelope:
         raise MalformedError("sequence is zero (must be nonzero per ENVELOPE.md §1.2)")
 
     body_len = int.from_bytes(take(BODY_LEN_FIELD_WIDTH), "big")
-    if body_len > MAX_BODY_LEN:
+    kind_name, max_body, decode_body, _ = KINDS[kind_byte]
+    if body_len > max_body:
         # Same rule as senderIdLen: the range check happens immediately
         # after parsing bodyLen, before attempting to read that many body
         # bytes. This is what makes "bodyLen=2049" `oversizeBody` rather
         # than `truncated` even when zero body bytes are supplied.
-        raise OversizeBodyError(f"bodyLen {body_len} exceeds {MAX_BODY_LEN}")
+        raise OversizeBodyError(f"bodyLen {body_len} exceeds {max_body}")
     body_bytes = take(body_len)
 
-    try:
-        body = body_bytes.decode("utf-8", errors="strict")
-    except UnicodeDecodeError as exc:
-        raise InvalidUtf8Error(str(exc)) from exc
+    fields = None
+    body = ""
+    if decode_body is not None:
+        fields = decode_body(body_bytes)
+    else:
+        try:
+            body = body_bytes.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise InvalidUtf8Error(str(exc)) from exc
 
     if pos != len(data):
         raise MalformedError(f"{len(data) - pos} trailing byte(s) after a complete envelope")
 
     return DecodedEnvelope(
         version=version,
-        kind="text",
+        kind=kind_name,
         message_id=message_id,
         reply_to_id=reply_to_id,
         sender_id=sender_id,
         sequence=sequence,
         body=body,
+        fields=fields,
     )
 
 
@@ -318,7 +508,7 @@ def encode_strict(
 ) -> bytes:
     if version != VERSION_1:
         raise UnknownVersionError(f"encode: unsupported version {version}")
-    if kind != KIND_TEXT:
+    if kind not in KINDS:
         raise UnknownKindError(f"encode: unsupported kind {kind}")
     if len(message_id) != MESSAGE_ID_LEN:
         raise MalformedError(f"encode: messageId must be exactly {MESSAGE_ID_LEN} bytes")
@@ -333,12 +523,16 @@ def encode_strict(
         raise MalformedError(
             f"encode: sequence {sequence} outside {MIN_SEQUENCE}..{MAX_SEQUENCE}"
         )
-    if len(body) > MAX_BODY_LEN:
-        raise OversizeBodyError(f"encode: body length {len(body)} exceeds {MAX_BODY_LEN}")
-    try:
-        body.decode("utf-8", errors="strict")
-    except UnicodeDecodeError as exc:
-        raise InvalidUtf8Error(str(exc)) from exc
+    _, max_body, decode_body, _ = KINDS[kind]
+    if len(body) > max_body:
+        raise OversizeBodyError(f"encode: body length {len(body)} exceeds {max_body}")
+    if decode_body is not None:
+        decode_body(body)
+    else:
+        try:
+            body.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise InvalidUtf8Error(str(exc)) from exc
 
     flags = FLAG_REPLY_TO_PRESENT if reply_to_id is not None else 0
     out = bytearray()
@@ -359,14 +553,20 @@ def encode_strict(
 def encode_decoded(decoded: DecodedEnvelope) -> bytes:
     """Re-encode a DecodedEnvelope for the self-test's canonical-encoding
     (round-trip) check."""
+    kind = next(byte for byte, entry in KINDS.items() if entry[0] == decoded.kind)
+    encode_body = KINDS[kind][3]
     return encode_strict(
         version=decoded.version,
-        kind=KIND_TEXT if decoded.kind == "text" else -1,
+        kind=kind,
         message_id=decoded.message_id,
         reply_to_id=decoded.reply_to_id,
         sender_id=decoded.sender_id,
         sequence=decoded.sequence,
-        body=decoded.body.encode("utf-8"),
+        body=(
+            encode_body(decoded.fields)
+            if encode_body is not None
+            else decoded.body.encode("utf-8")
+        ),
     )
 
 
@@ -875,7 +1075,229 @@ def build_vectors() -> list:
         )
     )
 
+    vectors.extend(_contact_vectors())
+    vectors.extend(_picture_vectors())
     return vectors
+
+
+def _accept(name: str, comment: str, kind: str, fields: dict, sequence: int) -> dict:
+    decoded = DecodedEnvelope(
+        version=VERSION_1,
+        kind=kind,
+        message_id=MESSAGE_ID_A,
+        reply_to_id=None,
+        sender_id=SENDER_ID_4,
+        sequence=sequence,
+        body="",
+        fields=fields,
+    )
+    return {
+        "name": name,
+        "expect": "decode",
+        "bytes_hex": encode_decoded(decoded).hex(),
+        "decoded": decoded.to_json_dict(),
+        "comment": comment,
+    }
+
+
+def _reject(
+    kind: int, name: str, comment: str, error: str, body: bytes, length: Optional[int] = None
+) -> dict:
+    """A well-formed envelope around a bad body; `length` overrides the declared bodyLen."""
+    return _error_vec(
+        name,
+        comment,
+        error=error,
+        bytes_value=pack_raw(
+            bytes([VERSION_1, kind, 0x00]),
+            MESSAGE_ID_A,
+            bytes([len(SENDER_ID_4)]),
+            SENDER_ID_4,
+            SEQUENCE_FILLER_BYTES,
+            u16be(len(body) if length is None else length),
+            body,
+        ),
+    )
+
+
+def _contact_vectors() -> list:
+    """Contact cards (ENVELOPE.md Section 11)."""
+
+    def card(**fields) -> dict:
+        full = {name: [] if limit > 1 else None for name, limit in CONTACT_FIELDS.values()}
+        full.update(fields)
+        return full
+
+    def accept(name: str, comment: str, contact: dict, sequence: int) -> dict:
+        return _accept(name, comment, "contact", contact, sequence)
+
+    def reject(name: str, comment: str, error: str, body: bytes, length: Optional[int] = None) -> dict:
+        return _reject(KIND_CONTACT, name, comment, error, body, length)
+
+    ada = b"\x01\x03Ada"
+    # 3 x (2 + 255) for the phones, 253 bytes of name and web address and their headers: 1,024.
+    full_size = card(name="N" * 125, phones=["1" * 255, "2" * 255, "3" * 255], webAddresses=["w" * 124])
+    assert len(encode_contact(full_size)) == MAX_CONTACT_LEN
+    return [
+        accept("contact_name_only", "The smallest card: a name.", card(name="Ada"), 6),
+        accept(
+            "contact_every_field",
+            "Every field at its highest count, with a name outside ASCII.",
+            card(
+                name="Zoë 山田",
+                phones=["+1 555 0100", "+1 555 0101", "+1 555 0102"],
+                emails=["zoe@example.com", "z@example.org", "work@example.net"],
+                organization="Example, Inc.; Labs",
+                webAddresses=["https://example.com", "https://example.org/zoe"],
+                note="Met at the workshop",
+            ),
+            7,
+        ),
+        accept("contact_max_1024", "A card of exactly 1,024 bytes.", full_size, 8),
+        accept(
+            "contact_leading_bom",
+            "A name that starts with U+FEFF keeps it: some UTF-8 decoders drop a leading one.",
+            card(name="\ufeffAda"),
+            9,
+        ),
+        reject(
+            "reject_contact_oversize_1025",
+            "bodyLen 1025, within a text's limit but over a card's, with no body bytes.",
+            "oversizeBody",
+            b"",
+            length=MAX_CONTACT_LEN + 1,
+        ),
+        reject("reject_contact_empty", "A card with no fields has no name.", "malformed", b""),
+        reject(
+            "reject_contact_without_name", "One phone and no name.", "malformed", b"\x02\x011"
+        ),
+        reject("reject_contact_two_names", "A second name.", "malformed", ada + ada),
+        reject(
+            "reject_contact_fourth_phone", "A fourth phone.", "malformed", ada + b"\x02\x011" * 4
+        ),
+        reject(
+            "reject_contact_order", "An email before a phone.", "malformed", ada + b"\x03\x01e\x02\x011"
+        ),
+        reject("reject_contact_unknown_tag", "Tag 7.", "malformed", ada + b"\x07\x01x"),
+        reject("reject_contact_empty_value", "A phone of length 0.", "malformed", ada + b"\x02\x00"),
+        reject(
+            "reject_contact_line_break",
+            "A line feed in a value, which could add a line to a vCard built from it.",
+            "malformed",
+            b"\x01\x05A\nTEL",
+        ),
+        reject(
+            "reject_contact_line_separator",
+            "U+2028 LINE SEPARATOR in a value.",
+            "malformed",
+            b"\x01\x04A\xe2\x80\xa8",
+        ),
+        reject("reject_contact_c1_control", "U+0085 in a value.", "malformed", b"\x01\x03A\xc2\x85"),
+        reject(
+            "reject_contact_missing_length", "A tag as the last byte.", "truncated", ada + b"\x02"
+        ),
+        reject(
+            "reject_contact_value_cut_short",
+            "A phone of declared length 5 with 2 bytes left in the body.",
+            "truncated",
+            ada + b"\x02\x0512",
+        ),
+        reject(
+            "reject_contact_invalid_utf8", "0xFF in a name.", "invalidUtf8", b"\x01\x01\xff"
+        ),
+    ]
+
+
+def _picture_vectors() -> list:
+    """Picture parts and statuses (ENVELOPE.md Sections 12 and 13)."""
+    picture_id = bytes(range(0xA0, 0xB0))
+    first = {
+        "pictureIdHex": picture_id.hex(),
+        "digestHex": bytes(range(32)).hex(),
+        "totalLength": 1030,
+        "offset": 0,
+        "width": 1024,
+        "height": 1,
+        "dataHex": bytes(i % 251 for i in range(MIN_PART_DATA_LEN)).hex(),
+    }
+    last = dict(first, offset=1024, dataHex="ffd8ff00ffd9")
+
+    def status(state: str, held: int) -> dict:
+        return {"pictureIdHex": picture_id.hex(), "state": state, "held": held}
+
+    def bad_part(name: str, comment: str, body: Optional[bytes] = None, **changes) -> dict:
+        body = encode_picture_part(dict(last, **changes)) if body is None else body
+        return _reject(KIND_PICTURE_PART, name, comment, "malformed", body)
+
+    def bad_status(name: str, comment: str, error: str, body: bytes, length=None) -> dict:
+        return _reject(KIND_PICTURE_STATUS, name, comment, error, body, length)
+
+    good = encode_picture_part(last)
+    holding = encode_picture_status(status("holding", 1024))
+    return [
+        _accept("picture_part_first", "The smallest part that is not the last.", "picturePart", first, 10),
+        _accept("picture_part_last", "A short last part.", "picturePart", last, 11),
+        _accept("picture_status_holding", "Nothing kept.", "pictureStatus", status("holding", 0), 12),
+        _accept(
+            "picture_status_complete",
+            "The largest picture, kept.",
+            "pictureStatus",
+            status("complete", MAX_PICTURE_LEN),
+            13,
+        ),
+        _accept("picture_status_refused", "Thrown away.", "pictureStatus", status("refused", 0), 14),
+        _reject(
+            KIND_PICTURE_PART,
+            "reject_picture_part_oversize",
+            "bodyLen one over the largest part, with no body bytes.",
+            "oversizeBody",
+            b"",
+            length=PICTURE_HEADER_LEN + MAX_PART_DATA_LEN + 1,
+        ),
+        _reject(
+            KIND_PICTURE_PART, "reject_picture_part_header_cut", "60 bytes.", "truncated", good[:60]
+        ),
+        bad_part("reject_picture_part_no_data", "A header alone.", dataHex=""),
+        bad_part("reject_picture_part_format", "Format 2.", body=good[:56] + b"\x02" + good[57:]),
+        bad_part("reject_picture_part_total_zero", "Total 0.", totalLength=0, offset=0),
+        bad_part(
+            "reject_picture_part_total_over",
+            "Total 65,537, with data that reaches its end.",
+            totalLength=MAX_PICTURE_LEN + 1,
+            offset=MAX_PICTURE_LEN - 5,
+        ),
+        bad_part("reject_picture_part_offset_at_end", "Offset equal to the total.", offset=1030),
+        bad_part(
+            "reject_picture_part_offset_huge", "Offset 2^32 - 1, negative as an i32.", offset=2**32 - 1
+        ),
+        bad_part("reject_picture_part_past_end", "Data one byte past the total.", offset=1025),
+        bad_part("reject_picture_part_small", "Under 1,024 bytes and not the last.", offset=0),
+        bad_part("reject_picture_part_width_zero", "Width 0.", width=0),
+        bad_part("reject_picture_part_height_over", "Height 1025.", height=1025),
+        bad_status("reject_picture_status_cut", "20 bytes.", "truncated", holding[:20]),
+        bad_status("reject_picture_status_long", "22 bytes.", "oversizeBody", holding + b"\x00"),
+        bad_status(
+            "reject_picture_status_state", "State 0.", "malformed", holding[:16] + b"\x00" + holding[17:]
+        ),
+        bad_status(
+            "reject_picture_status_held_over",
+            "65,537 bytes held.",
+            "malformed",
+            holding[:17] + (MAX_PICTURE_LEN + 1).to_bytes(4, "big"),
+        ),
+        bad_status(
+            "reject_picture_status_complete_empty",
+            "Complete, with 0 bytes held.",
+            "malformed",
+            encode_picture_status(status("complete", 0)),
+        ),
+        bad_status(
+            "reject_picture_status_refused_held",
+            "Refused, with 1 byte held.",
+            "malformed",
+            encode_picture_status(status("refused", 1)),
+        ),
+    ]
 
 
 # ---------------------------------------------------------------------------

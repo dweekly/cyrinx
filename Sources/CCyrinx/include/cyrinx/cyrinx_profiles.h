@@ -4,8 +4,8 @@
  * on-wire ID and a 32-byte SHA-256 identity digest. The canonical registry
  * source is Tests/Fixtures/profiles/cyrinx_profiles_v1.json; the C table
  * below it is proved field-for-field and digest-for-digest against that JSON
- * by CyrinxProfileRegistryTests. (The Kotlin/JNI view of the same source is
- * a documented remaining C3-04 gate item, not yet present.)
+ * by CyrinxProfileRegistryTests. The Android library reads profiles from this
+ * registry through JNI; it keeps no table of its own.
  *
  * Identity boundary (recorded decision): the identity digest covers the
  * physical/wire parameters only — band, FFT/CP/sample rate, pilot spacing,
@@ -40,6 +40,7 @@
 extern "C" {
 #endif
 
+/* Data bits one tone carries in one symbol: 1, 2, 4, 6 and 8, in this order. */
 typedef enum {
     CYRINX_MODULATION_BPSK = 0,
     CYRINX_MODULATION_QPSK = 1,
@@ -48,6 +49,8 @@ typedef enum {
     CYRINX_MODULATION_256QAM = 4
 } cyrinx_modulation_t;
 
+/* Error-correction rate: 1_2 sends two bits for each bit of data, 5_6 sends six
+ * for every five. */
 typedef enum {
     CYRINX_CODE_RATE_1_2 = 0,
     CYRINX_CODE_RATE_2_3 = 1,
@@ -155,7 +158,7 @@ typedef enum {
 } cyrinx_payload_scrambler_t;
 
 /* The receiver a v2 profile's frames are decoded with. The transmitted
- * waveform does not depend on it. docs/DESK_PROFILES.md describes the second.
+ * waveform does not depend on it. docs/DESK_PROFILES.md describes the others.
  * The field that holds it was reserved and required to be zero before it was
  * named, so every profile made before then has the released receiver. */
 typedef enum {
@@ -167,7 +170,14 @@ typedef enum {
      * every channel by it, then run the released automatic two-input selection
      * with a coherent pilot timing fit that searches for the per-symbol slope
      * at which all pilots add in phase. */
-    CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1
+    CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1,
+    /* Experimental: no profile names it, and its results may change between
+     * releases. The clock-corrected receiver first. A frame it leaves
+     * unfinished is decoded again with a channel estimated for every symbol,
+     * which follows echoes that change during the frame. Blocks already
+     * verified are kept. The second part takes seconds of processor time and
+     * tens of megabytes, and runs for 4-QAM and 16-QAM profiles only. */
+    CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL = 2
 } cyrinx_receiver_t;
 
 /* The eight ASCII bytes "CYRXSCR1". */

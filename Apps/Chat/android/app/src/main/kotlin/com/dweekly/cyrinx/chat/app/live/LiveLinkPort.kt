@@ -77,15 +77,31 @@ class LiveLinkPort(
     }
 
     companion object {
-        /** The phone transmits profile 14 and receives 12; the Mac the reverse (cyrinx-air-link). */
+        /**
+         * The phone sends profile 14 and a Mac 12 (cyrinx-air-link). Each listens for both, so two
+         * phones can also find each other (issue #230).
+         */
         const val TX_PROFILE = 14
         const val RX_PROFILE = 12
+        const val SECOND_RX_PROFILE = 14
 
-        /** Twice the largest chat envelope (2,126 bytes). */
-        const val CHAT_MAX_MESSAGE_BYTES = 4096
+        /** Room for the largest chat envelope, a picture part of 32,139 bytes. */
+        const val CHAT_MAX_MESSAGE_BYTES = 32_768
 
-        fun chatConfig(txProfile: Int, rxProfile: Int, channels: Int, seed: Long): LinkConfig =
-            LinkConfig(txProfile, rxProfile, channels, seed, maxMessageBytes = CHAT_MAX_MESSAGE_BYTES)
+        fun chatConfig(
+            channels: Int,
+            seed: Long,
+            txProfile: Int = TX_PROFILE,
+            rxProfile: Int = RX_PROFILE,
+            secondRxProfile: Int = SECOND_RX_PROFILE,
+        ): LinkConfig =
+            LinkConfig(
+                txProfile, rxProfile, channels, seed, maxMessageBytes = CHAT_MAX_MESSAGE_BYTES,
+                secondRxProfile = secondRxProfile,
+            )
+
+        /** What the Mac chat uses (`ChatLinkProfiles.mac` in CLinkPort.swift), for a simulated Mac. */
+        fun macConfig(channels: Int, seed: Long): LinkConfig = chatConfig(channels, seed, 12, 14, 12)
 
         fun randomSeed(): Long {
             var seed = 0L
@@ -107,7 +123,7 @@ class LiveLinkPort(
             try {
                 val render = AudioTrackRender.open(RenderRequest(48_000))
                 try {
-                    val link = LiveLink(chatConfig(TX_PROFILE, RX_PROFILE, channels, randomSeed()))
+                    val link = LiveLink(chatConfig(channels, randomSeed()))
                     try {
                         val audio = LiveLinkAudio(link, capture, render)
                         audio.start()

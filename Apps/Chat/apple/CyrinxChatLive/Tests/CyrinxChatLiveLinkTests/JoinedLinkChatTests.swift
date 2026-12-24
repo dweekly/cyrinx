@@ -1,4 +1,6 @@
 import CCyrinx
+import CryptoKit
+import CyrinxChatApp
 import CyrinxChatKit
 import CyrinxChatLive
 import CyrinxChatLiveLink
@@ -7,7 +9,7 @@ import Testing
 
 /// Real C links, no sound: two `LiveChatTransportClient`s over `JoinedLinkPair` exchange chat
 /// envelopes both ways with receipts. Simulation only; not over-the-air evidence.
-@Suite("Live chat over two joined C links (no audio)")
+@Suite("Live chat over two joined C links (no audio)", .serialized)
 struct JoinedLinkChatTests {
     @Test("the mirrored constants equal cyrinx_link.h")
     func constants() {
@@ -45,9 +47,13 @@ struct JoinedLinkChatTests {
         #expect(LinkConstants.sessionReasonName(CYRINX_SESSION_REASON_PEER_EXPIRED.rawValue) == "peerExpired")
     }
 
-    @Test("an envelope each way, delivered with receipts, hashes equal at both ends", .timeLimit(.minutes(3)))
-    func exchange() async throws {
-        let pair = try JoinedLinkPair(seed: 3)
+    @Test(
+        "an envelope each way, delivered with receipts, hashes equal at both ends", .timeLimit(.minutes(3)),
+        arguments: [
+            (ChatLinkProfiles.mac, ChatLinkProfiles.phone), (.mac, .mac), (.phone, .phone),
+        ])
+    func exchange(ends: (ChatLinkProfiles, ChatLinkProfiles)) async throws {
+        let pair = try JoinedLinkPair(seed: 3, a: ends.0, b: ends.1)
         let a = LiveChatTransportClient(port: pair.a, pumpInterval: nil)
         let b = LiveChatTransportClient(port: pair.b, pumpInterval: nil)
         try await a.start()
@@ -88,6 +94,45 @@ struct JoinedLinkChatTests {
         let receivedByA = await bodies(a)
         #expect(receivedByB == ["hello from A \u{1B}[31m"])
         #expect(receivedByA == ["hello from B"])
+    }
+
+    @Test("a picture crosses the links in parts and both apps agree on it", .timeLimit(.minutes(3)))
+    @MainActor
+    func picture() async throws {
+        let pair = try JoinedLinkPair(seed: 5)
+        let a = LiveChatTransportClient(port: pair.a, pumpInterval: nil)
+        let b = LiveChatTransportClient(port: pair.b, pumpInterval: nil)
+        // The fixture is padded, so only the form check and the digest look at it here.
+        let modelA = ChatModel(transport: a, canDecodePicture: { _ in true })
+        let modelB = ChatModel(transport: b, canDecodePicture: { _ in true })
+        modelA.start()
+        modelB.start()
+        try await a.start()
+        try await b.start()
+        pair.start {
+            a.pumpOnce()
+            b.pumpOnce()
+        }
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../fixtures/picture-16x12.jpg").standardized
+        let jpeg = try Data(contentsOf: fixture)
+        // One full part of a Mac and a short one.
+        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 22_000) + jpeg.suffix(2)
+        let picture = ChatPicture(
+            id: Data(repeating: 9, count: 16), digest: Data(SHA256.hash(data: data)), width: 16, height: 12, data: data)
+        let deadline = Date().addingTimeInterval(150)
+        while modelA.pictureRecipient == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        modelA.sendPicture(picture, to: try #require(modelA.pictureRecipient))
+        while modelA.pictures.rows[0].state != .sending(.confirmed), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(modelA.pictures.rows[0].state == .sending(.confirmed))
+        #expect(modelB.pictures.rows.map(\.state) == [.received])
+        #expect(modelB.pictures.rows.first?.picture == picture)
+        #expect(modelA.messages.isEmpty && modelB.messages.isEmpty)
+        await modelA.teardown()
+        await modelB.teardown()
+        pair.stop()
     }
 
     private func bodies(_ client: LiveChatTransportClient) async -> [String] {

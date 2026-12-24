@@ -61,7 +61,7 @@ import Testing
     func scrambledProfileAcceptsShortPayloads(id: UInt32) throws {
         let profile = try BatchPHY.Profile(id: id)
         let capacity = profile.payloadByteCount
-        for length in lengths(capacity) {
+        for length in testCases(lengths(capacity), reduced: { [0, 257].contains($0) }) {
             let payload = C3V2.varied(length, seed: id &+ UInt32(length))
             let frame = payload + [UInt8](repeating: 0, count: capacity - length)
             let short = try BatchPHY.encode(payload, profile: profile)

@@ -100,6 +100,7 @@ Each CI step and its local equivalent, from the repository root:
 | static | SwiftLint baseline, ShellCheck | `./scripts/lint.sh` |
 | static | API inventory checker | `./scripts/check-api-inventory.sh --test && ./scripts/check-api-inventory.sh --structural-only` |
 | static | Skipped-test detector | `.venv/bin/python scripts/ci/check-test-results.py --self-test` |
+| static | No writable global or `static` variable in the C core | `./scripts/check-shared-state.sh` (Linux) |
 | c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
 | c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
 | c-core | C layout on four Android ABIs (NDK 27.2) | `.venv/bin/python scripts/check-abi-layout.py` |
@@ -109,6 +110,9 @@ Each CI step and its local equivalent, from the repository root:
 | android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 | chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
+| core-sanitizers | The tests of the C core under the address sanitizer, with leak checks | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |
+| core-sanitizers | Those that use threads, under the thread sanitizer | `./scripts/test-sanitizers.sh thread --threaded-only` |
+| core-sanitizers | On `main` only: all of them under the thread sanitizer | `./scripts/test-sanitizers.sh thread` |
 
 On Linux x86_64, to reproduce CI exactly:
 
@@ -130,16 +134,21 @@ macOS with both FFT backends when the C core or the replay changes, and `chat-c3
 Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change.
 
 `.github/workflows/mac-gates.yml` runs the gates that need macOS on standard `macos-15` runners
-(3 cores, 7 GB), when the sources, tests, examples, scripts or `scratch/` change. The library
-imports CryptoKit and Accelerate, which do not exist on Linux. Its jobs run side by side; times are
-from pull request #266, 2026-12-24:
+(3 cores, 7 GB), when the sources, tests, examples, scripts or `scratch/` change. At most five
+macOS jobs run at once for the account, so work that can run on Linux belongs there:
 
-| CI job | Local command | Time |
+| CI job | Local command | When |
 | --- | --- | --- |
-| swift-test | `swift test`, then `./scripts/test-accelerate.sh` | 10 min |
-| sanitizers (address) | `./scripts/test-sanitizers.sh address` | 7 min |
-| sanitizers (thread) | `./scripts/test-sanitizers.sh thread` | 36 min |
-| research | `./scripts/test-research.sh` | 3 min |
+| swift-test | `swift test` | pull requests, `main` |
+| sanitizers | `./scripts/test-sanitizers.sh --apple-only` | pull requests |
+| sanitizers | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread --apple-only` | `main`, or by hand |
+| research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | pull requests, `main` |
+
+The Swift library imports CryptoKit and Accelerate, which do not exist on Linux, so there the
+package's test target leaves out the files `Package.swift` lists in `appleOnlyTests`. Add a new
+test file to that list only if it needs an Apple framework or the `Cyrinx` module. Compiling every
+test file takes minutes, so `--apple-only` and `test-accelerate.sh` compile only the files
+`Package.swift` lists for them; a helper one of them newly needs goes in `sharedTestSupport`.
 
 **Not run by any CI; run these locally before merging a change they cover:**
 
@@ -155,6 +164,8 @@ from pull request #266, 2026-12-24:
 - Branch from `main`; open a PR early as a tracking PR.
 - Use merge commits (no squash) to preserve commit history.
 - Reference the relevant issue / `docs/PUBLICATION.md` stage.
+- Add a changelog entry as a new file in [changelog.d](changelog.d/README.md); do not add it to
+  `CHANGELOG.md`, where pull requests conflict with each other.
 
 ## License
 

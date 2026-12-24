@@ -1,6 +1,6 @@
 # The deterministic gates that need macOS, on GitHub-hosted macos-15 runners: the root package's
-# Swift and C tests with both FFT backends, the same tests under AddressSanitizer and
-# ThreadSanitizer, and the research suites. CONTRIBUTING.md lists what still runs only locally.
+# Swift and C tests with both FFT backends, the tests that need macOS under AddressSanitizer and
+# ThreadSanitizer (after a merge, all of them under AddressSanitizer), and the research suites. CONTRIBUTING.md lists what still runs only locally.
 #
 # Like linux-gates.yml, these jobs run for forks too: disposable hosted machines, no secrets, a
 # read-only token, and no pull_request_target trigger. Standard hosted runners cost nothing on a
@@ -18,6 +18,7 @@ on:
       - "Package.swift"
       - "scratch/**"
       - "scripts/**"
+      - "!scripts/ci/toolchain.sh" # the Linux jobs' tools
       - ".github/workflows/mac-gates.yml"
   pull_request:
     paths: *inputs
@@ -27,8 +28,10 @@ permissions:
   contents: read
 
 concurrency:
+  # On main a run that has started finishes, and only the newest merge waits behind it. Cancelling
+  # there meant that merges close together left main without a finished run.
   group: mac-gates-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # The image's default Xcode 16.4 refuses one example's concurrency; see batch-replay.yml.
@@ -39,7 +42,7 @@ env:
 
 jobs:
   swift-test:
-    name: Root package tests (KISS and Accelerate FFT)
+    name: Root package tests
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -52,10 +55,14 @@ jobs:
           sysctl -n hw.ncpu hw.memsize
       - name: Create the Python environment
         run: python3 -m venv .venv
+      - name: Build the tests
+        # Only the test product: the research job, which has time to spare, builds the example programs.
+        run: scripts/ci/step.sh swift-build swift build --product cyrinxPackageTests $OPTIMIZED
       - name: swift test
         run: >-
           mkdir -p artifacts/ci-logs/xunit &&
-          scripts/ci/step.sh swift-test swift test $OPTIMIZED --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
+          scripts/ci/step.sh swift-test swift test --skip-build $OPTIMIZED
+          --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
       - name: No skipped or missing tests
         run: |
           ls -l artifacts/ci-logs/xunit/
@@ -68,8 +75,6 @@ jobs:
             echo "an XCTest was skipped; a skipped test has not passed" >&2
             exit 1
           fi
-      - name: Accelerate FFT backend
-        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -79,13 +84,23 @@ jobs:
           retention-days: 14
 
   sanitizers:
-    name: Root package tests under the ${{ matrix.sanitizer }} sanitizer
+    name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 90
+    # A pull request runs the C core's tests under the sanitizers on Linux (linux-gates.yml) and
+    # here only the tests that need macOS, in one job: at most five macOS jobs run at once for the
+    # account. After a merge, and by hand, the whole suite also runs here under the address
+    # sanitizer, for memory errors that only this platform shows. A race does not depend on the
+    # platform, so the whole race check runs only on Linux.
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [address, thread]
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[
+          {"name":"macOS-only tests under both sanitizers","id":"apple-only","arguments":"--apple-only"}
+          ]' || '[
+          {"name":"Root package tests under the address sanitizer","id":"address","arguments":"address"},
+          {"name":"macOS-only tests under the thread sanitizer","id":"thread","arguments":"thread --apple-only"}
+          ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,17 +109,18 @@ jobs:
         env:
           # Written as the tests run, so a job that times out still leaves its log.
           CYRINX_SANITIZER_LOGS: ${{ github.workspace }}/artifacts/ci-logs
-        run: scripts/ci/step.sh "sanitizers-${{ matrix.sanitizer }}" ./scripts/test-sanitizers.sh "${{ matrix.sanitizer }}"
+        run: scripts/ci/step.sh "sanitizers-${{ matrix.id }}" ./scripts/test-sanitizers.sh ${{ matrix.arguments }}
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mac-sanitizer-${{ matrix.sanitizer }}-logs
+          name: mac-sanitizer-${{ matrix.id }}-logs
           path: artifacts/ci-logs/
           retention-days: 14
 
   research:
-    name: Research suites (scratch/)
+    # Three short, unrelated checks in one job: at most five macOS jobs run at once for the account.
+    name: Research suites (scratch/) and the Accelerate FFT
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -118,6 +134,13 @@ jobs:
           .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements-research.txt
       - name: Run the suites (a skipped test fails)
         run: scripts/ci/step.sh research ./scripts/test-research.sh
+      - name: Accelerate FFT backend
+        if: always()
+        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
+      - name: Build the example programs
+        if: always()
+        # As a user of the package would, with no special flags.
+        run: scripts/ci/step.sh examples swift build
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

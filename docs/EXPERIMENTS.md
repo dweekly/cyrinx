@@ -1,5 +1,16 @@
 # Cyrinx physical-measurement campaign (to round out the whitepaper)
 
+## In plain English
+
+This is the lab notebook for the measurements of June and July 2026: a laptop and a phone, mostly
+touching, with sound played and recorded for real. The first half gives results, newest first. From
+[Shared methodology](#shared-methodology-applies-to-every-test) on, it is the original plan of what
+to test and why, including tests that were never run.
+
+For the results without the detail, read [RESULTS.md](RESULTS.md). For devices apart on a desk, read
+the [cold-start study](research/cold-start-matrix-2026-12-02.md), which came later. Terms are in the
+[glossary](GLOSSARY.md).
+
 Fresh as of 2026-07-17.
 
 ## Measured findings — Cyrinx 2.0 Pixel goodput campaign (2026-07-17)
@@ -195,7 +206,9 @@ These coherent rates divide verified payload only by the selected link frame's
 active span; the preceding sounding/probe transaction time was not included and
 can only be amortized over a longer session. The graceful-degradation ladder
 post-fix: 46.915 kbps → 11.366 kbps (100 %
-MRC-carried) → 138 bps floor (×2.03 the June repetition floor) → never zero.
+MRC-carried) → 138 bps floor (×2.03 the June repetition floor). In these cells, after the
+fixes, no run fell to zero; earlier runs did, and a Moto G later lost some floor
+frames.
 The 138 bps number excludes the floor frame's unconditional 0.1 s tail pad;
 including it gives 131.282 bps gross.
 

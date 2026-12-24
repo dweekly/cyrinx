@@ -28,10 +28,15 @@ import com.dweekly.cyrinx.chat.toHexString
  * own [ChatTestTags.CONNECT_BUTTON].
  */
 @Composable
-fun PeerBrowser(peers: List<ChatPeer>, onConnect: (peerIdHex: String) -> Unit, modifier: Modifier = Modifier) {
+fun PeerBrowser(
+    peers: List<ChatPeer>,
+    onConnect: (peerIdHex: String) -> Unit,
+    modifier: Modifier = Modifier,
+    waitingText: String = "Searching for nearby peers…",
+) {
     if (peers.isEmpty()) {
         Text(
-            text = "Searching for nearby peers…",
+            text = waitingText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = modifier.padding(16.dp).testTag(ChatTestTags.PEER_LIST),

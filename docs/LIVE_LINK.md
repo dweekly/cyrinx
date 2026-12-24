@@ -23,20 +23,28 @@ It runs the same way on a Mac (`cyrinx-air-link`) and on an Android phone (the
 HIL app's `link` command), with all decoding and encoding on the device that
 plays or records the sound.
 
-What is shown so far is simulation and file-fed runs only. Two links joined by
-a simulated acoustic channel deliver messages both ways, still deliver
-reliably when one block of every frame is damaged, report partial delivery in
-best-effort mode, and give the same bytes every time for the same seed. On
-both bench phones, two links inside the app, with no audio, did the same. No
-message has crossed real air through the engine path yet;
-`scratch/garage/link_smoke.py` is the bench run that would show it. Nothing
-here is qualified.
+Macs and phones send in different sound formats, each chosen for what that
+device's speaker does well. An endpoint can listen for two formats at once, and
+the shipped apps and tools listen for both, so two Macs or two phones can
+connect as well as a Mac and a phone.
 
-This builds on two stacks that are not merged: the live link
-(`feature/live-link`, #156 to #161) and the session engine's connections and
-messages (`feature/c3-22-arq`, #166, #170, #171, #172). The live link's
-original stand-in protocol for election, association and transfers is gone;
-`git log` on `feature/live-link` has it.
+It has worked over real air, on one desk. On 2026-12-02 a Mac, a Pixel 7a and a
+Moto G, in pairs, ran 30 attempts from idle with the code then on `main`. In 23,
+both devices got the other's short text and a receipt within 90 seconds. It is
+slow: the median receipt took about 70 seconds. The Mac with the Pixel at about
+half volume passed only 1 of 5, and the two phones needed a setting chosen by
+hand to reach each other, because a device then listened for one format only
+([cold-start study](research/cold-start-matrix-2026-12-02.md)). On 2026-12-24,
+listening for both formats, the two phones passed 7 of 8 attempts on their
+default settings.
+
+Recovery from losses is shown in simulation only. With two links joined by a
+simulated acoustic channel, the message still arrived whole when the test marked
+one part of every data frame as damaged after decoding; with retries turned off,
+the link reported an incomplete delivery. Repeating a run with the same settings
+gives identical results. Nothing here is qualified for general use: this
+project's records show no test of this link in a second room, on an iPhone,
+between two Macs or with a moving device.
 
 ## What is connected to what
 
@@ -52,14 +60,14 @@ original stand-in protocol for election, association and transfers is gone;
    |       TX_DONE, CONNECT, SEND, CANCEL, CLAIM
    |-- transmit queue -> streaming transmitter (cyrinx_stream_tx.h)
    |                     [MFSK bearer: control frames rendered from a link buffer]
-   '-- receive path <- streaming receiver (cyrinx_stream_rx.h)
+   '-- receive path <- one or two streaming receivers (cyrinx_stream_rx.h), one per receive profile
                        [MFSK bearer: + control receiver (cyrinx_control.h)]
    ^ real time: cyrinx_link_push_capture / cyrinx_link_render (audio threads)
  Apple: CCyrinxAudioBridge -> LiveLinkAudioIO     Android: LinkNative JNI -> LiveLinkAudio
 ```
 
-The link owns one engine, one transmitter, one bulk receiver and, for the MFSK
-bearer, one control receiver. It holds the engine's single observation cursor,
+The link owns one engine, one transmitter, one bulk receiver per receive
+profile (one or two) and, for the MFSK bearer, one control receiver. It holds the engine's single observation cursor,
 drains and acknowledges every commit as soon as it is made, and turns commits
 into link events.
 
@@ -70,12 +78,12 @@ How each engine interaction is carried out:
 | `PEER_FOUND` or `PEER_UPDATED` with no live connection | after the step, `CONNECT` with that peer handle. Both ends may ask; the engine elects (the endpoint whose request is answered is the initiator; on a crossing, the smaller wire id answers). A refused `CONNECT` is retried on the next report |
 | `cyrinx_link_send` | `SEND` with `arg0` = the transmit profile, `arg1` = `CYRINX_SESSION_SEND_RELIABLE` unless `CYRINX_LINK_SEND_BEST_EFFORT`, `value` = `256 << 32 \| blocks` (42 for profile 12, 11 for profile 14) |
 | `cyrinx_link_cancel` | `CANCEL` on the engine's transfer id |
-| `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks |
+| `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks. With no live connection it is rejected and changes nothing |
 | `TX_CONTROL` | queued in emission order; on the frame bearer sent as one frame with the control envelope below, on the MFSK bearer in the class the engine names (beacon or capability) |
 | `TX_BULK` | queued in emission order; when its turn comes the bytes are read with `cyrinx_session_read_tx` into a zeroed buffer, checked to be the transmit profile and its whole payload, and enqueued on the transmitter with that profile |
 | `TX_DONE` | reported when the transmitter says the frame's last sample was handed to the sink (completed), or with a failure when it was cancelled or could not be queued |
 | decoded control message | `CONTROL_RECEIVED` with its airtime in ticks |
-| decoded bulk frame | `BULK_RECEIVED`: `data` = blocks x 256 bytes, `aux` = one validity byte per block, `arg1` = 256, `value` = the profile, `arg0` = airtime. The block count is the smaller of the decoder's count and the receive profile's, and the decoder must have written at least that many bytes; both buffers are zeroed before every decode |
+| decoded bulk frame | `BULK_RECEIVED`: `data` = blocks x 256 bytes, `aux` = one validity byte per block, `arg1` = 256, `value` = the profile, `arg0` = airtime. The block count is the smaller of the decoder's count and that of the profile it was decoded with, and the decoder must have written at least that many bytes; both buffers are zeroed before every decode |
 | `CHANGE_CONNECTION` | link `connection` event (states mapped below; the engine's reason in `value`) |
 | `CHANGE_TRANSFER_INFO`, `CHANGE_TRANSFER` | link `transfer` events, one per state change |
 | an inbound transfer `received` with the mailbox bit | `CLAIM` into a free slot of the link's mailbox (zeroed first), then the `received` event with the SHA-256 of the claimed bytes. With no free slot it waits in the engine's mailbox; the engine's own bound then refuses further messages (`MAILBOX_FULL`) |
@@ -104,8 +112,14 @@ which a full event queue can drop.
 
 Half-duplex. The engine decides turns; the link adds only a guard: it starts
 nothing while a receiver has found a preamble that is not its own (carrier
-sense) or within `turn_guard_ticks` after a frame. The link does not decode its
-own transmissions as a peer's: it remembers the sample ranges of its last 16
+sense) or within `turn_guard_ticks` after a frame. A frame still waiting when its
+connection ends is dropped, except a beacon or a close message: played minutes
+later, it could be mistaken for part of the next connection. So is a
+responder's frame that waited until it could no longer end inside the turn it
+was lent: the initiator may already have taken the turn back. The engine plans
+again in the next turn.
+
+The link does not decode its own transmissions as a peer's: it remembers the sample ranges of its last 16
 transmissions and drops any received frame that overlaps one, widened by
 `self_gate_margin_samples` (default 9600, 200 ms) on each side
 (`self_frames_gated`). A beacon that escapes the position gate is dropped by
@@ -123,22 +137,32 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 
 | Bearer | What carries a control message | Airtime per control message | Receiver |
 |---|---|---|---|
-| `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receiver |
-| `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receiver, both classes |
+| `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receivers |
+| `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receivers, both classes |
+
+While a control receiver runs, it and the bulk receivers share the microphone, so the
+link reconciles them. The control receiver runs first, and what all of them
+have finished by then is handled in the order the frames ended. With two bulk receivers each is treated this way. A bulk chirp found inside a
+control frame the link has heard, or is playing, is dismissed, and the bulk
+receiver goes back to searching, so a real bulk frame just behind the control
+frame is still found. A bulk chirp that no control frame has explained yet
+holds the channel only for as long as a control frame could last; after that
+it is taken for a bulk frame. If the audio system reports lost samples in the
+middle of a bulk frame, the frame cannot be decoded, but the link still keeps
+quiet until it would have ended.
 
 Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
 (at most 64), the engine's message, then a CRC-32 (zlib) over everything before
 it. Any frame whose first block is valid and starts with `C7` is a control
 frame; anything else is handed to the engine as a bulk frame. Every block of an
 engine bulk frame starts with the engine's data-block header, whose first byte
-is `0x19` or `0x1A` (docs/SESSION_MESSAGES.md), so the two cannot be confused.
+is `0x29` or `0x2A` (docs/SESSION_MESSAGES.md), so the two cannot be confused.
 The bulk frame's bytes are the engine's own wire format; the link adds nothing.
 
 The engine needs upper bounds on airtime to plan turns. The link computes them
 at create from the actual profiles and bearer, in ticks:
 
-- bulk airtime = the longer of the two profiles' frames (the peer transmits the
-  other one), plus lead-in, tail and gap padding, `turn_guard_ticks` and a
+- bulk airtime = the longest frame of any profile sent or received, plus lead-in, tail and gap padding, `turn_guard_ticks` and a
   250-tick margin. For profiles 12 and 14 with the defaults: 4,225 + 200 + 500 +
   250 = 5,175 ticks.
 - control airtime = the same on the frame bearer; on the MFSK bearer the
@@ -146,6 +170,97 @@ at create from the actual profiles and bearer, in ticks:
 - turn lease = 3 control airtimes (announcement and two acknowledgement
   fragments) plus 4 bulk airtimes, rounded up to a multiple of 256 and capped
   at 65,280: 36,352 ticks (36.4 s) for profiles 12 and 14 on the frame bearer.
+  If the configured link timeout is too short for that, the lease is shortened
+  in 256-tick steps until it fits, down to a turn that carries one bulk frame.
+  With the default 150-second timeout only the longest MFSK geometry (360 ms
+  tones, about 10 seconds for one control frame) needs this. A shorter turn
+  carries fewer frames; it changes nothing on the air. When even one frame per
+  turn does not fit, the session engine checks the full lease as it is and
+  normally refuses it (`ERR_INVALID_ARGUMENT`). Room for one frame is only
+  promised when the lease was not kept full for that reason and both ends use
+  the same settings: the initiator lends its own lease, so a responder with a
+  longer guard may be unable to send.
+
+### Listening for two profiles
+
+`config.rx_profile_id` is the profile an endpoint receives. A second one in
+`config.second_rx_profile_id` makes it receive both; 0 means none, and then the
+link behaves as it did before the field existed. The field took over half of a
+reserved word that had to be zero, so the structure's size and version did not
+change and a caller built earlier selects no second profile.
+
+| Endpoint | Sends | Listens for |
+|---|---|---|
+| Mac chat, `cyrinx-air-link` | 12 | 14 and 12 |
+| Android chat, the Android `link` command | 14 | 12 and 14 |
+| the iOS `link` command (not on `main` yet) | 14 | 12; the second is a follow-up |
+
+Nothing on the air says which profile a frame uses, and nothing about the
+frames changed. Profiles 11 to 15 start with the same chirp, so both receivers
+find every frame and only one can decode it. The link sorts that out, on the
+worker thread:
+
+- A frame with at least one valid block is handled at once. The other receiver
+  drops the same chirp undecoded if it has not decoded it yet, and continues
+  where that frame's data starts. A valid block shows that the frame went on
+  past its chirp, so a chirp found before that point is an echo.
+- A frame with no valid block waits, and the receiver that found it stops,
+  until the other receiver has decoded or passed the same chirp. If that one
+  reads it, the failed decode is discarded: it is not counted, does not reach
+  the engine and does not count as activity on the channel. If neither reads
+  it, only the result of the receiver that last read a frame of the peer's
+  counts (the one for `rx_profile_id` until then), as if it had been alone. A
+  frame a gap cut short is therefore no frame, as with one receiver. It is reported when the wait
+  ends, up to a quarter of a second later, so a control frame that ended in the
+  meantime can be reported before it.
+- A receiver treats an undecodable chirp inside a frame it delivered as that
+  frame's echo. The link applies the same rule when the other receiver
+  delivered the frame.
+- Carrier sense ignores a pending chirp in two cases: it lies between the start
+  of a frame the other receiver read and that frame's data, or it is this
+  endpoint's own transmission heard back. Any other pending chirp of either
+  receiver holds the channel.
+
+So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
+once. The capture callback copies its samples into a second ring; it still does
+not allocate, lock, wait or decode. A receiver that is waiting still empties its
+ring. A gap is declared to both receivers. Each counts what its own ring could
+not take.
+
+An older endpoint that listens for one profile still works with the profile it
+listens for: an updated Mac with an older phone, or an updated phone with an
+older Mac. Two Macs, or two phones, need the update on both ends.
+
+#### What it costs
+
+Measured on 2026-12-24 on the two bench phones with
+`scratch/garage/link_rx_cost.c`, a native program built with the NDK at `-O2`
+like the app and run from the shell, without sound. It feeds one link 10 ms of
+two-channel audio at a time and counts this thread's CPU time inside
+`cyrinx_link_service`. Each run hears six frames, one second apart; each setting
+was run three times, and the three agreed within 4%. The largest value is shown.
+Share is CPU time over the length of the audio.
+
+| Phone | Frame heard | One format | Both formats |
+|---|---|---|---|
+| Pixel 7a | 12 | 96 ms, 1.9% | 123 ms, 2.5% |
+| Pixel 7a | 14 | 79 ms, 1.5% | 213 ms, 4.1% |
+| Moto G (2026) | 12 | 202 ms, 4.1% | 271 ms, 5.5% |
+| Moto G (2026) | 14 | 176 ms, 3.4% | 459 ms, 8.8% |
+
+A frame of profile 14 costs more because the receiver for the shorter profile 12
+is due first and decodes it in vain. A frame of 12 is read before the receiver
+for 14 is due, so that one only looks for chirps.
+
+- **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
+  peak from about 26 to 30 MB.
+- **Held on the four slow cores:** at most 16% of real time for one format and
+  34% for both (Moto).
+- **Simulated room with 24 strong echoes:** a receiver tries most early echoes
+  as frames of their own, and that costs far more than a second format does. On
+  the Moto, frames of 12 took 51.9% of real time with one format and 53.3% with
+  both; frames of 14 took 40.3% and 45.8%. The cost for one format is not new.
+- No run lost a sample.
 
 With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
 the price of using the signal that is known to work.
@@ -179,7 +294,12 @@ link transfer id is the link's own, never reused; `value` carries the engine's
 message id; `fragments_total` and `fragments_valid` are the engine's segment
 count and segments done (sent, or acknowledged when reliable, for outbound;
 held, for inbound); `fragment_mask` is all ones (up to 32 segments) when every
-segment is done and 0 otherwise.
+segment is done and 0 otherwise. `connection` and the peer are those of the
+connection the transfer belongs to, also when a later one has replaced it.
+`sample_first` and `sample_end` cover the message's bulk frames, each with its
+tail, but not its announcement. They are 0 in `rendering`, which says that the
+message is scheduled; the first position known is in the next event after its
+first frame has started.
 
 | Situation | Sender | Receiver |
 |---|---|---|
@@ -244,6 +364,15 @@ All in Swift Testing, under `Tests/CyrinxTests`, and run by
   delay, with one echo, seeded noise, an optional clock offset by linear
   resampling, and optional silenced spans. It also hears its own output. Only
   the sample clock drives it. Profile 12 from A, 14 from B.
+- `CyrinxLinkTwoProfileTests`: both ends are configured with the profiles read
+  from the sources of the shipped apps, never by exchanging one end's settings.
+  - `CyrinxLinkShippedPairTests`: a Mac with a Mac, a Mac with a phone and a
+    phone with a phone, three seeds each and both starting together: exact bytes
+    both ways, one delivery each, confirmed receipts, inside a time limit; and
+    updated endpoints with ones that listen for a single profile.
+  - `CyrinxLinkTwoProfileListenerTests`: a listener for two profiles reports the
+    same frame counts as a listener for the right one alone, for clean, partly
+    damaged and destroyed frames and three capture chunk sizes.
 - `CyrinxLinkEngineTests`:
   - one block of every bulk frame damaged after the real decoder (bits flipped
     inside the block and its validity byte cleared, through the test hook
@@ -297,6 +426,8 @@ swift run -c release cyrinx-air-link --send-text "hello" --bearer mfsk --geometr
 # Android, debug build: no audio, two links on the phone.
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link_selftest --es request_id selftest-1 \
     --ei seconds 300
+# The other link is a Mac by default; --es peer phone makes it a second phone. cyrinx-air-link --dry-run
+# takes --dry-run-peer mac the same way.
 # Android, acoustic bench only: plays and records.
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id link-1 \
     --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2
@@ -313,7 +444,12 @@ writes `events.jsonl`, `received-<transfer>.bin` and `summary.json`, and exits
 0 only when at least one message was delivered. The Android `link` command
 logs `link event:` lines and writes `<out_name>.events.jsonl`,
 `<out_name>.received-<transfer>.bin` and `<out_name>.summary.json` in the app's
-files directory. Neither changes a volume. The phone's `link` command sends
+files directory. When both messages are done and the linger time (6 s by
+default) has passed, each disconnects before it stops: a disconnect first sends
+the receipt the peer may still wait for, a stop does not. A run can therefore
+last up to about 100 s longer than its time limit. The phone's summary counts
+microphone samples the platform dropped (`frames_lost`, a lower bound) and says
+when the microphone or speaker gave up (`audio_failure`). Neither changes a volume. The phone's `link` command sends
 `send_text`, or with `--ei send_size N` N generated bytes (a fixed LCG,
 `LinkCommands.generatedMessage`, which `link_smoke.py --phone-size` computes
 too), reliably unless `--ez best_effort true`. `link_smoke.py --mac-file` sends
@@ -323,13 +459,39 @@ since they need audio.
 
 ## What has and has not been shown
 
-Shown, in simulation and file-fed runs only:
+Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`):
 
-- Discovery, the engine's association and role election, reliable delivery
-  with receipts in both directions, recovery from one damaged block per frame
-  and from a lost receipt, best-effort partial outcomes, cancellation and stop,
-  through the C link, the session engine and the streaming contexts on a
-  simulated channel.
+- Discovery, connection and one short reliable text each way between a Mac and
+  two Android phones, in all three pairs: 14 of 15 attempts within 90 seconds at
+  the volume as found and 9 of 15 at about half volume, failures counted
+  ([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
+  Mac with Pixel at half volume passed only 1 of 5. The phone pair had both
+  ends set by hand to receive the format they send (profile 14); two phones on
+  their defaults listened for a format neither sent (issue #230). The Mac was
+  busy with other work, which was not recorded attempt by attempt.
+- Two phones on their default settings, listening for both formats (2026-12-24,
+  a build of `e9dc797`): 7 of 8 cold starts passed within 90 seconds, by the
+  same rule and on the same bench, with both phones at full volume. The Pixel 7a and the Moto G were
+  where they had been left on 2026-11-30. In the seven, both receipts were in
+  after 72 to 79 seconds. In the eighth both messages also arrived exactly, but
+  the second receipt took 141 seconds: each phone's first three greetings
+  started within 0.6 seconds of the other's, so neither heard the other until
+  73 seconds. No setting was changed between attempts.
+  Eight earlier launches stopped before any sound, because the script could not
+  find `adb`; they are not counted.
+
+Tried over the air without success, later the same evening:
+
+- Control messages sent as sequences of tones (the MFSK bearer) instead of
+  whole frames: 0 of 20 attempts passed. This used a Mac tool built from PR
+  #247 with the same C library and phone app, and the Mac was under heavy load.
+  A phone detected the Mac in 18 attempts; the Mac detected a phone in 7.
+
+Shown in simulation and file-fed runs only:
+
+- Recovery from one damaged block per frame and from a lost receipt,
+  best-effort partial outcomes, cancellation and stop, through the C link, the
+  session engine and the streaming contexts on a simulated channel.
 - Byte-identical runs per seed.
 - The Mac dry run (`--dry-run`, 2026-12-01): a short text each way delivered
   and confirmed with matching hashes in 77.2 s of simulated audio; a 20,000-byte
@@ -344,11 +506,15 @@ Shown, in simulation and file-fed runs only:
 
 Not shown:
 
-- Any exchange over the air through the engine path. `link_smoke.py` has not
-  been run on it.
+- Any second room, an iPhone, two Macs, a moving device, or how a longer
+  transfer behaves over the air on `main`. One transfer of 20,000 bytes each way
+  between the Mac and the Pixel completed with both receipts on a branch before
+  the merge (2026-12-01, PR #181); whether anything had to be sent again was
+  not established.
 - Whether the computed airtimes, the 3,000-tick turn latency, carrier sense and
-  the self-gate margin suit real devices, whose capture and render clocks are
-  offset by an unknown latency.
+  the self-gate margin are good choices. The cold starts ran with them; the study
+  compares no other values and did not measure the devices' playback latency
+  (issue #236).
 - Block loss as the real decoder reports it on a real channel. The damage
   tests clear validity bytes after decoding; the PCM channel itself did not
   produce single-block losses (silencing up to 1,024 samples of a frame damaged

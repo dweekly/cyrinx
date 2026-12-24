@@ -22,7 +22,8 @@ Decisions locked (2026-06-10):
   36.6 / 27.3 kbps headline, on any platform.
 - **PHY home:** the canonical DSP lives in **portable C**. Swift/vDSP is an
   **Apple acceleration backend**, not the source of truth; the target Android
-  architecture binds the same C via JNI, but that binding is not implemented.
+  architecture binds the same C via JNI, but that binding was not implemented
+  when this was written. It exists now: see [ANDROID_AUDIO.md](ANDROID_AUDIO.md).
   (Resolves the PR 1.1 architecture question below.)
 - **License:** Apache-2.0 (permissive + patent grant). Any vendored FFT must be
   license-compatible (KISS FFT / pocketfft are BSD-3 → OK).
@@ -54,7 +55,7 @@ Kotlin HIL `BulkDemod` fork; 1.8 transport integration; 1.9 optional crypto +
 tradeoff doc; Phase 2 (#4 BPSK, #6 spread-spectrum, #5 research); a stable raw
 evidence archive. A separate
 11-page Cyrinx 2.0 follow-on source/PDF now documents the 2026-07-17 results;
-the 28-page Cyrinx 1.0 paper remains the historical system report.
+the Cyrinx 1.0 paper remains the historical system report.
 
 **1.10 library-native OTA — DEMONSTRATED and extended:** the 2026-06-10
 12.8 kbps QPSK r1/2 demonstration first established the C codec OTA path
@@ -135,6 +136,10 @@ useful implementation diversity. Python remains valuable as a frozen research
 oracle and as an independently implemented campaign referee; it should not
 become a second shipping PHY.
 
+(Update, 2026-12-24: Android now runs the C streaming receiver and transmitter through JNI, see
+[ANDROID_AUDIO.md](ANDROID_AUDIO.md). The older Kotlin decoder in the test app has not been retired, and
+the paragraph below is kept as it was planned.)
+
 The remaining consolidation target is therefore narrower and explicit: bind
 Android to `CCyrinx` through JNI, retain Swift/Kotlin/Python vectors only where
 they provide independent cross-checks, and run the same receiver-contract and
@@ -144,7 +149,7 @@ DSP paths.
 ### Architecture (resolved 2026-06-10): portable C is canonical
 
 The DSP lives in `CCyrinx`; Swift provides the thin Apple binding and vDSP is
-an optional acceleration backend. Android JNI is the target still to complete,
+an optional acceleration backend. Android JNI was then the target still to complete,
 not the current Kotlin architecture. Python validates via `ctypes` and referees
 campaigns independently. Consequences baked into Phase 1:
 
@@ -235,8 +240,8 @@ assertions at the tiered tolerance above.
       validated to decode the same golden vectors as the KISS path. This is the
       *Apple optimization* — correctness comes from the portable path.
 - [ ] **1.7 Bindings + retire forks — PARTIAL.** The thin Swift wrapper over the
-      C bulk PHY exists in `Sources/Cyrinx`. Android still needs a **JNI**
-      binding to the same core; re-point the HIL app and retire Kotlin
+      C bulk PHY exists in `Sources/Cyrinx`, and Android has a **JNI** binding to
+      the same core in `Apps/HIL/android/cyrinx-audio`. Still to do: retire Kotlin
       `BulkDemod` as shipping DSP, retaining only intentional validation
       fixtures.
 - [ ] **1.8 Transport integration** — wire the wideband PHY into the Cyrinx

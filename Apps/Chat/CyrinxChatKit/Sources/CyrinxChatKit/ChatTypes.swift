@@ -116,8 +116,13 @@ public struct ChatMessage: Equatable, Identifiable, Sendable {
     /// real cross-message ordering evidence; see `ENVELOPE.md` §6.
     public var sequence: UInt64
     public var direction: Direction
-    /// Decoded UTF-8 text.
-    public var body: String
+    /// What the message carries.
+    public var content: ChatContent
+    /// The text of a text message; empty for every other kind.
+    public var body: String {
+        if case .text(let text) = content { return text }
+        return ""
+    }
     /// Lowercase hex.
     public var senderPeerIdHex: String
     /// Display metadata only -- see Apps/Chat/ENVELOPE.md §6. Peer clocks
@@ -129,7 +134,7 @@ public struct ChatMessage: Equatable, Identifiable, Sendable {
         id: Data,
         sequence: UInt64,
         direction: Direction,
-        body: String,
+        content: ChatContent,
         senderPeerIdHex: String,
         sentAtWallClockMs: Int64,
         status: ChatMessageDisplayStatus
@@ -137,9 +142,23 @@ public struct ChatMessage: Equatable, Identifiable, Sendable {
         self.id = id
         self.sequence = sequence
         self.direction = direction
-        self.body = body
+        self.content = content
         self.senderPeerIdHex = senderPeerIdHex
         self.sentAtWallClockMs = sentAtWallClockMs
         self.status = status
+    }
+
+    public init(
+        id: Data,
+        sequence: UInt64,
+        direction: Direction,
+        body: String,
+        senderPeerIdHex: String,
+        sentAtWallClockMs: Int64,
+        status: ChatMessageDisplayStatus
+    ) {
+        self.init(
+            id: id, sequence: sequence, direction: direction, content: .text(body),
+            senderPeerIdHex: senderPeerIdHex, sentAtWallClockMs: sentAtWallClockMs, status: status)
     }
 }

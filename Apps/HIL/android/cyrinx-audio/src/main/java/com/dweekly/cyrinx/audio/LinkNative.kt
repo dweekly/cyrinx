@@ -14,6 +14,7 @@ internal object LinkNative {
         bearer: Int,
         txProfile: Int,
         rxProfile: Int,
+        secondRxProfile: Int,
         channels: Int,
         geometry: Int,
         seed: Long,
@@ -36,6 +37,8 @@ internal object LinkNative {
     @JvmStatic external fun linkStart(handle: Long): Int
 
     @JvmStatic external fun linkStop(handle: Long): Int
+
+    @JvmStatic external fun linkDisconnect(handle: Long): Int
 
     @JvmStatic external fun linkSend(handle: Long, payload: ByteArray, flags: Int, outCommand: LongArray): Int
 

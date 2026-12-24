@@ -2,23 +2,28 @@
 
 ## In plain English
 
-A Cyrinx session has to keep track of many things at once. Today the engine
-in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
+A Cyrinx session has to keep track of many things at once. Today the engine in
+`Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
 which nearby devices it has heard, what an observer has seen, and one
-connection to another device: which of the two leads, and whose turn it is
-to make sound, so that the two never talk over each other. It also carries
-application messages over a connection, best effort or with a receipt
-(docs/SESSION_MESSAGES.md), tested in simulation only. It
-works like a ledger: the app or platform layer hands it one event at a time
-(a command, a timer firing, a result from the audio side) and it answers with
-the new state and a short list of things to do next, such as "open the audio
+connection to another device: which of the two leads, and whose turn it is to
+make sound, so that the two avoid talking over each other. How well that works
+depends on playback and decoding delays that have not been fully measured on
+real devices. It also carries application messages over a connection, best
+effort or with a receipt ([SESSION_MESSAGES.md](SESSION_MESSAGES.md)). It
+works like a ledger: the app or platform layer hands it one event at a time (a
+command, a timer firing, a result from the audio side) and it answers with the
+new state and a short list of things to do next, such as "open the audio
 route" or "wake me at tick 5000". It never reads a clock, sleeps, or touches
 audio itself, so a test can drive it through exactly the same steps a real
 session would, with a fake clock, and get the same bytes out every time.
 
-This is built and tested in simulation only. Nothing here has been run over
-the air; the audio side and the robust control bearer it will drive are
-being built separately. Plan steps C3-17 and C3-18; every symbol is
+The live link ([LIVE_LINK.md](LIVE_LINK.md)) runs this engine over real sound:
+on one desk, idle devices found each other, connected and exchanged receipted
+messages in 23 of 30 timed attempts
+([study](research/cold-start-matrix-2026-12-02.md)). That was the code of
+2026-12-02. The fixes merged since then, and the rules below for damaged,
+hostile or badly timed input, are tested in simulation only. These are steps
+C3-17 and C3-18 of the [3.0 plan](CYRINX_3_PLAN.md); every symbol is
 experimental.
 
 ## The reducer
@@ -47,6 +52,12 @@ experimental.
 | `ARM_TIMER` | Wake the engine at absolute tick `deadline` | `TIMER_FIRED` with the token at or after the deadline |
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
 | `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink (it may still be playing: see "Playout against enqueue time") |
+
+For a responder's frame inside a granted turn, `TX_CONTROL` and `TX_BULK` carry
+the last tick at which the frame may start and still end inside the lease
+(`deadline`; 0 means any time). A host that waits for a quiet channel must not
+send it later than that: it reports `TX_DONE` with a failure status, and the
+engine plans again in its next turn.
 
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
@@ -129,7 +140,7 @@ they do not stop spoofing.
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
-### Control-message wire format, version 1
+### Beacon wire format
 
 Multi-byte fields are big-endian. Every message ends with a CRC-16/CCITT-FALSE
 (polynomial 0x1021, initial value 0xFFFF, no reflection, no final XOR) over the
@@ -140,18 +151,28 @@ Beacon, 16 bytes, sent in the bearer's beacon class:
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Wire version (high nibble, 1) and message type (low nibble, 1 = beacon) |
-| 1 | 1 | Supported wire versions: lowest (high nibble), highest (low nibble) |
+| 0 | 1 | Beacon format (high nibble, 1) and message type (low nibble, 1 = beacon) |
+| 1 | 1 | Supported wire versions: lowest (high nibble), highest (low nibble); 2 and 2 |
 | 2 | 2 | Service id (`service_id`) |
 | 4 | 4 | Sender's ephemeral wire id |
 | 8 | 2 | Role nonce |
 | 10 | 2 | Capability hash: CRC-16 of the two bytes (version range, security mechanism) |
-| 12 | 1 | Flags: bit 0 accepting associations (set while `CYRINX_SESSION_ACCEPT_INBOUND` is on), bit 1 seeking a peer, bits 2-4 security mechanism (0 = none) |
+| 12 | 1 | Flags: bit 0 accepting associations (set while `CYRINX_SESSION_ACCEPT_INBOUND` is on), bit 1 seeking a peer (set while the sender knows none), bits 2-4 security mechanism (0 = none) |
 | 13 | 1 | Seek target: low byte of the sought peer's wire id (0 when not seeking) |
 | 14 | 2 | CRC-16 of bytes 0 to 13 |
 
-This version never sets the accepting or seeking flags or a security
-mechanism; a connection is requested with its own message instead.
+This version never sets a security mechanism or a seek target; a connection is
+requested with its own message instead. A request that answers a greeting with
+the seeking flag set, from the only peer known and with nothing heard since,
+goes out without listen before talk: its sender knew nobody, so it cannot be
+asking us, and has stopped to listen. If that greeting may have crossed our
+own, its sender may be about to answer ours the same way: then only the smaller
+wire id goes ahead. After any other frame a request waits its random turn as
+above.
+
+The beacon's layout and first byte do not change with the wire version, so
+endpoints of different versions still find each other and `CONNECT` can say
+`VERSION_MISMATCH`.
 
 ## Connections and turns
 
@@ -228,12 +249,25 @@ zero). Connection ids are unique within an epoch.
   before the initiator speaks again, and a return sent at the end of the
   lease is decoded before the turn is reclaimed (a return that arrives after
   reclaim is stale). A duplicate return is not evidence of liveness. After
-  becoming active the initiator also holds off until its last request's
-  `TX_DONE` plus `turn_latency_ticks` plus the longer of its own
-  `control_airtime_ticks` and the responder's stated return time, because a
-  duplicate of that request can still draw an acceptance. A responder that
-  refused the timing takes no grant. An idle grant lends just enough for a return (the next
-  whole lease unit above `control_airtime_ticks`), so a lost grant costs
+  becoming active an initiator also holds off
+  until its last request's `TX_DONE` plus `turn_latency_ticks` plus the longer
+  of its own `control_airtime_ticks` and the responder's stated return time,
+  plus 512 ticks in which a repeated acceptance may start late,
+  if the acceptance it heard answers an earlier request, because one to the
+  last may still follow. When it answers the last request the initiator may
+  speak at once. Requests are numbered within an attempt and an acceptance
+  repeats the number it answers; a responder answers each number at most once
+  and none below the newest it has seen, so no further acceptance can come,
+  however late or often a copy of a request arrives. A repeated acceptance also
+  carries a latest start: held up by a busy channel past the moment the
+  initiator may speak, it is dropped, and an initiator that heard neither asks
+  again. A message planned during the hold-off counts it against the link
+  timeout. With nothing to send, the
+  first grant waits `lbt_guard_ticks` (or `idle_poll_ticks` if that is
+  shorter), so that an application told of the connection just now can send
+  first. A responder that refused the timing takes
+  no grant. An idle grant lends just enough for a return (the next whole lease
+  unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
   return time. A return flagged "more to send" earns the next grant
   the full `turn_lease_ticks`. The initiator offers an idle turn every
@@ -260,7 +294,8 @@ zero). Connection ids are unique within an epoch.
   below about 2,440 is refused). Should the table ever have no room, the
   attempt is refused and counted in `retired_table_full`, which the
   configuration check keeps at zero. A repeated request while
-  our acceptance is still on the air is not answered twice. When both
+  our acceptance is still on the air is not answered twice, unless that
+  acceptance is never played and none was before it. When both
   endpoints requested, the smaller wire id answers even if the two drew the
   same association id, and the larger asks again at once if it has a
   request left. Every request can be answered until the first tick after
@@ -319,7 +354,11 @@ zero). Connection ids are unique within an epoch.
   it senses a carrier, with no limit, so a responder's frame can play after
   its lease ended and its turn was reclaimed. No outcome depends on that wait
   being short ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "`failed` and
-  `partial` need proof").
+  `partial` need proof"). A host must drop a frame that still waits when
+  the connection it was composed under ends, and report its `TX_DONE` with an
+  error status. Ids can repeat, so a frame played later could be taken for
+  part of another connection. Beacons and `CLOSE` may still go out. The live
+  link does this (#263).
 - **Last request (the rule since #220).** When the request just sent is the
   last one (by count or by the association lifetime), the attempt records
   that no retry remains: its reply window is only the time to accept the
@@ -328,7 +367,9 @@ zero). Connection ids are unique within an epoch.
 - **Close.** `DISCONNECT` on an `establishing` connection commits `closing`
   and `closed` together and sends nothing. On an `active` one it commits
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at
-  its `TX_DONE`; if no turn comes within one lease plus latency plus two
+  its `TX_DONE`; a responder whose `CLOSE` was not sent (its `TX_DONE` has an
+  error status, for example because the lease ran out first) sends it in its
+  next turn; if no turn comes within one lease plus latency plus two
   control airtimes, it commits `closed` without telling the peer. A receipt
   owed goes first and `CLOSE` waits until it can have been decoded, with a
   longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt
@@ -371,7 +412,7 @@ closes only once a negotiated mechanism's MAC (see the wire format) is checked.
 | Reopening an attempt this endpoint ended | Every ended inbound attempt is remembered for its retry span, at most four per sender; another sender's entry is never taken; the table is sized so the admission rate cannot fill it | Replay protection never weakens and remembered attempts cannot be evicted or used to lock admission out. A forged request can consume the admission window, which delays an honest newcomer by at most one window per forged request admitted. A sender spoofing another's wire id can end attempts in its name and so push out that sender's own oldest entries, which an honest requester (one attempt at a time) does not need |
 | Replacing an active association | A request never replaces an active connection; it waits for the link timeout | A silent peer holds the connection for `link_timeout_ticks` |
 
-### Connection message wire formats, version 1
+### Connection message wire formats, version 2
 
 Same conventions as the beacon (big-endian, CRC-16 last). All are 16 bytes,
 sent in the beacon class (1.13 s at the shortest geometry).
@@ -380,8 +421,8 @@ Association request (type 2) and acceptance (type 3):
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Wire version 1 (high nibble), type (low nibble) |
-| 1 | 1 | Required security mechanism (0 = none) |
+| 0 | 1 | Wire version 2 (high nibble), type (low nibble) |
+| 1 | 1 | Bit 7: the sender requires security. Bits 0 to 6: the request's number within its attempt, 1 to 64; in an acceptance, the number of the request it answers |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
@@ -392,7 +433,7 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Wire version 1, type |
+| 0 | 1 | Wire version 2, type |
 | 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, other bits zero. Close: 0 |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
@@ -403,8 +444,8 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 The CRC covers the full 16-bit service id without sending it, so a
 connection message for another service fails its CRC (`control_rejected`).
 
-Room for a MAC: a version that negotiates a mechanism (request byte 1)
-appends its MAC before the CRC, moving to the 64-byte class; version 1
+Room for a MAC: a version that negotiates a mechanism
+appends its MAC before the CRC, moving to the 64-byte class; this version
 accepts only 16 bytes, so such a message is rejected, never read without it.
 
 A well-formed message that does not apply (another sender, target,
@@ -665,9 +706,10 @@ sanitizer pass runs their first 100 seeds while `swift test` and
 
 ## Not yet built
 
-Message transfers, the mailbox (C3-19) and reliable delivery (C3-22) are
-built and tested in simulation (docs/SESSION_MESSAGES.md). Physical
-demonstrations, the long noise corpus run, and wiring to
-the control bearer (`cyrinx_control.h`) stay open; the turn rule's safety
-over the air depends on the real decode latency staying within
-`turn_latency_ticks`, which has not been measured.
+- A long run on recorded room noise, to show that noise is never taken for a
+  message.
+- Proof that taking turns is safe in every case over the air. It depends on
+  each device decoding within `turn_latency_ticks`, and that delay has not been
+  measured on real devices (issue #236).
+- Demonstrations over the air of the recovery and rejection rules above. The
+  one study so far exchanged short messages only.

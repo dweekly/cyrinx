@@ -2,10 +2,10 @@ package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.audio.LinkEvent
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatEnvelope
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEnvelopeError
-import com.dweekly.cyrinx.chat.ChatEnvelopeKind
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatEventBus
 import com.dweekly.cyrinx.chat.ChatMessage
@@ -43,7 +43,7 @@ import java.security.SecureRandom
  * - no degraded and no linkBudgetChanged: the link reports no link quality.
  *
  * Every link call and state change happens under one lock. [pumpOnce] services the link; with
- * [pumpIntervalMs] set, [start] runs it in [scope]. Peer text reaches only ChatMessage.body; this
+ * [pumpIntervalMs] set, [start] runs it in [scope]. Peer text reaches only ChatMessage.content; this
  * class never logs it.
  */
 class LiveChatTransportClient(
@@ -75,8 +75,8 @@ class LiveChatTransportClient(
     private var scopeConnection: Long? = null
     private var stopAccepted = false
     private val outgoing = ArrayList<Outgoing>()
-    private val seenIds = ArrayDeque<String>()
-    private val seenIdSet = HashSet<String>()
+    /** The ids of every message shown. Never forgotten: a repeat would make two rows with one key. */
+    private val deliveredIds = HashSet<String>()
     private val lastDelivered = HashMap<String, Long>()
     private val dropped = LinkedHashMap<String, Int>()
     private val inbound = ArrayList<InboundRecord>()
@@ -183,13 +183,16 @@ class LiveChatTransportClient(
             if (wire == null || !peers.containsKey(wire)) throw ChatTransportError("Unknown peer.")
             val current = connectionPeer
             if (current != null) {
-                if (current != wire) throw ChatTransportError("Already connected to another peer.")
+                if (current != wire) throw ChatTransportError(OTHER_PEER)
                 return
             }
             // The link elects and connects by itself when it next hears the peer.
             if (connection is ChatConnectionState.Disconnected) setConnection(ChatConnectionState.Connecting)
         }
     }
+
+    override val connectedPeerIdHex: String?
+        get() = synchronized(lock) { connectionPeer?.let(::hex32) }
 
     override suspend fun disconnect() {
         val drain =
@@ -201,20 +204,27 @@ class LiveChatTransportClient(
         if (drain) withContext(NonCancellable) { drainAndShutDown() }
     }
 
-    override suspend fun send(body: String): String =
+    override suspend fun send(content: ChatContent): String = enqueue(content, onlyTo = null)
+
+    override suspend fun send(content: ChatContent, onlyTo: String): String = enqueue(content, onlyTo)
+
+    private fun enqueue(content: ChatContent, onlyTo: String?): String =
         synchronized(lock) {
             if (terminal) throw ChatTransportError("Session ended.")
             val local = localWireId
             if (connection != ChatConnectionState.Connected || local == null) {
                 throw ChatTransportError("Not connected.")
             }
+            if (onlyTo != null && connectionPeer != wireId(onlyTo)) throw ChatTransportError(OTHER_PEER)
             val messageId = randomBytes(ChatEnvelopeCodec.ID_LEN)
-            val envelope = ChatEnvelope(ChatEnvelopeCodec.VERSION, ChatEnvelopeKind.TEXT, messageId, null, wireBytes(local), nextSequence, body)
+            val envelope = ChatEnvelope(ChatEnvelopeCodec.VERSION, messageId, null, wireBytes(local), nextSequence, content)
             val encoded =
                 try {
                     ChatEnvelopeCodec.encode(envelope)
                 } catch (e: ChatEnvelopeError) {
-                    throw ChatTransportError("Message too long.")
+                    throw ChatTransportError(
+                        if (e is ChatEnvelopeError.OversizeBody) "Message too long." else "Message has something that can't be sent.",
+                    )
                 }
             if (encoded.size > port.maxMessageBytes) throw ChatTransportError("Message too large for the link.")
             when (val result = port.send(encoded)) {
@@ -409,7 +419,7 @@ class LiveChatTransportClient(
             dropped[cause] = (dropped[cause] ?: 0) + 1
         }
         if (terminal) return drop("afterDisconnect")
-        if (bytes.size > ChatEnvelopeCodec.MAX_ENVELOPE_LEN) return drop("oversize")
+        if (bytes.size > ChatEnvelopeCodec.MAX_ANY_ENVELOPE_LEN) return drop("oversize")
         val envelope =
             try {
                 ChatEnvelopeCodec.decode(bytes)
@@ -419,10 +429,9 @@ class LiveChatTransportClient(
         val peer = connectionPeer
         if (peer == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
         val idHex = envelope.messageId.toHexString()
-        if (idHex in seenIdSet) return drop("duplicate")
+        if (idHex in deliveredIds) return drop("duplicate")
         // An id already used by one of our own messages would make two rows with one key.
         if (outgoing.any { it.idHex == idHex }) return drop("idCollision")
-        remember(idHex)
         val sender = envelope.senderId.toHexString()
         val last = lastDelivered[sender] ?: 0L
         // Sequences are unsigned 64-bit on the wire.
@@ -434,19 +443,14 @@ class LiveChatTransportClient(
             emit { ChatEvent.MessageGap(it, last + 1, envelope.sequence - 1) }
         }
         lastDelivered[sender] = envelope.sequence
+        deliveredIds += idHex
         inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, transfer)
         val message =
             ChatMessage(
-                envelope.messageId, envelope.sequence, ChatMessage.Direction.INCOMING, envelope.body, sender,
+                envelope.messageId, envelope.sequence, ChatMessage.Direction.INCOMING, envelope.content, sender,
                 nowWallClockMs(), ChatMessageDisplayStatus.Delivered,
             )
         emit { ChatEvent.MessageReceived(it, message) }
-    }
-
-    private fun remember(idHex: String) {
-        seenIds.addLast(idHex)
-        seenIdSet += idHex
-        if (seenIds.size > SEEN_ID_LIMIT) seenIdSet -= seenIds.removeFirst()
     }
 
     /** CONTRACT.md 2's terminal sweep, then the link stop; nothing is emitted afterwards. */
@@ -501,13 +505,13 @@ class LiveChatTransportClient(
     }
 
     companion object {
-        const val SEEN_ID_LIMIT = 4096
-
         /** The largest forward jump in a sender's sequence that is accepted (and shown as a gap). */
         const val MAX_SEQUENCE_JUMP = 1024L
 
         fun wireBytes(wire: Long): ByteArray =
             byteArrayOf((wire shr 24).toByte(), (wire shr 16).toByte(), (wire shr 8).toByte(), wire.toByte())
+
+        private const val OTHER_PEER = "A different device is connected now."
 
         fun wireId(hex: String): Long? = if (hex.length == 8) hex.toLongOrNull(16) else null
 
