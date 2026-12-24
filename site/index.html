@@ -84,21 +84,18 @@
     </div>
   </div>
 
-  <dl class="headline-metrics" aria-label="Main measured result, a Pixel 7a resting on a MacBook Pro">
+  <dl class="headline-metrics" aria-label="Benchmark speed with a phone resting on a laptop, and simulated message speed with the devices apart">
     <div>
-      <dt>Measured speed</dt>
-      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, laptop to phone, with the phone resting on the laptop</small></dd>
+      <dt>One-way benchmark, touching</dt>
+      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, one way, with the phone resting on the laptop. Decoded afterwards</small></dd>
     </div>
     <div>
-      <dt>Data blocks recovered</dt>
-      <dd>98.5<span>%</span><small>4,215 of 4,280, with nothing sent twice</small></dd>
+      <dt>Messages, apart on a desk</dt>
+      <dd>About 2 <span>kbps</span><small>a 10 KB picture takes roughly 30 to 60 seconds once connected, with a confirmation. Simulated, not yet timed with real sound</small></dd>
     </div>
     <div>
-      <dt>Audio hardware</dt>
-      <dd class="metric-words">
-        Built in
-        <small>MacBook Pro speaker to the two microphones of a Pixel 7a</small>
-      </dd>
+      <dt>Recovered in that benchmark</dt>
+      <dd>98.5<span>%</span><small>4,215 of 4,280 data blocks, with nothing sent twice</small></dd>
     </div>
   </dl>
 </section>
@@ -150,6 +147,24 @@
       </p>
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/cold-start-matrix-2026-12-02.md">See every attempt, failures included</a>
     </article>
+  </div>
+
+  <div class="limits speed-gap">
+    <h3>Why the two speeds are so far apart</h3>
+    <p>
+      In the benchmark’s format a 10 KB picture fits in one 3-second sound.
+      Across a desk it takes roughly 30 to 60 seconds once the devices have
+      connected, and a short text takes nearly as long. There are two reasons:
+    </p>
+    <ul>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and today every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but takes 30 to 45 to be confirmed. A 0.6-second answer is being tested.</li>
+      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, that leaves at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
+    </ul>
+    <p>
+      The picture times come from a simulation without echo or noise, so expect
+      real rooms to be slower. They will be replaced by measured times.
+      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How they were worked out</a>
+    </p>
   </div>
 
   <div class="limits">
@@ -319,14 +334,99 @@
 <section class="section" id="use">
   <div class="section-heading">
     <p class="eyebrow">Use Cyrinx</p>
-    <h2>How can I use it in my own project?</h2>
+    <h2>How do I add it to my app?</h2>
     <p>
-      The fast codec released in version 2.0 turns a block of bytes into
-      audio samples, and a recording back into bytes. Your app does the rest,
-      including playing, recording, splitting long messages and trying again.
-      It is not a ready-made AirDrop replacement.
+      There are two ways in. One finds the other device and sends messages for
+      you, and is still a preview. The other is the fast codec from version
+      2.0, where your app does the playing, recording and retrying.
     </p>
   </div>
+
+  <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
+  <p class="route-intro">
+    Two copies of your app find each other by sound and swap short messages,
+    such as a contact card. Your app hears back when a message is confirmed. It works between a Mac and an Android
+    phone, tried so far with two phone models. Live sound on an iPhone is not
+    ready.
+  </p>
+
+  <div class="integration-grid">
+    <article class="integration-card">
+      <p class="label">Swift · Mac</p>
+      <h3>Connect and send</h3>
+      <pre><code>import Cyrinx
+
+let route = try LiveLinkAudioIO.plan(
+    speakers: .both, capture: .automatic)
+let link = try SoundLink(
+    sendProfile: 12, receiveProfile: 14,
+    microphones: route.captureChannels.count)
+let audio = try LiveLinkAudioIO(
+    link: link.handle, route: route)
+try audio.start()
+try link.start()
+
+var cardSent = false
+
+// About 100 times a second, on one thread:
+for event in link.update() {
+    switch event {
+    case .connected:
+        if !cardSent {
+            cardSent = true
+            try link.send(myCard)
+        }
+    case .received(let bytes): show(bytes)
+    case .delivered: showTick()
+    case .notDelivered(_, let mayHaveArrived):
+        offerToRetry(mayHaveArrived)
+    default: break // see the guide
+    }
+}</code></pre>
+      <p class="code-note">
+        Shortened: the guide adds microphone permission, errors and how to
+        finish. <code>SoundLink</code> is one file that you copy into your app.
+        <code>show</code>, <code>showTick</code> and <code>offerToRetry</code>
+        are yours to write.
+      </p>
+    </article>
+
+    <article class="integration-card">
+      <p class="label">What to expect</p>
+      <h3>Slow to connect, and audible</h3>
+      <ul class="check-list">
+        <li>
+          On one desk, a Mac and a phone found each other and swapped a short
+          text each way, both confirmed, within 90 seconds in 15 of 20 tries. A
+          confirmation typically came about 70 seconds after the start.
+        </li>
+        <li>
+          Once connected, a contact card takes 30 to 45 seconds to arrive and be
+          confirmed, and a 10 KB picture 30 to 60 seconds. These are simulated
+          without echo or noise.
+        </li>
+      </ul>
+      <h3>Know before you ship</h3>
+      <ul class="dash-list">
+        <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
+        <li>It connects to any device nearby using matching Cyrinx settings, and nothing proves whose it is, so ask before you save anything</li>
+        <li>It is on the main branch, not in a release, and can change</li>
+        <li>On Android you build it from source and work from the sample app’s code</li>
+      </ul>
+      <p class="start-link">
+        <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md">Follow the step-by-step guide</a>
+        for the Mac, with first steps for Android. It starts with a silent example you can run.
+      </p>
+    </article>
+  </div>
+
+  <h3 class="route-title">Turn bytes into sound yourself (version 2.0)</h3>
+  <p class="route-intro">
+    The released codec turns a block of bytes into audio samples, and a
+    recording back into bytes, on a Mac, an iPhone or another system with a C
+    compiler.
+    Your app does the rest, including splitting long messages and trying again.
+  </p>
 
   <div class="integration-grid">
     <article class="integration-card">
