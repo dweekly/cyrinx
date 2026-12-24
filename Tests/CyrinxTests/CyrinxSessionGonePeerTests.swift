@@ -16,7 +16,7 @@ struct CyrinxSessionGonePeerTests {
         seed: UInt64, targetStops: Bool, otherStarts: Bool = true
     ) throws -> Attempt {
         let air = try VirtualAir(count: 3, seed: seed, faults: AirFaults())
-        air.dropFrame = { sender, bytes, _ in sender == 0 && bytes.first == 0x12 }
+        air.dropFrame = { sender, bytes, _ in sender == 0 && bytes[0] & 0x0F == 2 }  // requests
         air.start(0, at: 0)
         air.start(1, at: 0)
         var tick: UInt64 = 0
