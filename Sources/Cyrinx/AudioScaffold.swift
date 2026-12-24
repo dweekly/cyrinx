@@ -27,10 +27,14 @@ public enum AudioBackendState: String, Sendable {
 
 /// Snapshot counters and negotiated route rates for audio backend diagnostics.
 public struct AudioBackendDiagnostics: Sendable {
+    /// Which audio code is in use, such as `ios-remoteio` or `macos-avaudioengine`.
     public let backend: String
     public let state: AudioBackendState
+    /// Frames handed to the audio code, plus test beacons.
     public let txFrameCount: UInt64
+    /// Bytes in those frames. A test beacon adds its length in samples instead.
     public let txByteCount: UInt64
+    /// Times the microphone delivered a buffer.
     public let rxCallbackCount: UInt64
     /// Number of output render completions observed by the backend.
     ///
@@ -39,8 +43,12 @@ public struct AudioBackendDiagnostics: Sendable {
     public let outputCallbackCount: UInt64
     /// Number of queued output samples that have not been fully rendered yet.
     public let pendingOutputSampleCount: UInt64
+    /// Samples per second asked for in `Config`.
     public let configuredSampleRateHz: UInt32
+    /// Samples per second of the microphone as the system reports it. On macOS, 0 before the start;
+    /// on iOS, the one rate of the audio session.
     public let observedInputSampleRateHz: UInt32
+    /// The same for the speaker. On iOS it is always equal to the input rate.
     public let observedOutputSampleRateHz: UInt32
 }
 
