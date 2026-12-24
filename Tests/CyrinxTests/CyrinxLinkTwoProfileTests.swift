@@ -215,6 +215,34 @@ struct CyrinxLinkShippedPairTests {
         }
     }
 
+    /// A phone's microphone hears its own speaker late, and now a receiver of its own format is
+    /// listening. That must not look like another device talking and hold the next transmission.
+    /// Beacons are close together so that a hold of one frame's length would delay the next.
+    @Test("Hearing its own sound 300 ms late holds nothing back")
+    func lateOwnSoundKeepsTiming() throws {
+        func beacons(secondRx: UInt32) throws -> [Float] {
+            let end = try LinkEndpoint(name: "A") {
+                $0.random_seed = 5
+                $0.tx_profile_id = 14
+                $0.rx_profile_id = 12
+                $0.second_rx_profile_id = secondRx
+                $0.beacon_interval_ticks = 2000
+                $0.beacon_jitter_ticks = 500
+            }
+            end.start()
+            for _ in 0..<3000 {  // 60 s
+                let start = end.rendered.count
+                end.render(960)
+                end.capture(
+                    (0..<960).map { start + $0 >= 14400 ? 0.4 * end.rendered[start + $0 - 14400] : 0 })
+                end.service()
+            }
+            #expect(end.snapshot().transmissions >= 4)
+            return end.rendered
+        }
+        #expect(try beacons(secondRx: 14) == beacons(secondRx: 0))
+    }
+
     @Test("A late echo of an own frame is recognised by sender id, not taken for a peer or for damage")
     func lateOwnEcho() throws {
         for shipped in [ShippedLinkEndpoint.macChat, .androidChat] {
@@ -419,6 +447,18 @@ struct CyrinxLinkTwoProfileListenerTests {
         #expect(alone.frames == 4, "\(alone)")
         #expect(try listen(rx: 14, second: 12, to: audio) == alone)
         #expect(try listen(rx: 12, second: 14, to: audio) == alone)
+    }
+
+    /// Both receivers fail on a lone chirp at the same time; which is listed first must not matter.
+    @Test("The order of the two formats does not change what is counted")
+    func orderDoesNotMatter() throws {
+        let strong = frame(14, seed: 2)[..<4096].map { $0 * 1.6 }
+        let audio =
+            pause + frame(14, seed: 1) + pause + strong + [Float](repeating: 0, count: 15904)
+            + frame(12, seed: 3).map { $0 * 0.5 }
+        let one = try listen(rx: 12, second: 14, to: audio, chunk: 48000)
+        #expect(try listen(rx: 14, second: 12, to: audio, chunk: 48000) == one)
+        #expect(one.bulk.contains([42, 42]), "\(one)")
     }
 
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")

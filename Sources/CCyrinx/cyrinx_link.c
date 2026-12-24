@@ -1514,9 +1514,11 @@ static bool settle_unread(cyrinx_link_t *link) {
         uint64_t start = u->event.frame_start_sample;
         if (inside_handled(link, r, start)) {
             u->waiting = false;
-        } else if ((link->unread[other].waiting &&
-                    same_chirp(link->unread[other].event.frame_start_sample, start)) ||
-                   !cyrinx_internal_stream_rx_may_read(link->bulk[other].rx, start)) {
+        } else if (link->unread[other].waiting &&
+                   same_chirp(link->unread[other].event.frame_start_sample, start)) {
+            handle_unread(link, r); /* one of the two counts, whichever receiver comes first */
+            handle_unread(link, other);
+        } else if (!cyrinx_internal_stream_rx_may_read(link->bulk[other].rx, start)) {
             handle_unread(link, r);
         }
     }
@@ -1643,6 +1645,28 @@ static void poll_receivers(cyrinx_link_t *link) {
     }
 }
 
+/* Two receive profiles: whether a pending chirp of receiver `r` is no sign of
+ * another device. Either it is the start, or an echo of the start, of a frame
+ * the other receiver's result was handled for, or our own transmission heard
+ * back: a receiver of our own profile is pending until after that has ended. */
+static bool known_chirp(const cyrinx_link_t *link, uint32_t r, uint64_t start) {
+    for (uint32_t i = 0; i < READ_HISTORY; i++) {
+        const frame_span_t *h = &link->handled[i];
+        if (h->end != 0 && h->receiver != r && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->start &&
+            start < h->start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD) {
+            return true;
+        }
+    }
+    uint64_t late = (uint64_t)link->cfg.lead_in_samples + link->cfg.self_gate_margin_samples;
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
+        const interval_t *h = &link->history[i];
+        if (h->used && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->first && start <= h->first + late) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Carrier sense: a receiver has found a preamble that is not ours and is
  * waiting for the rest of the frame. */
 static void sense_carrier(cyrinx_link_t *link) {
@@ -1651,7 +1675,7 @@ static void sense_carrier(cyrinx_link_t *link) {
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t start = 0;
         if (cyrinx_internal_stream_rx_pending(link->bulk[r].rx, &start) &&
-            (link->bulk_count == 1 || !inside_handled(link, r, start))) {
+            (link->bulk_count == 1 || !known_chirp(link, r, start))) {
             bulk = true; /* a preamble was found: being refined or awaiting its frame */
         }
     }
