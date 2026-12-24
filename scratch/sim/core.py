@@ -157,7 +157,9 @@ class Core:
 
     def stream(self, profile, x, payload, fraction=SHIPPED):
         """Push the same capture through the streaming receiver; score the best frame it
-        delivers. `frames` counts them all, so an extra empty frame shows."""
+        delivers. `frames` counts them all, so an extra empty frame shows. One microphone only."""
+        if np.ndim(x) != 1:
+            raise ValueError("sim_stream takes one microphone")
         _, size, blocks, *_ = self.sizes(profile)
         x, out, mask = _f32(x), np.zeros(size, np.uint8), np.zeros(blocks, np.uint8)
         evm, start = C.c_double(), C.c_longlong(-1)
