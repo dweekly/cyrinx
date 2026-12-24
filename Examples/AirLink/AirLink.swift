@@ -3,7 +3,7 @@
 //
 //   swift run -c release cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both]
 //       [--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk]
-//       [--geometry s120|s240|s360]
+//       [--geometry s120|s240|s360|compact]
 //       [--tx-profile ID] [--rx-profile ID] [--second-rx-profile ID] [--seed N] [--best-effort] [--linger S]
 //   swift run cyrinx-air-link --dry-run [--dry-run-peer phone|mac] [--send-text TEXT] [--seconds S]
 //       [--out DIR] [--bearer ...]
@@ -38,7 +38,7 @@ struct Options {
     var seconds = 120.0
     var out: String?
     var bearer = CYRINX_LINK_BEARER_FRAME
-    /// MFSK control geometry; nil keeps the link's default (S240_K165).
+    /// Control-bearer geometry; nil keeps the link's default (S240_K165).
     var geometry: UInt32?
     var txProfile: UInt32 = 12
     var rxProfile: UInt32 = 14
@@ -98,7 +98,8 @@ struct Options {
                 case "s120": geometry = CYRINX_CONTROL_GEOMETRY_S120_K45
                 case "s240": geometry = CYRINX_CONTROL_GEOMETRY_S240_K165
                 case "s360": geometry = CYRINX_CONTROL_GEOMETRY_S360_K285
-                default: throw Usage("--geometry s120|s240|s360")
+                case "compact": geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+                default: throw Usage("--geometry s120|s240|s360|compact")
                 }
             case "--tx-profile": txProfile = try number(try value(), "--tx-profile")
             case "--rx-profile":
@@ -606,7 +607,7 @@ let options: Options
 do { options = try Options(CommandLine.arguments) } catch let usage as Usage {
     if !usage.message.isEmpty { FileHandle.standardError.write(Data((usage.message + "\n").utf8)) }
     print("usage: cyrinx-air-link [--send-text TEXT | --send-file PATH] [--speakers left|right|both] "
-        + "[--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk] [--geometry s120|s240|s360] "
+        + "[--capture automatic|mono|stereo] [--seconds S] [--out DIR] [--bearer frame|mfsk] [--geometry s120|s240|s360|compact] "
         + "[--tx-profile ID] [--rx-profile ID] [--second-rx-profile ID] [--dry-run-peer phone|mac] [--seed N] [--best-effort] [--linger S] [--dry-run]")
     exit(usage.message.isEmpty ? 0 : 2)
 } catch { fail("\(error)", code: 2) }

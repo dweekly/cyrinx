@@ -140,6 +140,24 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 |---|---|---|---|
 | `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receivers |
 | `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receivers, both classes |
+| the same, with `control_geometry` `COMPACT` | one compact control frame (CONTROL_BEARER.md); a message of up to 238 bytes also goes whole in one | beacon 0.64 s, capability 0.81 s, text 1.15 s, plus the same padding | the same |
+
+**What the compact frame saves.** Most of a short exchange on the frame bearer
+is 4-second control frames. With two simulated links (profiles 12 and 14, a
+40-byte message each way with receipts, light noise and echo), starting cold to
+both receipts took 69.4 s on the frame bearer (mean of 6 of 6) and 28.4 s with
+the compact frame (mean of 20 of 20, worst 34.5 s). 4,000-byte messages took
+72.8 s (2 of 2) and 30.7 s (4 of 4). The frame bearer stays the default until
+the compact frame has been tried over the air.
+
+**Short texts.** With the compact frame the link also sends a message of up to
+238 bytes whole in one 1.15-second control frame instead of an announcement and
+a 4-second data frame (docs/SESSION_MESSAGES.md, "Short texts"). For two
+simulated phones (both sending profile 14), 40 bytes each way took 13.6 s from
+a cold start to both receipts (mean of 20 of 20, worst 19.4 s), against 21.3 s
+with the compact frame alone and 53.4 s on the frame bearer. Of the 13.6 s,
+about 9 pass before the two are connected. Both ends must use the same
+`control_geometry`: a frame-bearer link does not hear these.
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
@@ -399,7 +417,8 @@ All in Swift Testing, under `Tests/CyrinxTests`, and run by
   roles; 1.5 s of silence inside a one-frame reliable message (sent again and
   delivered once); 1.5 s of silence inside the middle frame of a best-effort
   message (`partial`, nothing in the mailbox); cancel during render; the MFSK
-  bearer at S120_K45; stop mid-session; two sends after 7 s idle.
+  bearer at S120_K45 and with the compact frame, whose exchange must take under
+  0.6 of the frame bearer's time; stop mid-session; two sends after 7 s idle.
 - `CyrinxLinkHostileTests`: frames in the retired stand-in's format, forged
   after a real message, create no transfer and deliver nothing.
 - `CyrinxLinkContractTests`: layouts, every configuration refusal, NULL and
@@ -421,7 +440,7 @@ swift run cyrinx-air-link --dry-run --send-file /tmp/msg20k.bin --seconds 400 --
 
 # Acoustic bench only: plays and records.
 swift run -c release cyrinx-air-link --send-text "hello from the Mac" --speakers right --seconds 240 --out /tmp/link
-# The MFSK control bearer at a chosen geometry (s120, s240 or s360; the link's default is s240).
+# The MFSK control bearer at a chosen geometry (s120, s240, s360 or compact; the link's default is s240).
 swift run -c release cyrinx-air-link --send-text "hello" --bearer mfsk --geometry s360 --out /tmp/link-mfsk
 
 # Android, debug build: no audio, two links on the phone.
@@ -481,7 +500,27 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   Eight earlier launches stopped before any sound, because the script could not
   find `adb`; they are not counted.
 
-Tried over the air without success, later the same evening:
+- The compact control frame with short texts (2026-12-24, a build of `d466f8e`),
+  same phones and bench, full volume, one 40-byte text each way from a cold
+  start. The order and the start differences (0 to 10 seconds) were fixed
+  beforehand, nothing was changed between attempts, and every attempt passed:
+
+  | Median (range), seconds after the second phone started | Compact, 12 starts | Defaults, 6 starts |
+  |---|---:|---:|
+  | Both connected | 12.7 (6.2 to 44.7) | 21.5 (19.3 to 29.6) |
+  | First receipt | 15.2 (8.5 to 47.1) | 36.0 (33.7 to 44.3) |
+  | Both receipts | 19.0 (12.2 to 51.0) | 57.5 (53.2 to 63.6) |
+  | One text, from send to receipt | 5.3 (4.4 to 6.3) | 26.2 (18.9 to 37.8) |
+
+  The three slowest compact starts (30.0, 30.2 and 51.0 seconds) are those in
+  which both phones greeted at the same moment. No request or text had to be
+  sent again. Then ten more texts on one open connection, alternating, 3 seconds
+  after each arrival, all confirmed: the initiator's in 6.2 seconds (median),
+  the responder's in 13.8, because a responder waits to be offered a turn.
+  One placement, a quiet garage, still phones; the two conversations were one
+  run each.
+
+Tried over the air without success, on the evening of 2026-12-02:
 
 - Control messages sent as sequences of tones (the MFSK bearer) instead of
   whole frames: 0 of 20 attempts passed. This used a Mac tool built from PR

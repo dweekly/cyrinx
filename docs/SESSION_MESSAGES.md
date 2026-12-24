@@ -45,9 +45,10 @@ the number of blocks per frame.
 | Collect a message | `CLAIM` input | `handle` = inbound transfer id; `output`, `value` = a buffer and its size. Result `value` = the message length |
 | Withdraw a message | `CANCEL` input | `handle` = outbound transfer id |
 
-A `TX_BULK` frame always has the profile's full block count: the engine pads
-the last frame of a message with fill blocks of seeded pseudorandom bytes
-(all-zero filler defeated a receiver in the 2026-11-22 research). Frame bytes
+A `TX_BULK` frame always has the profile's full block count. When it needs
+fewer, the engine repeats them in order until the frame is full, so a receiver
+that loses one copy may still have another. Fill blocks (type 10) are no longer
+sent, and still accepted. Frame bytes
 are copied into the engine's frame buffer when the effect is emitted, so a
 cancellation cannot change a frame already handed to the host;
 `cyrinx_session_read_tx` returns `CYRINX_STATUS_ERR_NOT_FOUND` once that
@@ -81,6 +82,37 @@ has no message framing of its own; the stand-in it once had was removed. It:
    reassembles nothing itself.
 5. Reads outcomes from the commit cursor and collects messages with `CLAIM`.
 
+## Short texts
+
+A message normally costs an announcement and at least one bulk frame of about
+four seconds. Where the control bearer has a class for it, a short message
+travels whole in one control frame instead: with the compact control frame
+([CONTROL_BEARER.md](CONTROL_BEARER.md)) that is 1.15 seconds for up to 238
+bytes. The host turns this on with `text_max_bytes`, the largest control
+payload it can carry, and `text_airtime_ticks`, how long one takes at most;
+both are 0, off, by default. The live link sets them when `control_geometry` is
+`COMPACT`. Both ends must be configured the same way: nothing is negotiated.
+The settings govern sending only; a short text that arrives is always taken.
+
+- A message that fits with its 10 bytes of header and checksum is sent as a
+  short text, a longer one as before. The profile named in `SEND` is still
+  checked, but not used.
+- The effect is `TX_CONTROL` with class `TEXT` or `LONG_TEXT`; its bytes are
+  read with `cyrinx_session_read_tx`, since they do not fit in `control[]`.
+- The receiver treats it as the announcement and the only segment of a
+  message, so ids, duplicates, receipts, the mailbox and outcomes follow the
+  rules below unchanged. No other message is in progress on either side while
+  one is sent.
+- A reliable text without a receipt is sent whole again under the same id. It
+  spends a round each time.
+- A turn that carried only texts and receipts is followed by a grant of a
+  short lease, enough for a receipt, one text and the return, so with the live
+  link's settings a lost grant costs about 12 seconds instead of 32. A return
+  whose sender has more than one text waiting, or could not fit what it owed,
+  asks for the full lease. So does silence where a return was due, if the peer
+  was heard in that turn or on the second time in a row
+  ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Turns").
+
 ## Wire formats (session wire version 2)
 
 Multi-byte fields are big-endian. The association id is the connection's
@@ -107,11 +139,23 @@ per-block CRC covers it, so it has no CRC of its own):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 2 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
+| 0 | version 2 \| type 9 (data) or 10 (fill: filler, accepted but no longer sent) |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
 | 8 | the segment: `segment bytes` long, or the remainder for the last; filler after it |
+
+Short text, 11 to 248 bytes, text or long-text class:
+
+| Offset | Field |
+|---:|---|
+| 0 | version 2 \| type 11 |
+| 1 | association id, u24, never 0 |
+| 4 | message id, u16; its low 15 bits never 0 |
+| 6 | flags: bit 0 reliable, other bits zero |
+| 7 | the message's length in bytes, u8, never 0 |
+| 8 | the message |
+| 8 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |
 
 A message is cut into `ceil(length / (block_bytes - 8))` segments. Segment
 `i` is bytes `i * s` to `min(length, (i + 1) * s)` of the message, where `s`
@@ -217,8 +261,9 @@ Receiving:
   exactly the length the announcement implies. Every length is checked before
   any copy, and `BULK_RECEIVED` bounds `aux_len` (1 to 64), `arg1` (9 to 263)
   and `data_len` (`aux_len * arg1`) before reading a byte.
-- A held segment is never overwritten. An identical copy counts as
-  `blocks_duplicate`; a copy with different bytes ends the message `failed`
+- A held segment is never overwritten. An identical copy in a later frame
+  counts as `blocks_duplicate`; copies within one frame count once. Blocks that
+  fail validation count each time, as `messages_rejected`. A copy with different bytes ends the message `failed`
   with `BLOCK_CONFLICT` and clears its buffer.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a
@@ -504,12 +549,15 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
 - every size above in both directions confirmed in one round per four
   frames on a lossless channel, and both endpoints sending reliably at once;
 - one block lost in every frame, 100 seeds each, four frames' worth of
-  message: rounds to `receiptConfirmed` measured and asserted;
+  message: rounds to `receiptConfirmed` measured and asserted. The repair frame
+  has room for copies, so one lost block in it costs nothing: every message was
+  confirmed in two rounds. Before copies replaced filler, profile 14 needed
+  three or more in 34 of 100 and profile 12 in 10;
 
-  | Geometry | Loss | 2 rounds | 3 rounds | 5 rounds | Asserted bound |
-  |---|---|---:|---:|---:|---:|
-  | profile 14, 11 blocks | 1 in 11 | 66 | 31 | 3 | 5 |
-  | profile 12, 42 blocks | 1 in 42 | 90 | 10 | 0 | 3 |
+  | Geometry | Loss | 2 rounds | Asserted bound |
+  |---|---|---:|---:|
+  | profile 14, 11 blocks | 1 in 11 | 100 | 5 |
+  | profile 12, 42 blocks | 1 in 42 | 100 | 3 |
 
 - `CyrinxSessionLossProofTests.swift`: a message really lost still ends `failed`, or
   `partial`, from either end; an acknowledgement composed early, delayed past
