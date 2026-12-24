@@ -103,7 +103,7 @@ enum MessageChaos {
             let size = Int(delivery.blockBytes)
             for block in 0..<delivery.valid.count where delivery.valid[block] != 0 {
                 let bytes = Array(delivery.bytes[block * size..<(block + 1) * size])
-                guard bytes[0] == 0x19 else { continue }
+                guard bytes[0] == 0x29 else { continue }
                 let id = UInt16(bytes[4]) << 8 | UInt16(bytes[5])
                 let index = Int(UInt16(bytes[6]) << 8 | UInt16(bytes[7]))
                 guard let shape = geometry[id], !done.contains(id) else { continue }
