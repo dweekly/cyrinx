@@ -50,6 +50,9 @@ struct MessageRowView: View {
                 .accessibilityLabel(bubbleAccessibilityLabel)
         case .contact(let contact):
             ContactCardView(contact: contact, isIncoming: message.direction == .incoming)
+        case .picturePart, .pictureStatus:
+            // Never in the list: the model turns these into picture rows.
+            EmptyView()
         }
     }
 

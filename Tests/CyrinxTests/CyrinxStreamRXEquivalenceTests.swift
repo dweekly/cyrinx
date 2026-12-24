@@ -98,7 +98,7 @@ import Testing
 
     /// 32 seeded schedules, round-robin over the 30 profile/layout pairs so every pair runs once
     /// before any repeats. Each capture holds two frames with a short silence between them.
-    @Test(arguments: 0..<32)
+    @Test(arguments: testCases(Array(0..<32)) { $0 < profileIDs.count * layouts.count })
     func randomChunkSequencesMatchBatch(seed: Int) throws {
         let pairs = Self.profileIDs.flatMap { id in Self.layouts.map { (id, $0) } }
         let (id, channels) = pairs[seed % pairs.count]

@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.toList
 
 /** A fake link: events and mailbox entries scripted by the test, commands recorded. */
 class ScriptedLinkPort : LinkPort {
-    override var maxMessageBytes = 4096
+    override var maxMessageBytes = 32_768
     val events = ArrayDeque<LinkEvent>()
     val mailbox = ArrayList<Pair<Long, ByteArray>>()
     val sent = ArrayList<Pair<Long, ByteArray>>()

@@ -35,6 +35,13 @@ static _Atomic uint64_t slot_allocations[PROBE_SLOTS];
 static _Atomic uint64_t slot_deallocations[PROBE_SLOTS];
 static _Atomic uint64_t slot_bytes[PROBE_SLOTS];
 static _Atomic int armed_slots;
+/* One more than the highest slot ever used, so the hook need not read them all. */
+static _Atomic int used_slots;
+/* The slot the calling thread owns, or -1, and the one it owned last. Tests open a window per
+ * rendered sample, and under ThreadSanitizer reading every slot each time was most of their cost.
+ * Only begin and end use these; begin touches them before its window opens. */
+static _Thread_local int owned_slot = -1;
+static _Thread_local int last_slot = 0;
 static pthread_once_t install_once = PTHREAD_ONCE_INIT;
 
 static void note(bool allocation, bool deallocation, uint64_t bytes) {
@@ -42,7 +49,8 @@ static void note(bool allocation, bool deallocation, uint64_t bytes) {
         return;
     }
     uintptr_t self = (uintptr_t)pthread_self();
-    for (int i = 0; i < PROBE_SLOTS; ++i) {
+    int used = atomic_load_explicit(&used_slots, memory_order_acquire);
+    for (int i = 0; i < used; ++i) {
         if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
             if (allocation) {
                 atomic_fetch_add_explicit(&slot_allocations[i], 1, memory_order_relaxed);
@@ -93,19 +101,25 @@ const char *cyrinx_rt_probe_mechanism(void) {
 
 int cyrinx_rt_probe_begin(void) {
     pthread_once(&install_once, install);
-    uintptr_t self = (uintptr_t)pthread_self();
-    for (int i = 0; i < PROBE_SLOTS; ++i) {
-        if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
-            return -1;
-        }
+    if (owned_slot >= 0) {
+        return -1;
     }
-    for (int i = 0; i < PROBE_SLOTS; ++i) {
+    uintptr_t self = (uintptr_t)pthread_self();
+    int first = last_slot;
+    for (int n = 0; n < PROBE_SLOTS; ++n) {
+        int i = (first + n) % PROBE_SLOTS;
+        int used = atomic_load_explicit(&used_slots, memory_order_relaxed);
+        while (used <= i && !atomic_compare_exchange_weak_explicit(
+                                &used_slots, &used, i + 1, memory_order_acq_rel, memory_order_relaxed)) {
+        }
         uintptr_t expected = 0;
         if (atomic_compare_exchange_strong_explicit(&slot_thread[i], &expected, self, memory_order_acq_rel,
                                                     memory_order_acquire)) {
             atomic_store_explicit(&slot_allocations[i], 0, memory_order_relaxed);
             atomic_store_explicit(&slot_deallocations[i], 0, memory_order_relaxed);
             atomic_store_explicit(&slot_bytes[i], 0, memory_order_relaxed);
+            owned_slot = i;
+            last_slot = i;
             atomic_fetch_add_explicit(&armed_slots, 1, memory_order_acq_rel);
             return 0;
         }
@@ -118,27 +132,26 @@ int cyrinx_rt_probe_end(uint64_t *out_allocations, uint64_t *out_deallocations) 
 }
 
 int cyrinx_rt_probe_end_bytes(uint64_t *out_allocations, uint64_t *out_deallocations, uint64_t *out_bytes) {
-    uintptr_t self = (uintptr_t)pthread_self();
-    for (int i = 0; i < PROBE_SLOTS; ++i) {
-        if (atomic_load_explicit(&slot_thread[i], memory_order_acquire) == self) {
-            uint64_t allocations = atomic_load_explicit(&slot_allocations[i], memory_order_relaxed);
-            uint64_t deallocations = atomic_load_explicit(&slot_deallocations[i], memory_order_relaxed);
-            uint64_t bytes = atomic_load_explicit(&slot_bytes[i], memory_order_relaxed);
-            atomic_fetch_sub_explicit(&armed_slots, 1, memory_order_acq_rel);
-            atomic_store_explicit(&slot_thread[i], 0, memory_order_release);
-            if (out_allocations != NULL) {
-                *out_allocations = allocations;
-            }
-            if (out_deallocations != NULL) {
-                *out_deallocations = deallocations;
-            }
-            if (out_bytes != NULL) {
-                *out_bytes = bytes;
-            }
-            return 0;
-        }
+    int i = owned_slot;
+    if (i < 0) {
+        return -1;
     }
-    return -1;
+    uint64_t allocations = atomic_load_explicit(&slot_allocations[i], memory_order_relaxed);
+    uint64_t deallocations = atomic_load_explicit(&slot_deallocations[i], memory_order_relaxed);
+    uint64_t bytes = atomic_load_explicit(&slot_bytes[i], memory_order_relaxed);
+    atomic_fetch_sub_explicit(&armed_slots, 1, memory_order_acq_rel);
+    atomic_store_explicit(&slot_thread[i], 0, memory_order_release);
+    owned_slot = -1;
+    if (out_allocations != NULL) {
+        *out_allocations = allocations;
+    }
+    if (out_deallocations != NULL) {
+        *out_deallocations = deallocations;
+    }
+    if (out_bytes != NULL) {
+        *out_bytes = bytes;
+    }
+    return 0;
 }
 
 void cyrinx_rt_probe_allocate_once(void) {

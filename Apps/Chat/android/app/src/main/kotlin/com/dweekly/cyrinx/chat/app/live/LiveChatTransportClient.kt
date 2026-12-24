@@ -184,13 +184,16 @@ class LiveChatTransportClient(
             if (wire == null || !peers.containsKey(wire)) throw ChatTransportError("Unknown peer.")
             val current = connectionPeer
             if (current != null) {
-                if (current != wire) throw ChatTransportError("Already connected to another peer.")
+                if (current != wire) throw ChatTransportError(OTHER_PEER)
                 return
             }
             // The link elects and connects by itself when it next hears the peer.
             if (connection is ChatConnectionState.Disconnected) setConnection(ChatConnectionState.Connecting)
         }
     }
+
+    override val connectedPeerIdHex: String?
+        get() = synchronized(lock) { connectionPeer?.let(::hex32) }
 
     override suspend fun disconnect() {
         val drain =
@@ -202,13 +205,18 @@ class LiveChatTransportClient(
         if (drain) withContext(NonCancellable) { drainAndShutDown() }
     }
 
-    override suspend fun send(content: ChatContent): String =
+    override suspend fun send(content: ChatContent): String = enqueue(content, onlyTo = null)
+
+    override suspend fun send(content: ChatContent, onlyTo: String): String = enqueue(content, onlyTo)
+
+    private fun enqueue(content: ChatContent, onlyTo: String?): String =
         synchronized(lock) {
             if (terminal) throw ChatTransportError("Session ended.")
             val local = localWireId
             if (connection != ChatConnectionState.Connected || local == null) {
                 throw ChatTransportError("Not connected.")
             }
+            if (onlyTo != null && connectionPeer != wireId(onlyTo)) throw ChatTransportError(OTHER_PEER)
             val messageId = randomBytes(ChatEnvelopeCodec.ID_LEN)
             val envelope = ChatEnvelope(ChatEnvelopeCodec.VERSION, messageId, null, wireBytes(local), nextSequence, content)
             val encoded =
@@ -421,7 +429,7 @@ class LiveChatTransportClient(
             dropped[cause] = (dropped[cause] ?: 0) + 1
         }
         if (terminal) return drop("afterDisconnect")
-        if (bytes.size > ChatEnvelopeCodec.MAX_ENVELOPE_LEN) return drop("oversize")
+        if (bytes.size > ChatEnvelopeCodec.MAX_ANY_ENVELOPE_LEN) return drop("oversize")
         val envelope =
             try {
                 ChatEnvelopeCodec.decode(bytes)
@@ -511,6 +519,8 @@ class LiveChatTransportClient(
 
         fun wireBytes(wire: Long): ByteArray =
             byteArrayOf((wire shr 24).toByte(), (wire shr 16).toByte(), (wire shr 8).toByte(), wire.toByte())
+
+        private const val OTHER_PEER = "A different device is connected now."
 
         fun wireId(hex: String): Long? = if (hex.length == 8) hex.toLongOrNull(16) else null
 

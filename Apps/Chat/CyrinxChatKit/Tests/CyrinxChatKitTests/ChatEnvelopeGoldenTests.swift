@@ -4,8 +4,8 @@ import Testing
 @testable import CyrinxChatKit
 
 /// Golden-vector conformance for the envelope v1 codec, parameterized over
-/// every vector in Apps/Chat/fixtures/chat-envelope-golden.json (40
-/// vectors: 10 decode, 30 error -- ENVELOPE.md §10's traceability table). Checks:
+/// every vector in Apps/Chat/fixtures/chat-envelope-golden.json (63
+/// vectors: 15 decode, 48 error -- ENVELOPE.md §10's traceability table). Checks:
 /// decode-field equality, canonical re-encode byte-identity (ENVELOPE.md
 /// §3), and exact error case per vector (ENVELOPE.md §5).
 @Suite("Chat envelope golden vectors")
@@ -14,11 +14,11 @@ struct ChatEnvelopeGoldenTests {
     static let decodeVectors = allVectors.filter { $0.expect == "decode" }
     static let errorVectors = allVectors.filter { $0.expect == "error" }
 
-    @Test("fixture has the documented vector counts (40 total: 10 decode, 30 error)")
+    @Test("fixture has the documented vector counts (63 total: 15 decode, 48 error)")
     func fixtureShape() {
-        #expect(Self.allVectors.count == 40)
-        #expect(Self.decodeVectors.count == 10)
-        #expect(Self.errorVectors.count == 30)
+        #expect(Self.allVectors.count == 63)
+        #expect(Self.decodeVectors.count == 15)
+        #expect(Self.errorVectors.count == 48)
     }
 
     @Test(
@@ -42,6 +42,14 @@ struct ChatEnvelopeGoldenTests {
         case .contact(let contact):
             #expect(decodedFields.kind == "contact", "vector \(vector.name)")
             #expect(contact == decodedFields.contact?.value, "vector \(vector.name)")
+        case .picturePart(let part):
+            #expect(decodedFields.kind == "picturePart", "vector \(vector.name)")
+            #expect(part == decodedFields.picturePart?.value, "vector \(vector.name)")
+        case .pictureStatus(let status):
+            #expect(decodedFields.kind == "pictureStatus", "vector \(vector.name)")
+            #expect(status.pictureId.hexString == decodedFields.pictureStatus?.pictureIdHex, "vector \(vector.name)")
+            #expect("\(status.state)" == decodedFields.pictureStatus?.state, "vector \(vector.name)")
+            #expect(status.held == decodedFields.pictureStatus?.held, "vector \(vector.name)")
         }
         #expect(envelope.messageId.hexString == decodedFields.messageIdHex, "vector \(vector.name)")
         #expect(envelope.replyToId?.hexString == decodedFields.replyToIdHex, "vector \(vector.name)")

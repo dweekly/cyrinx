@@ -246,7 +246,9 @@ struct CyrinxLinkEngineTests {
             })
     }
 
-    @Test("Two seeds give byte-identical runs, each repeatable", arguments: [31, 32] as [UInt64])
+    @Test(
+        "Two seeds give byte-identical runs, each repeatable",
+        arguments: testCases([31, 32] as [UInt64]) { $0 == 31 })
     func repeatable(seed: UInt64) throws {
         func run() throws -> ([String], [Float]) {
             let pair = try makeLinkPair(seed: seed)

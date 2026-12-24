@@ -20,7 +20,7 @@ public enum LiveChatTransportError: Error, Equatable, Sendable, LocalizedError {
         case .linkBusy: return "The link is busy. Try again in a moment."
         case .linkRefused: return "The link refused the message."
         case .envelopeTooLarge: return "Message too large for the link."
-        case .linkBusyWithAnotherPeer: return "Already connected to another peer."
+        case .linkBusyWithAnotherPeer: return "A different device is connected now."
         }
     }
 }
@@ -238,11 +238,22 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     }
 
     public func send(content: ChatContent) async throws -> String {
+        try enqueue(content, onlyTo: nil)
+    }
+
+    public func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String {
+        try enqueue(content, onlyTo: peerIdHex)
+    }
+
+    private func enqueue(_ content: ChatContent, onlyTo peerIdHex: String?) throws -> String {
         try lock.withLock {
             if terminal { throw ChatSimulatedTransportError.terminal }
             switch connection {
             case .connected, .degraded: break
             case .disconnected, .connecting: throw ChatSimulatedTransportError.notConnected
+            }
+            if let peerIdHex, connectionPeer != Self.wireId(fromHex: peerIdHex) {
+                throw LiveChatTransportError.linkBusyWithAnotherPeer
             }
             guard let localWireId else { throw ChatSimulatedTransportError.notConnected }
             let messageId = Data(randomBytes(ChatEnvelope.messageIdLength))
@@ -330,6 +341,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             return snapshot
         }
     }
+
+    public var connectedPeerIdHex: String? { lock.withLock { connectionPeer.map { Self.hex($0) } } }
 
     /// The connection state this client last emitted.
     public var connectionState: ChatConnectionState { lock.withLock { connection } }
@@ -516,7 +529,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private func deliver(_ bytes: [UInt8], transfer: UInt64, from sender: UInt32?, over scope: UInt64?) {
         func drop(_ cause: String) { diagnosticsState.droppedEnvelopes[cause, default: 0] += 1 }
         if terminal { return drop("afterDisconnect") }
-        guard bytes.count <= ChatEnvelope.maxEncodedLength else { return drop("oversize") }
+        guard bytes.count <= ChatEnvelope.maxAnyEncodedLength else { return drop("oversize") }
         let envelope: ChatEnvelope
         do {
             envelope = try ChatEnvelopeCodec.decode(Data(bytes))

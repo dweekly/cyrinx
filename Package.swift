@@ -48,6 +48,7 @@ let sharedTestSupport = [
     "ControlRxSupport.swift",
     "ControlTestSupport.swift",
     "GoldenVectors.swift",
+    "SanitizerRunSupport.swift",
     "StreamRXSupport.swift",
     "StreamTXTestSupport.swift"
 ]
@@ -226,6 +227,12 @@ let package = Package(
                 .headerSearchPath(".")
             ]
         ),
+        // Test-support C target: the simulated air between two live links. Not a product.
+        .target(
+            name: "CLinkChannel",
+            path: "Tests/CLinkChannel",
+            publicHeadersPath: "include"
+        ),
         // Test-support C target: counts allocator calls made by one thread inside a marked
         // window, to prove the streaming transmitter's render path does not allocate. Not a
         // product.
@@ -250,7 +257,7 @@ let package = Package(
             name: "CyrinxTests",
             dependencies: testedLibraries + [
                 "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics", "CRealtimeProbe",
-                "CStreamRxDiagnostics"
+                "CStreamRxDiagnostics", "CLinkChannel"
             ],
             path: "Tests/CyrinxTests",
             exclude: excludedTests,
