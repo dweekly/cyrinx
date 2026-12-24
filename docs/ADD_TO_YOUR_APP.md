@@ -256,26 +256,23 @@ with the default settings every "your turn" and "got it" is a sound of about 4 s
 says. The desk formats also carry less than the benchmark one, partly because they have long guard times for
 echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
 
-A faster way to send short texts exists, but it is **off by default**, and `SoundMessenger` does not use it
-yet. "Your turn" and "got it" shrink to under a second, and a text of up to 238 bytes, counting anything your
-app adds, travels in one sound of about 1.2 seconds. This was measured with real sound on 2026-12-24, between
-two phones lying still at full volume in one quiet garage. Each sent one 40-byte text as soon as it connected:
+A faster way to send short texts exists, but it is **off by default**, and `SoundMessenger` does not use it yet.
+"Your turn" and "got it" shrink to under a second, and a text of up to 238 bytes, counting anything your app
+adds, travels in one sound of about 1.2 seconds. This was
+[measured with real sound](research/garage-short-sounds-2026-12-24.md) on 2026-12-24, between two phones lying
+still in one quiet garage, with 40-byte texts:
 
-| Median (range), in seconds | Default settings, 6 starts | Faster setting, 12 starts |
+| Median (range), in seconds | Default settings | Faster setting |
 |---|---|---|
-| One 40-byte text, from sending to confirmed | 26 (19 to 38) | 5.3 (4.4 to 6.3) |
-| From starting the second phone until a text each way is confirmed | 58 (53 to 64) | 19 (12 to 51) |
+| From starting the second phone until a text each way is confirmed, full volume | 57.5 (53.2 to 63.6) | 12.6 (11.6 to 18.0) |
+| The same, about half volume | 57.8 (53.2 to 64.3) | 12.4 (10.9 to 15.7) |
+| A text in a conversation that is under way, from sending to confirmed, full volume | not measured | 3.0 (2.9 to 3.5) for the phone that opened the connection, 2.7 (2.6 to 2.9) for the other |
 
-Every start in that trial passed. Later texts can take longer, because a phone may have to wait for its turn:
-in one conversation of ten more texts, the phone that opened the connection got its confirmations after 6.2
-seconds and the other after 13.8 (medians). The setting has not been tried with a Mac, in another room or with
-moving devices. Longer messages still travel in the longer sounds; that has been simulated with this setting,
-but not measured with real sound.
-
-The library has changed since that trial. Once both sides are quiet, the phone that did not open the
-connection no longer waits for its turn, and a confirmation, a text and "your turn" can share one sound. In
-simulation a 40-byte text is now confirmed in 2.9 seconds for the phone that opened the connection and 2.5 for
-the other (medians). **These are not yet measured with real sound**, so expect real times to differ.
+The first two rows are 6 starts for each figure, and all passed. The last is 36 texts in three conversations, each
+sent 3 seconds after the other phone's text arrived, and all were confirmed. A failure that happens once in
+twenty tries could have been missed. The setting has not been tried with a Mac, in another room or with moving
+devices. Longer messages still travel in the longer sounds; that has been simulated with this setting, but not
+measured with real sound.
 
 To use it you have to work with the [live link](LIVE_LINK.md) below the library, and choose it on both devices
 before connecting, because they do not negotiate it. In C or Swift, set `bearer` to `CYRINX_LINK_BEARER_MFSK`
