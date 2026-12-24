@@ -69,7 +69,9 @@ jobs:
             exit 1
           fi
       - name: Accelerate FFT backend
-        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
+        # Only the C core is optimized here: these few suites spend their time in it, and compiling
+        # every test file with optimization takes far longer than running them.
+        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh -Xcc -O2
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
