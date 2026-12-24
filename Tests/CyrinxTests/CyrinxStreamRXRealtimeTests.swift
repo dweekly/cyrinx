@@ -261,7 +261,7 @@ extension CyrinxStreamRXRealtimeTests {
             var done = false
         }
         let flag = Flag()
-        let handle = rx.handle
+        nonisolated(unsafe) let handle = rx.handle
         let producer = Thread {
             let chunk = [Float](repeating: 0, count: 3)
             let deadline = Date().addingTimeInterval(1.0)
