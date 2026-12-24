@@ -51,6 +51,13 @@ Pixel's first microphone the Mac's direct sound was weaker than a reflection
 17 ms later.
 The arrival is the first correlation peak, within this window before the
 strongest one, that reaches this fraction of it."""
+WEAK_ARRIVAL_FRACTION = 0.25
+"""Direct sound weaker than FIRST_ARRIVAL_FRACTION is missed the same way in every chirp, so the distance
+comes out late with a tiny spread (issue #240: 2.37 m where at most 0.6 m was possible). estimate() therefore
+reads the recordings again with this fraction and says so when the distance changes. It does not say which of
+the two is right, and direct sound weaker still is not noticed. The chirp's own correlation side lobes reach
+about 0.22."""
+WEAK_ARRIVAL_TOLERANCE_M = 0.05
 
 MAX_RANGE_M = 15.0
 
@@ -97,7 +104,7 @@ def envelope(rx, rising):
     return np.abs(np.fft.ifft(spec))[:len(rx)]
 
 
-def arrivals(rx, rising, max_count, mask_around=None):
+def arrivals(rx, rising, max_count, mask_around=None, fraction=None):
     """First-arrival sample (fractional) of each chirp of one shape in rx.
 
     A device's own chirp is far louder at its own microphone than the other
@@ -107,6 +114,7 @@ def arrivals(rx, rising, max_count, mask_around=None):
     reported inside one. A peak at the recording's very edge cannot be placed
     between samples, so that chirp is passed over.
     """
+    fraction = FIRST_ARRIVAL_FRACTION if fraction is None else fraction
     mf = envelope(rx, rising)
     work = mf.copy()
     blanked = np.zeros(len(mf), dtype=bool)
@@ -129,7 +137,7 @@ def arrivals(rx, rising, max_count, mask_around=None):
         lo = max(1, peak - int(FIRST_ARRIVAL_LOOKBACK_S * SR))
         first = peak
         for i in range(lo, peak):
-            if not blanked[i] and mf[i] >= FIRST_ARRIVAL_FRACTION * mf[peak] and mf[i] >= mf[i - 1] and mf[i] >= mf[i + 1]:
+            if not blanked[i] and mf[i] >= fraction * mf[peak] and mf[i] >= mf[i - 1] and mf[i] >= mf[i + 1]:
                 first = i
                 break
         a, b, c = mf[first - 1], mf[first], mf[first + 1]
@@ -163,11 +171,33 @@ def gaps(reference, events):
 
 
 def estimate(mac_rx, phone_rx, temp_c):
-    """Distance from one pair of recordings; None when no chirp pair is usable."""
-    mac_own = arrivals(mac_rx, True, MAC_CHIRPS)
-    mac_other = arrivals(mac_rx, False, PHONE_CHIRPS, mask_around=mac_own)
-    phone_own = arrivals(phone_rx, False, PHONE_CHIRPS)
-    phone_other = arrivals(phone_rx, True, MAC_CHIRPS, mask_around=phone_own)
+    """Distance from one pair of recordings; None when no chirp pair is usable.
+
+    ``detail["weak_first_arrival_m"]`` is present when weaker early sound gives another distance: then the
+    answer is one of the two, and the spread says nothing about which.
+    """
+    distance, detail = _estimate(mac_rx, phone_rx, temp_c, None)
+    if distance is not None:
+        other, _ = _estimate(mac_rx, phone_rx, temp_c, WEAK_ARRIVAL_FRACTION)
+        if other is not None and abs(other - distance) > WEAK_ARRIVAL_TOLERANCE_M:
+            detail["weak_first_arrival_m"] = round(other, 4)
+    return distance, detail
+
+
+def shown(distance, detail):
+    """One estimate in words, with its doubt."""
+    if distance is None:
+        return "no usable chirp pair"
+    text = f"{distance * 100:.1f} cm ({distance / 0.0254:.1f} in)"
+    other = detail.get("weak_first_arrival_m")
+    return text if other is None else f"UNCERTAIN: {text}, or {other * 100:.1f} cm if the direct sound is weak"
+
+
+def _estimate(mac_rx, phone_rx, temp_c, fraction):
+    mac_own = arrivals(mac_rx, True, MAC_CHIRPS, fraction=fraction)
+    mac_other = arrivals(mac_rx, False, PHONE_CHIRPS, mask_around=mac_own, fraction=fraction)
+    phone_own = arrivals(phone_rx, False, PHONE_CHIRPS, fraction=fraction)
+    phone_other = arrivals(phone_rx, True, MAC_CHIRPS, mask_around=phone_own, fraction=fraction)
     detail = {"mac_heard_own": len(mac_own), "mac_heard_phone": len(mac_other),
               "phone_heard_own": len(phone_own), "phone_heard_mac": len(phone_other), "pairs": 0}
     if len(mac_own) < 2 or len(phone_own) < 2 or len(mac_other) == 0 or len(phone_other) == 0:
@@ -253,8 +283,7 @@ def main():
             for mic in range(phone.shape[1]):
                 d, detail = estimate(np.asarray(captures[f"mac#{run}"], float),
                                      phone[:, mic].astype(np.float64), a.temp_c)
-                shown = "no usable chirp pair" if d is None else f"{d * 100:.1f} cm ({d / 0.0254:.1f} in)"
-                print(f"run {run} phone mic {mic}: {shown}  {detail}")
+                print(f"run {run} phone mic {mic}: {shown(d, detail)}  {detail}")
         return
     if not a.label:
         ap.error("--label is required for a live run")
@@ -285,8 +314,7 @@ def main():
         for mic in range(phone.shape[1]):
             d, detail = estimate(mac, phone[:, mic].astype(np.float64), a.temp_c)
             row[f"phone_mic{mic}"] = {"distance_m": d, **detail}
-            shown = "no usable chirp pair" if d is None else f"{d * 100:.1f} cm ({d / 0.0254:.1f} in)"
-            print(f"run {run} phone mic {mic}: {shown}  {detail}", flush=True)
+            print(f"run {run} phone mic {mic}: {shown(d, detail)}  {detail}", flush=True)
         results.append(row)
         np.savez_compressed(base + ".npz", **captures)
     with open(base + ".json", "w") as fh:

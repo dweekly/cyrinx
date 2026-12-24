@@ -6,7 +6,7 @@ import pytest
 import rangefind as R
 
 
-def _recordings(distance_m, mac_start_s, phone_start_s, ppm=0.0, echo=False, seed=0):
+def _recordings(distance_m, mac_start_s, phone_start_s, ppm=0.0, echo=False, seed=0, direct=1.0):
     """What each device would record: own chirps at its self-distance, the other's
     after the flight time, on clocks that start at different moments."""
     c = R.speed_of_sound(20.0)
@@ -15,7 +15,7 @@ def _recordings(distance_m, mac_start_s, phone_start_s, ppm=0.0, echo=False, see
     phone_wave = R.train(False, R.PHONE_CHIRPS, R.PHONE_LEAD_S, 0.25)
     total = int(20 * R.SR)
 
-    def place(wave, start_s, delay_m, gain, scale=1.0):
+    def place(wave, start_s, delay_m, gain, scale=1.0, direct=1.0):
         out = np.zeros(total)
         t0 = (start_s + delay_m / c) * R.SR
         idx = np.arange(len(wave)) * scale + t0
@@ -26,12 +26,16 @@ def _recordings(distance_m, mac_start_s, phone_start_s, ppm=0.0, echo=False, see
         if echo:  # a reflection 1.5 ms later and stronger than the direct sound
             shift = int(0.0015 * R.SR)
             out[shift:] += 1.3 * out[:-shift].copy()
+        if direct < 1.0:  # a reflection 10 ms later, and direct sound this much weaker than it
+            shift = int(0.010 * R.SR)
+            out[shift:] = direct * out[shift:] + out[:-shift].copy()
+            out[:shift] *= direct
         return out
 
     scale = 1.0 + ppm * 1e-6
-    mac = place(mac_wave, mac_start_s, R.D_MAC_SELF_M, 1.0) + place(phone_wave, phone_start_s, distance_m, 0.03, scale)
+    mac = place(mac_wave, mac_start_s, R.D_MAC_SELF_M, 1.0) + place(phone_wave, phone_start_s, distance_m, 0.03, scale, direct)
     phone = (place(phone_wave, phone_start_s, R.D_PHONE_SELF_M, 1.0, scale)
-             + place(mac_wave, mac_start_s, distance_m, 0.03))
+             + place(mac_wave, mac_start_s, distance_m, 0.03, direct=direct))
     noise = lambda: rng.normal(size=total) * 1e-4  # noqa: E731
     # each device's recording starts at its own unknown moment
     return (mac + noise())[int(0.37 * R.SR):], (phone + noise())[int(1.91 * R.SR):]
@@ -56,6 +60,28 @@ def test_a_stronger_later_reflection_does_not_pull_the_arrival_late():
     mac, phone = _recordings(0.76, mac_start_s=1.0, phone_start_s=3.13, echo=True)
     estimate, _ = R.estimate(mac, phone, 20.0)
     assert estimate == pytest.approx(0.76, abs=0.02)
+
+
+@pytest.mark.parametrize("direct, doubted", [(0.6, False), (0.33, True)])
+def test_a_distance_that_rests_on_an_echo_is_doubted(direct, doubted):
+    """Only what the devices hear of each other has the weak direct sound here, as on the bench in #240."""
+    mac, phone = _recordings(0.60, 1.0, 3.13, direct=direct)
+    estimate, detail = R.estimate(mac, phone, 20.0)
+    assert detail["spread_m"] < 0.01  # the trap: it looks precise either way
+    if doubted:
+        assert estimate > 1.5
+        assert detail["weak_first_arrival_m"] == pytest.approx(0.60, abs=0.02)
+        assert R.shown(estimate, detail).startswith("UNCERTAIN")
+    else:
+        assert estimate == pytest.approx(0.60, abs=0.02)
+        assert "weak_first_arrival_m" not in detail
+
+
+def test_clean_recordings_are_not_doubted():
+    for distance in (0.10, 0.76, 2.0):
+        for echo in (False, True):
+            _, detail = R.estimate(*_recordings(distance, 1.0, 3.13, echo=echo), 20.0)
+            assert "weak_first_arrival_m" not in detail
 
 
 def test_silence_gives_no_estimate():

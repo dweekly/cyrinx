@@ -227,9 +227,10 @@ def ranging(folder, devices):
             for mb in range(box["b"].shape[1]):
                 d, detail = rf.estimate(box["a"][:, ma].astype(float), box["b"][:, mb].astype(float), 20.0)
                 rows[f"{a}{ma}-{b}{mb}"] = {"distance_m": d, "pairs": detail.get("pairs"),
-                                            "spread_m": detail.get("spread_m")}
+                                            "spread_m": detail.get("spread_m"),
+                                            "weak_first_arrival_m": detail.get("weak_first_arrival_m")}
         out[f"{a}-{b}"] = rows
-        shown = ", ".join(f"{k} " + ("-" if v["distance_m"] is None else f"{v['distance_m'] * 100:.1f} cm")
+        shown = ", ".join(f"{k} " + ("-" if v["distance_m"] is None else rf.shown(v["distance_m"], v))
                           for k, v in rows.items())
         print(f"ranging {a}-{b}: {shown}", flush=True)
     return out
