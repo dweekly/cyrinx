@@ -1,0 +1,247 @@
+import CCyrinx
+import Foundation
+import Testing
+
+/// A short text built independently of the engine's encoder: type 11,
+/// association u24, message id u16, flags, length, the message, CRC over the
+/// service id and the rest.
+private func makeText(
+    tag: UInt32, id: UInt16, _ message: [UInt8], reliable: Bool = true, flags: UInt8? = nil,
+    length: Int? = nil, service: UInt16 = 0
+) -> [UInt8] {
+    var bytes: [UInt8] = [0x2B, UInt8(tag >> 16), UInt8((tag >> 8) & 0xFF), UInt8(tag & 0xFF)]
+    bytes += [UInt8(id >> 8), UInt8(id & 0xFF), flags ?? (reliable ? 1 : 0), UInt8(length ?? message.count)]
+    bytes += message
+    let crc = sessionCRC16([UInt8(service >> 8), UInt8(service & 0xFF)] + bytes)
+    return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
+}
+
+private func withTexts(_ config: inout cyrinx_session_config_t) {
+    config.text_max_bytes = UInt32(CYRINX_SESSION_TEXT_MAX)
+    config.text_airtime_ticks = 1500
+}
+
+private func textLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> MessageLink {
+    try MessageLink(seed: seed, faults: faults) { _, config in withTexts(&config) }
+}
+
+private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
+
+/// Short texts: a message whole in one control frame (C3-19).
+@Suite struct CyrinxSessionTextTests {
+    private func frames(_ link: MessageLink, type: UInt8, from sender: Int? = nil) -> [VirtualAir.Frame] {
+        link.air.frames.filter { wireType($0.bytes) == type && (sender == nil || $0.sender == sender) }
+    }
+
+    @Test("A text each way with receipts, in one frame each, byte for byte as documented")
+    func bothWays() throws {
+        let link = try textLink(seed: 1)
+        try #require(link.establish())
+        let first = link.send(0, Array("hello".utf8), reliable: true)
+        let second = link.send(1, Array("hi there".utf8), reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.claimed == [[Array("hi there".utf8)], [Array("hello".utf8)]])
+        #expect(link.transfer(0, first.handle)?.outcome == confirmed)
+        #expect(link.transfer(1, second.handle)?.outcome == confirmed)
+        let tag = link.nodes[0].snapshot().connection.tag
+        let hello = makeText(tag: tag, id: 0x8001, Array("hello".utf8))
+        let answer = makeText(tag: tag, id: 0x0001, Array("hi there".utf8))
+        #expect(frames(link, type: 11).map(\.bytes) == [hello, answer])
+        #expect(frames(link, type: 7).isEmpty && link.air.bulkLog.isEmpty, "no announcement, no data frame")
+    }
+
+    @Test("The longest text is 238 bytes; one byte more goes as an announcement and a data frame")
+    func theLongestText() throws {
+        let link = try textLink(seed: 2)
+        try #require(link.establish())
+        var random = TestRandom(state: 5)
+        let messages = [1, 130, 131, 238, 239].map { count in
+            (0..<count).map { _ in UInt8(random.below(256)) }
+        }
+        for message in messages {
+            link.send(0, message, reliable: true)
+            link.run(until: link.air.now + 120_000) { link.settled }
+        }
+        #expect(link.claimed[1] == messages)
+        #expect(frames(link, type: 11).map(\.bytes.count) == [11, 140, 141, 248])
+        #expect(frames(link, type: 7).count == 1 && link.air.bulkLog.count == 1)
+        // Without the bearer's text classes everything goes the long way.
+        let plain = try MessageLink(seed: 2)
+        try #require(plain.establish())
+        plain.send(0, [1], reliable: true)
+        plain.run(until: plain.air.now + 120_000) { plain.settled }
+        #expect(plain.claimed[1] == [[1]] && frames(plain, type: 11).isEmpty)
+    }
+
+    @Test(
+        "A lost text, and a lost receipt, are repaired by sending the same text again; it is delivered once")
+    func lossesAreRepaired() throws {
+        for lostType: UInt8 in [11, 8] {
+            let link = try textLink(seed: 3)
+            var lost = 0
+            link.air.dropFrame = { _, bytes, _ in
+                if wireType(bytes) == lostType && lost < 2 {
+                    lost += 1
+                    return true
+                }
+                return false
+            }
+            try #require(link.establish())
+            let sent = link.send(0, [7, 8, 9], reliable: true)
+            link.run(until: link.air.now + 120_000) { link.settled }
+            #expect(link.claimed[1] == [[7, 8, 9]])
+            #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+            let texts = frames(link, type: 11).map(\.bytes)
+            #expect(texts.count == 3 && Set(texts).count == 1, "the same bytes each time")
+        }
+    }
+
+    @Test("Never confirmed: failed only when nothing went out whole, otherwise unconfirmed")
+    func withoutAReceipt() throws {
+        let link = try textLink(seed: 4)
+        link.air.dropFrame = { _, bytes, _ in wireType(bytes) == 8 }
+        try #require(link.establish())
+        let sent = link.send(0, [1], reliable: true)
+        link.run(until: link.air.now + 600_000) { link.settled }
+        #expect(link.claimed[1] == [[1]])
+        #expect(link.transfer(0, sent.handle)?.outcome == CYRINX_SESSION_OUTCOME_UNCONFIRMED)
+    }
+
+    @Test("After a text the turn is lent for a receipt, one text and the return; a long reply asks for more")
+    func shortLeases() throws {
+        let link = try textLink(seed: 5)
+        try #require(link.establish())
+        let before = link.air.frames.count
+        link.send(0, [1], reliable: true)
+        link.send(1, [2], reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        let grants = link.air.frames[before...].filter { wireType($0.bytes) == 4 }
+        // 13 units for a return, 3200 ticks for a receipt and 1500 for a text.
+        let lease: UInt8 = 32  // (13 * 256 + 3200 + 1500) / 256, rounded up
+        #expect(!grants.isEmpty && grants.allSatisfy { $0.bytes[1] == lease })
+        let reply = link.send(1, [UInt8](repeating: 3, count: 2000), reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(1, reply.handle)?.outcome == confirmed && link.claimed[0].last?.count == 2000)
+        #expect(link.air.frames.contains { wireType($0.bytes) == 4 && $0.bytes[1] == 96 })
+    }
+
+    @Test(
+        "A responder whose receipt does not fit the short turn gets a full one, and both texts are confirmed")
+    func aShortTurnTooShort() throws {
+        // The two bound their own control airtime differently, so the initiator's short lease (6,912 ticks,
+        // of which the responder keeps 4,000 for its return) has no room for a receipt of up to 4,000.
+        let link = try MessageLink(seed: 8) { node, config in
+            withTexts(&config)
+            config.control_airtime_ticks = node == 0 ? 1200 : 4000
+            config.max_rounds = node == 0 ? 16 : 1
+        }
+        try #require(link.establish())
+        let first = link.send(0, [1], reliable: true)
+        let second = link.send(1, [2], reliable: true)
+        link.run(until: link.air.now + 120_000) { link.settled }
+        #expect(link.transfer(0, first.handle)?.outcome == confirmed)
+        #expect(link.transfer(1, second.handle)?.outcome == confirmed)
+    }
+
+    @Test("When every return is lost, a long message still gets a turn that holds it")
+    func lostReturnsDoNotStarveALongMessage() throws {
+        let link = try textLink(seed: 9)
+        link.air.dropFrame = { _, bytes, _ in wireType(bytes) == 6 }
+        try #require(link.establish())
+        let long = link.send(1, [UInt8](repeating: 7, count: 239), reliable: true)
+        for index: UInt8 in 0..<3 { link.send(0, [index], reliable: true) }
+        link.run(until: link.air.now + 120_000) { link.transfer(1, long.handle)?.outcome == confirmed }
+        #expect(link.transfer(1, long.handle)?.outcome == confirmed)
+    }
+
+    @Test("A malformed text is refused, and one under another association or from our own side is not taken")
+    func malformedTexts() throws {
+        let link = try textLink(seed: 6)
+        try #require(link.establish())
+        let (tag, _) = link.peerAddress(of: 1)
+        let before = link.nodes[1].snapshot()
+        var malformed = [makeText(tag: tag, id: 0x8001, []), makeText(tag: 0, id: 0x8001, [1])]
+        malformed.append(makeText(tag: tag, id: 0x8001, [1, 2], length: 1))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1, 2], length: 3))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1], flags: 2))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1], service: 9))
+        malformed.append(makeText(tag: tag, id: 0x8000, [1]))
+        for bytes in malformed { link.inject(1, control: bytes) }
+        #expect(
+            link.nodes[1].snapshot().control_rejected == before.control_rejected + UInt64(malformed.count))
+        link.inject(1, control: makeText(tag: tag ^ 1, id: 0x8001, [1]))
+        link.inject(1, control: makeText(tag: tag, id: 0x0001, [1]))
+        #expect(link.nodes[1].snapshot().messages_rejected == before.messages_rejected + 2)
+        link.drainMailboxes()
+        #expect(link.claimed[1].isEmpty)
+        // A copy of an accepted text is not delivered again; other bytes under its id change nothing.
+        link.inject(1, control: makeText(tag: tag, id: 0x8001, [5]))
+        link.inject(1, control: makeText(tag: tag, id: 0x8001, [5]))
+        link.inject(1, control: makeText(tag: tag, id: 0x8001, [6]))
+        link.drainMailboxes()
+        #expect(link.claimed[1] == [[5]])
+    }
+
+    @Test("A text confirms the connection: it may be the first thing the responder hears after accepting")
+    func aTextConfirmsTheConnection() throws {
+        let link = try textLink(seed: 7)
+        link.air.dropFrame = { _, bytes, _ in wireType(bytes) == 4 }  // no grant ever arrives
+        link.air.start(0, at: 0)
+        link.air.start(1, at: 100)
+        var sent = false
+        link.run(until: 60_000) {
+            let views = link.nodes.map { $0.snapshot().connection }
+            if views[0].id == 0, let peer = link.nodes[0].peers().first {
+                link.air.command(0, CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
+            }
+            if !sent, views[0].state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue {
+                link.connection = views.map(\.id)
+                link.send(0, [42], reliable: true)
+                sent = true
+            }
+            return !link.claimed[1].isEmpty
+        }
+        #expect(link.claimed[1] == [[42]])
+        #expect(link.nodes[1].snapshot().connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+    }
+
+    @Test("Through loss, copies, delay and damage: nothing false, nothing twice, no two at once")
+    func sweep() throws {
+        var (delivered, endedEarly) = (0, 0)
+        for seed: UInt64 in 1...150 {
+            let faults = AirFaults(
+                lossPerMille: 150, duplicatePerMille: 200, corruptPerMille: 50, maxDelay: 1500)
+            let link = try textLink(seed: seed, faults: faults)
+            guard link.establish() else { continue }
+            var random = TestRandom(state: seed)
+            for index in 0..<6 {
+                let long = random.below(4) == 0
+                let count = 1 + Int(random.below(long ? 3000 : 238))
+                let bytes = [UInt8(index)] + (0..<count).map { _ in UInt8(random.below(256)) }
+                link.send(Int(random.below(2)), bytes, reliable: random.below(5) != 0)
+            }
+            link.run(until: link.air.now + 900_000) { link.settled }
+            #expect(link.settled, "seed \(seed)")
+            for node in 0..<2 {
+                #expect(link.falseDeliveries(to: node).isEmpty, "seed \(seed)")
+                #expect(link.falseReceipts(from: node).isEmpty, "seed \(seed)")
+                for message in link.sent[node]
+                where link.transfer(node, message.id)?.outcome == CYRINX_SESSION_OUTCOME_FAILED {
+                    #expect(
+                        !link.claimed[1 - node].contains(message.bytes), "seed \(seed): failed yet delivered")
+                }
+                delivered += link.claimed[node].count
+            }
+            // Silence for the whole link timeout ends the connection on one side first; then it greets again.
+            let ended =
+                link.air.connectionLog.first {
+                    $0.tick > link.establishedAt && $0.state != CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
+                }?.tick ?? .max
+            endedEarly += ended == .max ? 0 : 1
+            #expect(
+                link.air.overlappingFrames(from: link.establishedAt, until: ended).isEmpty, "seed \(seed)")
+        }
+
+        #expect(delivered > 700 && endedEarly < 10)
+    }
+}

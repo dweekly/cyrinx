@@ -1,7 +1,8 @@
 """Candidate (a): a compact coded OFDM control frame, transmitter and blind receiver.
 
 Frame: a 2 to 10 kHz linear chirp (4096 samples, raised-cosine ends), a silent gap, two known
-training symbols, then one data symbol for a 16-byte slot or two for a 64-byte slot. Every
+training symbols, then one data symbol for a 16-byte slot, two for a 64-byte slot and four for
+the 140- and 248-byte text slots (added on 2026-12-24, after the comparison). Every
 symbol is a 4096-point OFDM symbol with a cyclic prefix, using the bins from 2 to 10 kHz; every
 eighth used bin is a known pilot.
 
@@ -29,6 +30,8 @@ from scipy.fft import irfft, next_fast_len, rfft
 SR = 48000
 MSG_TYPE = 0xC2
 SLOTS = (16, 64)
+TEXT_SLOTS = (140, 248)
+LONG_TEXT_SYMBOLS = 4  # the 248-byte slot: 1.17 copies of each coded bit, where two would need 7 symbols
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,9 @@ class Geometry:
     backoff: int = 512
     refine_before: int = 480
     refine_after: int = 2400
+    # The comparison ran with a rising chirp. The C core sends a falling one, which the bulk receiver
+    # (whose own chirp rises) mistakes for its preamble less often. Nothing else differs.
+    falling: bool = False
 
     @property
     def bins(self):
@@ -60,6 +66,8 @@ class Geometry:
         bits = 8 * (2 + slot + 4)
         coded = 2 * (bits + 6)
         per = 2 * int((~self.pilot_mask).sum())
+        if slot == TEXT_SLOTS[1]:
+            return LONG_TEXT_SYMBOLS
         return max(1, -(-2 * coded // per))  # at least two copies of every coded bit
 
     def frame_samples(self, slot):
@@ -81,7 +89,8 @@ def _rng_bits(seed, n):
 def chirp(g=G):
     t = np.arange(g.chirp) / SR
     dur = g.chirp / SR
-    ph = 2 * np.pi * (g.f_lo * t + 0.5 * (g.f_hi - g.f_lo) / dur * t ** 2)
+    f0, f1 = (g.f_hi, g.f_lo) if g.falling else (g.f_lo, g.f_hi)
+    ph = 2 * np.pi * (f0 * t + 0.5 * (f1 - f0) / dur * t ** 2)
     x = np.sin(ph)
     ramp = int(0.008 * SR)
     w = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)
@@ -184,9 +193,11 @@ def _scramble(nbits):
     return _rng_bits(9300, nbits).astype(np.uint8)
 
 
-def encode(payload, g=G):
-    """Frame samples for payload (16-byte slot if it fits, else 64), peak 1 before normalization."""
-    slot = 16 if len(payload) <= 16 else 64
+def encode(payload, g=G, slot=None):
+    """Frame samples for payload, peak 1 before normalization. Without a slot, 16 bytes if it fits,
+    else 64."""
+    if slot is None:
+        slot = 16 if len(payload) <= 16 else 64
     b = np.unpackbits(np.frombuffer(body(payload, slot), dtype=np.uint8))
     b = b ^ _scramble(len(b))
     coded = conv_encode(b)

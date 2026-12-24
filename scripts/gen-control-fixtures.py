@@ -10,7 +10,8 @@ bearer is checked against. This script runs it and writes what the Swift tests c
 
   pcm    Tests/Fixtures/control/pcm_manifest.json and pcm_*.f32: transmitted frames for every
          message class at every control geometry, from mfsk.modulate with the geometry's
-         symbol duration, little-endian float32.
+         symbol duration, and from scratch/spikes/control_frame_c2/compact_ofdm.py for the
+         compact geometry, little-endian float32.
 
 The output is deterministic (fixed seeds, sorted keys), so rerunning a command on an
 unchanged reference rewrites identical files:
@@ -19,6 +20,7 @@ unchanged reference rewrites identical files:
   .venv/bin/python scripts/gen-control-fixtures.py pcm
 """
 import argparse
+import dataclasses
 import json
 import random
 import sys
@@ -26,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scratch/hw20k"))
+sys.path.insert(0, str(ROOT / "scratch/spikes/control_frame_c2"))
 import rs16  # noqa: E402
 
 OUT = ROOT / "Tests/Fixtures/control"
@@ -71,6 +74,9 @@ def rs16_vectors():
 # depend on the receiver's detector skip).
 GEOMETRIES = {1: 0.120, 2: 0.240, 3: 0.360}
 CLASSES = {1: ("ack", 8), 2: ("beacon", 16), 3: ("capability", 64)}
+TEXT_CLASSES = {4: ("text", 140), 5: ("long_text", 248)}  # compact geometry only
+COMPACT_ID = 4
+COMPACT_AMPLITUDE = 0.5
 PCM_ABS_TOL = 1e-6
 
 
@@ -109,10 +115,18 @@ def reference_frame(mfsk, payload, slot, t_sym):
     return wave[:len(wave) - pad], mfsk._rs_stream(padded_nibbles(payload, slot))
 
 
+def compact_frame(payload, slot):
+    """The compact geometry's frame. An ACK's 8-byte slot has its own interleaver in the C core and
+    none in the reference, so the 8-byte slot is not compared."""
+    import compact_ofdm
+    g = dataclasses.replace(compact_ofdm.G, falling=True)
+    return (compact_ofdm.encode(payload, g, slot) * COMPACT_AMPLITUDE).astype("float32")
+
+
 def pcm_vectors():
-    """Frames for every class and geometry. Geometry 1 frames are stored whole; geometries 2
-    and 3, and one shorter-than-slot capability fragment that checks the padding rule, every
-    eighth sample (whole, the set would add 4.6 MB)."""
+    """Frames for every class and geometry the references have. Geometry 1 frames and the compact
+    beacon are stored whole; the others, and the shorter-than-slot capability fragments that check
+    the padding rule, every eighth sample (whole, the set would add 4.6 MB)."""
     import hashlib
     import numpy as np
     import mfsk
@@ -133,9 +147,23 @@ def pcm_vectors():
                       "stored_samples": len(stored), "stream": stream,
                       "sha256": hashlib.sha256(stored.tobytes()).hexdigest()})
     mfsk.T_SYM = t_sym0
+    compact_classes = CLASSES | TEXT_CLASSES
+    for cls, length in ((2, 16), (3, 64), (3, 23), (4, 140), (4, 23), (5, 248)):
+        name, slot = compact_classes[cls]
+        payload = bytes(rng.randrange(256) for _ in range(length))
+        frame = compact_frame(payload, slot)
+        stride = 1 if cls == 2 else 8
+        stored = np.ascontiguousarray(frame[::stride], dtype="<f4")
+        file = f"pcm_g{COMPACT_ID}_{name}{'' if length == slot else f'_{length}'}.f32"
+        (OUT / file).write_bytes(stored.tobytes())
+        cases.append({"geometry": COMPACT_ID, "wire_version": 2, "class": cls, "payload_hex": payload.hex(),
+                      "frame_samples": len(frame), "stride": stride, "file": file,
+                      "stored_samples": len(stored),
+                      "sha256": hashlib.sha256(stored.tobytes()).hexdigest()})
     return {"format": "cyrinx-control-pcm-v1", "wire_version": 1, "sample_rate": 48000,
             "float_abs_tol": PCM_ABS_TOL, "generator": "scripts/gen-control-fixtures.py pcm",
-            "reference": "scratch/hw20k/mfsk.py modulate, trailing 100 ms pad removed",
+            "reference": "scratch/hw20k/mfsk.py modulate, trailing 100 ms pad removed; geometry 4: "
+                         "scratch/spikes/control_frame_c2/compact_ofdm.py encode, falling chirp",
             "cases": cases}
 
 

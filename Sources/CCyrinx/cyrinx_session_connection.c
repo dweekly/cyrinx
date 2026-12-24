@@ -664,6 +664,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     conn->unanswered = 0;
     conn->reclaim_at = UINT64_MAX;
     conn->peer_pending = (turn->arg & SESSION_RETURN_PENDING) != 0;
+    conn->peer_short = (turn->arg & SESSION_RETURN_SHORT) != 0;
     /* A peer with more to send gets the turn back as soon as ours is done. */
     conn->next_poll_at =
         conn->peer_pending ? session->now : session_add_ticks(session->now, session->idle_poll_ticks);
@@ -859,11 +860,19 @@ static void pump_establishing(cyrinx_session_engine_t *session) {
     transmit_assoc(session, SESSION_WIRE_ASSOC_REQUEST);
 }
 
-/* The shortest lease that still fits a return, ours or the responder's
- * (whichever is longer; the acceptance kept it within turn_lease_ticks). */
-static uint64_t idle_lease(const cyrinx_session_engine_t *session) {
+/* The lease of a grant to a peer not known to need a full one: room for a
+ * return, ours or the responder's (whichever is longer; the acceptance kept it
+ * within turn_lease_ticks), and, where short texts are used, for a receipt
+ * and one text before it. */
+static uint64_t short_lease(const cyrinx_session_engine_t *session) {
     uint64_t own = return_ticks(session);
-    return session->conn.peer_return_ticks > own ? session->conn.peer_return_ticks : own;
+    uint64_t lease = session->conn.peer_return_ticks > own ? session->conn.peer_return_ticks : own;
+    if (session->text_max_bytes != 0) {
+        uint64_t reply = lease + session->control_airtime_ticks + session->text_airtime_ticks;
+        reply = (reply + SESSION_WIRE_LEASE_UNIT - 1u) / SESSION_WIRE_LEASE_UNIT * SESSION_WIRE_LEASE_UNIT;
+        lease = reply < session->turn_lease_ticks ? reply : session->turn_lease_ticks;
+    }
+    return lease;
 }
 
 static void pump_initiator(cyrinx_session_engine_t *session) {
@@ -904,21 +913,25 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         }
         conn->turn = CYRINX_SESSION_TURN_REMOTE; /* from now on we stay silent */
         conn->reclaim_at = UINT64_MAX;           /* set when the grant has gone out */
-        /* An idle poll lends only enough for a return, so a lost grant costs
-         * little; a peer that said it has something to send gets the full
-         * lease. */
-        conn->granted_lease = conn->peer_pending || conn->data_turn || session_transfer_grace(session)
-                                  ? session->turn_lease_ticks
-                                  : idle_lease(session);
+        /* An idle poll, or a turn that carried only receipts and short
+         * texts, lends a short lease, so a lost grant costs little; a peer
+         * that said it has more than that to send gets the full lease. */
+        bool full = (conn->peer_pending && !conn->peer_short) || session_transfer_grace(session) ||
+                    (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
+        conn->granted_lease = full ? session->turn_lease_ticks : short_lease(session);
         conn->data_turn = false;
         transmit_turn(session, SESSION_WIRE_GRANT, (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT),
                       conn->turn_sequence);
     }
 }
 
-/* Whether this endpoint has something to send in its next turn (C3-19). */
-static bool local_pending(const cyrinx_session_engine_t *session) {
-    return session_transfer_pending(session);
+/* What a return says about this endpoint's next turn (C3-19). */
+static uint8_t return_flags(const cyrinx_session_engine_t *session) {
+    if (!session_transfer_pending(session)) {
+        return 0;
+    }
+    return session_transfer_pending_short(session) ? SESSION_RETURN_PENDING | SESSION_RETURN_SHORT
+                                                   : SESSION_RETURN_PENDING;
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
@@ -955,8 +968,7 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         return;
     }
     conn->turn = CYRINX_SESSION_TURN_REMOTE;
-    transmit_turn(session, SESSION_WIRE_RETURN, local_pending(session) ? SESSION_RETURN_PENDING : 0,
-                  conn->turn_sequence);
+    transmit_turn(session, SESSION_WIRE_RETURN, return_flags(session), conn->turn_sequence);
 }
 
 void session_connection_pump(cyrinx_session_engine_t *session) {
@@ -1091,7 +1103,14 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
             set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
             return;
         }
-        conn->peer_pending = true; /* unanswered: the next grant lends the full lease */
+        /* Unanswered: the next grant lends the full lease. Where short leases
+         * are used, only if the return was lost rather than the grant (the
+         * peer was heard, and may have asked for more), or on the second
+         * loss in a row. */
+        if (session->text_max_bytes == 0 || conn->last_heard > conn->handed_at || conn->unanswered > 1u) {
+            conn->peer_pending = true;
+            conn->peer_short = false;
+        }
         session_transfer_turn_started(session);
     }
 }
