@@ -129,6 +129,17 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 | `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receiver |
 | `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receiver, both classes |
 
+While a control receiver runs, the two receivers share the microphone, so the
+link reconciles them. The control receiver runs first, and what both receivers
+have finished by then is handled in the order the frames ended. A bulk chirp found inside a
+control frame the link has heard, or is playing, is dismissed, and the bulk
+receiver goes back to searching, so a real bulk frame just behind the control
+frame is still found. A bulk chirp that no control frame has explained yet
+holds the channel only for as long as a control frame could last; after that
+it is taken for a bulk frame. If the audio system reports lost samples in the
+middle of a bulk frame, the frame cannot be decoded, but the link still keeps
+quiet until it would have ended.
+
 Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
 (at most 64), the engine's message, then a CRC-32 (zlib) over everything before
 it. Any frame whose first block is valid and starts with `C7` is a control

@@ -13,7 +13,7 @@ not against each other directly.
 **The envelope is an application-layer format, not the Cyrinx transport wire
 protocol.** It is carried as an opaque payload over whatever
 `ChatTransportClient` implementation is in use (the simulated client, or the
-live Cyrinx 3 SDK adapter in C3-31); Cyrinx's own framing, sessions, and ARQ
+live one described in `LIVE.md`); Cyrinx's own framing, sessions, and ARQ
 are a layer below this and have their own independent versioning.
 
 ## 1. Byte layout
