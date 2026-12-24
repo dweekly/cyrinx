@@ -8,7 +8,7 @@ import pytest
 import channel
 from channel import LEAD, SPEED, SR
 from core import core
-from rooms import (DEVICES, NOISES, SOUNDINGS, Response, Room, _images, band_power, device_filter,
+from rooms import (DEVICES, NOISES, PHONE, SOUNDINGS, Response, Room, _images, band_power, device_filter,
                    direct_to_reverberant_db, noise, render, track)
 from study import MOTIONS, room_for
 
@@ -131,3 +131,22 @@ def test_devices_change_the_signal_and_not_the_noise():
     share = [np.sum(np.abs(np.fft.rfft(x))[int(16000 * len(x) / SR):] ** 2) / np.sum(np.abs(np.fft.rfft(x)) ** 2)
              for x in (flat, coloured)]
     assert share[1] < 0.2 * share[0]
+
+
+@pytest.mark.parametrize("motion, speed", [("still", 0.0), ("hand", 0.03)])
+def test_a_second_microphone_leaves_the_first_alone(motion, speed):
+    wave = core().encode(12, 1)[0][:SR // 2]
+    room = replace(ROOM, motion=motion, speed=speed, ppm=20.0)
+    one, two = render(wave, room).astype(float), render(wave, replace(room, mics=2)).astype(float)
+    assert two.shape == (len(one), 2)
+    assert np.corrcoef(one, two[:, 0])[0, 1] > 1 - 1e-9
+    assert abs(np.corrcoef(two[:LEAD].T)[0, 1]) < 0.05  # separate noise
+
+
+def test_the_second_microphone_is_a_phone_length_away():
+    room = replace(ROOM, mics=2, snr_db=300.0)
+    click = np.zeros(4800)
+    click[0] = 1.0
+    heard = np.abs(render(click, room, DirectOnly(room)))
+    apart = abs(int(np.argmax(heard[:, 0])) - int(np.argmax(heard[:, 1]))) / SR * SPEED
+    assert 0 < apart <= PHONE + SPEED / SR

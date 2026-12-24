@@ -86,16 +86,22 @@ def devices_cells():
         yield dict(study="devices", profile=profile, motion=motion, speed=speed, seed=seed, devices=devices)
 
 
+def mics_cells():
+    """Frames `rooms` also has, heard by a second microphone as well."""
+    for seed, (motion, speed), profile in itertools.product(range(ROOMS), MOTIONS[:4], (11, 12, 13, 14)):
+        yield dict(study="mics", profile=profile, motion=motion, speed=speed, seed=seed, mics=2)
+
+
 def run_room(cell):
     room = replace(room_for(cell["seed"]), motion=cell["motion"], speed=cell["speed"],
-                   devices=cell.get("devices", "flat"))
+                   devices=cell.get("devices", "flat"), mics=cell.get("mics", 1))
     profile, response = cell["profile"], rooms.Response(room)
     wave, payload = core().encode(profile, cell["seed"])
     x = rooms.render(wave, room, response)
     shipped = core().batch(profile, x, payload)
-    streamed = core().stream(profile, x, payload)
-    return dict(evidence_class=EVIDENCE, cell=cell, blocks=shipped.blocks, ok=shipped.ok, stream_ok=streamed.ok,
-                stream_frames=streamed.delivered, evm=shipped.evm, room=room.describe(),
+    streamed = core().stream(profile, x, payload) if room.mics == 1 else None  # the wrapper takes one
+    return dict(evidence_class=EVIDENCE, cell=cell, blocks=shipped.blocks, ok=shipped.ok,
+                stream_ok=streamed and streamed.ok, stream_frames=streamed and streamed.delivered, evm=shipped.evm, room=room.describe(),
                 direct_to_reverberant_db=rooms.direct_to_reverberant_db(room, response))
 
 
@@ -116,7 +122,7 @@ def channel_for(cell):
 
 
 def run(cell):
-    if cell["study"] in ("rooms", "devices"):
+    if cell["study"] in ("rooms", "devices", "mics"):
         return run_room(cell)
     profile, channel = cell["profile"], channel_for(cell)
     wave, payload = core().encode(profile, cell["seed"])
@@ -183,7 +189,7 @@ def sweep(cells, path, workers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "report"))
+    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "mics", "report"))
     parser.add_argument("path")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -191,7 +197,8 @@ def main():
         import report
         report.main(File(args.path))
     else:
-        cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells, "devices": devices_cells}[args.study]
+        cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells,
+                 "devices": devices_cells, "mics": mics_cells}[args.study]
         sweep(list(cells()), args.path, args.workers)
 
 
