@@ -279,7 +279,7 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
     }
     if (config->reserved0 != 0 || config->reserved1 != 0 || config->channel_count < 1 ||
         config->channel_count > CYRINX_CONTROL_RX_MAX_CHANNELS ||
-        (config->class_mask & ~CYRINX_CONTROL_CLASS_MASK_ALL) != 0 ||
+        (config->class_mask & ~(CYRINX_CONTROL_CLASS_MASK_ALL | CYRINX_CONTROL_CLASS_MASK_TEXT)) != 0 ||
         config->max_queued_events > CYRINX_CONTROL_RX_MAX_QUEUED_EVENTS ||
         config->ingress_capacity_frames > CYRINX_CONTROL_RX_MAX_INGRESS_FRAMES ||
         !(config->detection_threshold >= 0.0 && config->detection_threshold <= 1.0)) {
@@ -288,6 +288,9 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
     const geometry_row_t *g = find_geometry(config->geometry_id);
     if (g == NULL) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    if (!g->compact && (config->class_mask & CYRINX_CONTROL_CLASS_MASK_TEXT) != 0) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT; /* the tone geometries have no text classes */
     }
     cyrinx_control_rx_t *rx = (cyrinx_control_rx_t *)calloc(1, sizeof *rx);
     if (rx == NULL) {
@@ -299,9 +302,10 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
     rx->hop = CORR_FFT - g->chirp_samples + 1u;
     rx->channels = config->channel_count;
     const uint32_t mask = config->class_mask == 0 ? CYRINX_CONTROL_CLASS_MASK_ALL : config->class_mask;
-    /* frame length grows with the slot, so slot order is frame order */
+    /* frame length never falls as the slot grows, so slot order is frame order */
     const uint32_t by_length[CLASS_COUNT] = {CYRINX_CONTROL_CLASS_ACK, CYRINX_CONTROL_CLASS_BEACON,
-                                             CYRINX_CONTROL_CLASS_CAPABILITY};
+                                             CYRINX_CONTROL_CLASS_CAPABILITY, CYRINX_CONTROL_CLASS_TEXT,
+                                             CYRINX_CONTROL_CLASS_LONG_TEXT};
     uint32_t max_symbols = 0;
     uint64_t max_frame = 0;
     for (uint32_t i = 0; i < CLASS_COUNT; ++i) {
@@ -309,7 +313,7 @@ cyrinx_abi_status_t cyrinx_control_rx_create(const cyrinx_control_rx_config_t *c
         if ((mask & (1u << cls)) == 0) {
             continue;
         }
-        const uint32_t slot = class_slot(cls);
+        const uint32_t slot = class_slot(g, cls);
         rx->class_id[rx->class_count] = cls;
         rx->class_layout[rx->class_count] = class_layout(slot);
         rx->class_frame[rx->class_count] = frame_samples_for(g, slot);
@@ -898,7 +902,7 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
 static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usable) {
     const layout_t *l = &rx->class_layout[k];
     const uint32_t cls = rx->class_id[k];
-    const uint32_t slot = class_slot(cls);
+    const uint32_t slot = class_slot(rx->geometry, cls);
     const bool compact = rx->geometry->compact;
     decode_result_t r;
     uint32_t path = compact ? decode_compact(rx, slot, usable, &r) : 0;

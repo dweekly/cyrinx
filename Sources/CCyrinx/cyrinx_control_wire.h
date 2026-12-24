@@ -27,12 +27,12 @@ enum {
     RS_N = 15,
     RS_K = 11,
     RS_PARITY = 4,
-    MAX_BODY = CYRINX_CONTROL_MAX_PAYLOAD_BYTES + 6,
+    MAX_BODY = CYRINX_CONTROL_CAPABILITY_SLOT_BYTES + 6, /* the largest class sent as tones */
     MAX_BASE_NIBBLES = 2 * MAX_BODY,
     MAX_CODEWORDS = (MAX_BASE_NIBBLES + RS_K - 1) / RS_K,
     MAX_STREAM = ((MAX_CODEWORDS * RS_N + BLOCKS - 1) / BLOCKS) * BLOCKS,
     MAX_SYMBOLS = MAX_STREAM / BLOCKS,
-    CLASS_COUNT = 3
+    CLASS_COUNT = 5
 };
 #define LOW_HZ 2000.0
 #define HIGH_HZ 15000.0
@@ -78,7 +78,8 @@ static inline const geometry_row_t *find_geometry(uint32_t id) {
     return NULL;
 }
 
-static inline uint32_t class_slot(uint32_t message_class) {
+/* Payload bytes of a class at a geometry; 0 when the geometry does not have it. */
+static inline uint32_t class_slot(const geometry_row_t *g, uint32_t message_class) {
     switch (message_class) {
     case CYRINX_CONTROL_CLASS_ACK:
         return CYRINX_CONTROL_ACK_SLOT_BYTES;
@@ -86,6 +87,10 @@ static inline uint32_t class_slot(uint32_t message_class) {
         return CYRINX_CONTROL_BEACON_SLOT_BYTES;
     case CYRINX_CONTROL_CLASS_CAPABILITY:
         return CYRINX_CONTROL_CAPABILITY_SLOT_BYTES;
+    case CYRINX_CONTROL_CLASS_TEXT:
+        return g->compact ? CYRINX_CONTROL_TEXT_SLOT_BYTES : 0;
+    case CYRINX_CONTROL_CLASS_LONG_TEXT:
+        return g->compact ? CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES : 0;
     default:
         return 0;
     }

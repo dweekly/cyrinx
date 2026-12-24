@@ -74,6 +74,7 @@ def rs16_vectors():
 # depend on the receiver's detector skip).
 GEOMETRIES = {1: 0.120, 2: 0.240, 3: 0.360}
 CLASSES = {1: ("ack", 8), 2: ("beacon", 16), 3: ("capability", 64)}
+TEXT_CLASSES = {4: ("text", 140), 5: ("long_text", 248)}  # compact geometry only
 COMPACT_ID = 4
 COMPACT_AMPLITUDE = 0.5
 PCM_ABS_TOL = 1e-6
@@ -114,12 +115,12 @@ def reference_frame(mfsk, payload, slot, t_sym):
     return wave[:len(wave) - pad], mfsk._rs_stream(padded_nibbles(payload, slot))
 
 
-def compact_frame(payload):
+def compact_frame(payload, slot):
     """The compact geometry's frame. An ACK's 8-byte slot has its own interleaver in the C core and
-    none in the reference, so only the 16- and 64-byte slots are compared."""
+    none in the reference, so the 8-byte slot is not compared."""
     import compact_ofdm
     g = dataclasses.replace(compact_ofdm.G, falling=True)
-    return (compact_ofdm.encode(payload, g) * COMPACT_AMPLITUDE).astype("float32")
+    return (compact_ofdm.encode(payload, g, slot) * COMPACT_AMPLITUDE).astype("float32")
 
 
 def pcm_vectors():
@@ -146,10 +147,11 @@ def pcm_vectors():
                       "stored_samples": len(stored), "stream": stream,
                       "sha256": hashlib.sha256(stored.tobytes()).hexdigest()})
     mfsk.T_SYM = t_sym0
-    for cls, length in ((2, 16), (3, 64), (3, 23)):
-        name, slot = CLASSES[cls]
+    compact_classes = CLASSES | TEXT_CLASSES
+    for cls, length in ((2, 16), (3, 64), (3, 23), (4, 140), (4, 23), (5, 248)):
+        name, slot = compact_classes[cls]
         payload = bytes(rng.randrange(256) for _ in range(length))
-        frame = compact_frame(payload)
+        frame = compact_frame(payload, slot)
         stride = 1 if cls == 2 else 8
         stored = np.ascontiguousarray(frame[::stride], dtype="<f4")
         file = f"pcm_g{COMPACT_ID}_{name}{'' if length == slot else f'_{length}'}.f32"

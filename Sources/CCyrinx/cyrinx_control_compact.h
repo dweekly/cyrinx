@@ -1,7 +1,8 @@
 /* The compact control frame: control geometry 4. Internal to the C core.
  *
- * One coded OFDM frame carries a whole control message: 0.64 s for a slot of up to 16 bytes and
- * 0.81 s for 64. The public description is in cyrinx/cyrinx_control.h and docs/CONTROL_BEARER.md.
+ * One coded OFDM frame carries a whole control message: 0.64 s for a slot of up to 16 bytes, 0.81 s
+ * for 64 and 1.15 s for the text classes' 140 and 248. The public description is in
+ * cyrinx/cyrinx_control.h and docs/CONTROL_BEARER.md.
  * The reference modem is scratch/spikes/control_frame_c2/compact_ofdm.py.
  */
 #ifndef CYRINX_CONTROL_COMPACT_H
@@ -26,7 +27,7 @@ enum {
     COMPACT_PILOTS = 86,
     COMPACT_DATA = COMPACT_CARRIERS - COMPACT_PILOTS,
     COMPACT_TRAINING = 2,
-    COMPACT_MAX_DATA_SYMBOLS = 2,
+    COMPACT_MAX_DATA_SYMBOLS = 4,
     COMPACT_MAX_LLR = 2 * COMPACT_DATA * COMPACT_MAX_DATA_SYMBOLS,
     /* Each symbol is read this many samples early, inside its cyclic prefix, so sound that arrives
      * before the strongest path does not reach into the next symbol. */

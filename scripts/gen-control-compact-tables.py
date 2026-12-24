@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "scratch/spikes/control_frame_c2"))
 import compact_ofdm as reference  # noqa: E402
 
 OUT = ROOT / "Sources/CCyrinx/cyrinx_control_compact_tables.h"
-SLOTS = (8, 16, 64)
+SLOTS = (8, 16, 64, 140, 248)
 
 
 def words(bits):

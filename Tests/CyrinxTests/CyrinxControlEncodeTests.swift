@@ -105,7 +105,7 @@ import Testing
             #expect(pcm.allSatisfy { abs($0) <= 0.6 + 1e-6 })
             covered.insert("\(fixture.geometry)-\(fixture.class)")
         }
-        #expect(covered.count == 11)
+        #expect(covered.count == 13)
         #expect(compared > 400_000)
         // On macOS every sample is bit-identical (measured 2026-12-01); the tolerance is for a C
         // library whose sine differs from numpy's in the last bits. Nine in ten must still match.

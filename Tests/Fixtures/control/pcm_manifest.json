@@ -1288,6 +1288,39 @@
    "stored_samples": 4864,
    "stride": 8,
    "wire_version": 2
+  },
+  {
+   "class": 4,
+   "file": "pcm_g4_text.f32",
+   "frame_samples": 55296,
+   "geometry": 4,
+   "payload_hex": "0b632085fd8bc6e2910cf62ed89926913c5ef2737281024511a5fdc3af14e4a12e78b52263044692541600c4aa3768a7cea0b0d60ee2df21bc79de3c7c8aea17c29dfce7e2fbab5c5d4d002dbc478e7913e92d67eb8580c57f6d6dc1f7248701634db2507ebd4dce8d5e6f054d3f78b91cb2435741cccd23fcb02bdcde00ff19ad33cd5ce9f384c1d5a75390",
+   "sha256": "9c5937486618b79b6fee9f4f812c6777ff3cb8a21bcff98047bf1354a948c907",
+   "stored_samples": 6912,
+   "stride": 8,
+   "wire_version": 2
+  },
+  {
+   "class": 4,
+   "file": "pcm_g4_text_23.f32",
+   "frame_samples": 55296,
+   "geometry": 4,
+   "payload_hex": "804341ae6ab72a10b04db85a7000f4759f690703511363",
+   "sha256": "b4232f04530a4eaa190f35d6c6a88bb45c4eb62f5694492ebf904e0f8bf57b4e",
+   "stored_samples": 6912,
+   "stride": 8,
+   "wire_version": 2
+  },
+  {
+   "class": 5,
+   "file": "pcm_g4_long_text.f32",
+   "frame_samples": 55296,
+   "geometry": 4,
+   "payload_hex": "e906c38ce89e6e9394ff2ac5ce1a4a2115b2ba2b03c0ee852f465d4a52bd4aef341453693f62daa53aa696642ed5a1ea7ec33710a7ca650b61712f09675dd74a2c92980bc68453571276e39672e51473a3c80d98e40fbbaade13681eaa3ce0b69ba6c66d35877e2fa3e1f79a784fc77e60c83b9ecc06ad0d123f5725e204ccd6576b6a530068bc03b0fad7b40a0d135b65ed117201180019ae4377b1292ca1ed20d53e63e88a064d772078a3201731792a5a426663c40caae483eeb4e428c8f4b68ad408c1238e29c10cadc2cf7626778799b577920c86eb1db1330db2613f6cc4e7aea92d96d9724eae1076b789590dc1b1eeb76fbfa2c1",
+   "sha256": "47b95aabe660ad9a642fd656ba038950d4d98489f5ff2ea6b82aea5b2fc383a3",
+   "stored_samples": 6912,
+   "stride": 8,
+   "wire_version": 2
   }
  ],
  "float_abs_tol": 1e-06,

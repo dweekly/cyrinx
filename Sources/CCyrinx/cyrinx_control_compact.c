@@ -1,12 +1,12 @@
 /* The compact control frame (control geometry 4). See cyrinx_control_compact.h.
  *
  * A port of scratch/spikes/control_frame_c2/compact_ofdm.py. The frame is a chirp, a gap, two known
- * training symbols and one or two data symbols. Each symbol is a 4096-point OFDM symbol after an
+ * training symbols and one to four data symbols. Each symbol is a 4096-point OFDM symbol after an
  * equally long cyclic prefix. The body is
  *   [0xC2][payload length][payload, zero-padded to the slot][CRC-32 of those bytes, LE],
  * most significant bit first, scrambled, coded with the K=7 rate-1/2 code (133, 171) and six tail
- * bits, repeated until it fills every data carrier (at least two copies of each bit), interleaved
- * over all of them, and sent as QPSK.
+ * bits, repeated until it fills every data carrier (at least two copies of each bit; in the 248-byte
+ * slot one, and a second of every sixth), interleaved over all of them, and sent as QPSK.
  */
 #include "cyrinx_control_compact.h"
 
@@ -68,12 +68,19 @@ static const uint16_t *interleaver(uint32_t slot) {
         return k_compact_interleave_8;
     case CYRINX_CONTROL_BEACON_SLOT_BYTES:
         return k_compact_interleave_16;
-    default:
+    case CYRINX_CONTROL_CAPABILITY_SLOT_BYTES:
         return k_compact_interleave_64;
+    case CYRINX_CONTROL_TEXT_SLOT_BYTES:
+        return k_compact_interleave_140;
+    default:
+        return k_compact_interleave_248;
     }
 }
 
 uint32_t compact_data_symbols(uint32_t slot) {
+    if (slot == CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES) {
+        return COMPACT_MAX_DATA_SYMBOLS; /* two copies would need seven */
+    }
     const uint32_t per = 2u * COMPACT_DATA;
     return (2u * coded_bits(slot) + per - 1u) / per; /* at least two copies of every coded bit */
 }

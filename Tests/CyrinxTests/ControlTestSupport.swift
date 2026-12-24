@@ -46,7 +46,8 @@ enum Control {
         let description: String
     }
 
-    /// Geometry ids are 1...count; class ids 1 (ACK), 2 (beacon), 3 (capability).
+    /// Geometry ids are 1...count; class ids 1 (ACK), 2 (beacon), 3 (capability): those every geometry
+    /// has. The compact geometry's text classes, 4 and 5, are in CyrinxControlTextTests.
     static let geometries = Array(CYRINX_CONTROL_GEOMETRY_S120_K45...CYRINX_CONTROL_GEOMETRY_COUNT)
     /// The Reed-Solomon multi-tone geometries, without the compact frame.
     static let toneGeometries = geometries.filter { $0 != CYRINX_CONTROL_GEOMETRY_COMPACT }
@@ -56,6 +57,8 @@ enum Control {
         switch messageClass {
         case CYRINX_CONTROL_CLASS_ACK: return Int(CYRINX_CONTROL_ACK_SLOT_BYTES)
         case CYRINX_CONTROL_CLASS_BEACON: return Int(CYRINX_CONTROL_BEACON_SLOT_BYTES)
+        case CYRINX_CONTROL_CLASS_TEXT: return Int(CYRINX_CONTROL_TEXT_SLOT_BYTES)
+        case CYRINX_CONTROL_CLASS_LONG_TEXT: return Int(CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES)
         default: return Int(CYRINX_CONTROL_CAPABILITY_SLOT_BYTES)
         }
     }

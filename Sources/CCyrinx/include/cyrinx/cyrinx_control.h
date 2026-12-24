@@ -66,19 +66,27 @@ extern "C" {
 #define CYRINX_CONTROL_CLASS_ACK 1u        /* ACK and other control, slot 8 bytes */
 #define CYRINX_CONTROL_CLASS_BEACON 2u     /* discovery beacon, slot 16 bytes */
 #define CYRINX_CONTROL_CLASS_CAPABILITY 3u /* capability fragment, slot 64 bytes */
+/* Only for CYRINX_CONTROL_GEOMETRY_COMPACT, and tried by a receiver only when its class_mask names
+ * them. Both take 1.15 s; the longer message has less protection against noise and motion. */
+#define CYRINX_CONTROL_CLASS_TEXT 4u      /* a short message whole, slot 140 bytes */
+#define CYRINX_CONTROL_CLASS_LONG_TEXT 5u /* slot 248 bytes */
 #define CYRINX_CONTROL_ACK_SLOT_BYTES 8u
 #define CYRINX_CONTROL_BEACON_SLOT_BYTES 16u
 #define CYRINX_CONTROL_CAPABILITY_SLOT_BYTES 64u
-#define CYRINX_CONTROL_MAX_PAYLOAD_BYTES 64u
+#define CYRINX_CONTROL_TEXT_SLOT_BYTES 140u
+#define CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES 248u
+#define CYRINX_CONTROL_MAX_PAYLOAD_BYTES 248u
 /* class_mask bits: 1u << class */
-#define CYRINX_CONTROL_CLASS_MASK_ALL 0xEu
+#define CYRINX_CONTROL_CLASS_MASK_ALL 0xEu   /* ACK, BEACON and CAPABILITY */
+#define CYRINX_CONTROL_CLASS_MASK_TEXT 0x30u /* TEXT and LONG_TEXT */
 
 /* ---------------- Geometries ----------------
  * Named by symbol duration / detector skip in milliseconds at 48 kHz. */
 #define CYRINX_CONTROL_GEOMETRY_S120_K45 1u
 #define CYRINX_CONTROL_GEOMETRY_S240_K165 2u
 #define CYRINX_CONTROL_GEOMETRY_S360_K285 3u
-/* Not MFSK but one coded OFDM frame: 0.64 s for a slot of 8 or 16 bytes, 0.81 s for 64. */
+/* Not MFSK but one coded OFDM frame: 0.64 s for a slot of 8 or 16 bytes, 0.81 s for 64, 1.15 s for
+ * the two text classes. */
 #define CYRINX_CONTROL_GEOMETRY_COMPACT 4u
 #define CYRINX_CONTROL_GEOMETRY_COUNT 4u
 
@@ -126,7 +134,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_frame_samples(uint32_t geometry_id
  * for COMPACT compact_ofdm.encode, within 1e-6).
  * payload_len is 0..the class slot (shorter payloads are zero-padded, with
  * the true length in the length field); payload may be NULL only when
- * payload_len is 0. Returns INVALID_ARGUMENT for an unknown class, a payload
+ * payload_len is 0. Returns INVALID_ARGUMENT for an unknown class, a text
+ * class at another geometry than COMPACT, a payload
  * longer than its slot, a NULL payload with a nonzero length, or a NULL
  * out_pcm with a nonzero out_capacity; NOT_FOUND for an unknown geometry;
  * BUFFER_TOO_SMALL when out_capacity is below the frame length, including the
@@ -206,7 +215,7 @@ typedef struct cyrinx_control_rx_config {
     uint32_t abi_version;
     uint32_t geometry_id;             /* CYRINX_CONTROL_GEOMETRY_* */
     uint32_t channel_count;           /* 1, or 2 interleaved (primary first) */
-    uint32_t class_mask;              /* classes to try; 0 selects all */
+    uint32_t class_mask;              /* classes to try; 0 selects CYRINX_CONTROL_CLASS_MASK_ALL */
     uint32_t max_queued_events;       /* 0 selects the default; at most the maximum */
     uint64_t ingress_capacity_frames; /* 0 selects the default; at most the maximum */
     double detection_threshold;       /* 0 selects the geometry's; otherwise in (0, 1] */
@@ -227,7 +236,7 @@ typedef struct cyrinx_control_rx_config {
 #define CYRINX_CONTROL_RX_PATH_COMBINED 3u
 
 #define CYRINX_CONTROL_RX_EVENT_ABI_VERSION 1u
-#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 184u
+#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 368u
 
 typedef struct cyrinx_control_rx_event {
     uint32_t struct_size;

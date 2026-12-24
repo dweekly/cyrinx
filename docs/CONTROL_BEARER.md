@@ -57,7 +57,8 @@ longest.
 
 A payload may be shorter than its slot (0 bytes upward); it is zero-padded,
 and the length field carries the true length. The 64-byte limit is the largest
-payload any control message carries.
+payload any control message carries. The compact frame below has two more
+classes, for whole short messages.
 
 **Class signalling.** The class is not transmitted. Each class has its own
 frame length, and a receiver tries each class, shortest frame first, accepting
@@ -104,23 +105,27 @@ is open; it needs a preregistered comparison.
 
 `CYRINX_CONTROL_GEOMETRY_COMPACT` is chosen like a geometry but is a different
 signal: one coded OFDM frame instead of a run of tones. It carries the same
-classes through the same calls.
+classes through the same calls, and two text classes of its own.
 
 | Class | Slot | Samples | Airtime | S240_K165 | One bulk frame (profile 14) |
 |---|---:|---:|---:|---:|---:|
 | ACK | 8 bytes | 30,720 | 0.64 s | 1.61 s | 4.22 s |
 | Beacon | 16 bytes | 30,720 | 0.64 s | 2.09 s | 4.22 s |
 | Capability | 64 bytes | 38,912 | 0.81 s | 6.17 s | 4.22 s |
+| Text | 140 bytes | 55,296 | 1.15 s | none | 4.22 s |
+| Long text | 248 bytes | 55,296 | 1.15 s | none | 4.22 s |
 
 - **Frame**: an 85 ms chirp falling from 10 to 2 kHz, 43 ms of silence, two
-  known training symbols, then one data symbol (two for the 64-byte slot).
+  known training symbols, then one data symbol (two for the 64-byte slot, four
+  for the text slots).
 - **Symbol**: 85 ms after an equally long cyclic prefix, on 683 carriers from
   2 to 10 kHz, every eighth a known pilot, QPSK, amplitude 0.5, clipped at
   three times the RMS.
 - **Body**: `[0xC2][length, 1 byte][payload, zero-padded][CRC-32, LE]`,
   scrambled, coded with the rate-1/2, constraint-length-7 convolutional code
-  (133, 171), repeated until every data carrier is used (at least twice) and
-  interleaved across all of them.
+  (133, 171), repeated until every data carrier is used and interleaved across
+  all of them. Every bit is sent at least twice, except in the 248-byte slot:
+  there each is sent once and about one in six a second time.
 - **Receiver**: the search, timing and event rules are those below. The channel
   and noise on each carrier come from the training symbols, the remaining
   timing error and phase from the pilots; with two channels, each is tried
@@ -196,7 +201,31 @@ frames each, 20 dB), 1,011 were delivered before and all of them now; with a
 tone four times the signal's level, 943 before and all of them now (simulated).
 In white noise and with a clock offset the bound changes nothing measurable.
 
-**What is not established.** The falling chirp has not been sent through air.
+**The text classes** carry a whole short message in one burst, so a text needs no
+announcement followed by a four-second bulk frame. They are off by default: a
+receiver tries them only when its `class_mask` names them
+(`CYRINX_CONTROL_CLASS_MASK_TEXT`), and nothing in the library sends them yet.
+Both last the same time. The shorter one has more protection, so a message of up
+to 140 bytes should use it.
+
+The alternative was the shortest bulk frame, one data symbol of profile 14
+(QPSK, 300 to 17,000 Hz): 0.90 s for 256 bytes, plus 0.79 s to announce it.
+Whole messages of 40, in random simulated rooms through a measured
+phone-to-Mac response, every signal at the same level against the room's noise,
+by the phone's speed; and of 24 in white noise in simulated rooms, the phone
+still (SIMULATED; the compact frames through the streaming receiver with every
+class on, no wrong message accepted):
+
+| Frame | Time | still | 3 cm/s | 10 cm/s | 0 dB | 3 dB | 6 dB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Beacon, 16 bytes | 0.64 s | 40 | 40 | 39 | 24 | 24 | 24 |
+| Capability, 64 bytes | 0.81 s | 40 | 40 | 32 | 18 | 24 | 24 |
+| Text, 140 bytes | 1.15 s | 40 | 40 | 25 | 18 | 24 | 24 |
+| Long text, 248 bytes | 1.15 s | 40 | 37 | 15 | 0 | 17 | 23 |
+| One-symbol bulk frame, announced | 1.69 s | 35 | 16 | 3 | 0 | 0 | 7 |
+
+**What is not established.** The text classes have not been sent through air. The
+falling chirp has not been sent through air.
 The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
 night's recordings at one desk
 ([study](research/cold-start-matrix-2026-12-02.md)). Moving devices have not been tested through

@@ -52,13 +52,13 @@ cyrinx_abi_status_t cyrinx_control_geometry_get(uint32_t geometry_id, cyrinx_con
 
 cyrinx_abi_status_t cyrinx_control_frame_samples(uint32_t geometry_id, uint32_t message_class,
                                                  uint64_t *out_samples) {
-    const uint32_t slot = class_slot(message_class);
-    if (out_samples == NULL || slot == 0) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
     const geometry_row_t *g = find_geometry(geometry_id);
     if (g == NULL) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    const uint32_t slot = class_slot(g, message_class);
+    if (out_samples == NULL || slot == 0) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     *out_samples = frame_samples_for(g, slot);
     return CYRINX_STATUS_OK;
@@ -114,14 +114,14 @@ static double symbol_raw(const uint8_t *nibbles, uint32_t n) {
 cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint32_t message_class,
                                           const uint8_t *payload, size_t payload_len, float *out_pcm,
                                           size_t out_capacity, size_t *out_written) {
-    const uint32_t slot = class_slot(message_class);
-    if (slot == 0 || payload_len > slot || (payload == NULL && payload_len != 0) ||
-        (out_pcm == NULL && out_capacity != 0)) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
-    }
     const geometry_row_t *g = find_geometry(geometry_id);
     if (g == NULL) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
+    }
+    const uint32_t slot = class_slot(g, message_class);
+    if (slot == 0 || payload_len > slot || (payload == NULL && payload_len != 0) ||
+        (out_pcm == NULL && out_capacity != 0)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     const uint64_t total = frame_samples_for(g, slot);
     if (out_capacity < total) {
