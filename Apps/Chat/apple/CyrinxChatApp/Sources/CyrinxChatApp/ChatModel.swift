@@ -349,8 +349,9 @@ public final class ChatModel {
         do {
             // For the device on the screen now, even if another connects before this message's turn comes.
             let recipient = pictures.peer
-            let gapsBefore = eventGaps
+            var gapsBefore = eventGaps
             let messageIdHex = try await command {
+                gapsBefore = eventGaps
                 guard let recipient else { return try await transport.send(content: content) }
                 return try await transport.send(content: content, onlyTo: recipient)
             }
