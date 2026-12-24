@@ -43,9 +43,10 @@ import Testing
             if position == gapAt {
                 #expect(cyrinx_stream_rx_declare_gap(rx, 100) == CYRINX_STATUS_OK)
             }
-            _ = air[position..<end].withUnsafeBufferPointer {
+            let pushed = air[position..<end].withUnsafeBufferPointer {
                 cyrinx_stream_rx_push(rx, $0.baseAddress, $0.count)
             }
+            #expect(pushed == CYRINX_STATUS_OK)
             position = end
             #expect(cyrinx_stream_rx_process(rx) == CYRINX_STATUS_OK)
             _ = cyrinx_stream_rx_snapshot(rx, &snapshot)
@@ -58,10 +59,10 @@ import Testing
                 event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
                 var payload = [UInt8](repeating: 0, count: 64 * 256)
                 var mask = [UInt8](repeating: 0, count: 64)
-                guard
-                    cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
-                        == CYRINX_STATUS_OK
-                else { break }
+                let drained = cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
+                #expect(drained == CYRINX_STATUS_OK || drained == CYRINX_STATUS_ERR_NOT_FOUND)
+                guard drained == CYRINX_STATUS_OK else { break }
+                #expect(mask.reduce(0) { $0 + UInt32($1) } == event.blocks_ok)
                 guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else { continue }
                 frames.append(
                     Heard(
@@ -113,7 +114,7 @@ import Testing
     }
 
     /// The echo of a short frame must not keep the receiver waiting as long as the longest one lasts.
-    @Test func theEchoOfAShortFrameIsGivenUpAtTheShortLength() throws {
+    @Test func theEchoOfAShortFrameIsGivenUpSoonAfterIt() throws {
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
         var air = clean
@@ -123,7 +124,8 @@ import Testing
         #expect(frames.map(\.payload) == sent.map(\.payload))
         #expect(snapshot.suppressed_candidates + snapshot.suppressed_duplicates > 0)
         let last = try #require(awaiting.last)
-        #expect(last <= sent[0].end + delay + Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
+        let wait = 20_480  // until where profile 14's next guard interval would have been repeated
+        #expect(last <= sent[0].end + delay + wait + 480)
     }
 
     /// A chirp with nothing readable behind it is one lost frame, of the longest kind, and what follows
@@ -151,6 +153,57 @@ import Testing
         let frames = try Self.listen(profiles, air, gapAt: sent[0].end + 100).frames
         #expect(frames.map(\.payload) == sent.map(\.payload))
         #expect(frames.map(\.profile) == sent.map(\.profile))
+    }
+
+    /// A chirp that nothing follows keeps the receiver waiting for the longest frame. A whole short frame
+    /// that arrives meanwhile is still read when a gap ends the wait.
+    @Test func aGapDoesNotCostTheFrameBehindAnUnreadableOne() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1, 1], silence: 0)
+        var air = clean
+        for i in (sent[0].start + Int(CYRINX_BULK_CHIRP_LEN))..<sent[0].end { air[i] = 0 }
+        let (frames, _, snapshot) = try Self.listen(profiles, air, gapAt: sent[1].end + 512)
+        #expect(frames.map(\.payload) == [sent[1].payload])
+        #expect(frames.first?.start == sent[1].start)
+        #expect(snapshot.declared_gaps == 1)
+    }
+
+    /// A sender may stop a frame early and start another. The new one starts inside the first one's span,
+    /// where echoes are ignored, and is read whatever its length.
+    @Test(arguments: [0, 2, 3])
+    func aFrameThatCutsAShorterOneShortIsRead(index: Int) throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1, index], silence: 0)
+        let cut = 300
+        let air = Array(clean[..<(sent[0].end - cut)] + clean[sent[0].end...])
+        let frames = try Self.listen(profiles, air).frames
+        #expect(frames.map(\.payload) == sent.map(\.payload))
+        #expect(frames.map(\.profile) == sent.map(\.profile))
+    }
+
+    /// The same between two profiles of equal length, in whichever order they are listed.
+    @Test(arguments: [[11, 12], [12, 11]] as [[UInt32]])
+    func aCutBetweenEqualLengthsIsReadInAnyOrder(ids: [UInt32]) throws {
+        let profiles = try ids.map { try #require(SRX.profile($0)) }
+        let first = try #require(ids.firstIndex(of: 11))
+        let (clean, sent) = try Self.air(profiles, order: [first, 1 - first], silence: 0)
+        let air = Array(clean[..<(sent[0].end - 300)] + clean[sent[0].end...])
+        #expect(try Self.listen(profiles, air).frames.map(\.profile) == [11, 12])
+    }
+
+    /// Two guards a few samples apart could be read as each other.
+    @Test func nearlyEqualGuardsAreRefused() throws {
+        let short = try #require(SRX.profile(17))
+        var other = short
+        other.id = 19
+        other.cyclic_prefix -= 2
+        other.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        #expect(C3V2.restamp(&other) == CYRINX_STATUS_OK)
+        var config = SRX.config(channels: 1)
+        var handle: OpaquePointer?
+        #expect(
+            cyrinx_test_stream_rx_create_shapes([short, other], 2, &config, &handle)
+                == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
     @Test func profilesMustBeginAlikeAndBeFew() throws {

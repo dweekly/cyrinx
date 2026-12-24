@@ -41,6 +41,8 @@ enum {
 /* Noise is never taken to be below 25 dB under the carrier's own power: clipping leaves distortion
  * near that level, which two training symbols cannot show. */
 #define NOISE_FLOOR_RATIO 0.0031622776601683794
+/* Squared coherence of two channels' noise above which one is a copy of the other. */
+#define SAME_NOISE 0.8
 
 static uint32_t packed_bit(const uint32_t *words, uint32_t i) {
     return (words[i / 32u] >> (i % 32u)) & 1u;
@@ -398,7 +400,22 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
     }
 }
 
-void compact_add_snr(compact_work_t *w, double *snr) {
+/* Whether channel 1's noise, the change between its training symbols, is channel 0's: two microphones have
+ * their own, a copied channel has the same one. */
+static bool same_noise(const compact_work_t *w) {
+    double power0 = 0.0, power1 = 0.0, re = 0.0, im = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double a = w->change_re[k], b = w->change_im[k];
+        const double c = w->channel_re[k] - w->first_re[k], d = w->channel_im[k] - w->first_im[k];
+        power0 += a * a + b * b;
+        power1 += c * c + d * d;
+        re += a * c + b * d;
+        im += a * d - b * c;
+    }
+    return re * re + im * im > SAME_NOISE * power0 * power1;
+}
+
+void compact_add_snr(compact_work_t *w, uint32_t channel, double *snr) {
     /* estimate_channel left the mean of the two estimates; get the second one back. */
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
         w->channel_re[k] = 2.0 * w->channel_re[k] - w->first_re[k];
@@ -422,6 +439,14 @@ void compact_add_snr(compact_work_t *w, double *snr) {
         const double im = w->channel_im[k] * c - w->channel_re[k] * d;
         w->channel_re[k] = re;
         w->channel_im[k] = im;
+    }
+    if (channel == 0) {
+        for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+            w->change_re[k] = w->channel_re[k] - w->first_re[k];
+            w->change_im[k] = w->channel_im[k] - w->first_im[k];
+        }
+    } else if (same_noise(w)) {
+        return;
     }
     estimate_channel(w);
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {

@@ -24,7 +24,9 @@
  * shortest one as soon as that much audio is in; if no block passes its CRC it
  * is decoded as the next longer one when that much is in, and so on. A block
  * that passes settles which profile it was. Only the longest one's failure is
- * reported as a frame without a valid block.
+ * reported as a frame without a valid block. What starts inside a delivered
+ * frame is most likely its echo, so there a longer shape is waited for only
+ * when the sound goes on (srx_goes_on).
  */
 #include "cyrinx/cyrinx_stream_rx.h"
 
@@ -83,6 +85,11 @@ _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_duplicates) == 2
 #define SRX_HISTORY_SLACK 16384u
 #define SRX_DEFAULT_EVENTS 16u
 #define SRX_GAPS CYRINX_STREAM_RX_GAP_RECORDS
+/* The first training symbol starts this far after the chirp's first sample. */
+#define SRX_TRAINING (SRX_CHIRP_LEN + (uint64_t)CYRINX_BULK_GUARD)
+/* A sound goes on when a later guard interval is received with at least this share of the power of the
+ * delivered frame's first one. */
+#define SRX_GUARD_SHARE 0.4
 
 typedef struct {
     uint64_t stored_index; /* ring frames stored before the gap */
@@ -167,9 +174,11 @@ struct cyrinx_stream_rx {
     int paired;         /* set once by the live link: hold after a frame with no valid block */
     int held;           /* paired: no search or decode until the link releases it */
     uint32_t shape;     /* FRAME_PENDING: the shape to try next */
+    int goes_on;        /* FRAME_PENDING: the sound was found to go on (srx_goes_on) */
     uint32_t last_shape;
     uint64_t last_frame_start;
     uint64_t last_frame_end;
+    double last_power; /* received in its first guard interval */
     cyrinx_internal_stream_rx_cut_fn on_cut;
     void *on_cut_context;
     uint64_t suppressed_candidates;
@@ -304,6 +313,15 @@ static cyrinx_abi_status_t srx_plan_shape(const cyrinx_profile_v2_t *profile, sr
     return CYRINX_STATUS_OK;
 }
 
+/* The decoder tolerates a small error in where symbols lie, so a profile whose guard is only a few samples
+ * longer or shorter than another's can read the other's blocks, and the frame would go under the wrong
+ * name. Equal guards are fine: symbols in the same places are told apart by their coding. */
+static int srx_guards_differ_enough(const cyrinx_profile_v2_t *a, const cyrinx_profile_v2_t *b) {
+    const uint32_t low = a->cyclic_prefix < b->cyclic_prefix ? a->cyclic_prefix : b->cyclic_prefix;
+    const uint32_t high = a->cyclic_prefix < b->cyclic_prefix ? b->cyclic_prefix : a->cyclic_prefix;
+    return a->fft_size != b->fft_size || high == low || high - low >= low / 4;
+}
+
 static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *profiles, uint32_t count,
                                            const cyrinx_stream_rx_config_t *config, srx_plan *plan) {
     if (profiles == NULL || count < 1 || count > CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES || config == NULL ||
@@ -322,6 +340,11 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *pro
         if (i > 0 && (f0 != plan->chirp_f0 || f1 != plan->chirp_f1 ||
                       shape.profile.sample_rate != plan->shapes[0].profile.sample_rate)) {
             return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+        }
+        for (uint32_t j = 0; j < i; ++j) {
+            if (!srx_guards_differ_enough(&plan->shapes[j].profile, &shape.profile)) {
+                return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+            }
         }
         plan->chirp_f0 = f0;
         plan->chirp_f1 = f1;
@@ -456,9 +479,11 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->has_last_frame = 0;
     rx->held = 0;
     rx->shape = 0;
+    rx->goes_on = 0;
     rx->last_shape = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
+    rx->last_power = 0.0;
     rx->suppressed_candidates = 0;
     rx->suppressed_duplicates = 0;
     rx->reacquiring = 0;
@@ -1020,6 +1045,7 @@ static void srx_resume_after(cyrinx_stream_rx_t *rx, uint64_t pos) {
     rx->secondary_peak = 0;
     rx->preroll = 0;
     rx->shape = 0;
+    rx->goes_on = 0;
 }
 
 /* Whether the pending frame starts inside the frame delivered last. */
@@ -1027,11 +1053,58 @@ static int srx_inside_last(const cyrinx_stream_rx_t *rx) {
     return rx->has_last_frame && rx->peak >= rx->last_frame_start && rx->peak + SRX_LEAD < rx->last_frame_end;
 }
 
-/* The longest shape worth waiting for. What starts inside a delivered frame is
- * most likely its echo, so it is given no longer than that frame had: waiting
- * for a longer shape would keep the receiver occupied after a short frame. */
-static uint32_t srx_shape_limit(const cyrinx_stream_rx_t *rx) {
-    return srx_inside_last(rx) ? rx->last_shape : rx->shape_count - 1;
+/* Whether the shape to try next is one to wait for only if the sound goes on: what starts inside a
+ * delivered frame is most likely its echo, and waiting for a longer shape than that frame's would keep the
+ * receiver occupied after a short frame. */
+static int srx_must_go_on(const cyrinx_stream_rx_t *rx) {
+    return !rx->goes_on && srx_inside_last(rx) &&
+           rx->shapes[rx->shape].frame_samples > rx->shapes[rx->last_shape].frame_samples;
+}
+
+/* The power received in the guard interval that starts at `at`, summed over the channels: the guard repeats
+ * the end of its symbol, one transform length later, and noise does not. About zero, of either sign, where
+ * there is no guard interval. */
+static double srx_guard_power(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *profile) {
+    double sum = 0.0;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        const float *x = rx->hist[c] + (at - rx->hist_start);
+        for (uint32_t i = 0; i < profile->cyclic_prefix; ++i) {
+            sum += srx_finite(x[i]) * srx_finite(x[i + profile->fft_size]);
+        }
+    }
+    return sum / (double)profile->cyclic_prefix;
+}
+
+/* Where the first symbol of `longer` that starts after the end of `ended` starts, counted from the chirp. */
+static uint64_t srx_next_symbol(const srx_shape *ended, const srx_shape *longer) {
+    const uint64_t symbol = (uint64_t)longer->profile.cyclic_prefix + longer->profile.fft_size;
+    const uint64_t span = ended->frame_samples - SRX_TRAINING;
+    return SRX_TRAINING + (span + symbol - 1) / symbol * symbol;
+}
+
+/* Samples after the chirp's start that srx_goes_on needs. */
+static uint64_t srx_goes_on_needs(const cyrinx_stream_rx_t *rx) {
+    uint64_t needs = 0;
+    for (uint32_t i = rx->shape; i < rx->shape_count; ++i) {
+        const cyrinx_profile_v2_t *profile = &rx->shapes[i].profile;
+        const uint64_t end = srx_next_symbol(&rx->shapes[rx->last_shape], &rx->shapes[i]) +
+                             profile->cyclic_prefix + profile->fft_size;
+        needs = end > needs ? end : needs;
+    }
+    return needs;
+}
+
+/* Whether the pending frame, which starts inside the delivered one, has a symbol of a longer shape where a
+ * frame of the delivered one's shape would have ended. An echo has not. */
+static int srx_goes_on(const cyrinx_stream_rx_t *rx) {
+    for (uint32_t i = rx->shape; i < rx->shape_count; ++i) {
+        const uint64_t at = rx->peak + srx_next_symbol(&rx->shapes[rx->last_shape], &rx->shapes[i]);
+        const double power = srx_guard_power(rx, at, &rx->shapes[i].profile);
+        if (power > 0.0 && power >= SRX_GUARD_SHARE * rx->last_power) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* First sample of the pending frame's decode window. */
@@ -1074,7 +1147,7 @@ static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, uint32_t index, con
  * candidate is settled only when a CRC-valid block proves a frame, and
  * otherwise left pending with *out_settled = 0 for the caller to abandon.
  * *out_settled is also 0 when the frame has no valid block as this shape and a
- * longer one is still to be tried; rx->shape then names that one.
+ * longer one is left; rx->shape then names that one.
  * A status other than OK or ERR_DECODE (the decoder could not run, for example
  * for want of memory) is returned without queuing anything or moving on, so
  * the caller can retry the same frame. */
@@ -1130,7 +1203,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
      * nominal end: a transmission can stop early and the next frame start
      * inside the nominal span. */
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
-    if (valid == 0 && rx->shape < srx_shape_limit(rx)) {
+    if (valid == 0 && rx->shape + 1 < rx->shape_count) {
         rx->shape += 1;
         return CYRINX_STATUS_OK;
     }
@@ -1187,6 +1260,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     rx->has_last_frame = 1;
     rx->last_frame_start = rx->peak;
     rx->last_frame_end = frame_end;
+    rx->last_power = srx_guard_power(rx, rx->peak + SRX_TRAINING, &shape->profile);
     rx->last_shape = index;
     memcpy(rx->last_payload, payload, (size_t)shape->payload_bytes);
     memcpy(rx->last_validity, validity, shape->n_blocks);
@@ -1322,6 +1396,14 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
              * to the peak search span, so its tail is that much longer. */
             uint64_t tail = SRX_TAIL + (rx->preroll > 0 ? SRX_PEAK_LAGS : 0);
             uint64_t length = rx->shapes[rx->shape].frame_samples;
+            if (srx_must_go_on(rx) && after >= srx_goes_on_needs(rx)) {
+                rx->goes_on = srx_goes_on(rx);
+                if (!rx->goes_on) {
+                    rx->suppressed_candidates += 1;
+                    srx_resume_after(rx, rx->peak + SRX_LOBE_SKIP);
+                }
+                continue;
+            }
             int full = after >= length + tail;
             if (full || (at_gap && after >= length)) {
                 if (srx_queue_full(rx)) {
@@ -1408,6 +1490,12 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                 rx->on_cut(rx->on_cut_context, start, rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING,
                            &resume)) {
                 cyrinx_internal_stream_rx_dismiss(rx, resume);
+                continue;
+            }
+            if (rx->shape > 0) {
+                /* It was waiting for a longer shape. A whole shorter frame can follow it before the gap. */
+                rx->frames_abandoned += 1;
+                srx_resume_after(rx, rx->peak + SRX_LOBE_SKIP);
                 continue;
             }
             srx_abandon_pending(rx);

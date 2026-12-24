@@ -16,12 +16,14 @@ typedef struct cyrinx_bulk_choice {
     double path_db;       /* the last measurement */
     double correction_db; /* learned from the frames that arrived */
     bool measured;
+    bool dense;         /* the present wish */
 } cyrinx_bulk_choice_t; /* zero-initialize for each peer */
 
 /* A control burst from the peer was read; NaN and infinities are ignored. */
 void cyrinx_bulk_choice_heard(cyrinx_bulk_choice_t *choice, double effective_snr_db);
 
-/* Whether to ask the peer for the dense signal. Without a measurement, no. */
+/* Whether to ask the peer for the dense signal. Without a measurement, no. The answer changes only in the
+ * two calls above and below. */
 bool cyrinx_bulk_choice_dense(const cyrinx_bulk_choice_t *choice);
 
 /* A bulk frame from the peer ended: `ok` of its `total` blocks passed their check. Other profiles than

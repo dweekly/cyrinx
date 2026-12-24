@@ -6,6 +6,11 @@
  * phones in a garage lost nothing on the dense signal at 16 dB with one microphone, nor at 12 dB on each
  * of two, which together read about 15. */
 #define DENSE_FROM_DB 15.0
+/* Once dense, it stays so down to here: a measurement that hovers around the threshold is no news. */
+#define DENSE_DOWN_TO_DB 14.5
+/* A measurement above this counts as this, so that however good the path looks, two dense frames that
+ * mostly fail lead back to the sturdy signal. */
+#define MOST_PATH_DB 20.0
 /* A dense frame beats a sturdy one with only a quarter of its blocks, but the rest then takes another
  * turn: in the same rooms stepping down below half was faster than below a third or a quarter. The step
  * down is large, because a failed frame costs more than a slow one; the way back is slow. */
@@ -23,15 +28,21 @@
  * 4.5 s); three do not. */
 #define SHORTS_WORTH_A_LONG 2u
 
+static void decide(cyrinx_bulk_choice_t *choice) {
+    const double from = choice->dense ? DENSE_DOWN_TO_DB : DENSE_FROM_DB;
+    choice->dense = choice->measured && fmin(choice->path_db, MOST_PATH_DB) + choice->correction_db >= from;
+}
+
 void cyrinx_bulk_choice_heard(cyrinx_bulk_choice_t *choice, double effective_snr_db) {
     if (isfinite(effective_snr_db)) {
         choice->path_db = effective_snr_db;
         choice->measured = true;
+        decide(choice);
     }
 }
 
 bool cyrinx_bulk_choice_dense(const cyrinx_bulk_choice_t *choice) {
-    return choice->measured && choice->path_db + choice->correction_db >= DENSE_FROM_DB;
+    return choice->dense;
 }
 
 void cyrinx_bulk_choice_received(cyrinx_bulk_choice_t *choice, uint32_t profile_id, uint32_t ok,
@@ -46,6 +57,7 @@ void cyrinx_bulk_choice_received(cyrinx_bulk_choice_t *choice, uint32_t profile_
         step = STEP_UP_DB; /* so that a bad moment does not rule the dense signal out for good */
     }
     choice->correction_db = fmin(fmax(choice->correction_db + step, -MOST_CORRECTION_DB), MOST_CORRECTION_DB);
+    decide(choice);
 }
 
 uint32_t cyrinx_bulk_choice_profile(bool dense, uint32_t blocks, uint32_t frames) {

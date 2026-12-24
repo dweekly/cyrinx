@@ -183,7 +183,8 @@ import Testing
     }
 
     /// Two microphones with their own noise count together, 3 dB more, whichever of them is read first.
-    /// A second channel that repeats the first adds nothing.
+    /// A second channel that repeats the first adds nothing, also when it is quieter and has a click where
+    /// nothing is measured.
     @Test func effectiveSignalToNoiseCountsBothMicrophones() throws {
         let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
         let body = frame[6_144...]
@@ -192,7 +193,10 @@ import Testing
         let noise = (power * 3).squareRoot() * pow(10, -12.0 / 20)
         let first = Control.add(stream, Control.noise(stream.count, rms: noise, seed: 21))
         let second = Control.add(stream, Control.noise(stream.count, rms: noise, seed: 22))
-        for (channels, expected) in [([first, second], 15.0), ([first, first], 12), ([first], 12)] {
+        var copy = first.map { $0 * 0.5 }
+        copy[Self.silence.count + 5_000] += 0.01
+        let cases = [([first, second], 15.0), ([first, first], 12), ([first, copy], 12), ([first], 12)]
+        for (channels, expected) in cases {
             let events = Control.run(
                 try Self.receiver(channels: UInt32(channels.count)),
                 [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
@@ -200,5 +204,21 @@ import Testing
             let read = message.effective_snr_db
             #expect(abs(read - expected) < 1, "\(channels.count) channels read as \(read)")
         }
+    }
+
+    /// A caller built before effective_snr_db was added gets the event it knows, and nothing past its end.
+    @Test func aCallerWithTheOlderEventCanStillDrain() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let rx = try Self.receiver(channels: 1)
+        let stream = Self.silence + frame + Self.silence
+        #expect(rx.push(stream[...]) == CYRINX_STATUS_OK)
+        #expect(rx.process() == CYRINX_STATUS_OK)
+        var event = cyrinx_control_rx_event_t()
+        event.struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE
+        event.abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION
+        event.effective_snr_db = 99
+        #expect(cyrinx_control_rx_drain(rx.rx, &event) == CYRINX_STATUS_OK)
+        #expect(event.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE && event.payload_len == 3)
+        #expect(event.struct_size == CYRINX_CONTROL_RX_EVENT_V1_SIZE && event.effective_snr_db == 99)
     }
 }
