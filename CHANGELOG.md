@@ -28,6 +28,10 @@ Experimental. The over-the-air results are from one desk in one room.
   [Android](docs/ANDROID_AUDIO.md)). From a file on a Pixel 7a, the receiver
   processed at least 22.7 seconds of audio per second of processor time
   (PR #224).
+- **Sound leaves an Android phone sooner.** From handing over a sample to
+  hearing it went from about 470 to 275 ms on a Pixel 7a and from about 493 to
+  204 ms on a Moto G (2026), with no gap in the sound and every frame decoded
+  ([measurements](docs/ANDROID_AUDIO.md#playback-delay)).
 - **Connections, turns and messages in the session engine** (PRs #166, #168,
   #170 to #172): choosing which device leads, best-effort messages, and
   reliable ones with receipts.
