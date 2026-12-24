@@ -43,12 +43,15 @@ Experimental. The over-the-air results are from one desk in one room.
   `unconfirmed`, unless an acknowledgement composed after every frame can have
   been decoded names a missing part. Before, any acknowledgement after the last frame was enough,
   and a delivered message could be reported lost. One rare way for that to
-  happen is still open (issue #263). No wire change. Simulation
+  happen remained, and PR #270 fixed it in the live link (issue #263). No wire change. Simulation
   only ([rules](docs/SESSION_MESSAGES.md)).
 - **Frames can be timed from an arrival earlier than the loudest** (PR #231),
   if it is strong enough to trust. This matters when an echo is stronger than
   the direct sound. This changes
   the decoded results of some retained recordings.
+- **Decoding takes a half to a third of the processor time** (PR #271),
+  measured on Linux with simulated frames. The speeds quoted above are from
+  before this.
 - **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
 ## Unreleased — landing, 2026-12-01 to 2026-12-02
