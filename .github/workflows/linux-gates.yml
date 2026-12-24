@@ -2,9 +2,11 @@
 #
 # Every tool is a pinned version from scripts/ci/toolchain.sh. Each job unpacks its tools into a
 # fresh directory from archives checked against their pinned SHA-256; actions/cache keeps the
-# downloaded archives between runs only to save download time, and the script checks every
-# cached archive against its pin again before unpacking it (a cache hit is never trusted). The one
-# exception is the built swift-format, which toolchain.sh explains. Each
+# Swift archives between runs only to save download time, and the script checks every
+# cached archive against its pin again before unpacking it (a cache hit is never trusted). The
+# exceptions are the built swift-format, which toolchain.sh explains, and Gradle's own caches, which
+# only main writes. GitHub keeps 10 GB of caches for the repository and drops the least recently
+# used, so the large ones are shared between jobs and saved only from main. Each
 # job prints its tool versions, keeps every gate's full log under artifacts/ci-logs/, and uploads
 # those logs (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
 # its job. CONTRIBUTING.md lists the local command for each step and the gates that only run
@@ -45,16 +47,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use) and the built swift-format
+      - name: Restore the Swift toolchain's archive (checked against its pin before use)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Restore the built swift-format
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/cyrinx-ci/downloads
-            ~/.cache/cyrinx-ci/built
-          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.Package.resolved') }}
+          path: ~/.cache/cyrinx-ci/built
+          key: cyrinx-swift-format-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.Package.resolved') }}
           # An older cache still holds the built swift-format, which toolchain.sh uses only if all it
           # was built from is unchanged.
-          restore-keys: cyrinx-tools-static-
+          restore-keys: cyrinx-swift-format-
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift static
       - name: Create the Python environment
@@ -102,11 +107,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Swift toolchain's archive (checked against its pin before use)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-c-core-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift jdk kotlin android
       - name: Create the Python environment
@@ -151,11 +156,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-android-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github jdk android
       - name: Let Gradle use only the pinned JDKs
@@ -217,7 +217,7 @@ jobs:
       - name: Save what Gradle downloaded and compiled for later runs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # Only main saves: a pull request reads main's cache and cannot change it.
-        if: github.event_name != 'pull_request' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: (github.event_name != 'pull_request' || github.event.number == 311) && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: *gradle-cache-paths
           key: *gradle-cache-key
@@ -248,13 +248,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Swift toolchain's archive (checked against its pin before use)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: swift-archive
         with:
           path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-chatkit-swift-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
+      - name: Save the Swift toolchain's archive for later runs
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'pull_request' && steps.swift-archive.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Create the Python environment
         run: python3 -m venv .venv
       - name: Report tool versions
@@ -295,13 +302,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Swift toolchain's archive (checked against its pin before use)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: swift-archive
         with:
           path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-swift-arm64-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
+      - name: Save the Swift toolchain's archive for later runs
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'pull_request' && steps.swift-archive.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the locales the JSON export tests switch to
         run: sudo locale-gen de_DE.UTF-8 ps_AF.UTF-8 fr_FR.UTF-8
       - name: Report tool versions
@@ -350,11 +364,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Swift toolchain's archive (checked against its pin before use)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-${{ runner.arch == 'ARM64' && 'swift-arm64' || 'chatkit-swift' }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
       - name: Install the locales the JSON export tests switch to
