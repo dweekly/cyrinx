@@ -74,6 +74,36 @@ int tr_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const double *l
     return ok;
 }
 
+/* The coded bits of a payload in transmission order: payload and CRC by block, scrambled. */
+int tr_encode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const uint8_t *payload, uint8_t *coded) {
+    cyrinx_bulk_geometry g;
+    cyrinx_bulk_compute_geometry(cfg, &g);
+    const int bb = (CYRINX_BULK_CRC_BLOCK + 4) * 8, steps = g.info_bits + 6;
+    const uint8_t *pat;
+    size_t plen = cyrinx_puncture_pattern(cfg->rate, &pat);
+    int64_t *perm = malloc((size_t)g.cap * sizeof *perm);
+    uint8_t *info = calloc((size_t)g.info_bits, 1), *all = malloc(2 * (size_t)steps);
+    int ok = perm != NULL && info != NULL && all != NULL;
+    if (ok) {
+        cyrinx_detrng_permutation(0x1EAF, perm, (size_t)g.cap);
+        for (int b = 0; b < g.n_blocks; ++b) {
+            const uint8_t *from = payload + (size_t)b * CYRINX_BULK_CRC_BLOCK;
+            uint32_t crc = cyrinx_bulk_crc32(from, CYRINX_BULK_CRC_BLOCK);
+            for (int i = 0; i < bb; ++i)
+                info[b * bb + i] = i < CYRINX_BULK_CRC_BLOCK * 8 ? from[i / 8] >> (7 - i % 8) & 1
+                                                                 : (uint8_t)(crc >> (bb - 1 - i) & 1);
+        }
+        cyrinx_scramble_framed_bits(scrambler, info, (size_t)g.n_blocks * (size_t)bb);
+        cyrinx_conv_encode(info, (size_t)g.info_bits, all);
+        memset(coded, 0, (size_t)g.cap);
+        for (int i = 0, j = 0; i < 2 * steps; ++i)
+            if (pat[(size_t)i % plen])
+                coded[perm[j++]] = all[i];
+    }
+    free(perm), free(info), free(all);
+    return ok ? 0 : -1;
+}
+
 /* For each coded bit in transmission order: which CRC block fixes it (its whole encoder memory
  * lies inside that block), or -1. */
 void tr_owner(const cyrinx_bulk_config *cfg, int *owner) {

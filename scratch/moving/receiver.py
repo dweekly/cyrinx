@@ -401,12 +401,13 @@ def decode(cfg, capture, rounds=24, log=None):
 
 
 class Report(C.Structure):
-    _fields_ = [("found", C.c_int), ("rounds", C.c_int), ("solves", C.c_int), ("speed", C.c_double),
-                ("ppm", C.c_double)]
+    _fields_ = [("found", C.c_int), ("rounds", C.c_int), ("solves", C.c_int), ("shipped", C.c_int),
+                ("speed", C.c_double), ("ppm", C.c_double)]
 
 
 def decode_in_c(cfg, capture, scrambler=1):
-    """The same receiver in moving.c, which also starts again from other speeds when blocks are missing.
+    """The same receiver in moving.c, which also starts from the blocks the shipped receiver verified and,
+    when some are missing at the end, starts again from other speeds.
 
     Returns blocks valid, payload (blocks, 256), validity by block and a Report."""
     size = (C.c_int * 7)()

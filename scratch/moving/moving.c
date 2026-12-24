@@ -13,7 +13,7 @@ static const double mv_noises[MV_NOISES] = {.1, .02, .004};
 
 /* What one decode did, for the research scripts. */
 typedef struct {
-    int found, rounds, solves;
+    int found, rounds, solves, shipped; /* shipped: blocks the shipped receiver verified */
     double speed, ppm;
 } mv_report;
 
@@ -622,7 +622,8 @@ static double mv_expect(mv_state *q, const double *sure, int every, int bits) {
 }
 
 /* Decode one frame of a QPSK or 16-QAM profile. payload holds the frame's payload bytes and valid one
- * flag per block. Returns blocks valid, 0 if no frame was found, -1 on bad arguments or no memory. */
+ * flag per block. The shipped receiver runs first, and what it verified is kept and helps the rest.
+ * Returns blocks valid, or -1 on bad arguments or no memory. */
 int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x, size_t len, uint8_t *payload,
               uint8_t *valid, mv_report *report) {
     cyrinx_bulk_geometry g;
@@ -679,12 +680,33 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
         m->inverse == NULL || arena.failed)
         goto done;
     uint8_t *known = bytes, *value = known + g.cap, *again = value + g.cap, *info = again + g.cap;
-    uint8_t *near = info + g.info_bits, *got = near + N, *data = got + g.n_blocks;
+    uint8_t *near = info + g.info_bits, *data = near + N;
     q.hide = data + g.payload_bytes;
+
+    int total = 0, of = 0;
+    double evm = 0.0;
+    if (cyrinx_bulk_demod_clock_corrected(cfg, scrambler, x, len, NULL, 0, payload, g.payload_bytes, &total,
+                                          &of, &evm, valid, (size_t)g.n_blocks, NULL) < 0) {
+        total = 0;
+        memset(valid, 0, (size_t)g.n_blocks);
+    }
+    report->shipped = total;
+    if (total == g.n_blocks) {
+        report->found = 1;
+        result = total;
+        goto done;
+    }
+    tr_owner(cfg, owner);
+    if (total > 0 && tr_encode(cfg, scrambler, payload, value) != 0)
+        goto done;
+    for (int i = 0; i < g.cap; ++i) {
+        known[i] = owner[i] >= 0 && valid[owner[i]];
+        sure[i] = known[i] ? (value[i] ? -60.0 : 60.0) : 0.0;
+    }
 
     int base = tr_front(cfg, x, len, work, &report->ppm);
     if (base < 0) {
-        result = 0;
+        result = total;
         goto done;
     }
     report->found = 1;
@@ -700,7 +722,8 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
                 q.spread[i] = 1.0;
         }
     mv_steady(m, cfg, table, x, (long)len, base, report->ppm, q.x, q.Y, near, steady);
-    tr_owner(cfg, owner);
+    if (total > 0)
+        mv_expect(&q, sure, every, bits);
 
     /* Tap powers from the training symbols, less a floor of noise read where there is least. */
     memset(line, 0, (size_t)N * sizeof(double));
@@ -727,7 +750,7 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
         most = fmax(most, line2[t]);
     }
     if (!(most > 0.0) || !isfinite(level)) {
-        result = 0;
+        result = total;
         goto done;
     }
     for (int t = 0; t < N; ++t) {
@@ -780,7 +803,6 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
     double points[4];
     int ones[2][4];
     const int count = mv_levels(bits, points, ones), per = bits / 2;
-    int total = 0;
     for (int t = 0; t < 3 && total < g.n_blocks; ++t) {
         double doubt[MV_ROUNDS + 1] = {INFINITY};
         int warm = 0;
@@ -891,16 +913,15 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
                             llr[at] = known[at] ? (value[at] ? -60.0 : 60.0) : (best[1] - best[0]) * scale;
                         }
                 }
-            uint8_t *now = got + 0; /* blocks already accepted stay accepted */
             uint8_t fresh[4096] = {0};
             if (g.n_blocks > (int)sizeof fresh)
                 goto done;
             tr_decode(cfg, scrambler, llr, data, fresh, info, again);
             for (int b = 0; b < g.n_blocks; ++b)
-                if (fresh[b] && !now[b]) {
+                if (fresh[b] && !valid[b]) {
                     memcpy(payload + (size_t)b * CYRINX_BULK_CRC_BLOCK,
                            data + (size_t)b * CYRINX_BULK_CRC_BLOCK, CYRINX_BULK_CRC_BLOCK);
-                    now[b] = 1;
+                    valid[b] = 1; /* and stays so */
                     ++total;
                 }
             ++report->rounds;
@@ -925,7 +946,6 @@ int mv_decode(const cyrinx_bulk_config *cfg, uint32_t scrambler, const float *x,
                 break; /* no longer getting surer */
         }
     }
-    memcpy(valid, got, (size_t)g.n_blocks);
     report->speed = mv_speeds[speed];
     result = total;
 done:
