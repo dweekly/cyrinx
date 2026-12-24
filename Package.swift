@@ -1,39 +1,76 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The Cyrinx Swift library needs Apple frameworks, so on Linux the test target leaves out the files
-// that use it and tests the C core alone: `swift build --product cyrinxPackageTests`, then
-// `swift test --skip-build`. scripts/test-sanitizers.sh does this.
+// The tests that need Apple frameworks or the Cyrinx Swift library, which does.
+let appleOnlyTests = [
+    "BatchPHYConcurrencyTests.swift",
+    "BatchPHYScrambledTests.swift",
+    "BatchPHYTests.swift",
+    "CyrinxAcousticPHYTests.swift",
+    "CyrinxAudioResamplerTests.swift",
+    "CyrinxAudioStubTests.swift",
+    "CyrinxBulkPHYProfileTests.swift",
+    "CyrinxBulkPHYTests.swift",
+    "CyrinxBulkReceiverContractTests.swift",
+    "CyrinxBulkTXTests.swift",
+    "CyrinxControlChannelTests.swift",
+    "CyrinxDeskProfileTests.swift",
+    "CyrinxGoldenVectorTests.swift",
+    "CyrinxPHYSequentialTests.swift",
+    "CyrinxRepositioningTests.swift",
+    "CyrinxSounderTests.swift",
+    "CyrinxTests.swift",
+    "CyrinxVDSPPHYTests.swift",
+    "LiveLinkTextTests.swift",
+    "ReleasedWaveformTests.swift",
+    "StreamAudioAdapterTests.swift",
+    "StreamAudioLinkTests.swift",
+    "StreamAudioTestSupport.swift"
+]
+
+// The tests that scripts/test-accelerate.sh runs again with Apple's FFT.
+let transformTests = [
+    "CyrinxBulkPHYTests.swift",
+    "CyrinxBulkTXTests.swift",
+    "CyrinxDeskProfileTests.swift",
+    "CyrinxGoldenVectorTests.swift",
+    "CyrinxScrambledBatchTests.swift",
+    "CyrinxScrambledGoldenTests.swift",
+    "CyrinxScramblerPeakTests.swift",
+    "CyrinxStreamTXWaveformTests.swift",
+    "ReleasedWaveformTests.swift"
+]
+
+// Helpers those two groups use.
+let sharedTestSupport = [
+    "C3ContractTestSupport.swift",
+    "C3V2Support.swift",
+    "ControlRxSupport.swift",
+    "ControlTestSupport.swift",
+    "GoldenVectors.swift",
+    "StreamRXSupport.swift",
+    "StreamTXTestSupport.swift"
+]
+
+// Compiling every test file takes minutes, so a script that runs one group compiles only that:
+// it sets CYRINX_TEST_FILES to "apple-only" or "transform". A plain `swift test` compiles them
+// all (nil). A helper missing from the list above is a compile error, not a skipped test.
+let compiledTests: [String]? =
+    switch Context.environment["CYRINX_TEST_FILES"] {
+    case "apple-only": appleOnlyTests + sharedTestSupport
+    case "transform": transformTests + sharedTestSupport
+    default: nil
+    }
+
+// On Linux the test target leaves out the Apple-only files and tests the C core alone:
+// `swift build --product cyrinxPackageTests`, then `swift test --skip-build`.
+// scripts/test-sanitizers.sh does this.
 #if os(Linux)
     let testedLibraries: [Target.Dependency] = ["CCyrinx"]
-    let appleOnlyTests = [
-        "BatchPHYConcurrencyTests.swift",
-        "BatchPHYScrambledTests.swift",
-        "BatchPHYTests.swift",
-        "CyrinxAcousticPHYTests.swift",
-        "CyrinxAudioResamplerTests.swift",
-        "CyrinxAudioStubTests.swift",
-        "CyrinxBulkPHYProfileTests.swift",
-        "CyrinxBulkPHYTests.swift",
-        "CyrinxBulkReceiverContractTests.swift",
-        "CyrinxBulkTXTests.swift",
-        "CyrinxControlChannelTests.swift",
-        "CyrinxDeskProfileTests.swift",
-        "CyrinxGoldenVectorTests.swift",
-        "CyrinxPHYSequentialTests.swift",
-        "CyrinxRepositioningTests.swift",
-        "CyrinxSounderTests.swift",
-        "CyrinxTests.swift",
-        "CyrinxVDSPPHYTests.swift",
-        "LiveLinkTextTests.swift",
-        "ReleasedWaveformTests.swift",
-        "StreamAudioAdapterTests.swift",
-        "StreamAudioLinkTests.swift",
-        "StreamAudioTestSupport.swift"
-    ]
+    let excludedTests = appleOnlyTests
 #else
     let testedLibraries: [Target.Dependency] = ["Cyrinx", "CCyrinx", "CCyrinxAudioBridge"]
-    let appleOnlyTests: [String] = []
+    let excludedTests: [String] = []
 #endif
 
 let package = Package(
@@ -210,7 +247,8 @@ let package = Package(
                 "CStreamRxDiagnostics"
             ],
             path: "Tests/CyrinxTests",
-            exclude: appleOnlyTests
+            exclude: excludedTests,
+            sources: compiledTests
         )
     ]
 )

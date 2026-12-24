@@ -137,14 +137,16 @@ macOS jobs run at once for the account, so work that can run on Linux belongs th
 
 | CI job | Local command | When |
 | --- | --- | --- |
-| swift-test | `swift test`, then `./scripts/test-accelerate.sh` | pull requests, `main` |
+| swift-test | `swift test` | pull requests, `main` |
 | sanitizers | `./scripts/test-sanitizers.sh --apple-only` | pull requests |
 | sanitizers | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread --apple-only` | `main`, or by hand |
-| research | `./scripts/test-research.sh` | pull requests, `main` |
+| research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | pull requests, `main` |
 
 The Swift library imports CryptoKit and Accelerate, which do not exist on Linux, so there the
 package's test target leaves out the files `Package.swift` lists in `appleOnlyTests`. Add a new
-test file to that list only if it needs an Apple framework or the `Cyrinx` module. The race
+test file to that list only if it needs an Apple framework or the `Cyrinx` module. Compiling every
+test file takes minutes, so `--apple-only` and `test-accelerate.sh` compile only the files
+`Package.swift` lists for them; a helper one of them newly needs goes in `sharedTestSupport`. The race
 check over the whole suite does not track the numeric functions listed in
 `scripts/thread-sanitizer-ignore.txt`; read that file before adding shared state to one of them.
 The tests that use threads, and the macOS-only tests, run with everything tracked, and after a
