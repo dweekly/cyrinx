@@ -82,7 +82,7 @@ import Testing
     /// Additive white Gaussian noise over the whole band, SNR against the symbols' RMS.
     @Test func whiteNoiseDeliveryRates() throws {
         var rates: [Double: [UInt32: Int]] = [:]
-        for snr in [0.0, -6.0, -10.0, -14.0] {
+        for snr in [0.0, -3.0, -6.0, -10.0, -14.0] {
             for geometry in Control.geometries {
                 var outcome = Outcome()
                 for seed in 0..<Self.trials {
@@ -97,11 +97,13 @@ import Testing
         }
         for geometry in Control.geometries {
             #expect(rates[0]?[geometry] == Self.trials)
-            #expect(rates[-6]?[geometry] == Self.trials)
         }
-        // Every geometry integrates the same 75 ms window per symbol (symbol minus skip), so white
-        // noise affects them alike; -10 dB is a regression floor, -14 dB the measured edge.
-        for geometry in Control.geometries {
+        // The compact frame is shorter and carries less energy: it fails between -3 and -6 dB.
+        #expect(rates[-3]![CYRINX_CONTROL_GEOMETRY_COMPACT]! >= Self.trials - 2)
+        // Every tone geometry integrates the same 75 ms window per symbol (symbol minus skip), so
+        // white noise affects them alike; -10 dB is a regression floor, -14 dB the measured edge.
+        for geometry in Control.toneGeometries {
+            #expect(rates[-6]?[geometry] == Self.trials)
             #expect(rates[-10]![geometry]! >= Self.trials - 2)
         }
     }
@@ -190,7 +192,8 @@ import Testing
             }
         }
         // Regression floors on the rows inside the measured rooms' decay times. The two longer
-        // geometries decode nearly every trial up to 123 ms; the 120 ms geometry does up to
+        // tone geometries and the compact frame, whose guard is 85 ms, decode nearly every trial up
+        // to 123 ms; the 120 ms geometry does up to
         // 80 ms and degrades at 123 ms, where the previous symbol's tail reaches its 75 ms window.
         for (condition, row) in rates where !condition.contains("t10=250") {
             for geometry in Control.geometries where geometry != 1 || !condition.contains("t10=123") {

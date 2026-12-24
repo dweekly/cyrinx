@@ -89,9 +89,11 @@ extern "C" {
  * profile: 3.97 s of airtime with desk profile 12, 4.22 s with 14. Received
  * by the bulk receiver. */
 #define CYRINX_LINK_BEARER_FRAME 1u
-/* The engine's control messages travel on the MFSK control bearer, in the
- * class the engine names (beacon, 16-byte slot, or capability, 64-byte slot):
- * a beacon is 1.13 s at S120_K45, 2.09 s at S240_K165, 3.05 s at S360_K285.
+/* The engine's control messages travel on the control bearer
+ * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot, or
+ * capability, 64-byte slot): a beacon is 1.13 s at S120_K45, 2.09 s at
+ * S240_K165, 3.05 s at S360_K285 and 0.64 s at COMPACT, which is not MFSK but
+ * is chosen the same way, by control_geometry.
  * Received by a control receiver; bulk frames are unchanged. */
 #define CYRINX_LINK_BEARER_MFSK 2u
 

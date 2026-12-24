@@ -36,8 +36,9 @@
  * CYRINX_CONTROL_GEOMETRY_COMPACT only:
  *   frame   = linear chirp of 4096 samples, falling from 10 to 2 kHz (the bulk
  *             profiles' chirps rise, so neither receiver often takes one for
- *             the other), 2048 samples of silence, two known training symbols, then one data symbol (8- and
- *             16-byte slots) or two (64-byte slot);
+ *             the other), 2048 samples of silence, two known training
+ *             symbols, then one data symbol (8- and 16-byte slots) or two
+ *             (64-byte slot);
  *   symbol  = a 4096-point OFDM symbol after a 4096-sample cyclic prefix, on
  *             the 683 carriers from 2 to 10 kHz; every eighth is a known pilot;
  *   body    = [0xC2][payload length, 1 byte][payload, zero-padded to the class
@@ -121,7 +122,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_frame_samples(uint32_t geometry_id
 /* ---------------- Transmit ----------------
  * Write one frame of mono PCM at 48 kHz: exactly the frame_samples of the
  * class, sample-identical within float rounding to the Python reference
- * (mfsk.modulate with this geometry's symbol duration, trailing pad removed).
+ * (mfsk.modulate with this geometry's symbol duration, trailing pad removed;
+ * for COMPACT compact_ofdm.encode, within 1e-6).
  * payload_len is 0..the class slot (shorter payloads are zero-padded, with
  * the true length in the length field); payload may be NULL only when
  * payload_len is 0. Returns INVALID_ARGUMENT for an unknown class, a payload

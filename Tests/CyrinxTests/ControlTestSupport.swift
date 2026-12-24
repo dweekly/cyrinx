@@ -48,6 +48,8 @@ enum Control {
 
     /// Geometry ids are 1...count; class ids 1 (ACK), 2 (beacon), 3 (capability).
     static let geometries = Array(CYRINX_CONTROL_GEOMETRY_S120_K45...CYRINX_CONTROL_GEOMETRY_COUNT)
+    /// The Reed-Solomon multi-tone geometries, without the compact frame.
+    static let toneGeometries = geometries.filter { $0 != CYRINX_CONTROL_GEOMETRY_COMPACT }
     static let classes = Array(CYRINX_CONTROL_CLASS_ACK...CYRINX_CONTROL_CLASS_CAPABILITY)
 
     static func slot(_ messageClass: UInt32) -> Int {

@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1803,
+   "experimental": 1805,
    "replace": 126,
    "retain": 45
   },
@@ -9688,17 +9688,39 @@
    "replacement": "plan:C3-12"
   },
   {
-   "id": "c:CCyrinx:c.macro:CYRINX_CONTROL_GEOMETRY_COUNT",
+   "id": "c:CCyrinx:c.macro:CYRINX_CONTROL_GEOMETRY_COMPACT",
    "language": "c",
    "kind": "c.macro",
-   "path": "CYRINX_CONTROL_GEOMETRY_COUNT",
-   "declaration": "#define CYRINX_CONTROL_GEOMETRY_COUNT 3u",
+   "path": "CYRINX_CONTROL_GEOMETRY_COMPACT",
+   "declaration": "#define CYRINX_CONTROL_GEOMETRY_COMPACT 4u",
    "source": "Sources/CCyrinx/include/cyrinx/cyrinx_control.h",
    "origin": "source",
    "availability": [],
    "conformances": [],
    "attributes": [],
-   "fingerprint": "24f603a46ebbd2ecca78c6bd40345fd898ab5a073c80e457ce09c01f3986f2bd",
+   "fingerprint": "b58e26418bc6bed3db4706f232cd3afc7aeb1513344b744799f9b13e43df9c72",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "The compact control frame (docs/CONTROL_BEARER.md): one coded OFDM frame of 0.64 or 0.81 s, control geometry 4. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; control wire format version 2.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_CONTROL_GEOMETRY_COUNT",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_CONTROL_GEOMETRY_COUNT",
+   "declaration": "#define CYRINX_CONTROL_GEOMETRY_COUNT 4u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_control.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "075870a2b2d1294d93406c973c267f35f4bab08f49d8746d1569c9b4daaf4900",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -10474,6 +10496,28 @@
    "disposition": "experimental",
    "decision": "C3-12 control (bootstrap) bearer (docs/CONTROL_BEARER.md): RS-coded MFSK encoder and a bounded streaming receiver with real-time-safe push, worker-side process, drain, snapshot and reset. Experimental until C3-12 promotes.",
    "compatibility": "No compatibility promise before C3-12 promotes; the v1 config, event and snapshot layouts are pinned by _Static_asserts and the CyrinxControl test suites; control wire format version 1.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_CONTROL_WIRE_VERSION_COMPACT",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_CONTROL_WIRE_VERSION_COMPACT",
+   "declaration": "#define CYRINX_CONTROL_WIRE_VERSION_COMPACT 2u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_control.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "e03730dbefb65eca048b728446bf1db4c7e2db564e9d189d69c9b80650583eef",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "The compact control frame (docs/CONTROL_BEARER.md): one coded OFDM frame of 0.64 or 0.81 s, control geometry 4. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; control wire format version 2.",
    "platforms": [
     "all"
    ],

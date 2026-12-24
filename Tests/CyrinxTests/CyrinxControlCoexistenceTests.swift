@@ -33,7 +33,7 @@ import Testing
         let white = Control.noise(minutes * 60 * 48_000, rms: 0.1, seed: 11)
         let pink = Self.pink(minutes * 60 * 48_000, seed: 12)
         for (name, samples) in [("white", white), ("pink", pink)] {
-            for geometry in [CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S360_K285] {
+            for geometry in [1, 3, CYRINX_CONTROL_GEOMETRY_COMPACT] {
                 let (detections, messages) = try Self.scan(samples, geometry: geometry)
                 let counts = "detections=\(detections) deliveries=\(messages.count)"
                 print("control-false: \(name) noise \(minutes) min geometry=\(geometry) \(counts)")

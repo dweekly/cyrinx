@@ -21,7 +21,11 @@ pieces, which the older chirp-based receiver could not promise. Every check here
 is digital, against the Python reference or in simulation; nothing in this
 document is an over-the-air result.
 
-The signal is audible: it sweeps and steps through tones between 2 and 15 kHz.
+A second signal, the **compact frame**, was added in December 2026: the same
+messages in one burst of 0.64 s, for when the loud, slow tones are not needed.
+Its section below says what it trades for that.
+
+The tone signal is audible: it sweeps and steps through tones between 2 and 15 kHz.
 A 16-byte beacon takes 1.13 s at the shortest symbol length and 3.05 s at the
 longest.
 
@@ -95,6 +99,61 @@ a full slot's payload bits over that airtime. Why these three: the spike ran
 45/120 at 240/165, and 150/150 and 101/120 at 360/285, on measured room
 responses with the true frame start supplied. Which geometry to use by default
 is open; it needs a preregistered comparison.
+
+## The compact frame, wire format version 2
+
+`CYRINX_CONTROL_GEOMETRY_COMPACT` is chosen like a geometry but is a different
+signal: one coded OFDM frame instead of a run of tones. It carries the same
+classes through the same calls.
+
+| Class | Slot | Samples | Airtime | S240_K165 | One bulk frame (profile 14) |
+|---|---:|---:|---:|---:|---:|
+| ACK | 8 bytes | 30,720 | 0.64 s | 1.61 s | 4.22 s |
+| Beacon | 16 bytes | 30,720 | 0.64 s | 2.09 s | 4.22 s |
+| Capability | 64 bytes | 38,912 | 0.81 s | 6.17 s | 4.22 s |
+
+- **Frame**: an 85 ms chirp falling from 10 to 2 kHz, 43 ms of silence, two
+  known training symbols, then one data symbol (two for the 64-byte slot).
+- **Symbol**: 85 ms after an equally long cyclic prefix, on 683 carriers from
+  2 to 10 kHz, every eighth a known pilot, QPSK, amplitude 0.5, clipped at
+  three times the RMS.
+- **Body**: `[0xC2][length, 1 byte][payload, zero-padded][CRC-32, LE]`,
+  scrambled, coded with the rate-1/2, constraint-length-7 convolutional code
+  (133, 171), repeated until every data carrier is used (at least twice) and
+  interleaved across all of them.
+- **Receiver**: the search, timing and event rules are those below. The channel
+  and noise on each carrier come from the training symbols, the remaining
+  timing error and phase from the pilots; with two channels, each is tried
+  alone and then their soft bits are added.
+
+**Where it comes from.** A comparison of short control signals on recorded
+rooms selected it (`scratch/spikes/control_frame_c2`); the C code is a port of
+that Python and is checked against it. Two things differ: the chirp falls
+instead of rising, and the 8-byte slot is new. The bulk frames' own chirp rises
+from 2 to 16 kHz, and in simulation the bulk receiver mistook a rising control
+chirp for its own in 46 of 200 frames and a falling one in 4 of 200.
+
+**What it gives up: noise.** It puts less energy into each message, so in
+white noise it stops working sooner than the tones. Frames delivered of 12, at
+each signal's own transmitted level, by white-noise RMS (full scale is 1; no
+echo, simulated):
+
+| Signal | 0.04 | 0.10 | 0.13 | 0.25 | 0.30 | 0.40 |
+|---|---:|---:|---:|---:|---:|---:|
+| Bulk frame, profile 12 | 12 | 0 | 0 | 0 | 0 | 0 |
+| Bulk frame, profile 14 | 12 | 12 | 0 | 0 | 0 | 0 |
+| Compact frame, beacon | 12 | 12 | 12 | 12 | 11 | 0 |
+| `S120_K45`, beacon | 12 | 12 | 12 | 12 | 12 | 12 |
+
+So it still works in more than twice the noise that stops the more robust of
+the two bulk frames, and a link needs those to move a message at all. The
+tones' extra margin would only help two devices that can find each other but
+not exchange data. White noise is not room noise, which is mostly low-pitched;
+this ranks the signals and does not predict a range.
+
+**What is not established.** The falling chirp has not been sent through air.
+The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
+night's recordings at one desk. Moving devices have not been tested.
 
 ## Streaming receiver
 
@@ -274,14 +333,15 @@ synthetic.
 **White noise** (Gaussian, full band; SNR against the symbols' RMS), 12
 trials per cell:
 
-| SNR | `S120_K45` | `S240_K165` | `S360_K285` |
-|---|---:|---:|---:|
-| 0 dB | 12 | 12 | 12 |
-| -6 dB | 12 | 12 | 12 |
-| -10 dB | 12 | 12 | 12 |
-| -14 dB | 11 | 9 | 10 |
+| SNR | `S120_K45` | `S240_K165` | `S360_K285` | `COMPACT` |
+|---|---:|---:|---:|---:|
+| 0 dB | 12 | 12 | 12 | 12 |
+| -3 dB | 12 | 12 | 12 | 12 |
+| -6 dB | 12 | 12 | 12 | 0 |
+| -10 dB | 12 | 12 | 12 | 0 |
+| -14 dB | 11 | 9 | 10 | 0 |
 
-Every geometry integrates the same 75 ms window per symbol (symbol minus
+Every tone geometry integrates the same 75 ms window per symbol (symbol minus
 skip), so white noise affects them alike; the -14 dB differences are trial
 noise, not a geometry effect. Every failure at -14 dB was detected and failed
 to decode.
@@ -297,13 +357,13 @@ decays 10 dB in T10, scaled to a direct-to-reverberant ratio, cut at -26 dB;
 20 dB SNR; a start within 2,400 samples of the direct path counts), 8 trials
 per cell:
 
-| T10 | DRR | `S120_K45` | `S240_K165` | `S360_K285` |
-|---|---|---:|---:|---:|
-| 45 ms | -6 dB | 8 | 8 | 8 |
-| 80 ms | -6 dB | 8 | 8 | 8 |
-| 123 ms | -6 dB | 5 | 8 | 8 |
-| 123 ms | -12 dB | 3 | 8 | 8 |
-| 250 ms | -12 dB | 0 | 4 | 8 |
+| T10 | DRR | `S120_K45` | `S240_K165` | `S360_K285` | `COMPACT` |
+|---|---|---:|---:|---:|---:|
+| 45 ms | -6 dB | 8 | 8 | 8 | 8 |
+| 80 ms | -6 dB | 8 | 8 | 8 | 8 |
+| 123 ms | -6 dB | 5 | 8 | 8 | 8 |
+| 123 ms | -12 dB | 3 | 8 | 8 | 8 |
+| 250 ms | -12 dB | 0 | 4 | 8 | 7 |
 
 Every trial was detected. As the tail lengthens, the previous symbol's echo
 reaches each geometry's 75 ms window after its skip: the 120 ms geometry

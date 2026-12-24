@@ -12,6 +12,13 @@ commands or content hashes.
 Pull requests from the launch push that merged afterwards. All of it is
 experimental; none of this C code has been sent over the air from `main`.
 
+- **A compact control frame**: beacons, turns and receipts can travel as one
+  coded OFDM frame of 0.64 to 0.81 s (`CYRINX_CONTROL_GEOMETRY_COMPACT`) instead
+  of a whole 4-second bulk frame. In simulation, a short message each way with
+  receipts took about 30 s from a cold start instead of about 69 s. Off by
+  default; simulation only
+  ([frame](docs/CONTROL_BEARER.md), [link](docs/LIVE_LINK.md)).
+
 - **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
   that was sent whole and got no receipt ends `unconfirmed` unless an
   acknowledgement composed after every frame can have been decoded names a

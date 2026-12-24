@@ -338,6 +338,28 @@ struct CyrinxLinkExchangeTests {
         #expect(pair.a.snapshot().control_received > 0 && pair.b.snapshot().control_received > 0)
     }
 
+    @Test("With the compact control frame, delivery both ways is much faster than on the frame bearer")
+    func compactControlFrame() throws {
+        let compact: (inout cyrinx_link_config_t) -> Void = {
+            $0.bearer = CYRINX_LINK_BEARER_MFSK
+            $0.control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+        }
+        let fromA = Array("over the compact frame".utf8)
+        let fromB = Array("and back".utf8)
+        let frame: (inout cyrinx_link_config_t) -> Void = { $0.bearer = CYRINX_LINK_BEARER_FRAME }
+        var seconds: [Double] = []
+        for configure in [compact, frame] {
+            let pair = try makeLinkPair(seed: 62, configureA: configure, configureB: configure)
+            #expect(exchange(pair, fromA: fromA, fromB: fromB))
+            try expectComplementaryRoles(pair)
+            try expectDelivered(fromA, from: pair.a, to: pair.b)
+            try expectDelivered(fromB, from: pair.b, to: pair.a)
+            seconds.append(Double(pair.position) / 48_000)
+        }
+        print("compact control: exchange took \(seconds[0]) s, \(seconds[1]) s on the frame bearer")
+        #expect(seconds[0] < 0.6 * seconds[1])
+    }
+
     @Test("Stopping mid-session closes the connection and reaches stopped")
     func stopClosesConnection() throws {
         let pair = try makeLinkPair(seed: 71)

@@ -125,6 +125,21 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 |---|---|---|---|
 | `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receiver |
 | `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receiver, both classes |
+| the same, with `control_geometry` `COMPACT` | one compact control frame (CONTROL_BEARER.md) | beacon 0.64 s, capability 0.81 s, plus the same padding | the same |
+
+**What the compact frame saves.** Most of a short exchange on the frame bearer
+is 4-second control frames. With two simulated links (profiles 12 and 14, a
+40-byte message each way with receipts, light noise and echo), starting cold to
+both receipts took 69.4 s on the frame bearer (mean of 6 of 6) and 29.9 s with
+the compact frame (mean of 30 of 30, worst 49.4 s). 4,000-byte messages took
+72.8 s (2 of 2) and 30.7 s (4 of 4). The frame bearer stays the default until
+the compact frame has been tried over the air.
+
+While a control receiver runs, the two receivers share the microphone, so the
+link reconciles them. A bulk chirp found inside a control frame the link has
+heard, or is playing, is not treated as a bulk frame. One that no control frame
+has explained yet holds the channel only for as long as a control frame could
+last, not for a whole bulk frame.
 
 Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
 (at most 64), the engine's message, then a CRC-32 (zlib) over everything before
@@ -269,7 +284,8 @@ All in Swift Testing, under `Tests/CyrinxTests`, and run by
   roles; 1.5 s of silence inside a one-frame reliable message (sent again and
   delivered once); 1.5 s of silence inside the middle frame of a best-effort
   message (`partial`, nothing in the mailbox); cancel during render; the MFSK
-  bearer at S120_K45; stop mid-session; two sends after 7 s idle.
+  bearer at S120_K45 and with the compact frame, whose exchange must take under
+  0.6 of the frame bearer's time; stop mid-session; two sends after 7 s idle.
 - `CyrinxLinkHostileTests`: frames in the retired stand-in's format, forged
   after a real message, create no transfer and deliver nothing.
 - `CyrinxLinkContractTests`: layouts, every configuration refusal, NULL and
@@ -291,7 +307,7 @@ swift run cyrinx-air-link --dry-run --send-file /tmp/msg20k.bin --seconds 400 --
 
 # Acoustic bench only: plays and records.
 swift run -c release cyrinx-air-link --send-text "hello from the Mac" --speakers right --seconds 240 --out /tmp/link
-# The MFSK control bearer at a chosen geometry (s120, s240 or s360; the link's default is s240).
+# The MFSK control bearer at a chosen geometry (s120, s240, s360 or compact; the link's default is s240).
 swift run -c release cyrinx-air-link --send-text "hello" --bearer mfsk --geometry s360 --out /tmp/link-mfsk
 
 # Android, debug build: no audio, two links on the phone.
