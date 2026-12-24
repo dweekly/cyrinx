@@ -47,7 +47,13 @@ class TransmitStream(
         private set
 
     private val events = ArrayBlockingQueue<TxEvent>(options.eventQueueCapacity)
-    private val commands = ArrayBlockingQueue<Runnable>(options.commandQueueCapacity)
+    /**
+     * Work for the control thread, the only one that may call the C transmitter. A command that comes too
+     * late for that thread is refused instead, which any thread may do.
+     */
+    private class Command(val run: () -> Unit, val refuse: () -> Unit)
+
+    private val commands = ArrayBlockingQueue<Command>(options.commandQueueCapacity)
     private val ring = DiscontinuityRing(options.discontinuityCapacity)
     private val buffer: ByteBuffer =
         ByteBuffer.allocateDirect(options.writeFrames * render.encoding.bytesPerSample).order(ByteOrder.nativeOrder())
@@ -116,19 +122,22 @@ class TransmitStream(
         check(state == State.RUNNING) { "send in $state" }
         check(Thread.currentThread() !== controlThread) { "send from the control thread would deadlock" }
         val result = CompletableFuture<Long>()
-        val command = Runnable {
-            try {
-                check(running.get()) { "send after stop" } // the writer has ended: it would never play
-                result.complete(engine.enqueue(profileId, payload.copyOf()))
-            } catch (t: Throwable) {
-                result.completeExceptionally(t)
-            }
-        }
+        val command = Command(
+            run = {
+                try {
+                    check(running.get()) { "send after stop" } // the writer has ended: it would never play
+                    result.complete(engine.enqueue(profileId, payload.copyOf()))
+                } catch (t: Throwable) {
+                    result.completeExceptionally(t)
+                }
+            },
+            refuse = { result.completeExceptionally(IllegalStateException("send after stop")) },
+        )
         if (!commands.offer(command, timeoutMillis, TimeUnit.MILLISECONDS)) {
             throw CyrinxException(CyrinxStatus.BUSY, "transmit command queue full")
         }
-        // Once the control thread is done nobody else runs the command.
-        if (controlDone.count == 0L) runLeftCommands()
+        // Once the control thread is done nobody else answers the command.
+        if (controlDone.count == 0L) refuseLeftCommands()
         try {
             return result.get(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (e: ExecutionException) {
@@ -138,10 +147,10 @@ class TransmitStream(
 
     /**
      * Request cancellation of every unfinished message (cyrinx_stream_tx_flush), without waiting.
-     * The request is lost if the command queue is full.
+     * The request is lost if the command queue is full, or if the stream stops before it is reached.
      */
     fun flush() {
-        commands.offer(Runnable { engine.flush() })
+        commands.offer(Command(run = { engine.flush() }, refuse = {}))
     }
 
     /** Next event, waiting up to [timeoutMillis]; null on timeout. Once the control
@@ -259,7 +268,7 @@ class TransmitStream(
             while (true) {
                 val writerRunning = writerThread?.isAlive == true || running.get()
                 val command = commands.poll(options.controlIdleMillis, TimeUnit.MILLISECONDS)
-                command?.run()
+                command?.run?.invoke()
                 while (true) {
                     engine.prepare() ?: break
                     prepared += 1
@@ -284,13 +293,13 @@ class TransmitStream(
         } finally {
             controlCpuNanos = cpu() - cpuStart
             controlDone.countDown()
-            runLeftCommands() // one queued before the count changed; send() sees to any later one
+            refuseLeftCommands() // one queued before the count changed; send() sees to any later one
         }
     }
 
     /** Sends that arrived after stop are refused at once, not left waiting. */
-    private fun runLeftCommands() {
-        while (true) (commands.poll() ?: break).run()
+    private fun refuseLeftCommands() {
+        while (true) (commands.poll() ?: break).refuse()
     }
 
     fun report(): Map<String, Any?> = linkedMapOf(

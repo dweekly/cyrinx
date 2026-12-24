@@ -34,6 +34,9 @@ class StreamLifecycleTest {
         var bound = false
         var destroyed = false
 
+        /** How many gap records the receiver has; events not drained keep theirs. */
+        var gapRecords = Int.MAX_VALUE
+
         private fun note(name: String) {
             calls += name
             threads.getOrPut(name) { Collections.synchronizedSet(HashSet()) }.add(Thread.currentThread().name)
@@ -53,6 +56,7 @@ class StreamLifecycleTest {
         @Synchronized
         override fun declareGap(missingFrames: Long): Int {
             note("declareGap")
+            if (pendingGaps.size + pending.size >= gapRecords) return CyrinxStatus.BUSY
             gaps.incrementAndGet()
             val start = producer.get()
             producer.addAndGet(missingFrames)
@@ -300,6 +304,17 @@ class StreamLifecycleTest {
     }
 
     @Test
+    fun theEndMarkWaitsForAFreeRecord() {
+        // The reader fell behind, so the receiver has no record free when the input ends.
+        val engine = FakeRxEngine(tail = 512).also { it.gapRecords = 1 }
+        val stream = ReceiveStream(engine, ScriptedCapture(List(6) { 480 }), options(queue = 1))
+        stream.start()
+        Thread.sleep(200)
+        assertEquals(2880L, collect(stream).filterIsInstance<RxEvent.Frame>().last().frameEndSample)
+        stream.close()
+    }
+
+    @Test
     fun lifecycleMisuseIsRefused() {
         val stream = ReceiveStream(FakeRxEngine(), ScriptedCapture(emptyList()), options())
         stream.stop() // before start: no-op
@@ -353,7 +368,10 @@ class StreamLifecycleTest {
         }
 
         override fun cancel(message: Long) = CyrinxStatus.OK
-        override fun flush() = CyrinxStatus.OK
+        override fun flush(): Int {
+            note("flush")
+            return CyrinxStatus.OK
+        }
         override fun pollEvent(): TxEvent? {
             note("poll")
             return events.removeFirstOrNull()
@@ -450,6 +468,27 @@ class StreamLifecycleTest {
         goOn.countDown()
         stopping.join()
         expectIllegalState { stream.send(8, ByteArray(4)) }
+        stream.close()
+    }
+
+    @Test
+    fun aSendAfterStopRunsNothingOfTheTransmitter() {
+        // The flush reaches the queue after the control thread's last look; a late send then clears the queue.
+        val engine = FakeTxEngine()
+        val stream = TransmitStream(
+            engine, ShortRender(shortEvery = 1000),
+            TransmitOptions(renderThreadPriority = null, threadCpuNanos = cpu, controlIdleMillis = 1),
+        )
+        stream.start()
+        stream.flush()
+        Thread.sleep(50)
+        stream.stop()
+        stream.flush()
+        // send() refuses a stopped stream before it gets that far: put it back to the moment before.
+        TransmitStream::class.java.getDeclaredField("state").also { it.isAccessible = true }
+            .set(stream, TransmitStream.State.RUNNING)
+        expectIllegalState { stream.send(8, ByteArray(4)) }
+        assertEquals(setOf("cyrinx-tx-control"), engine.threads["flush"])
         stream.close()
     }
 

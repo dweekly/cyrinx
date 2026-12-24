@@ -217,17 +217,11 @@ class ReceiveStream(
 
     /**
      * Mark the end of the input, so the receiver decodes a last frame at once instead of waiting for the
-     * samples after it. Called on the worker thread, after the capture thread has ended.
+     * samples after it. Called on the worker thread, after the capture thread has ended. False while the
+     * receiver has no record free for the mark, or for a gap before it: try again after the next process.
      */
-    private fun endInput() {
-        // First hand over a gap still waiting for a record.
-        var tries = 0
-        while (engine.push(0) == CyrinxStatus.BUSY && tries < 100) {
-            engine.process()
-            tries += 1
-        }
-        engine.declareGap(0)
-    }
+    private fun endInput(): Boolean =
+        engine.push(0) != CyrinxStatus.BUSY && engine.declareGap(0) != CyrinxStatus.BUSY
 
     private fun declare(missing: Long) {
         engine.declareGap(missing)
@@ -370,13 +364,12 @@ class ReceiveStream(
                     fullSinceNanos = 0L
                 }
                 if (captureDone) {
-                    if (!inputEnded) {
-                        endInput()
+                    if (!inputEnded && endInput()) {
                         endMark = engine.snapshot().producerPosition
                         inputEnded = true
                         continue
                     }
-                    val idle = status == CyrinxStatus.OK && snapshot.queuedEvents == 0 &&
+                    val idle = inputEnded && status == CyrinxStatus.OK && snapshot.queuedEvents == 0 &&
                         snapshot.consumerPosition >= snapshot.producerPosition
                     val abandoned = queueFull && System.nanoTime() - fullSinceNanos > 2_000_000_000L
                     if (idle || abandoned || state == State.FAILED) break
