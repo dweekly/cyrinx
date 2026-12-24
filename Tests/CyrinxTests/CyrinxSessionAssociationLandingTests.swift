@@ -247,7 +247,7 @@ import Testing
                 continue
             }
             requester.engine.now = max(requester.engine.now, requester.engine.timerDeadline)
-            if sentControl(requester.fire())?.first == 0x12 { last = requester.engine.now }  // requests only
+            if sentControl(requester.fire())?.first == 0x22 { last = requester.engine.now }  // requests only
         }
         #expect(requester.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
         #expect(last + 3200 + 2000 <= asked + 300_000, "no request delivered past the lifetime")

@@ -156,7 +156,7 @@ Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
 it. Any frame whose first block is valid and starts with `C7` is a control
 frame; anything else is handed to the engine as a bulk frame. Every block of an
 engine bulk frame starts with the engine's data-block header, whose first byte
-is `0x19` or `0x1A` (docs/SESSION_MESSAGES.md), so the two cannot be confused.
+is `0x29` or `0x2A` (docs/SESSION_MESSAGES.md), so the two cannot be confused.
 The bulk frame's bytes are the engine's own wire format; the link adds nothing.
 
 The engine needs upper bounds on airtime to plan turns. The link computes them

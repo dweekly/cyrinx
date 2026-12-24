@@ -1,7 +1,9 @@
-/* Session control-message wire format, version 1 (internal). Layouts are
+/* Session control-message wire format, version 2 (internal). Layouts are
  * documented in docs/SESSION_ENGINE.md; multi-byte fields are big-endian and
  * every message ends with a CRC-16/CCITT-FALSE of the bytes before it. The
- * first byte is the wire version (high nibble) and the message type (low). */
+ * first byte is the wire version (high nibble) and the message type (low). A
+ * beacon keeps version 1's layout and first byte, so endpoints of different
+ * versions still find each other and can say why they do not connect. */
 #ifndef CYRINX_SESSION_WIRE_H
 #define CYRINX_SESSION_WIRE_H
 
@@ -9,7 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SESSION_WIRE_VERSION 1u
+#define SESSION_WIRE_VERSION 2u
+#define SESSION_BEACON_FORMAT 1u
 #define SESSION_WIRE_BEACON 1u
 #define SESSION_WIRE_ASSOC_REQUEST 2u
 #define SESSION_WIRE_ASSOC_ACCEPT 3u
@@ -22,6 +25,8 @@
 #define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame (C3-19) */
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
+#define SESSION_WIRE_ASSOC_SECURITY 0x80u
+#define SESSION_WIRE_MAX_REQUESTS 64u /* requests in one attempt, so the highest request number */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
 #define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
@@ -73,8 +78,9 @@ typedef struct session_beacon {
 
 /* Association request or acceptance. */
 typedef struct session_assoc {
-    uint8_t type;     /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
-    uint8_t security; /* required security mechanism; 0 = none */
+    uint8_t type;   /* SESSION_WIRE_ASSOC_REQUEST or _ACCEPT */
+    bool security;  /* the sender requires security */
+    uint8_t number; /* REQUEST: 1 for the attempt's first, then 2 and so on; ACCEPT: the request answered */
     uint32_t sender;
     uint32_t target;
     uint32_t association; /* 24 bits, chosen by the requester; never 0 */
