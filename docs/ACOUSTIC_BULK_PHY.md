@@ -176,6 +176,8 @@ variance from their difference), then 64 data symbols.
   and linearly interpolated to data bins. Its demapper uses `sync_noise + 0.25 ×
   global_pilot_EVM² + 0.75 × local_pilot_EVM²`. Payload-bearing data symbols,
   decoded values, and CRC results do not enter this estimate.
+  The clock-corrected receiver of desk profiles 11 to 15 limits outliers in the
+  global term ([DESK_PROFILES.md](DESK_PROFILES.md)).
 - CRC32 per 256-byte payload block for goodput accounting.
 - Window placement biased 24 samples early so multipath pre-cursors stay
   inside the CP.
