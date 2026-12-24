@@ -262,7 +262,8 @@ zero). Connection ids are unique within an epoch.
   accepted), so a duplicated or delayed grant cannot extend a lease, and a
   grant never lends more than the responder's own `turn_lease_ticks`. Only
   the initiator may reclaim the turn, at the grant's `TX_DONE` plus the lease
-  plus twice `turn_latency_ticks`: the responder's lease started when it
+  plus twice `turn_latency_ticks` (sooner where it speaks up, see "A lost grant or
+  return" below): the responder's lease started when it
   decoded the grant, no earlier than that `TX_DONE`, so as long as delivery
   takes at most `turn_latency_ticks` the responder is silent by its own rule
   before the initiator speaks again, and a return sent at the end of the
@@ -316,6 +317,33 @@ zero). Connection ids are unique within an epoch.
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.
+- **A lost grant or return.** Where this endpoint speaks up, an initiator also
+  notices sooner that a turn it lent will not come back. A responder answers as
+  soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the
+  initiator takes the turn back, not after the whole lease. It waits one answer
+  time (`control_airtime_ticks` more) when that happens twice in a row, so that a
+  slow device is not talked over each time, and after bulk frames, which take
+  longer to decode. With the live link's settings that is 3.0 or 4.4 seconds.
+  Each sound it is told of, read or not, puts the moment off to one answer time
+  after that sound, if that is later, but never past the lease's own limit above.
+  So the host must report sound as soon as it senses it, as the live link does.
+  The two may now speak at once here too, because a responder can have been held up.
+  The usual repeats then apply, but a best-effort message may be lost. Some rules
+  keep the rest as it was:
+  - The turn is not taken back before the lease's own limit while the initiator owes
+    a list of what is missing of a reliable message, or while the turn is the one
+    left for the receipt of its own message, whose rounds are spent.
+  - If a message begins to arrive only after an early take-back, the list of what is
+    missing waits until that limit or the return of the turn taken back. Before, the
+    responder may still be sending those parts, and the list would seem to prove them
+    lost.
+  - A turn lent after an unanswered one is never shorter than that one.
+  - A responder lent a turn it is still using goes on with its plan.
+
+  In simulation with one sound in ten lost and both sides sending 40-byte
+  texts at random times, the mean time from send to receipt fell from 9.1 to 5.6
+  seconds and the slowest tenth from 16.4 to 13.0 (216 texts); for 2,000 bytes the
+  mean fell from 24.5 to 16.1 seconds (144 messages).
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
   expired connection. A responder keeps the association it adopted until it

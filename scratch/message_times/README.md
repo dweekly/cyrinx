@@ -1,0 +1,25 @@
+# How long a message takes, simulated
+
+[`message_times.c`](message_times.c) connects two live links in one program and times one message, in simulated
+time. It uses the formats that `SoundMessenger` uses. It is behind the simulated table in
+[Add Cyrinx to your app](../../docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes).
+
+Each end hears the other's samples directly, a chosen delay later. There is no echo, no noise and no loss, so this
+says how long the turns and the sounds take, and nothing about whether a message survives a real room.
+
+From the repository's top folder, on Linux or a Mac:
+
+```sh
+K=Sources/CCyrinx/kissfft
+cc -O2 -std=gnu11 -Dkiss_fft_scalar=double -ISources/CCyrinx/include -ISources/CCyrinx -I$K \
+  scratch/message_times/message_times.c Sources/CCyrinx/*.c $K/*.c -lm -lpthread -o /tmp/message_times
+/tmp/message_times 10000 mac 30 17000 default 250
+```
+
+The arguments are the message's bytes, the sender (`mac` or `phone`), the number of runs, the seed, the control
+sound (`default`, or `frame` for the 4-second one used until 2026-12-24) and the delay each way in milliseconds.
+Each output line is one run.
+
+[`results-2026-12-24.csv`](results-2026-12-24.csv) holds 30 runs for each size and sender with a 250 ms delay.
+The seed was 7000 plus the bytes for a Mac, and one more for a phone. `connect_s` counts from when the second
+end started. `arrive_s` and `confirm_s` count from when the sender was connected, which is when it sent.
