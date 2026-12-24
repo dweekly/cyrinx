@@ -155,16 +155,16 @@
     <h3>Why the two speeds are so far apart</h3>
     <p>
       In the benchmark’s format a 10 KB picture fits in one 3-second sound.
-      Across a desk it takes roughly 30 to 60 seconds once the devices have
-      connected, and today a short text takes nearly as long. There are two reasons:
+      Across a desk it takes roughly 10 to 25 seconds once the devices have
+      connected, in simulation. There are two reasons:
     </p>
     <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and with today’s default settings every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but in simulation takes 30 to 45 to be confirmed. A faster setting, off by default so far, was <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">tried on 24 December</a> between two phones lying still in a quiet garage. A 40-byte text each way was confirmed about 12 seconds after the second phone started, against 58 with the default (medians of 6 starts each, at half volume). In a conversation with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.</li>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns. Each “your turn” and “got it” is a sound of less than a second. On 24 December, <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">two phones lying still in a quiet garage</a> confirmed a 40-byte text each way about 12 seconds after the second phone started (median of 6 starts, at half volume). In a conversation with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.</li>
       <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
     </ul>
     <p>
-      The picture and contact card times come from a simulation without echo or noise, so expect
-      real rooms to be slower. They will be replaced by measured times.
+      The picture time comes from a simulation without echo or noise, so expect
+      real rooms to be slower. No picture has been timed with real sound yet.
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How they were worked out</a>
     </p>
   </div>
@@ -634,17 +634,21 @@ for await event in messenger.events {
 
     <article class="integration-card">
       <p class="label">What to expect</p>
-      <h3>Slow to connect, and audible</h3>
+      <h3>Seconds, not instant, and audible</h3>
       <ul class="check-list">
         <li>
-          On one desk, a Mac and a phone found each other and swapped a short
-          text each way, both confirmed, within 90 seconds in 15 of 20 tries. A
-          confirmation typically came about 70 seconds after the start.
+          Two phones lying still in a quiet garage connected and swapped a
+          short text each way, both confirmed, in about 12 seconds (median of
+          6 starts). After that a text took about 3 seconds.
         </li>
         <li>
-          Once connected, a contact card takes 30 to 45 seconds to arrive and be
-          confirmed, and a 10 KB picture 30 to 60 seconds. These are simulated
-          without echo or noise.
+          A Mac and a phone were last timed with an older, slower control
+          sound: 15 of 20 tries were done within 90 seconds. The new one has
+          not been tried with a Mac yet.
+        </li>
+        <li>
+          Once connected, a 10 KB picture takes 10 to 25 seconds to arrive and
+          be confirmed. This is simulated without echo or noise.
         </li>
       </ul>
       <h3>Know before you ship</h3>
