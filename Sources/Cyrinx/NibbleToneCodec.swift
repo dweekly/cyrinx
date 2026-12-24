@@ -1,5 +1,12 @@
 import Foundation
 
+/// Uses four tones, so that a symbol carries two bits. Every symbol is sent three times and the
+/// receiver takes the majority. The tones are spread over the configured band if it starts between 300
+/// Hz and 8 kHz, otherwise over 700 to 3,400 Hz. Older test tools use it; the live link does not.
+///
+/// A frame is four leader symbols, a silent one, eight sync symbols, then the length, the payload (up
+/// to 255 bytes) and a check byte, which is only the exclusive-or of the bytes before it. `ingest`
+/// keeps enough sound for the longest frame, so a message may arrive in pieces.
 struct NibbleToneCodec {
     private let sampleRateHz: Int
     private let symbolSamples: Int

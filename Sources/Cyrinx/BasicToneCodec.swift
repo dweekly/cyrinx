@@ -3,6 +3,15 @@ import Foundation
 private let basicToneSyncByte: UInt8 = 0x7E
 private let basicToneGuardByte: UInt8 = 0xA5
 
+/// Uses two tones, the edges of the configured band, for one bit each, with no repetition. Older test
+/// tools use it; the live link does not.
+///
+/// A frame is six leader symbols, a silent one, 24 alternating bits and the byte 0x7E, then a marker
+/// byte, the length, the payload and a check byte, which is only the exclusive-or of the length and the
+/// payload. The encoder takes up to 255 bytes, but **the decoder ignores a frame of more than 64**.
+///
+/// `ingest` keeps a limited amount of sound while it waits, enough for a frame of about 7 payload
+/// bytes. A longer message is lost when it arrives in small pieces, but not when it is in one call.
 struct BasicToneCodec {
     private let sampleRateHz: Int
     private let lowHz: Int
@@ -100,18 +109,18 @@ struct BasicToneCodec {
                 continue
             }
             let guardStartBit = preambleBits.count
-            let payloadStartBit = guardStartBit + 8
+            let lengthStartBit = guardStartBit + 8
             let searchFrom = max(0, refinedStart - (symbolSamples / 2))
             let searchTo = min(
                 rxBuffer.count - (preambleBits.count * symbolSamples), refinedStart + (symbolSamples / 2))
             var acceptedFrame: (payload: Data, frameEnd: Int)?
+            var frameIsIncomplete = false
             for candidateStart in searchFrom...searchTo {
                 let preambleScore = scorePreamble(at: candidateStart)
                 if preambleScore < minPreambleScore - 1 {
                     continue
                 }
-                _ = decodeByte(at: candidateStart, startBit: guardStartBit)
-                guard let length = decodeByte(at: candidateStart, startBit: payloadStartBit) else {
+                guard let length = decodeByte(at: candidateStart, startBit: lengthStartBit) else {
                     continue
                 }
                 if Int(length) > maxCandidatePayloadBytes {
@@ -121,13 +130,14 @@ struct BasicToneCodec {
                 let totalBits = preambleBits.count + (totalFrameBytes * 8)
                 let frameEnd = candidateStart + (totalBits * symbolSamples)
                 if rxBuffer.count < frameEnd {
+                    frameIsIncomplete = true
                     continue
                 }
 
                 var frame = [UInt8](repeating: 0, count: totalFrameBytes)
                 var valid = true
                 for index in 0..<totalFrameBytes {
-                    guard let byte = decodeByte(at: candidateStart, startBit: payloadStartBit + (index * 8))
+                    guard let byte = decodeByte(at: candidateStart, startBit: guardStartBit + (index * 8))
                     else {
                         valid = false
                         break
@@ -147,6 +157,11 @@ struct BasicToneCodec {
                 break
             }
             guard let acceptedFrame else {
+                if frameIsIncomplete {
+                    // The rest of the frame has not arrived: keep its start and wait for more sound.
+                    dropFront(leaderStart)
+                    break
+                }
                 dropFront(leaderStart + symbolSamples)
                 continue
             }
@@ -360,7 +375,8 @@ public enum RawAcousticDebug {
     /// The waveform of `payload`. `symbolSamples` is the length of one symbol or timing unit, in
     /// samples, which each codec holds to a range of its own. It must match the decoder's. A payload
     /// longer than the codec carries is cut without an error: the limit is 32 bytes for `.morse`, 5
-    /// for `.reverseBurst`, which `.auto` can choose, and 255 for the others.
+    /// for `.reverseBurst`, which `.auto` can choose, and 255 for the others. The `.basic` decoder
+    /// ignores a message of more than 64 bytes.
     public static func encodeWaveform(
         config: Config,
         payload: Data,
