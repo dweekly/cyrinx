@@ -251,6 +251,28 @@ import Testing
         #expect(two > one + 1.5 && two < one + 3.5, "\(two) of two, \(one) of one")
     }
 
+    /// But a second microphone whose body, noise and all, is only a later copy of the first one's adds
+    /// nothing, also when its chirp is not late.
+    @Test(arguments: [48, 128])
+    func aLaterCopyWithItsNoiseAddsNothing(late: Int) throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = Self.silence + frame + Self.silence
+        let noise = Control.noise(stream.count, rms: (power * 3).squareRoot() * pow(10, -12.0 / 20), seed: 21)
+        let near = Control.add(stream, noise)
+        let chirpEnd = Self.silence.count + 5_000
+        let far = near[..<chirpEnd] + near[(chirpEnd - late)..<(near.count - late)]
+        func read(_ channels: [[Float]]) throws -> Double {
+            let events = Control.run(
+                try Self.receiver(channels: UInt32(channels.count)),
+                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+            return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
+        }
+        let (one, two) = (try read([near]), try read([near, Array(far)]))
+        #expect(abs(two - one) < 0.6, "\(two) of two, \(one) of one")
+    }
+
     /// Exactly no noise at all is still a number, within the measure's range.
     @Test func silenceBetweenTheSymbolsIsNotInfinite() throws {
         let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
