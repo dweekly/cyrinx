@@ -29,7 +29,8 @@ struct CyrinxAcousticCalibrationTests {
         let (tone, silence) = (Self.tone(), [Float](repeating: 0, count: 4096))
         let unusable: [([Float], Double)] = [(Array(tone.dropLast()), 3000), ([], 3000), (silence, 3000)]
         let outOfRange: [([Float], Double)] = [(tone, 0), (tone, 30_000), (Self.tone(18_000), 18_000)]
-        for (samples, fundamental) in unusable + outOfRange {
+        let notFrequencies: [([Float], Double)] = [(tone, .nan), (tone, .infinity), (tone, 1e30)]
+        for (samples, fundamental) in unusable + outOfRange + notFrequencies {
             let thd = AcousticCalibration.calculateTHD(
                 samples: samples, sampleRate: Self.sampleRate, fundamentalHz: fundamental)
             #expect(thd.isNaN)

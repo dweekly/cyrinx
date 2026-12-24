@@ -450,6 +450,7 @@
         /// session is given back, so a failed link does not hold it. `start()` can try again.
         func serviceFailed(_ error: StreamAudioError) {
             stopDevice()
+            if let pump { countOverloads(pump) }
             serviceTask?.cancel()
             serviceTask = nil
             transition(.failed("service: \(error)"))

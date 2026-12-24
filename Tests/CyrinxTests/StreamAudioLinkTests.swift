@@ -370,7 +370,9 @@
             let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
             let link = try Self.link(wire: wire)
             try await link.start()
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD)
             await link.serviceFailed(.bridgeUnavailable)
+            #expect(await link.report().overloads == 1)
             #expect(wire.bridge == nil)
             #expect(wire.state.withLock { ($0.starts, $0.stops, $0.relinquishes) } == (1, 1, 1))
             guard case .failed(let reason) = await link.report().state else {

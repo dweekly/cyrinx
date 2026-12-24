@@ -80,17 +80,17 @@ public final class AcousticCalibration: Sendable {
                 real: transformed.real, imaginary: transformed.imaginary, count: n / 2)
 
             // Map frequencies to bin indices
-            let binWidth = sampleRate / Double(n)
-            let fundamentalBin = Int(round(fundamentalHz / binWidth))
+            let nearestBin = round(fundamentalHz / (sampleRate / Double(n)))
 
             // With no harmonic below half the sample rate, nothing would be measured.
-            guard fundamentalBin > 0, fundamentalBin < n / 4 else {
+            guard nearestBin >= 1, nearestBin < Double(n / 4) else {
                 print(
                     "[AcousticCalibration] THD failed: fundamental frequency "
                         + "\(fundamentalHz) Hz or its second harmonic lies out of Nyquist bounds."
                 )
                 return nil
             }
+            let fundamentalBin = Int(nearestBin)
 
             // Find fundamental energy in a 5-bin window to handle spectral leakage
             let window = 2
