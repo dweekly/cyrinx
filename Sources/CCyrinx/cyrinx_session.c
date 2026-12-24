@@ -963,9 +963,9 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->sent_wire_id, 0, sizeof(session->sent_wire_id));
             memset(session->sent_nonce, 0, sizeof(session->sent_nonce));
             /* Desynchronize peers started together: the first beacon goes out
-             * at a random point of the first interval. */
+             * after a random wait as wide as the one between beacons. */
             session->next_beacon_at =
-                session_add_ticks(session->now, session_jitter(session, session->beacon_interval_ticks));
+                session_add_ticks(session->now, session_jitter(session, session->beacon_jitter_ticks));
         } else {
             enter_failed(session, CYRINX_SESSION_REASON_STARTUP_FAILED, input->status);
         }

@@ -55,6 +55,11 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define DEFAULT_EVENTS 64u
 #define DEFAULT_COMMANDS 16u
 #define DEFAULT_CONNECT_ATTEMPTS 8u
+/* The pace of the compact control sound, chosen in simulation (docs/LIVE_LINK.md). */
+#define COMPACT_BEACON_INTERVAL 4000u
+#define COMPACT_BEACON_JITTER 4000u
+#define COMPACT_CONNECT_TIMEOUT 4000u
+#define COMPACT_TURN_GUARD 150u
 #define DEFAULT_BEACON_INTERVAL 10000u
 #define DEFAULT_BEACON_JITTER 10000u
 #define DEFAULT_PEER_EXPIRY 90000u
@@ -2485,14 +2490,10 @@ void cyrinx_link_config_init(cyrinx_link_config_t *config) {
     config->event_capacity = DEFAULT_EVENTS;
     config->command_capacity = DEFAULT_COMMANDS;
     config->connect_attempts = DEFAULT_CONNECT_ATTEMPTS;
-    config->beacon_interval_ticks = DEFAULT_BEACON_INTERVAL;
-    config->beacon_jitter_ticks = DEFAULT_BEACON_JITTER;
     config->peer_expiry_ticks = DEFAULT_PEER_EXPIRY;
-    config->connect_timeout_ticks = DEFAULT_CONNECT_TIMEOUT;
     config->establish_timeout_ticks = DEFAULT_ESTABLISH_TIMEOUT;
     config->receipt_timeout_ticks = DEFAULT_RECEIPT_TIMEOUT;
     config->reassembly_timeout_ticks = DEFAULT_REASSEMBLY_TIMEOUT;
-    config->turn_guard_ticks = DEFAULT_TURN_GUARD;
     config->responder_holdoff_ticks = DEFAULT_RESPONDER_HOLDOFF;
     config->self_gate_margin_samples = DEFAULT_SELF_GATE_MARGIN;
     config->lead_in_samples = DEFAULT_LEAD_IN;
@@ -2500,14 +2501,30 @@ void cyrinx_link_config_init(cyrinx_link_config_t *config) {
     config->tail_samples = DEFAULT_TAIL;
 }
 
+/* A pace left at 0 follows the control sound: greetings, retries and pauses
+ * that suit a 4-second frame are far too slow for one of 0.64 s. */
+static void set_pace(cyrinx_link_config_t *c) {
+    const bool compact =
+        c->bearer == CYRINX_LINK_BEARER_MFSK && c->control_geometry == CYRINX_CONTROL_GEOMETRY_COMPACT;
+    if (c->beacon_interval_ticks == 0) {
+        c->beacon_interval_ticks = compact ? COMPACT_BEACON_INTERVAL : DEFAULT_BEACON_INTERVAL;
+    }
+    if (c->beacon_jitter_ticks == 0) {
+        c->beacon_jitter_ticks = compact ? COMPACT_BEACON_JITTER : DEFAULT_BEACON_JITTER;
+    }
+    if (c->connect_timeout_ticks == 0) {
+        c->connect_timeout_ticks = compact ? COMPACT_CONNECT_TIMEOUT : DEFAULT_CONNECT_TIMEOUT;
+    }
+    if (c->turn_guard_ticks == 0) {
+        c->turn_guard_ticks = compact ? COMPACT_TURN_GUARD : DEFAULT_TURN_GUARD;
+    }
+}
+
 static bool in_range(uint64_t v, uint64_t lo, uint64_t hi) {
     return v >= lo && v <= hi;
 }
 
 static bool config_valid(const cyrinx_link_config_t *c) {
-    if (!cyrinx_abi_accepts(c, CYRINX_LINK_CONFIG_V1_SIZE, CYRINX_LINK_CONFIG_ABI_VERSION)) {
-        return false;
-    }
     if (c->reserved0 != 0 || c->reserved1 != 0 || c->random_seed == 0 ||
         (c->second_rx_profile_id != 0 && c->second_rx_profile_id == c->rx_profile_id)) {
         return false;
@@ -2598,8 +2615,15 @@ void cyrinx_link_destroy(cyrinx_link_t *link) {
     link_free(link, link);
 }
 
-cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrinx_link_t **out_link) {
-    if (out_link == NULL || !config_valid(config)) {
+cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cyrinx_link_t **out_link) {
+    if (out_link == NULL ||
+        !cyrinx_abi_accepts(requested, CYRINX_LINK_CONFIG_V1_SIZE, CYRINX_LINK_CONFIG_ABI_VERSION)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    cyrinx_link_config_t paced = *requested;
+    set_pace(&paced);
+    const cyrinx_link_config_t *config = &paced;
+    if (!config_valid(config)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (config->allocator != NULL &&
