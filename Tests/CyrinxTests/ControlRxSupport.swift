@@ -72,7 +72,7 @@ final class ControlReceiver: @unchecked Sendable {
 
     static func emptyEvent() -> cyrinx_control_rx_event_t {
         var event = cyrinx_control_rx_event_t()
-        event.struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE
+        event.struct_size = CYRINX_CONTROL_RX_EVENT_SIZE
         event.abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION
         return event
     }

@@ -32,7 +32,7 @@ object Replay {
             // profiles, which name the clock-corrected receiver.
             check(allProfileIDs().contentEquals(IntArray(10) { it + 1 }))
             val ids = everyProfileID()
-            check(ids.contentEquals(IntArray(16) { it + 1 }))
+            check(ids.contentEquals(IntArray(18) { it + 1 }))
             for (id in ids) {
                 val capacity = mono(id, encode(id, byteArrayOf())).payload.size
                 val source = java.util.Random(id.toLong()).let { rng -> ByteArray(capacity).also { rng.nextBytes(it) } }
@@ -54,7 +54,7 @@ object Replay {
                 .exceptionOrNull() is IllegalArgumentException)
             val rejected = mono(1, floatArrayOf(0f))
             check(rejected.status == -1 && rejected.mask.isEmpty() && rejected.payload.isEmpty())
-            val unknown = mono(17, floatArrayOf(0f))
+            val unknown = mono(19, floatArrayOf(0f))
             check(unknown.status == -11 && unknown.mask.isEmpty() && unknown.counts.all { it == 0 })
             print("registry OK")
             return

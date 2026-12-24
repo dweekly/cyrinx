@@ -23,7 +23,7 @@ public enum BatchPHY {
     ///
     /// Profiles 1 to 5 are unscrambled. Profiles 6 to 10 are the same five with a payload
     /// scrambler, which lets a frame of mostly zero bytes decode; see docs/BATCH_PHY.md.
-    /// Profiles 11 to 16 are scrambled desk profiles with long guards, decoded by the
+    /// Profiles 11 to 18 are scrambled desk profiles with long guards, decoded by the
     /// clock-corrected receiver; see docs/DESK_PROFILES.md.
     public struct Profile: Sendable {
         let raw: cyrinx_profile_v2_t
