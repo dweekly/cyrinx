@@ -94,12 +94,6 @@ merged; the entry above records what has been since.
   takes steady movement from about 10 cm/s to about 70 cm/s, and frames that
   settled before decode exactly as they did. No wire change. Simulation only
   ([table](docs/DESK_PROFILES.md)).
-- **One tone the speaker cannot play no longer spoils a frame** (2026-12-24):
-  phone speakers fall silent near the top of desk profiles 11 to 13, and a
-  single such tone could make the receiver distrust all the others. On 546
-  recorded frames, 302 instead of 290 are whole, and 9,998 instead of 9,719
-  blocks arrive. 27 of those frames lost a few blocks
-  ([study](docs/research/dead-tones-2026-12-24.md)).
 - **An infinite sample no longer hides a good frame** (#94, 2026-12-24): the
   search for a frame's start skips positions that touch a NaN or infinite
   sample. NaN was already skipped, by a search that took far longer; both now
