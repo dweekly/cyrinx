@@ -203,3 +203,90 @@ import Testing
         #expect(rx.snapshot().event_queue_high_water == 1)
     }
 }
+
+/// Capture that stops right after a frame. The samples before the gap hold the whole frame, but
+/// not its nominal length counted from the peak the detector chose, so the receiver has to try
+/// the frame before it gives up on it.
+extension CyrinxStreamRXFaultTests {
+    /// Pushes `capture` in chunks of `chunk` sample frames, declares a gap, and drains.
+    static func runToGap(_ rx: SRX.Receiver, _ capture: SRX.Capture, chunk: Int) -> [SRX.Event] {
+        var events: [SRX.Event] = []
+        capture.interleaved.withUnsafeBufferPointer { buffer in
+            var position = 0
+            while position < capture.sampleFrames {
+                let end = min(position + chunk, capture.sampleFrames)
+                #expect(rx.push(buffer, from: position, to: end) == CYRINX_STATUS_OK)
+                position = end
+                rx.process()
+                events += rx.drainAll()
+            }
+        }
+        #expect(cyrinx_stream_rx_declare_gap(rx.handle, 0) == CYRINX_STATUS_OK)
+        while rx.process() == CYRINX_STATUS_ERR_BUSY {
+            events += rx.drainAll()
+        }
+        return events + rx.drainAll()
+    }
+
+    /// A sender whose clock runs 45 ppm fast plays the frame in about nine samples fewer than its
+    /// nominal length. The fixture is cut at the frame's last sample as received.
+    @Test(arguments: [480, 204_243])
+    func gapAtTheEndOfAFastSendersFrameKeepsIt(chunk: Int) throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/conformance/registered-13-clock-offset.f32")
+        let data = try Data(contentsOf: url)
+        let samples = Array(data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }.prefix(204_243))
+        let profile = try #require(CyrinxDeskProfileTests.deskProfile(13))
+        let reference = try #require(SRX.batch(profile, primary: samples, secondary: nil))
+        #expect(reference.blocksOk == UInt32(reference.mask.count))
+        let capture = SRX.Capture(
+            channels: 1, interleaved: samples, frameStarts: [], frameSamples: 0, payloads: [])
+        let rx = try #require(SRX.receiver(profile, for: capture))
+        let events = Self.runToGap(rx, capture, chunk: chunk)
+        #expect(events.map { $0.frame == nil ? "gap" : "frame" } == ["frame", "gap"])
+        let frame = try #require(events.first?.frame)
+        #expect(frame.decision == reference)
+        #expect(frame.frameEnd == UInt64(samples.count), "a frame does not end after its audio")
+        #expect(rx.snapshot().frames_abandoned == 0)
+    }
+
+    /// The primary microphone's chirp is too weak to detect and the secondary hears the frame
+    /// 320 samples later, so the detected peak is 320 samples after the primary's frame start.
+    @Test(arguments: [480, 200_000])
+    func gapAfterAFrameDetectedOnTheLaterMicrophoneKeepsIt(chunk: Int) throws {
+        let fixture = try Equivalence.makeCase(
+            id: 3, channels: 1, silences: [2_000, 600], seed: 21, noise: 0)
+        let start = fixture.capture.frameStarts[0]
+        let end = start + fixture.capture.frameSamples
+        let clean = fixture.capture.interleaved
+        var interleaved = [Float](repeating: 0, count: end * 2)
+        for index in 0..<end {
+            let inChirp = index >= start && index < start + Int(CYRINX_BULK_CHIRP_LEN)
+            let tone = 0.2 * Float(sin(2 * Double.pi * 1_000 * Double(index) / 48_000))
+            interleaved[index * 2] = inChirp ? 0.1 * clean[index] + tone : clean[index]
+            interleaved[index * 2 + 1] = index >= 320 ? clean[index - 320] : 0
+        }
+        let capture = SRX.Capture(
+            channels: 2, interleaved: interleaved, frameStarts: [start],
+            frameSamples: fixture.capture.frameSamples, payloads: fixture.capture.payloads)
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let events = Self.runToGap(rx, capture, chunk: chunk)
+        #expect(events.map { $0.frame == nil ? "gap" : "frame" } == ["frame", "gap"])
+        let frame = try #require(events.first?.frame)
+        #expect(frame.decision.payload == fixture.capture.payloads[0])
+        #expect(frame.decision.mask.allSatisfy { $0 == 1 })
+        #expect(frame.frameEnd == UInt64(end))
+    }
+
+    /// A frame that stops far short of its length is still abandoned, not reported.
+    @Test func gapInsideAFrameStillAbandonsIt() throws {
+        let fixture = try Equivalence.makeCase(id: 8, channels: 1, silences: [40_000, 600], seed: 22)
+        var capture = fixture.capture
+        let cut = fixture.capture.frameStarts[0] + fixture.capture.frameSamples - 5_000
+        capture.interleaved = Array(capture.interleaved.prefix(cut))
+        let rx = try #require(SRX.receiver(fixture.profile, for: capture))
+        let events = Self.runToGap(rx, capture, chunk: 1_000)
+        #expect(events.map { $0.frame == nil ? "gap" : "frame" } == ["gap"])
+        #expect(rx.snapshot().frames_abandoned == 1)
+    }
+}
