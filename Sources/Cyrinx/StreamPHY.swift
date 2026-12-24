@@ -18,7 +18,11 @@ public struct StreamStatusError: Error, Equatable, Sendable, CustomStringConvert
     }
 }
 
-/// The C queued streaming transmitter (`cyrinx_stream_tx.h`, C3-10). Experimental.
+/// Queues messages and renders them as continuous sound samples, for live output. Experimental.
+/// Wraps the C transmitter `cyrinx_stream_tx.h`.
+///
+/// Call `enqueue`, then `prepare` until it reports nothing to prepare, and read `nextEvent` to
+/// follow each message. Unread events keep queue slots occupied.
 ///
 /// The object is not `Sendable`: it belongs to the one isolation domain that holds it, which
 /// plays the C context's control role. The C render role, `render(into:)`, is the only other
@@ -28,12 +32,19 @@ public struct StreamStatusError: Error, Equatable, Sendable, CustomStringConvert
 public final class StreamTransmitter {
     /// `cyrinx_stream_tx_config_t`. The C context validates every value.
     public struct Configuration: Sendable, Equatable {
+        /// Messages held at once, 1 to 64.
         public var maxQueueMessages: UInt32
+        /// Frames encoded ahead of time, 1 to 16 and at most `maxQueueMessages`.
         public var preparedSlots: UInt32
+        /// Total payload bytes held at once.
         public var maxQueueBytes: UInt64
+        /// Silence before a frame that starts when nothing was playing.
         public var leadInSamples: UInt32
+        /// Silence between frames of the same profile.
         public var gapSamples: UInt32
+        /// Silence between frames of different profiles; at least `gapSamples`.
         public var transitionGapSamples: UInt32
+        /// Silence after every frame, before its message completes.
         public var tailSamples: UInt32
 
         /// The silence defaults are 100 ms at 48 kHz each.
@@ -81,10 +92,15 @@ public final class StreamTransmitter {
     public struct Event: Sendable, Equatable {
         public let kind: EventKind
         public let profileID: UInt32
+        /// The handle `enqueue` returned.
         public let message: UInt64
+        /// Event number, from 1, rising by one.
         public let sequence: UInt64
+        /// Where it happened. What it marks depends on `kind`; see `cyrinx_stream_tx_event`.
         public let sampleIndex: UInt64
+        /// First frame sample actually rendered; set for completed and cancelled messages.
         public let renderedFirst: UInt64
+        /// Frame samples actually rendered; set for completed and cancelled messages.
         public let renderedCount: UInt64
         public let frameSamples: UInt64
         /// `CYRINX_STREAM_TX_PRE_*`.
@@ -120,8 +136,11 @@ public final class StreamTransmitter {
         public let messagesAccepted: UInt64
         public let messagesCompleted: UInt64
         public let messagesCancelled: UInt64
+        /// Silence rendered because a waiting message had not been prepared in time.
         public let underrunSamples: UInt64
+        /// Times that began.
         public let underrunEpisodes: UInt64
+        /// Silence rendered with nothing queued.
         public let idleSamples: UInt64
         public let contextBytes: UInt64
         public let preparedInUse: UInt32
@@ -190,7 +209,8 @@ public final class StreamTransmitter {
         return message
     }
 
-    /// Encodes the oldest accepted message that is not yet prepared. Runs the batch encoder.
+    /// Encodes the oldest accepted message that is not yet prepared. Runs the batch encoder, so do not
+    /// call it from an audio callback.
     public func prepare() throws(StreamStatusError) -> PrepareOutcome {
         var message: UInt64 = 0
         let status = cyrinx_stream_tx_prepare(context, &message)
@@ -202,6 +222,8 @@ public final class StreamTransmitter {
         }
     }
 
+    /// Requests cancellation. A message already playing stops at the next render call; the cancelled
+    /// event gives the samples that were played. Throws for an unknown or finished message.
     public func cancel(_ message: UInt64) throws(StreamStatusError) {
         try StreamStatusError.check(cyrinx_stream_tx_cancel(context, message), "cyrinx_stream_tx_cancel")
     }
@@ -246,7 +268,10 @@ public final class StreamTransmitter {
     }
 }
 
-/// The C bounded streaming receiver (`cyrinx_stream_rx.h`, C3-09) for one profile. Experimental.
+/// Finds and decodes frames of one profile in a continuous stream of microphone samples. Experimental.
+/// Wraps the C receiver `cyrinx_stream_rx.h`.
+///
+/// Push samples as they arrive, call `process`, then `drain` until it returns nil.
 ///
 /// The object is not `Sendable`. It plays the C context's worker role (process, drain,
 /// snapshot) and, for offline use, the producer role (push, declare gap) on the same isolation
@@ -258,9 +283,15 @@ public final class StreamReceiver {
     public struct Configuration: Sendable, Equatable {
         /// 1, or 2 interleaved with the primary channel first.
         public var channelCount: UInt32
+        /// Undrained events held before `process` stops.
         public var maxQueuedEvents: UInt32
+        /// Pushed sample frames held until `process` runs. More than this arriving at once is lost
+        /// and reported as a gap.
         public var ingressCapacityFrames: UInt64
+        /// Sample frames kept for finding and decoding a frame.
         public var historyCapacityFrames: UInt64
+        /// How closely the sound must match the start-of-frame sweep, above 0 and up to 1. Lower finds
+        /// fainter frames and tries more false ones.
         public var detectionThreshold: Double
 
         public init(
@@ -298,12 +329,15 @@ public final class StreamReceiver {
         public let selectionReason: UInt32
         public let blocksTotal: UInt32
         public let blocksOK: UInt32
+        /// How many times the receiver had been reset.
         public let generation: UInt32
+        /// Event number within that generation, from 0.
         public let sequence: UInt64
         public let frameStartSample: UInt64
         public let frameEndSample: UInt64
         public let windowStartSample: UInt64
         public let windowEndSample: UInt64
+        /// The whole frame's bytes, damaged blocks included.
         public let payload: [UInt8]
         /// One byte per payload block in wire order; 1 is valid.
         public let blockValidity: [UInt8]

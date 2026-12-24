@@ -96,7 +96,7 @@ public enum QoS {
     }
 }
 
-/// Priority hint used by stream-aware frame scheduling.
+/// Priority label carried with a message to the receiver. It does not change sending order.
 public enum StreamPriority: UInt8, Sendable {
     case low = 0
     case normal = 1
@@ -154,26 +154,47 @@ public enum Event: UInt8 {
     }
 }
 
-/// Session configuration for transport policy and backend behavior.
+/// Configuration of a ``CyrinxSession``, the original near-inaudible transport. The faster audible
+/// codec is configured separately; see ``BulkPHY`` and ``BatchPHY``.
 public struct Config {
+    /// Which side starts. The two ends must differ.
     public var role: Role
+    /// In-memory (no sound) or this device's audio hardware.
     public var transportBackend: TransportBackend
     public var sampleRateHz: UInt32
+    /// Lowest frequency used, in hertz. Must be below `bandEndHz`.
     public var bandStartHz: UInt32
+    /// Highest frequency used, in hertz.
     public var bandEndHz: UInt32
+    /// Upper limit on output amplitude, from 0 to 1. Applied by the audio backends, not the C core.
     public var txGainCap: Float
+    /// Recorded in the C configuration; nothing enforces it.
     public var spectralLeakageLimitDbfs: Float
+    /// Guard interval between symbols, in samples, that absorbs echoes.
     public var ofdmCPSamplesDefault: UInt16
+    /// Shortest guard interval allowed, in samples.
     public var ofdmCPSamplesMin: UInt16
+    /// Recorded in the C configuration; nothing acts on it.
     public var sensorAssistedARC: Bool
+    /// Lets the C helper `cyrinx_select_cp_samples` shorten the guard below the default.
     public var dynamicCP: Bool
+    /// Lets that helper shorten the guard further for a phone that is not moving.
     public var sfbcStaticMode: Bool
+    /// Number of microphones and of speakers told to the peer.
     public var channels: UInt32
+    /// Device type told to the peer: `CYRINX_DEVICE_*` in `cyrinx.h`.
     public var deviceSignature: UInt8
+    /// Largest receive buffer, in bytes, told to the peer.
     public var maxBufferCapacity: UInt32
+    /// 14 bytes told to the peer marking which subcarriers are usable (a set bit is usable).
     public var notchMask: [UInt8]
+    /// Turns on an experimental encryption wrapper. **Do not rely on it:** an active attacker can
+    /// take over the key exchange, the cipher is not a reviewed standard, and replayed frames are
+    /// not refused. See docs/CRYPTO_TRADEOFF.md.
     public var enableCrypto: Bool
+    /// X25519 public key for `enableCrypto`; a new pair is made when this is nil.
     public var localPublicKey: Data?
+    /// X25519 private key matching `localPublicKey`.
     public var localPrivateKey: Data?
 
     /// Resolves the local device's hardware signature based on system info.
@@ -187,10 +208,7 @@ public struct Config {
         return 0x00  // CYRINX_DEVICE_GENERIC
     }
 
-    /// Creates a PRD-aligned session configuration.
-    ///
-    /// - Important: These settings only configure policy and transport behavior.
-    ///   Real ultrasonic audio IO is added by platform backends.
+    /// Creates a configuration. The defaults use 18.5 to 23.5 kHz at a 48 kHz sample rate, in memory.
     public init(
         role: Role = .master,
         transportBackend: TransportBackend = .inMemory,
@@ -325,16 +343,25 @@ public struct Config {
     }
 }
 
-/// Adaptive Rate Control thresholds and retry policy.
+/// When a session changes speed (adaptive rate control), and how often it resends.
+///
+/// The defaults here differ from the C core's, and `CyrinxSession.setARCPolicy` replaces only these
+/// values; the C defaults (`cyrinx_default_arc_policy`) stand for the rest.
 public struct ARCPolicy {
+    /// Signal-to-noise ratio, in dB, needed to leave the robust gear for QPSK.
     public var g2ToQPSKSNR: Float
+    /// Signal-to-noise ratio, in dB, needed to go from QPSK to 16-QAM.
     public var qpskTo16QAMSNR: Float
+    /// Largest error vector magnitude, in percent, at which that step is allowed.
     public var qpskTo16QAMMaxEVM: Float
+    /// Signal-to-noise ratio, in dB, below which QPSK falls back to the robust gear.
     public var qpskToG2SNR: Float
+    /// Least time between a change of gear and the next step up, in milliseconds.
     public var minDwellMS: UInt32
+    /// Resends of one fragment before a reliable send fails.
     public var maxRetransmissions: UInt8
 
-    /// ARC threshold overrides for simulation and tuning.
+    /// Creates a policy for simulation and tuning.
     public init(
         g2ToQPSKSNR: Float = 14,
         qpskTo16QAMSNR: Float = 25,
@@ -364,13 +391,19 @@ public struct ARCPolicy {
     }
 }
 
-/// Runtime metrics sampled from the transport core.
+/// Counters and the latest channel report. The `peer` values are what the other side said about
+/// itself, and nothing verifies them.
 public struct Metrics {
     public var gear: Gear
+    /// Signal-to-noise ratio, in dB.
     public var snrDB: Float
+    /// Error vector magnitude, in percent. Lower is cleaner.
     public var evmPct: Float
+    /// Carrier frequency offset, in hertz.
     public var cfoHz: Float
+    /// Packet error rate, from 0 to 1.
     public var per2s: Float
+    /// A smoothed estimate, capped at a fixed figure for each gear. Not a measurement of delivered data.
     public var goodputBps: Float
     public var txRetries: UInt32
     public var txFrames: UInt32
@@ -452,12 +485,16 @@ private func cyrinx_swift_tx_callback(
     return backend.handleOutboundFrame(bytes)
 }
 
-/// Stateful transport session.
+/// A session of the original, near-inaudible transport (docs/LEGACY_TRANSPORT.md).
+///
+/// Kept for compatibility. It is not the fast codec (``BulkPHY``, ``BatchPHY``) or the newer link
+/// between devices (`cyrinx_link.h`). The class has no locking.
 public final class CyrinxSession {
     private let handle: OpaquePointer
     private let relay: SessionCallbackRelay
     private let audioBackend: (any SessionFrameIOBackend)?
     private let relayToken: UnsafeMutableRawPointer
+    /// Changes of link state. The stream ends when the session is released.
     public let events: AsyncStream<Event>
 
     /// Opens a new session handle and prepares event streaming.
@@ -518,13 +555,16 @@ public final class CyrinxSession {
         }
     }
 
-    /// Sends a payload on a specific logical stream.
+    /// Sends a payload of 1 to 4096 bytes on a specific logical stream.
+    ///
+    /// A reliable send blocks the calling thread until every fragment is acknowledged or its
+    /// resends run out: up to 1.2 seconds an attempt.
     ///
     /// - Parameters:
     ///   - data: User payload bytes.
     ///   - streamID: Application stream ID in range `1...4095` (`0` is reserved).
     ///   - qos: Best-effort or reliable delivery mode.
-    ///   - priority: Stream scheduling priority hint.
+    ///   - priority: Label carried to the receiver; it does not change sending order.
     ///   - flags: Stream semantic flags (`.fin`, `.reset`) applied to message end.
     public func send(
         _ data: Data,
@@ -657,6 +697,7 @@ public final class CyrinxSession {
     }
 }
 
+/// Library version and explanations of status codes.
 public enum Cyrinx {
     /// Current C core version string.
     public static var version: String {

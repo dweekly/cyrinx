@@ -1,11 +1,11 @@
 import CCyrinx
 import Foundation
 
-/// Swift surface for the adaptive-sounder decision engine (`cyrinx_sounder`):
-/// pick the most aggressive MCS the measured channel clears, size the cyclic
-/// prefix, and load bits per subcarrier — the decision half of the
-/// environment-adaptive scheduler. Pure function of metrics (no audio); the
-/// capture→metrics half reuses the receiver's channel estimation.
+/// A speed setting, from fastest to most robust: how many bits each tone carries and how much
+/// error correction is added ("MCS" is modulation and coding scheme).
+///
+/// `recommendMCS` picks one from measurements the caller supplies. Nothing in the library calls it on
+/// its own: the live link uses the profile it is given.
 public enum MCSTier: Sendable, Equatable {
     case fast  // 16-QAM r3/4
     case medium  // 16-QAM r1/2
@@ -24,14 +24,20 @@ public enum MCSTier: Sendable, Equatable {
     }
 }
 
+/// The setting `recommendMCS` suggests.
 public struct MCSRecommendation: Sendable {
     public let tier: MCSTier
+    /// "16-QAM", "QPSK", "BPSK" or "MT-FSK".
     public let modulation: String
+    /// Error-correction rate, or "n/a".
     public let rate: String
+    /// Bits each tone carries per symbol; 0 for the non-coherent tier.
     public let bitsPerBin: Int
     public let isNonCoherent: Bool
+    /// Guard between symbols, in samples.
     public let cyclicPrefix: Int
     public let fftSize: Int
+    /// The same guard in milliseconds.
     public let cyclicPrefixMs: Double
     /// Advisory only: the link still transmits, but a better physical spot would help.
     public let adviseReposition: Bool

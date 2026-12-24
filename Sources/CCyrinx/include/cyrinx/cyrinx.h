@@ -1,3 +1,21 @@
+/* Cyrinx 1.x transport: the original session API, kept for compatibility.
+ *
+ * This is NOT the fast codec and NOT the newer link between devices. It was
+ * designed for near-inaudible sound (18.5 to 23.5 kHz) at low rates; see
+ * docs/LEGACY_TRANSPORT.md. For new work:
+ *   - turn bytes into sound and back:       cyrinx_batch.h, cyrinx_profiles.h
+ *   - the same from a live microphone:      cyrinx_stream_rx.h, cyrinx_stream_tx.h
+ *   - two devices exchanging messages:      cyrinx_link.h
+ *
+ * The C code here frames, fragments, acknowledges and picks a speed. It makes
+ * no sound: a caller supplies tx_callback and calls cyrinx_ingest_frame with
+ * what it demodulated, or joins two sessions with cyrinx_link_in_memory.
+ *
+ * Not thread safe. A session has no lock, and a reliable send blocks its
+ * caller until the acknowledgement arrives through cyrinx_ingest_frame or the
+ * retries run out. An audio backend that ingests from another thread is
+ * relying on that unsynchronized wait.
+ */
 #ifndef CYRINX_H
 #define CYRINX_H
 
@@ -49,10 +67,17 @@ typedef enum {
     CYRINX_ERR_INTERNAL = -9
 } cyrinx_status_t;
 
+/* Which side starts. Stored but not used by this C code; the Swift tone codecs
+ * read it. */
 typedef enum { CYRINX_ROLE_MASTER = 0, CYRINX_ROLE_SLAVE = 1 } cyrinx_role_t;
 
+/* BEST_EFFORT sends once. RELIABLE waits up to 1200 ms for each fragment's
+ * acknowledgement and resends up to max_retransmissions times. A resent
+ * fragment whose acknowledgement was lost is not recognized as a repeat, so
+ * the receiver can see a message twice. */
 typedef enum { CYRINX_QOS_BEST_EFFORT = 0, CYRINX_QOS_RELIABLE = 1 } cyrinx_qos_t;
 
+/* Not used by this code: neither value encrypts or authenticates anything. */
 typedef enum { CYRINX_SECURITY_NONE = 0, CYRINX_SECURITY_EXTERNAL = 1 } cyrinx_security_mode_t;
 
 typedef enum { CYRINX_FRAME_DATA = 0, CYRINX_FRAME_ACK = 1, CYRINX_FRAME_CONTROL = 2 } cyrinx_frame_type_t;
@@ -75,6 +100,9 @@ typedef enum { CYRINX_FRAME_DATA = 0, CYRINX_FRAME_ACK = 1, CYRINX_FRAME_CONTROL
 #define CYRINX_STREAM_FLAG_FIN 0x04u
 #define CYRINX_STREAM_FLAG_RST 0x08u
 
+/* Speed settings, slowest first. Sessions move between them by the rules in
+ * cyrinx_arc_policy_t ("ARC" is adaptive rate control). The gear is a label
+ * carried in each frame; the audio backend decides what sound it means. */
 typedef enum {
     CYRINX_GEAR_G1_DISCOVERY = 0,
     CYRINX_GEAR_G2_ROBUST = 1,
@@ -83,6 +111,8 @@ typedef enum {
     CYRINX_GEAR_G3_64QAM = 4
 } cyrinx_gear_t;
 
+/* Link state reported to event_callback, once per change. RECOVERING is never
+ * produced by this code. */
 typedef enum {
     CYRINX_EVENT_IDLE = 0,
     CYRINX_EVENT_DISCOVERY = 1,
@@ -92,12 +122,13 @@ typedef enum {
     CYRINX_EVENT_FAILED = 5
 } cyrinx_event_t;
 
+/* What the audio backend measured about the last reception. */
 typedef struct {
-    float snr_db;
-    float evm_pct;
-    float cfo_hz;
-    float per_2s;
-    uint8_t crc_fail;
+    float snr_db;     /* signal-to-noise ratio, dB */
+    float evm_pct;    /* error vector magnitude, percent; lower is cleaner */
+    float cfo_hz;     /* carrier frequency offset, Hz */
+    float per_2s;     /* packet error rate, 0 to 1 */
+    uint8_t crc_fail; /* nonzero when the frame failed its checksum */
 } cyrinx_channel_report_t;
 
 #define CYRINX_DEVICE_GENERIC 0x00
@@ -107,6 +138,10 @@ typedef struct {
 #define CYRINX_PUBLIC_KEY_BYTES 32
 #define CYRINX_CAP_PAYLOAD_SECURE_BYTES 56
 
+/* Counters and the latest channel report. The peer_* fields hold what the other
+ * side advertised, unauthenticated; before that they are zero, and
+ * peer_notch_mask is all ones. goodput_bps is a smoothed estimate capped at a
+ * fixed figure per gear, not a measurement of delivered data. */
 typedef struct {
     cyrinx_gear_t current_gear;
     float snr_db;
@@ -128,6 +163,10 @@ typedef struct {
     uint8_t peer_public_key[CYRINX_PUBLIC_KEY_BYTES];
 } cyrinx_metrics_t;
 
+/* When to change gear. "up" fields must all hold, for hold_ms, to speed up;
+ * any "down" field is enough to slow down. min_dwell_ms is the least time
+ * between a change and the next upshift. window_size is not used: one frame is
+ * outstanding at a time. */
 typedef struct {
     float up_g2_to_qpsk_snr_db;
     float up_qpsk_to_16qam_snr_db;
@@ -151,26 +190,32 @@ typedef struct {
     uint8_t window_size;
 } cyrinx_arc_policy_t;
 
+/* Describes a message returned by cyrinx_recv_stream. */
 typedef struct {
     uint16_t stream_id;
     uint8_t priority;
-    uint8_t flags;
+    uint8_t flags; /* CYRINX_STREAM_FLAG_* */
     size_t payload_len;
 } cyrinx_message_meta_t;
 
+/* Called with each finished frame to transmit; return 0 on success. The frame
+ * is valid only during the call. */
 typedef int (*cyrinx_tx_callback_t)(const uint8_t *frame, size_t len, void *user_data);
 typedef void (*cyrinx_event_callback_t)(cyrinx_event_t event, void *user_data);
 
 /*
- * Session bootstrap configuration.
+ * Session configuration. Start from cyrinx_default_config.
  *
- * The modem currently runs as a transport core with test/in-memory connectivity.
- * Real audio backends should honor:
- * - sample_rate_hz (48 kHz default)
- * - tx_gain_cap (speaker safety cap)
- * - band_start_hz / band_end_hz (ultrasonic band plan)
- * - CP and sensor-assisted ARC flags for dynamic geometry handling.
- * - device_signature & max_buffer_capacity for peer capability handshake.
+ * Most fields are for the audio backend, not this C code:
+ * - checked by cyrinx_open: sample_rate_hz (nonzero) and band_start_hz, which
+ *   must be below band_end_hz.
+ * - sent to the peer in the capability message: mics_count, speakers_count,
+ *   device_signature, max_buffer_capacity, notch_mask, local_public_key.
+ * - used by cyrinx_select_cp_samples: the ofdm_cp_* fields, enable_dynamic_cp
+ *   and enable_sfbc_static_mode.
+ * - stored only: role, tx_gain_cap, spectral_leakage_limit_dbfs,
+ *   enable_sensor_assisted_arc, security_mode. In particular this code does not
+ *   limit the output level; a backend that plays sound must.
  */
 typedef struct {
     cyrinx_role_t role;
@@ -213,11 +258,12 @@ CYRINX_API const char *cyrinx_status_name(int status);
  */
 CYRINX_API const char *cyrinx_status_description(int status);
 
-/* Populate config/policy with PRD-aligned defaults. */
+/* Fill in the default configuration and gear-change policy. NULL is a no-op. */
 CYRINX_API void cyrinx_default_config(cyrinx_config_t *out_config);
 CYRINX_API void cyrinx_default_arc_policy(cyrinx_arc_policy_t *out_policy);
 
-/* Session lifecycle. */
+/* Session lifecycle. cyrinx_open returns NULL for a bad configuration or when
+ * out of memory. Starting a started session is a no-op. */
 CYRINX_API cyrinx_session_t *cyrinx_open(const cyrinx_config_t *config);
 CYRINX_API int cyrinx_start(cyrinx_session_t *session);
 
@@ -225,8 +271,15 @@ CYRINX_API int cyrinx_start(cyrinx_session_t *session);
  * Stream-aware API for multiplexed logical channels.
  *
  * - stream_id: 1...4095 for app streams (0 reserved for control)
- * - priority: 0 (lowest) to 3 (highest)
+ * - priority: 0 (lowest) to 3 (highest); carried to the receiver, but messages
+ *   are sent and queued in call order whatever it is
  * - stream_flags: bitmask of CYRINX_STREAM_FLAG_*
+ * - len: 1...4096 bytes
+ *
+ * cyrinx_recv_stream returns the oldest whole message. *inout_len is the
+ * capacity of out on entry and the message length on return. Returns
+ * CYRINX_ERR_TIMEOUT when none arrives within timeout_ms (0: do not wait), and
+ * CYRINX_ERR_BUFFER_TOO_SMALL, keeping the message, when out is too small.
  */
 CYRINX_API int cyrinx_send_stream(cyrinx_session_t *session, const uint8_t *data, size_t len,
                                   cyrinx_qos_t qos, uint16_t stream_id, uint8_t priority,
@@ -240,7 +293,10 @@ CYRINX_API int cyrinx_set_arc_policy(cyrinx_session_t *session, const cyrinx_arc
 /* Stops and releases all resources associated with a session handle. */
 CYRINX_API void cyrinx_close(cyrinx_session_t *session);
 
-/* Transport integration hooks for modem layers. */
+/* For an audio backend: hand over one demodulated frame, with what was measured
+ * about it when known (report may be NULL), or a measurement on its own. A frame
+ * that fails its checksum returns CYRINX_ERR_CRC and counts toward slowing down.
+ * An accepted data frame is acknowledged before this returns. */
 CYRINX_API int cyrinx_ingest_frame(cyrinx_session_t *session, const uint8_t *frame, size_t len,
                                    const cyrinx_channel_report_t *report);
 CYRINX_API int cyrinx_update_channel_report(cyrinx_session_t *session, const cyrinx_channel_report_t *report);

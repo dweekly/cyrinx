@@ -4,8 +4,8 @@
  * on-wire ID and a 32-byte SHA-256 identity digest. The canonical registry
  * source is Tests/Fixtures/profiles/cyrinx_profiles_v1.json; the C table
  * below it is proved field-for-field and digest-for-digest against that JSON
- * by CyrinxProfileRegistryTests. (The Kotlin/JNI view of the same source is
- * a documented remaining C3-04 gate item, not yet present.)
+ * by CyrinxProfileRegistryTests. The Android library reads profiles from this
+ * registry through JNI; it keeps no table of its own.
  *
  * Identity boundary (recorded decision): the identity digest covers the
  * physical/wire parameters only — band, FFT/CP/sample rate, pilot spacing,
