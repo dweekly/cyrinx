@@ -1952,9 +1952,9 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
             evm2 += residual;
         }
         evm2 /= np;
+        evm_acc += sqrt(evm2); /* reported with every pilot in full; only the weighting below is limited */
         if (coherent_fit)
             evm2 = cyrinx_limited_mean_residual(pilot_evm2, np, smoothed_pilot_evm2);
-        evm_acc += sqrt(evm2);
         cyrinx_smooth_pilot_evm2(pilot_evm2, np, smoothed_pilot_evm2);
         /* demap data bins (positions k with k % pilot_every != 0) */
         for (int k = 0; k < n_used; ++k) {

@@ -58,17 +58,21 @@ In the clock-corrected receiver, for each symbol:
 
 An error of 1 is that of a pilot that came out as zero. The mean is a quarter of what sets each tone's
 trust. The other three quarters come from the 11 nearest pilots, and those keep their full error, so the
-tones around a dead pilot are still distrusted. `evm_rms` in the decode result is made from this mean, so
-it falls on affected frames too.
+tones around a dead pilot are still distrusted. The error figure that a decode reports, `evm_rms`, still
+counts every pilot in full, so it can look alarming on a frame that decodes well.
 
-The released receiver (profiles 1 to 10) is unchanged, because its results are documented as fixed.
+The released receiver (profiles 1 to 10) is unchanged, because its results are documented as fixed. Profiles
+1, 2 and 7 have the same weakness: with a limit, an outside review's simulated frames went from about 10 to 23
+of 75 blocks to between 53 and 56, but the real frames on those profiles gave 0 blocks either way.
 
 ### Why the median
 
 A flat limit of 1 fixes the same frames but weakens the warning a loud burst gives. In a burst most
 pilots are wrong, so the median rises and the limit with it. Tried in 16 simulated rooms with multiples of
 2, 4, 8 and 16: all four recovered the dead-tone frames, and larger multiples kept slightly more of the
-frames hit by a burst. 8 is a middle value, not a fitted one. Limiting the nearby-pilot average as well
+frames hit by a burst. 8 is a middle value, not a fitted one. The review tried four other rules on the
+recording above (the median alone, no mean at all, the mean of the lowest three quarters, and weights from the
+training symbols): 689 to 693 blocks against 687, too close to choose by on one session. Limiting the nearby-pilot average as well
 was tried on the first version of this fix and lost far more: a loud 200 ms burst took one profile 14
 test from 88 blocks to 0.
 
@@ -100,6 +104,20 @@ Counting blocks, 231 of the 960 frames without a burst improved and 5 lost one b
 whole frame. With a burst 185 improved and 20 lost some, and two frames that had arrived whole no longer
 did. No block passed its checksum with wrong bytes. A separate session tried 180 more frames in 30
 other rooms with the Pixel to Mac response: none got worse.
+
+## Weaknesses that remain
+
+All three were found by an outside review (Astra 6.3) and reproduced in simulation; none was
+seen in a recording.
+
+- **A brief tone with an overtone can now cost blocks.** If it lands on one pilot for one symbol, and its
+  overtone on a data tone far away, the old mean distrusted the whole symbol and the new one does not. Over 48
+  random placements the old receiver lost nothing and the new one lost 51 of 1,776 blocks, spread over 38
+  frames. A steady loud whistle with an overtone goes the other way: 1,092 of 1,184 blocks against 973.
+- **With half the pilots dead the limit stops working**, because the median is then a dead one's error.
+- **Choosing between one microphone and two has a similar fault, not touched here.** In 16 simulated frames
+  where one microphone heard nothing above 20 kHz and the other turned noisy after the frame began, the first
+  alone read 671 of 672 blocks. The automatic choice combined them every time and read 5.
 
 ## What it does not show
 
