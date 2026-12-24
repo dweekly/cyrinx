@@ -90,4 +90,19 @@ class AppFilesTest {
         Files.createSymbolicLink(File(staging, "link").toPath(), secret.toPath())
         inputRefused(base, "$staging/link", staging)
     }
+
+    @Test
+    fun aRunNameWithFilesLeftFromAnEarlierRunIsRefused() {
+        for (left in listOf("a.events.jsonl", "a.summary.json", "a.received-3.bin")) {
+            val base = temp.newFolder()
+            File(base, left).writeText("x")
+            try {
+                AppFiles.unusedRun(base, "a")
+                fail("accepted a name with $left present")
+            } catch (_: IllegalArgumentException) {
+            }
+            assertEquals("a.b", AppFiles.unusedRun(base, "a.b"))
+            assertEquals("b", AppFiles.unusedRun(base, "b"))
+        }
+    }
 }
