@@ -1,5 +1,5 @@
 {
-  "comment": "Canonical source of the v2 profile view (docs/SCRAMBLER_PLAN.md): the five v1 profiles, unchanged, and their scrambled twins. Each row names its identity scheme. An unscrambled row uses the v1 serialization and has the digest it has in cyrinx_profiles_v1.json. A scrambled row uses the v2 serialization: the v2 domain string, the v1 identity fields, then payloadScrambler as a big-endian 32-bit value. Desk profiles 11 to 15 (docs/DESK_PROFILES.md) are scrambled and name the clock-corrected receiver (receiver 1); they use the v3 serialization: the v3 domain string, the v1 identity fields, then payloadScrambler and receiver as big-endian 32-bit values. A row without a receiver field has the released receiver (0). The digests here were computed outside the C library; scratch/hw20k/desk_profile_identities.py computes the desk rows. CyrinxProfileV2Tests proves the C table agrees with this file.",
+  "comment": "Canonical source of the v2 profile view (docs/SCRAMBLER_PLAN.md): the five v1 profiles, unchanged, and their scrambled twins. Each row names its identity scheme. An unscrambled row uses the v1 serialization and has the digest it has in cyrinx_profiles_v1.json. A scrambled row uses the v2 serialization: the v2 domain string, the v1 identity fields, then payloadScrambler as a big-endian 32-bit value. Desk profiles 11 to 16 (docs/DESK_PROFILES.md) are scrambled and name the clock-corrected receiver (receiver 1); they use the v3 serialization: the v3 domain string, the v1 identity fields, then payloadScrambler and receiver as big-endian 32-bit values. A row without a receiver field has the released receiver (0). The digests here were computed outside the C library; scratch/hw20k/desk_profile_identities.py computes the desk rows. CyrinxProfileV2Tests proves the C table agrees with this file.",
   "profiles": [
     {
       "id": 1,
@@ -341,6 +341,29 @@
       "payloadScrambler": 1,
       "receiver": 1,
       "identitySha256": "e372bc74088c032296cd8c465b6a97a379cdd246bd8bf32e8e001cb203de235e",
+      "identityScheme": "sha256/cyrinx-profile-identity-v3"
+    },
+    {
+      "id": 16,
+      "name": "Desk 16-QAM, narrow band, fast, from a comparison of seven signals between two phones on 2026-12-24",
+      "classification": 2,
+      "modulation": 2,
+      "codeRate": 1,
+      "lowFrequencyHz": 300.0,
+      "highFrequencyHz": 17000.0,
+      "fftSize": 8192,
+      "cyclicPrefix": 4096,
+      "sampleRate": 48000,
+      "pilotEvery": 8,
+      "symbolCount": 15,
+      "blockCount": 47,
+      "amplitude": 0.5,
+      "clipSigma": 3.3,
+      "chirpF0": 2000.0,
+      "chirpF1": 16000.0,
+      "payloadScrambler": 1,
+      "receiver": 1,
+      "identitySha256": "a5427df375e8f54acf37846ca17d790e10089ed2ce395d96e0f26441ebfa577d",
       "identityScheme": "sha256/cyrinx-profile-identity-v3"
     }
   ]

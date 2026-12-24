@@ -34,11 +34,11 @@ import Testing
         return cases
     }()
 
-    /// Every profile the transmitter accepts (the full registry, desk profiles 11 to 15
+    /// Every profile the transmitter accepts (the full registry, desk profiles 11 to 16
     /// included) has all six payload cases, so a newly registered profile joins every test here.
     @Test func everyRegisteredProfileAndBoundaryIsCovered() {
         let ids = StreamTX.registryIDs
-        #expect(ids.count == cyrinx_profile_v2_get_count_all() && ids.count >= 15)
+        #expect(ids.count == cyrinx_profile_v2_get_count_all() && ids.count >= 16)
         #expect(Self.cases.count == 6 * ids.count)
         #expect(Self.cases.filter { $0.length == 0 }.count == ids.count)
         #expect(Set(Self.cases.map(\.id)) == Set(ids))

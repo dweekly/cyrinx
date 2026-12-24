@@ -77,6 +77,7 @@ How each engine interaction is carried out:
 |---|---|
 | `PEER_FOUND` or `PEER_UPDATED` with no live connection | after the step, `CONNECT` with that peer handle. Both ends may ask; the engine elects (the endpoint whose request is answered is the initiator; on a crossing, the smaller wire id answers). A refused `CONNECT` is retried on the next report |
 | `cyrinx_link_send` | `SEND` with `arg0` = the transmit profile, `arg1` = `CYRINX_SESSION_SEND_RELIABLE` unless `CYRINX_LINK_SEND_BEST_EFFORT`, `value` = `256 << 32 \| blocks` (42 for profile 12, 11 for profile 14) |
+| `cyrinx_link_send_on` | the same `SEND`, only while the named connection is the active one; otherwise rejected with `NOT_CONNECTED` when `service` applies it, also when another connection has replaced it |
 | `cyrinx_link_cancel` | `CANCEL` on the engine's transfer id |
 | `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks. With no live connection it is rejected and changes nothing |
 | `TX_CONTROL` | queued in emission order; on the frame bearer sent as one frame with the control envelope below, on the MFSK bearer in the class the engine names (beacon or capability) |
@@ -94,7 +95,7 @@ How each engine interaction is carried out:
 |---|---|---|
 | Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
 | Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
-| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one thread of the caller's choosing |
+| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one thread of the caller's choosing |
 | Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
 
 Time is the sample clock: the larger of the frames captured (gaps included) and

@@ -43,6 +43,17 @@ enum BlockLoss {
     static func independent(_ perMille: UInt64) -> (inout TestRandom, Int) -> [Bool] {
         { random, count in (0..<count).map { _ in random.below(1000) >= perMille } }
     }
+
+    /// The first block of every frame fails its CRC, and so does each copy of it: a frame with room to
+    /// spare repeats its blocks, and then one lost copy loses nothing. For `VirtualAir.tamper`.
+    static func firstAndItsCopies(_: inout TestRandom, _ delivery: inout VirtualAir.BulkDelivery) {
+        let size = Int(delivery.blockBytes)
+        let first = delivery.bytes.prefix(size)
+        for index in delivery.valid.indices
+        where delivery.bytes[(index * size)...].prefix(size).elementsEqual(first) {
+            delivery.valid[index] = 0
+        }
+    }
 }
 
 /// The wire type of a session control message (low nibble of byte 0).
