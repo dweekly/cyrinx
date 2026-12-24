@@ -131,14 +131,12 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         try #require(link.establish())
         let (tag, _) = link.peerAddress(of: 1)
         let before = link.nodes[1].snapshot()
-        let malformed =
-            [
-                makeText(tag: tag, id: 0x8001, []),
-                makeText(tag: tag, id: 0x8001, [1, 2], length: 1),
-                makeText(tag: tag, id: 0x8001, [1, 2], length: 3),
-                makeText(tag: tag, id: 0x8001, [1], flags: 2),
-                makeText(tag: tag, id: 0x8001, [1], service: 9),
-            ] + [makeText(tag: tag, id: 0x8000, [1]), makeText(tag: 0, id: 0x8001, [1])]
+        var malformed = [makeText(tag: tag, id: 0x8001, []), makeText(tag: 0, id: 0x8001, [1])]
+        malformed.append(makeText(tag: tag, id: 0x8001, [1, 2], length: 1))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1, 2], length: 3))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1], flags: 2))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1], service: 9))
+        malformed.append(makeText(tag: tag, id: 0x8000, [1]))
         for bytes in malformed { link.inject(1, control: bytes) }
         #expect(
             link.nodes[1].snapshot().control_rejected == before.control_rejected + UInt64(malformed.count))
