@@ -31,11 +31,11 @@ library instead is planned for 3.0.
 | Adapter | `apple/CyrinxChatLive`, `LiveChatTransportClient` over a `LinkPort` | `android/app/.../live/LiveChatTransportClient.kt` over a `LinkPort` |
 | Link | `CLinkPort` over `cyrinx_link_t`; `MacLiveLink` on the default devices through `LiveLinkAudioIO` | `LiveLinkPort` over cyrinx-audio's `LiveLink` and `LiveLinkAudio` (built in place from `Apps/HIL/android/cyrinx-audio`) |
 | Profiles | transmit 12, receive 14 | transmit 14, receive 12, stereo unprocessed capture |
-| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | `-e chat.simulated false`, debuggable builds only |
+| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | "Chat by sound" on the start screen (debug and preview builds), or `-e chat.simulated false` from a computer (debuggable builds only) |
 | Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
-| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug manifest only, removed from the release manifest |
-| Trusted launch | the app's own launch arguments | debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
-| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | leaving the app ends the session |
+| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug and preview builds, removed from the release manifest |
+| Trusted launch | the app's own launch arguments | the person's tap, through the `.SoundChat` alias that other apps cannot start; from a computer: debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
+| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | the session ends about 10 s after leaving the app (up to 120 s after opening a system screen such as the picture picker), and its last sound plays out |
 | Without a window | `chat-live-peer` (same model and adapter) | none |
 
 The simulated pair stays the default on both platforms, and its golden traces
@@ -162,7 +162,16 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
-By hand: launch the Mac app with `-chat.simulated false` (it asks for the
+To try the Android app, you need an Android phone and a Mac running Cyrinx Chat in live mode, built from
+this repository (below). **Two Android phones can't chat with each other yet**: neither listens for the
+format the other sends. To install the phone's app without a computer: open the latest successful
+`linux-gates` run on `main` in this repository's Actions tab, sign in to GitHub, download
+`cyrinx-chat-android-preview`, unpack it, open the APK on an Android phone (9 or newer) and allow the
+installation. Tap "Chat by sound" and allow the microphone. Nothing listens or plays before that tap.
+GitHub's machine signs each build with its own debug key, so uninstall the old one before installing a
+new one if Android refuses it. It is an experiment, not a release.
+
+By hand from a computer: launch the Mac app with `-chat.simulated false` (it asks for the
 microphone first) and the phone app with
 `adb shell setprop debug.cyrinx.chat.live 1` then
 `adb shell am start -n com.dweekly.cyrinx.chat.app/.LiveLaunch --es chat.simulated false`

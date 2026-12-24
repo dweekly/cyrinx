@@ -83,6 +83,8 @@ class TransmitStream(
         engine.bind(buffer, render.encoding, options.writeFrames)
     }
 
+    private var underrunsAtStart = -1
+
     @Synchronized
     fun start() {
         check(state == State.NEW) { "start from $state" }
@@ -90,6 +92,8 @@ class TransmitStream(
         controlDone = CountDownLatch(1)
         state = State.RUNNING
         controlThread = Thread(::controlLoop, "cyrinx-tx-control").also { it.start() }
+        // Before playback starts: an underrun ahead of the first write counts too.
+        underrunsAtStart = render.underrunCount()
         render.start()
         writerThread = Thread(::writerLoop, "cyrinx-tx-writer").also { it.start() }
     }
@@ -174,7 +178,7 @@ class TransmitStream(
         val cpu = options.threadCpuNanos
         val cpuStart = cpu()
         val frames = options.writeFrames
-        var lastUnderruns = -1
+        var lastUnderruns = underrunsAtStart
         try {
             while (running.get()) {
                 if (render.consumeRouteChange()) {

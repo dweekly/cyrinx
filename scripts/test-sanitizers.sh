@@ -173,8 +173,11 @@ if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
 fi
 
 # How many Swift Testing tests must run: a file compiled out by `#if`, or a suite the filter
-# misses, would otherwise go unnoticed.
-expected="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
+# misses, would otherwise go unnoticed. Tests in an `#if os(iOS)` block are not counted: neither macOS
+# nor Linux compiles them.
+expected="$(for file in $files; do
+    awk '/^ *#if os\(iOS\)$/ { ios = 1 } !ios { print } /^ *#endif/ { ios = 0 }' "Tests/CyrinxTests/$file"
+done | grep -c '@Test')"
 # The same for the older XCTest tests, counted only in the files that import XCTest.
 expected_xctest="$(for file in $files; do
     if grep -qx 'import XCTest' "Tests/CyrinxTests/$file"; then cat "Tests/CyrinxTests/$file"; fi

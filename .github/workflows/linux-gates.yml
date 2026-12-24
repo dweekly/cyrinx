@@ -180,7 +180,7 @@ jobs:
         run: scripts/ci/step.sh envelope-oracle .venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test
       - name: Chat (chatkit check, JVM-17 consumer, app unit tests, debug build)
         working-directory: Apps/Chat/android
-        run: ../../../scripts/ci/step.sh chat-gradle ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug
+        run: ../../../scripts/ci/step.sh chat-gradle ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug :app:assemblePreview
       - name: HIL (unit tests, debug build)
         working-directory: Apps/HIL/android
         run: ../../../scripts/ci/step.sh hil-gradle ./gradlew --no-daemon testDebugUnitTest assembleDebug
@@ -197,6 +197,13 @@ jobs:
             -e Apps/Chat/android/app -e Apps/HIL/android/app || true)
           scripts/ci/step.sh android-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
             "${required[@]}" "${others[@]/%//build/test-results}"
+      - name: Keep the chat app to install by hand (Apps/Chat/LIVE.md)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cyrinx-chat-android-preview
+          path: Apps/Chat/android/app/build/outputs/apk/preview/app-preview.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep logs and Gradle reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

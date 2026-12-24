@@ -20,7 +20,6 @@ import com.dweekly.cyrinx.audio.NativeTxEngine
 import com.dweekly.cyrinx.audio.PcmCapture
 import com.dweekly.cyrinx.audio.ReceiveOptions
 import com.dweekly.cyrinx.audio.ReceiveStream
-import com.dweekly.cyrinx.audio.RenderRequest
 import com.dweekly.cyrinx.audio.RxEvent
 import com.dweekly.cyrinx.audio.RxLimits
 import com.dweekly.cyrinx.audio.TransmitOptions
@@ -313,7 +312,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
             tailSamples = intent.getIntExtra("tail_samples", 24_000),
         )
         val render = when (sinkName) {
-            "speaker" -> AudioTrackRender.open(RenderRequest(profile.sampleRate))
+            "speaker" -> AudioTrackRender.open(renderRequest(intent, profile.sampleRate))
             "file" -> FilePcmRender(AppFiles.resolve(context.filesDir, "$outName.f32"), profile.sampleRate, pace = intent.getFloatExtra("pace", 4f).toDouble())
             // Discards samples and times each writer-loop pass (C3-10 gate evidence; not audio).
             "null" -> NullTimingRender(profile.sampleRate, pace = intent.getFloatExtra("pace", 20f).toDouble())

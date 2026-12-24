@@ -21,7 +21,7 @@ import java.io.File
  * parameters rather than baked in). Tests construct [ChatViewModel] directly,
  * never through this factory -- see ChatViewModelTest.
  *
- * Live mode (`chat.simulated false`) gets a live transport factory only in debuggable builds
+ * Live mode (`chat.simulated false`) gets a live transport factory only after a trusted launch
  * (Apps/Chat/LIVE.md); its bench extras ([LiveChatBench]) write a result file in the app's files
  * directory and log one `chat live` line under [LOG_TAG].
  */
@@ -34,7 +34,7 @@ class ChatViewModelFactory(
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
         val app = context?.applicationContext
-        val liveAllowed = app != null && isDebuggable(app) && liveTrusted
+        val liveAllowed = app != null && liveTrusted
         @Suppress("UNCHECKED_CAST")
         return ChatViewModel(
             config,
