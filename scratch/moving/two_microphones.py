@@ -27,7 +27,7 @@ OWN = rooms._rng
 
 def pair(wave, room):
     first = rooms.render(wave, room)
-    rooms._rng = lambda r, purpose: OWN(r, purpose) if purpose == MOTION else np.random.default_rng([100 + purpose, r.seed])
+    rooms._rng = lambda r, purpose: np.random.default_rng([purpose if purpose == MOTION else purpose + 100, r.seed])
     try:
         second = rooms.render(wave, replace(room, mic=(room.mic[0] + .1, *room.mic[1:])))
     finally:
