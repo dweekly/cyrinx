@@ -156,7 +156,7 @@ typedef struct session_connection {
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
     uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
-    uint64_t hold_until;        /* initiator: no turn transmission before this tick */
+    uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
@@ -244,6 +244,7 @@ struct cyrinx_session_engine {
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
     uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
+    uint64_t heard_in_tx;  /* the same, for what was heard since our last frame was handed over */
     uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
                               nobody; else 0 */
     bool greeting_crossed; /* that greeting may have crossed our own last one */
@@ -351,6 +352,8 @@ struct cyrinx_session_engine {
 /* Shared helpers, defined in cyrinx_session.c. */
 uint64_t session_add_ticks(uint64_t now, uint64_t ticks);
 uint64_t session_issue_token(cyrinx_session_engine_t *session);
+/* A frame of ours is being handed over: the token its TX_DONE will name. */
+void session_begin_tx(cyrinx_session_engine_t *session);
 uint64_t session_jitter(cyrinx_session_engine_t *session, uint64_t span);
 uint64_t session_next_random(cyrinx_session_engine_t *session);
 /* Request an effect; returns it for the caller to fill in (a scratch effect,
@@ -452,7 +455,9 @@ uint32_t session_transfer_bundle_write(cyrinx_session_engine_t *session, const s
 void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t length);
 uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
-/* Something is queued for the peer: the next turn should be a full one. */
+/* The application has a message under way. */
+bool session_transfer_queued(const cyrinx_session_engine_t *session);
+/* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);

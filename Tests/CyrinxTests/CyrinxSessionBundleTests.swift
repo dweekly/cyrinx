@@ -45,6 +45,41 @@ func bundleParts(_ bytes: [UInt8]) -> [[UInt8]] {
         #expect(link.air.frames[before].bytes == bundle(sent) && sent[1].count == 16)
     }
 
+    @Test("What each application sends on being told of the connection goes in its first transmission")
+    func firstReplyCarriesTheText() throws {
+        for answers in [true, false] {
+            let link = try flaggedLink(seed: 28, flags: CYRINX_SESSION_BUNDLE)
+            let (air, texts) = (link.air, [[UInt8]([1, 2]), [3]])
+            var (began, sent): ([UInt64], [UInt64]) = ([0, 0], [0, 0])
+            air.afterEvent = { [unowned link] node in
+                let connection = link.nodes[node].snapshot().connection
+                guard connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue, began[node] == 0 else {
+                    return
+                }
+                began[node] = link.air.now
+                link.connection[node] = connection.id
+                if node == 0 || answers { sent[node] = link.send(node, texts[node], reliable: true).handle }
+            }
+            defer { air.afterEvent = { _ in } }
+            try #require(link.establish())
+            link.run(until: air.now + 60_000) { link.settled }
+            let first = try #require(
+                air.frames.firstIndex { bundleParts($0.bytes).map(wireType).contains(11) })
+            let frames = air.frames[first...].prefix(3)
+            #expect(link.transfer(0, sent[0])?.outcome == confirmed)
+            if answers {
+                #expect(
+                    link.transfer(1, sent[1])?.outcome == confirmed && link.claimed == [[[3]], [[1, 2]]])
+                #expect(types(link, after: first).prefix(3) == [[11, 4], [8, 11, 6], [8, 4]])
+            } else {
+                // With nothing to say the receipt goes after the moment kept for it.
+                #expect(types(link, after: first).prefix(2) == [[11, 4], [8, 6]])
+                let wait = try #require(frames.dropFirst().first).start - began[1]
+                #expect(wait == 300)
+            }
+        }
+    }
+
     @Test("What does not fit beside a text goes in a frame of its own; the longest bundle is 248 bytes")
     func theLongestBundle() throws {
         // 1 + 17 for the turn + 11 around the text leaves 219 bytes.
