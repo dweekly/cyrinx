@@ -205,6 +205,7 @@ public final class StreamTransmitter {
     let context: OpaquePointer
     public let configuration: Configuration
 
+    /// Creates the C transmitter. Throws when a configuration value is out of range or memory runs out.
     public init(configuration: Configuration = Configuration()) throws(StreamStatusError) {
         var raw = configuration.raw
         var created: OpaquePointer?
@@ -270,6 +271,7 @@ public final class StreamTransmitter {
         return Event(raw)
     }
 
+    /// Counters and sizes at this moment.
     public func snapshot() throws(StreamStatusError) -> Snapshot {
         var raw = cyrinx_stream_tx_snapshot_t()
         raw.struct_size = CYRINX_STREAM_TX_SNAPSHOT_V1_SIZE
@@ -369,6 +371,7 @@ public final class StreamReceiver {
         /// The samples handed to the decoder. They include some around the frame when those were
         /// available.
         public let windowStartSample: UInt64
+        /// One past the last sample handed to the decoder.
         public let windowEndSample: UInt64
         /// The whole frame's bytes, damaged blocks included: use only the blocks whose `blockValidity`
         /// is 1. Empty when decoding failed.
@@ -382,15 +385,22 @@ public final class StreamReceiver {
         /// Error vector magnitude as a fraction: the error on the pilot tones, whose values are known.
         /// Lower is cleaner, but after a failed decode it can be 0 and means nothing.
         public let evmRMS: Double
+        /// Error on the pilot tones set aside for choosing between microphones, with the first microphone
+        /// alone. It is infinite when they
+        /// were not compared, as with one microphone.
         public let primaryHoldoutPilotRMS: Double
+        /// Error on the same pilot tones with both microphones combined; also infinite when not compared.
         public let mrcHoldoutPilotRMS: Double
+        /// SHA-256 digest of the settings of the profile used, 32 bytes.
         public let profileIdentitySHA256: [UInt8]
     }
 
     /// A discontinuity (`CYRINX_STREAM_RX_EVENT_GAP`): samples `[startSample, endSample)` are
     /// missing or invalid.
     public struct Gap: Sendable, Equatable {
+        /// How many times the receiver had been reset.
         public let generation: UInt32
+        /// Event number within that generation, from 0. Frames and gaps share the numbering.
         public let sequence: UInt64
         public let startSample: UInt64
         public let endSample: UInt64
@@ -398,6 +408,7 @@ public final class StreamReceiver {
         public let causes: UInt32
     }
 
+    /// What `drain` returns.
     public enum Event: Sendable, Equatable {
         case frame(Frame)
         case gap(Gap)
@@ -422,9 +433,13 @@ public final class StreamReceiver {
         public let consumerPosition: UInt64
         /// Pushes that lost samples because the space for waiting samples was full.
         public let overflowEvents: UInt64
+        /// Sample frames those pushes lost.
         public let overflowDroppedSamples: UInt64
+        /// Calls to `declareGap` since the last reset, those with 0 missing frames included.
         public let declaredGaps: UInt64
+        /// Sample frames those calls declared missing.
         public let declaredGapSamples: UInt64
+        /// Frame events queued since the last reset, including frames that failed to decode.
         public let framesDelivered: UInt64
         /// Possible frames given up before they could be decoded, usually because of a gap.
         public let framesAbandoned: UInt64
@@ -432,7 +447,9 @@ public final class StreamReceiver {
         /// Most sample frames ever waiting for `process`.
         public let ingressHighWaterFrames: UInt64
         public let historyCapacityFrames: UInt64
+        /// Most sample frames kept at once since the last reset, for finding and decoding a frame.
         public let historyHighWaterFrames: UInt64
+        /// Most events waiting for `drain` at once since the last reset.
         public let eventQueueHighWater: UInt64
         /// Memory allocated when the receiver was created.
         public let contextBytes: UInt64
@@ -478,7 +495,9 @@ public final class StreamReceiver {
         case overflowed
     }
 
+    /// What `process()` did.
     public enum ProcessOutcome: Sendable, Equatable {
+        /// Everything available was processed. Samples that earlier pushes lost are reported as gaps.
         case consumedAll
         /// `CYRINX_STATUS_ERR_BUSY`: the event queue is full; drain, then process again.
         case eventQueueFull
@@ -490,6 +509,7 @@ public final class StreamReceiver {
     private var payloadBuffer: [UInt8]
     private var validityBuffer: [UInt8]
 
+    /// Creates a receiver for one profile. Throws when a value is out of range or memory runs out.
     public init(profile: BatchPHY.Profile, configuration: Configuration = Configuration())
         throws(StreamStatusError)
     {
@@ -598,6 +618,7 @@ public final class StreamReceiver {
                 profileIdentitySHA256: withUnsafeBytes(of: raw.profile_identity_sha256) { Array($0) }))
     }
 
+    /// Counters and sizes at this moment.
     public func snapshot() throws(StreamStatusError) -> Snapshot {
         var raw = cyrinx_stream_rx_snapshot_t()
         raw.struct_size = CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE

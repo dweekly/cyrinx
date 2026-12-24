@@ -77,7 +77,8 @@ class LiveChatTransportClient(
     private val outgoing = ArrayList<Outgoing>()
     /** The ids of every message shown. Never forgotten: a repeat would make two rows with one key. */
     private val deliveredIds = HashSet<String>()
-    private val lastDelivered = HashMap<String, Long>()
+    /** By connection. Earlier ones are kept for messages that are still to be reported. */
+    private val lastDelivered = HashMap<Long, Long>()
     private val dropped = LinkedHashMap<String, Int>()
     private val inbound = ArrayList<InboundRecord>()
     private var inboundTransfersLost = 0
@@ -297,11 +298,11 @@ class LiveChatTransportClient(
         for (m in outgoing) {
             if (m.cancelRequested && !m.cancelQueued && m.transfer != 0L && !m.terminal) m.cancelQueued = port.cancel(m.transfer)
         }
-        // Complete messages, also those whose events were lost to a full event queue.
+        // Complete messages whose events were lost to a full event queue.
         while (true) {
             val (transfer, _) = port.mailboxPeek() ?: break
             val bytes = port.claim(transfer) ?: break
-            deliver(bytes, transfer)
+            deliver(bytes, transfer, connectionPeer, scopeConnection)
         }
     }
 
@@ -326,8 +327,15 @@ class LiveChatTransportClient(
             LinkCodes.EVENT_TRANSFER ->
                 if (e.direction == LinkCodes.DIRECTION_OUTBOUND) {
                     handleOutbound(e)
-                } else if (e.state == LinkCodes.TRANSFER_TERMINAL && e.outcome != LinkCodes.OUTCOME_RECEIVED) {
-                    inboundTransfersLost += 1
+                } else if (e.state == LinkCodes.TRANSFER_TERMINAL) {
+                    if (e.outcome == LinkCodes.OUTCOME_RECEIVED) {
+                        // Checked against the connection it came over, which may already have ended: the
+                        // link reports the end first when both fall in one service, or when its mailbox
+                        // was full.
+                        port.claim(e.transfer)?.let { deliver(it, e.transfer, e.peerWireId, e.connection) }
+                    } else {
+                        inboundTransfersLost += 1
+                    }
                 }
             LinkCodes.EVENT_COMMAND_REJECTED -> {
                 val message = outgoing.firstOrNull { it.command != 0L && it.command == e.command }
@@ -367,7 +375,6 @@ class LiveChatTransportClient(
                     // A new connection is a new sequence scope at both ends.
                     scopeConnection = e.connection
                     nextSequence = 1
-                    lastDelivered.clear()
                 }
                 connectionPeer = e.peerWireId
                 observePeer(e.peerWireId, e.tick)
@@ -413,8 +420,9 @@ class LiveChatTransportClient(
         emit { ChatEvent.MessageStatusChanged(it, message.idHex, status) }
     }
 
-    /** A complete message from the mailbox: hostile until the decoder and the checks accept it. */
-    private fun deliver(bytes: ByteArray, transfer: Long) {
+    /** A complete message from the mailbox: hostile until the decoder and the checks accept it.
+     * [peer] and [scope] are the peer and the connection it came over. */
+    private fun deliver(bytes: ByteArray, transfer: Long, peer: Long?, scope: Long?) {
         fun drop(cause: String) {
             dropped[cause] = (dropped[cause] ?: 0) + 1
         }
@@ -426,14 +434,13 @@ class LiveChatTransportClient(
             } catch (e: ChatEnvelopeError) {
                 return drop("envelope.${e.errorName}")
             }
-        val peer = connectionPeer
-        if (peer == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
+        if (peer == null || scope == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
         val idHex = envelope.messageId.toHexString()
         if (idHex in deliveredIds) return drop("duplicate")
         // An id already used by one of our own messages would make two rows with one key.
         if (outgoing.any { it.idHex == idHex }) return drop("idCollision")
         val sender = envelope.senderId.toHexString()
-        val last = lastDelivered[sender] ?: 0L
+        val last = lastDelivered[scope] ?: 0L
         // Sequences are unsigned 64-bit on the wire.
         if (java.lang.Long.compareUnsigned(envelope.sequence, last) <= 0) return drop("staleSequence")
         // A forged envelope with a huge sequence would make every later real one stale.
@@ -442,7 +449,7 @@ class LiveChatTransportClient(
             // Nothing below this layer retransmits: a skipped sequence will not arrive later.
             emit { ChatEvent.MessageGap(it, last + 1, envelope.sequence - 1) }
         }
-        lastDelivered[sender] = envelope.sequence
+        lastDelivered[scope] = envelope.sequence
         deliveredIds += idHex
         inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, transfer)
         val message =
