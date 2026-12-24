@@ -106,6 +106,8 @@ class ChatViewModel(
     private val liveBench: LiveChatBench? = null,
     private val liveResultWriter: (name: String, json: String) -> Boolean = { _, _ -> false },
     private val liveLog: (String) -> Unit = {},
+    /** Prepares a picture from the app's files directory for the bench. */
+    private val liveBenchPicture: (name: String) -> ChatPicture? = { null },
     /** Whether the system's own decoder can show a received picture. */
     canDecodePicture: (ChatPicture) -> Boolean = ChatPictureImages::canDecode,
 ) : ViewModel() {
@@ -440,9 +442,23 @@ class ChatViewModel(
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
             }
-            liveBench?.run(uiState, client, { text -> send(text) }, { pictures.command.withLock { client.disconnect() } }, liveResultWriter, liveLog)
+            liveBench?.run(uiState, client, benchSender, { pictures.command.withLock { client.disconnect() } }, liveResultWriter, liveLog)
         }
     }
+
+    private val benchSender =
+        object : LiveChatBench.Sender {
+            override suspend fun text(body: String) = send(body)
+
+            override suspend fun card(contact: ChatContact) = send(ChatContent.Contact(contact))
+
+            override suspend fun picture(file: String): String? {
+                val recipient = pictures.peer ?: return null
+                val before = uiState.value.pictureRows.map { it.id }.toSet()
+                sendPicture(liveBenchPicture(file) ?: return null, recipient)
+                return uiState.value.pictureRows.firstOrNull { it.direction == ChatMessage.Direction.OUTGOING && it.id !in before }?.id
+            }
+        }
 
     /** Live mode could not start (permission denied, no audio): shown as a disconnected reason. */
     fun liveUnavailable(reason: String) {

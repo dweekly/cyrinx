@@ -2,6 +2,7 @@ package com.dweekly.cyrinx.chat.app
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -47,6 +48,12 @@ class ChatViewModelFactory(
             liveBench = if (liveAllowed) liveBench else null,
             liveResultWriter = { name, json -> app != null && writeResult(app, name, json) },
             liveLog = { line -> Log.i(LOG_TAG, line) },
+            liveBenchPicture = { name ->
+                app?.let {
+                    val file = Uri.fromFile(File(it.filesDir, name))
+                    ChatPictureImages.encode(it.contentResolver, file, ChatPictureImages.Size.SMALL)
+                }
+            },
         ) as T
     }
 
