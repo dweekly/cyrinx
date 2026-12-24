@@ -416,10 +416,12 @@ enum AudioSessionPolicy {
         let source = port.selectedDataSource
         let detail =
             source.map { " [\($0.name), \($0.selectedPolarPattern?.rawValue ?? "no pattern")]" } ?? ""
-        return AudioDeviceDescription(
+        var description = AudioDeviceDescription(
             name: port.name + detail, uid: port.uid, sampleRate: state.sampleRate,
             channelCount: state.inputChannels, stereoChannels: state.inputChannels >= 2 ? [0, 1] : [],
             transport: port.kind.name)
+        description.source = source.map { "\($0.id) \($0.selectedPolarPattern?.rawValue ?? "none")" }
+        return description
     }
 
     /// The output as a device description: the built-in speaker at the granted rate and channel

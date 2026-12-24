@@ -235,6 +235,7 @@
 
         func state() -> SessionState {
             let session = self.session
+            let route = session.currentRoute  // read once, so inputs and outputs belong together
             var echo: Bool?
             if #available(iOS 18.2, *) { echo = session.isEchoCancelledInputEnabled }
             return SessionState(
@@ -249,8 +250,8 @@
                 outputChannels: session.outputNumberOfChannels,
                 maximumInputChannels: session.maximumInputNumberOfChannels,
                 maximumOutputChannels: session.maximumOutputNumberOfChannels,
-                inputs: session.currentRoute.inputs.map(Self.port),
-                outputs: session.currentRoute.outputs.map(Self.port),
+                inputs: route.inputs.map(Self.port),
+                outputs: route.outputs.map(Self.port),
                 availableInputs: (session.availableInputs ?? []).map(Self.port),
                 outputVolume: Double(session.outputVolume), otherAudioPlaying: session.isOtherAudioPlaying,
                 recordPermission: Self.permission(), echoCancelledInput: echo)

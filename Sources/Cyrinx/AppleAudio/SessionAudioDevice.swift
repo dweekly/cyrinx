@@ -78,10 +78,8 @@
         private let unit: any SessionAudioUnit
         private let watch = AudioSessionWatch()
         private let claim: Int
-        /// The device has held a claim since it was last relinquished.
-        private var claimed = false
-        /// The owner's epoch when the device last began to acquire the session.
-        private var epoch = 0
+        /// IO has run on the claim held now: the link may repair a session it shares.
+        private var hasRun = false
         /// The route as last configured. One that differs is configured again.
         private var route: SessionRouteSignature?
         /// The routes that `defaultInput` and `defaultOutput` described.
@@ -103,10 +101,10 @@
             owner.unregister(claim)
         }
 
-        var interruption: StreamAudioInterruption {
-            claimed && !owner.holds(claim) ? owner.interruption : .none
-        }
-        var interruptedWhileStarting: Bool { owner.epoch != epoch || interruption == .active }
+        var interruption: StreamAudioInterruption { owner.interruption(claim) }
+        func forgetInterruption() { owner.forgetInterruption(claim) }
+        var needsRestart: Bool { SessionRouteSignature(owner.control.state()) != route }
+        var retriesRestart: Bool { true }
 
         func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription? {
             let state = try configured()
@@ -136,12 +134,14 @@
 
         /// Acquires the session when the device holds no valid claim, or when its route changed.
         private func configured() throws(StreamAudioError) -> SessionState {
-            let held = owner.holds(claim)
-            let state = owner.control.state()
-            if held, SessionRouteSignature(state) == route { return state }
-            epoch = owner.epoch
-            let grant = try owner.acquire(claim, settings, reconfigure: held)
-            (report, epoch, claimed) = (grant.report, grant.epoch, true)
+            if owner.holds(claim) {
+                let state = owner.control.state()
+                if SessionRouteSignature(state) == route { return state }
+            } else {
+                hasRun = false
+            }
+            let grant = try owner.acquire(claim, settings, repairs: hasRun)
+            report = grant.report
             route = SessionRouteSignature(grant.state)
             return grant.state
         }
@@ -173,6 +173,8 @@
                 stop()
                 throw error
             }
+            hasRun = true
+            owner.confirmRunning(claim)
         }
 
         func stop() {
@@ -180,16 +182,16 @@
             unit.stop()
         }
 
-        func release() {
+        func yield() {
             stop()
-            owner.release(claim)
+            owner.yield(claim)
         }
 
         func relinquish() {
             stop()
             watch.detach()
             owner.release(claim)
-            claimed = false
+            hasRun = false
         }
     }
 #endif

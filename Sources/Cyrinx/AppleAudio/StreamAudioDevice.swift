@@ -18,18 +18,25 @@
             throws(StreamAudioError)
         /// Stops IO. When it returns no capture or render call is in progress or will start.
         func stop()
-        /// The interruption that took this device's audio away, until it starts again.
+        /// The interruption that took this device's audio away, until it starts again or is
+        /// relinquished.
         var interruption: StreamAudioInterruption { get }
-        /// Whether an interruption is in progress, or began since the device last began to acquire
-        /// its audio, so that a failure to start is the interruption's doing.
-        var interruptedWhileStarting: Bool { get }
+        /// The caller starts the link, whatever an interruption said about resuming. Without this
+        /// a device starts after an interruption only when it ended with the hint to resume.
+        func forgetInterruption()
+        /// Whether a route or device notice still applies: false when the device already runs on
+        /// the current route.
+        var needsRestart: Bool { get }
+        /// Whether to try a failed restart once more, because the route may change again while IO
+        /// is stopped without a notice.
+        var retriesRestart: Bool { get }
         /// Latencies the platform reports for the running route, if any.
         func latency() -> StreamAudioLatency?
         /// What the iOS audio session granted; nil on macOS.
         func sessionReport() -> AudioSessionReport?
         /// Gives the audio session back (iOS) but keeps reporting its events, so that a link that
         /// could not restart hears when an interruption ends. IO is stopped.
-        func release()
+        func yield()
         /// Gives up any system audio resource kept between stop and start (iOS: deactivates the
         /// audio session so other apps' audio may resume). Called when the caller stops or closes
         /// the link, not on internal restarts.
@@ -38,8 +45,10 @@
 
     extension StreamAudioDevice {
         var interruption: StreamAudioInterruption { .none }
-        var interruptedWhileStarting: Bool { false }
-        func release() {}
+        func forgetInterruption() {}
+        var needsRestart: Bool { true }
+        var retriesRestart: Bool { false }
+        func yield() {}
         func latency() -> StreamAudioLatency? { nil }
         func sessionReport() -> AudioSessionReport? { nil }
         func relinquish() {}

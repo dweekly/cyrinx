@@ -209,14 +209,15 @@
         public func start() throws(StreamAudioError) -> StreamAudioRoute {
             guard state != .closed else { throw .notRunning }
             // An interruption nobody has handled yet means the link is not running after all.
-            if state == .running, let pump { handleInterruption(pump: pump) }
+            if state == .running, device.interruption != .none { interrupt() }
             if state == .running { return route! }
             if state == .interrupted, let pump {
                 // The caller may always try: the system does not promise to say that an
                 // interruption ended. When it fails the link still hears of the end.
                 _ = pump.takeNotices()
+                device.forgetInterruption()
                 do throws(StreamAudioError) { return try startAgain(pump: pump) } catch {
-                    device.release()
+                    device.yield()
                     throw error
                 }
             }
@@ -441,41 +442,45 @@
                 if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
                 // An interruption handled in this pass has already stopped IO, or restarted it on
                 // the current route: a second restart would only break the audio again.
-                if state == .running, !handled { restart(pump: pump) }
+                if state == .running, !handled, device.needsRestart { restart(pump: pump) }
             }
         }
 
         /// Follows an interruption that took the device's audio away. Returns whether that stopped
         /// or restarted IO: a notice about one that `start()` already resolved changes nothing.
-        @discardableResult
         private func handleInterruption(pump: StreamAudioPump) -> Bool {
             guard state == .running || state == .interrupted else { return false }
             let interruption = device.interruption
             if interruption == .none { return false }
-            if state == .running { interruptions += 1 }
             if interruption == .ended(resume: true) {
+                if state == .running { interruptions += 1 }
                 restart(pump: pump)
                 return true
             }
             // Still interrupted, or ended without the hint to resume, which leaves the link
             // interrupted until the caller starts it.
             guard state == .running else { return false }
+            interrupt()
+            return true
+        }
+
+        /// Stops a running link that lost its audio.
+        private func interrupt() {
+            interruptions += 1
             stopDevice()
             transition(.interrupted)
-            return true
         }
 
         /// Restarts IO after a route change or an interruption. A route the contexts cannot use
         /// stops the link with `failed`; nothing adapts silently. A restart that an interruption
-        /// prevented leaves the link interrupted, so that its end resumes it. Another failure is
-        /// tried once more: the route may have changed again while IO was stopped.
+        /// prevented leaves the link interrupted, so that its end resumes it.
         private func restart(pump: StreamAudioPump) {
-            for last in [false, true] {
+            for last in device.retriesRestart ? [false, true] : [true] {
                 do throws(StreamAudioError) {
                     _ = try startAgain(pump: pump)
                     return
                 } catch {
-                    if device.interruptedWhileStarting { return transition(.interrupted) }
+                    if device.interruption != .none { return transition(.interrupted) }
                     if last {
                         transition(.failed("route: \(error)"))
                         device.relinquish()
