@@ -176,6 +176,48 @@ import Testing
         #expect(try #require(heard.awaiting.last) <= sent[0].end + 960)
     }
 
+    /// One microphone hears a frame badly, the other whole but later. What the first one gives is no reason
+    /// to pass over the second one's copy.
+    @Test func aCleanerCopyAfterOneReadInPartIsRead() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [2], silence: 0)
+        let late = 5_200
+        var near = clean
+        var rng = SRX.Rng(state: 7)
+        for i in sent[0].start..<sent[0].end { near[i] += 0.08 * rng.unit() }
+        let far = [Float](repeating: 0, count: late) + clean.dropLast(late)
+        let frames = try Self.listen(profiles, near, second: far).frames
+        #expect(frames.map(\.profile) == [16, 16])
+        #expect(frames.map(\.start) == [sent[0].start, sent[0].start + late])
+        let first = try #require(frames.first).blocksOk
+        #expect(first > 0 && first < 47, "the first copy was meant to be read in part")
+        #expect(frames.last?.payload == sent[0].payload)
+    }
+
+    /// Sixteen chirps far quieter than the frame, all still listed for a longer length, do not push it out.
+    @Test func quietChirpsDoNotPushOutALoudFrame() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [2], silence: 0)
+        let chirp = clean[sent[0].start..<(sent[0].start + Int(CYRINX_BULK_CHIRP_LEN))]
+        let faint = chirp.map { $0 * 0.001 } + [Float](repeating: 0, count: 1_000)
+        var rng = SRX.Rng(state: 3)
+        /* Not quite as clean as the faint ones: that is what used to decide. */
+        let loud = clean[sent[0].start...].map { $0 + 0.002 * rng.unit() }
+        let lead = [Float](repeating: 0, count: 9_000) + (0..<16).flatMap { _ in faint }
+        let frames = try Self.listen(profiles, lead + loud).frames
+        #expect(frames.filter { $0.blocksOk > 0 }.map(\.payload) == [sent[0].payload])
+    }
+
+    /// A gap behind a whole frame does not make it longer.
+    @Test(arguments: 0...3, [100, 500])
+    func aFrameEndsWhereItsProfileSaysAlsoBeforeAGap(index: Int, after: Int) throws {
+        let profiles = try Self.family()
+        let (air, sent) = try Self.air(profiles, order: [index], silence: 0)
+        let frames = try Self.listen(profiles, air, gapAt: sent[0].end + after).frames
+        #expect(frames.map(\.payload) == sent.map(\.payload))
+        #expect(frames.map(\.end) == sent.map(\.end))
+    }
+
     /// Two guards a few samples apart could be read as each other, and so could two profiles that differ
     /// only in how loud they are.
     @Test func profilesThatCouldBeMistakenForEachOtherAreRefused() throws {
@@ -194,6 +236,20 @@ import Testing
                 cyrinx_test_stream_rx_create_shapes([short, other], 2, 0, &config, &handle)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         }
+    }
+
+    /// The event names the profile by its number, so two may not share one.
+    @Test func profilesWithTheSameNumberAreRefused() throws {
+        let short = try #require(SRX.profile(17))
+        var other = try #require(SRX.profile(18))
+        other.id = short.id
+        other.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        #expect(C3V2.restamp(&other) == CYRINX_STATUS_OK)
+        var config = SRX.config(channels: 1)
+        var handle: OpaquePointer?
+        #expect(
+            cyrinx_test_stream_rx_create_shapes([short, other], 2, 0, &config, &handle)
+                == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
     /// With the same guard and coding, one symbol more or less is enough to tell them apart.
@@ -239,6 +295,7 @@ extension CyrinxStreamRXShapesTests {
     struct Heard: Equatable {
         var profile: UInt32
         var start: Int
+        var end: Int
         var blocksOk: UInt32
         var payload: [UInt8]
         /// Samples pushed when it was reported.
@@ -271,7 +328,7 @@ extension CyrinxStreamRXShapesTests {
             frames.append(
                 Heard(
                     profile: event.profile_id, start: Int(event.frame_start_sample),
-                    blocksOk: event.blocks_ok,
+                    end: Int(event.frame_end_sample), blocksOk: event.blocks_ok,
                     payload: Array(payload.prefix(Int(event.payload_bytes))), at: at))
         }
     }
@@ -279,10 +336,12 @@ extension CyrinxStreamRXShapesTests {
     /// Pushes `air` `chunk` samples at a time and collects frames, and the sample counts at which one was
     /// awaited.
     static func listen(
-        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil, chunk: Int = 480,
-        follow: UInt32 = 0
+        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], second: [Float]? = nil, gapAt: Int? = nil,
+        chunk: Int = 480, follow: UInt32 = 0
     ) throws -> Listened {
-        var config = SRX.config(channels: 1)
+        let channels = second == nil ? 1 : 2
+        let heard = second.map { zip(air, $0).flatMap { [$0, $1] } } ?? air
+        var config = SRX.config(channels: channels)
         config.ingress_capacity_frames = UInt64(max(chunk, 96_000))
         var handle: OpaquePointer?
         let status = cyrinx_test_stream_rx_create_shapes(
@@ -303,8 +362,9 @@ extension CyrinxStreamRXShapesTests {
             if position == gapAt {
                 #expect(cyrinx_stream_rx_declare_gap(rx, 100) == CYRINX_STATUS_OK)
             }
-            let pushed = air[position..<end].withUnsafeBufferPointer {
-                cyrinx_stream_rx_push(rx, $0.baseAddress, $0.count)
+            let length = end - position
+            let pushed = heard[(position * channels)..<(end * channels)].withUnsafeBufferPointer {
+                cyrinx_stream_rx_push(rx, $0.baseAddress, length)
             }
             #expect(pushed == CYRINX_STATUS_OK)
             position = end

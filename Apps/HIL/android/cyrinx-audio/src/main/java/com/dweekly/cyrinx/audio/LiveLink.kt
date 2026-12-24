@@ -129,8 +129,9 @@ interface LinkPcm {
 /**
  * A handle on one C live link. Thread rules follow the C header: [push], [declareGap] and
  * [render] belong to the capture and render threads (through [LiveLinkAudio]); every other call
- * must come from one worker thread. Make no call after [close]. If an audio thread is still
- * inside the link then, the native link is freed when that thread ends.
+ * is the worker's: one at a time, from one thread or from several under one lock. Make no call
+ * after [close]. If an audio thread is still inside the link then, the native link is freed when
+ * that thread ends.
  *
  * To use it: start a [LiveLinkAudio] on it, or make the same calls yourself. The link's clock counts
  * the samples captured and played, so without them nothing happens. Then, on the worker thread, call

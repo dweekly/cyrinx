@@ -12,7 +12,9 @@ The `cyrinx-audio` library module builds it with the NDK and connects it to
 `AudioRecord` and `AudioTrack` through JNI; the `stream_rx`, `stream_tx`,
 `stream_file` and `stream_selftest` commands (debug builds only) drive it on the
 phone. [docs/ANDROID_AUDIO.md](../../../docs/ANDROID_AUDIO.md) describes the
-library and the commands. The older campaigns below capture PCM on the phone
+library and the commands. The `cyrinx-messaging` module on top of it is a small
+library for other apps; [docs/MESSAGING.md](../../../docs/MESSAGING.md) describes
+it. The older campaigns below capture PCM on the phone
 and decode it with the C decoder on the host. `BulkDemod.kt` is retained as a
 legacy on-device control decoder for its one fixed profile, not as a co-equal
 source of PHY behavior; the streaming path does not use it.

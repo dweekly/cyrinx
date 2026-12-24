@@ -344,6 +344,31 @@ extension CyrinxSessionTextTests {
         #expect(waiting.air.frames.first { $0.start >= late.at }.map { wireType($0.bytes) } == 4)
     }
 
+    @Test("A reply sent just after a long message was received does not wait out its airtime again")
+    func repliesAfterALongMessage() throws {
+        let link = try speakingLink(seed: 15)
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_RESPONDER)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        link.run(until: link.air.now + 60_000) { !frames(link, type: 6).isEmpty }
+        link.send(1 - node, [UInt8](repeating: 7, count: 2000), reliable: true)
+        link.run(until: link.air.now + 60_000) { link.air.frames.contains { $0.bytes.count > 1_000 } }
+        // The bearer reports the message's frame with its own length, long as that is over by then.
+        let epoch = link.nodes[node].snapshot().epoch
+        link.air.command(node, CYRINX_SESSION_INPUT_CONTROL_RECEIVED) {
+            $0.epoch = epoch
+            $0.arg0 = 20_000
+        }
+        link.run(until: link.air.now + 60_000) { link.settled }
+        link.run(until: link.air.now + 1_000) { false }
+        let at = link.air.now
+        link.send(node, [1, 2, 3], reliable: true)
+        link.run(until: at + 60_000) { link.settled }
+        #expect(link.settled)
+        #expect(link.air.frames.first { $0.start >= at }.map { wireType($0.bytes) } == 11)
+        #expect(link.air.frames.first { $0.start >= at }.map { $0.start - at } ?? 99_999 < 2_000)
+    }
+
     @Test("For a longer message it repeats its return with the pending flag, and is granted a full turn")
     func asksForATurn() throws {
         let link = try speakingLink(seed: 13)
