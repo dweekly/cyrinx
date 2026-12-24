@@ -251,6 +251,7 @@ struct cyrinx_session_engine {
     uint64_t next_beacon_at;
     uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
     uint64_t peer_heard;   /* see session_peer_heard */
+    uint64_t sensed_until; /* a sound is coming in that the host cannot read yet, until about here */
     uint64_t heard_in_tx;  /* the same, for what was heard since our last frame was handed over */
     uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
                               nobody; else 0 */

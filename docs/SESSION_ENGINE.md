@@ -317,6 +317,11 @@ zero). Connection ids are unique within an epoch.
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.
+- **Listening first.** Where this endpoint speaks up, it starts nothing on a
+  connection while the host reports sound that cannot be read yet, for the airtime
+  the host gives with it. The frame would have to wait for a quiet channel anyway,
+  and one put together before the peer's text has been read leaves out the receipt,
+  which then costs another turn.
 - **A lost grant or return.** Where this endpoint speaks up, an initiator also
   notices sooner that a turn it lent will not come back. A responder answers as
   soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the

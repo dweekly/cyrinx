@@ -356,7 +356,8 @@ extension VirtualAir {
             !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
         else { return }
         let epoch = nodes[node].snapshot().epoch
-        execute(node, nodes[node].receive([], airtime: frame.end - now, epoch: epoch))
+        // A host learns the length only by reading the frame: it reports a little more.
+        execute(node, nodes[node].receive([], airtime: frame.end - now + 100, epoch: epoch))
     }
 
     fileprivate func cancelTimer(_ node: Int) {

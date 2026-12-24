@@ -601,6 +601,8 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
         return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
     channel_heard(session, input->arg0);
+    /* Sound it cannot read yet, or the frame that sound turned out to be. */
+    session->sensed_until = input->data_len == 0 ? session_add_ticks(session->now, input->arg0) : 0;
     session_beacon_t beacon;
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */
@@ -642,6 +644,7 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
         return discard_stale(session); /* heard by another run's bearer */
     }
     channel_heard(session, input->arg0);
+    session->sensed_until = 0;
     session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
                                   (uint32_t)blocks, (uint32_t)block_bytes, (uint32_t)input->value);
     if (session->pending.change_count > 0) {
@@ -1017,6 +1020,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
+            session->sensed_until = 0;
             session->greeted_by = 0;
             session->sought_until = 0;
             session->deferrals = 0;

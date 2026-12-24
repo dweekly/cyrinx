@@ -404,6 +404,31 @@ extension CyrinxSessionTextTests {
         #expect(link.claimed[1 - node].count == 1)
     }
 
+    /// The responder speaks up; before its text can be read, the initiator gets a message of its own or is
+    /// due to offer a turn. It listens to the end, so that what it sends then carries the receipt.
+    @Test(arguments: [true, false])
+    func decidesAfterItHasListened(message: Bool) throws {
+        let link = try flaggedLink(seed: 20, flags: CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        let seen = frames(link, type: 4).count
+        link.run(until: link.air.now + 60_000) { frames(link, type: 4).count >= seen + 3 }
+        let offers = frames(link, type: 4).suffix(2).map(\.start)
+        let next = offers[1] + (offers[1] - offers[0])
+        link.run(until: next - (message ? 4_000 : 500)) { false }
+        let at = link.air.now
+        link.send(1 - node, [7], reliable: true)
+        link.run(until: at + 500) { false }
+        if message { link.send(node, [8], reliable: true) }
+        link.run(until: at + 60_000) { link.settled }
+        let after = link.air.frames.filter { $0.start >= at }
+        #expect(after.count > 1 && after[0].sender != node && wireType(after[0].bytes) == 11)
+        #expect(after[1].sender == node && after[1].start >= after[0].end && wireType(after[1].bytes) == 12)
+        #expect(link.claimed[node] == [[7]] && link.claimed[1 - node] == (message ? [[8]] : []))
+        #expect(link.settled && link.air.now < at + 10_000)
+    }
+
     /// The peer may be using the turn after all, so the next must not end sooner.
     @Test func aTurnLentAgainIsNoShorter() throws {
         let link = try speakingLink(seed: 19)
