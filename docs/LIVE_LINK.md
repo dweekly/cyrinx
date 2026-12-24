@@ -128,6 +128,13 @@ sender id and nonce (`self_frames_by_id`); other own messages that escape it
 are refused by the engine (message ids carry the sender's direction, and
 association messages name their sender).
 
+A device plays sound some time after it was handed over, so it hears its own
+frame late. Carrier sense therefore ignores a pending chirp, of either receiver
+or of the control receiver, that starts up to half a second (or
+`self_gate_margin_samples`, if longer) after one of its own transmissions did.
+Later than that, the link takes its own sound for another station's and keeps
+the channel free for a frame that nobody is sending.
+
 ## Bearer mapping and airtime
 
 Chosen at create (`config.bearer`). The default is the frame bearer, because
@@ -237,7 +244,7 @@ worker thread:
   delivered the frame.
 - Carrier sense ignores a pending chirp in two cases: it lies between the start
   of a frame the other receiver read and that frame's data, or it is this
-  endpoint's own transmission heard back. Any other pending chirp of either
+  endpoint's own transmission heard back, up to half a second late. Any other pending chirp of either
   receiver holds the channel.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
