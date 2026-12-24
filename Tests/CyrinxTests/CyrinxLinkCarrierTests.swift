@@ -94,23 +94,93 @@ struct CyrinxLinkCarrierTests {
         }
     }
 
-    @Test("Another device that starts soon after this one is not taken for its own late sound")
-    func aPeerIsNotTakenForTheEcho() throws {
-        // One beacon of another device.
-        let peer = try Self.link(seed: 9, configure: Self.busyCompact)
-        let first = try #require(Self.run(peer, seconds: 2) { _, _ in 0 }.first)
-        let sound = Array(peer.rendered[first..<(first + 640 * 48)])
-        // The link hears itself 200 ms late, except in its fifth transmission: there it hears only the
-        // other device, whose beacon starts 480 ms after its own.
-        let end = try Self.link(seed: 5, configure: Self.busyCompact)
-        let starts = Self.run(end, seconds: 12) { index, starts in
-            guard starts.count == 5 || starts.count == 6, index >= starts[4] else {
-                return index >= 9_600 ? 0.4 * end.rendered[index - 9_600] : 0
+    /// The time in ms from the start of the fifth transmission of a link that hears itself `delayMs` late
+    /// to the start of its sixth. From the fifth on it hears `sound` instead, whose first sample
+    /// arrives with the fifth's own.
+    static func sixthAfterFifth(
+        delayMs: Int, sound: [Float], configure: (inout cyrinx_link_config_t) -> Void
+    ) throws -> Int {
+        let end = try link(seed: 5, configure: configure)
+        let delay = delayMs * 48
+        let starts = run(end, seconds: 12) { index, starts in
+            guard starts.count >= 5, index >= starts[4] + delay else {
+                return index >= delay ? 0.4 * end.rendered[index - delay] : 0
             }
-            let at = index - starts[4] - 480 * 48
-            return at >= 0 && at < sound.count ? 0.4 * sound[at] : 0
+            let at = index - starts[4] - delay
+            return at < sound.count ? 0.4 * sound[at] : 0
         }
         try #require(starts.count >= 6)
-        #expect(starts[5] - starts[4] >= (480 + 640) * 48)
+        return (starts[5] - starts[4]) / 48
+    }
+
+    static func compactSound(_ messageClass: UInt32) throws -> [Float] {
+        try #require(Control.encode(CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass, [1, 2, 3, 4]))
+    }
+
+    static func silence(ms: Int) -> [Float] { [Float](repeating: 0, count: ms * 48) }
+
+    @Test("Another device that starts soon after this one is not taken for its own late sound")
+    func aPeerIsNotTakenForTheEcho() throws {
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        let gap = try Self.sixthAfterFifth(
+            delayMs: 200, sound: Self.silence(ms: 280) + beacon, configure: Self.busyCompact)
+        #expect(gap >= 200 + 280 + 640)
+    }
+
+    /// So close together that the start cannot tell them apart, but the other one lasts longer.
+    @Test("Nor is one that starts with this one and sends a longer message")
+    func aLongerPeerIsNotTakenForTheEcho() throws {
+        let text = try Self.compactSound(CYRINX_CONTROL_CLASS_TEXT)
+        let gap = try Self.sixthAfterFifth(
+            delayMs: 200, sound: Self.silence(ms: 20) + text, configure: Self.busyCompact)
+        #expect(gap >= 200 + 20 + text.count / 48)
+    }
+
+    /// The control receiver still tries to read this device's damaged sound when the other one starts.
+    @Test("Nor is a data frame that begins just after this device's own sound")
+    func aDataFrameAfterTheEchoHoldsTheChannel() throws {
+        let sender = try Self.link(seed: 9) { _ in }
+        let first = try #require(Self.run(sender, seconds: 8) { _, _ in 0 }.first)
+        let data = Array(sender.rendered[first..<(first + 3_900 * 48)])
+        let own = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        let chirp = Array(own.prefix(6_144)) + Self.silence(ms: 650 - 128)
+        let gap = try Self.sixthAfterFifth(delayMs: 490, sound: chirp + data) {
+            Self.busyCompact(&$0)
+            $0.beacon_interval_ticks = 600
+            $0.beacon_jitter_ticks = 150
+        }
+        #expect(gap >= 490 + 650 + 3_900)
+    }
+
+    /// Two receive formats, and the delay is not known yet. With these seeds the first beacon after the
+    /// restart is due while the other device can be heard.
+    @Test("Nor is a control sound heard just after a restart", arguments: [UInt64(5), 8, 16])
+    func aPeerAfterARestartHoldsTheChannel(seed: UInt64) throws {
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        let end = try Self.link(seed: seed) {
+            Self.busyCompact(&$0)
+            $0.beacon_jitter_ticks = 800
+            $0.second_rx_profile_id = 14
+        }
+        end.start()
+        var started = -1
+        var next = -1
+        for block in 0..<200 where next < 0 {
+            let from = block * 960
+            end.render(960)
+            for index in from..<(from + 960) where end.rendered[index] != 0 {
+                if started < 0 { started = index } else if index > started + 4_800, next < 0 { next = index }
+            }
+            if started >= 0, from == started / 960 * 960 { end.stop() }
+            if started >= 0, from == started / 960 * 960 + 1_920 { end.start() }
+            end.capture(
+                (from..<(from + 960)).map { index in
+                    let at = started < 0 ? -1 : index - started - 280 * 48
+                    return at >= 0 && at < beacon.count ? 0.4 * beacon[at] : 0
+                })
+            end.service()
+        }
+        try #require(next > 0)
+        #expect((next - started) / 48 >= 280 + 640)
     }
 }

@@ -131,13 +131,17 @@ association messages name their sender).
 A device plays sound some time after it was handed over, so it hears its own
 frame late. The link measures that delay each time it decodes one of its own
 beacons, for delays up to half a second (or `self_gate_margin_samples`, if
-longer), and starts afresh at each `START`. Carrier sense then ignores a
-pending chirp, of either receiver or of the control receiver, that starts
-within about 30 ms of where the link's own sound is expected. Any other chirp
-may be another station's, also one that starts during this link's transmission,
-and holds the channel. Until the first own beacon has been decoded, a late own
-frame does too, once: with playback more than about 200 ms late, the next
-transmission waits for a frame that nobody is sending. A device that never
+longer), and starts afresh at each `START`; between beacons, other messages
+heard where its own are expected move the measurement by at most 1 ms each, to
+follow the two sample clocks. Carrier sense then ignores a pending chirp, of
+either receiver or of the control receiver, that starts within about 30 ms of
+where the link's own sound is expected, and a bulk receiver's chirp inside its
+own control frame as heard. Any other chirp may be another station's, also one
+that starts during this link's transmission, and holds the channel. So does a
+control frame still awaited after this link's own has ended: it is longer, and
+another station's. Until the first own beacon has been decoded, a late own
+frame holds the channel too: with playback more than about 200 ms late, the
+next transmission waits for a frame that nobody is sending. A device that never
 decodes its own beacons, because it listens for another format only or hardly
 hears its own speaker, keeps that behavior.
 
