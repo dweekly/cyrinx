@@ -71,6 +71,7 @@ let macCoreSupport = [
     "DiagFixture.swift",
     "DiagTestSupport.swift",
     "MeasureTestSupport.swift",
+    "ReleaseCheck.swift",
     "SessionEngineSupport.swift"
 ]
 

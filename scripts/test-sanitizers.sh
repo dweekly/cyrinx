@@ -209,8 +209,9 @@ for sanitizer in "${sanitizers[@]}"; do
         echo "expected $expected Swift Testing tests to run (@Test in Tests), found $ran" >&2
         exit 1
     fi
-    # Swift Testing counts a skipped test as run.
-    if grep -E '(Test|Suite) .* skipped' "$log" >&2; then
+    # Swift Testing counts a skipped test as run. Its lines start with a symbol; a test's own output
+    # may say "skipped" too.
+    if grep -E '^[^[:alnum:][:space:][]+ +(Test|Suite) .* skipped[.:]' "$log" >&2; then
         echo "a skipped test has not passed" >&2
         exit 1
     fi

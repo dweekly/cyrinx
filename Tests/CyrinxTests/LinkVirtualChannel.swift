@@ -4,6 +4,7 @@ import Foundation
 
 /// One `cyrinx_link_t` and everything a test needs to read from it.
 final class LinkEndpoint {
+    private let releaseCheck = ReleaseCheck("LinkEndpoint")
     let link: OpaquePointer
     let name: String
     private(set) var events: [cyrinx_link_event_t] = []

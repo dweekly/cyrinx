@@ -25,6 +25,7 @@ struct SessionStep {
 /// Owns one engine context and drives it with a virtual tick counter. Records
 /// every step's raw output bytes so two runs can be compared byte for byte.
 final class SessionEngine {
+    private let releaseCheck = ReleaseCheck("SessionEngine")
     let context: OpaquePointer
     var now: UInt64 = 0
     private(set) var trace: [UInt8] = []
