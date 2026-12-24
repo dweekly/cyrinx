@@ -27,9 +27,10 @@ What it found on 2026-12-24 is in the write-ups on
 | `rooms.py` | A random box-shaped room, five kinds of noise, and a microphone that is still or moves |
 | `replay.py` | Replays a `pair_matrix.py` recording's channel, noise and clock, and scores the prediction |
 | `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices`, `mics` and `held`, and their tables |
+| `compare.py` | Decodes the same simulated sound with two versions of the receiver, with and without a loud burst |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
-| `test_rooms.py`, `test_replay.py` | Checks on the rooms, and on the replay with a made-up recording |
+| `test_rooms.py`, `test_replay.py`, `test_compare.py` | Checks on the rooms, on the replay with a made-up recording, and on the comparison |
 | `results/` | The rows and tables behind the write-up |
 
 ## Running
@@ -46,8 +47,12 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 .venv/bin/python scratch/sim/study.py held /tmp/sim/held.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/step_change.py
+.venv/bin/python scratch/sim/compare.py main   # this checkout against main
 .venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
 ```
+
+Use `compare.py` for a change to the receiver. It uses rooms the studies do not report on; pass `--rooms`
+to choose others for a final check, so that a change is not judged on rooms it was tuned on.
 
 `motion` and `timing` each took 10 to 15 minutes on four cores, and `rooms` about 25. The
 recordings for `replay.py` are kept outside the repository. An interrupted study resumes, and

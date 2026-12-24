@@ -13,6 +13,7 @@ This adds two ways to test the modem without playing any sound.
   was right. It agreed on 59 of the 60 cases that carry information (57 when a review cropped both
   kinds of recording alike). It is good at "does this work here", and poor at "how much gets
   through" when a link is on the edge.
+  Its worst miss led to a fault in the receiver, since fixed ([dead tones](dead-tones-2026-12-24.md)).
 - **Rooms made up at random.** A hundred rooms of different sizes and echo, with five kinds of
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
   With everything still, the sturdiest desk setting got its whole four-second frame through in 96
@@ -79,8 +80,13 @@ An outside review (Astra 6.3) and follow-up runs on the same recording found:
   room's noise added, 30 dB down, six times each. Pixel to Moto on profile 11 gave 5, 5, 12, 0, 17 and
   12 blocks of 21; the untouched recording gave 3. One count on such a link means little. This is not
   a measure of what a second transmission would have done, because the original noise is still there.
-- **Something is missing from the model for Moto to Mac, profile 13.** The replay expects 12 to 32
-  blocks of 32. The real frame gives none, and 0 to 2 with the trace added. The cause is not known.
+- **The worst disagreement was a fault in the receiver, not in the replay.** For Moto to Mac on profile
+  13 the replay expected 12 to 32 blocks of 32, and the real frame gave none, or 0 to 2 with the trace added.
+  This page first said something was missing from the model. In fact one tone that the phone cannot play made
+  the receiver distrust everything else ([the cause and the fix](dead-tones-2026-12-24.md)). With the
+  fix both give 32. The average gap over all rows fell from 3.7% to 1.0% of a frame's blocks. The count of
+  informative cases that agree stays at 57 of 60, and a constant guess would now get 52, because more frames
+  arrive whole. The table above is from before the fix.
 - **The response is cut above 21.5 kHz, but profiles 11 to 13 reach 23 kHz.** About 14% of the power
   received from Mac to Moto is up there. Removing it from the Mac's real frames changed no verdict.
 
@@ -149,6 +155,10 @@ microphone goes before the frame ends. Holding a phone closer, or pointing the s
 therefore help in these rooms; that is an inference, and no recording has tested it.
 
 ### With a measured speaker and microphone
+
+This table is from before the receiver limited what one dead tone can do. In 32 other rooms that change took
+profile 11 from the Pixel to the Mac from 0 to 15 whole frames of 64
+([dead tones](dead-tones-2026-12-24.md)); the rows here have not been run again yet.
 
 The rooms above treat all pitches alike. Real devices do not, so 1,600 of the frames were run again
 through the strength against frequency of a real pair, from sweeps made on 2026-06-11 with the
