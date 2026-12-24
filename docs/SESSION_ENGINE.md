@@ -140,7 +140,7 @@ they do not stop spoofing.
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
-### Control-message wire format, version 1
+### Beacon wire format
 
 Multi-byte fields are big-endian. Every message ends with a CRC-16/CCITT-FALSE
 (polynomial 0x1021, initial value 0xFFFF, no reflection, no final XOR) over the
@@ -151,8 +151,8 @@ Beacon, 16 bytes, sent in the bearer's beacon class:
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Wire version (high nibble, 1) and message type (low nibble, 1 = beacon) |
-| 1 | 1 | Supported wire versions: lowest (high nibble), highest (low nibble) |
+| 0 | 1 | Beacon format (high nibble, 1) and message type (low nibble, 1 = beacon) |
+| 1 | 1 | Supported wire versions: lowest (high nibble), highest (low nibble); 2 and 2 |
 | 2 | 2 | Service id (`service_id`) |
 | 4 | 4 | Sender's ephemeral wire id |
 | 8 | 2 | Role nonce |
@@ -165,8 +165,14 @@ This version never sets a security mechanism or a seek target; a connection is
 requested with its own message instead. A request that answers a greeting with
 the seeking flag set, from the only peer known and with nothing heard since,
 goes out without listen before talk: its sender knew nobody, so it cannot be
-asking us, and has stopped to listen. After any other frame a request waits its
-random turn as above.
+asking us, and has stopped to listen. If that greeting may have crossed our
+own, its sender may be about to answer ours the same way: then only the smaller
+wire id goes ahead. After any other frame a request waits its random turn as
+above.
+
+The beacon's layout and first byte do not change with the wire version, so
+endpoints of different versions still find each other and `CONNECT` can say
+`VERSION_MISMATCH`.
 
 ## Connections and turns
 
@@ -243,16 +249,18 @@ zero). Connection ids are unique within an epoch.
   before the initiator speaks again, and a return sent at the end of the
   lease is decoded before the turn is reclaimed (a return that arrives after
   reclaim is stale). A duplicate return is not evidence of liveness. After
-  becoming active an initiator that had to ask more than once also holds off
+  becoming active an initiator also holds off
   until its last request's `TX_DONE` plus `turn_latency_ticks` plus the longer
   of its own `control_airtime_ticks` and the responder's stated return time,
-  because the acceptance it heard may answer an earlier request and one to the
-  last may still follow. After a single request it may speak at once: a
-  responder answers a repeat only `establish_retry_ticks` less
-  `turn_latency_ticks` after its last answer, when it can be a real retry, so
-  no copy of that request draws a second acceptance. With nothing to send, the
-  first grant waits `lbt_guard_ticks`, so that an application told of the
-  connection just now can send first. A responder that refused the timing takes
+  if the acceptance it heard answers an earlier request, because one to the
+  last may still follow. When it answers the last request the initiator may
+  speak at once. Requests are numbered within an attempt and an acceptance
+  repeats the number it answers; a responder answers each number at most once
+  and none below the newest it has seen, so no further acceptance can come,
+  however late or often a copy of a request arrives. With nothing to send, the
+  first grant waits `lbt_guard_ticks` (or `idle_poll_ticks` if that is
+  shorter), so that an application told of the connection just now can send
+  first. A responder that refused the timing takes
   no grant. An idle grant lends just enough for a return (the next whole lease
   unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
@@ -398,7 +406,7 @@ closes only once a negotiated mechanism's MAC (see the wire format) is checked.
 | Reopening an attempt this endpoint ended | Every ended inbound attempt is remembered for its retry span, at most four per sender; another sender's entry is never taken; the table is sized so the admission rate cannot fill it | Replay protection never weakens and remembered attempts cannot be evicted or used to lock admission out. A forged request can consume the admission window, which delays an honest newcomer by at most one window per forged request admitted. A sender spoofing another's wire id can end attempts in its name and so push out that sender's own oldest entries, which an honest requester (one attempt at a time) does not need |
 | Replacing an active association | A request never replaces an active connection; it waits for the link timeout | A silent peer holds the connection for `link_timeout_ticks` |
 
-### Connection message wire formats, version 1
+### Connection message wire formats, version 2
 
 Same conventions as the beacon (big-endian, CRC-16 last). All are 16 bytes,
 sent in the beacon class (1.13 s at the shortest geometry).
@@ -407,8 +415,8 @@ Association request (type 2) and acceptance (type 3):
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Wire version 1 (high nibble), type (low nibble) |
-| 1 | 1 | Required security mechanism (0 = none) |
+| 0 | 1 | Wire version 2 (high nibble), type (low nibble) |
+| 1 | 1 | Bit 7: the sender requires security. Bits 0 to 6: the request's number within its attempt, 1 to 64; in an acceptance, the number of the request it answers |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
@@ -419,7 +427,7 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Wire version 1, type |
+| 0 | 1 | Wire version 2, type |
 | 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, other bits zero. Close: 0 |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
@@ -430,8 +438,8 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 The CRC covers the full 16-bit service id without sending it, so a
 connection message for another service fails its CRC (`control_rejected`).
 
-Room for a MAC: a version that negotiates a mechanism (request byte 1)
-appends its MAC before the CRC, moving to the 64-byte class; version 1
+Room for a MAC: a version that negotiates a mechanism
+appends its MAC before the CRC, moving to the 64-byte class; this version
 accepts only 16 bytes, so such a message is rejected, never read without it.
 
 A well-formed message that does not apply (another sender, target,

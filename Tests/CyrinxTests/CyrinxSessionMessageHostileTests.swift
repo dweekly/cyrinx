@@ -165,7 +165,7 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         let generation = link.nodes[1].snapshot().generation
         // A buffer large enough for every case, so each one fails only on the
         // bound it names: the block count, the block size, or the product.
-        let backing = [UInt8](repeating: 0x19, count: 65 * 264)
+        let backing = [UInt8](repeating: 0x29, count: 65 * 264)
         func bulk(_ edit: (inout cyrinx_session_input_t) -> Void) -> SessionStep {
             backing.withUnsafeBytes { data in
                 [UInt8](repeating: 1, count: 65).withUnsafeBytes { valid in
