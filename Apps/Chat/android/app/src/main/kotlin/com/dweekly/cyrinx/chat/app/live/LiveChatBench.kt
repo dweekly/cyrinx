@@ -1,8 +1,11 @@
 package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import com.dweekly.cyrinx.chat.ChatPictureExchange.Row.State as Picture
 import com.dweekly.cyrinx.chat.app.ChatUiState
 import com.dweekly.cyrinx.chat.toHexString
 import kotlinx.coroutines.delay
@@ -16,29 +19,96 @@ import org.json.JSONObject
  * model, exactly as the composer does, waits until that message ended and one message arrived (or
  * the time ran out), ends the session, and writes a JSON result: each message's envelope SHA-256
  * and delivery state at this end. Never message text.
+ *
+ * With `chat.live.sendCard` and `chat.live.sendPicture` (the name of a picture in the app's files
+ * directory) it then sends a made-up contact card and that picture at the smallest size, each once the
+ * one before has ended. `chat.live.expect` says how many things have to arrive here. The result's
+ * `timeline` has the times of each, by this phone's own clock.
  */
 class LiveChatBench(
     val sendText: String?,
     val resultName: String?,
     val seconds: Int,
-    /** Kept running past one turn so this end acknowledges the peer's message before it stops (#205). */
-    private val lingerMs: Long = 45_000,
+    /** Kept running so this end acknowledges the peer's message before it stops (#205), and answers when
+     * the sender of a picture asks again, which it does after 60 s. */
+    private val lingerMs: Long = 90_000,
     /** A result name was given but refused (not a plain file name): the run cannot pass. */
     val resultRejected: Boolean = false,
+    private val sendCard: Boolean = false,
+    private val sendPicture: String? = null,
+    /** Messages and pictures to wait for. */
+    private val expect: Int = 1,
 ) {
+    /** The view model's ways to send. Each returns the id of the row it made, or null when refused. */
+    interface Sender {
+        suspend fun text(body: String): String?
+
+        suspend fun card(contact: ChatContact): String?
+
+        /** [file] is in the app's files directory. */
+        suspend fun picture(file: String): String?
+    }
+
+    /** What happened to one message or picture, in seconds since the bench began. */
+    private class Item(val what: String, val outgoing: Boolean, val asked: Double?) {
+        var seen: Double? = null
+        var ended: Double? = null
+        var state = "refused"
+
+        fun json(): JSONObject =
+            JSONObject().put("what", what).put("direction", if (outgoing) "outgoing" else "incoming")
+                .put("asked_s", asked ?: JSONObject.NULL).put("seen_s", seen ?: JSONObject.NULL)
+                .put("ended_s", ended ?: JSONObject.NULL).put("state", state)
+    }
+
+    /** Fills in the times that [s] shows for the first time. */
+    private fun observe(s: ChatUiState, items: MutableMap<String, Item>, now: Double) {
+        fun note(id: String, what: String, direction: ChatMessage.Direction, state: String, ended: Boolean) {
+            val item = items.getOrPut(id) { Item(what, direction == ChatMessage.Direction.OUTGOING, null) }
+            if (item.seen == null) item.seen = now
+            if (item.ended == null) item.state = state
+            if (ended && item.ended == null) item.ended = now
+        }
+        for (m in s.messages) {
+            val what = if (m.content is ChatContent.Contact) "card" else "text"
+            note(m.id.toHexString(), what, m.direction, LiveChatTransportClient.statusName(m.status).first, terminal(m.status))
+        }
+        for (p in s.pictureRows) {
+            val state = p.state
+            val ended =
+                when (state) {
+                    is Picture.Sending -> state.state.isFinal
+                    Picture.Receiving, Picture.Checking -> false
+                    Picture.Received, Picture.Refused, Picture.Abandoned -> true
+                }
+            val name = if (state is Picture.Sending) state.state.name.lowercase() else state.toString().lowercase()
+            note(p.id, "picture", p.direction, name, ended)
+        }
+    }
+
+    private fun arrived(items: Map<String, Item>) =
+        items.values.count { !it.outgoing && it.ended != null && (it.state == "delivered" || it.state == "received") }
+
     /** Runs the bench; [send] is the view model's composer path, [end] ends the session. */
     suspend fun run(
         state: StateFlow<ChatUiState>,
         client: LiveChatTransportClient,
-        send: suspend (String) -> String?,
+        send: Sender,
         end: suspend () -> Unit,
         write: (name: String, json: String) -> Boolean,
         log: (String) -> Unit,
     ) {
+        val startedUnixMs = System.currentTimeMillis()
         val started = System.nanoTime()
         fun elapsed() = (System.nanoTime() - started) / 1e9
-        var sent = false
-        var sentId: String? = null
+        val steps =
+            listOfNotNull(
+                sendText?.let { "text" to suspend { send.text(it) } },
+                if (sendCard) "card" to suspend { send.card(CARD) } else null,
+                sendPicture?.let { "picture" to suspend { if (plainName(it)) send.picture(it) else null } },
+            )
+        val items = LinkedHashMap<String, Item>()
+        val sentIds = ArrayList<String?>()
         var discoveredAt: Double? = null
         var connectedAt: Double? = null
         var peer: String? = null
@@ -60,33 +130,44 @@ class LiveChatBench(
             client.diagnostics().connectionPeerIdHex?.let { peer = it }
             if (discoveredAt == null && s.peers.isNotEmpty()) discoveredAt = elapsed()
             if (connectedAt == null && s.connection == ChatConnectionState.Connected) connectedAt = elapsed()
-            if (!sent && s.connection == ChatConnectionState.Connected && sendText != null) {
-                sent = true
-                sentId = send(sendText)
+            observe(s, items, elapsed())
+            // A refused step (no id) has ended, and failed.
+            val lastEnded = sentIds.isEmpty() || sentIds.last().let { it == null || items[it]?.ended != null }
+            if (lastEnded && sentIds.size < steps.size && s.connection == ChatConnectionState.Connected) {
+                val (what, step) = steps[sentIds.size]
+                val asked = elapsed()
+                val id = step()
+                sentIds += id
+                items[id ?: "refused ${sentIds.size}"] = Item(what, outgoing = true, asked)
+            } else if (doneAt == null && lastEnded && sentIds.size == steps.size && arrived(items) >= expect) {
+                doneAt = System.nanoTime()
             }
-            if (doneAt == null && finished(s, sent, sentId)) doneAt = System.nanoTime()
             if (doneAt != null && System.nanoTime() - doneAt >= lingerMs * 1_000_000) break
             delay(100)
         }
         val lastHealth = client.diagnostics()
+        observe(state.value, items, elapsed()) // before ending, which changes the state of what is unfinished
         end()
         // After the session ended: the transport's terminal records, not a frozen UI row.
         val diagnostics = client.diagnostics()
         val finalState = state.value
-        val succeeded = succeeded(finalState, diagnostics, sentId) && failure == null
+        val succeeded = failure == null && sentIds.size == steps.size && arrived(items) >= expect &&
+            sentIds.all { id -> items[id]?.state == "confirmed" || diagnostics.outbound.any { it.messageIdHex == id && it.status == "delivered" } }
         val messages = JSONArray()
         for (m in finalState.messages) messages.put(row(m, diagnostics))
         val result =
             JSONObject()
                 .put("end", "android")
                 .put("pass", succeeded)
-                .put("sent_requested", sendText != null)
+                .put("sent_requested", steps.isNotEmpty())
+                .put("started_unix_ms", startedUnixMs)
                 .put("elapsed_s", elapsed())
                 .put("discovered_s", discoveredAt ?: JSONObject.NULL)
                 .put("connected_s", connectedAt ?: JSONObject.NULL)
                 .put("local_wire_id", diagnostics.localWireIdHex ?: JSONObject.NULL)
                 .put("connection_peer", peer ?: JSONObject.NULL)
                 .put("messages", messages)
+                .put("timeline", JSONArray(items.map { (id, item) -> item.json().put("id", id) }))
                 .put("message_gaps", finalState.messageGaps)
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
@@ -101,19 +182,6 @@ class LiveChatBench(
         // name, if any, is an earlier run's.
         val written = if (resultRejected) false else resultName?.let { write(it, result.toString(1)) } ?: true
         log("chat live done: result=${resultName ?: "none"} pass=${succeeded && written} written=$written")
-    }
-
-    private fun finished(s: ChatUiState, sent: Boolean, sentId: String?): Boolean {
-        val mine = s.messages.firstOrNull { it.id.toHexString() == sentId }
-        // A refused send (no id) is finished, and failed.
-        val sendDone = sendText == null || (sent && (sentId == null || (mine != null && terminal(mine.status))))
-        return sendDone && s.messages.any { it.direction == ChatMessage.Direction.INCOMING }
-    }
-
-    /** Only the message the bench sent counts, by id, from the transport's own record. */
-    private fun succeeded(s: ChatUiState, d: LiveChatTransportClient.Diagnostics, sentId: String?): Boolean {
-        val sendOk = sendText == null || d.outbound.any { it.messageIdHex == sentId && it.status == "delivered" }
-        return sendOk && s.messages.any { it.direction == ChatMessage.Direction.INCOMING }
     }
 
     /** Live mode could not start: a requested result records the failure. */
@@ -183,18 +251,31 @@ class LiveChatBench(
         const val SEND_TEXT = "chat.live.sendText"
         const val RESULT = "chat.live.result"
         const val SECONDS = "chat.live.seconds"
+        const val SEND_CARD = "chat.live.sendCard"
+        const val SEND_PICTURE = "chat.live.sendPicture"
+        const val EXPECT = "chat.live.expect"
+
+        /** Made up: whoever is in earshot can receive it. */
+        private val CARD =
+            ChatContact("Test Card", listOf("+1 555 0100"), listOf("test@example.com"), "Example Company", listOf("https://example.com"))
         private val SAFE_NAME = Regex("[A-Za-z0-9._-]{1,96}")
+
+        private fun plainName(name: String) = SAFE_NAME.matches(name) && name != "." && name != ".."
 
         /** From intent extras; null when neither text nor result is given. A result name must be a
          * plain file name (it is written in the app's files directory). */
         fun fromExtras(get: (String) -> String?): LiveChatBench? {
             val text = get(SEND_TEXT)
             val requested = get(RESULT)
-            val result = requested?.takeIf { SAFE_NAME.matches(it) && it != "." && it != ".." }
+            val result = requested?.takeIf(::plainName)
             if (text == null && requested == null) return null
             val seconds = get(SECONDS)?.toIntOrNull()?.coerceIn(10, 3600) ?: 150
             // Unchanged: the envelope encoder enforces the 2,048-byte body limit.
-            return LiveChatBench(text, result, seconds, resultRejected = requested != null && result == null)
+            return LiveChatBench(
+                text, result, seconds, resultRejected = requested != null && result == null,
+                sendCard = get(SEND_CARD) == "1", sendPicture = get(SEND_PICTURE),
+                expect = get(EXPECT)?.toIntOrNull()?.coerceIn(0, 100) ?: 1,
+            )
         }
     }
 }

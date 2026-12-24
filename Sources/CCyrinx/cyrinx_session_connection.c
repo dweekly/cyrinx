@@ -322,8 +322,13 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 
 /* ---------------- Received messages ---------------- */
 
+uint64_t session_peer_heard(const cyrinx_session_engine_t *session) {
+    return session->peer_heard;
+}
+
 void session_connection_heard(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
+    session->peer_heard++;
     conn->last_heard = session->now;
     conn->floor_from = 0;
     conn->speak_ups = 0;

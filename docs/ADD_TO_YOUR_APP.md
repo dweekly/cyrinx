@@ -37,9 +37,9 @@ further down.
   Do not send passwords, keys or payment details. Tell people this before they share a contact card.
 - **Treat what arrives as hostile.** Check its size and format, and ask the person before you save or open it.
 - **People will hear it.** There is no silent mode. Let the person start it, and show that it is on.
-- **You cannot choose who answers.** The library connects to any nearby device that runs Cyrinx, which may
-  belong to another app. Start your messages with a mark of your own. Show the person what arrived, and let
-  them decide.
+- **You cannot choose who answers.** The library connects to any nearby device that uses Cyrinx with the same
+  settings, as every app with `SoundMessenger` does, so it may belong to another app. Start your messages with
+  a mark of your own. Show the person what arrived, and let them decide.
 - **Test on your own devices.** The results above come from one Mac and two Android phones on one desk, in one
   room. Moving devices, noisy rooms and other rooms have not been tested with real sound.
 
@@ -65,11 +65,12 @@ Phone: my card: delivered
 Both cards arrived.
 ```
 
-The order changes from run to run. With real sound the same exchange takes a minute or more.
+The order changes from run to run. This swap has not been timed with real sound. In earlier tests on one desk, the
+parts below the library typically took about 70 seconds to swap two short texts.
 
 ## Mac
 
-[`main.swift`](../Examples/AddToYourApp/main.swift) is the whole program that you just ran, in about 100
+[`main.swift`](../Examples/AddToYourApp/main.swift) is the whole program that you just ran, in about 120
 lines.
 
 **1. Add the package.** You need Swift 6 and macOS 13 or newer. The library is not in version 2.0, so point at
@@ -97,7 +98,11 @@ let package = Package(
 ```
 
 **2. Allow the microphone.** Add `NSMicrophoneUsageDescription` to `Info.plist`, with a sentence that tells
-the person why. A sandboxed app also needs the `com.apple.security.device.audio-input` entitlement. `start`
+the person why. In Xcode, under Signing & Capabilities, tick Audio Input wherever it appears: under App Sandbox
+([`com.apple.security.device.microphone`](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.microphone))
+and under Hardened Runtime
+([`com.apple.security.device.audio-input`](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.audio-input)).
+The microphone and speaker must run at 48,000 Hz, which Audio MIDI Setup shows. `start`
 asks the person, so call it after they chose to use sound.
 
 **3. Start, and read the events.**
@@ -107,20 +112,23 @@ import CyrinxMessaging
 import Foundation
 
 func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
-    var sent: SoundMessenger.SendID?
+    var partner: SoundMessenger.Connection?  // the one connection that this swap belongs to
     try await messenger.start()
     for await event in messenger.events {
         switch event {
-        case .connected(let connection):
-            if sent == nil {  // once only: the next connection may be to somebody else
-                let id = SoundMessenger.SendID()
-                sent = id
-                try await messenger.send(myCard, on: connection, id: id)
+        case .connected(let connection) where partner == nil:
+            do {
+                try await messenger.send(myCard, on: connection)
+                partner = connection
+            } catch SoundMessenger.SendError.notConnected {
+                // It left before anything was sent. Wait for the next device.
             }
-        case .received(let message, _):
+        case .received(let message, let connection) where connection == partner:
             print("Received \(message.count) bytes")  // check them, then ask the person
         case .sent(_, let outcome):
             print("My card: \(outcome)")
+        case .disconnected(let connection) where connection == partner:
+            await messenger.stop()  // the next device may be somebody else's: let the person decide
         case .failed(let failure):
             print("Stopped by itself: \(failure)")
         default: break
@@ -129,10 +137,19 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
 }
 ```
 
-Call it with `SoundMessenger()` for real sound. The loop ends when the messenger has stopped, so run it in a
-`Task`, and keep the messenger where your Stop button can reach it.
+Keep the messenger where your Stop button can reach it, and run the swap in a `Task`:
 
-**4. Look at how each message ended.** Every message gets exactly one outcome:
+```swift
+let messenger = SoundMessenger()  // real sound
+Task {
+    do { try await swapCards(messenger, myCard: card) } catch { print(error.localizedDescription) }
+    await messenger.stop()  // also after an error; does nothing if it has stopped already
+}
+```
+
+The loop ends when the messenger has stopped, by your button, by itself, or because the other device left.
+
+**4. Look at how each message ended.** Every message that `send` accepts gets exactly one outcome:
 
 - `delivered`: the other device confirmed that it has the whole message. That does not say that its app saved
   it or that anybody saw it, and a confirmation can be faked.
@@ -141,11 +158,11 @@ Call it with `SoundMessenger()` for real sound. The loop ends when the messenger
   messages if that would matter.
 - `cancelled`: it was given up before any of it was played.
 
-**5. Stop with `await messenger.stop()`.** It first delivers a confirmation that the other device may still be
-waiting for, so it can take up to about 40 seconds. Quitting without it can leave that device not knowing that
-its message arrived. A messenger runs once: make a new one to start again.
+**5. Stop with `await messenger.stop()`.** It first tries to send a confirmation that the other device may still
+be waiting for, so it can take up to about 40 seconds. Quitting without it can leave that device not knowing
+that its message arrived. A messenger runs once: make a new one to start again.
 
-[MESSAGING.md](MESSAGING.md) has every event, limit and error.
+[MESSAGING.md](MESSAGING.md) has the limits, the errors and the finer rules.
 
 ### Try it with a phone
 
@@ -157,14 +174,20 @@ The other end can be the project's test app on an Android phone. Install its deb
 unlocked with the app on screen, and start it at about the same time:
 
 ```sh
-adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id card-1 \
+run="card-$(date +%s)"  # a new name each time: the app refuses one it has used
+adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id "$run" \
     --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2
 ```
 
-The Mac's side worked when it prints `Both cards arrived`. That does not show that the phone heard the Mac's
-last confirmation. For that, look in the phone's `card-1.summary.json` for `outbound_outcome` with the value
-`receipt-confirmed`. `send_text` matters: without it the phone sends nothing, and the Mac waits until its four
-minutes are over.
+The phone sends that short text instead of a card. The Mac's side worked when it prints `My card was confirmed,
+and the same device sent me a message.` That does not show that the phone heard the Mac's last confirmation. For
+that, look for `outbound_outcome` with the value `receipt-confirmed` once the phone is done:
+
+```sh
+adb exec-out run-as com.dweekly.cyrinxhil cat "files/$run.summary.json"
+```
+
+`send_text` matters: without it the phone sends nothing, and the Mac waits for four minutes and then stops.
 
 ## Android
 
@@ -192,8 +215,9 @@ dependencies {
 }
 ```
 
-This repository is tested with Android plugin 9.2.1. The libraries need version 9 or newer, which compiles
-Kotlin without a separate plugin.
+This repository is tested with Android plugin 9.2.1 and Gradle 9.4.1; start with those if a build fails. The
+plugin must be version 9 or newer, which compiles Kotlin without a separate plugin. The phone must be able to
+record two channels at 48,000 Hz and play at 48,000 Hz. `start` throws `SOUND_UNAVAILABLE` when it can't.
 
 Android Studio knows where the SDK is. To build from a terminal, set `ANDROID_HOME` to it, or write
 `sdk.dir=` and its path in `local.properties`. The first build prints CMake deprecation warnings and says that
@@ -208,26 +232,38 @@ it cannot strip `libcyrinx_audio.so`; both are harmless.
 import com.dweekly.cyrinx.messaging.SoundMessenger
 
 suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
-    var sent = false
-    messenger.start()
-    messenger.events.collect { event ->
-        when (event) {
-            is SoundMessenger.Event.Connected ->
-                if (!sent) { // once only: the next connection may be to somebody else
-                    sent = true
-                    messenger.send(myCard, event.connection)
+    var partner: SoundMessenger.Connection? = null // the one connection that this swap belongs to
+    try {
+        messenger.start()
+        messenger.events.collect { event ->
+            when (event) {
+                is SoundMessenger.Event.Connected -> if (partner == null) {
+                    try {
+                        messenger.send(myCard, event.connection)
+                        partner = event.connection
+                    } catch (e: SoundMessenger.SendException) {
+                        // It left before anything was sent: wait for the next device.
+                        if (e.reason != SoundMessenger.SendException.Reason.NOT_CONNECTED) throw e
+                    }
                 }
-            is SoundMessenger.Event.Received ->
-                println("Received ${event.message.size} bytes") // check them, then ask the person
-            is SoundMessenger.Event.Sent -> println("My card: ${event.outcome}")
-            is SoundMessenger.Event.Failed -> println("Stopped by itself: ${event.failure}")
-            else -> {}
+                is SoundMessenger.Event.Received -> if (event.from == partner) {
+                    println("Received ${event.message.size} bytes") // check them, then ask the person
+                }
+                is SoundMessenger.Event.Sent -> println("My card: ${event.outcome}")
+                is SoundMessenger.Event.Disconnected ->
+                    if (event.connection == partner) messenger.stop() // let the person decide what next
+                is SoundMessenger.Event.Failed -> println("Stopped by itself: ${event.failure}")
+                else -> {}
+            }
         }
+    } finally {
+        messenger.stop() // also after an error or when cancelled; does nothing if it has stopped already
     }
 }
 ```
 
-Call it with `SoundMessenger(context)`. Messages end in the same four ways as on a Mac.
+Call it with `SoundMessenger(context)`, and catch `SoundMessenger.StartException` around it: it is thrown when the
+microphone is not allowed or cannot be opened. Messages end in the same four ways as on a Mac.
 
 **5. Stop when your app leaves the screen,** because Android then takes the microphone away. Call
 `messenger.stop()` from a coroutine scope that outlives the screen. Nothing else stops it: a messenger that
@@ -247,39 +283,48 @@ text takes nearly as long.
 | Sound that the picture itself needs, calculated | 8 seconds | 21 seconds |
 
 The first two rows are 30 simulated runs each, on 2026-12-24, with no echo or noise, so expect real rooms to
-be slower. Times with real sound have not been measured for a picture. To try a file of your own, silently, on
-a Mac: `swift run -c release cyrinx-air-link --dry-run --send-file photo.jpg`. It counts from the start, so it
-includes the time to connect, and simulates a little echo and noise.
+be slower. Times with real sound have not been measured for a picture. To try a file of your own, of up to
+32,768 bytes, silently on a Mac:
 
-Much of the wait is not the message: a contact card needs only 8 seconds of sound. The devices take turns, and
-with the default settings every "your turn" and "got it" is a sound of about 4 seconds, however little it
-says. The desk formats also carry less than the benchmark one, partly because they have long guard times for
-echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
+```sh
+swift run -c release cyrinx-air-link --dry-run --send-file photo.jpg
+```
+
+It simulates a little echo and noise. The time it prints counts from the start, so it includes connecting, and 6
+seconds of waiting at the end.
+
+Much of the wait is not the message: by calculation, a contact card needs only 8 seconds of sound. The devices
+take turns, and with the default settings every "your turn" and "got it" is a sound of about 4 seconds, however
+little it says. The desk formats also carry less than the benchmark one, partly because they have long guard
+times for echoes: by calculation, at most about 21 kbps from the Mac and 5 kbps from a phone in the formats
+that the library uses.
 
 A faster way to send short texts exists, but it is **off by default**, and `SoundMessenger` does not use it yet.
-"Your turn" and "got it" shrink to under a second, and a text of up to 238 bytes, counting anything your app
-adds, travels in one sound of about 1.2 seconds. This was
+"Your turn" and "got it" shrink to under a second. A text of up to 238 bytes, counting anything your app adds,
+travels in one sound of 0.8 or 1.2 seconds, where the default needs two of about 4 seconds. This was
 [measured with real sound](research/garage-short-sounds-2026-12-24.md) on 2026-12-24, between two phones lying
 still in one quiet garage, with 40-byte texts:
 
 | Median (range), in seconds | Default settings | Faster setting |
 |---|---|---|
-| From starting the second phone until a text each way is confirmed, full volume | 57.5 (53.2 to 63.6) | 12.6 (11.6 to 18.0) |
-| The same, about half volume | 57.8 (53.2 to 64.3) | 12.4 (10.9 to 15.7) |
-| A text in a conversation that is under way, from sending to confirmed, full volume | not measured | 3.0 (2.9 to 3.5) for the phone that opened the connection, 2.7 (2.6 to 2.9) for the other |
+| From starting the second phone until a text each way is confirmed, about half volume, 6 starts each | 57.8 (53.2 to 64.3) | 12.4 (10.9 to 15.7) |
+| A text in a conversation under way, from sending to confirmed, full volume, 36 texts | not measured | 3.0 (2.9 to 3.5) for the phone that opened the connection, 2.7 (2.6 to 2.9) for the other |
 
-The first two rows are 6 starts for each figure, and all passed. The last is 36 texts in three conversations,
-each sent 3 seconds after the other phone's text arrived, and all were confirmed. A failure that happens once in
-twenty tries could have been missed. The setting has not been tried with a Mac, in another room or with moving
-devices. Longer messages still travel in the longer sounds; that has been simulated with this setting, but not
-measured with real sound.
+Every start and every text in the table succeeded, but a failure that happens once in twenty tries could have been
+missed. Full volume gave much the same times to connect and swap. In the conversations each text was sent 3
+seconds after the other phone's text arrived. The faster runs also listened for phones only, where the default
+listens for Macs too; for texts this short that should make little difference. The setting has not been tried with
+a Mac, in another room or with moving devices. Longer messages still travel in the longer sounds; that has been
+simulated with this setting, but not measured with real sound.
 
 To use it you have to work with the [live link](LIVE_LINK.md) below the library, and choose it on both devices
 before connecting, because they do not negotiate it. In C or Swift, set `bearer` to `CYRINX_LINK_BEARER_MFSK`
 and `control_geometry` to `CYRINX_CONTROL_GEOMETRY_COMPACT`. On Android, set `bearerMfsk = true` and
-`geometry = 4` in `LinkConfig`. [The live link page](LIVE_LINK.md#bearer-mapping-and-airtime) explains it.
+`geometry = 4` in `LinkConfig`, and make your app depend on `:cyrinx-audio` directly. [The live link
+page](LIVE_LINK.md#bearer-mapping-and-airtime) explains it.
 
-A message can have up to 32,768 bytes. For more, raise `maxMessageBytes` on both devices, to at most 65,536.
+A `SoundMessenger` message can have up to 32,768 bytes. For more, raise `maxMessageBytes` on both devices, to
+at most 65,536.
 
 The sample chat apps can send small pictures, in simulation so far: no picture has crossed the air yet, and
 the iPhone app has only a simulated chat. They shrink each picture to one of three sizes, at most 5,361,
@@ -306,13 +351,13 @@ stop other apps' sound: [what it changes and what your app must do](APPLE_AUDIO.
 ## C, on any other system
 
 [`cyrinx_link.h`](../Sources/CCyrinx/include/cyrinx/cyrinx_link.h) is the whole link, with no audio code in
-it. It needs C11 and lock-free 32- and 64-bit atomics.
-[`MessengerLink.swift`](../Sources/CyrinxMessaging/MessengerLink.swift) shows the calls you need. Your code
-supplies microphone samples with `cyrinx_link_push_capture`, plays the single-channel samples that
-`cyrinx_link_render` writes, and calls `cyrinx_link_service` from one other thread. Compile the `.c` files in
-`Sources/CCyrinx` and `Sources/CCyrinx/kissfft` with `kiss_fft_scalar=double` defined, and link the maths
-library. The [Android build file](../Apps/HIL/android/cyrinx-audio/src/main/cpp/CMakeLists.txt) is a working
-example.
+it. It needs C11, POSIX or Windows threads, lock-free 32- and 64-bit atomics, and GCC's or Clang's built-in
+atomic functions. [`MessengerLink.swift`](../Sources/CyrinxMessaging/MessengerLink.swift) shows the calls you
+need. Your code supplies microphone samples with `cyrinx_link_push_capture`, plays the single-channel samples
+that `cyrinx_link_render` writes, and calls `cyrinx_link_service` from one other thread. Compile the `.c`
+files in `Sources/CCyrinx` and `Sources/CCyrinx/kissfft` with `kiss_fft_scalar=double` defined and `kissfft`
+and `include` among the include folders, and link the maths library. The [Android build
+file](../Apps/HIL/android/cyrinx-audio/src/main/cpp/CMakeLists.txt) is a working example.
 
 ## When it does not work
 
@@ -324,6 +369,8 @@ example.
   Setup, or choose the built-in devices.
 - **The build says that `CyrinxMessaging` "requires minimum platform version 13.0".** Add the `platforms` line
   shown above.
+- **`start` throws `SOUND_UNAVAILABLE` on Android.** Another app may hold the microphone, or the phone cannot
+  record two channels at 48,000 Hz.
 - **Gradle says "SDK location not found".** Set `ANDROID_HOME`, as described under Android.
 - **Still stuck.** [LIVE_LINK.md](LIVE_LINK.md) explains the link in depth, lists its limits and says what has
   and has not been shown.

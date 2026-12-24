@@ -104,11 +104,16 @@ struct CyrinxLinkContractTests {
         // A guard so long that a full turn exceeds the longest lease: usable only one way, but accepted.
         #expect(
             createStatus {
+                $0.bearer = CYRINX_LINK_BEARER_FRAME
                 $0.turn_guard_ticks = 12_000
                 $0.establish_timeout_ticks = 240_000
             } == CYRINX_STATUS_OK)
         // Too little silence for even a one-frame turn is still refused.
-        #expect(createStatus { $0.establish_timeout_ticks = 60_000 } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        #expect(
+            createStatus {
+                $0.bearer = CYRINX_LINK_BEARER_FRAME
+                $0.establish_timeout_ticks = 60_000
+            } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
     @Test("Every entry point refuses NULL and impossible arguments without side effects")

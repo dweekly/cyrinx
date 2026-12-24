@@ -92,13 +92,14 @@ extern "C" {
  * by the bulk receiver. */
 #define CYRINX_LINK_BEARER_FRAME 1u
 /* The engine's control messages travel on the control bearer
- * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot, or
- * capability, 64-byte slot): a beacon is 1.13 s at S120_K45, 2.09 s at
- * S240_K165, 3.05 s at S360_K285 and 0.64 s at COMPACT, which is not MFSK but
- * is chosen the same way, by control_geometry. Received by a control receiver.
- * Messages still travel in bulk frames, with one exception: at COMPACT a
- * message of up to 238 bytes goes inside a control frame, which takes about a
- * second instead of four (docs/SESSION_MESSAGES.md, "Short texts"). */
+ * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot,
+ * capability, 64-byte slot, or at COMPACT one of the two text classes): a
+ * beacon is 1.13 s at S120_K45, 2.09 s at S240_K165, 3.05 s at S360_K285 and
+ * 0.64 s at COMPACT, which is not MFSK but is chosen the same way, by
+ * control_geometry. Received by a control receiver. Messages still travel in
+ * bulk frames, with one exception: at COMPACT a message of up to 238 bytes
+ * goes inside one control frame of 0.81 or 1.15 s, in place of an
+ * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts"). */
 #define CYRINX_LINK_BEARER_MFSK 2u
 
 /* ---------------- Allocator ---------------- */
@@ -168,8 +169,9 @@ typedef struct cyrinx_link_config {
 } cyrinx_link_config_t;
 
 /* Write the defaults (docs/LIVE_LINK.md), including the ABI prefix. Bearer
- * FRAME, profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
- * S240_K165, random_seed 0 (must be set). */
+ * MFSK with the COMPACT control frame, which also turns short texts on;
+ * profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
+ * random_seed 0 (must be set). Both ends need the same bearer and geometry. */
 CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 /* ---------------- Events ---------------- */

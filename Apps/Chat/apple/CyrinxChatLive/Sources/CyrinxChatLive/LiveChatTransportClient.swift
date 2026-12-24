@@ -110,6 +110,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private var started = false
     private var terminal = false
     private var finished = false
+    private var failureShown = false
     private var portShutDown = false
     private var pumpTask: Task<Void, Never>?
     private var connection: ChatConnectionState = .disconnected(reason: nil)
@@ -255,7 +256,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             if let peerIdHex, connectionPeer != Self.wireId(fromHex: peerIdHex) {
                 throw LiveChatTransportError.linkBusyWithAnotherPeer
             }
-            guard let localWireId else { throw ChatSimulatedTransportError.notConnected }
+            guard let localWireId, let scopeConnection else { throw ChatSimulatedTransportError.notConnected }
             let messageId = Data(randomBytes(ChatEnvelope.messageIdLength))
             let envelope = ChatEnvelope(
                 messageId: messageId, senderId: Self.wireBytes(localWireId), sequence: nextSequence,
@@ -265,7 +266,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                 throw LiveChatTransportError.envelopeTooLarge(
                     bytes: encoded.count, limit: port.maxMessageBytes)
             }
-            switch port.send(encoded) {
+            // Its sequence number holds for this connection only, so it must not go out on a later one.
+            switch port.send(encoded, on: scopeConnection) {
             case .accepted(let command):
                 let idHex = Self.hex(messageId)
                 outgoing.append(
@@ -304,11 +306,15 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     /// the link has been shut down.
     @discardableResult
     public func pumpOnce() -> Bool {
-        lock.withLock {
-            guard !portShutDown else { return false }
+        let (goesOn, lost) = lock.withLock {
+            guard !portShutDown else { return (false, false) }
+            let wasTerminal = terminal
             serviceLocked()
-            return true
+            return (true, terminal && !wasTerminal)
         }
+        // Lets go of the microphone and speaker. Not awaited: stopping also cancels the pump that calls this.
+        if lost { Task.detached { await self.stop() } }
+        return goesOn
     }
 
     /// The adapter's view of every message and its counters; never message text.
@@ -367,6 +373,14 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             guard let bytes = port.claim(transfer: entry.transfer) else { break }
             deliver(bytes, transfer: entry.transfer, from: connectionPeer, over: scopeConnection)
         }
+        // A lost event may have said that the connection changed, and the link does not repeat it. Going on
+        // could mean refusing every message, so the session ends; what had arrived was handed over above.
+        if diagnosticsState.linkEventsLost > 0 && !terminal {
+            if !failureShown {
+                emit(.clientFailed(reason: "The app fell behind and lost track of the connection."))
+            }
+            terminate(statusReason: "linkEventsLost", connectionReason: "linkEventsLost")
+        }
     }
 
     private func handle(_ e: LinkPortEvent) {
@@ -375,6 +389,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             diagnosticsState.linkLifecycle = e.state
             diagnosticsState.linkLifecycleReason = LinkConstants.sessionReasonName(e.reason)
             if e.state == LinkConstants.lifecycleFailed {
+                failureShown = true
                 emit(.clientFailed(reason: LinkConstants.sessionReasonName(e.reason)))
             }
         case LinkConstants.eventPeerFound:
