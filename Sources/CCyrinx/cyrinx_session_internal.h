@@ -20,6 +20,7 @@ typedef struct session_peer {
     uint64_t observed_at;         /* tick of the last published observation */
     uint64_t observed_generation; /* generation of that publication */
     uint64_t last_heard;          /* tick of the last beacon: liveness, not published */
+    bool report_due;              /* publish its next beacon: a connection failed since its last report */
 } session_peer_t;
 
 /* What the single transmission in flight carries. */
@@ -166,6 +167,7 @@ typedef struct session_connection {
     uint32_t unanswered;        /* initiator: turns reclaimed since the last return */
     uint64_t numbers_from;      /* initiator: the next block of turn numbers starts no earlier */
     uint64_t last_heard;        /* last valid message from the peer under this association */
+    uint64_t target_heard;      /* requester: last beacon or request from the peer asked, observed or not */
     uint64_t adopted_at;        /* responder: when it took on the current association */
     uint64_t asked_for;         /* responder: when it took the newest request to answer */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
@@ -390,6 +392,12 @@ void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, ui
  * admitted or updated an observation. */
 void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
                               uint8_t version_min, uint8_t version_max);
+/* A beacon was heard from `other`, observed just now. Ends an attempt to connect to a peer that seems to be
+ * gone (two requests unanswered, and silent for two of the longest beacon intervals), so that the host can
+ * turn to the one that is there: a device that restarts comes back under a new wire id, and requests to the
+ * old one would otherwise go on for the association lifetime. Returns whether it did; the caller then
+ * reports `other` again, so that the host knows which peer to turn to. */
+bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other);
 /* The live cursor's lease has run out at the current input's `now`. */
 bool session_cursor_expired(const cyrinx_session_engine_t *session);
 /* An ended connection whose outcome the live cursor has not acknowledged. */

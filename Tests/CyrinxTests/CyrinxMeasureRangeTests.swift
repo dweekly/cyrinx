@@ -103,6 +103,51 @@ import Testing
         #expect(abs(found.arrivals[0] - 50_000) < 0.5)
     }
 
+    /// The search back from the strongest peak stays out of a blanked stretch (#196).
+    @Test func noArrivalFallsInsideABlankedStretch() {
+        var noise = Measure.Noise(seed: 54)
+        var recording = noise.gaussian(2 * 48000, sigma: 1e-4)
+        for (index, sample) in Self.chirp(CYRINX_MEASURE_CHIRP_RISING).enumerated() {
+            recording[50_000 + index] += 0.15 * sample
+            recording[51_000 + index] += 0.2 * sample
+        }
+        let shape = CYRINX_MEASURE_CHIRP_RISING
+        let plain = Self.arrivals(recording, shape: shape, maxCount: 1, period: 17760)
+        #expect(plain.arrivals.count == 1 && abs(plain.arrivals[0] - 50_000) < 0.5)
+        // Blanks up to sample 50,640, between the two.
+        let masked = Self.arrivals(recording, shape: shape, maxCount: 1, period: 17760, mask: [48_000])
+        #expect(masked.arrivals.count == 1 && abs(masked.arrivals[0] - 51_000) < 0.5)
+    }
+
+    /// Nor is an arrival whose highest sample is the first after a blank placed inside it.
+    @Test func anArrivalBesideABlankIsNotPlacedInsideIt() {
+        var recording = [Float](repeating: 0, count: 96_000)
+        for (index, sample) in Self.chirp(CYRINX_MEASURE_CHIRP_RISING).enumerated() {
+            recording[49_999 + index] += 0.08 * sample
+            recording[50_000 + index] += 0.12 * sample
+        }
+        let shape = CYRINX_MEASURE_CHIRP_RISING
+        let plain = Self.arrivals(recording, shape: shape, maxCount: 1, period: 17760)
+        #expect(plain.arrivals.count == 1 && plain.arrivals[0] < 49_999.9)
+        let masked = Self.arrivals(recording, shape: shape, maxCount: 1, period: 17760, mask: [47_360])
+        #expect(masked.arrivals == [50_000])
+    }
+
+    /// The strongest chirp starting on the first sample used to end the search (#196).
+    @Test func aChirpAtTheEdgeDoesNotHideTheOthers() {
+        var noise = Measure.Noise(seed: 55)
+        var recording = noise.gaussian(96_000, sigma: 1e-4)
+        let rising = Self.chirp(CYRINX_MEASURE_CHIRP_RISING)
+        for (start, level) in [(0, Float(0.25)), (17_760, 0.15), (35_520, 0.15), (53_280, 0.15)] {
+            for (index, sample) in rising.enumerated() { recording[start + index] += level * sample }
+        }
+        let found = Self.arrivals(recording, shape: CYRINX_MEASURE_CHIRP_RISING, maxCount: 4, period: 17760)
+        #expect(found.arrivals.count == 3)
+        for (got, want) in zip(found.arrivals, [17_760, 35_520, 53_280]) {
+            #expect(abs(got - Double(want)) < 0.5)
+        }
+    }
+
     @Test func recordingsWithoutChirpsAreStated() {
         let silent = Self.arrivals([Float](repeating: 0, count: 48000), shape: 1, maxCount: 4, period: 17760)
         #expect(silent.status == CYRINX_STATUS_OK && silent.result.validity == CYRINX_MEASURE_INVALID_SILENT)

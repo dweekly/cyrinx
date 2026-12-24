@@ -58,6 +58,8 @@ object BindingReplay {
                     else -> session.decode(direct(samples.copyOfRange(0, samples.size / 2)),
                                            direct(samples.copyOfRange(samples.size / 2, samples.size)))
                 }
+                // Only the exception reports a failed decode.
+                check(result.status == 0) { "decode returned status ${result.status} instead of throwing" }
                 record(result.status, result)
             }
         } catch (failure: DecodeFailedException) {

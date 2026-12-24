@@ -9,7 +9,8 @@ import java.nio.ByteBuffer
  * A render sink that discards samples and times the transmit writer loop (C3-10 gate evidence,
  * bench tool only). Each write records the time since the previous write returned: one pass of
  * [com.dweekly.cyrinx.audio.TransmitStream]'s writer loop, that is the C render through JNI plus
- * the loop's own bookkeeping, excluding this sink's pacing sleep. Writes are paced at [pace]
+ * the loop's own bookkeeping, excluding this sink's pacing sleep. The first pass is timed from
+ * the writer thread's first call, which opens its loop. Writes are paced at [pace]
  * times real time so the control thread keeps frames prepared, as it would against a device.
  *
  * Not audio: no AudioTrack, no callback deadline imposed by hardware. The numbers bound the
@@ -29,15 +30,16 @@ class NullTimingRender(
     private var written = 0L
     private var startNanos = 0L
     private var lastReturn = 0L
+    private var passOpen = false
 
     override fun start() {
         startNanos = System.nanoTime()
-        lastReturn = 0L
+        passOpen = false
     }
 
     override fun write(buffer: ByteBuffer, frames: Int): Int {
         val now = System.nanoTime()
-        if (lastReturn != 0L) {
+        if (passOpen) {
             if (count < intervals.size) {
                 intervals[count] = now - lastReturn
                 var signal = false
@@ -60,6 +62,7 @@ class NullTimingRender(
             if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
         }
         lastReturn = System.nanoTime()
+        passOpen = true
         return frames
     }
 
@@ -67,7 +70,17 @@ class NullTimingRender(
 
     override fun underrunCount(): Int = -1
 
-    override fun consumeRouteChange(): Boolean = false
+    /** The writer loop asks this at the start of every pass, so the first call opens the first pass. */
+    override fun consumeRouteChange(): Boolean {
+        if (!passOpen) {
+            lastReturn = System.nanoTime()
+            passOpen = true
+        }
+        return false
+    }
+
+    /** Writer-loop passes timed so far. */
+    val passes: Int get() = count
 
     override fun stop() {}
 
@@ -105,6 +118,7 @@ class NullTimingRender(
             .put("deadline_ns", deadline)
             .put("pace", pace)
             .put("intervals_dropped", dropped)
+            .put("samples_written", written)
             .put("all", stats(all))
             .put("signal", stats(signal))
     }

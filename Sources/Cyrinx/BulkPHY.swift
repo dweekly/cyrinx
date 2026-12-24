@@ -320,6 +320,7 @@ public struct BulkPHY: Sendable {
         public let payload: Data
         /// Blocks whose checksum matched.
         public let blocksOK: Int
+        /// Blocks in the frame.
         public let blockCount: Int
         /// Error vector magnitude as a fraction: how far the received pilot tones, whose values are
         /// known, landed from where they should.

@@ -81,17 +81,26 @@ EOF
 
 cat >"$work/race.c" <<'EOF'
 #include <pthread.h>
-static int shared;
+#include <stdatomic.h>
+#include <stdio.h>
+static volatile int shared; /* volatile: every pass of the loop is a write the sanitizer sees */
+static atomic_int ready;
 static void *bump(void *unused) {
     (void)unused;
+    /* Start together, so the writes overlap in time. Relaxed operations order nothing else. */
+    atomic_fetch_add_explicit(&ready, 1, memory_order_relaxed);
+    while (atomic_load_explicit(&ready, memory_order_relaxed) < 2) {
+    }
     for (int i = 0; i < 100000; i++)
         shared++; /* written by two threads with no lock */
     return NULL;
 }
 int main(void) {
     pthread_t first, second;
-    pthread_create(&first, NULL, bump, NULL);
-    pthread_create(&second, NULL, bump, NULL);
+    if (pthread_create(&first, NULL, bump, NULL) != 0 || pthread_create(&second, NULL, bump, NULL) != 0) {
+        fprintf(stderr, "cannot start the control's threads\n");
+        return 2; /* ends the first thread, which would wait for the second for ever */
+    }
     pthread_join(first, NULL);
     pthread_join(second, NULL);
     return 0;
@@ -114,12 +123,16 @@ must_catch() {
     clang -std=c11 -g -O1 "-fsanitize=$sanitizer" "$source" -o "$work/control-$sanitizer" \
         ${control_libraries[@]+"${control_libraries[@]}"}
     # The shell prints an "Abort trap" notice here: that is the sanitizer stopping the program.
-    if TSAN_OPTIONS="halt_on_error=1" "$work/control-$sanitizer" >"$work/control-$sanitizer.log" 2>&1; then
-        echo "self-check failed: the $sanitizer sanitizer let a known defect run to completion" >&2
-        exit 1
-    fi
-    if ! grep -q "$banner" "$work/control-$sanitizer.log"; then
-        echo "self-check failed: the $sanitizer sanitizer stopped without its report" >&2
+    local log="$work/control-$sanitizer.log" status=0
+    TSAN_OPTIONS="halt_on_error=1" "$work/control-$sanitizer" >"$log" 2>&1 || status=$?
+    if [ "$status" -eq 0 ] || ! grep -q "$banner" "$log"; then
+        if [ "$status" -eq 0 ]; then
+            echo "self-check failed: the $sanitizer sanitizer let a known defect run to completion" >&2
+        else
+            echo "self-check failed: the $sanitizer sanitizer stopped (status $status) without its report" >&2
+        fi
+        echo "its output:" >&2
+        cat "$log" >&2
         exit 1
     fi
     echo "self-check: the $sanitizer sanitizer caught a known defect"

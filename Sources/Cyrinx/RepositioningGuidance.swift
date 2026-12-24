@@ -82,8 +82,11 @@ public struct ChannelMetrics: Sendable {
 /// The chosen hint plus the severity (0 none, 1 advisory, 2 strong) and the
 /// metric value that triggered it.
 public struct RepositioningAdvice: Sendable {
+    /// What to tell the user.
     public let hint: RepositioningHint
+    /// 0 none, 1 advisory, 2 strong.
     public let severity: Int
+    /// The measurement that triggered the hint, in its own unit, or 0 when the hint is `.ok`.
     public let evidence: Double
 }
 

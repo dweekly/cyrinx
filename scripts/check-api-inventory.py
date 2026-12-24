@@ -757,21 +757,29 @@ def _wrap(paragraph: str) -> str:
     )
 
 
-LEGACY_MACOS_ONLY = re.compile(
-    r"marked macOS-only: (?P<macos>.+?)\. The remaining \d+ form the current "
-    r"portable Swift extraction surface\.$"
+# The whole paragraph, whitespace collapsed. Every branch cut before the markers
+# has this wording apart from the counts and the macOS-only description; a
+# sentence added anywhere else would be lost, so it must not match.
+LEGACY_SWIFT_SURFACE = re.compile(
+    r"The Swift total includes \d+ source-declared entries and [\w-]+ source-less "
+    r"protocol-witness initializers emitted even with `--skip-synthesized-members`\. "
+    r"Those [\w-]+ are classified with their owning types\. Public conformance "
+    r"relationships are recorded on their owner entries\. [\w-]+ entries are marked "
+    r"macOS-only: (?P<macos>.+?)\. The remaining \d+ form the current portable Swift "
+    r"extraction surface\."
 )
 
 
 def legacy_swift_surface(match: re.Match[str]) -> str:
     """Replace the old Swift-count paragraph, keeping its macOS-only description."""
     paragraph = " ".join(match.group(0).split())
-    found = LEGACY_MACOS_ONLY.search(paragraph)
+    found = LEGACY_SWIFT_SURFACE.fullmatch(paragraph)
     if found is None:
         raise InventoryError(
             "cannot place the swift-surface block: the paragraph beginning "
-            f"{paragraph[:60]!r} does not end with the expected macOS-only and "
-            "portable counts; move its numbers into the generated block by hand"
+            f"{paragraph[:60]!r} differs from the known wording in more than its "
+            "counts and macOS-only description; move its numbers into the generated "
+            "block by hand and keep the added text"
         )
     return (
         summary_block("swift-surface", "")

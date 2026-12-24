@@ -135,6 +135,13 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
         if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
             retire(session, conn->peer_wire_id, conn->association);
         }
+        /* The peer went silent: tell the host of the others, and of it, when next heard. Not after a refusal,
+         * which a host that connects to whatever is reported would run into again at once. */
+        bool silent = reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT ||
+                      reason == CYRINX_SESSION_REASON_LINK_TIMEOUT;
+        for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && silent; i++) {
+            session->peers[i].report_due = true;
+        }
     }
     session_add_change(session, CYRINX_SESSION_CHANGE_CONNECTION, state, reason, conn->role, conn->id,
                        conn->peer_handle);
@@ -170,6 +177,7 @@ static session_connection_t *open_connection(cyrinx_session_engine_t *session, c
     conn->peer_wire_id = peer->wire_id;
     conn->association = association;
     conn->last_heard = session->now;
+    conn->target_heard = peer->last_heard;
     conn->reclaim_at = UINT64_MAX;
     conn->turn_began = UINT64_MAX;
     conn->answers_after = UINT64_MAX;
@@ -443,6 +451,9 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
     }
+    if (request->sender == conn->peer_wire_id) {
+        conn->target_heard = session->now;
+    }
     session_peer_t *peer = session_find_peer(session, request->sender);
     if (peer == NULL) {
         /* A request is an addressed beacon: a requester has stopped
@@ -463,6 +474,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
             return;
         }
     }
+    peer->last_heard = session->now; /* it has stopped beaconing, but it is there */
     if (session_connection_live(session)) {
         bool establishing = conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING;
         if (conn->peer_wire_id != request->sender || !establishing) {
@@ -717,6 +729,7 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     if (!session_connection_live(session) || wire_id != session->conn.peer_wire_id) {
         return;
     }
+    session->conn.target_heard = session->now;
     /* Checked on every beacon from the connection's peer: a security offer
      * (contract section 10) or a version range without ours fails the
      * connection rather than let it continue. */
@@ -725,6 +738,29 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     } else if (version_min > SESSION_WIRE_VERSION || version_max < SESSION_WIRE_VERSION) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_VERSION_MISMATCH);
     }
+}
+
+bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
+    const session_connection_t *conn = &session->conn;
+    if (!session_connection_live(session) || !conn->requesting || session->tx_token != 0 ||
+        conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || other->wire_id == conn->peer_wire_id ||
+        (other->flags & SESSION_BEACON_FLAG_ACCEPTING) == 0 || other->security != 0 ||
+        !version_compatible(other)) {
+        return false;
+    }
+    /* Time for one control message the target already had on the air, then its acceptance, each decoded a
+     * latency bound later, if its control messages are no longer than ours. A compatible peer's may be
+     * longer, by an amount we do not know yet. The full reply window (reply_by) allows for that, but it is as
+     * long as several requests take: waiting for that is what a restarted device would be kept waiting by. */
+    uint64_t answer = 2u * (session->turn_latency_ticks + session->control_airtime_ticks);
+    answer = answer > session->establish_retry_ticks ? answer : session->establish_retry_ticks;
+    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+    if (conn->attempts < 2 || session->now <= session_add_ticks(conn->last_request_done, answer) ||
+        session->now < session_add_ticks(conn->target_heard, silence)) {
+        return false; /* a request may just have been lost, or its answer is still to come */
+    }
+    set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+    return true;
 }
 
 /* ---------------- Transmissions ---------------- */
@@ -997,6 +1033,16 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
            session_transfer_pending(session);
 }
 
+/* `wait` from now, or later when sound is still being heard: as channel_heard
+ * puts it off, by one answer after that sound. */
+static uint64_t floor_after(const cyrinx_session_engine_t *session, uint64_t wait) {
+    uint64_t from = session_add_ticks(session->now, wait);
+    uint64_t quiet = session->busy_until > session->now
+                         ? session_add_ticks(session->busy_until, session_answer_ticks(session))
+                         : 0u;
+    return quiet > from ? quiet : from;
+}
+
 /* A turn nobody lent, for one text and nothing else. Begins in the timer, whose
  * commit carries the message's change of state. */
 static void take_floor(cyrinx_session_engine_t *session) {
@@ -1037,7 +1083,7 @@ static void pump_floor(cyrinx_session_engine_t *session) {
     /* Once more if no answer comes. A peer heard meanwhile (speak_ups is 0)
      * has the turn, and closed this until the next idle return. */
     bool again = conn->speak_ups > 0 && conn->speak_ups < MAX_SPEAK_UPS;
-    conn->floor_from = again ? session_add_ticks(session->now, session_answer_ticks(session)) : 0;
+    conn->floor_from = again ? floor_after(session, session_answer_ticks(session)) : 0;
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
@@ -1169,7 +1215,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
                     (conn->returned_idle || conn->speak_ups > 0) && conn->speak_ups < MAX_SPEAK_UPS;
         uint64_t wait =
             conn->speak_ups > 0 ? session_answer_ticks(session) : session->turn_latency_ticks / 2u;
-        conn->floor_from = open ? session_add_ticks(session->now, wait) : 0;
+        conn->floor_from = open ? floor_after(session, wait) : 0;
     } else if (message == SESSION_WIRE_GRANT && conn->turn == CYRINX_SESSION_TURN_REMOTE) {
         /* The responder's lease began when it decoded the grant (by now +
          * latency) and its return ends inside the lease; the return is

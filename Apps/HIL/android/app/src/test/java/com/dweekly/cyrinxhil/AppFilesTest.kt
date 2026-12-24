@@ -58,4 +58,36 @@ class AppFilesTest {
         refused(base, "link/secret")
         refused(base, "file-link")
     }
+
+    private fun inputRefused(base: File, path: String, staging: File) {
+        try {
+            AppFiles.input(base, path, staging)
+            fail("accepted $path")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun inputsComeFromTheAppOrTheStagingDirectory() {
+        val base = temp.newFolder("files")
+        val staging = temp.newFolder("staging")
+        assertEquals(File(base.canonicalFile, "x.pcm"), AppFiles.input(base, "x.pcm", staging))
+        assertEquals(File(base.canonicalFile, "x.pcm"), AppFiles.input(base, "$base/x.pcm", staging))
+        assertEquals(File(staging.canonicalFile, "tx.pcm"), AppFiles.input(base, "$staging/tx.pcm", staging))
+    }
+
+    @Test
+    fun inputsFromAnywhereElseAreRefused() {
+        val base = temp.newFolder("files")
+        val staging = temp.newFolder("staging")
+        val secret = temp.newFile("secret")
+        temp.newFolder("staging-other")
+        inputRefused(base, secret.path, staging)
+        inputRefused(base, "../secret", staging)
+        inputRefused(base, "$staging/../secret", staging)
+        inputRefused(base, "$staging-other/x", staging)
+        inputRefused(base, staging.path, staging)
+        Files.createSymbolicLink(File(staging, "link").toPath(), secret.toPath())
+        inputRefused(base, "$staging/link", staging)
+    }
 }
