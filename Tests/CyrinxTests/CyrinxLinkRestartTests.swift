@@ -5,7 +5,7 @@ import Testing
 struct CyrinxLinkRestartTests {
     @Test("One that restarts while the other is calling it is connected to under its new id")
     func restartWhileTheOtherIsCalling() throws {
-        for seed in testSeeds(6, simulatingAudio: true) {
+        for seed in testCases([UInt64](1...6), reduced: { $0 == 1 }) {
             let pair = try makeLinkPair(seed: seed)
             pair.a.start()
             pair.b.start()
