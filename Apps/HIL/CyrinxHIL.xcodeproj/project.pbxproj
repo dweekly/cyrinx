@@ -10,27 +10,32 @@
 		15189355743C20F62EC31FAE /* Cyrinx in Frameworks */ = {isa = PBXBuildFile; productRef = AB247A7B812BD4D8E26C00F8 /* Cyrinx */; };
 		17ED602661745857E567D1EC /* HILAutomation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB5E52FD9EF28234BDDD216 /* HILAutomation.swift */; };
 		19AAC1307BDC4F9D8D0C439D /* HILViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F4CCB4792DF92EEAE8B11D7 /* HILViewModel.swift */; };
+		1CD9697443BD8DED1EA48920 /* StreamCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBAB01F6E2ED91B465E6CC2A /* StreamCommands.swift */; };
 		23F03144031DDD46755F5932 /* BulkDemod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1611093C31A6392A4E97A6 /* BulkDemod.swift */; };
 		3F9C50E395E45ECD1B7F1F53 /* HILContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C66BA951E4889F32BD6BEEDD /* HILContentView.swift */; };
+		53584EF079EAB4D9C4E7A60D /* LinkCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2913D0F717134A9E4AC07C68 /* LinkCommands.swift */; };
 		8417EBD0272B3C661C78E912 /* CyrinxHILMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06A08BB4B5311882ADF3E653 /* CyrinxHILMacApp.swift */; };
 		8AFAD2692C998CF9B376E7FA /* HILContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C66BA951E4889F32BD6BEEDD /* HILContentView.swift */; };
 		B8CE89F6B80179161C444E39 /* HILViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F4CCB4792DF92EEAE8B11D7 /* HILViewModel.swift */; };
 		BED27512199A928FD1634730 /* CyrinxHILiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D6736E0927BA7062E5298F1 /* CyrinxHILiOSApp.swift */; };
 		CDAC522BBB7C61192216E6ED /* IOSAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 350BF3DA33B6D2C53BAB9DE7 /* IOSAudio.swift */; };
+		E3EE7F14DA4B1EA2332D259C /* CCyrinx in Frameworks */ = {isa = PBXBuildFile; productRef = 8D75EC6737A852D807D996D0 /* CCyrinx */; };
 		E6136BF05B62D92EAEBF1224 /* Cyrinx in Frameworks */ = {isa = PBXBuildFile; productRef = 326BD208E1E2F075983530C7 /* Cyrinx */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		06A08BB4B5311882ADF3E653 /* CyrinxHILMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CyrinxHILMacApp.swift; sourceTree = "<group>"; };
 		0F4CCB4792DF92EEAE8B11D7 /* HILViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HILViewModel.swift; sourceTree = "<group>"; };
-		28B60A54EC14AF4FE0AEC3A7 /* cyrinx */ = {isa = PBXFileReference; lastKnownFileType = folder; name = cyrinx; path = ../..; sourceTree = SOURCE_ROOT; };
+		2913D0F717134A9E4AC07C68 /* LinkCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkCommands.swift; sourceTree = "<group>"; };
 		2D6736E0927BA7062E5298F1 /* CyrinxHILiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CyrinxHILiOSApp.swift; sourceTree = "<group>"; };
 		350BF3DA33B6D2C53BAB9DE7 /* IOSAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSAudio.swift; sourceTree = "<group>"; };
 		683D9C7603A293F0B26FCE8E /* CyrinxHILiOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CyrinxHILiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6FB5E52FD9EF28234BDDD216 /* HILAutomation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HILAutomation.swift; sourceTree = "<group>"; };
 		83BE0366F4687A70234F7B96 /* CyrinxHILMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CyrinxHILMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		28B60A54EC14AF4FE0AEC3A7 /* cyrinx */ = {isa = PBXFileReference; lastKnownFileType = folder; name = cyrinx; path = ../..; sourceTree = SOURCE_ROOT; };
 		9B1611093C31A6392A4E97A6 /* BulkDemod.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BulkDemod.swift; sourceTree = "<group>"; };
 		C66BA951E4889F32BD6BEEDD /* HILContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HILContentView.swift; sourceTree = "<group>"; };
+		FBAB01F6E2ED91B465E6CC2A /* StreamCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamCommands.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -39,6 +44,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E6136BF05B62D92EAEBF1224 /* Cyrinx in Frameworks */,
+				E3EE7F14DA4B1EA2332D259C /* CCyrinx in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -95,6 +101,8 @@
 				2D6736E0927BA7062E5298F1 /* CyrinxHILiOSApp.swift */,
 				6FB5E52FD9EF28234BDDD216 /* HILAutomation.swift */,
 				350BF3DA33B6D2C53BAB9DE7 /* IOSAudio.swift */,
+				2913D0F717134A9E4AC07C68 /* LinkCommands.swift */,
+				FBAB01F6E2ED91B465E6CC2A /* StreamCommands.swift */,
 			);
 			name = App;
 			path = iOS/App;
@@ -147,6 +155,7 @@
 			name = CyrinxHILiOS;
 			packageProductDependencies = (
 				326BD208E1E2F075983530C7 /* Cyrinx */,
+				8D75EC6737A852D807D996D0 /* CCyrinx */,
 			);
 			productName = CyrinxHILiOS;
 			productReference = 683D9C7603A293F0B26FCE8E /* CyrinxHILiOS.app */;
@@ -159,7 +168,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					C8DB45B24265453CBA5103F1 = {
 						DevelopmentTeam = V83C69HYSQ;
@@ -184,8 +193,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				9E194F9237E10F2812972433 /* CyrinxHILMac */,
 				C8DB45B24265453CBA5103F1 /* CyrinxHILiOS */,
+				9E194F9237E10F2812972433 /* CyrinxHILMac */,
 			);
 		};
 /* End PBXProject section */
@@ -211,6 +220,8 @@
 				3F9C50E395E45ECD1B7F1F53 /* HILContentView.swift in Sources */,
 				B8CE89F6B80179161C444E39 /* HILViewModel.swift in Sources */,
 				CDAC522BBB7C61192216E6ED /* IOSAudio.swift in Sources */,
+				53584EF079EAB4D9C4E7A60D /* LinkCommands.swift in Sources */,
+				1CD9697443BD8DED1EA48920 /* StreamCommands.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -445,6 +456,10 @@
 		326BD208E1E2F075983530C7 /* Cyrinx */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Cyrinx;
+		};
+		8D75EC6737A852D807D996D0 /* CCyrinx */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CCyrinx;
 		};
 		AB247A7B812BD4D8E26C00F8 /* Cyrinx */ = {
 			isa = XCSwiftPackageProductDependency;

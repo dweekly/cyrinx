@@ -380,15 +380,11 @@ enum BulkDemod {
     }
 
     static func decodeCapture(
-        path: String, channels: Int, fLo: Double, fHi: Double,
+        _ data: Data, channels: Int, fLo: Double, fHi: Double,
         nSym: Int, nPayloads: Int, payloadSeedBase: UInt64,
         log: (String) -> Void
     ) -> (frames: [FrameResult], verified: Int, spanSamples: Int) {
         let cfg = Cfg(fLo: fLo, fHi: fHi, nSym: nSym)
-        guard let data = FileManager.default.contents(atPath: path) else {
-            log("bulk_decode: cannot read \(path)")
-            return ([], 0, 0)
-        }
         let nFrames = data.count / 2 / channels
         var x = [Double](repeating: 0, count: nFrames)
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
@@ -410,7 +406,7 @@ enum BulkDemod {
         // CRC-ok AND byte-equal at the SAME ordered position.
         var expectedPayloads = [[[UInt8]]]()
         for i in 0..<nPayloads {
-            let pl = DetRng(payloadSeedBase + UInt64(i)).bytes(cfg.payloadBytes)
+            let pl = DetRng(payloadSeedBase &+ UInt64(i)).bytes(cfg.payloadBytes)
             var blocks = [[UInt8]]()
             for j in 0..<cfg.nBlocks {
                 blocks.append(Array(pl[(j * CRC_BLOCK)..<((j + 1) * CRC_BLOCK)]))

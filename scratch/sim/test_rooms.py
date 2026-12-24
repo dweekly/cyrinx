@@ -8,8 +8,8 @@ import pytest
 import channel
 from channel import LEAD, SPEED, SR
 from core import core
-from rooms import (DEVICES, NOISES, PHONE, SOUNDINGS, Response, Room, _images, band_power, device_filter,
-                   direct_to_reverberant_db, noise, render, track)
+from rooms import (DEVICES, HELD_MEASURED, HELD_SPEED, NOISES, PHONE, SOUNDINGS, Response, Room, _images,
+                   band_power, device_filter, direct_to_reverberant_db, noise, render, track)
 from study import MOTIONS, room_for
 
 ROOM = Room((5.0, 4.0, 2.6), 0.35, (1.2, 1.5, 0.8), (2.0, 1.9, 0.8), seed=3)
@@ -96,7 +96,7 @@ def test_a_room_renders_the_same_twice_and_differs_by_seed():
 def test_every_movement_studied_stays_in_the_room():
     t = np.arange(0, 7, 0.01)
     for seed in range(100):
-        for motion, speed in MOTIONS:
+        for motion, speed in (*MOTIONS, ("held", HELD_SPEED)):
             room = replace(room_for(seed), motion=motion, speed=speed)
             where = np.array(room.mic) + track(room, t)
             assert np.all((where > 0) & (where < np.array(room.size))), (seed, motion, speed)
@@ -153,3 +153,14 @@ def test_the_second_microphone_is_a_phone_length_away():
     heard = np.abs(render(click, room, DirectOnly(room)))
     apart = abs(int(np.argmax(heard[:, 0])) - int(np.argmax(heard[:, 1]))) / SR * SPEED
     assert 0 < apart <= PHONE + SPEED / SR
+
+
+def test_a_held_phone_moves_as_far_as_measured():
+    t = np.arange(121) / 60
+    paths = [track(replace(ROOM, seed=s, motion="held", speed=HELD_SPEED), t)[:, :2] * 1000 for s in range(4000)]
+    for seconds, (median, over_five, over_three) in HELD_MEASURED.items():
+        n = int(seconds * 60)
+        furthest = np.array([np.linalg.norm(p[:n, None] - p[None, :n], axis=2).max() for p in paths])
+        assert np.median(furthest) == pytest.approx(median, rel=0.1), seconds
+        assert np.mean(furthest > 5) == pytest.approx(over_five, abs=0.05), seconds
+        assert np.mean(furthest > 3) == pytest.approx(over_three, abs=0.05), seconds

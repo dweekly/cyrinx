@@ -54,7 +54,7 @@ interface PcmRender {
     val sampleRate: Int
     val encoding: PcmEncoding
 
-    /** Platform buffer size in frames: sound accepted by [write] but possibly not yet heard. */
+    /** Most frames the platform holds between a write and the speaker; 0 when not applicable. */
     val bufferFrames: Int
 
     fun start()
