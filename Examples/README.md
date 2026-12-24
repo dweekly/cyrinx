@@ -5,6 +5,7 @@ repository root on a Mac with Swift installed. Most use no sound. The ones that 
 
 | I want to | Start with |
 |---|---|
+| Send messages from my own app | [Add Cyrinx to your app](../docs/ADD_TO_YOUR_APP.md) |
 | Turn bytes into sound samples and back | [1](#1-encode-and-decode-in-memory) |
 | Send bytes through the Mac's speaker, or receive them | [2](#2-play-and-receive-frames) |
 | Have two devices find each other and swap a message | [3](#3-exchange-a-message-between-two-devices) |
