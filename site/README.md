@@ -37,5 +37,14 @@ cache and security headers.
 
 ## Publication status
 
-The repository, v2.0.0 release, and site are public. Changes under `site/` do
-not reach production until an authenticated Cloudflare deployment completes.
+The repository, v2.0.0 release, and site are public. Merging a change under
+`site/` does not publish it: someone signed in to Cloudflare must run the deploy
+command above. On 2026-12-24 the live page was still the version from 2026-07-17.
+
+## Before changing a claim
+
+- Every number on the page should trace to a paper or a file in this repository.
+  Say when a rate is calculated and not measured.
+- Say what a result does not show: which devices, distance and room it came from.
+- `./scripts/check-claims.sh` checks the page for wording the project has retired
+  and for one required evidence statement.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cyrinx — send data through sound</title>
-<meta name="description" content="Cyrinx is an open-source acoustic modem. It measured 65.9 kbps of verified payload from a MacBook Pro speaker to Pixel 7a microphones.">
+<meta name="description" content="Cyrinx is an open-source acoustic modem: it sends data between devices using ordinary speakers and microphones. Research software, with every result and its limits published.">
 <link rel="canonical" href="https://cyrinx.org/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -14,10 +14,10 @@
 <meta property="og:url" content="https://cyrinx.org/">
 <meta property="og:site_name" content="Cyrinx">
 <meta property="og:title" content="Cyrinx — send data through sound">
-<meta property="og:description" content="An open-source acoustic modem measured at 65.9 kbps of verified payload using built-in laptop and phone audio hardware.">
+<meta property="og:description" content="An open-source modem that sends data between devices as audible sound, using the speakers and microphones they already have.">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Cyrinx — send data through sound">
-<meta name="twitter:description" content="An open-source acoustic modem measured at 65.9 kbps of verified payload using built-in laptop and phone audio hardware.">
+<meta name="twitter:description" content="An open-source modem that sends data between devices as audible sound, using the speakers and microphones they already have.">
 
 <script type="application/ld+json">
 {
@@ -51,8 +51,9 @@
 <header class="topbar">
   <a class="wordmark" href="/" aria-label="Cyrinx home">cyrinx</a>
   <nav aria-label="Primary navigation">
-    <a href="#performance">Performance</a>
+    <a href="#results">Results</a>
     <a href="#how">How it works</a>
+    <a href="#compare">Comparison</a>
     <a href="#use">Use it</a>
     <a href="#status">Status</a>
     <a href="https://github.com/dweekly/cyrinx">GitHub</a>
@@ -66,84 +67,169 @@
     <p class="eyebrow">Open-source data over sound</p>
     <h1>Send data through the air with sound.</h1>
     <p class="lede">
-      Cyrinx turns bytes into an audio waveform, plays it through a speaker,
-      and recovers the bytes from microphone recordings. In one close-range
-      bench setup, built-in MacBook Pro and Pixel 7a audio hardware delivered
-      <strong>65.9 kilobits per second of byte-verified payload</strong>—about
-      8.2 kilobytes per second.
+      Cyrinx lets a laptop and a phone pass data to each other using only the
+      speakers and microphones they already have: no Wi-Fi, Bluetooth or cable.
+      One device plays a burst of sound that carries the data. The other
+      records it, repairs the damage done by the room, and checks every piece.
+    </p>
+    <p class="lede">
+      You can hear it, it works at close range, and it is research software.
+      This page says what has been measured and what has not.
     </p>
     <div class="button-row">
-      <a class="button button-primary" href="#use">Use Cyrinx in a project</a>
-      <a class="button button-secondary" href="/cyrinx-2-goodput.pdf">Read the benchmark</a>
+      <a class="button button-primary" href="#results">See what works</a>
+      <a class="button button-secondary" href="#use">Use it in a project</a>
     </div>
-    <p class="scope-line">
-      Audible · near contact · one-way campaign · host-decoded
-    </p>
   </div>
 
-  <dl class="headline-metrics" aria-label="Cyrinx 2.0 benchmark summary">
+  <dl class="headline-metrics" aria-label="Fastest measured result">
     <div>
-      <dt>Verified payload rate</dt>
-      <dd>65.875 <span>kbps</span></dd>
+      <dt>Fastest like-for-like result</dt>
+      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, laptop to phone, with the phone resting on the laptop</small></dd>
     </div>
     <div>
-      <dt>Blocks recovered</dt>
-      <dd>98.481<span>%</span><small>4,215 of 4,280 scheduled blocks, before retries</small></dd>
+      <dt>Data blocks recovered</dt>
+      <dd>98.5<span>%</span><small>4,215 of 4,280, with nothing sent twice</small></dd>
     </div>
     <div>
       <dt>Audio hardware</dt>
       <dd class="metric-words">
         Built in
-        <small>MacBook speaker → two Pixel microphones</small>
+        <small>MacBook Pro speaker to the two microphones of a Pixel 7a</small>
       </dd>
     </div>
   </dl>
 </section>
 
-<section class="definition-band" aria-label="Goodput definition">
-  <div>
-    <p class="label">What “verified payload” means</p>
+<section class="section" id="results">
+  <div class="section-heading">
+    <p class="eyebrow">Results</p>
+    <h2>Fast when touching. Slow across a desk.</h2>
     <p>
-      The 65.875 kbps clock includes synchronization, pilots, error correction,
-      CRCs, and four 0.25-second gaps. Only payload blocks that passed CRC and
-      matched the scheduled bytes count. It does not include retransmissions,
-      app setup, or a preceding channel-sounding step. ADB coordinated the
-      capture, but no payload traveled over USB or radio. The faster profile
-      missed its reliability gate: 98.481% block recovery versus 99.967% for
-      its paired control.
+      Distance changes everything, because echoes from the room smear each
+      sound into the next. These are two separate results, not one product
+      that does both.
     </p>
+  </div>
+
+  <div class="result-grid">
+    <article>
+      <p class="label">Phone resting on the laptop</p>
+      <h3>65.9 kbps, one way</h3>
+      <p>
+        A MacBook Pro sent to a Pixel 7a lying on soft cloth above its keyboard.
+        This is a timed benchmark: the phone recorded the sound, and the
+        laptop decoded the recording afterwards.
+      </p>
+      <p>
+        The rate counts only data that arrived correct, and the clock includes
+        the pauses between bursts. It leaves out setup and sending lost pieces
+        again. The fast setting lost more blocks than the slower setting tested
+        beside it (98.5% recovered against almost 100%), so it missed the
+        project’s own reliability target.
+      </p>
+      <a href="/cyrinx-2-goodput.pdf">Read the benchmark paper</a>
+    </article>
+    <article>
+      <p class="label">Devices lying apart on a desk</p>
+      <h3>Short messages, both ways</h3>
+      <p>
+        A MacBook Pro, a Pixel 7a and a Moto G, 20 to 60 cm apart, started idle.
+        In pairs, they had to find each other by sound and each deliver one short text with a
+        receipt inside 90 seconds. <strong>23 of 30 attempts passed</strong>:
+        14 of 15 near full volume and 9 of 15 at about half volume.
+      </p>
+      <p>
+        Each device did its own decoding. It is slow: half of the receipts took
+        longer than about 70 seconds. This is newer code than the 2.0 release and still
+        experimental.
+      </p>
+      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/cold-start-matrix-2026-12-02.md">See every attempt, failures included</a>
+    </article>
+  </div>
+
+  <div class="limits">
+    <h3>Not shown yet</h3>
+    <ul>
+      <li><strong>Other rooms.</strong> Every desk result comes from one desk in one room.</li>
+      <li><strong>Moving devices.</strong> Nothing has been measured while a device moves. Simulations suggest that movement near strong echoes is a problem.</li>
+      <li><strong>iPhone messaging.</strong> An iPhone 17 Pro Max matched the earlier 36.6 kbps benchmark, touching the laptop, in June 2026. It has not exchanged messages over the newer link.</li>
+      <li><strong>Two Macs, or two phones on default settings.</strong> The phone pair above needed one setting changed by hand.</li>
+      <li><strong>The 2.0 formats across a desk.</strong> The ones tried there recovered nothing. The desk results use new formats with longer gaps for echoes.</li>
+    </ul>
   </div>
 </section>
 
-<section class="section" id="performance">
+<section class="section section-tint" id="how">
   <div class="section-heading">
-    <p class="eyebrow">Performance</p>
-    <h2>How fast is that?</h2>
+    <p class="eyebrow">How it works</p>
+    <h2>A modem that uses sound instead of radio.</h2>
     <p>
-      Acoustic modems do not share one standard benchmark. Frequency band,
-      distance, hardware, and rate accounting all change the result. These
-      published reference points show the trade-offs instead of pretending
-      they are identical experiments.
+      Wi-Fi hides data in radio waves. Cyrinx uses the same family of
+      techniques on sound waves, with a speaker in place of the transmitter and
+      a microphone in place of the receiver.
     </p>
   </div>
 
-  <div class="review-callout">
-    <p class="callout-number">~2×</p>
-    <div>
-      <h3>the highest rate in one review’s 2000–2022 commodity-device literature set</h3>
-      <p>
-        A 2026 systematic review examined 31 acoustic systems from that search
-        window and listed a 32 kbps study at the top. Cyrinx reports 65.875
-        kbps using different, scheduled byte-level goodput accounting. This is
-        useful context, not a universal speed-record claim.
-        <a href="https://arxiv.org/abs/2602.02249">Read the review</a>.
-      </p>
-    </div>
+  <div class="signal-flow" role="img"
+       aria-label="Bytes are encoded into audio samples, played by a speaker, captured by microphones, and decoded back into verified bytes.">
+    <div><span>1</span><strong>Bytes</strong><small>the data to send</small></div>
+    <b aria-hidden="true">→</b>
+    <div><span>2</span><strong>Waveform</strong><small>a burst of sound, up to about 4 seconds</small></div>
+    <b aria-hidden="true">→</b>
+    <div><span>3</span><strong>Speaker + air</strong><small>echoes and noise join in</small></div>
+    <b aria-hidden="true">→</b>
+    <div><span>4</span><strong>Microphones</strong><small>one or two, recorded together</small></div>
+    <b aria-hidden="true">→</b>
+    <div><span>5</span><strong>Checked bytes</strong><small>each block tested for errors</small></div>
   </div>
 
-  <div class="comparison-wrap">
+  <div class="plain-steps">
+    <article>
+      <p class="step-number">01</p>
+      <h3>Spread data across many tones</h3>
+      <p>
+        Hundreds of tones at different pitches each carry a small piece of the
+        data at the same time. Spare information is added first, so that the
+        receiver can repair mistakes. (Engineers: this is OFDM with
+        convolutional coding.)
+      </p>
+    </article>
+    <article>
+      <p class="step-number">02</p>
+      <h3>Measure what the room changed</h3>
+      <p>
+        Some tones carry nothing but a known pattern. Comparing what arrived
+        with what was sent reveals timing, echoes and dead spots. With two
+        microphones, the receiver can use the better parts of each.
+      </p>
+    </article>
+    <article>
+      <p class="step-number">03</p>
+      <h3>Repair and verify each block</h3>
+      <p>
+        The receiver uses the spare information to repair damaged bits, then
+        tests every 256-byte block against a checksum. A block that fails is
+        reported as lost.
+      </p>
+    </article>
+  </div>
+</section>
+
+<section class="section" id="compare">
+  <div class="section-heading">
+    <p class="eyebrow">Comparison</p>
+    <h2>How does that compare?</h2>
+    <p>
+      There is no standard test for sending data by sound. Distance, equipment,
+      pitch and the way speed is counted all change the number, so read these as
+      reference points, not a ranking. Cyrinx does not claim a speed record.
+    </p>
+  </div>
+
+  <div class="comparison-wrap" tabindex="0" role="region" aria-label="Published acoustic-modem results, scrollable">
     <table class="comparison">
-      <caption>Published acoustic-modem reference points</caption>
+      <caption>Published acoustic-modem results</caption>
       <thead>
         <tr>
           <th scope="col">System</th>
@@ -155,68 +241,66 @@
       <tbody>
         <tr class="cyrinx-row">
           <th scope="row">Cyrinx 2.0</th>
-          <td><strong>65.875 kbps</strong></td>
-          <td>Built-in MacBook speaker → Pixel microphones; near contact</td>
-          <td>Audible; scheduled byte-verified goodput; 98.481% block recovery; host batch decode</td>
+          <td><strong>65.9 kbps</strong></td>
+          <td>Built-in MacBook speaker to built-in Pixel microphones; phone resting on the laptop</td>
+          <td>Audible. Counts only data that arrived correct, pauses included</td>
         </tr>
         <tr>
           <th scope="row">
-            <a href="https://www.jstage.jst.go.jp/article/comex/11/3/11_2021XBL0206/_pdf/-char/en">
-              Yamamoto &amp; Kubo
-            </a>
+            <a href="https://ken.ieice.org/ken/paper/20220120aCHx/eng/">Yamamoto &amp; Kubo, January 2022</a>
           </th>
-          <td><strong>32.38 kbps</strong></td>
-          <td>Yamaha speaker → Olympus PCM recorder; through 1.5 m</td>
-          <td>Information rate including in-frame FEC, training, and guard intervals; 140 frames</td>
+          <td><strong>72 kbps</strong></td>
+          <td>Commercial audio equipment; 1 m, hand-held</td>
+          <td>Faster and farther than Cyrinx, as reported. We have read only the abstract, which gives an information bit rate</td>
         </tr>
         <tr>
           <th scope="row">
-            <a href="https://web.eecs.utk.edu/~jliu/publications/bai2020batcomm.pdf">BatComm</a>
+            <a href="https://web.eecs.utk.edu/~jliu/publications/bai2020batcomm.pdf">BatComm, 2020</a>
           </th>
-          <td><strong>47.49 kbps</strong></td>
-          <td>Dedicated ultrasonic transmitter → built-in device microphone; centimeter range</td>
-          <td>Inaudible rate at 4.3% BER; also 17.76 kbps at 2.3 m; specialized transmitter</td>
+          <td><strong>47.5 kbps</strong></td>
+          <td>Separate ultrasonic speaker to a phone or tablet microphone; a few centimetres</td>
+          <td>Inaudible. 4.3% of bits wrong at that rate; 17.8 kbps at 2.3 m</td>
         </tr>
         <tr>
           <th scope="row">
-            <a href="https://arxiv.org/abs/2103.11261">Tabak, Lin &amp; Singer</a>
+            <a href="https://www.jstage.jst.go.jp/article/comex/11/3/11_2021XBL0206/_article/-char/en">Yamamoto &amp; Kubo, March 2022</a>
+          </th>
+          <td><strong>32 kbps</strong></td>
+          <td>Hand-held</td>
+          <td>Information bit rate. The highest rate listed in a <a href="https://arxiv.org/abs/2602.02249">2026 review</a> of 31 systems for ordinary devices published from 2000 to 2022</td>
+        </tr>
+        <tr>
+          <th scope="row">
+            <a href="https://arxiv.org/abs/2103.11261">Tabak, Lin &amp; Singer, 2021</a>
           </th>
           <td><strong>4 kbps</strong></td>
-          <td>Built-in laptop speakers and microphones; through 5 m</td>
-          <td>Near-ultrasonic raw rate; longer range; BER rather than delivered-payload goodput</td>
+          <td>Built-in laptop speakers and microphones; up to 5 m</td>
+          <td>Near-ultrasonic, at 18 to 20 kHz, and much longer range</td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <p class="comparison-note">
-    <strong>The plain-English takeaway:</strong> Cyrinx currently emphasizes
-    close-range throughput. The other systems above reach farther or avoid
-    audible sound. The measurements are not interchangeable, and Cyrinx has
-    not established a world record across every acoustic-modem design.
-  </p>
-
   <div class="same-bench">
     <div>
-      <p class="label">Controlled open-source comparison</p>
-      <h3>137× in the retained same-path aggregate comparison</h3>
+      <p class="label">Same laptop, same phone, same position</p>
+      <h3>Against ggwave, a popular open-source tool</h3>
       <p>
-        Cyrinx 1.0 delivered 36.47 kbps; the fastest
-        <a href="https://github.com/ggerganov/ggwave">ggwave</a> mode recovered
-        on the same path delivered 0.267 kbps. Both used the same placement and
-        payload-airtime accounting. The newer Pixel result is deliberately not
-        used to inflate this ratio.
+        On one MacBook and iPhone, touching, Cyrinx 1.0 delivered 36.47 kbps and
+        the fastest <a href="https://github.com/ggerganov/ggwave">ggwave</a>
+        setting delivered 0.267 kbps: about 137 times less. The tools have
+        different aims: ggwave describes itself as a tiny library for small
+        amounts of data.
       </p>
       <p>
         <strong>Evidence class: historical aggregate record, not public replay.</strong>
-        The tracked baseline summary records rates, geometry, and recovery, but
-        the raw ggwave capture and frozen decoder run are not included in the
-        public checkout. The ratio is therefore not independently replayable
-        from this repository.
+        In plain terms, the repository keeps the summary numbers but not the
+        original recordings, so nobody outside the project can re-check this
+        ratio from the repository alone.
       </p>
       <a href="/cyrinx-acoustic-link.pdf">See the controlled comparison</a>
     </div>
-    <dl class="bench-bars" aria-label="Same-bench verified payload rates">
+    <dl class="bench-bars" aria-label="Verified data rates on the same laptop and phone">
       <div class="bench-row">
         <dt>Cyrinx 1.0</dt>
         <dd><span class="bar cyrinx-bar"></span><strong>36.47 kbps</strong></dd>
@@ -229,66 +313,15 @@
   </div>
 </section>
 
-<section class="section section-tint" id="how">
-  <div class="section-heading">
-    <p class="eyebrow">How it works</p>
-    <h2>A modem that uses sound instead of radio.</h2>
-    <p>
-      Cyrinx uses the same broad idea as a radio modem, except the carrier is
-      pressure in the air and the transducers are speakers and microphones.
-    </p>
-  </div>
-
-  <div class="signal-flow" role="img"
-       aria-label="Bytes are encoded into audio samples, played by a speaker, captured by microphones, and decoded back into verified bytes.">
-    <div><span>1</span><strong>Bytes</strong><small>one payload frame</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>2</span><strong>Waveform</strong><small>48 kHz float samples</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>3</span><strong>Speaker + air</strong><small>the physical channel</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>4</span><strong>Microphones</strong><small>one or two channels</small></div>
-    <b aria-hidden="true">→</b>
-    <div><span>5</span><strong>Verified bytes</strong><small>CRC per block</small></div>
-  </div>
-
-  <div class="plain-steps">
-    <article>
-      <p class="step-number">01</p>
-      <h3>Spread data across many tones</h3>
-      <p>
-        Hundreds of narrow frequency lanes carry small pieces of the message at
-        the same time. Error correction adds redundancy before transmission.
-      </p>
-    </article>
-    <article>
-      <p class="step-number">02</p>
-      <h3>Measure what the room changed</h3>
-      <p>
-        Known tones reveal timing, echoes, and frequency dead spots. If two
-        microphones are available, the receiver can combine them per frequency.
-      </p>
-    </article>
-    <article>
-      <p class="step-number">03</p>
-      <h3>Repair and verify each block</h3>
-      <p>
-        Soft decoding repairs damaged bits. A CRC flags blocks that do not
-        validate, so the benchmark counts correctly recovered payload only.
-      </p>
-    </article>
-  </div>
-</section>
-
 <section class="section" id="use">
   <div class="section-heading">
     <p class="eyebrow">Use Cyrinx</p>
     <h2>How can I use it in my own project?</h2>
     <p>
-      Today, Cyrinx 2.0 is a frame codec library—not a drop-in AirDrop
-      replacement. It gives your app bytes ↔ 48 kHz PCM conversion. Your app
-      supplies audio playback, recording, message chunking, scheduling, session
-      logic, and retries.
+      The released version, 2.0, does one job: it turns a block of bytes into
+      audio samples, and a recording back into bytes. Your app does the rest,
+      including playing, recording, splitting long messages and trying again.
+      It is not a ready-made AirDrop replacement.
     </p>
   </div>
 
@@ -334,9 +367,11 @@ if let result = modem.decode(
     // Reject or retry the incomplete frame.
 }</code></pre>
       <p class="code-note">
-        The Pixel preset reproduces a measured bench profile; it is not a safe
-        universal default. Validate amplitude, route, and reliability on your
-        own devices. <code>encode</code> accepts exactly one frame of payload.
+        This preset is the 65.9 kbps setting, for a phone resting on the
+        laptop. It is not a good default for other devices or distances, so
+        test volume and reliability on yours. <code>encode</code> needs exactly
+        <code>payloadBytes</code> bytes; fill unused space with varied bytes,
+        because long runs of zeros do not survive.
       </p>
     </article>
 
@@ -364,8 +399,8 @@ if let result = modem.decode(
         individually. Outside SwiftPM, compile <code>cyrinx_bulk.c</code>,
         <code>cyrinx_fft.c</code>, <code>kiss_fft.c</code>, and
         <code>kiss_fftr.c</code> with the public and KISS FFT include roots and
-        <code>kiss_fft_scalar=double</code>. The repository does not yet provide
-        CMake, pkg-config, an Android AAR, or JNI bindings.
+        <code>kiss_fft_scalar=double</code>. There are no ready-made CMake,
+        pkg-config or Android packages.
       </p>
       <div class="link-list">
         <a href="https://github.com/dweekly/cyrinx/blob/v2.0.0/Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h">
@@ -388,20 +423,20 @@ if let result = modem.decode(
     <article>
       <h3>The library provides</h3>
       <ul class="check-list">
-        <li>Portable byte-to-waveform and waveform-to-byte codec</li>
-        <li>Error correction and per-block CRC validation</li>
-        <li>Mono and sample-aligned two-microphone receivers</li>
-        <li>Measured Pixel and Moto profile factories</li>
-        <li>Golden vectors and deterministic codec tests</li>
+        <li>Bytes to audio samples, and a recording back to bytes</li>
+        <li>Error correction and a check on every block</li>
+        <li>Decoding from one microphone or two</li>
+        <li>Settings measured on a Pixel 7a and a Moto G</li>
+        <li>Reference data and repeatable tests</li>
       </ul>
     </article>
     <article>
       <h3>Your application provides</h3>
       <ul class="dash-list">
-        <li>48 kHz float PCM playback and microphone capture</li>
-        <li>Payload chunking, frame timing, and padding</li>
-        <li>Retries, session state, and user-facing progress</li>
-        <li>Device calibration and a safe output level</li>
+        <li>Playback and recording at 48,000 samples a second</li>
+        <li>Splitting messages, timing and padding</li>
+        <li>Retries, connections and showing progress</li>
+        <li>A volume that is safe and works on your devices</li>
         <li>Testing across the distances and placements you support</li>
       </ul>
     </article>
@@ -418,43 +453,44 @@ if let result = modem.decode(
 <section class="section section-dark" id="status">
   <div class="section-heading">
     <p class="eyebrow">Project status</p>
-    <h2>What works today—and what does not.</h2>
+    <h2>What is released, and what is coming.</h2>
     <p>
-      The codec is real and tested. The product experience around it is still
-      research work. These boundaries matter if you plan to embed Cyrinx.
+      Version 2.0 is the released library. Version 3.0 is meant to add
+      everything needed to send a message between two devices. It is not
+      released, and its code can still change.
     </p>
   </div>
 
   <div class="status-grid">
     <article>
-      <p class="status-kicker ready">Available now</p>
+      <p class="status-kicker ready">Released in 2.0</p>
       <ul>
-        <li>Portable C bulk codec and Swift binding</li>
-        <li>Audible MacBook-to-Pixel frame profile</li>
-        <li>Two-microphone combining and automatic selection</li>
-        <li>CRC-block recovery counts and receiver diagnostics</li>
-        <li>Apache-2.0 source, tests, papers, and failure log</li>
+        <li>Encoding and decoding, in C and Swift</li>
+        <li>Audible formats for a phone resting on a laptop</li>
+        <li>Use of two microphones, chosen automatically</li>
+        <li>A report of which data arrived intact</li>
+        <li>Open source under Apache 2.0, with tests and papers</li>
       </ul>
     </article>
     <article>
-      <p class="status-kicker research">Still research</p>
+      <p class="status-kicker research">In the source code, experimental</p>
       <ul>
-        <li>No turnkey cross-platform transfer app</li>
-        <li>No on-device Cyrinx 2 Android decoder or JNI/AAR</li>
-        <li>No automatic route calibration or volume selection</li>
-        <li>No integrated ultrasonic or pleasant-audible mode</li>
-        <li>No flagship throughput claim yet at 3 ft or in both directions</li>
+        <li>Formats with longer gaps, for devices apart on a desk</li>
+        <li>Continuous listening and sending on Mac and Android</li>
+        <li>Finding a nearby device, connecting, and receipts</li>
+        <li>Sending lost pieces again (tested in simulation)</li>
+        <li>Sample chat apps for Mac and Android</li>
       </ul>
     </article>
   </div>
 
   <p class="status-note">
-    A one-way ultrasonic experiment reached about 9 kbps, but the phone-to-Mac
-    coherent return path failed and the mode is not integrated. The pleasant
-    audible mode is a roadmap item and has not been listener-tested.
-    <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ULTRASONIC_BAND.md">
-      Read the ultrasonic findings
-    </a>.
+    Messages are not encrypted and devices are not identified, so anyone in
+    earshot could listen in or pretend to be the other device. There is no silent mode: a one-way
+    ultrasonic experiment reached about 9 kbps, but the phone could not
+    answer the same way.
+    <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ULTRASONIC_BAND.md">Read the ultrasonic findings</a>
+    or <a href="https://github.com/dweekly/cyrinx/blob/main/ROADMAP.md">the plan</a>.
   </p>
 </section>
 
@@ -463,25 +499,26 @@ if let result = modem.decode(
     <p class="eyebrow">Evidence</p>
     <h2>Inspect the work, including the setbacks.</h2>
     <p>
-      The papers describe the bench geometry, accounting, receiver changes,
-      rejected profiles, and limits of the claims. The repository includes the
-      implementation, tests, measurement ledgers, and negative findings.
+      The papers describe how each test was set up, how speed was counted and
+      what failed. For the 65.9 kbps result the repository keeps the counts and
+      fingerprints of the recordings, but not the recordings themselves, so it
+      cannot be fully re-checked from outside.
     </p>
   </div>
   <div class="evidence-grid">
     <a href="/cyrinx-2-goodput.pdf">
       <span>Cyrinx 2.0 paper</span>
-      <strong>65.9 kbps Pixel follow-on</strong>
+      <strong>The 65.9 kbps benchmark</strong>
       <small>PDF · 11 pages</small>
     </a>
     <a href="/cyrinx-acoustic-link.pdf">
       <span>Cyrinx 1.0 paper</span>
-      <strong>System design and same-bench baselines</strong>
+      <strong>How it was built, and early comparisons</strong>
       <small>PDF · 28 pages</small>
     </a>
     <a href="https://github.com/dweekly/cyrinx/blob/main/docs/NEGATIVE_FINDINGS.md">
       <span>Engineering record</span>
-      <strong>Rejected ideas and failure analysis</strong>
+      <strong>What failed, and why</strong>
       <small>GitHub · Markdown</small>
     </a>
     <a href="https://github.com/dweekly/cyrinx">
