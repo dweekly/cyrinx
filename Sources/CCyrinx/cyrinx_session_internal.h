@@ -365,6 +365,11 @@ void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, ui
  * admitted or updated an observation. */
 void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
                               uint8_t version_min, uint8_t version_max);
+/* A beacon was heard from `other`, observed just now. Ends an attempt to connect to a peer that seems to be
+ * gone (two requests unanswered, and silent for two of the longest beacon intervals), so that the host can
+ * turn to the one that is there: a device that restarts comes back under a new wire id, and requests to the
+ * old one would otherwise go on for the association lifetime. */
+void session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other);
 /* The live cursor's lease has run out at the current input's `now`. */
 bool session_cursor_expired(const cyrinx_session_engine_t *session);
 /* An ended connection whose outcome the live cursor has not acknowledged. */

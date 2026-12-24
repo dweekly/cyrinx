@@ -452,6 +452,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
             return;
         }
     }
+    peer->last_heard = session->now; /* it has stopped beaconing, but it is there */
     if (session_connection_live(session)) {
         bool establishing = conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING;
         if (conn->peer_wire_id != request->sender || !establishing) {
@@ -670,6 +671,24 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
     } else if (version_min > SESSION_WIRE_VERSION || version_max < SESSION_WIRE_VERSION) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_VERSION_MISMATCH);
+    }
+}
+
+void session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
+    const session_connection_t *conn = &session->conn;
+    if (!session_connection_live(session) || !conn->requesting || session->tx_token != 0 ||
+        conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || other->wire_id == conn->peer_wire_id ||
+        other->security != 0 || !version_compatible(other)) {
+        return;
+    }
+    if (conn->attempts < 2 ||
+        session->now < session_add_ticks(conn->last_request_done, session->establish_retry_ticks)) {
+        return; /* one request may just have been lost, or its answer is still to come */
+    }
+    const session_peer_t *target = session_find_peer(session, conn->peer_wire_id);
+    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+    if (target == NULL || session->now >= session_add_ticks(target->last_heard, silence)) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
     }
 }
 

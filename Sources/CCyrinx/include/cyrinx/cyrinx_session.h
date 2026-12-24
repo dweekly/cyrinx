@@ -74,7 +74,7 @@ typedef enum {
     CYRINX_SESSION_REASON_PEER_UNKNOWN = 19,         /* no such peer observation in this epoch */
     CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY = 20, /* a nonzero or changed security mechanism */
     CYRINX_SESSION_REASON_VERSION_MISMATCH = 21,     /* no common wire version */
-    CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT = 22,  /* every association request went unanswered */
+    CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT = 22,  /* no association request was answered */
     CYRINX_SESSION_REASON_LINK_TIMEOUT = 23,         /* nothing valid heard from the peer in time */
     CYRINX_SESSION_REASON_LOCAL_CLOSE = 24,          /* DISCONNECT */
     CYRINX_SESSION_REASON_REMOTE_CLOSE = 25,         /* the peer sent CLOSE */

@@ -471,9 +471,10 @@ import Testing
                 continue
             }
             if crossed && pair.engine.now > 270_000 && pair.engine.timerDeadline > pair.engine.now + 500 {
-                // Other traffic every 500 ticks: each frame applies overdue timeouts first.
+                // Two others' traffic every 500 ticks: each frame applies overdue timeouts first.
+                // (Not beacons: on those an attempt gives up a peer that has fallen silent.)
                 pair.engine.now += 500
-                pair.note(pair.engine.receive(makeBeacon(sender: 0x56, nonce: 1)))
+                pair.note(pair.engine.receive(makeTurn(tag: 1, sequence: 1, lease: 13, from: 0x56, to: 0x57)))
                 continue
             }
             pair.engine.now = max(pair.engine.now, pair.engine.timerDeadline)

@@ -138,6 +138,7 @@ they do not stop spoofing.
 | Forcing identity renewal with our wire id | Renewal only after two collision reports within `peer_expiry_ticks` (so a genuine twin, heard once per transmit cycle, still triggers it), and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
 | Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
+| Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Control-message wire format, version 1
@@ -183,7 +184,12 @@ zero). Connection ids are unique within an epoch.
   is accepted, failing with `ASSOCIATION_TIMEOUT` after
   `establish_attempts`, or once another request could not be delivered
   within the association lifetime (300,000 ticks from `CONNECT`, the same on
-  every endpoint). The endpoint that accepts a request becomes the
+  every endpoint). It fails sooner, with the same reason, when the peer seems
+  to be gone and another is there: on another peer's beacon, once two requests
+  have gone unanswered (the last for `establish_retry_ticks`) and the peer asked
+  has been silent for two of the longest beacon intervals. A device that
+  restarts comes back under a new wire id, so this is how the other side stops
+  calling the old one. The endpoint that accepts a request becomes the
   *responder*; the requester whose request was accepted becomes the
   *initiator*. The acceptance repeats the request's association id, so the roles are
   complementary by construction. When both endpoints request at once, only

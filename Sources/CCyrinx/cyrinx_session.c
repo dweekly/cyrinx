@@ -454,7 +454,7 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
     uint8_t security =
         (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
     if (peer == NULL) {
-        (void)session_admit_peer(session, beacon);
+        peer = session_admit_peer(session, beacon);
     } else {
         refresh_peer(session, peer, beacon, security);
     }
@@ -462,6 +462,9 @@ static void observe_beacon(cyrinx_session_engine_t *session, const session_beaco
      * peer's observation and discovery may refuse to admit it again, so the
      * offer is checked against the connection whatever discovery did. */
     session_connection_offer(session, beacon->sender, security, beacon->version_min, beacon->version_max);
+    if (peer != NULL) {
+        session_connection_other_heard(session, peer);
+    }
 }
 
 /* Our wire id with another nonce: two endpoints drew the same id, or someone

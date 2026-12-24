@@ -1055,8 +1055,8 @@ static void handle_commit(cyrinx_link_t *link, const cyrinx_session_event_t *ev)
                 e->peer_wire_id = (uint32_t)c->value;
                 e->value = (c->value >> 32) & 0xFFFFu;
             }
-            if (!conn_live(link)) {
-                link->candidate_handle = c->handle; /* CONNECT once this step is over */
+            if (!conn_live(link) || c->handle != link->conn.peer_handle) {
+                link->candidate_handle = c->handle; /* CONNECT once this step, or the connection, is over */
                 link->connect_due = 1;
             }
             break;
