@@ -127,7 +127,7 @@ code with Apple's Accelerate library instead.
 |---|---|
 | `Sources/CCyrinx` | The C core: codec, streaming, sessions and messages. The one implementation meant to ship |
 | `Sources/Cyrinx` | Swift API and Mac audio |
-| `Apps/Chat` | Sample chat apps |
+| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. Pictures have only been sent in simulation so far |
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
 | `Tests` | Automated tests and their reference data |

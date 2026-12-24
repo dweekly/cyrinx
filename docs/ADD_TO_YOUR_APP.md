@@ -51,6 +51,13 @@ times for echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
 `SoundLink.swift` accepts messages of up to 4,096 bytes. For a picture, raise `maxMessageBytes` on both
 devices, to at most 65,536.
 
+The sample chat apps for Mac, iPhone and Android can send small pictures. They shrink each one to at most
+64 KiB, offer three sizes, send large ones in parts, and check what arrives before showing it. In simulation,
+the smallest size (5,361 bytes) takes 30 seconds from a Mac to a phone, from connecting to the receipt. No
+picture has crossed the air yet. The
+[picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
+[more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
+
 ## Before you ship it
 
 - **Anyone in earshot can receive what you send, and nothing proves who sent it.** Messages are not
