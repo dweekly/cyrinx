@@ -1140,7 +1140,7 @@ static int cyrinx_matched_filter_direct(const double *sig, int sig_len, const do
         for (int k = 0; k < ref_len; ++k)
             acc += sig[i + k] * ref[k];
         double a = fabs(acc);
-        if (a > best) {
+        if (a > best && isfinite(a)) {
             best = a;
             best_i = i;
         }
@@ -1200,7 +1200,7 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
         cyrinx_rfft(fwd, tbuf, ref_re, ref_im);
 
         double max_block_energy = 0.0;
-        int finite = 1; /* a NaN or Inf sample poisons a whole FFT block */
+        int finite = 1; /* a NaN or infinite sample poisons a whole FFT block */
         for (int lag0 = 0; lag0 < n_lags; lag0 += block_lags) {
             int avail = sig_len - (start + lag0);
             int take = avail < nfft ? avail : nfft;
@@ -1216,6 +1216,16 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
                 finite = 0;
                 break;
             }
+            int n_here = n_lags - lag0 < block_lags ? n_lags - lag0 : block_lags;
+            if (energy == 0.0) { /* silence, or samples whose squares underflow */
+                int silent = 1;
+                for (int j = 0; j < take && silent; ++j)
+                    silent = tbuf[j] == 0.0;
+                if (silent) {
+                    memset(est + lag0, 0, (size_t)n_here * sizeof(double));
+                    continue;
+                }
+            }
             if (energy > max_block_energy)
                 max_block_energy = energy;
             cyrinx_rfft(fwd, tbuf, x_re, x_im);
@@ -1226,7 +1236,6 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
                 x_im[b] = im;
             }
             cyrinx_irfft(inv, x_re, x_im, tbuf);
-            int n_here = n_lags - lag0 < block_lags ? n_lags - lag0 : block_lags;
             for (int j = 0; j < n_here; ++j)
                 est[lag0 + j] = fabs(tbuf[j]);
         }
@@ -1249,19 +1258,42 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
  * cross-correlation: the FFT finds the few lags that could be the maximum and
  * those are then evaluated exactly, so the returned lag is the direct loop's.
  * Cost per second of audio drops from ref_len multiply-adds per sample to a
- * few transforms. */
+ * few transforms. NaN and infinite samples are read as zero and the lags that
+ * touch one are skipped, so a frame elsewhere in the capture is still found. */
 static int cyrinx_matched_filter(const double *sig, int sig_len, const double *ref, int ref_len, int start) {
     int n_lags = sig_len - ref_len - start + 1;
     if (n_lags <= 1 || ref_len <= 0 || (double)n_lags * (double)ref_len <= CYRINX_MF_DIRECT_MAX_WORK)
         return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
     double *est = (double *)malloc((size_t)n_lags * sizeof(double));
+    double *zeroed = NULL; /* sig with zeros for its non-finite samples, when it has any */
+    const double *clean = sig;
     double tol = 0.0;
-    int result = -1;
-    int status =
-        est == NULL ? -1 : cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, start, n_lags, est, &tol);
+    int result = -1, status = -1;
+    for (int i = start; i < sig_len && zeroed == NULL; ++i) {
+        if (isfinite(sig[i]))
+            continue;
+        zeroed = (double *)malloc((size_t)sig_len * sizeof(double));
+        if (zeroed == NULL)
+            goto done;
+        for (int j = 0; j < sig_len; ++j)
+            zeroed[j] = isfinite(sig[j]) ? sig[j] : 0.0;
+        clean = zeroed;
+    }
+    if (est != NULL)
+        status = cyrinx_correlation_estimates(clean, sig_len, ref, ref_len, start, n_lags, est, &tol);
     if (status == 1) {
         result = start; /* all-zero input: every lag ties at 0, earliest wins */
     } else if (status == 0) {
+        if (zeroed != NULL) {
+            int usable_from = start; /* the first lag past the last bad sample seen */
+            for (int i = start; i < sig_len; ++i) {
+                if (!isfinite(sig[i]))
+                    usable_from = i + 1;
+                int lag = i - ref_len + 1;
+                if (lag >= start && lag < usable_from)
+                    est[lag - start] = -INFINITY;
+            }
+        }
         double best_est = -1.0;
         for (int i = 0; i < n_lags; ++i)
             if (est[i] > best_est)
@@ -1272,12 +1304,14 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
             if (est[i] >= floor_est)
                 ++n_candidates;
         }
-        if (n_candidates <= CYRINX_MF_MAX_CANDIDATES) {
+        if (n_candidates == 0) {
+            result = start; /* every lag touches a bad sample */
+        } else if (n_candidates <= CYRINX_MF_MAX_CANDIDATES) {
             double best = -1.0;
             for (int i = 0; i < n_lags; ++i) {
                 if (est[i] < floor_est)
                     continue;
-                double a = cyrinx_correlation_at(sig, ref, ref_len, start + i);
+                double a = cyrinx_correlation_at(clean, ref, ref_len, start + i);
                 if (a > best) {
                     best = a;
                     result = start + i;
@@ -1285,10 +1319,10 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
             }
         }
     }
-    /* A non-finite sample: the direct loop skips only the lags that touch the
-     * bad sample, so it still finds a frame elsewhere in the capture. */
+done:
     free(est);
-    if (result < 0) /* allocation failure, non-finite or degenerate input */
+    free(zeroed);
+    if (result < 0) /* allocation failure or degenerate input */
         return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
     return result;
 }
@@ -2180,15 +2214,20 @@ static double *cyrinx_clock_filters_create(void) {
     return table;
 }
 
-static long cyrinx_clock_resample_with(const double *table, const float *in, size_t in_len, double ppm,
-                                       float *out, size_t out_cap) {
+/* Writes out[from .. to), clipped to the input's length. */
+static long cyrinx_clock_resample_range(const double *table, const float *in, size_t in_len, double ppm,
+                                        float *out, size_t out_cap, long from, long to) {
     if (table == NULL || in == NULL || out == NULL || out_cap < in_len || in_len > (size_t)INT_MAX ||
         !isfinite(ppm) || fabs(ppm) > 1e5)
         return -1;
     enum { taps = CYRINX_CLOCK_TAPS, half = taps / 2, phases = CYRINX_CLOCK_PHASES, lanes = 8 };
     double scale = 1.0 + ppm * 1e-6;
     long n = (long)in_len;
-    for (long i = 0; i < n; ++i) {
+    if (from < 0)
+        from = 0;
+    if (to > n)
+        to = n;
+    for (long i = from; i < to; ++i) {
         double t = (double)i * scale;
         long base = (long)t; /* t >= 0, so this is its floor */
         double pos = (t - (double)base) * (double)phases;
@@ -2223,6 +2262,11 @@ static long cyrinx_clock_resample_with(const double *table, const float *in, siz
         out[i] = (float)((1.0 - a) * acc0 + a * acc1);
     }
     return n;
+}
+
+static long cyrinx_clock_resample_with(const double *table, const float *in, size_t in_len, double ppm,
+                                       float *out, size_t out_cap) {
+    return cyrinx_clock_resample_range(table, in, in_len, ppm, out, out_cap, 0, LONG_MAX);
 }
 
 long cyrinx_internal_clock_resample(const float *in, size_t in_len, double ppm, float *out, size_t out_cap) {
@@ -2292,8 +2336,9 @@ static double cyrinx_clock_slide_score(const double *cr, const double *ci, int n
     return sqrt(sr * sr + si * si);
 }
 
-int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
-                                          double max_abs_ppm, double *ppm_out, double *coherence_out) {
+/* cyrinx_internal_estimate_clock_offset, which also gives the frame's first training symbol. */
+static int cyrinx_clock_estimate(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                                 double max_abs_ppm, double *ppm_out, double *coherence_out, int *base_out) {
     cyrinx_bulk_geometry g;
     if (ppm_out == NULL || rx == NULL || !(max_abs_ppm > 0.0) || max_abs_ppm > 1000.0 ||
         cyrinx_bulk_compute_geometry(cfg, &g) != 0 || rx_len < (size_t)g.frame_samples || rx_len > INT_MAX)
@@ -2369,6 +2414,7 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
     *ppm_out = best_t / (double)sym * 1e6;
     if (coherence_out != NULL)
         *coherence_out = best / total;
+    *base_out = base;
     result = 0;
 done:
     if (fplan != NULL)
@@ -2385,47 +2431,102 @@ done:
     return result;
 }
 
-/* cyrinx_internal_clock_correct, leaving the filters it built (or NULL) in *table for the caller
- * to use again and free. */
-static int cyrinx_clock_correct_with(double **table, const cyrinx_bulk_config *cfg, const float *rx,
-                                     size_t rx_len, double max_abs_ppm, int passes, float *work,
-                                     double *ppm_out) {
+int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                                          double max_abs_ppm, double *ppm_out, double *coherence_out) {
+    int base = 0;
+    return cyrinx_clock_estimate(cfg, rx, rx_len, max_abs_ppm, ppm_out, coherence_out, &base);
+}
+
+/* The last estimate of a correction: its size, and the fraction of training energy it explained. */
+typedef struct {
+    double step_ppm, coherence;
+} cyrinx_clock_fit;
+
+/* The clock offset to correct `rx` for, from up to `passes` estimates, each on the capture as
+ * corrected so far. Leaves the filters it built (or NULL) in *table for the caller to use again
+ * and free, and how the last estimate went in *fit. `work` (rx_len samples) is scratch. Returns 1
+ * with the total in *ppm_out, 0 with *ppm_out = 0 when no correction applies, -1 on failure. */
+static int cyrinx_clock_search(double **table, const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                               double max_abs_ppm, int passes, float *work, double *ppm_out,
+                               cyrinx_clock_fit *fit) {
     if (ppm_out != NULL)
         *ppm_out = 0.0;
-    if (rx == NULL || work == NULL || ppm_out == NULL || passes < 1 || passes > 4)
+    fit->step_ppm = fit->coherence = 0.0;
+    if (rx == NULL || work == NULL || ppm_out == NULL || passes < 1 || passes > 8)
         return -1;
-    const float *current = rx;
     double total_ppm = 0.0;
     for (int pass = 0; pass < passes; ++pass) {
-        double step_ppm = 0.0;
-        if (cyrinx_internal_estimate_clock_offset(cfg, current, rx_len, max_abs_ppm, &step_ppm, NULL) != 0)
+        double step_ppm = 0.0, before_ppm = total_ppm;
+        int base = 0;
+        if (cyrinx_clock_estimate(cfg, pass == 0 ? rx : work, rx_len, max_abs_ppm, &step_ppm, &fit->coherence,
+                                  &base) != 0)
             break;
+        fit->step_ppm = step_ppm;
         total_ppm += step_ppm;
-        if (fabs(total_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM) {
-            current = rx;
+        if (fabs(total_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM)
+            return 0;
+        if (pass + 1 == passes || fabs(step_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM)
             break;
-        }
-        /* always resample from the original, so filter error does not compound */
         if (*table == NULL)
             *table = cyrinx_clock_filters_create();
-        if (cyrinx_clock_resample_with(*table, rx, rx_len, total_ppm, work, rx_len) < 0)
+        /* The next estimate looks at the chirp, the cyclic prefix before it that an earlier arrival
+         * is looked for in, and the two training symbols. Only that part is resampled, always from
+         * the original so that filter error does not compound; the rest reads as silence. */
+        const long margin = 2048;
+        long here = (long)((double)base * (1.0 + before_ppm * 1e-6) / (1.0 + total_ppm * 1e-6));
+        long from = here - CYRINX_BULK_CHIRP_LEN - CYRINX_BULK_GUARD - cfg->cp - margin;
+        long to = here + 2L * (cfg->nfft + cfg->cp) + margin;
+        memset(work, 0, rx_len * sizeof(float));
+        if (cyrinx_clock_resample_range(*table, rx, rx_len, total_ppm, work, rx_len, from, to) < 0)
             return -1;
-        current = work;
-        if (fabs(step_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM)
-            break;
     }
-    if (current == rx)
-        return 0;
+    if (total_ppm == 0.0)
+        return 0; /* no estimate */
     *ppm_out = total_ppm;
     return 1;
+}
+
+/* Resample rx into work by a total from cyrinx_clock_search. Returns 1, or -1 on failure. */
+static int cyrinx_clock_apply(double **table, const float *rx, size_t rx_len, double ppm, float *work) {
+    if (*table == NULL)
+        *table = cyrinx_clock_filters_create();
+    return cyrinx_clock_resample_with(*table, rx, rx_len, ppm, work, rx_len) < 0 ? -1 : 1;
 }
 
 int cyrinx_internal_clock_correct(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
                                   double max_abs_ppm, int passes, float *work, double *ppm_out) {
     double *table = NULL;
-    int corrected = cyrinx_clock_correct_with(&table, cfg, rx, rx_len, max_abs_ppm, passes, work, ppm_out);
+    cyrinx_clock_fit fit;
+    int result = cyrinx_clock_search(&table, cfg, rx, rx_len, max_abs_ppm, passes, work, ppm_out, &fit);
+    if (result > 0)
+        result = cyrinx_clock_apply(&table, rx, rx_len, *ppm_out, work);
     free(table);
-    return corrected;
+    return result;
+}
+
+/* The receiver's correction. The narrow search covers any two audio clocks. A device carried
+ * towards or away from the other stretches the frame in the same way but by more, v / c or 2900 ppm
+ * per m/s, so when the narrow search has not settled a wider one is tried, and kept only if it
+ * explains the training symbols better. */
+static int cyrinx_clock_correct_receiver(double **table, const cyrinx_bulk_config *cfg, const float *rx,
+                                         size_t rx_len, float *work, double *ppm_out) {
+    cyrinx_clock_fit narrow, wide;
+    int corrected = cyrinx_clock_search(table, cfg, rx, rx_len, CYRINX_RECEIVER_CLOCK_MAX_ABS_PPM,
+                                        CYRINX_RECEIVER_CLOCK_PASSES, work, ppm_out, &narrow);
+    if (corrected >= 0 && narrow.coherence > 0.0 &&
+        (fabs(narrow.step_ppm) > CYRINX_RECEIVER_CLOCK_SETTLED_PPM ||
+         narrow.coherence < CYRINX_RECEIVER_CLOCK_SETTLED_COHERENCE)) {
+        double ppm = 0.0;
+        int widened = cyrinx_clock_search(table, cfg, rx, rx_len, CYRINX_RECEIVER_CLOCK_WIDE_ABS_PPM,
+                                          CYRINX_RECEIVER_CLOCK_WIDE_PASSES, work, &ppm, &wide);
+        if (widened < 0) {
+            corrected = -1;
+        } else if (widened > 0 && wide.coherence > narrow.coherence + CYRINX_RECEIVER_CLOCK_WIDE_GAIN) {
+            *ppm_out = ppm;
+            corrected = 1;
+        }
+    }
+    return corrected > 0 ? cyrinx_clock_apply(table, rx, rx_len, *ppm_out, work) : corrected;
 }
 
 /* Receiver CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1: estimate the clock
@@ -2446,10 +2547,8 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
         work = (float *)malloc(rx_len * sizeof(float));
         double *table = NULL;
         double ppm = 0.0;
-        int corrected = work == NULL ? -1
-                                     : cyrinx_clock_correct_with(&table, cfg, rx, rx_len,
-                                                                 CYRINX_RECEIVER_CLOCK_MAX_ABS_PPM,
-                                                                 CYRINX_RECEIVER_CLOCK_PASSES, work, &ppm);
+        int corrected =
+            work == NULL ? -1 : cyrinx_clock_correct_receiver(&table, cfg, rx, rx_len, work, &ppm);
         if (corrected > 0) {
             primary = work;
             if (rx2 != NULL && rx2_len > 0) {
