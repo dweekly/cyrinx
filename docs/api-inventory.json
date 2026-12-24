@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1829,
+   "experimental": 1831,
    "replace": 126,
    "retain": 45
   },

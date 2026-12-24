@@ -72,7 +72,7 @@ private final class FrameTally {
             seconds.append(try send(small, from: pair.a, in: pair))
             #expect(tally.blocks.last == (choice == 1 ? 12 : 11))
         }
-        print("bulk choice: picture \(seconds[0]) s against \(seconds[2]), small \(seconds[1]) against \(seconds[3])")
+        print("bulk choice: seconds with it \(seconds.prefix(2)), without \(seconds.suffix(2))")
         #expect(seconds[0] < 0.6 * seconds[2] && seconds[1] < seconds[3] - 2)
     }
 
@@ -85,7 +85,9 @@ private final class FrameTally {
         #expect(tally.blocks.first == 47 && tally.blocks.last.map { $0 <= 11 } == true)
     }
 
-    @Test("With only one end choosing, both directions stay with the configured profile", arguments: [true, false])
+    @Test(
+        "With only one end choosing, both directions stay with the configured profile",
+        arguments: [true, false])
     func onlyOneEnd(first: Bool) throws {
         let pair = try phones(first ? (1, 0) : (0, 1), seed: 73)
         let (atA, atB) = (FrameTally(pair.a), FrameTally(pair.b))
