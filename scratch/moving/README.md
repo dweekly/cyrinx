@@ -49,6 +49,15 @@ took 2.7 s on average and 8.9 s at most in C, on one core of a busy 2.1 GHz serv
 At 10 cm/s most frames still fail as a whole. In four rooms checked with the true channel given, 16-QAM failed there even so,
 because tones leak into each other within a symbol. That needs shorter symbols or a receiver that undoes the leakage.
 
+A device moving in a straight line at a steady speed, 12 rooms (seeds 6 to 17, used in development), profile 14, both
+receivers including the wide clock search:
+
+| Speed | Shipped: whole frames | this | Shipped: blocks of 132 | this |
+|---:|---:|---:|---:|---:|
+| 3 cm/s | 4 | 11 | 48 | 121 |
+| 10 cm/s | 4 | 7 | 47 | 90 |
+| 30 cm/s | 1 | 5 | 11 | 72 |
+
 Would a better start help? Twelve of the 16-QAM rooms that failed at 3 cm/s were run again with every bit sent given to the
 receiver for its first estimate. Ten still decoded none or one of their 42 blocks; the other two decoded 34 and 42. So in most of
 these rooms the limit is how well a changing room can be measured from one frame at all, and the answer there is to send
