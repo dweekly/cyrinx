@@ -1,5 +1,5 @@
 #if os(macOS) || os(iOS)
-    /// A device the link drives: `CoreAudioDevice` on macOS, `RemoteIOAudioDevice` on iOS; tests
+    /// A device the link drives: `CoreAudioDevice` on macOS, `SessionAudioDevice` on iOS; tests
     /// supply doubles. A device calls the bridge's C capture and render functions from its own
     /// threads and posts notices with `cyrinx_audio_bridge_post_notice`.
     protocol StreamAudioDevice: AnyObject {

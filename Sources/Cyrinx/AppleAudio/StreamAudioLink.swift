@@ -95,6 +95,7 @@
         // other use is on the actor.
         nonisolated(unsafe) private let device: any StreamAudioDevice
         private let receiveProfileOverride: BatchPHY.Profile?
+        private let servicesItself: Bool
         private var pump: StreamAudioPump?
         private var route: StreamAudioRoute?
         private var state: StreamAudioState = .idle
@@ -124,20 +125,22 @@
             #if os(macOS)
                 CoreAudioDevice()
             #else
-                RemoteIOAudioDevice(
+                SessionAudioDevice.remoteIO(
                     preferences: configuration.session, capture: configuration.capture,
                     sampleRate: configuration.sampleRate)
             #endif
         }
 
-        /// `receiveProfile` replaces the registry lookup of `receiveProfileID` (test fixtures).
+        /// `receiveProfile` replaces the registry lookup of `receiveProfileID`, and without
+        /// `servicesItself` only `service()` runs a pass (test fixtures).
         init(
             configuration: Configuration, device: any StreamAudioDevice,
-            receiveProfile: BatchPHY.Profile? = nil
+            receiveProfile: BatchPHY.Profile? = nil, servicesItself: Bool = true
         ) {
             self.configuration = configuration
             self.device = device
             receiveProfileOverride = receiveProfile
+            self.servicesItself = servicesItself
             (events, continuation) = AsyncStream.makeStream(
                 of: StreamAudioEvent.self,
                 bufferingPolicy: .bufferingOldest(max(1, configuration.eventBufferLimit)))
@@ -228,7 +231,7 @@
             }
             route = planned
             transition(.running)
-            if serviceTask == nil {
+            if serviceTask == nil, servicesItself {
                 let interval = configuration.serviceInterval
                 serviceTask = Task { [weak self] in
                     while !Task.isCancelled {

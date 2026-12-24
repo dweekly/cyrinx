@@ -35,7 +35,7 @@
             #if os(macOS)
                 CoreAudioDevice()
             #else
-                RemoteIOAudioDevice(preferences: session, capture: capture)
+                SessionAudioDevice.remoteIO(preferences: session, capture: capture)
             #endif
         }
 

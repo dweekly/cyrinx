@@ -203,7 +203,7 @@ struct SessionState: Equatable, Sendable {
 
 /// The calls the policy makes. `AVAudioSession` on iOS; a fake in tests. Each throwing call
 /// throws the system's error unchanged.
-protocol AudioSessionControl: AnyObject {
+protocol AudioSessionControl: AnyObject, Sendable {
     func state() -> SessionState
     /// Category play-and-record, mode measurement, option default-to-speaker, nothing else.
     func setPlayAndRecordMeasurement() throws

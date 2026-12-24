@@ -5,7 +5,8 @@ import Testing
 /// An `AVAudioSession` stand-in shaped like an iPhone's: a built-in microphone with three data
 /// sources (front selected, cardioid), a receiver as the default play-and-record output, and a
 /// speaker with two channels. Calls are recorded in order; any call can be made to fail.
-final class FakeAudioSession: AudioSessionControl {
+/// Unchecked: a test drives it from one thread at a time.
+final class FakeAudioSession: AudioSessionControl, @unchecked Sendable {
     struct Failure: Error, CustomStringConvertible {
         let call: String
         var description: String { "fake failure in \(call)" }
@@ -20,6 +21,10 @@ final class FakeAudioSession: AudioSessionControl {
     var headphones = false
     var hasMicrophone = true
     var grantedRate = 48_000.0
+    /// Whether the session is active, as `setActive` and the test's interruptions leave it.
+    var isActive = false
+    /// Runs as each call arrives, before the call takes effect.
+    var onCall: (String) -> Void = { _ in }
 
     static let speaker = SessionPort(
         kind: .builtInSpeaker, name: "Speaker", uid: "Speaker", channels: ["Speaker 1", "Speaker 2"],
@@ -60,6 +65,7 @@ final class FakeAudioSession: AudioSessionControl {
 
     private func record(_ call: String) throws {
         calls.append(call)
+        onCall(call)
         if failing.contains(call) { throw Failure(call: call) }
     }
 
@@ -104,6 +110,7 @@ final class FakeAudioSession: AudioSessionControl {
     }
     func setActive(_ active: Bool) throws {
         try record("active=\(active)")
+        isActive = active
         guard active else { return }
         current.sampleRate = grantedRate
         // The fake's smallest buffer is 64 frames, as some iPhones report.
