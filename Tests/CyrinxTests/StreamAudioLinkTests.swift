@@ -312,6 +312,8 @@
                 let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
                 wire.state.withLock { $0.resumes = resumes }
                 let link = try Self.link(wire: wire)
+                let watchdog = Self.watchdog(link)
+                defer { watchdog.cancel() }
                 var reader = EventReader(link)
                 try await link.start()
                 wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
@@ -328,6 +330,115 @@
                 #expect(await link.report().interruptions == 1)
                 await link.close()
             }
+        }
+
+        /// An interruption that ends together with a lost device or a changed route (a media
+        /// services reset posts both) restarts IO once, not once per notice.
+        @Test func noticesInOnePassRestartOnce() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            try await link.start()
+            wire.post(
+                CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
+                    | CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            await link.service()
+            #expect(wire.state.withLock { ($0.starts, $0.stops) } == (2, 1))
+            let report = await link.report()
+            #expect(report.state == .running)
+            #expect((report.interruptions, report.deviceLosses, report.routeChanges) == (1, 1, 1))
+            await link.close()
+        }
+
+        /// A failed service pass stops IO and gives the session back without waiting for the
+        /// caller; the link can be started again.
+        @Test func serviceFailureReleasesTheSession() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            try await link.start()
+            await link.serviceFailed(.bridgeUnavailable)
+            #expect(wire.bridge == nil)
+            #expect(wire.state.withLock { ($0.starts, $0.stops, $0.relinquishes) } == (1, 1, 1))
+            guard case .failed(let reason) = await link.report().state else {
+                Issue.record("link did not fail")
+                return
+            }
+            #expect(reason.contains("service"))
+            try await link.start()
+            #expect(await link.report().state == .running)
+            // The new run has its own service loop: it handles a notice nobody asks it to.
+            let watchdog = Self.watchdog(link)
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            while await link.report().routeChanges == 0, await link.report().state != .closed {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(await link.report().routeChanges == 1)
+            await link.close()
+            watchdog.cancel()
+        }
+
+        /// Profiles are defined at 48 kHz: another rate is refused even when the device runs at
+        /// it, for sending and for receiving, before any IO starts.
+        @Test func otherSampleRatesAreRefused() throws {
+            for id in UInt32(1)...UInt32(cyrinx_profile_v2_get_count_all()) {
+                #expect(Double(try BatchPHY.Profile(id: id).sampleRate) == StreamAudioLink.modemSampleRate)
+            }
+            let device = Fixture.description(rate: 44_100, channels: 1)
+            let configurations = [
+                StreamAudioLink.Configuration(transmit: true, sampleRate: 44_100),
+                StreamAudioLink.Configuration(receiveProfileID: 8, transmit: false, sampleRate: 44_100),
+            ]
+            for configuration in configurations {
+                let refusal = StreamAudioError.sampleRateMismatch(
+                    direction: "configuration", device: 44_100, required: 48_000)
+                #expect(throws: refusal) {
+                    try StreamAudioLink.plan(
+                        configuration, device: FakeAudioDevice(FakeWire(input: device, output: device)))
+                }
+            }
+        }
+
+        /// After a restart, timing never pairs an anchor of the new run with one of the last; the
+        /// sample positions carry on.
+        @Test func timingForgetsTheLastRun() async throws {
+            let wire = FakeWire(
+                input: Fixture.description(channels: 1), output: Fixture.description(channels: 1))
+            wire.state.withLock {
+                $0.latency = StreamAudioLatency(
+                    inputSeconds: 0.002, outputSeconds: 0.004, ioBufferSeconds: 0.005, source: "fake")
+            }
+            let link = try Self.link(wire: wire, transmit: true)
+            func call(capture: Bool, host: UInt64) async throws {
+                let bridge = Int(bitPattern: try #require(wire.bridge))
+                await Fixture.onAudioThread {
+                    let pointer = OpaquePointer(bitPattern: bridge)!
+                    let buffer = UnsafeMutablePointer<Float>.allocate(capacity: 480)
+                    buffer.initialize(repeating: 0, count: 480)
+                    defer { buffer.deallocate() }
+                    var input: UnsafePointer<Float>? = UnsafePointer(buffer)
+                    var output: UnsafeMutablePointer<Float>? = buffer
+                    if capture {
+                        _ = cyrinx_audio_bridge_capture_timed(pointer, &input, 1, 480, 0, 0, host)
+                    } else {
+                        _ = cyrinx_audio_bridge_render_timed(pointer, &output, 1, 480, 0, 0, host)
+                    }
+                }
+            }
+            try await link.start()
+            try await call(capture: true, host: 1_000)
+            try await call(capture: false, host: 2_000)
+            #expect(await link.report().timing?.predictedEchoOffsetSamples != nil)
+            await link.stop()
+            try await link.start()
+            try await call(capture: false, host: 900_000_000)
+            var timing = try #require(await link.report().timing)
+            #expect(timing.capture == nil)
+            #expect(timing.render?.position == 480)
+            #expect(timing.predictedEchoOffsetSamples == nil)
+            try await call(capture: true, host: 900_001_000)
+            timing = try #require(await link.report().timing)
+            #expect(timing.capture?.position == 480)
+            #expect(timing.predictedEchoOffsetSamples != nil)
+            await link.close()
         }
 
         /// The report carries the latest callback anchors and the device's reported latencies.
@@ -390,6 +501,10 @@
                 events.states.contains {
                     if case .failed(let why) = $0 { why.contains("layoutUnavailable") } else { false }
                 })
+            // The failed restart gave the session back itself, before anyone closed the link. (The
+            // report waits for the pass that posted the event to finish.)
+            _ = await link.report()
+            #expect(stereo.state.withLock { $0.relinquishes } == 1)
             await link.close()
             watchdog.cancel()
         }
