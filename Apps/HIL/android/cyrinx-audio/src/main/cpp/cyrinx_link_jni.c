@@ -47,7 +47,8 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkCreate(
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     cyrinx_link_config_t config;
     cyrinx_link_config_init(&config);
-    config.bearer = (uint32_t)bearer;
+    if (bearer > 0)
+        config.bearer = (uint32_t)bearer;
     config.tx_profile_id = (uint32_t)tx_profile;
     config.rx_profile_id = (uint32_t)rx_profile;
     config.second_rx_profile_id = (uint32_t)second_rx_profile;

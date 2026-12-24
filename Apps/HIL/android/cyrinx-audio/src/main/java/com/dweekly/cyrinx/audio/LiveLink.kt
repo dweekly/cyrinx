@@ -88,7 +88,9 @@ data class LinkConfig(
     val rxProfile: Int,
     val channels: Int,
     val seed: Long,
-    val bearerMfsk: Boolean = false,
+    /** Control messages on the control bearer (true) or in whole frames (false). */
+    val bearerMfsk: Boolean? = null,
+    /** The control bearer's sound, by its number in cyrinx_control.h. */
     val geometry: Int = 0,
     val maxMessageBytes: Int = 32768,
     /** A second profile to listen for, or 0 for none. */
@@ -145,7 +147,7 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
         val out = LongArray(1)
         checkStatus(
             LinkNative.linkCreate(
-                if (config.bearerMfsk) 2 else 1, config.txProfile, config.rxProfile,
+                when (config.bearerMfsk) { null -> 0; true -> 2; false -> 1 }, config.txProfile, config.rxProfile,
                 config.secondRxProfile, config.channels,
                 config.geometry, config.seed, config.maxMessageBytes, out,
             ),
