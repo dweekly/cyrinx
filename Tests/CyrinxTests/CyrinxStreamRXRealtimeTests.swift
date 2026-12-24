@@ -87,10 +87,15 @@ import Testing
         let code = withoutBlock.replacingOccurrences(of: #"//[^\n]*"#, with: " ", options: .regularExpression)
         let pattern = try NSRegularExpression(pattern: #"\b([A-Za-z_][A-Za-z0-9_]*)\s*\("#)
         let range = NSRange(code.startIndex..., in: code)
-        return pattern.matches(in: code, range: range).compactMap { match in
+        var found = pattern.matches(in: code, range: range).compactMap { match -> String? in
             guard let name = Range(match.range(at: 1), in: code).map({ String(code[$0]) }) else { return nil }
             return keywords.contains(name) || allowedCalls.contains(name) ? nil : name
         }
+        // A call through a parenthesized or indexed expression has no name before its parenthesis.
+        if code.range(of: #"[\)\]]\s*\("#, options: .regularExpression) != nil {
+            found.append("indirect call")
+        }
+        return found
     }
 
     static func producerRegion() throws -> String {
@@ -115,6 +120,7 @@ import Testing
     static let injections =
         ["void *p = malloc(64);", "pthread_mutex_lock(&lock);", "fprintf(stderr, \"x\");"]
         + ["cyrinx_rfft(plan, a, b, c);", "srx_detect_block(rx, 1);", "free (p);"]
+        + ["(*rx->allocator.allocate)(rx->allocator.user, 64);", "handlers[kind](rx);"]
 
     @Test(arguments: injections)
     func auditFlagsInjectedCalls(injected: String) throws {
