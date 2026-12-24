@@ -42,7 +42,7 @@ class RxEvent(ctypes.Structure):
         (n, ctypes.c_uint64) for n in ("sequence", "detect_sample", "frame_start_sample", "frame_end_sample")] + [
         ("channel_start_sample", ctypes.c_uint64 * 2), ("gap_start_sample", ctypes.c_uint64),
         ("gap_end_sample", ctypes.c_uint64), ("detection_peak", ctypes.c_double),
-        ("payload", ctypes.c_uint8 * 64)]
+        ("payload", ctypes.c_uint8 * 248)]
 
 
 class RxSnapshot(ctypes.Structure):
@@ -56,7 +56,7 @@ class RxSnapshot(ctypes.Structure):
             "process_blocked")] + [("detection_threshold", ctypes.c_double)]
 
 
-assert ctypes.sizeof(RxConfig) == 48 and ctypes.sizeof(RxEvent) == 184 and ctypes.sizeof(RxSnapshot) == 184
+assert ctypes.sizeof(RxConfig) == 48 and ctypes.sizeof(RxEvent) == 368 and ctypes.sizeof(RxSnapshot) == 184
 
 _LIB = {}
 
@@ -130,7 +130,7 @@ class Receiver:
 
     def _drain(self):
         while True:
-            ev = RxEvent(struct_size=184, abi_version=1)
+            ev = RxEvent(struct_size=368, abi_version=1)
             if lib().cyrinx_control_rx_drain(self.h, ctypes.byref(ev)) != 0:
                 return
             if ev.kind == 1:
