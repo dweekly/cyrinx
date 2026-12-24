@@ -6,6 +6,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -191,25 +192,77 @@ def test_incomplete_evidence_selects_the_incumbent_with_a_stop_reason():
     json.dumps(list(table.values()), allow_nan=False)
 
 
-def test_drain_records_what_finished_and_stops_at_the_deadline(tmp_path):
+class _FakeClock:
+    """Stands in for the time module; it moves only when something sleeps."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class _FakePool:
+    """Runs each job on its own simulated worker, where a job's argument is how long it takes."""
+
+    def __init__(self, clock):
+        self.clock = clock
+
+    def apply_async(self, _timed, args):
+        ((_fn, seconds),) = args
+        done_at, clock = self.clock.now + seconds, self.clock
+
+        class Result:
+            def ready(self):
+                return clock.now >= done_at
+
+            def get(self):
+                return done_at, None
+        return Result()
+
+
+def test_drain_records_what_finished_and_stops_at_the_deadline(monkeypatch):
+    clock = _FakeClock()
+    monkeypatch.setattr(spike, "time", clock)
+
+    def drain(durations, deadline, recording=0.0):
+        got = []
+
+        def on_done(_kind, key, _out):
+            got.append(key)
+            clock.sleep(recording)
+        clock.now = 0.0
+        jobs = [("x", name, None, seconds) for name, seconds in durations.items()]
+        return spike._drain(_FakePool(clock), jobs, deadline, on_done), got
+
+    # s1 finishes while s0 is being recorded, and recording outlasts the deadline: both count.
+    assert drain({"s0": 0.0, "s1": 0.25}, 0.4, recording=0.5) == (False, ["s0", "s1"])
+    # A worker that finishes after the deadline is not recorded, even if its result is ready
+    # by the time the drain looks.
+    assert drain({"s0": 0.0, "s1": 0.45}, 0.4, recording=0.5) == (True, ["s0"])
+    # The drain stops at the deadline instead of waiting for a worker that is still running.
+    assert drain({"s0": 0.0, "s1": 9.0}, 0.4) == (True, ["s0"])
+    assert clock.now == pytest.approx(0.4)
+
+
+def test_drain_with_real_workers_and_reading_a_cut_off_record(tmp_path):
     from multiprocessing import get_context
     pool = get_context("spawn").Pool(2)
     got, late_got = [], []
-
-    def slow_record(*a):                                   # recording outlasts the deadline
-        got.append(a)
-        spike.time.sleep(0.5)
     try:
-        pool.map(spike.hash_str, ["w1", "w2"])             # workers up before the clock starts
         late = spike._drain(pool, [("x", ["a"], spike.hash_str, "a")], spike.time.time() - 1.0,
                             lambda *a: late_got.append(a))
-        ok = spike._drain(pool, [("x", ["s0"], spike.time.sleep, 0.0), ("x", ["s1"], spike.time.sleep, 0.25)],
-                          spike.time.time() + 0.4, slow_record)    # s1 finishes while s0 is being recorded
+        # The deadline only stops a hang; the drain returns as soon as both jobs are done.
+        ok = spike._drain(pool, [("x", [n], spike.hash_str, n) for n in ("s0", "s1")],
+                          spike.time.time() + 600.0, lambda *a: got.append(a))
     finally:
         pool.terminate()
         pool.join()
     assert late is True and late_got == []
-    assert ok is False and sorted(k for _, k, _ in got) == [["s0"], ["s1"]]
+    assert ok is False and sorted(got) == [("x", [n], spike.hash_str(n)) for n in ("s0", "s1")]
     (tmp_path / "records.jsonl").write_text('{"kind": "fa", "key": ["c", "n"], "out": 1}\n{"kind": "tr')
     assert spike.read_records(str(tmp_path)) == {("fa", '["c", "n"]'): 1}
 

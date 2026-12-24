@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Run the whole Swift and C test suite under AddressSanitizer and ThreadSanitizer.
 #
+#   ./scripts/test-sanitizers.sh [address|thread]
+#
+# With no argument both run, one after the other; CI runs each in its own job. Set
+# CYRINX_SANITIZER_LOGS to a directory to keep each run's full log there.
+#
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
 # to, and the log is searched for either banner in case one was printed without stopping.
@@ -11,13 +16,26 @@
 #
 # Each sanitizer builds into its own directory under .build, leaving the normal build alone.
 #
+# Optimized build. The C core is compiled at -O1 and the Swift code at -O, with assertions kept.
+# A debug build spends most of its time in unoptimized signal-processing loops: on 2026-12-24 one
+# clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 in this one.
+#
 # Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SessionConnectionSupport.swift) run
 # hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
 # hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 100, override by
-# setting it). The memory and race checks still cover every code path those tests reach; the
-# full seed counts, and the convergence bounds measured over them, run in `swift test` and
-# ./scripts/check.sh. Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
+# setting it); one that simulates audio for each seed runs a tenth of that. The full seed counts,
+# and the convergence bounds measured over them, run in `swift test` and ./scripts/check.sh.
+# Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
+
+case "${1:-both}" in
+both) sanitizers=(address thread) ;;
+address | thread) sanitizers=("$1") ;;
+*)
+    echo "usage: $0 [address|thread]" >&2
+    exit 2
+    ;;
+esac
 
 export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-100}"
 echo "many-seed tests run their first $CYRINX_TEST_SEED_LIMIT seeds under the sanitizers (CYRINX_TEST_SEED_LIMIT)"
@@ -27,6 +45,8 @@ cd "$ROOT_DIR"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/cyrinx-sanitizers.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
+logs="${CYRINX_SANITIZER_LOGS:-$work}"
+mkdir -p "$logs"
 
 cat >"$work/overflow.c" <<'EOF'
 #include <stdlib.h>
@@ -76,13 +96,14 @@ must_catch() {
 must_catch address "$work/overflow.c" "AddressSanitizer"
 must_catch thread "$work/race.c" "ThreadSanitizer"
 
-for sanitizer in address thread; do
-    log="$work/$sanitizer.log"
+optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
+for sanitizer in "${sanitizers[@]}"; do
+    log="$logs/$sanitizer.log"
     echo "== swift test --sanitize=$sanitizer"
-    if ! TSAN_OPTIONS="halt_on_error=1" swift test "--sanitize=$sanitizer" \
+    if ! TSAN_OPTIONS="halt_on_error=1" swift test "--sanitize=$sanitizer" "${optimized[@]}" \
         --build-path ".build/sanitize-$sanitizer" >"$log" 2>&1; then
         # The whole log: the failing assertion can be far above the last lines, and the log is
-        # deleted when this script exits.
+        # deleted when this script exits unless CYRINX_SANITIZER_LOGS keeps it.
         cat "$log" >&2
         echo "the test suite failed under the $sanitizer sanitizer" >&2
         exit 1
@@ -93,4 +114,4 @@ for sanitizer in address thread; do
     fi
     grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
 done
-echo "Both sanitizers ran the whole suite with no report."
+echo "The whole suite ran with no report under: ${sanitizers[*]}."

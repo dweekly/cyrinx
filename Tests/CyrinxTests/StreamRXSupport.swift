@@ -223,16 +223,19 @@ extension SRX {
         let channels: Int
         let blocks: Int
         let payloadBytes: Int
+        /// Kept until after `deinit`, where destroying the context calls it. As two separate
+        /// locals in a test, an optimized build may release the allocator before the receiver.
+        private let allocator: CountingAllocator?
 
         init?(
             _ profile: cyrinx_profile_v2_t, channels: Int, config: cyrinx_stream_rx_config_t? = nil,
-            allocator: cyrinx_stream_rx_allocator_t? = nil
+            allocator: CountingAllocator? = nil
         ) {
             guard let sizes = C3V2.sizes(profile) else { return nil }
             var profile = profile
             var config = config ?? SRX.config(channels: channels)
             var out: OpaquePointer?
-            var table = allocator
+            var table = allocator?.table
             let status: cyrinx_abi_status_t
             if table != nil {
                 status = cyrinx_stream_rx_create(&profile, &config, &table!, &out)
@@ -241,6 +244,7 @@ extension SRX {
             }
             guard status == CYRINX_STATUS_OK, let out else { return nil }
             handle = out
+            self.allocator = allocator
             self.channels = channels
             blocks = sizes.blocks
             payloadBytes = sizes.payloadBytes

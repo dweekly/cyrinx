@@ -97,7 +97,7 @@ import Testing
         var config = SRX.config(channels: 1)
         var mutableProfile = profile
         #expect(cyrinx_stream_rx_required_bytes(&mutableProfile, &config, &required) == CYRINX_STATUS_OK)
-        var rx: SRX.Receiver? = try #require(SRX.Receiver(profile, channels: 1, allocator: allocator.table))
+        var rx: SRX.Receiver? = try #require(SRX.Receiver(profile, channels: 1, allocator: allocator))
         #expect(allocator.allocations == 1 && UInt64(allocator.liveBytes) == required)
 
         let events = Self.stream(plan, into: try #require(rx), tail: 1_000)
