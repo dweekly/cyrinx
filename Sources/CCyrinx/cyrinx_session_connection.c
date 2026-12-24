@@ -322,6 +322,10 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 
 /* ---------------- Received messages ---------------- */
 
+static bool speaks_up(const cyrinx_session_engine_t *session) {
+    return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
+}
+
 uint64_t session_peer_heard_at(const cyrinx_session_engine_t *session) {
     return session_connection_live(session) ? session->conn.last_heard : 0;
 }
@@ -329,7 +333,11 @@ uint64_t session_peer_heard_at(const cyrinx_session_engine_t *session) {
 void session_connection_heard(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     conn->last_heard = session->now;
-    conn->floor_from = 0;
+    /* The peer has the turn and lends it when it is done. If nothing more is
+     * heard for so long, that grant was lost: ask for the turn (floor_open). */
+    conn->floor_from = speaks_up(session) && conn->role == CYRINX_SESSION_ROLE_RESPONDER
+                           ? session_add_ticks(session->now, session_answer_ticks(session))
+                           : 0;
     conn->speak_ups = 0;
     /* The peer does not beacon while connected: keep its observation alive. */
     session_peer_t *peer = session_find_peer(session, conn->peer_wire_id);
@@ -616,10 +624,6 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
 /* Serial-number comparison of 8-bit grant sequences. */
 static bool sequence_newer(uint8_t candidate, uint8_t current) {
     return (int8_t)(uint8_t)(candidate - current) > 0;
-}
-
-static bool speaks_up(const cyrinx_session_engine_t *session) {
-    return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
 }
 
 /* Initiator: the turn it lent is its own again, unanswered. */
