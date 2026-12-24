@@ -309,7 +309,8 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
         uint64_t deadline = session_add_ticks(conn->last_heard, session->link_timeout_ticks);
-        uint64_t keep = session_add_ticks(session->now, initiator_reserve(session));
+        uint64_t from = conn->hold_until > session->now ? conn->hold_until : session->now;
+        uint64_t keep = session_add_ticks(from, initiator_reserve(session));
         return deadline > keep ? deadline - keep : 0;
     }
     uint64_t left = session->now < conn->lease_end ? conn->lease_end - session->now : 0;

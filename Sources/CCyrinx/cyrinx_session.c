@@ -555,6 +555,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     } else {
         observe_beacon(session, &beacon);
         session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
+        session->greeting_crossed = session->now < session->sought_until;
     }
     if (session->pending.change_count > 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;

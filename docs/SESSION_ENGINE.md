@@ -257,7 +257,11 @@ zero). Connection ids are unique within an epoch.
   speak at once. Requests are numbered within an attempt and an acceptance
   repeats the number it answers; a responder answers each number at most once
   and none below the newest it has seen, so no further acceptance can come,
-  however late or often a copy of a request arrives. With nothing to send, the
+  however late or often a copy of a request arrives. A repeated acceptance also
+  carries a latest start: held up by a busy channel past the moment the
+  initiator may speak, it is dropped, and an initiator that heard neither asks
+  again. A message planned during the hold-off counts it against the link
+  timeout. With nothing to send, the
   first grant waits `lbt_guard_ticks` (or `idle_poll_ticks` if that is
   shorter), so that an application told of the connection just now can send
   first. A responder that refused the timing takes
@@ -289,7 +293,8 @@ zero). Connection ids are unique within an epoch.
   below about 2,440 is refused). Should the table ever have no room, the
   attempt is refused and counted in `retired_table_full`, which the
   configuration check keeps at zero. A repeated request while
-  our acceptance is still on the air is not answered twice. When both
+  our acceptance is still on the air is not answered twice, unless that
+  acceptance is never played and none was before it. When both
   endpoints requested, the smaller wire id answers even if the two drew the
   same association id, and the larger asks again at once if it has a
   request left. Every request can be answered until the first tick after

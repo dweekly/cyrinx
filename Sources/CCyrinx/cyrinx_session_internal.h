@@ -141,6 +141,8 @@ typedef struct session_connection {
     uint8_t tx_message;    /* wire type of this connection's transmission in flight */
     uint32_t attempts;     /* association requests sent */
     uint8_t answered;      /* the newest request taken to answer (responder) or answered (initiator) */
+    uint8_t accepting;     /* responder: the request our last acceptance answered */
+    bool accept_sent;      /* responder: an acceptance of this attempt was played: its initiator may speak */
     uint32_t deferrals;    /* consecutive listen-before-talk deferrals of a request */
     uint64_t next_request_at;
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
@@ -158,6 +160,7 @@ typedef struct session_connection {
     uint64_t numbers_from;      /* initiator: the next block of turn numbers starts no earlier */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
+    uint64_t asked_for;         /* responder: when it took the newest request to answer */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
     uint64_t reply_by;          /* requester: the last request sent can be answered until here */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
@@ -226,9 +229,10 @@ struct cyrinx_session_engine {
     uint16_t local_nonce;
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
-    uint64_t busy_until; /* listen before talk: the channel was heard busy until here */
-    uint32_t greeted_by; /* the sender of the last frame heard, if that was the beacon of a peer who knew
-                            nobody; else 0 */
+    uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
+    uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
+                              nobody; else 0 */
+    bool greeting_crossed; /* that greeting may have crossed our own last one */
     uint64_t
         sought_until;   /* a greeting that crossed our own last one, sent knowing nobody, arrives by here */
     uint32_t deferrals; /* consecutive beacon deferrals */
