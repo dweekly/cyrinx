@@ -1,0 +1,54 @@
+# A receiver that follows moving echoes
+
+Research only: nothing here is used by the library. Results are SIMULATED unless a line says otherwise.
+
+## In plain English
+
+A frame of sound lasts about four seconds. The shipped receiver measures the room once, at the start,
+and uses that for the whole frame. If a device moves, each echo changes length by a different amount, and
+after a few millimetres that measurement is wrong. This receiver keeps correcting it as the frame goes
+on. It listens to exactly the same sound: nothing about the transmission changes.
+
+## How it works
+
+1. **Hold the direct sound still.** Its delay is read in every symbol, and the recording is re-timed along a
+   smooth curve through those delays. That removes the part of the movement all sound shares.
+2. **Treat the rest as echoes that drift.** The room's echo pattern from the start of the frame says how strong
+   sound is at each delay. How fast it can change follows from one unknown, the speed. The most likely
+   channel for all symbols is then found together.
+3. **Trade information with the error-correcting code.** Bits the code is sure of work as extra pilots, which gives a
+   better channel, which makes more bits sure.
+
+Step 3 matters because the pilots alone cannot do it. They sit eight tones apart, so an echo and another
+one 21.3 ms later look the same on every pilot. For the same reason, pilots kept out of the estimate are no test of
+it: in some simulated rooms they fitted within 2% while the tones between them were off by half their
+strength. The error is instead estimated by making up a channel, receiving it the same way, and seeing how far off the
+answer is.
+
+## Simulated rooms
+
+Rooms where the whole frame decoded, of 24 not used in development (seeds 36 to 59 of `scratch/sim/study.py`),
+with a microphone that wanders as if held in a hand:
+
+| RMS speed | Profile 14 (QPSK): shipped | this | Profile 12 (16-QAM): shipped | this |
+|---:|---:|---:|---:|---:|
+| still | 22 | 24 | 12 | 20 |
+| 1 cm/s | 19 | 24 | 6 | 13 |
+| 3 cm/s | 8 | 19 | 2 | 5 |
+
+No block passed its check with wrong contents. The receiver runs only on frames the shipped one did not finish. A frame
+took up to about 13 seconds in Python, on one core of a busy machine.
+
+At 10 cm/s most frames still fail. In four rooms checked with the true channel given, 16-QAM failed there even so,
+because tones leak into each other within a symbol. That needs shorter symbols or a receiver that undoes the leakage.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `receiver.py` | The receiver. `decode(config(14), capture)` |
+| `core_entry.c` | The parts of the C decoder it reuses, and a decoder that reports how sure it is of each bit |
+| `rooms_eval.py` | The table above: `rooms_eval.py OUT.jsonl 36 60 14,12 0,.01,.03` (needs `scratch/sim`) |
+| `real.py` | The same comparison on retained recordings whose payloads are known |
+
+Set `OMP_NUM_THREADS=1` when running several at once.
