@@ -354,7 +354,13 @@ struct BasicToneCodec {
     }
 }
 
+/// Turns bytes into the waveform of one of the 2.x tone codecs and back, with no audio hardware, for
+/// tests and test recordings. The live link does not use these codecs.
 public enum RawAcousticDebug {
+    /// The waveform of `payload`. `symbolSamples` is the length of one symbol or timing unit, in
+    /// samples, which each codec holds to a range of its own. It must match the decoder's. A payload
+    /// longer than the codec carries is cut without an error: the limit is 32 bytes for `.morse`, 5
+    /// for `.reverseBurst`, which `.auto` can choose, and 255 for the others.
     public static func encodeWaveform(
         config: Config,
         payload: Data,
@@ -383,6 +389,8 @@ public enum RawAcousticDebug {
         }
     }
 
+    /// The payloads found in `samples`, in order. Use the same `config`, `symbolSamples` and
+    /// `rawCodec` as the encoder.
     public static func decodeWaveform(
         config: Config,
         samples: [Float],

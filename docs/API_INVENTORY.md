@@ -79,7 +79,7 @@ The C total includes all declarations from every header in
 | `cyrinx_link.h` | 0 | 0 | 186 | 0 | 186 |
 | `cyrinx_measure.h` | 0 | 0 | 298 | 0 | 298 |
 | `cyrinx_phy.h` | 0 | 0 | 28 | 0 | 28 |
-| `cyrinx_profiles.h` | 0 | 0 | 92 | 0 | 92 |
+| `cyrinx_profiles.h` | 0 | 0 | 93 | 0 | 93 |
 | `cyrinx_rs16.h` | 0 | 0 | 5 | 0 | 5 |
 | `cyrinx_session.h` | 0 | 0 | 374 | 0 | 374 |
 | `cyrinx_sounder.h` | 0 | 0 | 1 | 18 | 19 |

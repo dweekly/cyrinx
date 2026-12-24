@@ -70,7 +70,7 @@ def test_clock_corrected_receiver_recovers_what_the_released_one_loses(codec, re
 
 def test_unknown_receiver_and_scrambler_are_refused(codec, receiver):
     cfg, _, x = _capture(codec, 4, 0.0)
-    assert receiver.decode(cfg, x, receiver=2) is None
+    assert receiver.decode(cfg, x, receiver=7) is None
     assert receiver.decode(cfg, x, scrambler=9) is None
 
 
