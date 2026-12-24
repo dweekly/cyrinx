@@ -5,11 +5,16 @@ import Testing
 /// Consistency checks a support bundle must pass beyond its hashes (C3-26). Each case changes one
 /// field of a valid bundle and re-signs it, so only the check under test can refuse it.
 @Suite struct CyrinxDiagBundleCheckTests {
-    /// Manifest body offsets for the revision "test-revision" (13 bytes) and library "2.0.0":
-    /// record_format_version 0, records_dropped 20, the first source entry at 82, each entry 104
-    /// bytes with next_sequence at entry + 32.
+    /// Manifest body offsets: record_format_version 0, records_dropped 20, then from 60 the library
+    /// version and the source revision, each a u16 length and its bytes, then the source entries, each
+    /// 104 bytes with records_in_bundle at entry + 8, next_sequence + 32 and records_drained + 64.
     static let manifestBody = 32 + 48
-    static let firstSource = manifestBody + 82
+
+    static func firstSource(_ bundle: [UInt8]) -> Int {
+        var at = manifestBody + 60
+        for _ in 0..<2 { at += 2 + Int(bundle[at]) + Int(bundle[at + 1]) << 8 }
+        return at
+    }
 
     static func changed(_ bundle: [UInt8], _ change: (inout [UInt8]) -> Void) -> cyrinx_abi_status_t {
         var bytes = bundle
@@ -27,14 +32,20 @@ import Testing
 
     @Test func manifestFieldsAreCrossChecked() throws {
         let (bundle, _) = try Self.oneSource()
-        #expect(String(cString: cyrinx_version()) == "2.0.0", "the offsets above assume this version")
+        let source = Self.firstSource(bundle)
+        #expect(
+            Diag.get32(bundle, source) == 7 && Diag.get64(bundle, source + 8) == 1, "the first source entry")
         #expect(Self.changed(bundle) { _ in } == CYRINX_STATUS_OK)
         #expect(Self.changed(bundle) { $0[Self.manifestBody] = 0 } == CYRINX_STATUS_ERR_DECODE)
         #expect(Self.changed(bundle) { $0[Self.manifestBody] = 2 } == CYRINX_STATUS_ERR_UNSUPPORTED)
         #expect(Self.changed(bundle) { $0[Self.manifestBody + 20] = 1 } == CYRINX_STATUS_ERR_DECODE)
         // next_sequence equal to the last recorded sequence (1).
         #expect(
-            Self.changed(bundle) { Diag.put64(&$0, Self.firstSource + 32, 1) } == CYRINX_STATUS_ERR_DECODE)
+            Self.changed(bundle) { Diag.put64(&$0, source + 32, 1) } == CYRINX_STATUS_ERR_DECODE)
+        // Fewer records drained than the bundle holds.
+        #expect(Diag.get64(bundle, source + 64) == 1)
+        #expect(
+            Self.changed(bundle) { Diag.put64(&$0, source + 64, 0) } == CYRINX_STATUS_ERR_DECODE)
     }
 
     @Test func manifestSourceIdsAreDistinct() throws {
@@ -42,7 +53,39 @@ import Testing
         let second = try Diag.Recorder(Diag.config(source: 2))
         let bundle = try Diag.bundle([try Diag.source(first), try Diag.source(second)]).get()
         #expect(Self.changed(bundle) { _ in } == CYRINX_STATUS_OK)
-        #expect(Self.changed(bundle) { $0[Self.firstSource + 104] = 1 } == CYRINX_STATUS_ERR_DECODE)
+        #expect(Self.changed(bundle) { $0[Self.firstSource(bundle) + 104] = 1 } == CYRINX_STATUS_ERR_DECODE)
+    }
+
+    /// Counters read before the drain do not describe the records drained after it.
+    @Test func countersReadBeforeTheDrainAreRefused() throws {
+        let recorder = try Diag.Recorder()
+        for _ in 0..<20 { _ = cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, 1, 2, 3) }
+        let before = recorder.snapshot()
+        let source = try Diag.source(recorder)
+        #expect(before.records_drained == 0 && source.counters.records_drained == 20)
+        #expect(throws: Diag.Failure.self) {
+            try Diag.bundle([Diag.Source(records: source.records, counters: before)]).get()
+        }
+        #expect(Diag.open(try Diag.bundle([source]).get()).0 == CYRINX_STATUS_OK)
+        // Nor do counters read after an earlier drain, though they count more records than these.
+        for _ in 0..<10 { _ = cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, 1, 2, 3) }
+        let between = recorder.snapshot()
+        let later = try Diag.source(recorder)
+        #expect(between.records_drained == 20 && between.next_sequence == 31)
+        #expect(throws: Diag.Failure.self) {
+            try Diag.bundle([Diag.Source(records: later.records, counters: between)]).get()
+        }
+        #expect(Diag.open(try Diag.bundle([later]).get()).0 == CYRINX_STATUS_OK)
+        // Nor when records dropped since would make up the numbers, though one was dropped before.
+        for first in [UInt64(31), 21] {
+            var dropping = between
+            (dropping.records_dropped, dropping.first_dropped_sequence, dropping.next_sequence) = (
+                10, first, 41
+            )
+            #expect(throws: Diag.Failure.self) {
+                try Diag.bundle([Diag.Source(records: later.records, counters: dropping)]).get()
+            }
+        }
     }
 
     static func withRaw(_ source: Diag.Source, sourceId: UInt32, channels: UInt32 = 2) throws -> [UInt8]? {

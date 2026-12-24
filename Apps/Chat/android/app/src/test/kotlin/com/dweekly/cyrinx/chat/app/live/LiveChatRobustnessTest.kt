@@ -4,6 +4,7 @@ import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
 import com.dweekly.cyrinx.chat.hexToByteArray
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,7 +38,7 @@ class LiveChatRobustnessTest {
 
     /** Its high sequence number would otherwise make the new connection's first messages stale. */
     @Test
-    fun aMessageLeftOverFromAReplacedConnectionIsNotCountedInTheNewOne() = runTest {
+    fun aMessageLeftOverFromAReplacedConnectionDoesNotMakeTheNewOnesLookStale() = runTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
         port.mailbox += 1L to Script.envelope(7, "old", id = 1)
@@ -50,10 +51,9 @@ class LiveChatRobustnessTest {
         port.mailbox += 2L to Script.envelope(1, "new", id = 2)
         port.mailboxConnection = 2
         client.pumpOnce()
-        assertEquals(1, client.diagnostics().droppedEnvelopes["earlierConnection"])
         client.stop()
         val received = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }
-        assertEquals(listOf("new"), received)
+        assertEquals(listOf("old", "new"), received)
     }
 
     @Test
@@ -114,5 +114,60 @@ class LiveChatRobustnessTest {
         client.pumpOnce()
         assertEquals(mapOf("idCollision" to 1), client.diagnostics().droppedEnvelopes)
         client.stop()
+    }
+
+    @Test
+    fun aMessageReceivedBeforeItsConnectionEndedIsShown() = runTest {
+        // The link reports the end first when it handled the message and the close in one service, and
+        // a message that waited for room in its mailbox after the next connection began.
+        for (eventsBeforeReport in 0..2) shownWhenReportedAfter(eventsBeforeReport)
+    }
+
+    private suspend fun TestScope.shownWhenReportedAfter(eventsBeforeReport: Int) {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        // One service after a stall can report all of this at once.
+        port.mailbox += listOf(1L to Script.envelope(1, "last", id = 1), 2L to Script.envelope(1, "first", id = 2))
+        val events = mutableListOf(
+            Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 22),
+            Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2), Script.received(2, id = 2),
+        )
+        events.add(eventsBeforeReport, Script.received(1))
+        port.events += events
+        client.pumpOnce()
+        assertEquals(emptyMap<String, Int>(), client.diagnostics().droppedEnvelopes)
+        client.stop()
+        val shown = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>()
+        assertEquals(listOf("last", "first"), shown.map { it.message.body })
+    }
+    @Test
+    fun aMessageReportedTwoConnectionsLateIsShownWithoutAFalseGap() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val other = 0x55L
+        port.mailbox += listOf(
+            1L to Script.envelope(1, "one", id = 1), 2L to Script.envelope(2, "two", id = 2),
+            3L to Script.envelope(1, "other", id = 3, from = other),
+        )
+        port.events += listOf(
+            Script.received(1),
+            Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 22),
+            Script.connection(LinkCodes.CONNECTION_ACTIVE, peer = other, id = 2),
+            Script.received(3, id = 2, from = other),
+            Script.connection(LinkCodes.CONNECTION_CLOSED, peer = other, reason = 22, id = 2),
+            Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 3),
+            Script.received(2),
+        )
+        client.pumpOnce()
+        assertEquals(emptyMap<String, Int>(), client.diagnostics().droppedEnvelopes)
+        client.stop()
+        val shown = allEvents(client).mapNotNull {
+            when (it) {
+                is ChatEvent.MessageReceived -> it.message.body
+                is ChatEvent.MessageGap -> "gap"
+                else -> null
+            }
+        }
+        assertEquals(listOf("one", "other", "two"), shown)
     }
 }

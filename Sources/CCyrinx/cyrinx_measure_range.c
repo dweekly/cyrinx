@@ -124,6 +124,26 @@ static bool arrivals_input_ok(const cyrinx_measure_arrivals_input_t *in, uint64_
     return cyrinx_measure_channel_ok(&in->recording, n);
 }
 
+/* The samples blanked around arrival `t` of the other shape: [int(t) - blank, int(t) + blank) within the
+ * recording, as numpy clamps a slice. False when none are. */
+static bool blanked_range(double t, uint64_t n, uint64_t *out_lo, uint64_t *out_hi) {
+    const double lo = trunc(t) - CYRINX_MEASURE_CHIRP_BLANK_SAMPLES;
+    const double hi = trunc(t) + CYRINX_MEASURE_CHIRP_BLANK_SAMPLES;
+    if (hi <= 0.0 || lo >= (double)n)
+        return false;
+    *out_lo = lo > 0.0 ? (uint64_t)lo : 0;
+    *out_hi = hi < (double)n ? (uint64_t)hi : n;
+    return true;
+}
+
+static bool is_blanked(const cyrinx_measure_arrivals_input_t *input, uint64_t n, uint64_t i) {
+    uint64_t lo = 0, hi = 0;
+    for (uint32_t k = 0; k < input->mask_count; ++k)
+        if (blanked_range(input->mask_arrivals[k], n, &lo, &hi) && i >= lo && i < hi)
+            return true;
+    return false;
+}
+
 cyrinx_abi_status_t cyrinx_measure_chirp_arrivals(const cyrinx_measure_arrivals_input_t *input,
                                                   const cyrinx_measure_allocator_t *allocator,
                                                   double *out_arrivals, size_t out_cap,
@@ -183,39 +203,45 @@ cyrinx_abi_status_t cyrinx_measure_chirp_arrivals(const cyrinx_measure_arrivals_
 
     memcpy(work, mf, (size_t)n * sizeof(double));
     for (uint32_t k = 0; k < input->mask_count; ++k) {
-        /* work[max(0, int(t) - blank) : int(t) + blank] = 0, with numpy's slice clamping. */
-        const double t = input->mask_arrivals[k];
-        const double blank = CYRINX_MEASURE_CHIRP_BLANK_SAMPLES;
-        double lo_d = trunc(t) - blank, hi_d = trunc(t) + blank;
-        if (hi_d <= 0.0 || lo_d >= (double)n)
+        uint64_t lo = 0, hi = 0;
+        if (!blanked_range(input->mask_arrivals[k], n, &lo, &hi))
             continue;
-        uint64_t lo = lo_d > 0.0 ? (uint64_t)lo_d : 0, hi = hi_d < (double)n ? (uint64_t)hi_d : n;
         for (uint64_t i = lo; i < hi; ++i)
             work[i] = 0.0;
     }
     const uint64_t guard = (uint64_t)(0.4 * (double)input->period_samples);
     uint32_t found = 0;
-    for (uint32_t c = 0; c < input->max_count; ++c) {
+    while (found < input->max_count) {
         uint64_t peak = 0;
         for (uint64_t i = 1; i < n; ++i)
             if (work[i] > work[peak])
                 peak = i;
-        if (work[peak] < floor || peak < 2 || peak > n - 2)
+        if (work[peak] < floor || work[peak] == 0.0)
             break;
+        const uint64_t blo = peak > guard ? peak - guard : 0, bhi = peak + guard < n ? peak + guard : n;
+        if (peak < 2 || peak > n - 2) {
+            /* At the recording's edge it cannot be placed between samples: pass over this chirp. */
+            for (uint64_t i = blo; i < bhi; ++i)
+                work[i] = 0.0;
+            continue;
+        }
         const uint64_t lookback = CYRINX_MEASURE_CHIRP_LOOKBACK_SAMPLES;
         const uint64_t lo = peak > lookback + 1 ? peak - lookback : 1;
         uint64_t first = peak;
         for (uint64_t i = lo; i < peak; ++i) {
             if (mf[i] >= CYRINX_MEASURE_CHIRP_FIRST_ARRIVAL_FRACTION * mf[peak] && mf[i] >= mf[i - 1] &&
-                mf[i] >= mf[i + 1]) {
+                mf[i] >= mf[i + 1] && !is_blanked(input, n, i)) {
                 first = i;
                 break;
             }
         }
         const double a = mf[first - 1], b = mf[first], cc = mf[first + 1];
-        const double denom = a - 2.0 * b + cc;
+        /* Placed between samples only at a true peak, which the start of a stretch cleared above need not be,
+         * with both neighbors outside the blanks. Then it moves by at most half a sample. */
+        const bool placed =
+            b >= a && b >= cc && !is_blanked(input, n, first - 1) && !is_blanked(input, n, first + 1);
+        const double denom = placed ? a - 2.0 * b + cc : 0.0;
         out_arrivals[found++] = (double)first + (denom < 0.0 ? 0.5 * (a - cc) / denom : 0.0);
-        const uint64_t blo = peak > guard ? peak - guard : 0, bhi = peak + guard < n ? peak + guard : n;
         for (uint64_t i = blo; i < bhi; ++i)
             work[i] = 0.0;
     }
