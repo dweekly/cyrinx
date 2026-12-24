@@ -105,6 +105,7 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define CONTROL_REPORT_DELAY 24000u
 #define MAX_PENDING_INPUTS 8u
 #define CHOICE_PROFILE 14u /* the one of the four that bulk_choice chooses among that a config names */
+#define DENSE_PROFILE 16u  /* the long one of the two dense ones */
 #define MAX_BULK_RX 2u
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
@@ -1584,6 +1585,16 @@ static void update_wish(cyrinx_link_t *link) {
     }
 }
 
+/* `ok` of the `total` blocks of a frame passed their check. One that cannot be read at all is reported as
+ * the longest frame, whatever it was: take it for the kind this end asks for. */
+static void note_quality(cyrinx_link_t *link, uint32_t profile_id, uint32_t ok, uint32_t total) {
+    if (ok == 0) {
+        profile_id = cyrinx_bulk_choice_dense(&link->choice) ? DENSE_PROFILE : CHOICE_PROFILE;
+    }
+    cyrinx_bulk_choice_received(&link->choice, profile_id, ok, total);
+    update_wish(link);
+}
+
 /* An engine bulk frame: every block with its CRC result, bounded before the
  * engine reads a byte. */
 static void bulk_frame(cyrinx_link_t *link, const cyrinx_stream_rx_event_t *ev, uint32_t blocks,
@@ -1602,8 +1613,7 @@ static void bulk_frame(cyrinx_link_t *link, const cyrinx_stream_rx_event_t *ev, 
     if (bad > 0) {
         link->stats.fragments_damaged++;
     }
-    cyrinx_bulk_choice_received(&link->choice, ev->profile_id, blocks - bad, blocks);
-    update_wish(link);
+    note_quality(link, ev->profile_id, blocks - bad, blocks);
     cyrinx_session_input_t in;
     input_init(&in, CYRINX_SESSION_INPUT_BULK_RECEIVED, link->now);
     in.epoch = link->epoch;
@@ -1666,8 +1676,7 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         return;
     }
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
-        cyrinx_bulk_choice_received(&link->choice, ev->profile_id, 0, ev->blocks_total);
-        update_wish(link);
+        note_quality(link, ev->profile_id, 0, ev->blocks_total);
         foreign_frame(link, &link->stats.frames_unparsed, air);
         return;
     }
@@ -1711,7 +1720,7 @@ static bool collect_control(cyrinx_link_t *link) {
             }
             cyrinx_control_rx_event_t *cev = &link->reports[link->report_count];
             memset(cev, 0, sizeof(*cev));
-            cev->struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE;
+            cev->struct_size = CYRINX_CONTROL_RX_EVENT_SIZE;
             cev->abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION;
             if (cyrinx_control_rx_drain(link->crx, cev) != CYRINX_STATUS_OK) {
                 break;
@@ -2731,7 +2740,8 @@ static cyrinx_abi_status_t lookup_profile(uint32_t id, cyrinx_profile_v2_t *out)
 /* The profile `id` and, when `choice` is on and it is one of the four that are chosen among, the others
  * after it. */
 static cyrinx_abi_status_t lookup_shapes(uint32_t id, bool choice, shape_t *out, uint32_t *out_count) {
-    static const uint32_t chosen[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES] = {CHOICE_PROFILE, 16u, 17u, 18u};
+    static const uint32_t chosen[CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES] = {CHOICE_PROFILE, DENSE_PROFILE, 17u,
+                                                                          18u};
     const uint32_t count = choice && id == CHOICE_PROFILE ? CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES : 1u;
     for (uint32_t i = 0; i < count; i++) {
         out[i].profile_id = i == 0 ? id : chosen[i];

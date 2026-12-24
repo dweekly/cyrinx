@@ -109,11 +109,11 @@ typedef struct session_assoc {
     uint8_t timing;
 } session_assoc_t;
 
-/* Turn grant, turn return or close: addressed like an association message. */
 /* What the sender of a grant or return can receive, and would like: any of the desk profiles 14, 16, 17
  * and 18, of the sturdy (14, 17) or the dense (16, 18) kind. NONE: only the profile agreed beforehand. */
 enum session_wish { SESSION_WISH_NONE = 0, SESSION_WISH_STURDY = 1, SESSION_WISH_DENSE = 2 };
 
+/* Turn grant, turn return or close: addressed like an association message. */
 typedef struct session_turn {
     uint8_t type; /* SESSION_WIRE_GRANT, _RETURN or _CLOSE */
     uint8_t arg;  /* GRANT: lease in SESSION_WIRE_LEASE_UNIT ticks (nonzero); RETURN: flags; CLOSE: 0 */

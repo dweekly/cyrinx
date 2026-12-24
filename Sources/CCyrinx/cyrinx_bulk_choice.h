@@ -1,4 +1,4 @@
-/* Which bulk signal to use, among desk profiles 14, 16, 17 and 18. Experimental; nothing calls it yet.
+/* Which bulk signal to use, among desk profiles 14, 16, 17 and 18. Experimental: the live link's bulk_choice.
  *
  * There are two decisions, made by different devices. The one that will receive decides between a sturdy
  * signal (QPSK, 14 and 17) and a dense one (16-QAM, 16 and 18), because only it hears that direction. It

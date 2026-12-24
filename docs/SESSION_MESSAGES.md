@@ -45,6 +45,11 @@ the number of blocks per frame.
 | Collect a message | `CLAIM` input | `handle` = inbound transfer id; `output`, `value` = a buffer and its size. Result `value` = the message length |
 | Withdraw a message | `CANCEL` input | `handle` = outbound transfer id |
 
+With the live link's `bulk_choice`, a message sent with profile 14 may leave in
+frames of profile 14, 16, 17 or 18; `TX_BULK` names the profile and block count
+of each. The segments are the same size in all four, so the receiver puts them
+together as if they had come in one kind.
+
 A `TX_BULK` frame always has the profile's full block count. When it needs
 fewer, the engine repeats them in order until the frame is full, so a receiver
 that loses one copy may still have another. Fill blocks (type 10) are no longer

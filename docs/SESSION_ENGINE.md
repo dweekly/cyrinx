@@ -481,12 +481,20 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 2, type |
-| 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, bit 1 (only with bit 0) = a short lease holds it, other bits zero. Close: 0 |
+| 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, bit 1 (only with bit 0) = a short lease holds it, bits 2 and 3 = the wish below (never 3), other bits zero. Close: 0 |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id (never 0) |
 | 13 | 1 | Grant: sequence (never 0). Return: the sequence of the grant returned. Close: 0 |
 | 14 | 2 | CRC-16 of the service id (not sent) followed by bytes 0 to 13 |
+
+A grant or a return can also say which bulk sounds its sender would like to
+receive ([LIVE_LINK.md](LIVE_LINK.md), "Choosing the bulk sound"): 0 says
+nothing, 1 asks for the sturdy ones, 2 for the dense ones. In a return it is
+bits 2 and 3 of the flags. A grant's byte 1 is full, so there the type says it:
+13 is a grant with wish 1, 14 one with wish 2, and all else is as in type 4. An
+engine that does not choose sounds itself accepts all of these and ignores the
+wish; one built before they existed rejects them.
 
 The CRC covers the full 16-bit service id without sending it, so a
 connection message for another service fails its CRC (`control_rejected`).

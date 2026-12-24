@@ -286,6 +286,48 @@ for 14 is due, so that one only looks for chirps.
 With the frame bearer a 13-byte receipt costs a whole 4-second frame; with the
 compact control frame, 0.64 s.
 
+### Choosing the bulk sound
+
+`config.bulk_choice = 1` lets a message sent with profile 14 go in whichever of
+four bulk sounds is quickest: sturdy or dense, long or short
+([DESK_PROFILES.md](DESK_PROFILES.md)). It is off by default, experimental, and
+has only been tried in simulation.
+
+| Profile | Kind | Holds | Lasts |
+|---|---|---|---|
+| 14 | sturdy, long | 2,728 bytes | 4.2 s |
+| 17 | sturdy, short | 744 bytes | 1.4 s |
+| 16 | dense, long | 11,656 bytes | 4.5 s |
+| 18 | dense, short | 2,976 bytes | 1.7 s |
+
+- **The device that will receive picks the kind**, because only it hears that
+  direction. It starts from how clearly it heard the last control message and
+  corrects itself: when fewer than half the blocks of a dense frame arrive it
+  asks for the sturdy kind, and every whole frame brings the dense one a little
+  closer again. Its next grant or return carries the wish
+  ([SESSION_ENGINE.md](SESSION_ENGINE.md), types 13 and 14).
+- **The device that sends picks the length** from what is left to send and how
+  many frames the turn still holds, frame by frame.
+- **Both ends must have it on.** Without a wish from the peer everything goes
+  with profile 14 as before. An endpoint built before this field existed rejects
+  the grants that carry a wish, so do not turn it on towards one.
+- An endpoint offers this only where it listens for profile 14. One receiver
+  then reads all four sounds, because they begin with the same chirp. A sender
+  configured for profile 12 (the Macs) goes on sending that.
+- Any device's control messages count as a measurement, not only the peer's. In
+  a room with a third Cyrinx device the first guess can be wrong; what arrives
+  then corrects it.
+
+Time from send to receipt, SIMULATED: two phones, one weak echo, little noise,
+0.25 s of audio delay, 60 messages at each size, up to 5 s apart. The opener is the device
+that started the connection.
+
+| Message | Off: opener | Off: other | On: opener | On: other |
+|---|---|---|---|---|
+@@TABLE@@
+
+@@NOISE@@
+
 ### Engine configuration
 
 | Engine field | Value |
