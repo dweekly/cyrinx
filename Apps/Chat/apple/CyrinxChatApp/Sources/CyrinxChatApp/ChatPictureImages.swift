@@ -8,10 +8,12 @@ import UniformTypeIdentifiers
 /// The platform side of pictures: makes one small enough to send as sound, and decodes a received one.
 /// Slow; not for the main actor.
 public enum ChatPictureImages {
-    /// How much sound a picture may cost, in full turns of a phone's sending format.
+    /// How much sound a picture may cost, by the bytes of it that fit (ENVELOPE.md §12).
     public enum Size: Int, Sendable {
-        case small = 1
-        case large = 3
+        /// Half a turn of a phone's sending format: two sound frames.
+        case small = 5_361
+        case medium = 10_817
+        case large = 32_451
     }
 
     /// The picture data that fills one turn of a phone's sending format, and of a Mac's (ENVELOPE.md §12).
@@ -39,7 +41,7 @@ public enum ChatPictureImages {
             guard let drawn = onWhite(image, scale: Double(side) / Double(longest)) else { return nil }
             for quality in qualities {
                 guard let data = jpeg(drawn, quality: quality).flatMap(ChatJPEG.stripped) else { return nil }
-                guard data.count <= size.rawValue * phonePartLength else { continue }
+                guard data.count <= size.rawValue else { continue }
                 var generator = SystemRandomNumberGenerator()
                 let id = Data((0..<ChatPicture.idLength).map { _ in UInt8.random(in: 0...255, using: &generator) })
                 return ChatPicture(id: id, digest: sha256(data), width: drawn.width, height: drawn.height, data: data)

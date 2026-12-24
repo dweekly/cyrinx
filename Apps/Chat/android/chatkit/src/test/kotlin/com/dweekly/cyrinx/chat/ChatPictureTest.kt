@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -66,6 +67,13 @@ class ChatPictureTest {
         assertThrows(ChatEnvelopeError.Truncated::class.java) { ChatPicturePart.decode(ByteArray(60)) }
         assertThrows(ChatEnvelopeError.Truncated::class.java) { ChatPictureStatus.decode(ByteArray(20) { 1 }) }
         assertThrows(ChatEnvelopeError.Malformed::class.java) { ChatPictureStatus.decode(ByteArray(21) { 1 }) }
+        val id = pictureId(1)
+        for (bad in listOf(
+            ChatPictureStatus(id, ChatPictureStatus.State.COMPLETE, 0),
+            ChatPictureStatus(id, ChatPictureStatus.State.REFUSED, 1),
+        )) {
+            assertThrows(ChatEnvelopeError.Malformed::class.java) { bad.encoded() }
+        }
     }
 
     @Test
@@ -90,6 +98,34 @@ class ChatPictureTest {
         }
     }
 
+    @Test
+    fun aTableOrRestartIntervalThatDoesNotFitItsLengthIsRefused() {
+        fun passes(marker: Int, vararg content: Int): Boolean {
+            val segment = intArrayOf(0xFF, marker, 0, content.size + 2) + content
+            val inserted = ByteArray(segment.size) { segment[it].toByte() }
+            return ChatJpeg.check(jpeg.copyOf(2) + inserted + jpeg.copyOfRange(2, jpeg.size)) != null
+        }
+        fun ones(count: Int) = IntArray(count) { 1 }
+        val counts = intArrayOf(1) + IntArray(15)
+        assertTrue(passes(0xDD, 0, 4))
+        assertFalse(passes(0xDD, 0))
+        assertFalse(passes(0xDD, 0, 4, 0))
+        assertTrue(passes(0xDB, 3, *ones(64)))
+        assertFalse(passes(0xDB))
+        assertFalse(passes(0xDB, 3, *ones(63)))
+        // A table number over 3, and a 16-bit table.
+        assertFalse(passes(0xDB, 4, *ones(64)))
+        assertFalse(passes(0xDB, 0x10, *ones(128)))
+        assertTrue(passes(0xC4, 0x11, *counts, 5))
+        assertTrue(passes(0xC4, 0x11, *counts, 5, 0x01, *counts, 5))
+        assertFalse(passes(0xC4))
+        assertFalse(passes(0xC4, 0x11, *counts))
+        assertFalse(passes(0xC4, 0x11, *counts, 5, 6))
+        assertFalse(passes(0xC4, 0x21, *counts, 5))
+        assertFalse(passes(0xC4, 0x02, *counts, 5))
+        assertFalse(passes(0xC4, 0x11, *IntArray(16)))
+    }
+
     /** Runs parts until the sender has nothing to send; returns how many went out. */
     private fun run(sender: ChatPictureSender, receiver: ChatPictureReceiver, limit: Int = 100, answers: Boolean = true): Int {
         var sent = 0
@@ -97,14 +133,15 @@ class ChatPictureTest {
             val part = sender.nextPart() ?: break
             sent += 1
             val result = receiver.receive(part, "a")
-            val answer = result.assembled?.let { receiver.finish(ChatPictureReceiver.Key("a", it.id), shown = true) } ?: result.answer
+            val answer = result.assembled?.let { receiver.finish(it, shown = true) } ?: result.answer
+            sender.partAccepted()
             sender.partEnded(delivered = true)
             if (answers && answer != null) sender.received(answer, "b")
         }
         return sent
     }
 
-    private fun sender(length: Int = 30_000, id: Int = 1) = ChatPictureSender(picture(length, id), 10_817)
+    private fun sender(length: Int = 30_000, id: Int = 1) = ChatPictureSender(picture(length, id), 10_817, "b")
 
     @Test
     fun aPictureIsConfirmedByTheOtherAppAndALostAnswerIsAskedForAgain() {
@@ -148,6 +185,7 @@ class ChatPictureTest {
         while (sent < 50) {
             val part = hopeless.nextPart() ?: break
             sent += 1
+            hopeless.partAccepted()
             hopeless.partEnded(delivered = true)
             hopeless.received(ChatPictureStatus(part.pictureId, ChatPictureStatus.State.HOLDING, 0), "b")
         }
@@ -201,6 +239,10 @@ class ChatPictureTest {
         val stalled = sender()
         stalled.connected("b")
         val part = stalled.nextPart()!!
+        // The link has not taken the part: even a refusal cannot be about it.
+        stalled.received(ChatPictureStatus(part.pictureId, ChatPictureStatus.State.REFUSED, 0), "b")
+        assertEquals(ChatPictureSender.State.SENDING, stalled.state)
+        stalled.partAccepted()
         stalled.received(ChatPictureStatus(part.pictureId, ChatPictureStatus.State.COMPLETE, 30_000), "b")
         stalled.received(ChatPictureStatus(part.pictureId, ChatPictureStatus.State.REFUSED, 0), "z")
         stalled.received(ChatPictureStatus(part.pictureId, ChatPictureStatus.State.HOLDING, 20_000), "b")
@@ -218,10 +260,58 @@ class ChatPictureTest {
         val changed = whole(original, data = original.data.copyOf().also { it[3000] = 0x56 })
         repeat(2) { assertEquals(ChatPictureStatus.State.REFUSED, receiver.receive(changed, "a").answer?.state) }
         assertEquals(ChatPictureStatus.State.REFUSED, receiver.receive(whole(picture(5000, id = 2), width = 17), "a").answer?.state)
-        assertNotNull(receiver.receive(whole(picture(5000, id = 3)), "a").assembled)
-        val key = ChatPictureReceiver.Key("a", pictureId(3))
-        assertEquals(ChatPictureStatus.State.REFUSED, receiver.finish(key, shown = false)?.state)
-        assertNull(receiver.finish(key, shown = true))
+        val unshowable = whole(picture(5000, id = 3))
+        val assembled = receiver.receive(unshowable, "a").assembled!!
+        assertEquals(ChatPictureStatus.State.REFUSED, receiver.finish(assembled, shown = false)?.state)
+        assertNull(receiver.finish(assembled, shown = true))
+        // The answer is for this picture only, not for another one under its id.
+        assertNull(receiver.receive(whole(picture(5000, id = 3), width = 17), "a").answer)
+        assertEquals(ChatPictureStatus.State.REFUSED, receiver.receive(unshowable, "a").answer?.state)
+    }
+
+    @Test
+    fun aConfirmationCountsOnlyForTheWholeLength() {
+        val sender = sender(length = 5000)
+        sender.connected("b")
+        assertNotNull(sender.nextPart())
+        sender.partAccepted()
+        sender.received(ChatPictureStatus(sender.picture.id, ChatPictureStatus.State.COMPLETE, 4999), "b")
+        assertEquals(ChatPictureSender.State.SENDING, sender.state)
+        sender.received(ChatPictureStatus(sender.picture.id, ChatPictureStatus.State.COMPLETE, 5000), "b")
+        assertEquals(ChatPictureSender.State.CONFIRMED, sender.state)
+    }
+
+    @Test
+    fun aQuestionRepeatsThePartThatWasLastWhereverItBegan() {
+        val sender = ChatPictureSender(picture(12_000), 5_000, "b")
+        sender.connected("b")
+        assertNotNull(sender.nextPart())
+        sender.partAccepted()
+        sender.partEnded(delivered = true)
+        sender.received(ChatPictureStatus(sender.picture.id, ChatPictureStatus.State.HOLDING, 3_000), "b")
+        while (sender.nextPart() != null) {
+            sender.partAccepted()
+            sender.partEnded(delivered = true)
+        }
+        assertEquals(12_000, sender.sentLength)
+        sender.confirmationOverdue()
+        assertEquals(8_000, sender.nextPart()?.offset)
+    }
+
+    @Test
+    fun aLateVerdictCannotFinishAPictureThatStartedAgain() {
+        val receiver = ChatPictureReceiver(sha256)
+        fun parts(id: Int): List<ChatPicturePart> {
+            val sender = ChatPictureSender(picture(12_000, id), 10_000, "b").apply { connected("b") }
+            return generateSequence { sender.nextPart()?.also { sender.partEnded(delivered = true) } }.toList()
+        }
+        val first = parts(1)
+        receiver.receive(first[0], "a")
+        val stale = receiver.receive(first[1], "a").assembled!!
+        for (id in 2..5) receiver.receive(parts(id)[0], "a")
+        assertEquals(10_000, receiver.receive(first[0], "a").held)
+        assertNull(receiver.finish(stale, shown = true))
+        assertNotNull(receiver.receive(first[1], "a").assembled)
     }
 
     @Test
@@ -247,7 +337,7 @@ class ChatPictureTest {
         for (seed in 0 until 300) {
             val random = Random(seed)
             fun chance(percent: Int) = random.nextInt(100) < percent
-            val sender = ChatPictureSender(picture(12_000), 2_000)
+            val sender = ChatPictureSender(picture(12_000), 2_000, "b")
             var receiver = ChatPictureReceiver(sha256)
             var shown = 0
             var steps = 0
@@ -264,13 +354,14 @@ class ChatPictureTest {
                     sender.confirmationOverdue()
                     continue
                 }
+                sender.partAccepted()
                 val arrives = chance(85)
                 if (arrives) {
                     val result = receiver.receive(part, "a")
                     val finished =
                         result.assembled?.let {
                             shown += 1
-                            receiver.finish(ChatPictureReceiver.Key("a", it.id), shown = true)
+                            receiver.finish(it, shown = true)
                         }
                     (finished ?: result.answer)?.let { if (chance(80)) sender.received(it, "b") }
                 }

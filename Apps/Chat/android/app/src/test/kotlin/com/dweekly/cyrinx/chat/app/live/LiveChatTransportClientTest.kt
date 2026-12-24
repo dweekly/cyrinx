@@ -247,6 +247,10 @@ class LiveChatTransportClientTest {
         port.events += Script.connection(LinkCodes.CONNECTION_ACTIVE, peer = 0x01020304)
         client.pumpOnce()
         assertThrows<ChatTransportError> { client.connect(Script.PEER_HEX) }
+        // A message for the device that was connected before does not go to this one.
+        val refused = assertThrows<ChatTransportError> { client.send(ChatContent.Text("x"), onlyTo = Script.PEER_HEX) }
+        assertEquals("A different device is connected now.", refused.message)
+        client.send(ChatContent.Text("x"), onlyTo = "01020304")
         client.stop()
         assertThrows<ChatTransportError> { client.start() }
     }

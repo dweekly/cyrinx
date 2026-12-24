@@ -81,6 +81,9 @@ struct ChatPictureCodecTests {
         #expect(throws: ChatEnvelopeError.truncated) { try ChatPicturePart.decode([UInt8](repeating: 0, count: 60)) }
         #expect(throws: ChatEnvelopeError.truncated) { try ChatPictureStatus.decode([UInt8](repeating: 1, count: 20)) }
         #expect(throws: ChatEnvelopeError.malformed) { try ChatPictureStatus.decode([UInt8](repeating: 1, count: 21)) }
+        let id = Data(count: 16)
+        #expect(throws: ChatEnvelopeError.malformed) { try ChatPictureStatus(pictureId: id, state: .complete, held: 0).encoded() }
+        #expect(throws: ChatEnvelopeError.malformed) { try ChatPictureStatus(pictureId: id, state: .refused, held: 1).encoded() }
     }
 }
 
@@ -112,6 +115,34 @@ struct ChatJPEGTests {
         #expect(ChatJPEG.check(twelveBit) == nil)
     }
 
+    @Test("a table or restart interval whose inside does not fit its length is refused")
+    func tables() {
+        func bytes(_ parts: [UInt8]...) -> [UInt8] { Array(parts.joined()) }
+        func with(_ marker: UInt8, _ content: [UInt8]) -> Data {
+            let length = content.count + 2
+            return jpeg.prefix(2) + Data(bytes([0xFF, marker, 0, UInt8(length)], content)) + jpeg.dropFirst(2)
+        }
+        let counts = bytes([1], [UInt8](repeating: 0, count: 15))
+        func values(_ count: Int) -> [UInt8] { [UInt8](repeating: 1, count: count) }
+        #expect(ChatJPEG.check(with(0xDD, [0, 4])) != nil)
+        #expect(ChatJPEG.check(with(0xDD, [0])) == nil)
+        #expect(ChatJPEG.check(with(0xDD, [0, 4, 0])) == nil)
+        #expect(ChatJPEG.check(with(0xDB, bytes([3], values(64)))) != nil)
+        #expect(ChatJPEG.check(with(0xDB, [])) == nil)
+        #expect(ChatJPEG.check(with(0xDB, bytes([3], values(63)))) == nil)
+        // A table number over 3, and a 16-bit table.
+        #expect(ChatJPEG.check(with(0xDB, bytes([4], values(64)))) == nil)
+        #expect(ChatJPEG.check(with(0xDB, bytes([0x10], values(128)))) == nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts, [5]))) != nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts, [5, 0x01], counts, [5]))) != nil)
+        #expect(ChatJPEG.check(with(0xC4, [])) == nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts))) == nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts, [5, 6]))) == nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x21], counts, [5]))) == nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x02], counts, [5]))) == nil)
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11], [UInt8](repeating: 0, count: 16)))) == nil)
+    }
+
     @Test("no changed byte makes the check trap")
     func fuzz() {
         var random = SplitMix64(seed: 5)
@@ -139,9 +170,10 @@ struct ChatPictureTransferTests {
             let result = receiver.receive(part, from: "a")
             var answer = result.answer
             if let assembled = result.assembled {
-                #expect(assembled.data == sender.picture.data)
-                answer = receiver.finish(.init(senderIdHex: "a", pictureId: assembled.id), shown: shown)
+                #expect(assembled.picture.data == sender.picture.data)
+                answer = receiver.finish(assembled, shown: shown)
             }
+            sender.partAccepted()
             sender.partEnded(delivered: true)
             if answers, let answer { sender.received(answer, from: "b") }
         }
@@ -150,7 +182,7 @@ struct ChatPictureTransferTests {
 
     @Test("a picture in three parts arrives whole and is confirmed by the other app, not by the link")
     func wholePicture() {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         var receiver = ChatPictureReceiver(sha256: testDigest)
         #expect(sender.nextPart() == nil)
         sender.connected(to: "b")
@@ -165,7 +197,7 @@ struct ChatPictureTransferTests {
 
     @Test("after a lost connection the same peer gets the rest, starting with the unconfirmed part")
     func reconnect() {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         var receiver = ChatPictureReceiver(sha256: testDigest)
         sender.connected(to: "b")
         #expect(run(&sender, &receiver, limit: 1) == 1)
@@ -181,7 +213,7 @@ struct ChatPictureTransferTests {
 
     @Test("a receiver that lost its bytes says so, and the sender starts over")
     func receiverLostPartial() {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         var receiver = ChatPictureReceiver(sha256: testDigest)
         sender.connected(to: "b")
         #expect(run(&sender, &receiver, limit: 1) == 1)
@@ -192,11 +224,12 @@ struct ChatPictureTransferTests {
 
     @Test("a receiver that keeps losing its bytes is given up on")
     func hopelessReceiver() {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         sender.connected(to: "b")
         var sent = 0
         while let part = sender.nextPart(), sent < 50 {
             sent += 1
+            sender.partAccepted()
             sender.partEnded(delivered: true)
             sender.received(.init(pictureId: part.pictureId, state: .holding, held: 0), from: "b")
         }
@@ -206,7 +239,7 @@ struct ChatPictureTransferTests {
 
     @Test("another peer gets nothing until the person says so, and then from the start")
     func otherPeer() {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         var receiver = ChatPictureReceiver(sha256: testDigest)
         sender.connected(to: "b")
         #expect(run(&sender, &receiver, limit: 1) == 1)
@@ -222,7 +255,7 @@ struct ChatPictureTransferTests {
 
     @Test("an app that never answers ends as unconfirmed, after two questions")
     func silentReceiver() {
-        var sender = ChatPictureSender(picture: picture(5000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(5000), partLength: 10_817, to: "b")
         sender.connected(to: "b")
         var parts = 0
         while !sender.state.isFinal, parts < 10 {
@@ -238,7 +271,7 @@ struct ChatPictureTransferTests {
 
     @Test("cancelling is final, whatever arrives later")
     func cancel() {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         sender.connected(to: "b")
         #expect(sender.nextPart() != nil)
         sender.cancel()
@@ -253,10 +286,14 @@ struct ChatPictureTransferTests {
 
     @Test("a failed part waits for the person, and an early or foreign confirmation is ignored")
     func stalledAndForged() throws {
-        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817)
+        var sender = ChatPictureSender(picture: picture(30_000), partLength: 10_817, to: "b")
         sender.connected(to: "b")
         let next = sender.nextPart()
         let part = try #require(next)
+        // The link has not taken the part: even a refusal cannot be about it.
+        sender.received(.init(pictureId: part.pictureId, state: .refused, held: 0), from: "b")
+        #expect(sender.state == .sending)
+        sender.partAccepted()
         sender.received(.init(pictureId: part.pictureId, state: .complete, held: 30_000), from: "b")
         sender.received(.init(pictureId: part.pictureId, state: .refused, held: 0), from: "z")
         sender.received(.init(pictureId: part.pictureId, state: .holding, held: 20_000), from: "b")
@@ -285,17 +322,76 @@ struct ChatPictureTransferTests {
         #expect(receiver.receive(wrongSize, from: "a").answer?.state == .refused)
 
         let unshowable = whole(picture(5000, id: 3))
-        #expect(receiver.receive(unshowable, from: "a").assembled != nil)
-        let key = ChatPictureReceiver.Key(senderIdHex: "a", pictureId: unshowable.pictureId)
-        #expect(receiver.finish(key, shown: false)?.state == .refused)
-        #expect(receiver.finish(key, shown: true) == nil)
+        let received = receiver.receive(unshowable, from: "a").assembled
+        let assembled = try #require(received)
+        #expect(receiver.finish(assembled, shown: false)?.state == .refused)
+        #expect(receiver.finish(assembled, shown: true) == nil)
+        // The answer is for this picture only, not for another one under its id.
+        var other = unshowable
+        other.width = 17
+        #expect(receiver.receive(other, from: "a") == ChatPictureReceiver.Result())
+        #expect(receiver.receive(unshowable, from: "a").answer?.state == .refused)
+    }
+
+    @Test("a confirmation counts only for the whole length, once every byte went out")
+    func falseConfirmation() {
+        var sender = ChatPictureSender(picture: picture(5000), partLength: 10_817, to: "b")
+        sender.connected(to: "b")
+        #expect(sender.nextPart() != nil)
+        sender.partAccepted()
+        sender.received(.init(pictureId: sender.picture.id, state: .complete, held: 4999), from: "b")
+        #expect(sender.state == .sending)
+        sender.received(.init(pictureId: sender.picture.id, state: .complete, held: 5000), from: "b")
+        #expect(sender.state == .confirmed)
+    }
+
+    @Test("a question repeats the part that was last, wherever it began")
+    func questionRepeatsLastPart() {
+        var sender = ChatPictureSender(picture: picture(12_000), partLength: 5_000, to: "b")
+        sender.connected(to: "b")
+        #expect(sender.nextPart() != nil)
+        sender.partAccepted()
+        sender.partEnded(delivered: true)
+        sender.received(.init(pictureId: sender.picture.id, state: .holding, held: 3_000), from: "b")
+        var last: ChatPicturePart?
+        while let part = sender.nextPart() {
+            last = part
+            sender.partAccepted()
+            sender.partEnded(delivered: true)
+        }
+        #expect(last?.offset == 8_000)
+        sender.confirmationOverdue()
+        #expect(sender.nextPart() == last)
+    }
+
+    @Test("a late decoder verdict cannot finish a picture that started again under the same id")
+    func staleVerdict() throws {
+        var receiver = ChatPictureReceiver(sha256: testDigest)
+        func parts(_ id: UInt8) -> [ChatPicturePart] {
+            var sender = ChatPictureSender(picture: picture(12_000, id: id), partLength: 10_000, to: "b")
+            sender.connected(to: "b")
+            var parts: [ChatPicturePart] = []
+            while let part = sender.nextPart() {
+                parts.append(part)
+                sender.partEnded(delivered: true)
+            }
+            return parts
+        }
+        let first = parts(1)
+        _ = receiver.receive(first[0], from: "a")
+        let result = receiver.receive(first[1], from: "a").assembled
+        let stale = try #require(result)
+        for id in UInt8(2)...5 { _ = receiver.receive(parts(id)[0], from: "a") }
+        #expect(receiver.receive(first[0], from: "a").held == 10_000)
+        #expect(receiver.finish(stale, shown: true) == nil)
+        #expect(receiver.receive(first[1], from: "a").assembled != nil)
     }
 
     @Test("another sender cannot touch a partial, and a fifth one evicts the oldest")
     func bounds() throws {
         var receiver = ChatPictureReceiver(sha256: testDigest)
         func first(_ id: UInt8) throws -> ChatPicturePart {
-            var sender = ChatPictureSender(picture: picture(30_000, id: id), partLength: 10_817)
+            var sender = ChatPictureSender(picture: picture(30_000, id: id), partLength: 10_817, to: "b")
             sender.connected(to: "b")
             let next = sender.nextPart()
             return try #require(next)
@@ -321,7 +417,7 @@ struct ChatPictureTransferTests {
         for seed in UInt64(0)..<300 {
             var random = SplitMix64(seed: seed)
             func chance(_ percent: UInt64) -> Bool { random.next() % 100 < percent }
-            var sender = ChatPictureSender(picture: picture(12_000), partLength: 2_000)
+            var sender = ChatPictureSender(picture: picture(12_000), partLength: 2_000, to: "b")
             var receiver = ChatPictureReceiver(sha256: testDigest)
             var shown = 0
             var steps = 0
@@ -334,13 +430,14 @@ struct ChatPictureTransferTests {
                 }
                 if chance(1) { receiver = ChatPictureReceiver(sha256: testDigest) }
                 if let part = sender.nextPart() {
+                    sender.partAccepted()
                     let arrives = chance(85)
                     if arrives {
                         let result = receiver.receive(part, from: "a")
                         var answer = result.answer
                         if let whole = result.assembled {
                             shown += 1
-                            answer = receiver.finish(.init(senderIdHex: "a", pictureId: whole.id), shown: true)
+                            answer = receiver.finish(whole, shown: true)
                         }
                         if let answer, chance(80) { sender.received(answer, from: "b") }
                     }

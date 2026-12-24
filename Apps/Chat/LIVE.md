@@ -119,14 +119,19 @@ versions.
 A picture goes as one to a few large messages ([`ENVELOPE.md`](ENVELOPE.md) §12).
 The app sends one at a time and lets any waiting text go first, but a part already
 on the air is not interrupted: in simulation, a text queued behind one from a phone
-took 47 seconds. The app offers two sizes, made to fit one or three parts from a
-phone.
+took 47 seconds. The app offers three sizes. "Small", the first choice, fits two
+sound frames from a phone; "medium" fits one part of four frames, and "large" three
+parts.
 
-Times below are SIMULATED (at commit 772c90f), with two links joined in memory, mild echo and no loss.
+A picture goes only to the device that was connected when you began to choose it. If
+another one is connected by then, the picture waits and asks.
+
+Times below are SIMULATED (engine as at commit 772c90f), with two links joined in memory, mild echo and no loss.
 They count from the connection to the receipt. No picture has crossed the air yet.
 
 | Picture | Phone to phone | Mac to phone |
 |---|---|---|
+| 5,361 bytes (small), one part | 36 s | 30 s |
 | 10,800 bytes, one part | 44 s | 34 s |
 | 32,400 bytes, three parts of 10,800 | 116 s | 87 s |
 | 32,400 bytes, one part | 108 s | 43 s |

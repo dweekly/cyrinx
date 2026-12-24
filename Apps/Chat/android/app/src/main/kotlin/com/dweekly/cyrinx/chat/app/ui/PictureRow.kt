@@ -143,17 +143,21 @@ private fun PictureView(picture: ChatPicture, rowId: String, isOutgoing: Boolean
 internal fun PictureButton(
     enabled: Boolean,
     onOpeningPicker: () -> Unit,
-    onSend: (prepare: () -> ChatPicture?) -> Unit,
+    recipient: () -> String?,
+    onSend: (recipient: String, prepare: () -> ChatPicture?) -> Unit,
 ) {
     // The system's image decoder came with Android 9, as did what live audio needs.
     if (Build.VERSION.SDK_INT < 28) return
     val resolver = LocalContext.current.applicationContext.contentResolver
     var showsSizes by rememberSaveable { mutableStateOf(false) }
     var size by rememberSaveable { mutableStateOf(ChatPictureImages.Size.SMALL) }
+    // The device that was connected when the person began to choose.
+    var chosenFor by rememberSaveable { mutableStateOf<String?>(null) }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             val chosen = size
-            if (uri != null) onSend { ChatPictureImages.encode(resolver, uri, chosen) }
+            val peer = chosenFor
+            if (uri != null && peer != null) onSend(peer) { ChatPictureImages.encode(resolver, uri, chosen) }
         }
     Box {
         IconButton(
@@ -166,12 +170,14 @@ internal fun PictureButton(
         DropdownMenu(expanded = showsSizes, onDismissRequest = { showsSizes = false }) {
             for ((choice, label) in listOf(
                 ChatPictureImages.Size.SMALL to "Small picture",
-                ChatPictureImages.Size.LARGE to "Larger picture, up to 3 times the sound",
+                ChatPictureImages.Size.MEDIUM to "Medium picture, up to twice the sound",
+                ChatPictureImages.Size.LARGE to "Large picture, up to 6 times the sound",
             )) {
                 DropdownMenuItem(
                     text = { Text(label) },
                     onClick = {
                         size = choice
+                        chosenFor = recipient()
                         showsSizes = false
                         onOpeningPicker()
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

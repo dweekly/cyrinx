@@ -112,10 +112,18 @@ data class ChatPictureStatus(val pictureId: ChatPictureId, val state: State, val
         REFUSED(3),
     }
 
+    /** A picture that is complete has bytes, and one that was refused has none left. */
+    private val isValid: Boolean
+        get() =
+            pictureId.hex.length == 2 * ChatPicture.ID_LENGTH &&
+                when (state) {
+                    State.HOLDING -> held in 0..ChatPicture.MAX_LENGTH
+                    State.COMPLETE -> held in 1..ChatPicture.MAX_LENGTH
+                    State.REFUSED -> held == 0
+                }
+
     fun encoded(): ByteArray {
-        if (pictureId.hex.length != 2 * ChatPicture.ID_LENGTH || held !in 0..ChatPicture.MAX_LENGTH) {
-            throw ChatEnvelopeError.Malformed("picture status field out of range")
-        }
+        if (!isValid) throw ChatEnvelopeError.Malformed("picture status field out of range")
         return ByteBuffer.allocate(ENCODED_LENGTH).put(pictureId.bytes).put(state.wireByte.toByte()).putInt(held).array()
     }
 
@@ -126,10 +134,12 @@ data class ChatPictureStatus(val pictureId: ChatPictureId, val state: State, val
             if (body.size < ENCODED_LENGTH) throw ChatEnvelopeError.Truncated("picture status cut short")
             val state = State.entries.firstOrNull { it.wireByte == body[ChatPicture.ID_LENGTH].toInt() }
             val held = ByteBuffer.wrap(body).getInt(ChatPicture.ID_LENGTH + 1)
-            if (body.size != ENCODED_LENGTH || state == null || held !in 0..ChatPicture.MAX_LENGTH) {
+            if (body.size != ENCODED_LENGTH || state == null) {
                 throw ChatEnvelopeError.Malformed("picture status field out of range")
             }
-            return ChatPictureStatus(ChatPictureId(body.copyOf(ChatPicture.ID_LENGTH)), state, held)
+            val status = ChatPictureStatus(ChatPictureId(body.copyOf(ChatPicture.ID_LENGTH)), state, held)
+            if (!status.isValid) throw ChatEnvelopeError.Malformed("picture status field out of range")
+            return status
         }
     }
 }
@@ -155,7 +165,9 @@ object ChatJpeg {
             val segment = IntArray(length - 2) { at(position + 4 + it) }
             position += 2 + length
             when (marker) {
-                0xDB, 0xC4, 0xDD -> Unit // DQT, DHT, DRI
+                0xDB -> if (!areQuantizationTables(segment)) return null
+                0xC4 -> if (!areHuffmanTables(segment)) return null
+                0xDD -> if (segment.size != 2) return null // DRI, one number
                 0xC0 -> { // SOF0
                     if (frame != null) return null
                     frame = frame(segment) ?: return null
@@ -195,6 +207,23 @@ object ChatJpeg {
         val ids = List(s[5]) { s[6 + 3 * it] }
         val samplingIsPlain = (0 until s[5]).all { (s[7 + 3 * it] shr 4) in 1..2 && (s[7 + 3 * it] and 0x0F) in 1..2 }
         return if (samplingIsPlain && ids.toSet().size == ids.size) Frame(size, ids) else null
+    }
+
+    /** One or more 8-bit tables of 64 values, each after its number. */
+    private fun areQuantizationTables(s: IntArray): Boolean =
+        s.isNotEmpty() && s.size % 65 == 0 && (s.indices step 65).all { s[it] <= 3 }
+
+    /** One or more baseline tables: class and number, how many codes there are of each length, and a value
+     * for each code. */
+    private fun areHuffmanTables(s: IntArray): Boolean {
+        var position = 0
+        do {
+            if (s.size - position < 17 || s[position] shr 4 > 1 || s[position] and 0x0F > 1) return false
+            val codes = (position + 1..position + 16).sumOf { s[it] }
+            position += 17 + codes
+            if (codes !in 1..256 || position > s.size) return false
+        } while (position < s.size)
+        return true
     }
 
     /** One scan with every component of the frame, in order, over the full baseline spectrum. */

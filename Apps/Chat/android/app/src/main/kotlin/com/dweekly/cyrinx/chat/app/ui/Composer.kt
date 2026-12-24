@@ -47,7 +47,8 @@ fun Composer(
     onSend: () -> Unit,
     onSendContact: (ChatContact) -> Unit,
     onOpeningPicker: () -> Unit,
-    onSendPicture: (prepare: () -> ChatPicture?) -> Unit,
+    pictureRecipient: () -> String?,
+    onSendPicture: (recipient: String, prepare: () -> ChatPicture?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val canSend = enabled && text.isNotEmpty()
@@ -66,7 +67,7 @@ fun Composer(
         ) {
             Icon(Icons.Filled.PersonAdd, contentDescription = "Send your contact card")
         }
-        PictureButton(enabled = enabled, onOpeningPicker = onOpeningPicker, onSend = onSendPicture)
+        PictureButton(enabled = enabled, onOpeningPicker = onOpeningPicker, recipient = pictureRecipient, onSend = onSendPicture)
         OutlinedTextField(
             value = text,
             onValueChange = onTextChange,

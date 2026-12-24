@@ -357,9 +357,11 @@ def decode_picture_status(body: bytes) -> dict:
     if len(body) < PICTURE_STATUS_LEN:
         raise TruncatedError("picture status cut short")
     held = int.from_bytes(body[17:21], "big")
-    if len(body) != PICTURE_STATUS_LEN or body[16] not in PICTURE_STATES or held > MAX_PICTURE_LEN:
+    state = PICTURE_STATES.get(body[16])
+    allowed = {"holding": held >= 0, "complete": held > 0, "refused": held == 0}.get(state, False)
+    if len(body) != PICTURE_STATUS_LEN or not allowed or held > MAX_PICTURE_LEN:
         raise MalformedError("picture status field out of range")
-    return {"pictureIdHex": body[:16].hex(), "state": PICTURE_STATES[body[16]], "held": held}
+    return {"pictureIdHex": body[:16].hex(), "state": state, "held": held}
 
 
 def encode_picture_status(status: dict) -> bytes:
@@ -1282,6 +1284,18 @@ def _picture_vectors() -> list:
             "65,537 bytes held.",
             "malformed",
             holding[:17] + (MAX_PICTURE_LEN + 1).to_bytes(4, "big"),
+        ),
+        bad_status(
+            "reject_picture_status_complete_empty",
+            "Complete, with 0 bytes held.",
+            "malformed",
+            encode_picture_status(status("complete", 0)),
+        ),
+        bad_status(
+            "reject_picture_status_refused_held",
+            "Refused, with 1 byte held.",
+            "malformed",
+            encode_picture_status(status("refused", 1)),
         ),
     ]
 

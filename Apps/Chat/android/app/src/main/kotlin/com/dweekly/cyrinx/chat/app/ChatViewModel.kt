@@ -257,26 +257,36 @@ class ChatViewModel(
      */
     fun sendMessage(body: String) {
         if (body.isEmpty()) return
-        ownedScope.launch { send(body) }
+        val recipient = pictures.peer
+        ownedScope.launch { send(ChatContent.Text(body), recipient) }
     }
 
     /** Sends the person's own contact card; same rules as [sendMessage]. */
     fun sendContact(contact: ChatContact) {
-        ownedScope.launch { send(ChatContent.Contact(contact)) }
+        val recipient = pictures.peer
+        ownedScope.launch { send(ChatContent.Contact(contact), recipient) }
     }
 
-    /** Makes a picture ready off the main thread, then queues it. [prepare] gives null when the original
+    /** The device a picture chosen now is for. Ask before the person starts to choose, which can take long
+     * enough for another device to connect. */
+    val pictureRecipient: String? get() = pictures.peer
+
+    /** Makes a picture ready off the main thread, then queues it for [recipient]. [prepare] gives null when the original
      * cannot be opened, or not made small enough. */
-    fun sendPicture(prepare: () -> ChatPicture?) {
+    fun sendPicture(recipient: String, prepare: () -> ChatPicture?) {
         ownedScope.launch(Dispatchers.IO) {
             val picture = prepare()
-            if (picture != null) sendPicture(picture) else _uiState.update { it.copy(transientError = "This picture can't be sent.") }
+            if (picture != null) {
+                sendPicture(picture, recipient)
+            } else {
+                _uiState.update { it.copy(transientError = "This picture can't be sent.") }
+            }
         }
     }
 
     /** Queues a picture; its row in [ChatUiState.pictureRows] shows how it goes. */
-    internal fun sendPicture(picture: ChatPicture) {
-        val queued = pictures.send(picture)
+    internal fun sendPicture(picture: ChatPicture, recipient: String) {
+        val queued = pictures.send(picture, recipient)
         _uiState.update { it.copy(transientError = if (queued) null else "Too many unfinished pictures. Stop one first.") }
     }
 
@@ -289,11 +299,15 @@ class ChatViewModel(
     /** The composer's send; returns the accepted message id, or null when refused. */
     internal suspend fun send(body: String): String? = if (body.isEmpty()) null else send(ChatContent.Text(body))
 
-    internal suspend fun send(content: ChatContent): String? {
+    /** Sends [content] to [recipient], the device on the screen when the person sent it, even if another
+     * connects before this message's turn comes. */
+    internal suspend fun send(content: ChatContent, recipient: String? = pictures.peer): String? {
         val client = transportClient ?: return null
-        run {
+        // Held until the row exists, so that sequences and rows keep the order of the messages, and a
+        // picture's part sees that the person is waiting.
+        pictures.command.withLock {
             try {
-                val idHex = pictures.command.withLock { client.send(content) }
+                val idHex = if (recipient != null) client.send(content, onlyTo = recipient) else client.send(content)
                 // Only advances after client.send() has already returned
                 // successfully -- see [nextOutgoingSequence]'s doc comment for
                 // why this mirrors, rather than reads, the transport's own
@@ -360,7 +374,7 @@ class ChatViewModel(
         val client = transportClient ?: return
         ownedScope.launch {
             try {
-                client.connect(peerIdHex)
+                pictures.command.withLock { client.connect(peerIdHex) }
                 _uiState.update { it.copy(connectedPeerIdHex = peerIdHex, transientError = null) }
             } catch (e: ChatTransportError) {
                 _uiState.update { it.copy(transientError = e.message ?: "Connect failed") }
@@ -370,7 +384,7 @@ class ChatViewModel(
 
     fun disconnect() {
         val client = transportClient ?: return
-        ownedScope.launch { client.disconnect() }
+        ownedScope.launch { pictures.command.withLock { client.disconnect() } }
     }
 
     /** Clears [ChatUiState.transientError] once the UI has shown it (e.g. after
@@ -418,7 +432,7 @@ class ChatViewModel(
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
             }
-            liveBench?.run(uiState, client, { text -> send(text) }, { client.disconnect() }, liveResultWriter, liveLog)
+            liveBench?.run(uiState, client, { text -> send(text) }, { pictures.command.withLock { client.disconnect() } }, liveResultWriter, liveLog)
         }
     }
 
@@ -445,7 +459,7 @@ class ChatViewModel(
                     kotlinx.coroutines.delay(graceMs)
                     val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient } ?: return@launch
                     liveLog("chat live ended: in the background for ${graceMs / 1000} s")
-                    client.disconnect()
+                    pictures.command.withLock { client.disconnect() }
                 }
         }
     }
@@ -471,7 +485,9 @@ class ChatViewModel(
     override fun onCleared() {
         // The live link must stop with its audio still running, then release it; that outlives
         // this view model's own scope.
-        synchronized(this) { liveEnded = true; liveClient }?.let { client -> teardownScope.launch { client.stop() } }
+        synchronized(this) { liveEnded = true; liveClient }?.let { client ->
+            teardownScope.launch { pictures.command.withLock { client.stop() } }
+        }
         ownedScope.cancel()
     }
 

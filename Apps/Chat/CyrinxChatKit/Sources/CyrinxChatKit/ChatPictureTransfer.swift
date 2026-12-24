@@ -40,12 +40,14 @@ public struct ChatPictureSender: Sendable {
     public private(set) var sentLength = 0
 
     private let partLength: Int
-    /// The peer the parts so far went to.
-    private var peer: String?
+    /// The peer the person chose. No other gets a byte without `sendToCurrentPeer()`.
+    private var peer: String
     private var currentPeer: String?
     private var outstanding: Range<Int>?
-    /// The furthest byte ever given out in a part to `peer`.
+    /// The furthest byte the link ever took for `peer`.
     private var furthest = 0
+    /// Where the part that ended the picture began, which is where a question starts again.
+    private var lastPartStart = 0
     /// Where the other app asked to continue while a part was still on its way.
     private var correction: Int?
     private var backwardMoves = 0
@@ -56,9 +58,11 @@ public struct ChatPictureSender: Sendable {
     /// How often the last part is sent again to ask for an answer.
     static let maxQuestions = 2
 
-    /// `partLength` is the data of one full turn of the local link.
-    public init(picture: ChatPicture, partLength: Int) {
+    /// `partLength` is the data of one full turn of the local link; `peerIdHex` is the device the person
+    /// chose the picture for.
+    public init(picture: ChatPicture, partLength: Int, to peerIdHex: String) {
         self.picture = picture
+        peer = peerIdHex
         self.partLength = min(max(partLength, ChatPicturePart.minDataLength), ChatPicturePart.maxDataLength)
     }
 
@@ -67,7 +71,6 @@ public struct ChatPictureSender: Sendable {
         currentPeer = peerIdHex
         outstanding = nil
         guard !state.isFinal else { return }
-        if peer == nil { peer = peerIdHex }
         state = peer == peerIdHex ? stateFromProgress : .otherPeer
     }
 
@@ -79,13 +82,19 @@ public struct ChatPictureSender: Sendable {
     }
 
     /// The next part to send, or nil when there is nothing to send now. Every part returned must be
-    /// answered with `partEnded`, or by `disconnected()`.
+    /// answered with `partAccepted` and then `partEnded`, with `partEnded` alone when the link did not
+    /// take it, or by `disconnected()`.
     public mutating func nextPart() -> ChatPicturePart? {
         guard state == .sending, outstanding == nil else { return nil }
         let end = min(sentLength + partLength, picture.data.count)
         outstanding = sentLength..<end
-        furthest = max(furthest, end)
         return part(sentLength..<end)
+    }
+
+    /// The link took the part last returned. Until then nothing the other app says can be about it.
+    public mutating func partAccepted() {
+        guard let range = outstanding else { return }
+        furthest = max(furthest, range.upperBound)
     }
 
     /// The part last returned has ended: its receipt came, or it failed.
@@ -93,7 +102,10 @@ public struct ChatPictureSender: Sendable {
         guard let range = outstanding else { return }
         outstanding = nil
         guard !state.isFinal else { return }
-        if delivered { sentLength = range.upperBound }
+        if delivered {
+            sentLength = range.upperBound
+            lastPartStart = range.lowerBound
+        }
         applyCorrection()
         guard !state.isFinal else { return }
         state = delivered ? stateFromProgress : .stalled
@@ -107,7 +119,7 @@ public struct ChatPictureSender: Sendable {
         switch status.state {
         case .complete:
             // Not before every byte went out: until then it cannot be true.
-            guard furthest == picture.data.count else { return }
+            guard furthest == picture.data.count, status.held == picture.data.count else { return }
             sentLength = picture.data.count
             state = .confirmed
         case .refused:
@@ -132,7 +144,7 @@ public struct ChatPictureSender: Sendable {
             return
         }
         questions += 1
-        sentLength = (picture.data.count - 1) / partLength * partLength
+        sentLength = lastPartStart
         state = .sending
     }
 
@@ -147,6 +159,7 @@ public struct ChatPictureSender: Sendable {
         peer = currentPeer
         sentLength = 0
         furthest = 0
+        lastPartStart = 0
         correction = nil
         backwardMoves = 0
         questions = 0
@@ -192,12 +205,20 @@ public struct ChatPictureReceiver: Sendable {
         public let pictureId: Data
     }
 
+    /// A complete picture for the system decoder, good for as long as the receiver holds its bytes.
+    public struct Assembled: Equatable, Sendable {
+        public let key: Key
+        public let picture: ChatPicture
+        /// Tells it from a later picture under the same key.
+        fileprivate let generation: UInt64
+    }
+
     /// What one part led to.
     public struct Result: Equatable, Sendable {
         /// Bytes held of a picture that is still arriving.
         public var held: Int?
         /// The whole picture, digest and form checked. Decode it, then call `finish`.
-        public var assembled: ChatPicture?
+        public var assembled: Assembled?
         /// What to tell the sender.
         public var answer: ChatPictureStatus?
         /// Partials thrown away to make room.
@@ -206,11 +227,12 @@ public struct ChatPictureReceiver: Sendable {
 
     private struct Partial: Sendable {
         let first: ChatPicturePart
-        var bytes: Data
+        let generation: UInt64
+        var bytes = Data()
     }
 
     private struct Finished: Sendable {
-        let digest: Data
+        let first: ChatPicturePart
         let state: ChatPictureStatus.State
         let held: Int
     }
@@ -220,6 +242,7 @@ public struct ChatPictureReceiver: Sendable {
     static let maxFinished = 64
 
     private let sha256: @Sendable (Data) -> Data
+    private var generation: UInt64 = 0
     private var partials: [Key: Partial] = [:]
     /// Least recently extended first.
     private var order: [Key] = []
@@ -235,21 +258,23 @@ public struct ChatPictureReceiver: Sendable {
         let key = Key(senderIdHex: senderIdHex, pictureId: part.pictureId)
         if let done = finished[key] {
             // The sender missed the first answer, or asks again.
-            guard done.digest == part.digest else { return Result() }
+            guard Self.isSamePicture(done.first, part) else { return Result() }
             return Result(answer: .init(pictureId: part.pictureId, state: done.state, held: done.held))
         }
         let held = partials[key]?.bytes.count ?? 0
         if let first = partials[key]?.first {
-            guard first.digest == part.digest, first.totalLength == part.totalLength, first.width == part.width,
-                first.height == part.height
-            else { return Result() }
+            guard Self.isSamePicture(first, part) else { return Result() }
         }
         guard part.offset == held else {
             return Result(answer: .init(pictureId: part.pictureId, state: .holding, held: held))
         }
 
         var result = Result()
-        partials[key, default: Partial(first: Self.header(of: part), bytes: Data())].bytes.append(part.data)
+        if partials[key] == nil {
+            generation += 1
+            partials[key] = Partial(first: Self.header(of: part), generation: generation)
+        }
+        partials[key]?.bytes.append(part.data)
         order.removeAll { $0 == key }
         order.append(key)
         while partials.count > Self.maxPartials || partials.values.reduce(0, { $0 + $1.bytes.count }) > Self.maxPartialBytes {
@@ -257,32 +282,44 @@ public struct ChatPictureReceiver: Sendable {
             partials[oldest] = nil
             result.evicted.append(oldest)
         }
-        guard let bytes = partials[key]?.bytes, bytes.count == part.totalLength else {
+        guard let partial = partials[key], partial.bytes.count == part.totalLength else {
             result.held = partials[key]?.bytes.count
             return result
         }
+        let bytes = partial.bytes
 
         guard sha256(bytes) == part.digest, let size = ChatJPEG.check(bytes), size == (part.width, part.height)
         else {
-            result.answer = finish(key, shown: false)
+            result.answer = finish(key, partial, shown: false)
             return result
         }
-        result.assembled = ChatPicture(
+        let picture = ChatPicture(
             id: part.pictureId, digest: part.digest, width: part.width, height: part.height, data: bytes)
+        result.assembled = Assembled(key: key, picture: picture, generation: partial.generation)
         return result
     }
 
     /// The system decoder has tried the assembled picture. Returns the answer for the sender, or nil if
-    /// the picture was evicted meanwhile.
-    public mutating func finish(_ key: Key, shown: Bool) -> ChatPictureStatus? {
-        guard let partial = partials.removeValue(forKey: key) else { return nil }
+    /// the picture was evicted meanwhile, even if another has begun under the same key.
+    public mutating func finish(_ assembled: Assembled, shown: Bool) -> ChatPictureStatus? {
+        guard let partial = partials[assembled.key], partial.generation == assembled.generation else { return nil }
+        return finish(assembled.key, partial, shown: shown)
+    }
+
+    private mutating func finish(_ key: Key, _ partial: Partial, shown: Bool) -> ChatPictureStatus {
+        partials[key] = nil
         order.removeAll { $0 == key }
         let done = Finished(
-            digest: partial.first.digest, state: shown ? .complete : .refused, held: shown ? partial.bytes.count : 0)
+            first: partial.first, state: shown ? .complete : .refused, held: shown ? partial.bytes.count : 0)
         finished[key] = done
         finishedOrder.append(key)
         if finishedOrder.count > Self.maxFinished { finished[finishedOrder.removeFirst()] = nil }
         return ChatPictureStatus(pictureId: key.pictureId, state: done.state, held: done.held)
+    }
+
+    /// Every part of one picture says the same about it.
+    private static func isSamePicture(_ a: ChatPicturePart, _ b: ChatPicturePart) -> Bool {
+        a.digest == b.digest && a.totalLength == b.totalLength && a.width == b.width && a.height == b.height
     }
 
     private static func header(of part: ChatPicturePart) -> ChatPicturePart {

@@ -11,8 +11,9 @@ import java.io.ByteArrayOutputStream
  * [ChatPictureStatus] is what says the picture was kept.
  *
  * @param partLength the data of one full turn of the local link
+ * @param peerIdHex the device the person chose the picture for
  */
-class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
+class ChatPictureSender(val picture: ChatPicture, partLength: Int, peerIdHex: String) {
     enum class State(val isFinal: Boolean = false) {
         /** Parts are going out, or will when the link is free. */
         SENDING,
@@ -52,13 +53,16 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
     private val partLength = partLength.coerceIn(ChatPicturePart.MIN_DATA_LENGTH, ChatPicturePart.MAX_DATA_LENGTH)
     private val total = picture.data.size
 
-    /** The peer the parts so far went to. */
-    private var peer: String? = null
+    /** The peer the person chose. No other gets a byte without [sendToCurrentPeer]. */
+    private var peer: String = peerIdHex
     private var currentPeer: String? = null
     private var outstanding: ChatPicturePart? = null
 
-    /** The furthest byte ever given out in a part to [peer]. */
+    /** The furthest byte the link ever took for [peer]. */
     private var furthest = 0
+
+    /** Where the part that ended the picture began, which is where a question starts again. */
+    private var lastPartStart = 0
 
     /** Where the other app asked to continue while a part was still on its way. */
     private var correction: Int? = null
@@ -70,7 +74,6 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
         currentPeer = peerIdHex
         outstanding = null
         if (state.isFinal) return
-        if (peer == null) peer = peerIdHex
         state = if (peer == peerIdHex) stateFromProgress() else State.OTHER_PEER
     }
 
@@ -82,15 +85,21 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
     }
 
     /** The next part to send, or null when there is nothing to send now. Every part returned must be
-     * answered with [partEnded], or by [disconnected]. */
+     * answered with [partAccepted] and then [partEnded], with [partEnded] alone when the link did not
+     * take it, or by [disconnected]. */
     fun nextPart(): ChatPicturePart? {
         if (state != State.SENDING || outstanding != null) return null
         val end = minOf(sentLength + partLength, total)
-        furthest = maxOf(furthest, end)
         return ChatPicturePart(
             picture.id, picture.digest, total, sentLength, picture.width, picture.height,
             picture.data.copyOfRange(sentLength, end),
         ).also { outstanding = it }
+    }
+
+    /** The link took the part last returned. Until then nothing the other app says can be about it. */
+    fun partAccepted() {
+        val part = outstanding ?: return
+        furthest = maxOf(furthest, part.offset + part.data.size)
     }
 
     /** The part last returned has ended: its receipt came, or it failed. */
@@ -98,7 +107,10 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
         val part = outstanding ?: return
         outstanding = null
         if (state.isFinal) return
-        if (delivered) sentLength = part.offset + part.data.size
+        if (delivered) {
+            sentLength = part.offset + part.data.size
+            lastPartStart = part.offset
+        }
         applyCorrection()
         if (state.isFinal) return
         state = if (delivered) stateFromProgress() else State.STALLED
@@ -111,7 +123,7 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
         when (status.state) {
             ChatPictureStatus.State.COMPLETE -> {
                 // Not before every byte went out: until then it cannot be true.
-                if (furthest != total) return
+                if (furthest != total || status.held != total) return
                 sentLength = total
                 state = State.CONFIRMED
             }
@@ -137,7 +149,7 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
             return
         }
         questions += 1
-        sentLength = (total - 1) / partLength * partLength
+        sentLength = lastPartStart
         state = State.SENDING
     }
 
@@ -152,6 +164,7 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int) {
         peer = currentPeer ?: return
         sentLength = 0
         furthest = 0
+        lastPartStart = 0
         correction = null
         backwardMoves = 0
         questions = 0
@@ -198,26 +211,37 @@ class ChatPictureReceiver(private val sha256: (ByteArray) -> ByteArray) {
     /** A picture is its sender's: the same id from another sender is another picture. */
     data class Key(val senderIdHex: String, val pictureId: ChatPictureId)
 
+    /** A complete picture for the system decoder, good for as long as the receiver holds its bytes.
+     * [generation] tells it from a later picture under the same key. */
+    class Assembled internal constructor(val key: Key, val picture: ChatPicture, internal val generation: Long)
+
     /** What one part led to. */
     class Result(
         /** Bytes held of a picture that is still arriving. */
         val held: Int? = null,
         /** The whole picture, digest and form checked. Decode it, then call [finish]. */
-        val assembled: ChatPicture? = null,
+        val assembled: Assembled? = null,
         /** What to tell the sender. */
         val answer: ChatPictureStatus? = null,
         /** Partials thrown away to make room. */
         val evicted: List<Key> = emptyList(),
     )
 
-    private class Partial(val digest: ByteArray, val totalLength: Int, val width: Int, val height: Int) {
-        val bytes = ByteArrayOutputStream()
+    /** What every part of one picture says about it. */
+    private class About(val digest: ByteArray, val totalLength: Int, val width: Int, val height: Int) {
+        constructor(part: ChatPicturePart) : this(part.digest, part.totalLength, part.width, part.height)
 
         fun matches(part: ChatPicturePart) =
             digest.contentEquals(part.digest) && totalLength == part.totalLength && width == part.width && height == part.height
     }
 
-    private class Finished(val digest: ByteArray, val answer: ChatPictureStatus)
+    private class Partial(val about: About, val generation: Long) {
+        val bytes = ByteArrayOutputStream()
+    }
+
+    private class Finished(val about: About, val answer: ChatPictureStatus)
+
+    private var generation = 0L
 
     /** Least recently extended first. */
     private val partials = LinkedHashMap<Key, Partial>()
@@ -227,16 +251,16 @@ class ChatPictureReceiver(private val sha256: (ByteArray) -> ByteArray) {
         val key = Key(senderIdHex, part.pictureId)
         finished[key]?.let { done ->
             // The sender missed the first answer, or asks again.
-            return if (done.digest.contentEquals(part.digest)) Result(answer = done.answer) else Result()
+            return if (done.about.matches(part)) Result(answer = done.answer) else Result()
         }
         val known = partials[key]
-        if (known != null && !known.matches(part)) return Result()
+        if (known != null && !known.about.matches(part)) return Result()
         val held = known?.bytes?.size() ?: 0
         if (part.offset != held) {
             return Result(answer = ChatPictureStatus(part.pictureId, ChatPictureStatus.State.HOLDING, held))
         }
 
-        val partial = partials.remove(key) ?: Partial(part.digest, part.totalLength, part.width, part.height)
+        val partial = partials.remove(key) ?: Partial(About(part), ++generation)
         partial.bytes.write(part.data, 0, part.data.size)
         partials[key] = partial
         val evicted = ArrayList<Key>()
@@ -249,22 +273,28 @@ class ChatPictureReceiver(private val sha256: (ByteArray) -> ByteArray) {
 
         val bytes = partial.bytes.toByteArray()
         if (!sha256(bytes).contentEquals(part.digest) || ChatJpeg.check(bytes) != ChatJpeg.Size(part.width, part.height)) {
-            return Result(answer = finish(key, shown = false), evicted = evicted)
+            return Result(answer = finish(key, partial, shown = false), evicted = evicted)
         }
-        return Result(assembled = ChatPicture(part.pictureId, part.digest, part.width, part.height, bytes), evicted = evicted)
+        val picture = ChatPicture(part.pictureId, part.digest, part.width, part.height, bytes)
+        return Result(assembled = Assembled(key, picture, partial.generation), evicted = evicted)
     }
 
     /** The system decoder has tried the assembled picture. Returns the answer for the sender, or null
-     * if the picture was evicted meanwhile. */
-    fun finish(key: Key, shown: Boolean): ChatPictureStatus? {
-        val partial = partials.remove(key) ?: return null
+     * if the picture was evicted meanwhile, even if another has begun under the same key. */
+    fun finish(assembled: Assembled, shown: Boolean): ChatPictureStatus? {
+        val partial = partials[assembled.key]?.takeIf { it.generation == assembled.generation } ?: return null
+        return finish(assembled.key, partial, shown)
+    }
+
+    private fun finish(key: Key, partial: Partial, shown: Boolean): ChatPictureStatus {
+        partials.remove(key)
         val answer =
             if (shown) {
                 ChatPictureStatus(key.pictureId, ChatPictureStatus.State.COMPLETE, partial.bytes.size())
             } else {
                 ChatPictureStatus(key.pictureId, ChatPictureStatus.State.REFUSED, 0)
             }
-        finished[key] = Finished(partial.digest, answer)
+        finished[key] = Finished(partial.about, answer)
         if (finished.size > MAX_FINISHED) finished.remove(finished.keys.first())
         return answer
     }

@@ -630,6 +630,20 @@
       "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0100010001",
       "error": "malformed",
       "comment": "65,537 bytes held."
+    },
+    {
+      "name": "reject_picture_status_complete_empty",
+      "expect": "error",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0200000000",
+      "error": "malformed",
+      "comment": "Complete, with 0 bytes held."
+    },
+    {
+      "name": "reject_picture_status_refused_held",
+      "expect": "error",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0300000001",
+      "error": "malformed",
+      "comment": "Refused, with 1 byte held."
     }
   ]
 }

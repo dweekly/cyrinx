@@ -21,10 +21,12 @@ import kotlin.math.roundToInt
 /** The platform side of pictures: makes one small enough to send as sound, and decodes a received one.
  * Slow; not for the main thread. */
 object ChatPictureImages {
-    /** How much sound a picture may cost, in full turns of a phone's sending format. */
-    enum class Size(val turns: Int) {
-        SMALL(1),
-        LARGE(3),
+    /** How much sound a picture may cost, by the bytes of it that fit (ENVELOPE.md section 12). */
+    enum class Size(val maxLength: Int) {
+        /** Half a turn of a phone's sending format: two sound frames. */
+        SMALL(5_361),
+        MEDIUM(ChatPictures.PART_LENGTH),
+        LARGE(3 * ChatPictures.PART_LENGTH),
     }
 
     /** Longest side in pixels, then JPEG quality; the first that fits is sent. */
@@ -37,7 +39,6 @@ object ChatPictureImages {
      */
     @RequiresApi(28)
     fun encode(resolver: ContentResolver, uri: Uri, size: Size): ChatPicture? {
-        val limit = size.turns * ChatPictures.PART_LENGTH
         val original =
             try {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
@@ -58,7 +59,7 @@ object ChatPictureImages {
                 val out = ByteArrayOutputStream()
                 if (!drawn.compress(Bitmap.CompressFormat.JPEG, quality, out)) return null
                 val data = ChatJpeg.stripped(out.toByteArray()) ?: return null
-                if (data.size <= limit) {
+                if (data.size <= size.maxLength) {
                     val id = ByteArray(ChatPicture.ID_LENGTH).also(SecureRandom()::nextBytes)
                     val digest = MessageDigest.getInstance("SHA-256").digest(data)
                     return ChatPicture(ChatPictureId(id), digest, drawn.width, drawn.height, data)

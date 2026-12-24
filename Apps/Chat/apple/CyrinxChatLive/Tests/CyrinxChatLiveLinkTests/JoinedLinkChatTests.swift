@@ -116,7 +116,7 @@ struct JoinedLinkChatTests {
         let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 22_000) + jpeg.suffix(2)
         let picture = ChatPicture(
             id: Data(repeating: 9, count: 16), digest: Data(SHA256.hash(data: data)), width: 16, height: 12, data: data)
-        modelA.sendPicture(picture)
+        modelA.sendPicture(picture, to: try #require(modelA.pictureRecipient))
         let deadline = Date().addingTimeInterval(150)
         while modelA.pictures.rows[0].state != .sending(.confirmed), Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))

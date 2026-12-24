@@ -157,6 +157,7 @@ public final class ChatModel {
     /// and dominant for the lifetime of the instance, matching its
     /// top-priority position in the brief's pinned banner ordering.
     private var clientFailedReason: String?
+    var hasFailed: Bool { clientFailedReason != nil }
     /// Set by a `peerLost` event that names `connectedPeerIdHex`, for the
     /// defensive banner fallback described on `recomputeBanner()`. Cleared
     /// alongside `connectedPeerIdHex` on the same transitions.
@@ -185,13 +186,14 @@ public final class ChatModel {
     private(set) var sendsInFlight = 0
     var earlyStatuses: [String: ChatMessageDisplayStatus] = [:]
 
-    /// True while a picture's message is being accepted by the transport.
-    var pictureCommandInFlight = false
-    var picturesConnected = false
+    /// The transport takes one command at a time, from its start to its return (CONTRACT.md §2's
+    /// "Command ownership"): a command that comes meanwhile waits here for its turn.
+    private var isCommanding = false
+    private var waitingCommands: [CheckedContinuation<Void, Never>] = []
+
     /// Ids of the messages that carry pictures, so that a late status is not taken for a stray one.
-    var pictureMessageIds: Set<String> = []
+    var pictureMessageIds: [String] = []
     var pictureTurns: Task<Void, Never>?
-    var pictureDecoding: Task<Void, Never>?
     let canDecodePicture: @Sendable (ChatPicture) -> Bool
 
     /// Test/tooling-only observability hook: total events `apply(_:)` has
@@ -267,7 +269,19 @@ public final class ChatModel {
         consumeTask?.cancel()
         consumeTask = nil
         pictureTurns?.cancel()
-        await transport.stop()
+        await command { await transport.stop() }
+    }
+
+    /// Runs `body`, which gives the transport one command, after every command that came before.
+    func command<T: Sendable>(_ body: @MainActor () async throws -> T) async rethrows -> T {
+        if isCommanding {
+            await withCheckedContinuation { waitingCommands.append($0) }
+        }
+        isCommanding = true
+        defer {
+            if waitingCommands.isEmpty { isCommanding = false } else { waitingCommands.removeFirst().resume() }
+        }
+        return try await body()
     }
 
     // MARK: - Commands (thin wrappers over `ChatTransportClient`)
@@ -284,7 +298,7 @@ public final class ChatModel {
         connectedPeerIdHex = idHex.lowercased()
         peerLossReason = nil
         do {
-            try await transport.connect(toPeer: idHex)
+            try await command { try await transport.connect(toPeer: idHex) }
         } catch {
             connectedPeerIdHex = nil
             composerError = Self.composerErrorDescription(for: error)
@@ -295,7 +309,7 @@ public final class ChatModel {
     /// throw (CONTRACT.md §1.8), so this never sets `composerError`.
     public func disconnect() async {
         composerError = nil
-        await transport.disconnect()
+        await command { await transport.disconnect() }
     }
 
     /// Sends `body`. On acceptance (the transport returning a
@@ -322,12 +336,15 @@ public final class ChatModel {
     /// Sends any kind of message; see `send(_:)`.
     public func send(content: ChatContent) async {
         composerError = nil
-        // The transport takes one command at a time, and a picture's is over in a moment.
-        while pictureCommandInFlight { try? await Task.sleep(for: .milliseconds(5)) }
         beginSend()
         defer { endSend() }
         do {
-            let messageIdHex = try await transport.send(content: content)
+            // For the device on the screen now, even if another connects before this message's turn comes.
+            let recipient = pictures.peer
+            let messageIdHex = try await command {
+                guard let recipient else { return try await transport.send(content: content) }
+                return try await transport.send(content: content, onlyTo: recipient)
+            }
             guard let messageId = Data(hexString: messageIdHex) else {
                 composerError = "Send failed: transport returned an invalid message id."
                 return
@@ -366,7 +383,7 @@ public final class ChatModel {
     /// change.
     public func cancelSend(messageIdHex: String) async {
         composerError = nil
-        await transport.cancelSend(messageIdHex: messageIdHex)
+        await command { await transport.cancelSend(messageIdHex: messageIdHex) }
     }
 
     // MARK: - Projection (design brief's pinned event-application rules)
@@ -385,6 +402,7 @@ public final class ChatModel {
             let gap = Int64(event.eventSeq) - Int64(lastEventSeq) - 1
             if gap > 0 {
                 eventSeqGapDetected = true
+                pictures.eventsLost()
             }
         }
         lastEventSeq = event.eventSeq
@@ -489,16 +507,25 @@ public final class ChatModel {
     /// (`messageStatusChanged` above) are reflected here for free on next
     /// read, with no separate update path to forget.
     ///
-    /// Pictures take their place the same way, after a caption at the same position.
+    /// Pictures take their place the same way, before a caption that came later at the same position.
     public var conversationRows: [ChatConversationRow] {
         let noticesByPosition = Dictionary(grouping: messageGapNotices, by: \.precedingMessageCount)
-        let picturesByPosition = Dictionary(grouping: pictures.rows, by: \.precedingMessageCount)
+        let picturesByPosition = Dictionary(grouping: pictures.rows, by: \.place.messages)
         var rows: [ChatConversationRow] = []
         rows.reserveCapacity(messages.count + messageGapNotices.count + pictures.rows.count)
+        var noticesShown = 0
         for position in 0...messages.count {
             if position > 0 { rows.append(.message(messages[position - 1])) }
-            rows += (noticesByPosition[position] ?? []).map { .messageGapNotice($0) }
-            rows += (picturesByPosition[position] ?? []).map { .picture($0) }
+            var notices = (noticesByPosition[position] ?? [])[...]
+            for picture in picturesByPosition[position] ?? [] {
+                while noticesShown < picture.place.gapNotices, let notice = notices.popFirst() {
+                    rows.append(.messageGapNotice(notice))
+                    noticesShown += 1
+                }
+                rows.append(.picture(picture))
+            }
+            rows += notices.map { .messageGapNotice($0) }
+            noticesShown += notices.count
         }
         return rows
     }

@@ -20,7 +20,7 @@ public enum LiveChatTransportError: Error, Equatable, Sendable, LocalizedError {
         case .linkBusy: return "The link is busy. Try again in a moment."
         case .linkRefused: return "The link refused the message."
         case .envelopeTooLarge: return "Message too large for the link."
-        case .linkBusyWithAnotherPeer: return "Already connected to another peer."
+        case .linkBusyWithAnotherPeer: return "A different device is connected now."
         }
     }
 }
@@ -237,11 +237,22 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     }
 
     public func send(content: ChatContent) async throws -> String {
+        try enqueue(content, onlyTo: nil)
+    }
+
+    public func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String {
+        try enqueue(content, onlyTo: peerIdHex)
+    }
+
+    private func enqueue(_ content: ChatContent, onlyTo peerIdHex: String?) throws -> String {
         try lock.withLock {
             if terminal { throw ChatSimulatedTransportError.terminal }
             switch connection {
             case .connected, .degraded: break
             case .disconnected, .connecting: throw ChatSimulatedTransportError.notConnected
+            }
+            if let peerIdHex, connectionPeer != Self.wireId(fromHex: peerIdHex) {
+                throw LiveChatTransportError.linkBusyWithAnotherPeer
             }
             guard let localWireId else { throw ChatSimulatedTransportError.notConnected }
             let messageId = Data(randomBytes(ChatEnvelope.messageIdLength))

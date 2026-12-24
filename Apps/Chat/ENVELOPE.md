@@ -273,9 +273,15 @@ Field notes:
   `flags` bit0 is clear, otherwise a lowercase hex string; `body` is the
   decoded Unicode string (not hex — this is the whole point of the
   UTF-8-validation vectors: comparing decoded *text*, not bytes); `kind` is
-  `"text"` or `"contact"`. For a contact card `body` is `""` and `contact` holds
-  `name` (string), `phones`, `emails`, `webAddresses` (arrays), `organization`
-  and `note` (string or `null`); for a text there is no `contact`.
+  `"text"`, `"contact"`, `"picturePart"` or `"pictureStatus"`. For every kind but
+  a text, `body` is `""` and an object under the kind's name holds the fields:
+  - `contact`: `name` (string), `phones`, `emails`, `webAddresses` (arrays),
+    `organization` and `note` (string or `null`);
+  - `picturePart`: `pictureIdHex`, `digestHex` and `dataHex` (lowercase hex),
+    `totalLength`, `offset`, `width` and `height` (numbers);
+  - `pictureStatus`: `pictureIdHex` (lowercase hex), `state` (`"holding"`,
+    `"complete"` or `"refused"`) and `held` (number).
+
   `version` is the JSON number `1`. `sequence` is the JSON number matching
   the wire `u64` value exactly — Python's `json` module preserves arbitrary
   integer precision natively, and the Swift/Kotlin sides of this fixture
@@ -367,8 +373,9 @@ design brief left to the writer of this document).
 | Picture status in each state | `picture_status_holding`, `picture_status_complete`, `picture_status_refused` |
 | Picture status of 20 bytes → `truncated`; of 22 → `oversizeBody` | `reject_picture_status_cut`, `reject_picture_status_long` |
 | Picture status with an unknown state, or more than 65,536 bytes held → `malformed` | `reject_picture_status_state`, `reject_picture_status_held_over` |
+| Picture status that is complete with nothing held, or refused with something held → `malformed` | `reject_picture_status_complete_empty`, `reject_picture_status_refused_held` |
 
-**61 vectors total** (15 `expect: "decode"`, 46 `expect: "error"`).
+**63 vectors total** (15 `expect: "decode"`, 48 `expect: "error"`).
 
 Duplicate-ID handling is intentionally absent from this table — per §5 it is
 app-layer behavior, exercised by the `duplicateIncoming` scenario in
@@ -449,7 +456,8 @@ not the picture's last, which limits a picture to 64 parts.
 other device answers, and all four belong to one message. A part that fills a turn
 exactly wastes nothing: 10,817 bytes from a phone and 20,737 from a Mac. Small
 parts are slow. In simulation, 32,400 bytes from phone to phone took 116 seconds as
-three parts and 283 as twelve.
+three parts and 283 as twelve. Half a turn from a phone, two of its frames, holds
+5,361 bytes: that is the sample's "small" picture.
 
 **The receiver puts parts together** by sender and `pictureId`, and:
 
@@ -463,7 +471,8 @@ three parts and 283 as twelve.
 
 **The plain JPEG form.** When the last byte is there, the receiver checks the
 digest, then walks the file itself before any system decoder sees it. It accepts a
-start marker; quantization and Huffman tables, a restart interval and exactly one
+start marker; well-formed 8-bit quantization tables and baseline Huffman tables, a
+restart interval, and exactly one
 baseline frame (8 bits, 1 or 3 components, sampling factors 1 or 2) of the stated
 size; one scan with every component; and an end marker as the last two bytes. It
 refuses everything else, including comments and application segments, which can
@@ -479,23 +488,27 @@ In plain English: the link's receipt says that the bytes arrived, not that the
 app could use them. This short answer says what the other app did with the picture.
 
 Exactly 21 bytes: `pictureId` (16), `state` (1) and `held` (4, `u32`, at most
-65,536). Fewer bytes are `truncated`; an unknown state or a larger `held` is
-`malformed`.
+65,536). Fewer bytes are `truncated`; an unknown state or a `held` outside the
+table is `malformed`.
 
 | `state` | Meaning | `held` |
 |---|---|---|
-| 1 holding | go on from here | bytes kept so far |
-| 2 complete | the whole picture was checked, decoded and kept | the whole length |
+| 1 holding | go on from here | bytes kept so far, `0..65536` |
+| 2 complete | the whole picture was checked, decoded and kept | the whole length, not 0 |
 | 3 refused | thrown away, for good | 0 |
 
 A receiver sends one only when it matters: a picture is finished, or a part did not
-fit. The sender believes it only from the device the parts went to, and never
-beyond what it has sent.
+fit. The sender believes it only from the device the parts went to, never beyond
+what its link has taken, and `complete` only with the picture's own length.
 
-- `holding` moves the sender forward or back. After three moves back it gives up.
+- `holding` moves the sender forward or back. It goes back three times at most; at
+  the fourth it gives up.
 - With no answer 60 seconds after the last part, the sender sends that part again,
   which makes the receiver answer. After two of those it shows "Sent, not
-  confirmed". A picture sent to an app from before this kind existed ends that way.
+  confirmed". A small picture sent to an app from before this kind existed ends that
+  way. A part of over 4,096 bytes may not get even a receipt there, because the live
+  link of those apps took no longer message; the picture then says "Interrupted".
+- A picture is for the device that was connected when the person began to choose it.
 - After a lost connection, the same device goes on where it stopped. A different
   device gets nothing until the person agrees, and then the whole picture.
 

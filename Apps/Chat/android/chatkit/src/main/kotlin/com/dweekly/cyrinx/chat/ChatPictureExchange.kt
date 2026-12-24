@@ -24,8 +24,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         val state: State,
         /** The picture itself, once it may be shown. Null again when it is no longer kept. */
         val picture: ChatPicture? = null,
-        /** How many messages the conversation had when this row appeared, for its place in the list. */
-        val precedingMessageCount: Int,
+        val place: Place,
     ) {
         sealed class State {
             data class Sending(val state: ChatPictureSender.State) : State()
@@ -45,13 +44,16 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         }
     }
 
-    /** A complete picture for the system decoder. Answer with [decoded]. */
-    class Undecoded(val key: ChatPictureReceiver.Key, val picture: ChatPicture)
+    /** What the conversation held when a row appeared, for the row's place in the list. */
+    data class Place(val messages: Int, val gapNotices: Int = 0)
+
+    /** A message for the link, and the only peer that may get it. */
+    class Outgoing(val content: ChatContent, val peerIdHex: String)
 
     private sealed class Message {
         class Part(val row: String) : Message()
 
-        class Answer(val status: ChatPictureStatus) : Message()
+        class Answer(val status: ChatPictureStatus, val refusals: Int = 0) : Message()
     }
 
     /** A new list after every change. */
@@ -62,11 +64,20 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
     private val receiver = ChatPictureReceiver(sha256)
 
     /** Owed to [peer], the newest last. */
-    private val answers = ArrayList<ChatPictureStatus>()
-    private var peer: String? = null
+    private val answers = ArrayList<Message.Answer>()
+
+    /** The peer of the connection as the exchange knows it. */
+    var peer: String? = null
+        private set
     private var outstanding: Message? = null
     private var outstandingId: String? = null
-    private var refusals = 0
+
+    /** How often in a row the link turned away a part of each picture. */
+    private val refusals = HashMap<String, Int>()
+
+    /** Complete pictures for the system decoder. Each is still among the receiver's, so its limits hold here. */
+    private val undecoded = ArrayList<ChatPictureReceiver.Assembled>()
+    private var isDecoding = false
     private val silentSince = HashMap<String, Long>()
 
     /** True while time alone, or a free link, can give [nextMessage] something to return: ask it now and
@@ -82,7 +93,9 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
                         }
                 )
 
+    /** A connection to [peerIdHex] is up. Without effect when it is the one already known. */
     fun connected(peerIdHex: String) {
+        if (peer == peerIdHex) return
         if (peer != null) disconnected()
         peer = peerIdHex
         senders.keys.toList().forEach { id -> change(id) { it.connected(peerIdHex) } }
@@ -93,19 +106,32 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         outstanding = null
         outstandingId = null
         answers.clear()
+        // Only silence while connected counts.
+        silentSince.clear()
         senders.keys.toList().forEach { id -> change(id) { it.disconnected() } }
     }
 
-    /** Queues a picture. False when too many are unfinished already. */
-    fun send(picture: ChatPicture, precedingMessageCount: Int): Boolean {
+    /** Some of the transport's events were lost, perhaps the end of the message on its way. Its picture
+     * waits for the person to go on; an answer is given up, because the sender asks again. */
+    fun eventsLost() {
+        val message = outstanding
+        if (message == null || outstandingId == null) return
+        outstanding = null
+        outstandingId = null
+        if (message is Message.Part) change(message.row) { it.partEnded(delivered = false) }
+    }
+
+    /** Queues a picture for the peer that was connected when the person chose it. Any other peer gets it
+     * only after [sendToCurrentPeer]. False when too many are unfinished already. */
+    fun send(picture: ChatPicture, peerIdHex: String, place: Place): Boolean {
         val id = outgoingRowId(picture.id)
         if (senders.size >= MAX_UNFINISHED_SENDS || rows.any { it.id == id }) return false
-        senders[id] = ChatPictureSender(picture, partLength)
+        senders[id] = ChatPictureSender(picture, partLength, peerIdHex)
         rows = rows +
             Row(
                 id, ChatMessage.Direction.OUTGOING, picture.width, picture.height, picture.data.size,
                 state = Row.State.Sending(ChatPictureSender.State.DISCONNECTED), picture = picture,
-                precedingMessageCount = precedingMessageCount,
+                place = place,
             )
         peer?.let { current -> change(id) { it.connected(current) } }
         return true
@@ -119,7 +145,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
 
     /** Tries again after a part failed. */
     fun resume(id: String) {
-        refusals = 0
+        refusals.remove(id)
         change(id) { it.resume() }
     }
 
@@ -128,7 +154,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
 
     /** The next message for the link, or null. Each one returned must be answered with [accepted] or
      * [turnedAway]. [personWaiting] is true while a message of the person's is unfinished. */
-    fun nextMessage(personWaiting: Boolean, nowMs: Long): ChatContent? {
+    fun nextMessage(personWaiting: Boolean, nowMs: Long): Outgoing? {
         for (id in senders.keys.toList()) {
             if (senders[id]?.state != ChatPictureSender.State.AWAITING_CONFIRMATION) {
                 silentSince.remove(id)
@@ -137,43 +163,52 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
                 change(id) { it.confirmationOverdue() }
             }
         }
+        val peer = peer
         if (peer == null || outstanding != null) return null
         // Answers are short, and the other device stands still without them.
         if (answers.isNotEmpty()) {
             val answer = answers.removeAt(0)
-            outstanding = Message.Answer(answer)
-            return ChatContent.PictureStatus(answer)
+            outstanding = answer
+            return Outgoing(ChatContent.PictureStatus(answer.status), peer)
         }
         if (personWaiting) return null
         for ((id, sender) in senders) {
             val part = sender.nextPart() ?: continue
             outstanding = Message.Part(id)
-            return ChatContent.PicturePart(part)
+            return Outgoing(ChatContent.PicturePart(part), peer)
         }
         return null
     }
 
     /** The link took the message under this id. True when it is no longer wanted and should be cancelled. */
     fun accepted(messageIdHex: String): Boolean {
-        refusals = 0
         val message = outstanding ?: return true
         outstandingId = messageIdHex
-        return message is Message.Part && message.row !in senders
+        if (message !is Message.Part) return false
+        refusals.remove(message.row)
+        change(message.row) { it.partAccepted() }
+        return message.row !in senders
     }
 
     /** The link did not take the message. It is offered again on a later [nextMessage]. */
     fun turnedAway() {
         val message = outstanding ?: return
         outstanding = null
-        refusals += 1
-        val again = refusals < MAX_REFUSALS
         when (message) {
-            is Message.Part ->
+            is Message.Part -> {
+                val count = (refusals[message.row] ?: 0) + 1
+                refusals[message.row] = count
                 change(message.row) {
                     it.partEnded(delivered = false)
-                    if (again) it.resume()
+                    if (count < MAX_REFUSALS) it.resume()
                 }
-            is Message.Answer -> if (again) answers.add(0, message.status)
+            }
+            is Message.Answer -> {
+                val again = Message.Answer(message.status, message.refusals + 1)
+                // A newer word on the same picture replaces it.
+                val isOutdated = answers.any { it.status.pictureId == again.status.pictureId }
+                if (again.refusals < MAX_REFUSALS && !isOutdated && answers.size < MAX_ANSWERS) answers.add(0, again)
+            }
         }
     }
 
@@ -188,29 +223,30 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         return true
     }
 
-    /** Takes a part or a status from the other device. Returns a picture that is complete. */
-    fun received(content: ChatContent, senderIdHex: String, precedingMessageCount: Int): Undecoded? {
+    /** Takes a part or a status from the other device. Ask [nextUndecoded] afterwards. */
+    fun received(content: ChatContent, senderIdHex: String, place: Place) {
         when (content) {
-            is ChatContent.Text, is ChatContent.Contact -> return null
-            is ChatContent.PictureStatus -> {
+            is ChatContent.Text, is ChatContent.Contact -> Unit
+            is ChatContent.PictureStatus ->
                 change(outgoingRowId(content.status.pictureId)) { it.received(content.status, senderIdHex) }
-                return null
-            }
             is ChatContent.PicturePart -> {
                 val part = content.part
                 val key = ChatPictureReceiver.Key(senderIdHex, part.pictureId)
                 val result = receiver.receive(part, senderIdHex)
                 result.answer?.let { owe(it, senderIdHex) }
-                result.evicted.forEach { evicted -> update(evicted) { it.copy(state = Row.State.Abandoned) } }
+                result.evicted.forEach { evicted ->
+                    undecoded.removeAll { it.key == evicted }
+                    update(evicted) { it.copy(state = Row.State.Abandoned) }
+                }
                 val refused = result.answer?.state == ChatPictureStatus.State.REFUSED
                 val assembled = result.assembled
-                if (result.held == null && assembled == null && !refused) return null
+                if (result.held == null && assembled == null && !refused) return
                 val id = incomingRowId(key)
                 if (rows.none { it.id == id }) {
                     rows = rows +
                         Row(
                             id, ChatMessage.Direction.INCOMING, part.width, part.height, part.totalLength,
-                            state = Row.State.Receiving, precedingMessageCount = precedingMessageCount,
+                            state = Row.State.Receiving, place = place,
                         )
                 }
                 update(key) {
@@ -222,19 +258,28 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
                         else -> it.copy(length = result.held ?: 0, state = Row.State.Receiving)
                     }
                 }
-                return assembled?.let { Undecoded(key, it) }
+                if (assembled != null) undecoded += assembled
             }
         }
     }
 
+    /** The next complete picture for the system decoder, one at a time: a decoded picture takes far more
+     * memory than its bytes. Answer with [decoded]. */
+    fun nextUndecoded(): ChatPictureReceiver.Assembled? {
+        if (isDecoding || undecoded.isEmpty()) return null
+        isDecoding = true
+        return undecoded.removeAt(0)
+    }
+
     /** The system decoder's verdict on a complete picture. */
-    fun decoded(undecoded: Undecoded, shown: Boolean) {
-        val answer = receiver.finish(undecoded.key, shown) ?: return
-        owe(answer, undecoded.key.senderIdHex)
-        update(undecoded.key) {
+    fun decoded(assembled: ChatPictureReceiver.Assembled, shown: Boolean) {
+        isDecoding = false
+        val answer = receiver.finish(assembled, shown) ?: return
+        owe(answer, assembled.key.senderIdHex)
+        update(assembled.key) {
             when {
                 it.state == Row.State.Received -> it
-                shown -> it.copy(state = Row.State.Received, picture = undecoded.picture)
+                shown -> it.copy(state = Row.State.Received, picture = assembled.picture)
                 else -> it.copy(length = 0, state = Row.State.Refused)
             }
         }
@@ -248,8 +293,8 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
     private fun owe(status: ChatPictureStatus, peerIdHex: String) {
         if (peerIdHex != peer) return
         // Only the newest word on each picture matters.
-        answers.removeAll { it.pictureId == status.pictureId }
-        answers += status
+        answers.removeAll { it.status.pictureId == status.pictureId }
+        answers += Message.Answer(status)
         if (answers.size > MAX_ANSWERS) answers.removeAt(0)
     }
 
@@ -267,6 +312,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         if (sender.state.isFinal) {
             senders.remove(id)
             silentSince.remove(id)
+            refusals.remove(id)
             dropOldPictures()
         }
     }

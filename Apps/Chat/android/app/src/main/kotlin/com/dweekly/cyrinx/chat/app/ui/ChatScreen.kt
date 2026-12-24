@@ -123,6 +123,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                     },
                     onSendContact = viewModel::sendContact,
                     onOpeningPicker = viewModel::onOpeningSystemScreen,
+                    pictureRecipient = { viewModel.pictureRecipient },
                     onSendPicture = viewModel::sendPicture,
                 )
             } else {

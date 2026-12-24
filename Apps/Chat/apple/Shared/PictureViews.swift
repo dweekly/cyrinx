@@ -85,13 +85,16 @@ struct PictureButton: View {
     let model: ChatModel
     let canSend: Bool
     @State private var size = ChatPictureImages.Size.small
+    /// The device that was connected when the person began to choose.
+    @State private var recipient: String?
     @State private var showsPicker = false
     @State private var chosen: PhotosPickerItem?
 
     var body: some View {
         Menu {
             Button("Small picture") { pick(.small) }
-            Button("Larger picture, up to 3 times the sound") { pick(.large) }
+            Button("Medium picture, up to twice the sound") { pick(.medium) }
+            Button("Large picture, up to 6 times the sound") { pick(.large) }
         } label: {
             Image(systemName: "photo").accessibilityHidden(true)
         }
@@ -104,13 +107,18 @@ struct PictureButton: View {
         .onChange(of: chosen) {
             guard let item = chosen else { return }
             chosen = nil
+            guard let recipient else { return }
             let size = size
-            Task { await model.sendPicture((try? await item.loadTransferable(type: Data.self)) ?? Data(), size: size) }
+            Task {
+                let original = (try? await item.loadTransferable(type: Data.self)) ?? Data()
+                await model.sendPicture(original, size: size, to: recipient)
+            }
         }
     }
 
     private func pick(_ size: ChatPictureImages.Size) {
         self.size = size
+        recipient = model.pictureRecipient
         showsPicker = true
     }
 }

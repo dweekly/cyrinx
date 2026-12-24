@@ -31,6 +31,8 @@ import com.dweekly.cyrinx.chat.ChatPictureExchange
 import com.dweekly.cyrinx.chat.ChatTestTags
 import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import com.dweekly.cyrinx.chat.app.ChatMessageGapNotice
+import com.dweekly.cyrinx.chat.app.ChatMessageListRow
+import com.dweekly.cyrinx.chat.app.interleave
 import com.dweekly.cyrinx.chat.app.labeledLines
 import com.dweekly.cyrinx.chat.app.visible
 import com.dweekly.cyrinx.chat.toHexString
@@ -48,36 +50,6 @@ import com.dweekly.cyrinx.chat.toHexString
  * merge lands).
  */
 private const val MESSAGE_GAP_NOTICE_TEST_TAG: String = "chat.messageGapNotice"
-
-/** One row this list can render, in display order: either a real
- * [ChatMessage] or a [ChatMessageGapNotice]'s system caption -- pin 3: "the
- * caption is a message-list row with the new accessibility tag," not a
- * banner -- or a picture. Built by [interleave]. */
-private sealed class ChatMessageListRow {
-    data class MessageRow(val message: ChatMessage) : ChatMessageListRow()
-
-    data class GapNoticeRow(val notice: ChatMessageGapNotice) : ChatMessageListRow()
-
-    data class Picture(val row: ChatPictureExchange.Row) : ChatMessageListRow()
-}
-
-/** Puts [gapNotices] and [pictures] between [messages], each after as many messages as there were when
- * it appeared. At one position the notices come first; within each kind the order stays. */
-private fun interleave(
-    messages: List<ChatMessage>,
-    gapNotices: List<ChatMessageGapNotice>,
-    pictures: List<ChatPictureExchange.Row>,
-): List<ChatMessageListRow> {
-    val noticesByPosition = gapNotices.groupBy { it.afterMessageCount }
-    val picturesByPosition = pictures.groupBy { it.precedingMessageCount }
-    val rows = mutableListOf<ChatMessageListRow>()
-    for (position in 0..messages.size) {
-        if (position > 0) rows.add(ChatMessageListRow.MessageRow(messages[position - 1]))
-        noticesByPosition[position]?.forEach { rows.add(ChatMessageListRow.GapNoticeRow(it)) }
-        picturesByPosition[position]?.forEach { rows.add(ChatMessageListRow.Picture(it)) }
-    }
-    return rows
-}
 
 /** The one conversation's message list (design brief: "message list with
  * per-message status"), interleaved with any [gapNotices] system captions

@@ -8,11 +8,13 @@ import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
 import com.dweekly.cyrinx.chat.ChatPicture
+import com.dweekly.cyrinx.chat.ChatPictureExchange
 import com.dweekly.cyrinx.chat.ChatPictureExchange.Row
 import com.dweekly.cyrinx.chat.ChatPictureId
 import com.dweekly.cyrinx.chat.ChatPictureSender
 import com.dweekly.cyrinx.chat.ChatScenario
 import com.dweekly.cyrinx.chat.ChatTransportClient
+import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.hexToByteArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,7 +46,22 @@ class ChatPicturesTest {
         private var seq = 0L
         private var counter = 0
 
-        override val connectedPeerIdHex get() = other.id
+        /** Another device can replace the connected one at any moment. */
+        var peer: String? = null
+        override val connectedPeerIdHex get() = peer ?: other.id
+
+        /** Commands that began while another was running, which no transport allows. */
+        var overlaps = 0
+        private var isBusy = false
+
+        /** Takes a moment, as a real command can. */
+        private suspend fun <T> command(body: suspend () -> T): T {
+            if (isBusy) overlaps += 1
+            isBusy = true
+            delay(3)
+            isBusy = false
+            return body()
+        }
 
         fun run() =
             scope.launch {
@@ -70,7 +87,14 @@ class ChatPicturesTest {
 
         fun connection(state: ChatConnectionState) = emit(ChatEvent.ConnectionChanged(seq++, state))
 
-        override suspend fun send(content: ChatContent): String {
+        override suspend fun send(content: ChatContent): String = command { accept(content) }
+
+        override suspend fun send(content: ChatContent, onlyTo: String): String {
+            if (connectedPeerIdHex != onlyTo) throw ChatTransportError("A different device is connected now.")
+            return send(content)
+        }
+
+        private suspend fun accept(content: ChatContent): String {
             sent += content
             counter += 1
             val messageId = id + "%024x".format(counter)
@@ -80,7 +104,7 @@ class ChatPicturesTest {
         }
 
         override suspend fun cancelSend(messageIdHex: String) {
-            cancelled += messageIdHex
+            command { cancelled += messageIdHex }
         }
 
         override suspend fun start() = Unit
@@ -89,7 +113,7 @@ class ChatPicturesTest {
 
         override suspend fun connect(peerIdHex: String) = Unit
 
-        override suspend fun disconnect() = Unit
+        override suspend fun disconnect() = command {}
     }
 
     private class Two(scope: TestScope, canDecode: Boolean = true) {
@@ -128,7 +152,7 @@ class ChatPicturesTest {
     fun aPictureCrossesWithoutMessageRowsAndTextGoesBetweenItsParts() = runTest {
         val pair = Two(this)
         advanceTimeBy(10)
-        pair.a.sendPicture(picture())
+        pair.a.sendPicture(picture(), "bbbbbbbb")
         advanceTimeBy(200)
         pair.a.sendMessage("hello")
         advanceTimeBy(10_000)
@@ -147,7 +171,7 @@ class ChatPicturesTest {
     fun aPictureTheSystemCannotDecodeIsRefusedAtBothEnds() = runTest {
         val pair = Two(this, canDecode = false)
         advanceTimeBy(10)
-        pair.a.sendPicture(picture())
+        pair.a.sendPicture(picture(), "bbbbbbbb")
         advanceTimeBy(10_000)
         assertEquals(Row.State.Refused, row(pair.b).state)
         assertNull(row(pair.b).picture)
@@ -158,7 +182,7 @@ class ChatPicturesTest {
     fun aLostConnectionPausesAndTheSamePeerResumes() = runTest {
         val pair = Two(this)
         advanceTimeBy(10)
-        pair.a.sendPicture(picture())
+        pair.a.sendPicture(picture(), "bbbbbbbb")
         advanceTimeBy(1_500)
         pair.transportA.connection(ChatConnectionState.Disconnected("timeout"))
         pair.transportB.connection(ChatConnectionState.Disconnected("timeout"))
@@ -175,7 +199,7 @@ class ChatPicturesTest {
     fun stoppingAPictureCancelsThePartOnItsWay() = runTest {
         val pair = Two(this)
         advanceTimeBy(10)
-        pair.a.sendPicture(picture())
+        pair.a.sendPicture(picture(), "bbbbbbbb")
         advanceTimeBy(500)
         pair.a.cancelPicture(row(pair.a).id)
         // Nothing is left to do, so nothing keeps running.
@@ -185,5 +209,51 @@ class ChatPicturesTest {
         assertEquals(1, pair.transportA.cancelled.size)
         assertEquals(1, pair.transportA.sent.size)
         assertTrue(pair.b.uiState.value.pictureRows.isEmpty())
+    }
+
+    @Test
+    fun aPictureStaysWithTheDeviceItWasChosenForBeforeAnyEventTellsOfAnother() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        val recipient = pair.a.pictureRecipient!!
+        pair.transportA.peer = "cccccccc"
+        pair.a.sendPicture(picture(), recipient)
+        pair.a.sendMessage("hello")
+        advanceTimeBy(1_000)
+        assertEquals(Row.State.Sending(ChatPictureSender.State.OTHER_PEER), row(pair.a).state)
+        assertTrue(pair.transportA.sent.isEmpty())
+        assertTrue(pair.a.uiState.value.messages.isEmpty())
+        assertEquals("A different device is connected now.", pair.a.uiState.value.transientError)
+    }
+
+    @Test
+    fun theTransportGetsOneCommandAtATime() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        pair.a.sendPicture(picture(), "bbbbbbbb")
+        advanceTimeBy(500)
+        pair.a.sendMessage("one")
+        pair.a.cancelPicture(row(pair.a).id)
+        pair.a.sendMessage("two")
+        pair.a.disconnect()
+        advanceTimeBy(100)
+        assertEquals(0, pair.transportA.overlaps)
+        assertEquals(1, pair.transportA.cancelled.size)
+        val messages = pair.a.uiState.value.messages
+        assertEquals(listOf("one", "two"), messages.map { it.body })
+        assertEquals(listOf(2L, 3L), messages.map { it.sequence })
+    }
+
+    @Test
+    fun aCaptionAndAPictureAtOnePositionKeepTheOrderTheyCameIn() {
+        val picture = picture()
+        val row =
+            Row(
+                "p", ChatMessage.Direction.OUTGOING, 16, 12, picture.data.size,
+                state = Row.State.Sending(ChatPictureSender.State.SENDING), place = ChatPictureExchange.Place(0, gapNotices = 1),
+            )
+        val notices = listOf(ChatMessageGapNotice("first", 0), ChatMessageGapNotice("second", 0))
+        val rows = interleave(emptyList(), notices, listOf(row))
+        assertEquals(listOf("first", "p", "second"), rows.map { (it as? ChatMessageListRow.GapNoticeRow)?.notice?.text ?: "p" })
     }
 }

@@ -355,6 +355,8 @@ protocol ChatTransportClient {
     /// delivery caveat. The returned string is the new message's
     /// `messageIdHex`.
     func send(content: ChatContent) async throws -> String
+    /// The same, but fails when the current connection is with any other peer.
+    func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String
     func cancelSend(messageIdHex: String) async
 }
 
@@ -380,13 +382,17 @@ interface ChatTransportClient {
      * messageIdHex.
      */
     suspend fun send(content: ChatContent): String
+    /** The same, but fails when the current connection is with any other peer. */
+    suspend fun send(content: ChatContent, onlyTo: String): String = send(content)
     suspend fun send(body: String): String = send(ChatContent.Text(body))
     suspend fun cancelSend(messageIdHex: String)
 }
 ```
 
 Content that breaks a limit of `ENVELOPE.md` is refused by `send` with an
-error, before a sequence is used or an event is emitted. The trace formats of §4 are
+error, before a sequence is used or an event is emitted. The live link connects by
+itself, so its `onlyTo` check and the acceptance are one step; the simulated
+transport has one peer only, and its `onlyTo` is a plain `send`. The trace formats of §4 are
 unchanged and carry `body` only.
 
 **DECISION (not pinned by the brief):** the Kotlin `connect` parameter name

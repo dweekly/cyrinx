@@ -36,6 +36,10 @@ interface ChatTransportClient {
      */
     suspend fun send(content: ChatContent): String
 
+    /** Like [send], but fails when the current connection is with any peer but [onlyTo]. A transport whose
+     * connections change without being asked checks that together with taking the message. */
+    suspend fun send(content: ChatContent, onlyTo: String): String = send(content)
+
     /** Sends a text. */
     suspend fun send(body: String): String = send(ChatContent.Text(body))
 

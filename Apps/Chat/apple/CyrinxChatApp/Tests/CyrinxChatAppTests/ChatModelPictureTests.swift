@@ -9,6 +9,19 @@ import Testing
 
 @testable import CyrinxChatApp
 
+/// A value behind a lock.
+private final class Guarded<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+
+    init(_ value: Value) { stored = value }
+
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 /// Two `ChatModel`s with a pretend link between them. The Android twin is `ChatPicturesTest`.
 @Suite("ChatModel: pictures", .serialized, .timeLimit(.minutes(1)))
 @MainActor
@@ -18,17 +31,22 @@ struct ChatModelPictureTests {
     final class JoinedTransport: ChatTransportClient {
         nonisolated let events: AsyncStream<ChatEvent>
         private let continuation: AsyncStream<ChatEvent>.Continuation
-        private let id: String
+        let id: String
         weak var other: JoinedTransport?
         private(set) var sent: [ChatContent] = []
         private(set) var cancelled: [String] = []
         private var seq: UInt64 = 0
         private var line: Task<Void, Never>?
-        nonisolated let connectedPeerIdHex: String?
+        private nonisolated let peer = Guarded<String?>(nil)
+        /// The peer of the connection, which another device can replace at any moment.
+        nonisolated var connectedPeerIdHex: String? { peer.value }
+        /// Commands that began while another was running, which no transport allows.
+        private(set) var overlaps = 0
+        private var isBusy = false
 
         init(id: String, peer: String) {
             self.id = id
-            connectedPeerIdHex = peer
+            self.peer.value = peer
             (events, continuation) = AsyncStream.makeStream(of: ChatEvent.self)
         }
 
@@ -40,11 +58,25 @@ struct ChatModelPictureTests {
         nonisolated func start() async throws {}
         nonisolated func stop() async {}
         nonisolated func connect(toPeer idHex: String) async throws {}
-        nonisolated func disconnect() async {}
-        nonisolated func cancelSend(messageIdHex: String) async { await cancel(messageIdHex) }
-        nonisolated func send(content: ChatContent) async throws -> String { await accept(content) }
+        func disconnect() async { await command {} }
+        func cancelSend(messageIdHex: String) async { await command { cancelled.append(messageIdHex) } }
+        func send(content: ChatContent) async throws -> String { await command { accept(content) } }
+        func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String {
+            guard connectedPeerIdHex == peerIdHex else { throw ChatSimulatedTransportError.notConnected }
+            return await command { accept(content) }
+        }
 
-        private func cancel(_ messageIdHex: String) { cancelled.append(messageIdHex) }
+        /// The connection is now with `peer`, although no event has said so yet.
+        func becomeConnected(to peer: String) { self.peer.value = peer }
+
+        /// Takes a moment, as a real command can.
+        private func command<T: Sendable>(_ body: @MainActor () -> T) async -> T {
+            if isBusy { overlaps += 1 }
+            isBusy = true
+            try? await Task.sleep(for: .milliseconds(3))
+            isBusy = false
+            return body()
+        }
 
         private func accept(_ content: ChatContent) -> String {
             sent.append(content)
@@ -106,9 +138,9 @@ struct ChatModelPictureTests {
     @Test("a picture crosses without message rows, and a text goes between its parts")
     func crosses() async throws {
         let two = Two()
-        await wait { two.a.picturesConnected && two.b.picturesConnected }
+        await wait { two.a.pictureRecipient != nil && two.b.pictureRecipient != nil }
         let picture = picture()
-        two.a.sendPicture(picture)
+        two.a.sendPicture(picture, to: two.transportB.id)
         await wait { two.transportA.sent.count == 1 }
         await two.a.send("hello")
         await wait { two.a.pictures.rows[0].state == .sending(.confirmed) }
@@ -127,7 +159,7 @@ struct ChatModelPictureTests {
     @Test("a picture the system cannot decode is refused at both ends")
     func refused() async throws {
         let two = Two(canDecode: false)
-        two.a.sendPicture(picture())
+        two.a.sendPicture(picture(), to: two.transportB.id)
         await wait { two.a.pictures.rows[0].state == .sending(.refused) }
         #expect(two.a.pictures.rows[0].state == .sending(.refused))
         #expect(two.b.pictures.rows.map(\.state) == [.refused])
@@ -137,7 +169,7 @@ struct ChatModelPictureTests {
     @Test("a lost connection pauses a picture, and the same peer resumes it")
     func resumes() async throws {
         let two = Two()
-        two.a.sendPicture(picture())
+        two.a.sendPicture(picture(), to: two.transportB.id)
         await wait { two.a.pictures.rows[0].length > 0 }
         for transport in [two.transportA, two.transportB] {
             transport.emit(.connectionChanged(.disconnected(reason: "timeout")))
@@ -153,7 +185,7 @@ struct ChatModelPictureTests {
     @Test("stopping a picture cancels the part on its way")
     func stops() async throws {
         let two = Two()
-        two.a.sendPicture(picture())
+        two.a.sendPicture(picture(), to: two.transportB.id)
         await wait { two.a.pictureMessageIds.count == 1 }
         await two.a.cancelPicture(two.a.pictures.rows[0].id)
         await wait { two.a.pictureTurns == nil }
@@ -162,6 +194,55 @@ struct ChatModelPictureTests {
         #expect(two.transportA.cancelled.count == 1)
         #expect(two.transportA.sent.count == 1)
         #expect(two.b.pictures.rows.isEmpty)
+    }
+
+    @Test("a picture stays with the device it was chosen for, also when no event has told of another yet")
+    func staysWithItsPeer() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        let recipient = try #require(two.a.pictureRecipient)
+        two.transportA.becomeConnected(to: "cccccccc")
+        two.a.sendPicture(picture(), to: recipient)
+        await two.a.send("hello")
+        await wait { two.a.pictures.rows[0].state == .sending(.otherPeer) }
+        #expect(two.a.pictures.rows[0].state == .sending(.otherPeer))
+        #expect(two.transportA.sent.isEmpty)
+        #expect(two.a.messages.isEmpty && two.a.composerError != nil)
+    }
+
+    @Test("the transport gets one command at a time, whatever the person does meanwhile")
+    func oneCommandAtATime() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        two.a.sendPicture(picture(), to: two.transportB.id)
+        await wait { two.a.pictureMessageIds.count == 1 }
+        async let first: Void = two.a.send("one")
+        async let stop: Void = two.a.cancelPicture(two.a.pictures.rows[0].id)
+        async let second: Void = two.a.send("two")
+        async let end: Void = two.a.disconnect()
+        _ = await (first, stop, second, end)
+        #expect(two.transportA.overlaps == 0)
+        #expect(two.transportA.cancelled.count == 1)
+        #expect(Set(two.a.messages.map(\.body)) == ["one", "two"])
+        #expect(two.a.messages.map(\.sequence) == [2, 3])
+    }
+
+    @Test("a caption and a picture at one position keep the order they came in")
+    func rowOrder() {
+        let model = ChatModel(transport: JoinedTransport(id: "aaaaaaaa", peer: "bbbbbbbb"), now: { 0 })
+        var sequence: UInt64 = 0
+        func apply(_ kind: ChatEvent.Kind) {
+            model.apply(ChatEvent(eventSeq: sequence, kind: kind))
+            sequence += 1
+        }
+        apply(.messageGap(fromSequence: 1, toSequence: 1))
+        model.sendPicture(picture(), to: "bbbbbbbb")
+        apply(.messageGap(fromSequence: 3, toSequence: 3))
+        #expect(
+            model.conversationRows.map { row in
+                if case .picture = row { return "picture" }
+                return "caption"
+            } == ["caption", "picture", "caption"])
     }
 
     #if canImport(ImageIO)
@@ -186,9 +267,9 @@ struct ChatModelPictureTests {
             let destination = try #require(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
             CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
             #expect(CGImageDestinationFinalize(destination))
-            for size in [ChatPictureImages.Size.small, .large] {
+            for size in [ChatPictureImages.Size.small, .medium, .large] {
                 let picture = try #require(ChatPictureImages.encode(png as Data, size: size))
-                #expect(picture.data.count <= size.rawValue * ChatPictureImages.phonePartLength)
+                #expect(picture.data.count <= size.rawValue)
                 #expect(ChatJPEG.check(picture.data)! == (picture.width, picture.height))
                 #expect(ChatPictureImages.decode(picture) != nil)
                 #expect(abs(picture.width - 2 * picture.height) <= 1)

@@ -108,19 +108,29 @@ public struct ChatPictureStatus: Equatable, Sendable {
         self.held = held
     }
 
-    func encoded() throws -> [UInt8] {
-        guard pictureId.count == ChatPicture.idLength, (0...ChatPicture.maxLength).contains(held) else {
-            throw ChatEnvelopeError.malformed
+    /// A picture that is complete has bytes, and one that was refused has none left.
+    private var isValid: Bool {
+        guard pictureId.count == ChatPicture.idLength, (0...ChatPicture.maxLength).contains(held) else { return false }
+        switch state {
+        case .holding: return true
+        case .complete: return held > 0
+        case .refused: return held == 0
         }
+    }
+
+    func encoded() throws -> [UInt8] {
+        guard isValid else { throw ChatEnvelopeError.malformed }
         return [UInt8](pictureId) + [state.rawValue] + bigEndian(held, 4)
     }
 
     static func decode(_ bytes: [UInt8]) throws -> ChatPictureStatus {
         guard bytes.count >= encodedLength else { throw ChatEnvelopeError.truncated }
         let held = integer(bytes[17..<21])
-        guard bytes.count == encodedLength, let state = State(rawValue: bytes[16]), held <= ChatPicture.maxLength
+        guard bytes.count == encodedLength, let state = State(rawValue: bytes[16])
         else { throw ChatEnvelopeError.malformed }
-        return ChatPictureStatus(pictureId: Data(bytes[0..<16]), state: state, held: held)
+        let status = ChatPictureStatus(pictureId: Data(bytes[0..<16]), state: state, held: held)
+        guard status.isValid else { throw ChatEnvelopeError.malformed }
+        return status
     }
 }
 
@@ -150,8 +160,12 @@ public enum ChatJPEG {
             let segment = Array(bytes[(position + 4)..<(position + 2 + length)])
             position += 2 + length
             switch marker {
-            case 0xDB, 0xC4, 0xDD:  // DQT, DHT, DRI
-                continue
+            case 0xDB:
+                guard areQuantizationTables(segment) else { return nil }
+            case 0xC4:
+                guard areHuffmanTables(segment) else { return nil }
+            case 0xDD:  // DRI, one number
+                guard segment.count == 2 else { return nil }
             case 0xC0:  // SOF0
                 guard size == nil, let frame = frame(segment) else { return nil }
                 size = (frame.width, frame.height)
@@ -196,6 +210,24 @@ public enum ChatJPEG {
         }
         guard samplingIsPlain, Set(ids).count == ids.count else { return nil }
         return (width, height, ids)
+    }
+
+    /// One or more 8-bit tables of 64 values, each after its number.
+    private static func areQuantizationTables(_ s: [UInt8]) -> Bool {
+        !s.isEmpty && s.count % 65 == 0 && stride(from: 0, to: s.count, by: 65).allSatisfy { s[$0] <= 3 }
+    }
+
+    /// One or more baseline tables: class and number, how many codes there are of each length, and a
+    /// value for each code.
+    private static func areHuffmanTables(_ s: [UInt8]) -> Bool {
+        var position = 0
+        repeat {
+            guard s.count - position >= 17, s[position] >> 4 <= 1, s[position] & 0x0F <= 1 else { return false }
+            let codes = s[(position + 1)...(position + 16)].reduce(0) { $0 + Int($1) }
+            position += 17 + codes
+            guard (1...256).contains(codes), position <= s.count else { return false }
+        } while position < s.count
+        return true
     }
 
     /// One scan with every component of the frame, in order, over the full baseline spectrum.

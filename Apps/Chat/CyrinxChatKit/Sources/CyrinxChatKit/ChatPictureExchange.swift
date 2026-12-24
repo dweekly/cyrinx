@@ -31,19 +31,34 @@ public struct ChatPictureExchange: Sendable {
         public internal(set) var state: State
         /// The picture itself, once it may be shown. Nil again when it is no longer kept.
         public internal(set) var picture: ChatPicture?
-        /// How many messages the conversation had when this row appeared, for its place in the list.
-        public let precedingMessageCount: Int
+        public let place: Place
     }
 
-    /// A complete picture for the system decoder. Answer with `decoded`.
-    public struct Undecoded: Equatable, Sendable {
-        public let key: ChatPictureReceiver.Key
-        public let picture: ChatPicture
+    /// What the conversation held when a row appeared, for the row's place in the list.
+    public struct Place: Equatable, Sendable {
+        public let messages: Int
+        public let gapNotices: Int
+
+        public init(messages: Int, gapNotices: Int = 0) {
+            self.messages = messages
+            self.gapNotices = gapNotices
+        }
+    }
+
+    /// A message for the link, and the only peer that may get it.
+    public struct Outgoing: Equatable, Sendable {
+        public let content: ChatContent
+        public let peerIdHex: String
+    }
+
+    private struct Answer: Sendable {
+        let status: ChatPictureStatus
+        var refusals = 0
     }
 
     private enum Message: Sendable {
         case part(row: String)
-        case answer(ChatPictureStatus, to: String)
+        case answer(Answer)
     }
 
     public private(set) var rows: [Row] = []
@@ -62,11 +77,17 @@ public struct ChatPictureExchange: Sendable {
     private let partLength: Int
     private var senders: [String: ChatPictureSender] = [:]
     private var receiver: ChatPictureReceiver
-    private var answers: [(status: ChatPictureStatus, peer: String)] = []
-    private var peer: String?
+    /// Owed to `peer`, the newest last.
+    private var answers: [Answer] = []
+    /// The peer of the connection as the exchange knows it.
+    public private(set) var peer: String?
     private var outstanding: Message?
     private var outstandingId: String?
-    private var refusals = 0
+    /// How often in a row the link turned away a part of each picture.
+    private var refusals: [String: Int] = [:]
+    /// Complete pictures for the system decoder. Each is still among the receiver's, so its limits hold here.
+    private var undecoded: [ChatPictureReceiver.Assembled] = []
+    private var isDecoding = false
     private var silentSince: [String: Int64] = [:]
 
     /// `partLength` is the data of one full turn of the local link.
@@ -85,7 +106,9 @@ public struct ChatPictureExchange: Sendable {
 
     // MARK: Connection
 
+    /// A connection to `peerIdHex` is up. Without effect when it is the one already known.
     public mutating func connected(to peerIdHex: String) {
+        guard peer != peerIdHex else { return }
         if peer != nil { disconnected() }
         peer = peerIdHex
         for id in senders.keys { change(id) { $0.connected(to: peerIdHex) } }
@@ -96,21 +119,33 @@ public struct ChatPictureExchange: Sendable {
         outstanding = nil
         outstandingId = nil
         answers = []
+        // Only silence while connected counts.
+        silentSince = [:]
         for id in senders.keys { change(id) { $0.disconnected() } }
+    }
+
+    /// Some of the transport's events were lost, perhaps the end of the message on its way. Its picture
+    /// waits for the person to go on; an answer is given up, because the sender asks again.
+    public mutating func eventsLost() {
+        guard let message = outstanding, outstandingId != nil else { return }
+        outstanding = nil
+        outstandingId = nil
+        if case .part(let row) = message { change(row) { $0.partEnded(delivered: false) } }
     }
 
     // MARK: The person's choices
 
-    /// Queues a picture. False when too many are unfinished already.
-    public mutating func send(_ picture: ChatPicture, precedingMessageCount: Int) -> Bool {
+    /// Queues a picture for the peer that was connected when the person chose it. Any other peer gets it
+    /// only after `sendToCurrentPeer`. False when too many are unfinished already.
+    public mutating func send(_ picture: ChatPicture, to peerIdHex: String, at place: Place) -> Bool {
         let id = "picture-out-\(picture.id.hexString)"
         guard senders.count < Self.maxUnfinishedSends, !rows.contains(where: { $0.id == id }) else { return false }
-        senders[id] = ChatPictureSender(picture: picture, partLength: partLength)
+        senders[id] = ChatPictureSender(picture: picture, partLength: partLength, to: peerIdHex)
         rows.append(
             Row(
                 id: id, direction: .outgoing, width: picture.width, height: picture.height,
                 totalLength: picture.data.count, state: .sending(.disconnected), picture: picture,
-                precedingMessageCount: precedingMessageCount))
+                place: place))
         if let peer { change(id) { $0.connected(to: peer) } }
         return true
     }
@@ -124,7 +159,7 @@ public struct ChatPictureExchange: Sendable {
 
     /// Tries again after a part failed.
     public mutating func resume(_ id: String) {
-        refusals = 0
+        refusals[id] = nil
         change(id) { $0.resume() }
     }
 
@@ -137,7 +172,7 @@ public struct ChatPictureExchange: Sendable {
 
     /// The next message for the link, or nil. Each one returned must be answered with `accepted` or
     /// `turnedAway`. `personWaiting` is true while a message of the person's is unfinished.
-    public mutating func nextMessage(personWaiting: Bool, nowMs: Int64) -> ChatContent? {
+    public mutating func nextMessage(personWaiting: Bool, nowMs: Int64) -> Outgoing? {
         for id in senders.keys {
             guard senders[id]?.state == .awaitingConfirmation else {
                 silentSince[id] = nil
@@ -150,46 +185,52 @@ public struct ChatPictureExchange: Sendable {
                 change(id) { $0.confirmationOverdue() }
             }
         }
-        guard peer != nil, outstanding == nil else { return nil }
+        guard let peer, outstanding == nil else { return nil }
         // Answers are short, and the other device stands still without them.
         if !answers.isEmpty {
             let answer = answers.removeFirst()
-            outstanding = .answer(answer.status, to: answer.peer)
-            return .pictureStatus(answer.status)
+            outstanding = .answer(answer)
+            return Outgoing(content: .pictureStatus(answer.status), peerIdHex: peer)
         }
         guard !personWaiting else { return nil }
         for id in rows.map(\.id) {
             guard var sender = senders[id], let part = sender.nextPart() else { continue }
             senders[id] = sender
             outstanding = .part(row: id)
-            return .picturePart(part)
+            return Outgoing(content: .picturePart(part), peerIdHex: peer)
         }
         return nil
     }
 
     /// The link took the message under this id. True when it is no longer wanted and should be cancelled.
     public mutating func accepted(messageIdHex: String) -> Bool {
-        refusals = 0
         guard let outstanding else { return true }
         outstandingId = messageIdHex
-        if case .part(let row) = outstanding { return senders[row] == nil }
-        return false
+        guard case .part(let row) = outstanding else { return false }
+        refusals[row] = nil
+        change(row) { $0.partAccepted() }
+        return senders[row] == nil
     }
 
     /// The link did not take the message. It is offered again on a later `nextMessage`.
     public mutating func turnedAway() {
         guard let message = outstanding else { return }
         outstanding = nil
-        refusals += 1
         switch message {
         case .part(let row):
-            let again = refusals < Self.maxRefusals
+            let count = refusals[row, default: 0] + 1
+            refusals[row] = count
+            let again = count < Self.maxRefusals
             change(row) {
                 $0.partEnded(delivered: false)
                 if again { $0.resume() }
             }
-        case .answer(let status, let to):
-            if refusals < Self.maxRefusals { answers.insert((status, to), at: 0) }
+        case .answer(var answer):
+            answer.refusals += 1
+            // A newer word on the same picture replaces it.
+            let isOutdated = answers.contains { $0.status.pictureId == answer.status.pictureId }
+            guard answer.refusals < Self.maxRefusals, !isOutdated, answers.count < Self.maxAnswers else { return }
+            answers.insert(answer, at: 0)
         }
     }
 
@@ -205,29 +246,29 @@ public struct ChatPictureExchange: Sendable {
 
     // MARK: Receiving
 
-    /// Takes a part or a status from the other device. Returns a picture that is complete.
-    public mutating func received(
-        _ content: ChatContent, from senderIdHex: String, precedingMessageCount: Int
-    ) -> Undecoded? {
+    /// Takes a part or a status from the other device. Ask `nextUndecoded` afterwards.
+    public mutating func received(_ content: ChatContent, from senderIdHex: String, at place: Place) {
         switch content {
         case .text, .contact:
-            return nil
+            break
         case .pictureStatus(let status):
             change("picture-out-\(status.pictureId.hexString)") { $0.received(status, from: senderIdHex) }
-            return nil
         case .picturePart(let part):
             let key = ChatPictureReceiver.Key(senderIdHex: senderIdHex, pictureId: part.pictureId)
             let result = receiver.receive(part, from: senderIdHex)
             if let answer = result.answer { owe(answer, to: senderIdHex) }
-            for evicted in result.evicted { update(evicted) { $0.state = .abandoned } }
+            for evicted in result.evicted {
+                undecoded.removeAll { $0.key == evicted }
+                update(evicted) { $0.state = .abandoned }
+            }
             let refused = result.answer?.state == .refused
-            guard result.held != nil || result.assembled != nil || refused else { return nil }
+            guard result.held != nil || result.assembled != nil || refused else { return }
             let id = Self.rowId(key)
             if !rows.contains(where: { $0.id == id }) {
                 rows.append(
                     Row(
                         id: id, direction: .incoming, width: part.width, height: part.height,
-                        totalLength: part.totalLength, state: .receiving, precedingMessageCount: precedingMessageCount))
+                        totalLength: part.totalLength, state: .receiving, place: place))
             }
             update(key) {
                 // A repeat of a picture already shown, after its id was forgotten, changes nothing.
@@ -235,18 +276,27 @@ public struct ChatPictureExchange: Sendable {
                 $0.length = result.held ?? (refused ? 0 : part.totalLength)
                 $0.state = refused ? .refused : result.assembled == nil ? .receiving : .checking
             }
-            return result.assembled.map { Undecoded(key: key, picture: $0) }
+            if let assembled = result.assembled { undecoded.append(assembled) }
         }
     }
 
+    /// The next complete picture for the system decoder, one at a time: a decoded picture takes far more
+    /// memory than its bytes. Answer with `decoded`.
+    public mutating func nextUndecoded() -> ChatPictureReceiver.Assembled? {
+        guard !isDecoding, !undecoded.isEmpty else { return nil }
+        isDecoding = true
+        return undecoded.removeFirst()
+    }
+
     /// The system decoder's verdict on a complete picture.
-    public mutating func decoded(_ undecoded: Undecoded, shown: Bool) {
-        guard let answer = receiver.finish(undecoded.key, shown: shown) else { return }
-        owe(answer, to: undecoded.key.senderIdHex)
-        update(undecoded.key) {
+    public mutating func decoded(_ assembled: ChatPictureReceiver.Assembled, shown: Bool) {
+        isDecoding = false
+        guard let answer = receiver.finish(assembled, shown: shown) else { return }
+        owe(answer, to: assembled.key.senderIdHex)
+        update(assembled.key) {
             guard $0.state != .received else { return }
             $0.state = shown ? .received : .refused
-            $0.picture = shown ? undecoded.picture : nil
+            $0.picture = shown ? assembled.picture : nil
         }
         dropOldPictures()
     }
@@ -261,7 +311,7 @@ public struct ChatPictureExchange: Sendable {
         guard peerIdHex == peer else { return }
         // Only the newest word on each picture matters.
         answers.removeAll { $0.status.pictureId == status.pictureId }
-        answers.append((status, peerIdHex))
+        answers.append(Answer(status: status))
         if answers.count > Self.maxAnswers { answers.removeFirst() }
     }
 
@@ -279,6 +329,7 @@ public struct ChatPictureExchange: Sendable {
         senders[id] = sender.state.isFinal ? nil : sender
         if sender.state.isFinal {
             silentSince[id] = nil
+            refusals[id] = nil
             dropOldPictures()
         }
     }

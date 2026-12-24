@@ -5,19 +5,23 @@ import Foundation
 extension ChatModel {
     // MARK: - The person's choices
 
-    /// Makes a picture ready away from the main actor, then queues it.
-    public func sendPicture(_ original: Data, size: ChatPictureImages.Size) async {
+    /// The device a picture chosen now is for. Ask before the person starts to choose, which can take long
+    /// enough for another device to connect.
+    public var pictureRecipient: String? { pictures.peer }
+
+    /// Makes a picture ready away from the main actor, then queues it for `recipient`.
+    public func sendPicture(_ original: Data, size: ChatPictureImages.Size, to recipient: String) async {
         let picture = await Task.detached { ChatPictureImages.encode(original, size: size) }.value
         guard let picture else {
             composerError = "This picture can't be sent."
             return
         }
-        sendPicture(picture)
+        sendPicture(picture, to: recipient)
     }
 
     /// Queues a picture; its row in `conversationRows` shows how it goes.
-    public func sendPicture(_ picture: ChatPicture) {
-        let queued = pictures.send(picture, precedingMessageCount: messages.count)
+    public func sendPicture(_ picture: ChatPicture, to recipient: String) {
+        let queued = pictures.send(picture, to: recipient, at: picturePlace)
         composerError = queued ? nil : "Too many unfinished pictures. Stop one first."
         takePictureTurns()
     }
@@ -33,21 +37,23 @@ extension ChatModel {
     }
 
     public func cancelPicture(_ rowId: String) async {
-        if let message = pictures.cancel(rowId) { await transport.cancelSend(messageIdHex: message) }
+        guard let message = pictures.cancel(rowId) else { return }
+        await command { await transport.cancelSend(messageIdHex: message) }
+    }
+
+    private var picturePlace: ChatPictureExchange.Place {
+        .init(messages: messages.count, gapNotices: messageGapNotices.count)
     }
 
     // MARK: - Events
 
     func updatePictureConnection() {
         switch connection {
-        case .connected, .degraded:
-            guard !picturesConnected, let peer = transport.connectedPeerIdHex ?? connectedPeerIdHex else { return }
-            picturesConnected = true
-            pictures.connected(to: peer)
-        case .connecting, .disconnected:
-            guard picturesConnected else { return }
-            picturesConnected = false
-            pictures.disconnected()
+        case .connected where !hasFailed, .degraded where !hasFailed:
+            // Also when one connection has replaced another and the event that said so was lost.
+            if let peer = transport.connectedPeerIdHex ?? connectedPeerIdHex { pictures.connected(to: peer) }
+        case .connected, .degraded, .connecting, .disconnected:
+            if pictures.peer != nil { pictures.disconnected() }
         }
     }
 
@@ -57,19 +63,20 @@ extension ChatModel {
         case .text, .contact: return false
         case .picturePart, .pictureStatus: break
         }
-        let whole = pictures.received(
-            message.content, from: message.senderPeerIdHex, precedingMessageCount: messages.count)
-        guard let whole else { return true }
-        // One at a time: a decoded picture takes far more memory than its bytes.
-        let previous = pictureDecoding
+        pictures.received(message.content, from: message.senderPeerIdHex, at: picturePlace)
+        decodeNextPicture()
+        return true
+    }
+
+    private func decodeNextPicture() {
+        guard let whole = pictures.nextUndecoded() else { return }
         let canDecode = canDecodePicture
-        pictureDecoding = Task { [weak self] in
-            await previous?.value
+        Task { [weak self] in
             let shown = await Task.detached { canDecode(whole.picture) }.value
             self?.pictures.decoded(whole, shown: shown)
             self?.takePictureTurns()
+            self?.decodeNextPicture()
         }
-        return true
     }
 
     /// True when the status is about one of the exchange's own messages.
@@ -101,25 +108,27 @@ extension ChatModel {
     }
 
     private func sendNextPictureMessage() async {
-        // The transport takes one command at a time.
+        // A message of the person's that waits for the transport goes first.
         guard sendsInFlight == 0 else { return }
+        await command { await offerNextPictureMessage() }
+    }
+
+    private func offerNextPictureMessage() async {
         let personWaiting = messages.contains {
             $0.direction == .outgoing && ($0.status == .queued || $0.status == .transmitting)
         }
         let nowMs = Int64(ProcessInfo.processInfo.systemUptime * 1_000)
-        guard let content = pictures.nextMessage(personWaiting: personWaiting, nowMs: nowMs) else { return }
+        guard let next = pictures.nextMessage(personWaiting: personWaiting, nowMs: nowMs) else { return }
         beginSend()
-        pictureCommandInFlight = true
-        defer {
-            pictureCommandInFlight = false
-            endSend()
-        }
-        guard let id = try? await transport.send(content: content) else {
+        defer { endSend() }
+        guard let id = try? await transport.send(content: next.content, onlyTo: next.peerIdHex) else {
             pictures.turnedAway()
+            updatePictureConnection()
             return
         }
         nextOutgoingSequence += 1
-        pictureMessageIds.insert(id)
+        pictureMessageIds.append(id)
+        if pictureMessageIds.count > 64 { pictureMessageIds.removeFirst() }
         let isUnwanted = pictures.accepted(messageIdHex: id)
         if let status = earlyStatuses.removeValue(forKey: id) { _ = updatePictureMessage(id, status) }
         if isUnwanted { await transport.cancelSend(messageIdHex: id) }

@@ -26,6 +26,9 @@ public protocol ChatTransportClient {
     /// `ChatMessageDisplayStatus`'s honest-delivery caveat (CONTRACT.md
     /// §1.5). The returned string is the new message's `messageIdHex`.
     func send(content: ChatContent) async throws -> String
+    /// Like `send(content:)`, but fails when the current connection is with any other peer. A transport
+    /// whose connections change without being asked checks that together with taking the message.
+    func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String
     func cancelSend(messageIdHex: String) async
 
     /// The peer of the current connection, when the transport chose it itself (the live link does).
@@ -35,6 +38,10 @@ public protocol ChatTransportClient {
 
 extension ChatTransportClient {
     public var connectedPeerIdHex: String? { nil }
+
+    public func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String {
+        try await send(content: content)
+    }
 
     /// Sends a text.
     public func send(body: String) async throws -> String {
