@@ -60,11 +60,10 @@ are unchanged. iOS runs the simulated transport only.
 | inbound `received`, claimed from the mailbox | decoded; `messageReceived` only for a valid envelope from the connected peer with an unseen id and a higher sequence; a skipped sequence is `messageGap` |
 | lifecycle `failed` | `clientFailed(reason)` |
 
-Received bytes are hostile: anything over 2,126 bytes, any decode error, a
+Received bytes are hostile: anything over 32,139 bytes, any decode error, a
 sender other than the connected peer, the id of any message already in the
-conversation, an older
-sequence or one more than 1,024 ahead of the last is dropped and counted
-(diagnostics), never shown.
+conversation, an older sequence or one more than 1,024 ahead of the last is
+dropped and counted (diagnostics), never shown.
 
 Peer text is displayed as plain text (never Markdown or links) through
 `ChatDisplayText`, the same rule on both platforms: every code point of
@@ -111,8 +110,29 @@ versions.
 - Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
   whose events were lost to a full link event queue stays in the mailbox.
 - Android: leaving the app (not rotating) for 10 seconds ends the live session,
-  or for 120 seconds when a card's "Add to contacts" opened the contacts app;
+  or for 120 seconds when the app itself opened the contacts app or the photo
+  picker;
   relaunch to start a new one.
+
+## Pictures
+
+A picture goes as one to a few large messages ([`ENVELOPE.md`](ENVELOPE.md) §12).
+The app sends one at a time and lets any waiting text go first, but a part already
+on the air is not interrupted: in simulation, a text queued behind one from a phone
+took 47 seconds. The app offers two sizes, made to fit one or three parts from a
+phone.
+
+Times below are SIMULATED (at commit 772c90f), with two links joined in memory, mild echo and no loss.
+They count from the connection to the receipt. No picture has crossed the air yet.
+
+| Picture | Phone to phone | Mac to phone |
+|---|---|---|
+| 10,800 bytes, one part | 44 s | 34 s |
+| 32,400 bytes, three parts of 10,800 | 116 s | 87 s |
+| 32,400 bytes, one part | 108 s | 43 s |
+
+Phone to phone also needs a receiver that listens for the format phones send, which
+this app does not have yet.
 
 ## Running it
 

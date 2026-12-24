@@ -9,6 +9,7 @@ import com.dweekly.cyrinx.chat.ChatEnvelopeError
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
+import com.dweekly.cyrinx.chat.ChatPicture
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.SimulatedChatPair
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -101,11 +103,43 @@ class ChatViewModel(
     private val liveBench: LiveChatBench? = null,
     private val liveResultWriter: (name: String, json: String) -> Boolean = { _, _ -> false },
     private val liveLog: (String) -> Unit = {},
+    /** Whether the system's own decoder can show a received picture. */
+    canDecodePicture: (ChatPicture) -> Boolean = ChatPictureImages::canDecode,
 ) : ViewModel() {
     private val ownedScope: CoroutineScope = scope
     private val timeSourceRef: VirtualTimeSource = timeSource
 
     private val _uiState = MutableStateFlow(ChatUiState())
+    /**
+     * This client's own outgoing-message `sequence` counter, mirrored locally
+     * because [ChatTransportClient.send] returns only `messageIdHex`
+     * (CONTRACT.md section 1.8), never the assigned `sequence` -- so
+     * [sendMessage] cannot read it off the send() result the way it reads
+     * `idHex`. DECISION (not pinned by any brief available to this lane):
+     * starts at `1` and increments by exactly `1` per ACCEPTED `send()` (the
+     * increment below only runs after `client.send(body)` has already
+     * returned successfully), mirroring CONTRACT.md section 2's own pinned
+     * "Outgoing sequence assignment" rule for the transport's real counter
+     * exactly -- both start at 1 and increment once per accepted send(), and
+     * this sample has no reconnection-scope reset (CONTRACT.md section 2:
+     * "there is no reconnection-scope reset in this sample") and only ever
+     * calls `send()` through this one client (see this class's own doc
+     * comment: "the design brief's product scope is a single local device's
+     * view of one conversation"), so nothing else can advance the transport's
+     * real counter out from under this mirror. [AtomicLong] because
+     * [sendMessage] launches a new coroutine per call on [ownedScope], which
+     * MAY run on a multi-threaded dispatcher (matches
+     * SimulatedChatTransportClient's own "[scope] ... MAY be backed by a
+     * genuinely multi-threaded dispatcher" note) -- though in practice
+     * chatkit's own per-client `commandInFlight` guard already serializes
+     * concurrent `send()` attempts to at most one accepted call at a time, so
+     * this is defense in depth, not the only thing preventing a race. */
+    private val nextOutgoingSequence = AtomicLong(1L)
+    private val pictures =
+        ChatPictures(
+            ownedScope, _uiState, { transportClient }, canDecodePicture, timeSourceRef::nowMs,
+            onAccepted = { nextOutgoingSequence.getAndIncrement() },
+        )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     /** `null` when [ChatLaunchConfig.simulated] is `false` -- the live SDK
@@ -171,32 +205,6 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * This client's own outgoing-message `sequence` counter, mirrored locally
-     * because [ChatTransportClient.send] returns only `messageIdHex`
-     * (CONTRACT.md section 1.8), never the assigned `sequence` -- so
-     * [sendMessage] cannot read it off the send() result the way it reads
-     * `idHex`. DECISION (not pinned by any brief available to this lane):
-     * starts at `1` and increments by exactly `1` per ACCEPTED `send()` (the
-     * increment below only runs after `client.send(body)` has already
-     * returned successfully), mirroring CONTRACT.md section 2's own pinned
-     * "Outgoing sequence assignment" rule for the transport's real counter
-     * exactly -- both start at 1 and increment once per accepted send(), and
-     * this sample has no reconnection-scope reset (CONTRACT.md section 2:
-     * "there is no reconnection-scope reset in this sample") and only ever
-     * calls `send()` through this one client (see this class's own doc
-     * comment: "the design brief's product scope is a single local device's
-     * view of one conversation"), so nothing else can advance the transport's
-     * real counter out from under this mirror. [AtomicLong] because
-     * [sendMessage] launches a new coroutine per call on [ownedScope], which
-     * MAY run on a multi-threaded dispatcher (matches
-     * SimulatedChatTransportClient's own "[scope] ... MAY be backed by a
-     * genuinely multi-threaded dispatcher" note) -- though in practice
-     * chatkit's own per-client `commandInFlight` guard already serializes
-     * concurrent `send()` attempts to at most one accepted call at a time, so
-     * this is defense in depth, not the only thing preventing a race. */
-    private val nextOutgoingSequence = AtomicLong(1L)
-
     /** Applies one consumed [ChatEvent] via [ChatProjection.reduce] and records
      * the resulting projection to [modelTraceRecorder] (if attached). Uses
      * [MutableStateFlow.update]'s compare-and-swap loop (not a plain `.value =`
@@ -207,9 +215,17 @@ class ChatViewModel(
      * `update` actually committed (its LAST invocation, by construction of
      * `MutableStateFlow.update`'s retry loop), never once per retry. */
     private fun applyEvent(event: ChatEvent) {
+        val onlyPictures = pictures.handle(event)
         var committed: ChatUiState? = null
         _uiState.update { current ->
-            val next = ChatProjection.reduce(current, event)
+            val reduced = ChatProjection.reduce(current, event)
+            // A picture's own messages get no row, and their statuses are not strays.
+            val next =
+                if (onlyPictures) {
+                    reduced.copy(messages = current.messages, droppedStatusUpdates = current.droppedStatusUpdates)
+                } else {
+                    reduced
+                }
             committed = next
             next
         }
@@ -249,6 +265,27 @@ class ChatViewModel(
         ownedScope.launch { send(ChatContent.Contact(contact)) }
     }
 
+    /** Makes a picture ready off the main thread, then queues it. [prepare] gives null when the original
+     * cannot be opened, or not made small enough. */
+    fun sendPicture(prepare: () -> ChatPicture?) {
+        ownedScope.launch(Dispatchers.IO) {
+            val picture = prepare()
+            if (picture != null) sendPicture(picture) else _uiState.update { it.copy(transientError = "This picture can't be sent.") }
+        }
+    }
+
+    /** Queues a picture; its row in [ChatUiState.pictureRows] shows how it goes. */
+    internal fun sendPicture(picture: ChatPicture) {
+        val queued = pictures.send(picture)
+        _uiState.update { it.copy(transientError = if (queued) null else "Too many unfinished pictures. Stop one first.") }
+    }
+
+    fun cancelPicture(rowId: String) = pictures.cancel(rowId)
+
+    fun resumePicture(rowId: String) = pictures.resume(rowId)
+
+    fun sendPictureToCurrentPeer(rowId: String) = pictures.sendToCurrentPeer(rowId)
+
     /** The composer's send; returns the accepted message id, or null when refused. */
     internal suspend fun send(body: String): String? = if (body.isEmpty()) null else send(ChatContent.Text(body))
 
@@ -256,7 +293,7 @@ class ChatViewModel(
         val client = transportClient ?: return null
         run {
             try {
-                val idHex = client.send(content)
+                val idHex = pictures.command.withLock { client.send(content) }
                 // Only advances after client.send() has already returned
                 // successfully -- see [nextOutgoingSequence]'s doc comment for
                 // why this mirrors, rather than reads, the transport's own

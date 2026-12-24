@@ -40,4 +40,8 @@ interface ChatTransportClient {
     suspend fun send(body: String): String = send(ChatContent.Text(body))
 
     suspend fun cancelSend(messageIdHex: String)
+
+    /** The peer of the current connection, when the transport chose it itself (the live link does).
+     * Null otherwise: the peer is then the one [connect] named. */
+    val connectedPeerIdHex: String? get() = null
 }

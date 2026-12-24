@@ -379,7 +379,7 @@ class LiveChatTransportClientTest {
     fun anOversizeLinkMessageIsDroppedBeforeDecoding() = runTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
-        port.mailbox += 1L to ByteArray(ChatEnvelopeCodec.MAX_ENVELOPE_LEN + 1) { 1 }
+        port.mailbox += 1L to ByteArray(ChatEnvelopeCodec.MAX_ANY_ENVELOPE_LEN + 1) { 1 }
         client.pumpOnce()
         assertEquals(mapOf("oversize" to 1), client.diagnostics().droppedEnvelopes)
         client.stop()

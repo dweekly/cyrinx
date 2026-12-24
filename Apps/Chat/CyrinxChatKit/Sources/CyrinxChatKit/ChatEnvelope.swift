@@ -36,6 +36,10 @@ public struct ChatEnvelope: Equatable, Sendable {
     public static let kindText: UInt8 = 0x01
     /// `0x02` = a contact card (ENVELOPE.md §11).
     public static let kindContact: UInt8 = 0x02
+    /// `0x03` = one part of a picture (ENVELOPE.md §12).
+    public static let kindPicturePart: UInt8 = 0x03
+    /// `0x04` = what the receiver kept of a picture (ENVELOPE.md §13).
+    public static let kindPictureStatus: UInt8 = 0x04
 
     /// `messageId` width in bytes (ENVELOPE.md §1.1, offset 3): a 128-bit
     /// opaque ID, always present.
@@ -62,7 +66,11 @@ public struct ChatEnvelope: Equatable, Sendable {
     /// (Apps/Chat/README.md "Scope").
     public static let maxBodyLength = 2048
 
-    /// Maximum possible encoded envelope size, per ENVELOPE.md §4:
+    /// The largest encoded envelope of any kind: a picture part.
+    public static let maxAnyEncodedLength =
+        maxEncodedLength - maxBodyLength + ChatPicturePart.headerLength + ChatPicturePart.maxDataLength
+
+    /// The largest encoded text, per ENVELOPE.md §4:
     /// `version(1) + kind(1) + flags(1) + messageId(16) + replyToId(16)
     /// + senderIdLen(1) + senderId(32 max) + sequence(8) + bodyLen(2)
     /// + body(2048 max) = 2126 bytes`. The `body_max_2048` golden vector
@@ -272,10 +280,11 @@ public enum ChatEnvelopeCodec {
 
         // Step 11: the body by kind (ENVELOPE.md §2.11).
         let content: ChatContent
-        if kind == ChatEnvelope.kindContact {
-            content = .contact(try ChatContact.decode(bodyBytes))
-        } else {
-            content = .text(try strictUTF8(bodyBytes))
+        switch kind {
+        case ChatEnvelope.kindContact: content = .contact(try ChatContact.decode(bodyBytes))
+        case ChatEnvelope.kindPicturePart: content = .picturePart(try ChatPicturePart.decode(bodyBytes))
+        case ChatEnvelope.kindPictureStatus: content = .pictureStatus(try ChatPictureStatus.decode(bodyBytes))
+        default: content = .text(try strictUTF8(bodyBytes))
         }
 
         // Step 12: no trailing bytes (ENVELOPE.md §2.12).

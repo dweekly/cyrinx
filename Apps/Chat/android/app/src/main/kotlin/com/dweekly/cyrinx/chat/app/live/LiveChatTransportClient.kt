@@ -191,6 +191,9 @@ class LiveChatTransportClient(
         }
     }
 
+    override val connectedPeerIdHex: String?
+        get() = synchronized(lock) { connectionPeer?.let(::hex32) }
+
     override suspend fun disconnect() {
         val drain =
             synchronized(lock) {
@@ -411,7 +414,7 @@ class LiveChatTransportClient(
             dropped[cause] = (dropped[cause] ?: 0) + 1
         }
         if (terminal) return drop("afterDisconnect")
-        if (bytes.size > ChatEnvelopeCodec.MAX_ENVELOPE_LEN) return drop("oversize")
+        if (bytes.size > ChatEnvelopeCodec.MAX_ANY_ENVELOPE_LEN) return drop("oversize")
         val envelope =
             try {
                 ChatEnvelopeCodec.decode(bytes)

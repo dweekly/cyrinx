@@ -330,6 +330,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         }
     }
 
+    public var connectedPeerIdHex: String? { lock.withLock { connectionPeer.map { Self.hex($0) } } }
+
     /// The connection state this client last emitted.
     public var connectionState: ChatConnectionState { lock.withLock { connection } }
 
@@ -503,7 +505,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private func deliver(_ bytes: [UInt8], transfer: UInt64) {
         func drop(_ cause: String) { diagnosticsState.droppedEnvelopes[cause, default: 0] += 1 }
         if terminal { return drop("afterDisconnect") }
-        guard bytes.count <= ChatEnvelope.maxEncodedLength else { return drop("oversize") }
+        guard bytes.count <= ChatEnvelope.maxAnyEncodedLength else { return drop("oversize") }
         let envelope: ChatEnvelope
         do {
             envelope = try ChatEnvelopeCodec.decode(Data(bytes))

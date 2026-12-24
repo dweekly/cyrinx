@@ -27,9 +27,15 @@ public protocol ChatTransportClient {
     /// §1.5). The returned string is the new message's `messageIdHex`.
     func send(content: ChatContent) async throws -> String
     func cancelSend(messageIdHex: String) async
+
+    /// The peer of the current connection, when the transport chose it itself (the live link does).
+    /// Nil otherwise: the peer is then the one `connect(toPeer:)` named.
+    var connectedPeerIdHex: String? { get }
 }
 
 extension ChatTransportClient {
+    public var connectedPeerIdHex: String? { nil }
+
     /// Sends a text.
     public func send(body: String) async throws -> String {
         try await send(content: .text(body))

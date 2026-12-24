@@ -66,8 +66,33 @@ struct DecodedFieldsJSON: Codable, Sendable {
     /// `18446744073709551615` round-trips exactly.
     let sequence: UInt64
     let body: String
-    /// Present for a contact card only.
+    /// Each is present for its own kind only.
     let contact: ContactFieldsJSON?
+    let picturePart: PicturePartJSON?
+    let pictureStatus: PictureStatusJSON?
+}
+
+struct PictureStatusJSON: Codable, Sendable {
+    let pictureIdHex: String
+    let state: String
+    let held: Int
+}
+
+struct PicturePartJSON: Codable, Sendable {
+    let pictureIdHex: String
+    let digestHex: String
+    let totalLength: Int
+    let offset: Int
+    let width: Int
+    let height: Int
+    let dataHex: String
+
+    var value: ChatPicturePart {
+        ChatPicturePart(
+            pictureId: Data(hexString: pictureIdHex), digest: Data(hexString: digestHex),
+            totalLength: totalLength, offset: offset, width: width, height: height,
+            data: Data(hexString: dataHex))
+    }
 }
 
 struct ContactFieldsJSON: Codable, Sendable {

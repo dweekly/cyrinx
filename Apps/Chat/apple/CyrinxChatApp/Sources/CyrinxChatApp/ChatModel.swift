@@ -75,7 +75,10 @@ public final class ChatModel {
     /// message row. Cleared at the start of every subsequent command
     /// attempt (the design brief's C3-29 test list names "send
     /// failure/retry" explicitly).
-    public private(set) var composerError: String?
+    public internal(set) var composerError: String?
+    /// Every picture of the conversation, sent and received. Not in `messages`, because one picture is
+    /// many messages; `conversationRows` puts the two together. See `ChatModel+Pictures.swift`.
+    public internal(set) var pictures: ChatPictureExchange
 
     /// The design brief's pinned initial `budget` value, factored out so
     /// both the stored property's initializer and any future reset path
@@ -118,7 +121,7 @@ public final class ChatModel {
     /// matching the transport's own documented contract), so no real data
     /// race is introduced -- only the compiler's inability to prove that
     /// through a non-`Sendable` existential is being asserted away.
-    private nonisolated(unsafe) let transport: any ChatTransportClient
+    nonisolated(unsafe) let transport: any ChatTransportClient
     /// Wall-clock-ms provider for `sentAtWallClockMs` on outgoing messages
     /// this model itself originates (see `send(_:)`). `ChatTransportClient`
     /// exposes no "now" accessor of its own (CONTRACT.md §1.8's protocol
@@ -146,7 +149,7 @@ public final class ChatModel {
     /// cleared whenever `connection` transitions to `disconnected` or back
     /// toward a fresh `connecting`/`connected` (stale guidance should not
     /// outlive the state that produced it).
-    private var connectedPeerIdHex: String?
+    private(set) var connectedPeerIdHex: String?
     /// Set once a `clientFailed` event is ever observed; never cleared.
     /// **DECISION (not pinned by the brief):** `clientFailed` signals a
     /// fatal client-level condition with no scripted recovery in any of
@@ -175,12 +178,21 @@ public final class ChatModel {
     /// (ENVELOPE.md §6's Reconciliation cross-reference) to desync them,
     /// this local mirror and the transport's own counter march in lockstep
     /// 1:1 for the lifetime of one model/transport pair.
-    private var nextOutgoingSequence: UInt64 = 1
+    var nextOutgoingSequence: UInt64 = 1
 
     /// Commands that wait for the transport to accept a message, and the newest status of every id no
     /// row has yet. The event stream can report a message, even its failure, before `send` learns its id.
-    private var sendsInFlight = 0
-    private var earlyStatuses: [String: ChatMessageDisplayStatus] = [:]
+    private(set) var sendsInFlight = 0
+    var earlyStatuses: [String: ChatMessageDisplayStatus] = [:]
+
+    /// True while a picture's message is being accepted by the transport.
+    var pictureCommandInFlight = false
+    var picturesConnected = false
+    /// Ids of the messages that carry pictures, so that a late status is not taken for a stray one.
+    var pictureMessageIds: Set<String> = []
+    var pictureTurns: Task<Void, Never>?
+    var pictureDecoding: Task<Void, Never>?
+    let canDecodePicture: @Sendable (ChatPicture) -> Bool
 
     /// Test/tooling-only observability hook: total events `apply(_:)` has
     /// processed. Not part of the design brief's pinned field list; exists
@@ -190,10 +202,18 @@ public final class ChatModel {
 
     public init(
         transport: any ChatTransportClient,
-        now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) }
+        now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) },
+        canDecodePicture: @escaping @Sendable (ChatPicture) -> Bool = { ChatPictureImages.decode($0) != nil }
     ) {
         self.transport = transport
         self.now = now
+        self.canDecodePicture = canDecodePicture
+        #if os(macOS)
+            let partLength = ChatPictureImages.macPartLength
+        #else
+            let partLength = ChatPictureImages.phonePartLength
+        #endif
+        pictures = ChatPictureExchange(partLength: partLength, sha256: ChatPictureImages.sha256)
     }
 
     // MARK: - Event consumption
@@ -246,6 +266,7 @@ public final class ChatModel {
     public func teardown() async {
         consumeTask?.cancel()
         consumeTask = nil
+        pictureTurns?.cancel()
         await transport.stop()
     }
 
@@ -301,14 +322,10 @@ public final class ChatModel {
     /// Sends any kind of message; see `send(_:)`.
     public func send(content: ChatContent) async {
         composerError = nil
-        sendsInFlight += 1
-        defer {
-            sendsInFlight -= 1
-            if sendsInFlight == 0 {
-                droppedStatusUpdates += earlyStatuses.count
-                earlyStatuses = [:]
-            }
-        }
+        // The transport takes one command at a time, and a picture's is over in a moment.
+        while pictureCommandInFlight { try? await Task.sleep(for: .milliseconds(5)) }
+        beginSend()
+        defer { endSend() }
         do {
             let messageIdHex = try await transport.send(content: content)
             guard let messageId = Data(hexString: messageIdHex) else {
@@ -329,6 +346,15 @@ public final class ChatModel {
         } catch {
             composerError = Self.composerErrorDescription(for: error)
         }
+    }
+
+    func beginSend() { sendsInFlight += 1 }
+
+    func endSend() {
+        sendsInFlight -= 1
+        guard sendsInFlight == 0 else { return }
+        droppedStatusUpdates += earlyStatuses.count
+        earlyStatuses = [:]
     }
 
     /// Requests cancellation of a still-in-flight outgoing message.
@@ -404,7 +430,7 @@ public final class ChatModel {
             budget = newBudget
             budgetObserved = true
         case .messageReceived(let message):
-            appendMessage(message)
+            if !receivePictureMessage(message) { appendMessage(message) }
         case .messageGap(let fromSequence, let toSequence):
             // CONTRACT.md §1.7/§2's "Gap surfacing (pinned)" -- C3-29
             // sequence amendment. ORCHESTRATOR PINS #3: "not an error; banner
@@ -421,6 +447,8 @@ public final class ChatModel {
         case .messageStatusChanged(let messageIdHex, let status):
             if let index = messages.firstIndex(where: { $0.id.hexString == messageIdHex }) {
                 messages[index].status = status
+            } else if updatePictureMessage(messageIdHex, status) {
+                break
             } else if sendsInFlight > 0 {
                 // Perhaps the message whose id `send` is about to learn.
                 earlyStatuses[messageIdHex] = status
@@ -433,6 +461,8 @@ public final class ChatModel {
             clientFailedReason = reason
         }
 
+        updatePictureConnection()
+        takePictureTurns()
         recomputeBanner()
         recordTraceLineIfNeeded(eventSeq: event.eventSeq)
     }
@@ -458,21 +488,17 @@ public final class ChatModel {
     /// sync) so `messages`' own in-place status mutations
     /// (`messageStatusChanged` above) are reflected here for free on next
     /// read, with no separate update path to forget.
+    ///
+    /// Pictures take their place the same way, after a caption at the same position.
     public var conversationRows: [ChatConversationRow] {
-        var noticesByPosition: [Int: [ChatMessageGapNotice]] = [:]
-        for notice in messageGapNotices {
-            noticesByPosition[notice.precedingMessageCount, default: []].append(notice)
-        }
+        let noticesByPosition = Dictionary(grouping: messageGapNotices, by: \.precedingMessageCount)
+        let picturesByPosition = Dictionary(grouping: pictures.rows, by: \.precedingMessageCount)
         var rows: [ChatConversationRow] = []
-        rows.reserveCapacity(messages.count + messageGapNotices.count)
-        for (index, message) in messages.enumerated() {
-            for notice in noticesByPosition[index] ?? [] {
-                rows.append(.messageGapNotice(notice))
-            }
-            rows.append(.message(message))
-        }
-        for notice in noticesByPosition[messages.count] ?? [] {
-            rows.append(.messageGapNotice(notice))
+        rows.reserveCapacity(messages.count + messageGapNotices.count + pictures.rows.count)
+        for position in 0...messages.count {
+            if position > 0 { rows.append(.message(messages[position - 1])) }
+            rows += (noticesByPosition[position] ?? []).map { .messageGapNotice($0) }
+            rows += (picturesByPosition[position] ?? []).map { .picture($0) }
         }
         return rows
     }

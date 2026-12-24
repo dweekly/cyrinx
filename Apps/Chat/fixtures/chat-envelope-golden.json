@@ -410,6 +410,226 @@
       "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef010203040506070800030101ff",
       "error": "invalidUtf8",
       "comment": "0xFF in a name."
+    },
+    {
+      "name": "picture_part_first",
+      "expect": "decode",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000a043da0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000000000104000001000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f10111213",
+      "decoded": {
+        "version": 1,
+        "kind": "picturePart",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 10,
+        "body": "",
+        "picturePart": {
+          "pictureIdHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "digestHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "totalLength": 1030,
+          "offset": 0,
+          "width": 1024,
+          "height": 1,
+          "dataHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f10111213"
+        }
+      },
+      "comment": "The smallest part that is not the last."
+    },
+    {
+      "name": "picture_part_last",
+      "expect": "decode",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000b0043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004000104000001ffd8ff00ffd9",
+      "decoded": {
+        "version": 1,
+        "kind": "picturePart",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 11,
+        "body": "",
+        "picturePart": {
+          "pictureIdHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "digestHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "totalLength": 1030,
+          "offset": 1024,
+          "width": 1024,
+          "height": 1,
+          "dataHex": "ffd8ff00ffd9"
+        }
+      },
+      "comment": "A short last part."
+    },
+    {
+      "name": "picture_status_holding",
+      "expect": "decode",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000c0015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0100000000",
+      "decoded": {
+        "version": 1,
+        "kind": "pictureStatus",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 12,
+        "body": "",
+        "pictureStatus": {
+          "pictureIdHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "state": "holding",
+          "held": 0
+        }
+      },
+      "comment": "Nothing kept."
+    },
+    {
+      "name": "picture_status_complete",
+      "expect": "decode",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000d0015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0200010000",
+      "decoded": {
+        "version": 1,
+        "kind": "pictureStatus",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 13,
+        "body": "",
+        "pictureStatus": {
+          "pictureIdHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "state": "complete",
+          "held": 65536
+        }
+      },
+      "comment": "The largest picture, kept."
+    },
+    {
+      "name": "picture_status_refused",
+      "expect": "decode",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000e0015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0300000000",
+      "decoded": {
+        "version": 1,
+        "kind": "pictureStatus",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 14,
+        "body": "",
+        "pictureStatus": {
+          "pictureIdHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "state": "refused",
+          "held": 0
+        }
+      },
+      "comment": "Thrown away."
+    },
+    {
+      "name": "reject_picture_part_oversize",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607087d3e",
+      "error": "oversizeBody",
+      "comment": "bodyLen one over the largest part, with no body bytes."
+    },
+    {
+      "name": "reject_picture_part_header_cut",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef0102030405060708003ca0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000004060000040001040000",
+      "error": "truncated",
+      "comment": "60 bytes."
+    },
+    {
+      "name": "reject_picture_part_no_data",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef0102030405060708003da0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004000104000001",
+      "error": "malformed",
+      "comment": "A header alone."
+    },
+    {
+      "name": "reject_picture_part_format",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004000204000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Format 2."
+    },
+    {
+      "name": "reject_picture_part_total_zero",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000000000000000104000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Total 0."
+    },
+    {
+      "name": "reject_picture_part_total_over",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000100010000fffb0104000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Total 65,537, with data that reaches its end."
+    },
+    {
+      "name": "reject_picture_part_offset_at_end",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004060104000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Offset equal to the total."
+    },
+    {
+      "name": "reject_picture_part_offset_huge",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406ffffffff0104000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Offset 2^32 - 1, negative as an i32."
+    },
+    {
+      "name": "reject_picture_part_past_end",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004010104000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Data one byte past the total."
+    },
+    {
+      "name": "reject_picture_part_small",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000000000104000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Under 1,024 bytes and not the last."
+    },
+    {
+      "name": "reject_picture_part_width_zero",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004000100000001ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Width 0."
+    },
+    {
+      "name": "reject_picture_part_height_over",
+      "expect": "error",
+      "bytes_hex": "0103000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080043a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000406000004000104000401ffd8ff00ffd9",
+      "error": "malformed",
+      "comment": "Height 1025."
+    },
+    {
+      "name": "reject_picture_status_cut",
+      "expect": "error",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080014a0a1a2a3a4a5a6a7a8a9aaabacadaeaf01000004",
+      "error": "truncated",
+      "comment": "20 bytes."
+    },
+    {
+      "name": "reject_picture_status_long",
+      "expect": "error",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080016a0a1a2a3a4a5a6a7a8a9aaabacadaeaf010000040000",
+      "error": "oversizeBody",
+      "comment": "22 bytes."
+    },
+    {
+      "name": "reject_picture_status_state",
+      "expect": "error",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0000000400",
+      "error": "malformed",
+      "comment": "State 0."
+    },
+    {
+      "name": "reject_picture_status_held_over",
+      "expect": "error",
+      "bytes_hex": "0104000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080015a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0100010001",
+      "error": "malformed",
+      "comment": "65,537 bytes held."
     }
   ]
 }

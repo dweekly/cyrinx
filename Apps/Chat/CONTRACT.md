@@ -192,7 +192,7 @@ sealed class ChatMessageDisplayStatus {
 | `id` | opaque bytes (128-bit) | Same value as the envelope's `messageId`. |
 | `sequence` | `UInt64` / `Long` | The envelope's `sequence` field (`ENVELOPE.md` §1.2): nonzero, sender-local, strictly increasing within the sending client's current connection scope (see §2's outgoing-sequence-assignment rule below). This — not `sentAtWallClockMs` — is the real cross-message ordering evidence; see `ENVELOPE.md` §6. |
 | `direction` | `incoming \| outgoing` | |
-| `content` | `ChatContent` | What the message carries: `text(String)` or `contact(ChatContact)` (`ENVELOPE.md` §11). |
+| `content` | `ChatContent` | What the message carries: `text(String)`, `contact(ChatContact)` (`ENVELOPE.md` §11), `picturePart(ChatPicturePart)` (§12) or `pictureStatus(ChatPictureStatus)` (§13). The last two never become a row in the message list: `ChatPictureExchange` in each kit turns them into one row for each picture. |
 | `body` | `String` | Derived: the text of a text message, empty for every other kind. |
 | `senderPeerIdHex` | `String` | Lowercase hex. |
 | `sentAtWallClockMs` | `Int64` / `Long` | **Display metadata only — see `ENVELOPE.md` §6. Peer clocks are not synchronized; never use this for cross-peer ordering.** |
@@ -1033,6 +1033,11 @@ Swift: `enum ChatAccessibilityID`. Kotlin: `object ChatTestTags`.
 | `contactSendButton` | `chat.contactSendButton` |
 | `contactCard` | `chat.contactCard` |
 | `contactSaveButton` | `chat.contactSaveButton` |
+| `pictureButton` | `chat.pictureButton` |
+| `pictureRow` | `chat.pictureRow` |
+| `pictureStatus` | `chat.pictureStatus` |
+| `pictureStopButton` | `chat.pictureStopButton` |
+| `pictureContinueButton` | `chat.pictureContinueButton` |
 
 Launch/instrumentation arguments:
 

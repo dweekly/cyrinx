@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatPicture
 import com.dweekly.cyrinx.chat.ChatTestTags
 
 /**
@@ -39,7 +40,16 @@ import com.dweekly.cyrinx.chat.ChatTestTags
  * draft never loses it to a transient state change.
  */
 @Composable
-fun Composer(text: String, onTextChange: (String) -> Unit, enabled: Boolean, onSend: () -> Unit, onSendContact: (ChatContact) -> Unit, modifier: Modifier = Modifier) {
+fun Composer(
+    text: String,
+    onTextChange: (String) -> Unit,
+    enabled: Boolean,
+    onSend: () -> Unit,
+    onSendContact: (ChatContact) -> Unit,
+    onOpeningPicker: () -> Unit,
+    onSendPicture: (prepare: () -> ChatPicture?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val canSend = enabled && text.isNotEmpty()
     var showsContactForm by rememberSaveable { mutableStateOf(false) }
     if (showsContactForm) {
@@ -56,6 +66,7 @@ fun Composer(text: String, onTextChange: (String) -> Unit, enabled: Boolean, onS
         ) {
             Icon(Icons.Filled.PersonAdd, contentDescription = "Send your contact card")
         }
+        PictureButton(enabled = enabled, onOpeningPicker = onOpeningPicker, onSend = onSendPicture)
         OutlinedTextField(
             value = text,
             onValueChange = onTextChange,
