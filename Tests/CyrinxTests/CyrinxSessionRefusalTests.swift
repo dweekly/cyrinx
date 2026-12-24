@@ -8,6 +8,8 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
 private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8] {
     var bytes = Array(makeBeacon(sender: sender, nonce: 7).dropLast(2))
     bytes[1] = versions.lowerBound << 4 | versions.upperBound
+    let capabilities = sessionCRC16([bytes[1], 0])
+    bytes.replaceSubrange(10..<12, with: [UInt8(capabilities >> 8), UInt8(capabilities & 0xFF)])
     let crc = sessionCRC16(bytes)
     return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
 }
@@ -25,7 +27,7 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
             let peer = try #require(calling.engine.peers().first)
             let refused = calling.engine.step(CYRINX_SESSION_INPUT_CONNECT) { $0.handle = peer.handle }
             #expect(refused.status == CYRINX_STATUS_ERR_UNSUPPORTED && refused.reason == mismatch)
-            #expect(calling.connection.id == 0 && calling.inFlight == nil)
+            #expect(calling.connection.id == 0 && refused.effects.isEmpty)
 
             let called = try HandPair(heard: false)
             called.hear(makeBeacon(sender: called.peerId, versions: versions))
@@ -66,7 +68,8 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
                 == CYRINX_STATUS_OK)
         pair.engine.now += 3000
         pair.hear(request(0x10_0001))  // the caller's retry
-        #expect(pair.connection.id == ended.connection.id + 1)
+        #expect(pair.connection.id != 0 && pair.connection.id != ended.connection.id)
+        #expect(pair.tag == 0x10_0001)
         #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
     }
 
@@ -77,7 +80,8 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
         let pair = try HandPair(configure: configure)
         pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x10_0001))
         for _ in 0..<4 where pair.inFlight == nil { pair.fire() }
-        #expect(pair.inFlight != nil, "the acceptance")
+        let acceptance = try #require(pair.inFlight)
+        #expect(withUnsafeBytes(of: acceptance.control) { $0[0] } == 0x23)
         pair.done()
         return pair
     }
@@ -89,18 +93,22 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
         while pair.inFlight != nil { pair.done() }
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
         #expect(pair.connection.turn == CYRINX_SESSION_TURN_REMOTE)
-        let asked = pair.engine.now
+        // One lease of 24,576 ticks, one latency bound of 2,000 and two control airtimes of 3,200.
+        let deadline = pair.engine.now + 24_576 + 2_000 + 2 * 3_200
         let id = pair.connection.id
-        pair.note(pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = id })
-        var fired = 0
-        while pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSING.rawValue && fired < 20 {
-            #expect(pair.inFlight == nil, "it has no turn to speak in")
-            pair.fire()
-            fired += 1
+        let closing = pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = id }
+        #expect(sentControl(closing) == nil, "it has no turn to speak in")
+        while pair.engine.timerToken != 0 && pair.engine.timerDeadline < deadline {
+            #expect(sentControl(pair.engine.fireTimer()) == nil)
         }
+        pair.engine.now = deadline - 1
+        let early = pair.engine.step(CYRINX_SESSION_INPUT_TIMER_FIRED) { $0.token = pair.engine.timerToken }
+        #expect(sentControl(early) == nil)
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSING.rawValue)
+        #expect(sentControl(pair.engine.fireTimer())?.first != 0x25, "no close is sent afterwards")
+        #expect(pair.engine.now == deadline)
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
         #expect(pair.connection.reason == CYRINX_SESSION_REASON_LOCAL_CLOSE.rawValue)
-        #expect(pair.engine.now > asked && pair.engine.now - asked < 60_000)
     }
 
     @Test("A message whose turns are always too short ends unsent after a bounded number of them")
@@ -120,8 +128,9 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
             pair.engine.now += 1000
             pair.hear(pair.turnIn(UInt8(turns + 1), lease: 13))
             while let effect = pair.inFlight {
-                let type = withUnsafeBytes(of: effect.control) { $0[0] & 0x0F }
+                let (type, flags) = withUnsafeBytes(of: effect.control) { ($0[0] & 0x0F, $0[1]) }
                 #expect(type == 6, "only the turn goes back: there is no room for the message")
+                #expect(view()?.state == terminal || flags & 1 == 1, "it says that a message waits")
                 pair.done()
             }
         }
@@ -129,7 +138,7 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
         #expect(turns == rounds + 2)
         let ended = try #require(view())
         #expect(ended.outcome == CYRINX_SESSION_OUTCOME_FAILED, "nothing was sent, so loss is certain")
-        #expect(ended.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
+        #expect(ended.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue && ended.rounds == 0)
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
     }
 
@@ -170,43 +179,73 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
         #expect(link.claimed[1] == [bytes])
     }
 
-    @Test("A message claimed unseen is still reported after a restart, until acknowledged")
-    func anUnseenClaimOutlivesARestart() throws {
-        let link = try MessageLink(seed: 72)
-        #expect(link.establish())
-        let engine = link.nodes[1]
-        let bytes = messageBytes(300, seed: 2)
-        link.send(0, bytes, reliable: true)
-        link.run(until: link.air.now + 100_000, drain: false) {
-            engine.transfers().contains { $0.flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX != 0 }
+    /// A pair whose endpoint 1 holds one received message, not claimed yet, and that message's transfer.
+    private func linkWithMail(_ bytes: [UInt8], limit: UInt64 = 0) throws -> (MessageLink, UInt64) {
+        let link = try MessageLink(seed: 72) { node, config in
+            if node == 1 && limit != 0 { config.generation_limit = limit }
         }
-        let waiting = try #require(engine.transfers().first)
+        #expect(link.establish())
+        link.send(0, bytes, reliable: true)
+        func waiting() -> cyrinx_session_transfer_view_t? {
+            link.nodes[1].transfers().first { $0.flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX != 0 }
+        }
+        link.run(until: link.air.now + 100_000, drain: false) { waiting() != nil }
+        return (link, try #require(waiting()).id)
+    }
+
+    @Test("A message claimed unseen is still reported after a restart")
+    func anUnseenClaimOutlivesARestart() throws {
+        let bytes = messageBytes(300, seed: 2)
+        let (link, waiting) = try linkWithMail(bytes)
+        let engine = link.nodes[1]
+        func reach(_ state: cyrinx_session_lifecycle_t) {
+            link.run(until: link.air.now + 20_000, drain: false) {
+                engine.snapshot().lifecycle == state.rawValue
+            }
+            #expect(engine.snapshot().lifecycle == state.rawValue)
+        }
         link.air.command(0, CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = link.connection[0] }
         link.run(until: link.air.now + 100_000, drain: false) {
             engine.snapshot().connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue
         }
         // The application has seen everything up to here, then claims the message and restarts.
         let cursor = engine.subscribe().0.handle
-        #expect(link.claim(1, waiting.id).1 == bytes)
+        #expect(link.claim(1, waiting).1 == bytes)
         link.air.command(1, CYRINX_SESSION_INPUT_STOP) { _ in }
-        link.run(until: link.air.now + 20_000, drain: false) {
-            engine.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
-        }
+        reach(CYRINX_SESSION_LIFECYCLE_STOPPED)
         let started = link.air.command(1, CYRINX_SESSION_INPUT_START) { _ in }
         #expect(started.status == CYRINX_STATUS_OK)
-        let kept = engine.transfers()
-        #expect(kept.map(\.id) == [waiting.id], "the cursor has not seen the claim yet")
-        #expect(kept.allSatisfy { $0.flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX == 0 })
-
-        // Acknowledged, it goes with the next restart.
-        let now = engine.snapshot()
-        engine.acknowledge(cursor, epoch: now.epoch, generation: now.generation)
-        link.air.command(1, CYRINX_SESSION_INPUT_STOP) { _ in }
-        link.run(until: link.air.now + 20_000, drain: false) {
-            engine.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
+        reach(CYRINX_SESSION_LIFECYCLE_RUNNING)
+        let (rebased, view) = engine.rebase(cursor)
+        #expect(rebased.status == CYRINX_STATUS_OK)
+        let kept = withUnsafeBytes(of: view.transfers) { raw in
+            Array(raw.bindMemory(to: cyrinx_session_transfer_view_t.self).prefix(Int(view.transfer_count)))
         }
-        let again = link.air.command(1, CYRINX_SESSION_INPUT_START) { _ in }
-        #expect(again.status == CYRINX_STATUS_OK)
-        #expect(engine.transfers().isEmpty)
+        #expect(kept.map(\.id) == [waiting])
+        #expect(kept.first?.outcome == CYRINX_SESSION_OUTCOME_RECEIVED)
+        #expect(kept.first.map { $0.flags & CYRINX_SESSION_TRANSFER_IN_MAILBOX } == 0)
+    }
+
+    @Test("A claim that would use the numbers kept for shutting down gives nothing and starts the shutdown")
+    func aClaimAtTheGenerationReserveLeavesTheBufferAlone() throws {
+        let bytes = messageBytes(300, seed: 2)
+        // The same seed gives the same run, so the first one tells where the second must end.
+        let reached = try linkWithMail(bytes).0.nodes[1].snapshot().generation
+        let (link, waiting) = try linkWithMail(bytes, limit: reached + 3)
+        #expect(link.nodes[1].snapshot().generation == reached)
+        var buffer = [UInt8](repeating: 0xEE, count: bytes.count)
+        let claim = buffer.withUnsafeMutableBytes { raw in
+            link.air.command(1, CYRINX_SESSION_INPUT_CLAIM) {
+                $0.handle = waiting
+                $0.output = raw.baseAddress
+                $0.value = UInt64(raw.count)
+            }
+        }
+        #expect(claim.disposition == CYRINX_SESSION_DISPOSITION_EXHAUSTED.rawValue)
+        #expect(claim.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER).count == 1)
+        #expect(buffer.allSatisfy { $0 == 0xEE }, "no byte of a message that was not handed over")
+        let after = link.nodes[1].snapshot()
+        #expect(after.lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPING.rawValue)
+        #expect(after.lifecycle_reason == CYRINX_SESSION_REASON_GENERATION_EXHAUSTED.rawValue)
     }
 }

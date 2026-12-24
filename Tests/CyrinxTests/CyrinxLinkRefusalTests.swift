@@ -2,7 +2,7 @@ import CCyrinx
 import Foundation
 import Testing
 
-/// Commands a connected link cannot carry out. A coverage run found that no test reached these answers.
+/// Commands a connected link cannot carry out, and what a stop cannot save. No test reached these before.
 @Suite("Live link: refused commands")
 struct CyrinxLinkRefusalTests {
     private func rejection(_ end: LinkEndpoint, _ command: UInt64) -> cyrinx_link_event_t? {
@@ -52,5 +52,37 @@ struct CyrinxLinkRefusalTests {
         #expect(stopped)
         #expect(rejection(pair.a, early)?.reason == CYRINX_LINK_REASON_LIFECYCLE)
         #expect(rejection(pair.a, early)?.status == CYRINX_STATUS_ERR_BUSY)
+    }
+
+    @Test(
+        "Stopping with both mailboxes full keeps what fits and reports the other message as lost, once",
+        arguments: [false, true])
+    func stopWithFullMailboxes(slotFreed: Bool) throws {
+        let pair = try makeLinkPair(seed: 11, configureB: { $0.mailbox_capacity = 1 })
+        try #require(CyrinxLinkEventTests.connect(pair))
+        pair.a.send([1])
+        pair.a.send([2])
+        try #require(
+            pair.run(seconds: 200) { pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 2 })
+        let inbound = CYRINX_LINK_DIRECTION_INBOUND
+        let first = try #require(pair.b.terminal(direction: inbound).first)
+        #expect(pair.b.terminal(direction: inbound).count == 1, "the second waits for the mailbox")
+        if slotFreed { #expect(pair.b.claim(first.transfer) == [1]) }
+        pair.b.stop()
+        let stopped = pair.run(seconds: 20) {
+            pair.b.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
+        }
+        #expect(stopped)
+        let ends = pair.b.terminal(direction: inbound)
+        try #require(ends.count == 2, "each message ends once")
+        if slotFreed {
+            #expect(ends[1].outcome == CYRINX_LINK_OUTCOME_RECEIVED)
+            #expect(pair.b.claim(ends[1].transfer) == [2])
+        } else {
+            #expect(ends[1].outcome == CYRINX_LINK_OUTCOME_FAILED)
+            #expect(ends[1].reason == CYRINX_LINK_REASON_STOPPED)
+            #expect(pair.b.claim(ends[1].transfer) == nil)
+            #expect(pair.b.claim(first.transfer) == [1], "what was in the mailbox outlives the stop")
+        }
     }
 }
