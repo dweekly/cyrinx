@@ -276,6 +276,17 @@ def main():
                 raise
         else:
             raise RuntimeError("a corpus row with false for a count of 0 was reported as reproduced")
+        # A field only one side has is the one named, not the first field that happens to match.
+        short = replay.canonical(complete)
+        del short["blocks_ok"]
+        corpus.write_text(json.dumps({"schema": replay.CORPUS_SCHEMA, "manifest_sha256": "0" * 64, "rows": [short]}))
+        try:
+            replay.compare_corpus(corpus, dict(good, results=[complete]), manifest, list(cases.values()))
+        except ValueError as error:
+            if "committed only [], observed only ['blocks_ok']" not in str(error):
+                raise
+        else:
+            raise RuntimeError("a corpus row with a missing field was reported as reproduced")
         # Every generated replay must be in the replay list as the generator makes it.
         spec = importlib.util.spec_from_file_location("generate", root / "scripts/generate-conformance-replays.py")
         generate = importlib.util.module_from_spec(spec)

@@ -724,6 +724,10 @@ def compare_corpus(path, report, manifest, cases):
         missing, extra = sorted(committed.keys() - observed.keys()), sorted(observed.keys() - committed.keys())
         raise ValueError(f"corpus {path.name}: results differ in kind; not run {missing[:3]}, not committed {extra[:3]}")
     for key, row in observed.items():
+        if row.keys() != committed[key].keys():
+            raise ValueError(f"corpus {path.name}: {'/'.join(key)}: fields differ; committed only "
+                             f"{sorted(committed[key].keys() - row.keys())}, observed only "
+                             f"{sorted(row.keys() - committed[key].keys())}")
         for field, value in committed[key].items():
             tolerance = tolerances[key[2]].get(field, {}).get("tolerance")
             # JSON tells true from 1 and false from 0, and so must this: a number is never a boolean.
@@ -732,7 +736,7 @@ def compare_corpus(path, report, manifest, cases):
                 same = numeric and abs(row[field] - value) <= tolerance
             else:
                 same = row.get(field) == value and type(row.get(field)) is type(value)
-            if not same or row.keys() != committed[key].keys():
+            if not same:
                 raise ValueError(f"corpus {path.name}: {'/'.join(key)}: {field}: committed {value}, "
                                  f"observed {row.get(field)}")
     return len(observed)
@@ -772,7 +776,7 @@ def execute(args, report, controls=()):
     report["tier"] = "retained" if any("archive" in case for case in cases) else "digital"
     if not cases:
         raise ValueError("empty replay selection")
-    report["provenance_not_recorded"] = provenance_summary(cases)
+    report["provenance_not_recorded"] = {}  # of the recordings read so far
     kotlin = os.environ.get("KOTLINC") or shutil.which("kotlinc") or (
         "/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc")
     java = os.environ.get("JAVA_HOME")
@@ -794,6 +798,7 @@ def execute(args, report, controls=()):
             # Staged by position: names that differ only in case would share a file on macOS.
             path = build / f"input-{index:03d}.f32"
             pcm = fixture_bytes(case, args.archive)
+            report["provenance_not_recorded"].update(provenance_summary([case]))
             path.write_bytes(pcm)
             windows[case["name"]] = path
             expected[case["name"]] = expectation(case, manifest, pcm)
