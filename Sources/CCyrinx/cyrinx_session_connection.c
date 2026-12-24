@@ -25,6 +25,17 @@
 #include "cyrinx_session_wire.h"
 
 #define MAX_REQUEST_DEFERRALS 3u
+/* Turn numbers run from 1 to 255 and a responder tells newer from older over
+ * half of them: once it has missed more it takes no grant any more, so an
+ * initiator gives up there. A return held back that long, and decoded a
+ * latency bound (fewer than 64 turns, below) later, still cannot meet its own
+ * number again. */
+#define MAX_UNANSWERED_TURNS 127u
+/* The responder tells newer from older over half the numbers. A late copy
+ * arrives within one latency bound, so each block of numbers takes longer
+ * than that, and 127 turns always span a whole block. Real turns take over a
+ * second each, so this holds nothing back. */
+#define TURN_NUMBER_BLOCK 32u
 
 static bool terminal(uint32_t state) {
     return state == CYRINX_SESSION_CONNECTION_CLOSED || state == CYRINX_SESSION_CONNECTION_FAILED;
@@ -158,6 +169,8 @@ static session_connection_t *open_connection(cyrinx_session_engine_t *session, c
     conn->association = association;
     conn->last_heard = session->now;
     conn->reclaim_at = UINT64_MAX;
+    conn->turn_began = UINT64_MAX;
+    conn->answers_after = UINT64_MAX;
     return conn;
 }
 
@@ -593,6 +606,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         session_connection_heard(session);
         conn->turn_sequence = turn->sequence;
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
+        conn->turn_began = session->now;
         /* Never longer than our own configured lease, whatever the grant says. */
         uint64_t lease = (uint64_t)turn->arg * SESSION_WIRE_LEASE_UNIT;
         conn->lease_end = session_add_ticks(
@@ -615,6 +629,8 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     }
     session_connection_heard(session);
     conn->turn = CYRINX_SESSION_TURN_LOCAL;
+    conn->turn_began = session->now;
+    conn->unanswered = 0;
     conn->reclaim_at = UINT64_MAX;
     conn->confirmed = true; /* the responder is active: messages may follow (C3-19) */
     conn->peer_pending = (turn->arg & SESSION_RETURN_PENDING) != 0;
@@ -684,6 +700,17 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
+    bool dated = conn->answers_after != UINT64_MAX && conn->handed_at > session->msg.decoded_by;
+    if (type != SESSION_WIRE_CLOSE && !dated) {
+        /* The peer sent everything it composed in earlier turns before the
+         * handover that began this one, so all of that arrives within a
+         * latency bound of it. What arrives later answers this handover,
+         * however long the peer's link held it back. A turn that was
+         * reclaimed began with no such handover (#220). An earlier handover
+         * that already dates the answers to the last data frame stays. */
+        conn->handed_at = session->now;
+        conn->answers_after = session_add_ticks(conn->turn_began, session->turn_latency_ticks);
+    }
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
     effect->length = SESSION_WIRE_CONNECTION_SIZE;
@@ -752,6 +779,14 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
         (conn->data_turn || session->now >= conn->next_poll_at || session_transfer_grace(session))) {
+        if ((conn->turn_sequence + 1u) % TURN_NUMBER_BLOCK == 0) {
+            if (session->now < conn->numbers_from) {
+                conn->hold_until = conn->numbers_from;
+                conn->next_poll_at = conn->numbers_from;
+                return;
+            }
+            conn->numbers_from = session_add_ticks(session->now, session->turn_latency_ticks + 1u);
+        }
         conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
         if (conn->turn_sequence == 0) {
             conn->turn_sequence = 1;
@@ -919,9 +954,14 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         /* Lease plus latency are over: the responder is silent by its own
          * rule, so the turn is ours again. */
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
+        conn->turn_began = UINT64_MAX;
         conn->reclaim_at = UINT64_MAX;
         conn->next_poll_at = now;
         session->turns_reclaimed++;
+        if (++conn->unanswered >= MAX_UNANSWERED_TURNS) {
+            set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+            return;
+        }
         conn->peer_pending = true; /* unanswered: the next grant lends the full lease */
         session_transfer_turn_started(session);
     }

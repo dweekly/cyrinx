@@ -296,6 +296,30 @@ zero). Connection ids are unique within an epoch.
   one held or of a message that ended here. A stale receipt, a refused
   announcement or a block no announcement covers does not postpone the
   timeout, and a refused announcement does not prove the responder active.
+- **Turn numbers (the rule since #220).** They run from 1 to 255 and then
+  repeat, and a responder tells newer from older over half of them, 127. Two
+  rules keep an old frame from passing for a current turn. An initiator that
+  has reclaimed 127 turns since the last return it accepted ends the
+  connection (`LINK_TIMEOUT`): the responder may by then take its grants for
+  old ones, and a return held back any longer could meet its own number
+  again. And it spends more than one `turn_latency_ticks` on every 32 numbers,
+  so a copy still under way is never 127 turns old. Neither shows in ordinary
+  use: with the default 90,000-tick link timeout a silent peer ends the
+  connection long before, and 32 real turns take over half a minute.
+  *Known limit, accepted for 3.0 (2026-12-24):* the initiator counts returns
+  it did not hear, not grants the responder missed. If 127 returns in a row
+  are lost while other frames still arrive, it ends a connection that could
+  have recovered, and a delivered message still waiting for its receipt ends
+  `unconfirmed`. At the default timing that takes about an hour (calculated,
+  not measured). Zero is never sent, so a responder whose last accepted number
+  is 129 to 255 takes only the next 126 grants; the 127th is one wasted turn
+  before the connection ends.
+- **Channel wait.** The engine starts nothing that does not fit its lease, but
+  `TX_DONE` may come later than that: the live link holds a frame back while
+  it senses a carrier, with no limit, so a responder's frame can play after
+  its lease ended and its turn was reclaimed. No outcome depends on that wait
+  being short ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "`failed` and
+  `partial` need proof").
 - **Last request (the rule since #220).** When the request just sent is the
   last one (by count or by the association lifetime), the attempt records
   that no retry remains: its reply window is only the time to accept the

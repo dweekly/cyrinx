@@ -76,7 +76,7 @@ typedef struct session_messages {
     uint32_t repair_next;                   /* repairs are chosen from here on, in turn */
     uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
-    bool acked_since_data;                  /* reliable: an acknowledgement arrived after the last frame */
+    bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
     bool planned;                           /* the head's plan for this turn is made */
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
@@ -88,7 +88,7 @@ typedef struct session_messages {
     bool grace_this_turn;                   /* the head's grace turn was granted from this turn */
     bool refill;                            /* an acknowledgement came before that round's first frame */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
-    uint64_t decoded_by;  /* the head's last data frame can have been decoded by this tick */
+    uint64_t decoded_by;  /* the head's last data frame, taken or not, is decoded by this tick or never */
     /* The transmission in flight. */
     uint64_t tx_transfer;
     uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE, _DATA or _ACK */
@@ -147,6 +147,11 @@ typedef struct session_connection {
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
+    uint64_t turn_began;        /* our turn began: the peer's handover was decoded; UINT64_MAX: reclaimed */
+    uint64_t handed_at;         /* our latest handover (grant or return) was requested */
+    uint64_t answers_after;     /* what arrives after this tick was composed after that handover */
+    uint32_t unanswered;        /* initiator: turns reclaimed since the last return */
+    uint64_t numbers_from;      /* initiator: the next block of turn numbers starts no earlier */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
