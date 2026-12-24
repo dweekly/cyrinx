@@ -347,49 +347,45 @@
   <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
   <p class="route-intro">
     Two copies of your app find each other by sound and swap short messages,
-    such as a contact card. Your app hears back when a message is confirmed. On one desk, a Mac
-    did this with each of two Android phones, a Pixel 7a and a Moto G, and the phones did it with each other. Live sound on an iPhone is not
-    ready.
+    such as a contact card. Your app hears back when a message is confirmed. A
+    small library, <code>SoundMessenger</code>, does this on a Mac and on Android.
+    It is new and was tested in simulation only. With real sound, the parts below
+    it linked a Mac with each of two Android phones on one desk, and the phones
+    with each other. Live sound on an iPhone is not ready.
   </p>
 
   <div class="integration-grid">
     <article class="integration-card">
       <p class="label">Swift · Mac</p>
       <h3>Connect and send</h3>
-      <pre><code>import Cyrinx
+      <pre><code>import CyrinxMessaging
 
-let route = try LiveLinkAudioIO.plan(
-    speakers: .both, capture: .automatic)
-let link = try SoundLink(
-    sendProfile: 12, receiveProfile: 14,
-    microphones: route.captureChannels.count)
-let audio = try LiveLinkAudioIO(
-    link: link.handle, route: route)
-try audio.start()
-try link.start()
+let messenger = SoundMessenger()
+try await messenger.start()
 
 var cardSent = false
-
-// About 100 times a second, on one thread:
-for event in link.update() {
+for await event in messenger.events {
     switch event {
-    case .connected:
+    case .connected(let connection):
         if !cardSent {
             cardSent = true
-            try link.send(myCard)
+            try await messenger.send(
+                myCard, on: connection)
         }
-    case .received(let bytes): show(bytes)
-    case .delivered: showTick()
-    case .notDelivered(_, let mayHaveArrived):
-        offerToRetry(mayHaveArrived)
-    default: break // see the guide
+    case .received(let message, _):
+        show(message)
+    case .sent(_, let outcome):
+        // delivered, notDelivered,
+        // unconfirmed or cancelled
+        tell(outcome)
+    default: break
     }
 }</code></pre>
       <p class="code-note">
-        Shortened: the guide adds microphone permission, errors and how to
-        finish. <code>SoundLink</code> is one file that you copy into your app.
-        <code>show</code>, <code>showTick</code> and <code>offerToRetry</code>
-        are yours to write.
+        The library opens the microphone and speaker, finds the other device and
+        connects. The same calls exist in Kotlin for Android. <code>show</code>
+        and <code>tell</code> are yours to write. The guide adds permissions and
+        how to stop.
       </p>
     </article>
 
@@ -411,13 +407,13 @@ for event in link.update() {
       <h3>Know before you ship</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
-        <li>It connects to any device nearby using matching Cyrinx settings, and nothing proves whose it is, so ask before you save anything</li>
+        <li>It connects to any device nearby that runs Cyrinx, and nothing proves whose it is, so ask before you save anything</li>
         <li>It is on the main branch, not in a release, and can change</li>
-        <li>On Android you build it from source and work from the sample app’s code</li>
+        <li>On Android you build it from source: there is no package to download</li>
       </ul>
       <p class="start-link">
         <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md">Follow the step-by-step guide</a>
-        for the Mac, with first steps for Android. It starts with a silent example you can run.
+        for Mac and Android. It starts with a silent example you can run.
       </p>
     </article>
   </div>

@@ -52,7 +52,7 @@ anyone can run.
 
 | You want to | Start with |
 |---|---|
-| Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md) |
+| Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md), step by step, then [MESSAGING.md](docs/MESSAGING.md) for the whole library |
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
@@ -95,13 +95,15 @@ Two things that catch people out:
 
 Newer code on `main`, all experimental and not in 2.0:
 
-- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including five
+- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including six
   for devices apart on a desk.
 - [Streaming on a Mac](docs/APPLE_AUDIO.md) and [on Android](docs/ANDROID_AUDIO.md): sending and
   listening continuously. Android runs the same C code as the Mac. (The Android test app also keeps an
   older Kotlin decoder, `BulkDemod.kt`, for one fixed format;
   [which one is used where](Apps/HIL/android/README.md).)
-- [The live link](docs/LIVE_LINK.md): finding a device, connecting, messages and receipts.
+- [`SoundMessenger`](docs/MESSAGING.md): a small library for apps, in Swift and Kotlin, that finds a device,
+  connects and sends messages. Tested in simulation only.
+- [The live link](docs/LIVE_LINK.md): the C code below it, which does the finding, the turns and the receipts.
 
 Messages are **not encrypted or authenticated**. The optional encryption code is experimental and
 unaudited; see [SECURITY.md](SECURITY.md).
@@ -131,6 +133,7 @@ code with Apple's Accelerate library instead.
 |---|---|
 | `Sources/CCyrinx` | The C core: codec, streaming, sessions and messages. The one implementation meant to ship |
 | `Sources/Cyrinx` | Swift API and Mac audio |
+| `Sources/CyrinxMessaging` | `SoundMessenger`, the messaging library for apps, in Swift. The Kotlin one is in `Apps/HIL/android/cyrinx-messaging` |
 | `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has only a simulated chat, and pictures have only been sent in simulation so far |
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
