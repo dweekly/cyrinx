@@ -45,9 +45,10 @@ the number of blocks per frame.
 | Collect a message | `CLAIM` input | `handle` = inbound transfer id; `output`, `value` = a buffer and its size. Result `value` = the message length |
 | Withdraw a message | `CANCEL` input | `handle` = outbound transfer id |
 
-A `TX_BULK` frame always has the profile's full block count: the engine pads
-the last frame of a message with fill blocks of seeded pseudorandom bytes
-(all-zero filler defeated a receiver in the 2026-11-22 research). Frame bytes
+A `TX_BULK` frame always has the profile's full block count. When it needs
+fewer, the engine repeats them in order until the frame is full, so a receiver
+that loses one copy may still have another. Fill blocks (type 10) are no longer
+sent, and still accepted. Frame bytes
 are copied into the engine's frame buffer when the effect is emitted, so a
 cancellation cannot change a frame already handed to the host;
 `cyrinx_session_read_tx` returns `CYRINX_STATUS_ERR_NOT_FOUND` once that
@@ -217,8 +218,9 @@ Receiving:
   exactly the length the announcement implies. Every length is checked before
   any copy, and `BULK_RECEIVED` bounds `aux_len` (1 to 64), `arg1` (9 to 263)
   and `data_len` (`aux_len * arg1`) before reading a byte.
-- A held segment is never overwritten. An identical copy counts as
-  `blocks_duplicate`; a copy with different bytes ends the message `failed`
+- A held segment is never overwritten. An identical copy in a later frame
+  counts as `blocks_duplicate`; copies within one frame count once, as whatever
+  the first valid one was. A copy with different bytes ends the message `failed`
   with `BLOCK_CONFLICT` and clears its buffer.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a

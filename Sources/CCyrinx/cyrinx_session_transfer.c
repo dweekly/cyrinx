@@ -732,7 +732,7 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
 }
 
 /* One bulk frame: the lowest planned segments, one per block, padded to the
- * profile's frame capacity with fill blocks. The bytes are copied into the
+ * profile's frame capacity with copies of them. The bytes are copied into the
  * frame buffer now, so cancelling the message cannot change a frame on the air. */
 static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer) {
     session_messages_t *msg = &session->msg;
@@ -755,10 +755,12 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
              ((uint32_t)transfer->message_id << 16) ^ index ^ session->conn.association);
         block++;
     }
-    for (; block < transfer->blocks_per_frame; block++) {
+    /* The frame lasts as long however few blocks it needs, so the rest of it carries them again: a
+     * receiver that loses one copy may have another. The caller planned at least one segment. */
+    for (const size_t cycle = (size_t)block * transfer->block_bytes; block < transfer->blocks_per_frame;
+         block++) {
         uint8_t *out = frame + (size_t)block * transfer->block_bytes;
-        out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_FILL);
-        fill(out + 1, transfer->block_bytes - 1u, ((uint32_t)transfer->message_id << 16) ^ (0x8000u + block));
+        memcpy(out, out - cycle, transfer->block_bytes);
     }
     msg->tx_frame_length = transfer->blocks_per_frame * transfer->block_bytes;
     msg->tx_transfer = transfer->id;
@@ -1361,6 +1363,18 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
     return BLOCK_ADDED;
 }
 
+/* Whether valid block `i` is a copy of an earlier valid block of the same frame: a sender fills the end of
+ * a frame with copies (transmit_frame), and one frame says each thing once. */
+static bool copied_before(const uint8_t *data, const uint8_t *valid, uint32_t i, uint32_t block_bytes) {
+    const uint8_t *block = data + (size_t)i * block_bytes;
+    for (uint32_t j = 0; j < i; j++) {
+        if (valid[j] != 0 && memcmp(data + (size_t)j * block_bytes, block, block_bytes) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8_t *data,
                                    const uint8_t *valid, uint32_t blocks, uint32_t block_bytes,
                                    uint32_t profile) {
@@ -1374,7 +1388,7 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
             continue;
         }
         uint8_t type = session_block_decode(block, &header);
-        if (type == SESSION_WIRE_FILL) {
+        if (type == SESSION_WIRE_FILL || copied_before(data, valid, i, block_bytes)) {
             continue;
         }
         if (type != SESSION_WIRE_DATA || !from_peer(session, header.association, header.message_id)) {

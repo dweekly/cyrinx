@@ -19,7 +19,7 @@
 #define SESSION_WIRE_ANNOUNCE 7u /* message announcement (C3-19) */
 #define SESSION_WIRE_ACK 8u      /* acknowledgement fragment (C3-22) */
 #define SESSION_WIRE_DATA 9u     /* header of one data block in a bulk frame (C3-19) */
-#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame (C3-19) */
+#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame: earlier senders (C3-19) */
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
