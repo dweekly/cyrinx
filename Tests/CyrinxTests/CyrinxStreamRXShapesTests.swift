@@ -6,113 +6,6 @@ import Testing
 /// One receiver that listens for several profiles with the same preamble: it reports each frame once
 /// its own length is in, as the profile it was sent with.
 @Suite struct CyrinxStreamRXShapesTests {
-    /// Two long sounds and two short ones. Not in order of length.
-    static func family() throws -> [cyrinx_profile_v2_t] {
-        try [14, 17, 16, 18].map { try #require(SRX.profile($0)) }
-    }
-
-    struct Heard: Equatable {
-        var profile: UInt32
-        var start: Int
-        var blocksOk: UInt32
-        var payload: [UInt8]
-        /// Samples pushed when it was reported.
-        var at: Int
-    }
-
-    struct Listened {
-        var frames: [Heard] = []
-        var awaiting: [Int] = []
-        /// How many frames had been reported before each gap was.
-        var gapsAfter: [Int] = []
-        var snapshot = cyrinx_stream_rx_snapshot_t()
-    }
-
-    /// Pushes `air` `chunk` samples at a time and collects frames, and the sample counts at which one was
-    /// awaited.
-    static func listen(
-        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil, chunk: Int = 480
-    ) throws -> Listened {
-        var config = SRX.config(channels: 1)
-        config.ingress_capacity_frames = UInt64(max(chunk, 96_000))
-        var handle: OpaquePointer?
-        let status = cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
-        #expect(status == CYRINX_STATUS_OK)
-        let rx = try #require(handle)
-        defer { cyrinx_stream_rx_destroy(rx) }
-        var frames: [Heard] = []
-        var awaiting: [Int] = []
-        var gapsAfter: [Int] = []
-        var snapshot = cyrinx_stream_rx_snapshot_t()
-        snapshot.struct_size = CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE
-        snapshot.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION
-        var position = 0
-        while position < air.count {
-            var end = min(position + chunk, air.count)
-            if let gapAt, position < gapAt { end = min(end, gapAt) }
-            if position == gapAt {
-                #expect(cyrinx_stream_rx_declare_gap(rx, 100) == CYRINX_STATUS_OK)
-            }
-            let pushed = air[position..<end].withUnsafeBufferPointer {
-                cyrinx_stream_rx_push(rx, $0.baseAddress, $0.count)
-            }
-            #expect(pushed == CYRINX_STATUS_OK)
-            position = end
-            #expect(cyrinx_stream_rx_process(rx) == CYRINX_STATUS_OK)
-            _ = cyrinx_stream_rx_snapshot(rx, &snapshot)
-            if snapshot.acquisition_state == CYRINX_STREAM_RX_STATE_FRAME_PENDING {
-                awaiting.append(position)
-            }
-            while true {
-                var event = cyrinx_stream_rx_event_t()
-                event.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE
-                event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
-                var payload = [UInt8](repeating: 0, count: 64 * 256)
-                var mask = [UInt8](repeating: 0, count: 64)
-                let drained = cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
-                #expect(drained == CYRINX_STATUS_OK || drained == CYRINX_STATUS_ERR_NOT_FOUND)
-                guard drained == CYRINX_STATUS_OK else { break }
-                #expect(mask.reduce(0) { $0 + UInt32($1) } == event.blocks_ok)
-                guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else {
-                    gapsAfter.append(frames.count)
-                    continue
-                }
-                frames.append(
-                    Heard(
-                        profile: event.profile_id, start: Int(event.frame_start_sample),
-                        blocksOk: event.blocks_ok,
-                        payload: Array(payload.prefix(Int(event.payload_bytes))), at: position))
-            }
-        }
-        return Listened(frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot)
-    }
-
-    struct Sent {
-        var profile: UInt32
-        var start: Int
-        var end: Int
-        var payload: [UInt8]
-    }
-
-    /// `order` (indices into `profiles`) sent one after another, `silence` samples apart.
-    static func air(
-        _ profiles: [cyrinx_profile_v2_t], order: [Int], silence: Int
-    ) throws -> ([Float], [Sent]) {
-        var air = [Float](repeating: 0, count: 9_000)
-        var sent: [Sent] = []
-        for (turn, index) in order.enumerated() {
-            let sizes = try #require(C3V2.sizes(profiles[index]))
-            let payload = C3V2.varied(sizes.payloadBytes, seed: UInt32(turn + 1))
-            let frame = try #require(C3V2.encode(profiles[index], payload: payload))
-            sent.append(
-                Sent(
-                    profile: profiles[index].id, start: air.count, end: air.count + frame.count,
-                    payload: payload))
-            air += frame + [Float](repeating: 0, count: silence)
-        }
-        return (air + [Float](repeating: 0, count: 260_000), sent)
-    }
-
     @Test(arguments: [0, 9_600])
     func eachFrameIsReportedAtItsOwnLengthAsItsOwnProfile(silence: Int) throws {
         let profiles = try Self.family()
@@ -124,12 +17,6 @@ import Testing
         for (frame, sent) in zip(frames, sent) {
             #expect(frame.at - sent.end <= Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
         }
-    }
-
-    static func echo(_ air: [Float], delay: Int, gain: Float) -> [Float] {
-        var out = air
-        for i in delay..<air.count { out[i] += gain * air[i - delay] }
-        return out
     }
 
     /// The echo of a short frame must not keep the receiver waiting as long as the longest one lasts.
@@ -293,11 +180,7 @@ import Testing
         longer.id = 19
         longer.symbol_count += 1
         longer.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
-        let blocks = try #require((1...8).last { count in
-            longer.block_count = UInt32(count)
-            return C3V2.restamp(&longer) == CYRINX_STATUS_OK && cyrinx_profile_v2_validate(&longer) == CYRINX_STATUS_OK
-        })
-        longer.block_count = UInt32(blocks)
+        longer.block_count = 4
         #expect(C3V2.restamp(&longer) == CYRINX_STATUS_OK)
         let (air, sent) = try Self.air([short, longer], order: [1, 0, 1], silence: 0)
         let frames = try Self.listen([short, longer], air).frames
@@ -320,5 +203,124 @@ import Testing
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
             #expect(handle == nil)
         }
+    }
+}
+
+extension CyrinxStreamRXShapesTests {
+    /// Two long sounds and two short ones. Not in order of length.
+    static func family() throws -> [cyrinx_profile_v2_t] {
+        try [14, 17, 16, 18].map { try #require(SRX.profile($0)) }
+    }
+
+    struct Heard: Equatable {
+        var profile: UInt32
+        var start: Int
+        var blocksOk: UInt32
+        var payload: [UInt8]
+        /// Samples pushed when it was reported.
+        var at: Int
+    }
+
+    struct Listened {
+        var frames: [Heard] = []
+        var awaiting: [Int] = []
+        /// How many frames had been reported before each gap was.
+        var gapsAfter: [Int] = []
+        var snapshot = cyrinx_stream_rx_snapshot_t()
+    }
+
+    static func drain(_ rx: OpaquePointer, at: Int, frames: inout [Heard], gapsAfter: inout [Int]) {
+        while true {
+            var event = cyrinx_stream_rx_event_t()
+            event.struct_size = CYRINX_STREAM_RX_EVENT_V1_SIZE
+            event.abi_version = CYRINX_STREAM_RX_EVENT_ABI_VERSION
+            var payload = [UInt8](repeating: 0, count: 64 * 256)
+            var mask = [UInt8](repeating: 0, count: 64)
+            let drained = cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
+            #expect(drained == CYRINX_STATUS_OK || drained == CYRINX_STATUS_ERR_NOT_FOUND)
+            guard drained == CYRINX_STATUS_OK else { break }
+            #expect(mask.reduce(0) { $0 + UInt32($1) } == event.blocks_ok)
+            guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else {
+                gapsAfter.append(frames.count)
+                continue
+            }
+            frames.append(
+                Heard(
+                    profile: event.profile_id, start: Int(event.frame_start_sample),
+                    blocksOk: event.blocks_ok,
+                    payload: Array(payload.prefix(Int(event.payload_bytes))), at: at))
+        }
+    }
+
+    /// Pushes `air` `chunk` samples at a time and collects frames, and the sample counts at which one was
+    /// awaited.
+    static func listen(
+        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil, chunk: Int = 480
+    ) throws -> Listened {
+        var config = SRX.config(channels: 1)
+        config.ingress_capacity_frames = UInt64(max(chunk, 96_000))
+        var handle: OpaquePointer?
+        let status = cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
+        #expect(status == CYRINX_STATUS_OK)
+        let rx = try #require(handle)
+        defer { cyrinx_stream_rx_destroy(rx) }
+        var frames: [Heard] = []
+        var awaiting: [Int] = []
+        var gapsAfter: [Int] = []
+        var snapshot = cyrinx_stream_rx_snapshot_t()
+        snapshot.struct_size = CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE
+        snapshot.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION
+        var position = 0
+        while position < air.count {
+            var end = min(position + chunk, air.count)
+            if let gapAt, position < gapAt { end = min(end, gapAt) }
+            if position == gapAt {
+                #expect(cyrinx_stream_rx_declare_gap(rx, 100) == CYRINX_STATUS_OK)
+            }
+            let pushed = air[position..<end].withUnsafeBufferPointer {
+                cyrinx_stream_rx_push(rx, $0.baseAddress, $0.count)
+            }
+            #expect(pushed == CYRINX_STATUS_OK)
+            position = end
+            #expect(cyrinx_stream_rx_process(rx) == CYRINX_STATUS_OK)
+            _ = cyrinx_stream_rx_snapshot(rx, &snapshot)
+            if snapshot.acquisition_state == CYRINX_STREAM_RX_STATE_FRAME_PENDING {
+                awaiting.append(position)
+            }
+            drain(rx, at: position, frames: &frames, gapsAfter: &gapsAfter)
+        }
+        return Listened(frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot)
+    }
+
+    struct Sent {
+        var profile: UInt32
+        var start: Int
+        var end: Int
+        var payload: [UInt8]
+    }
+
+    /// `order` (indices into `profiles`) sent one after another, `silence` samples apart.
+    static func air(
+        _ profiles: [cyrinx_profile_v2_t], order: [Int], silence: Int
+    ) throws -> ([Float], [Sent]) {
+        var air = [Float](repeating: 0, count: 9_000)
+        var sent: [Sent] = []
+        for (turn, index) in order.enumerated() {
+            let sizes = try #require(C3V2.sizes(profiles[index]))
+            let payload = C3V2.varied(sizes.payloadBytes, seed: UInt32(turn + 1))
+            let frame = try #require(C3V2.encode(profiles[index], payload: payload))
+            sent.append(
+                Sent(
+                    profile: profiles[index].id, start: air.count, end: air.count + frame.count,
+                    payload: payload))
+            air += frame + [Float](repeating: 0, count: silence)
+        }
+        return (air + [Float](repeating: 0, count: 260_000), sent)
+    }
+
+    static func echo(_ air: [Float], delay: Int, gain: Float) -> [Float] {
+        var out = air
+        for i in delay..<air.count { out[i] += gain * air[i - delay] }
+        return out
     }
 }

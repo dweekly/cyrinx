@@ -905,11 +905,17 @@ static uint64_t srx_window_start(const cyrinx_stream_rx_t *rx, const srx_located
     return start < rx->hist_start ? rx->hist_start : start;
 }
 
-/* One past the last sample of its decode window, for the shape to try next. An unconfirmed secondary peak
- * can precede the primary's frame by up to the peak search span, so its tail is that much longer. */
+/* Samples from its chirp to the end of its decode window, for the shape to try next. An unconfirmed
+ * secondary peak can precede the primary's frame by up to the peak search span, so its tail is that much
+ * longer. */
+static uint64_t srx_span(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
+    return rx->shapes[frame->shape].frame_samples + SRX_TAIL + (frame->preroll > 0 ? SRX_PEAK_LAGS : 0);
+}
+
+/* Where that window ends, counted from the history's first sample: the absolute index can lie past the
+ * last one there is. */
 static uint64_t srx_due(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
-    return frame->peak + rx->shapes[frame->shape].frame_samples + SRX_TAIL +
-           (frame->preroll > 0 ? SRX_PEAK_LAGS : 0);
+    return frame->peak - rx->hist_start + srx_span(rx, frame);
 }
 
 /* The listed frame whose decode is due first, the earlier one if two are; NULL when none is listed. */
@@ -1157,12 +1163,12 @@ static void srx_mark_others(cyrinx_stream_rx_t *rx, int readable) {
         srx_located *frame = &rx->waiting[i];
         if (srx_inside_last(rx, frame->peak)) {
             frame->quiet = 1;
-            if (readable && frame->peak < start + SRX_TRAINING) {
+            if (readable && frame->peak - start < SRX_TRAINING) {
                 /* A block was valid, so that frame went on past its preamble: this is its echo. */
                 srx_give_up(rx, frame);
             }
         } else if (readable && frame->peak < start &&
-                   start < frame->peak + rx->shapes[rx->shape_count - 1].frame_samples) {
+                   start - frame->peak < rx->shapes[rx->shape_count - 1].frame_samples) {
             /* Whatever this chirp began, a readable frame followed inside its longest span. It is still
              * tried, but to report it as lost after what followed it would only mislead. */
             frame->quiet = 1;
@@ -1516,12 +1522,12 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                 continue;
             }
         } else if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
+            const uint64_t at = rx->search_pos - rx->hist_start; /* the scan never falls behind */
             const uint64_t stop = next != NULL ? srx_due(rx, next) - SRX_SCAN_BEHIND : UINT64_MAX;
-            if (rx->search_pos < stop &&
-                hist_end >= rx->search_pos + SRX_CHIRP_LEN - 1 + SRX_DETECT_MIN_LAGS) {
-                uint64_t lags = hist_end - rx->search_pos - SRX_CHIRP_LEN + 1;
+            if (at < stop && rx->hist_len >= at + SRX_CHIRP_LEN - 1 + SRX_DETECT_MIN_LAGS) {
+                uint64_t lags = rx->hist_len - at - SRX_CHIRP_LEN + 1;
                 lags = lags < SRX_DETECT_LAGS ? lags : SRX_DETECT_LAGS;
-                srx_detect_block(rx, lags < stop - rx->search_pos ? lags : stop - rx->search_pos);
+                srx_detect_block(rx, lags < stop - at ? lags : stop - at);
                 continue;
             }
         }
@@ -1531,15 +1537,14 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             if (next != NULL && (frame == NULL || srx_due(rx, next) <= srx_due(rx, frame))) {
                 frame = next;
             }
-            if (frame != NULL &&
-                (hist_end >= srx_due(rx, frame) ||
-                 (at_gap && hist_end >= frame->peak + rx->shapes[frame->shape].frame_samples))) {
+            const uint64_t after = frame != NULL ? hist_end - frame->peak : 0; /* peak <= hist_end */
+            const int full = frame != NULL && after >= srx_span(rx, frame);
+            if (full || (frame != NULL && at_gap && after >= rx->shapes[frame->shape].frame_samples)) {
                 if (srx_queue_full(rx)) {
                     rx->process_blocked += 1;
                     return CYRINX_STATUS_ERR_BUSY;
                 }
-                const uint64_t due = srx_due(rx, frame);
-                const uint64_t end = hist_end >= due ? due : hist_end;
+                const uint64_t end = full ? frame->peak + srx_span(rx, frame) : hist_end;
                 int moved_on = 0;
                 cyrinx_abi_status_t status = frame == &rx->found ? srx_decode_found(rx, end, 0, &moved_on)
                                                                  : srx_decode_waiting(rx, frame, end, 0);
