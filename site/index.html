@@ -84,13 +84,13 @@
     </div>
   </div>
 
-  <dl class="headline-metrics" aria-label="Best speed with a phone resting on a laptop, and everyday speed with the devices apart">
+  <dl class="headline-metrics" aria-label="Benchmark speed with a phone resting on a laptop, and simulated message speed with the devices apart">
     <div>
-      <dt>Best speed, touching</dt>
+      <dt>One-way benchmark, touching</dt>
       <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, one way, with the phone resting on the laptop. Decoded afterwards</small></dd>
     </div>
     <div>
-      <dt>Everyday speed, apart on a desk</dt>
+      <dt>Messages, apart on a desk</dt>
       <dd>About 2 <span>kbps</span><small>a 10 KB picture takes roughly 30 to 60 seconds once connected, with a confirmation. Simulated, not yet timed with real sound</small></dd>
     </div>
     <div>
@@ -152,13 +152,13 @@
   <div class="limits speed-gap">
     <h3>Why the two speeds are so far apart</h3>
     <p>
-      At the benchmark speed a 10 KB picture would take little more than a second.
+      In the benchmark’s format a 10 KB picture fits in one 3-second sound.
       Across a desk it takes roughly 30 to 60 seconds once the devices have
       connected, and a short text takes nearly as long. There are two reasons:
     </p>
     <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages go both ways, and today every “your turn” and “got it” is a sound of about 4 seconds, however little it says. This is most of the wait. A 0.6-second version is being tested.</li>
-      <li><strong>Echoes.</strong> Across a desk, each sound needs a long gap so that echoes can fade. By calculation, those signals carry at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and today every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but takes 30 to 45 to be confirmed. A 0.6-second answer is being tested.</li>
+      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, that leaves at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
     </ul>
     <p>
       The picture times come from a simulation without echo or noise, so expect
@@ -365,6 +365,8 @@ let audio = try LiveLinkAudioIO(
     link: link.handle, route: route)
 try audio.start()
 try link.start()
+
+var cardSent = false
 
 // About 100 times a second, on one thread:
 for event in link.update() {

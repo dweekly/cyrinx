@@ -141,18 +141,35 @@ func timeMessage(bytes: Int, from: String, sendProfile: UInt32, receiveProfile: 
         try check(cyrinx_link_render(b.handle, &fromB, 480))
         try check(cyrinx_link_push_capture(a.handle, fromB, 480))
         try check(cyrinx_link_push_capture(b.handle, fromA, 480))
-        for case .received(let received) in b.update() where received == message { arrived = tick }
+        var delivered = false
+        var problem: String?
+        for event in b.update() {
+            switch event {
+            case .received(let received) where received == message: arrived = tick
+            case .received: problem = "the message arrived with the wrong contents"
+            case .failed, .eventsLost, .problem: problem = "the receiving link reported a problem"
+            default: break
+            }
+        }
         for event in a.update() {
-            if case .connected = event, connected == nil {
+            switch event {
+            case .connected where connected == nil:
                 connected = tick
                 try a.send(message)
+            case .delivered: delivered = true
+            case .notDelivered: problem = "the message was not confirmed"
+            case .failed, .eventsLost, .problem: problem = "the sending link reported a problem"
+            default: break
             }
-            if case .delivered = event, let connected, let arrived {
-                print(
-                    "\(from): \(bytes) bytes arrived \((arrived - connected) / 100) seconds after connecting,"
-                        + " confirmed at \((tick - connected) / 100)")
-                return true
-            }
+        }
+        if let problem {
+            print("\(from): \(problem)")
+            return false
+        }
+        if delivered, let connected, let arrived {
+            let (heard, confirmed) = (Double(arrived - connected) / 100, Double(tick - connected) / 100)
+            print("\(from): \(bytes) bytes arrived \(heard) s after connecting, confirmed at \(confirmed) s")
+            return true
         }
     }
     print("\(from): not confirmed within 600 seconds")
@@ -197,7 +214,9 @@ func check(_ status: Int32) throws {
         if try !run(seconds: 180, until: { exchange.isDone || exchange.problem != nil }) {
             exchange.problem = "gave up after 3 minutes"
         }
-        let result = exchange
+        let swapped = exchange.succeeded
+        if let problem = exchange.problem { print("The exchange stopped: \(problem).") }
+        exchange.problem = nil  // from here on it is about finishing
         // Hang up first, even after a problem: the other device may be waiting for a receipt.
         if link.isConnected {
             try link.disconnect()
@@ -207,13 +226,20 @@ func check(_ status: Int32) throws {
         }
         // The sound must keep running until the link has stopped.
         try link.stop()
-        if try !run(seconds: 10, until: { link.isStopped }) { print("The link did not stop in time.") }
-        if let problem = result.problem { print("Stopped: \(problem).") }
-        return result.succeeded
+        if try !run(seconds: 10, until: { link.isStopped }) {
+            exchange.problem = "the link did not stop in time"
+        }
+        if let problem = exchange.problem { print("Finishing went wrong: \(problem).") }
+        if swapped { print("Both cards arrived.") }
+        return swapped && exchange.problem == nil
     }
 #endif
 
 do {
+    if CommandLine.arguments.contains("--play-sound") && CommandLine.arguments.contains("--time-message") {
+        print("Choose --play-sound or --time-message, not both.")
+        exit(2)
+    }
     if CommandLine.arguments.contains("--play-sound") {
         #if os(macOS)
             exit(try playWithSound() ? 0 : 1)

@@ -30,7 +30,7 @@ Two Macs have never been tried.
 
 Slower than the project's headline speed, by a lot. The 65.9 kbps benchmark is a phone resting on the laptop,
 sending one way without a pause for replies. Between devices apart on a desk, a 10,000-byte picture takes
-roughly 30 to 60 seconds once connected, or about 2 kbps. A short text takes nearly as long.
+roughly 30 to 60 seconds once connected, or about 2 kbps, in simulation. A short text takes nearly as long.
 
 | Once connected, until the message is confirmed | Mac to phone | Phone to Mac |
 |---|---|---|
@@ -42,10 +42,11 @@ The first two rows are 30 simulated runs each, on 2026-12-24, with no echo or no
 be slower. Times with real sound have not been measured for a picture. Try a size yourself, silently:
 `swift run -c release cyrinx-example-add-to-your-app --time-message 10000`.
 
-Most of the wait is not the message. The devices take turns, and today every "your turn" and "got it" is a
+Much of the wait is not the message: a contact card needs only 8 seconds of sound. The devices take turns, and
+today every "your turn" and "got it" is a
 sound of about 4 seconds, however little it says. A [0.6-second version](https://github.com/dweekly/cyrinx/pull/272)
-is being tested. The desk formats also carry less than the benchmark one, because they leave long gaps for
-echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
+is being tested. The desk formats also carry less than the benchmark one, partly because they have long guard
+times for echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
 
 `SoundLink.swift` accepts messages of up to 4,096 bytes. For a picture, raise `maxMessageBytes` on both
 devices, to at most 65,536.
@@ -191,7 +192,7 @@ adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es req
 
 The Mac's side worked when it prints both `received` and `my card arrived`. That does not show that the phone
 heard the Mac's last confirmation. For that, look in the phone's `card-1.summary.json` for
-`receipt-confirmed`. `send_text` matters: without it the phone sends nothing, and the Mac waits until it
+`outbound_outcome` with the value `receipt-confirmed`. `send_text` matters: without it the phone sends nothing, and the Mac waits until it
 gives up.
 
 ## Android
@@ -236,8 +237,9 @@ your app's permissions; the person must still allow the microphone.
 the microphone, speaker and link, and
 [`LiveChatTransportClient.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveChatTransportClient.kt)
 runs it: which thread does what, how messages are collected, and how each one ends. It sends format 14 and
-listens for 12, to match a Mac. The rules above about sending once, the three ways a message can end and
-finishing apply here too.
+listens for 12, to match a Mac. The rules above about sending once, the three ways a message can end
+apply here too. To finish, stay on for about 45 seconds after the last message, because there is no
+`disconnect` yet.
 
 Keep the app on screen while it runs: in one test, Android stopped the sample app when the phone locked.
 

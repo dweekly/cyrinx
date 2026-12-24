@@ -44,6 +44,7 @@ final class SoundLink {
 
     private var sends: Set<UInt64> = []
     private var startNumber: UInt64 = 0
+    private var stopNumber: UInt64 = 0
     private var stopRequested = false
     private var stopSeen = false
 
@@ -75,7 +76,11 @@ final class SoundLink {
     deinit { cyrinx_link_destroy(handle) }
 
     /// Starts looking for another device, and connects when it finds one.
-    func start() throws { try Self.check(cyrinx_link_start(handle, &startNumber), "cyrinx_link_start") }
+    func start() throws {
+        try Self.check(cyrinx_link_start(handle, &startNumber), "cyrinx_link_start")
+        stopRequested = false
+        stopSeen = false
+    }
 
     /// Ends the connection politely. The link first tries to send any receipt this device still owes.
     /// `stop` alone would skip that, leaving the other device unsure about a message that arrived.
@@ -84,8 +89,9 @@ final class SoundLink {
 
     /// Asks to stop. Keep the sound running and keep calling `update` until `isStopped`.
     func stop() throws {
-        try Self.check(cyrinx_link_stop(handle, nil), "cyrinx_link_stop")
+        try Self.check(cyrinx_link_stop(handle, &stopNumber), "cyrinx_link_stop")
         stopRequested = true
+        stopSeen = false
     }
 
     /// True once `stop` has finished. Then it is safe to stop the sound and let go of this object.
@@ -154,6 +160,9 @@ final class SoundLink {
                 raw.command, mayHaveArrived: raw.outcome == CYRINX_LINK_OUTCOME_UNCONFIRMED || cancelledLate)
         case CYRINX_LINK_EVENT_COMMAND_REJECTED:
             if raw.command == startNumber { return .failed }
+            if raw.command == stopNumber {
+                return .problem(Failure(call: "stopping the link", status: raw.status))
+            }
             // A send the link refused, for example because the connection had just ended. Refusing to
             // disconnect when nothing is connected needs no answer.
             guard sends.remove(raw.command) != nil else { return nil }
