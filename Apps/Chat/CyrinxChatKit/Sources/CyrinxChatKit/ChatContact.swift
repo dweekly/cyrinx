@@ -142,12 +142,16 @@ public struct ChatContact: Equatable, Sendable {
 public enum ChatContent: Equatable, Sendable {
     case text(String)
     case contact(ChatContact)
+    case picturePart(ChatPicturePart)
+    case pictureStatus(ChatPictureStatus)
 
     /// The envelope `kind` byte.
     var kindByte: UInt8 {
         switch self {
         case .text: return ChatEnvelope.kindText
         case .contact: return ChatEnvelope.kindContact
+        case .picturePart: return ChatEnvelope.kindPicturePart
+        case .pictureStatus: return ChatEnvelope.kindPictureStatus
         }
     }
 
@@ -156,6 +160,8 @@ public enum ChatContent: Equatable, Sendable {
         switch kindByte {
         case ChatEnvelope.kindText: return ChatEnvelope.maxBodyLength
         case ChatEnvelope.kindContact: return ChatContact.maxEncodedLength
+        case ChatEnvelope.kindPicturePart: return ChatPicturePart.headerLength + ChatPicturePart.maxDataLength
+        case ChatEnvelope.kindPictureStatus: return ChatPictureStatus.encodedLength
         default: return nil
         }
     }
@@ -169,6 +175,10 @@ public enum ChatContent: Equatable, Sendable {
             return bytes
         case .contact(let contact):
             return [UInt8](try contact.encoded())
+        case .picturePart(let part):
+            return try part.encoded()
+        case .pictureStatus(let status):
+            return try status.encoded()
         }
     }
 }

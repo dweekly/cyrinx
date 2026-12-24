@@ -76,6 +76,7 @@ let package = Package(
                 "CyrinxChatLive",
                 "CyrinxChatLiveLink",
                 .product(name: "CyrinxChatKit", package: "CyrinxChatKit"),
+                .product(name: "CyrinxChatApp", package: "CyrinxChatApp"),
                 .product(name: "CCyrinx", package: RootPackage.identity),
             ],
             path: "Tests/CyrinxChatLiveLinkTests"

@@ -72,7 +72,7 @@ struct LiveChatReceiveFuzzTests {
     func oversize() async throws {
         let port = ScriptedLinkPort()
         let client = try await connected(port)
-        port.mailbox.append((1, [UInt8](repeating: 0x01, count: ChatEnvelope.maxEncodedLength + 1)))
+        port.mailbox.append((1, [UInt8](repeating: 0x01, count: ChatEnvelope.maxAnyEncodedLength + 1)))
         client.pumpOnce()
         #expect(client.diagnostics().droppedEnvelopes == ["oversize": 1])
         await client.stop()
