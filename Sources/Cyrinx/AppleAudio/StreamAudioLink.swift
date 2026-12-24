@@ -432,7 +432,7 @@
                 emit(.overload)
             }
             let interruption = bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0
-            let handled = interruption && handleInterruption(pump: pump)
+            let handled = interruption ? handleInterruption(pump: pump) : false
             let routeBits =
                 CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE | CYRINX_AUDIO_BRIDGE_NOTICE_RATE
                 | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
