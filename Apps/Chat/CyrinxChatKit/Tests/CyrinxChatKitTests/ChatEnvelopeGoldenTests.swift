@@ -4,10 +4,8 @@ import Testing
 @testable import CyrinxChatKit
 
 /// Golden-vector conformance for the envelope v1 codec, parameterized over
-/// every vector in Apps/Chat/fixtures/chat-envelope-golden.json (22
-/// vectors: 6 decode, 16 error -- ENVELOPE.md §10's traceability table,
-/// amended by the C3-28 sequence amendment to add `sequence_max_u64_accepted`,
-/// `reject_sequence_zero`, and `truncated_mid_sequence`). Checks:
+/// every vector in Apps/Chat/fixtures/chat-envelope-golden.json (39
+/// vectors: 9 decode, 30 error -- ENVELOPE.md §10's traceability table). Checks:
 /// decode-field equality, canonical re-encode byte-identity (ENVELOPE.md
 /// §3), and exact error case per vector (ENVELOPE.md §5).
 @Suite("Chat envelope golden vectors")
@@ -16,11 +14,11 @@ struct ChatEnvelopeGoldenTests {
     static let decodeVectors = allVectors.filter { $0.expect == "decode" }
     static let errorVectors = allVectors.filter { $0.expect == "error" }
 
-    @Test("fixture has the documented vector counts (22 total: 6 decode, 16 error)")
+    @Test("fixture has the documented vector counts (39 total: 9 decode, 30 error)")
     func fixtureShape() {
-        #expect(Self.allVectors.count == 22)
-        #expect(Self.decodeVectors.count == 6)
-        #expect(Self.errorVectors.count == 16)
+        #expect(Self.allVectors.count == 39)
+        #expect(Self.decodeVectors.count == 9)
+        #expect(Self.errorVectors.count == 30)
     }
 
     @Test(
@@ -37,7 +35,14 @@ struct ChatEnvelopeGoldenTests {
         let envelope = try ChatEnvelopeCodec.decode(bytes)
 
         #expect(decodedFields.version == 1, "vector \(vector.name)")
-        #expect(decodedFields.kind == "text", "vector \(vector.name)")
+        switch envelope.content {
+        case .text(let text):
+            #expect(decodedFields.kind == "text", "vector \(vector.name)")
+            #expect(text == decodedFields.body, "vector \(vector.name)")
+        case .contact(let contact):
+            #expect(decodedFields.kind == "contact", "vector \(vector.name)")
+            #expect(contact == decodedFields.contact?.value, "vector \(vector.name)")
+        }
         #expect(envelope.messageId.hexString == decodedFields.messageIdHex, "vector \(vector.name)")
         #expect(envelope.replyToId?.hexString == decodedFields.replyToIdHex, "vector \(vector.name)")
         #expect(envelope.senderId.hexString == decodedFields.senderIdHex, "vector \(vector.name)")

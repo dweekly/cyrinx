@@ -2,10 +2,10 @@ package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.audio.LinkEvent
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatEnvelope
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEnvelopeError
-import com.dweekly.cyrinx.chat.ChatEnvelopeKind
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatEventBus
 import com.dweekly.cyrinx.chat.ChatMessage
@@ -43,7 +43,7 @@ import java.security.SecureRandom
  * - no degraded and no linkBudgetChanged: the link reports no link quality.
  *
  * Every link call and state change happens under one lock. [pumpOnce] services the link; with
- * [pumpIntervalMs] set, [start] runs it in [scope]. Peer text reaches only ChatMessage.body; this
+ * [pumpIntervalMs] set, [start] runs it in [scope]. Peer text reaches only ChatMessage.content; this
  * class never logs it.
  */
 class LiveChatTransportClient(
@@ -201,7 +201,7 @@ class LiveChatTransportClient(
         if (drain) withContext(NonCancellable) { drainAndShutDown() }
     }
 
-    override suspend fun send(body: String): String =
+    override suspend fun send(content: ChatContent): String =
         synchronized(lock) {
             if (terminal) throw ChatTransportError("Session ended.")
             val local = localWireId
@@ -209,12 +209,14 @@ class LiveChatTransportClient(
                 throw ChatTransportError("Not connected.")
             }
             val messageId = randomBytes(ChatEnvelopeCodec.ID_LEN)
-            val envelope = ChatEnvelope(ChatEnvelopeCodec.VERSION, ChatEnvelopeKind.TEXT, messageId, null, wireBytes(local), nextSequence, body)
+            val envelope = ChatEnvelope(ChatEnvelopeCodec.VERSION, messageId, null, wireBytes(local), nextSequence, content)
             val encoded =
                 try {
                     ChatEnvelopeCodec.encode(envelope)
                 } catch (e: ChatEnvelopeError) {
-                    throw ChatTransportError("Message too long.")
+                    throw ChatTransportError(
+                        if (e is ChatEnvelopeError.OversizeBody) "Message too long." else "Message has something that can't be sent.",
+                    )
                 }
             if (encoded.size > port.maxMessageBytes) throw ChatTransportError("Message too large for the link.")
             when (val result = port.send(encoded)) {
@@ -437,7 +439,7 @@ class LiveChatTransportClient(
         inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, transfer)
         val message =
             ChatMessage(
-                envelope.messageId, envelope.sequence, ChatMessage.Direction.INCOMING, envelope.body, sender,
+                envelope.messageId, envelope.sequence, ChatMessage.Direction.INCOMING, envelope.content, sender,
                 nowWallClockMs(), ChatMessageDisplayStatus.Delivered,
             )
         emit { ChatEvent.MessageReceived(it, message) }

@@ -93,7 +93,7 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
 ///
 /// Threads: every link call and every state change happens under one lock. `pumpOnce()` services
 /// the link; with `pumpInterval` set, `start()` runs it on a background task. Peer-supplied text
-/// reaches only `ChatMessage.body`; this type never logs or prints it.
+/// reaches only `ChatMessage.content`; this type never logs or prints it.
 public final class LiveChatTransportClient: ChatTransportClient, @unchecked Sendable {
     public let events: AsyncStream<ChatEvent>
 
@@ -238,7 +238,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         if needsDrain { await drainAndShutDown() }
     }
 
-    public func send(body: String) async throws -> String {
+    public func send(content: ChatContent) async throws -> String {
         try lock.withLock {
             if terminal { throw ChatSimulatedTransportError.terminal }
             switch connection {
@@ -249,7 +249,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             let messageId = Data(randomBytes(ChatEnvelope.messageIdLength))
             let envelope = ChatEnvelope(
                 messageId: messageId, senderId: Self.wireBytes(localWireId), sequence: nextSequence,
-                body: body)
+                content: content)
             let encoded = [UInt8](try ChatEnvelopeCodec.encode(envelope))
             guard encoded.count <= port.maxMessageBytes else {
                 throw LiveChatTransportError.envelopeTooLarge(
@@ -529,7 +529,8 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         }
         lastDeliveredSequence[envelope.senderId] = envelope.sequence
         let message = ChatMessage(
-            id: envelope.messageId, sequence: envelope.sequence, direction: .incoming, body: envelope.body,
+            id: envelope.messageId, sequence: envelope.sequence, direction: .incoming,
+            content: envelope.content,
             senderPeerIdHex: Self.hex(envelope.senderId), sentAtWallClockMs: nowWallClockMs(),
             status: .delivered)
         diagnosticsState.inbound.append(

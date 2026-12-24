@@ -203,6 +203,190 @@
       "bytes_hex": "0101000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080002686900",
       "error": "malformed",
       "comment": "A complete, otherwise-valid 'text_ascii_min'-shaped envelope with exactly one extra 0x00 byte appended after the body."
+    },
+    {
+      "name": "contact_name_only",
+      "expect": "decode",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000600050103416461",
+      "decoded": {
+        "version": 1,
+        "kind": "contact",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 6,
+        "body": "",
+        "contact": {
+          "name": "Ada",
+          "phones": [],
+          "emails": [],
+          "organization": null,
+          "webAddresses": [],
+          "note": null
+        }
+      },
+      "comment": "The smallest card: a name."
+    },
+    {
+      "name": "contact_every_field",
+      "expect": "decode",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000700be010b5a6fc3ab20e5b1b1e794b0020b2b31203535352030313030020b2b31203535352030313031020b2b31203535352030313032030f7a6f65406578616d706c652e636f6d030d7a406578616d706c652e6f72670310776f726b406578616d706c652e6e657404134578616d706c652c20496e632e3b204c616273051368747470733a2f2f6578616d706c652e636f6d051768747470733a2f2f6578616d706c652e6f72672f7a6f6506134d65742061742074686520776f726b73686f70",
+      "decoded": {
+        "version": 1,
+        "kind": "contact",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 7,
+        "body": "",
+        "contact": {
+          "name": "Zoë 山田",
+          "phones": [
+            "+1 555 0100",
+            "+1 555 0101",
+            "+1 555 0102"
+          ],
+          "emails": [
+            "zoe@example.com",
+            "z@example.org",
+            "work@example.net"
+          ],
+          "organization": "Example, Inc.; Labs",
+          "webAddresses": [
+            "https://example.com",
+            "https://example.org/zoe"
+          ],
+          "note": "Met at the workshop"
+        }
+      },
+      "comment": "Every field at its highest count, with a name outside ASCII."
+    },
+    {
+      "name": "contact_max_1024",
+      "expect": "decode",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef00000000000000080400017d4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e02ff31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313102ff32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323202ff333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333057c77777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+      "decoded": {
+        "version": 1,
+        "kind": "contact",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 8,
+        "body": "",
+        "contact": {
+          "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+          "phones": [
+            "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+            "222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+            "333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+          ],
+          "emails": [],
+          "organization": null,
+          "webAddresses": [
+            "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+          ],
+          "note": null
+        }
+      },
+      "comment": "A card of exactly 1,024 bytes."
+    },
+    {
+      "name": "reject_contact_oversize_1025",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080401",
+      "error": "oversizeBody",
+      "comment": "bodyLen 1025, within a text's limit but over a card's, with no body bytes."
+    },
+    {
+      "name": "reject_contact_empty",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080000",
+      "error": "malformed",
+      "comment": "A card with no fields has no name."
+    },
+    {
+      "name": "reject_contact_without_name",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080003020131",
+      "error": "malformed",
+      "comment": "One phone and no name."
+    },
+    {
+      "name": "reject_contact_two_names",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef0102030405060708000a01034164610103416461",
+      "error": "malformed",
+      "comment": "A second name."
+    },
+    {
+      "name": "reject_contact_fourth_phone",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef010203040506070800110103416461020131020131020131020131",
+      "error": "malformed",
+      "comment": "A fourth phone."
+    },
+    {
+      "name": "reject_contact_order",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef0102030405060708000b0103416461030165020131",
+      "error": "malformed",
+      "comment": "An email before a phone."
+    },
+    {
+      "name": "reject_contact_unknown_tag",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef010203040506070800080103416461070178",
+      "error": "malformed",
+      "comment": "Tag 7."
+    },
+    {
+      "name": "reject_contact_empty_value",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef0102030405060708000701034164610200",
+      "error": "malformed",
+      "comment": "A phone of length 0."
+    },
+    {
+      "name": "reject_contact_line_break",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef010203040506070800070105410a54454c",
+      "error": "malformed",
+      "comment": "A line feed in a value, which could add a line to a vCard built from it."
+    },
+    {
+      "name": "reject_contact_line_separator",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080006010441e280a8",
+      "error": "malformed",
+      "comment": "U+2028 LINE SEPARATOR in a value."
+    },
+    {
+      "name": "reject_contact_c1_control",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080005010341c285",
+      "error": "malformed",
+      "comment": "U+0085 in a value."
+    },
+    {
+      "name": "reject_contact_missing_length",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080006010341646102",
+      "error": "truncated",
+      "comment": "A tag as the last byte."
+    },
+    {
+      "name": "reject_contact_value_cut_short",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080009010341646102053132",
+      "error": "truncated",
+      "comment": "A phone of declared length 5 with 2 bytes left in the body."
+    },
+    {
+      "name": "reject_contact_invalid_utf8",
+      "expect": "error",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef010203040506070800030101ff",
+      "error": "invalidUtf8",
+      "comment": "0xFF in a name."
     }
   ]
 }

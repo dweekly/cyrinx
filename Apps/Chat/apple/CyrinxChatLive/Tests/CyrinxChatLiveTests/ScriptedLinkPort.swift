@@ -124,11 +124,17 @@ enum Script {
     static func envelope(
         from wire: UInt32 = peer, sequence: UInt64, body: String, id: UInt8 = 0xA0
     ) -> [UInt8] {
+        envelope(from: wire, sequence: sequence, content: .text(body), id: id)
+    }
+
+    static func envelope(
+        from wire: UInt32 = peer, sequence: UInt64, content: ChatContent, id: UInt8 = 0xA0
+    ) -> [UInt8] {
         let sender = Data([
             UInt8(wire >> 24), UInt8((wire >> 16) & 0xFF), UInt8((wire >> 8) & 0xFF), UInt8(wire & 0xFF),
         ])
         let envelope = ChatEnvelope(
-            messageId: Data(repeating: id, count: 16), senderId: sender, sequence: sequence, body: body)
+            messageId: Data(repeating: id, count: 16), senderId: sender, sequence: sequence, content: content)
         return [UInt8](try! ChatEnvelopeCodec.encode(envelope))
     }
 

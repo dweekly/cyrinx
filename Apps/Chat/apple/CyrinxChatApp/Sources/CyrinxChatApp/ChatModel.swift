@@ -290,9 +290,14 @@ public final class ChatModel {
     /// `MessageRowView`), so an empty placeholder is honest (visibly "not
     /// applicable") rather than a fabricated value.
     public func send(_ body: String) async {
+        await send(content: .text(body))
+    }
+
+    /// Sends any kind of message; see `send(_:)`.
+    public func send(content: ChatContent) async {
         composerError = nil
         do {
-            let messageIdHex = try await transport.send(body: body)
+            let messageIdHex = try await transport.send(content: content)
             guard let messageId = Data(hexString: messageIdHex) else {
                 composerError = "Send failed: transport returned an invalid message id."
                 return
@@ -301,7 +306,7 @@ public final class ChatModel {
                 id: messageId,
                 sequence: nextOutgoingSequence,
                 direction: .outgoing,
-                body: body,
+                content: content,
                 senderPeerIdHex: "",
                 sentAtWallClockMs: now(),
                 status: .queued

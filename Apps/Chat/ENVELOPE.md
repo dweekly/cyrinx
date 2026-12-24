@@ -1,6 +1,6 @@
 # Chat envelope v1 — byte spec and golden-vector contract
 
-Fresh as of 2026-07-27. Pinned by the C3-28 design brief (orchestrator-owned,
+Fresh as of 2026-12-24. Pinned by the C3-28 design brief (orchestrator-owned,
 not itself checked into this tree) and by
 [`docs/CYRINX_3_PLAN.md`](../../docs/CYRINX_3_PLAN.md) Phase F, "Chat message
 envelope." This document is authoritative for the wire layout; the Swift
@@ -27,7 +27,7 @@ error. There is no lookahead and no partial recovery.
 | Offset | Size | Field | Value / range | Violation → error |
 |---|---|---|---|---|
 | 0 | 1 B (`u8`) | `version` | `0x01` | not `0x01` → `unknownVersion` (stop) |
-| 1 | 1 B (`u8`) | `kind` | `0x01` (text; only value defined in v1) | not `0x01` → `unknownKind` (stop) |
+| 1 | 1 B (`u8`) | `kind` | `0x01` text; `0x02` contact card (§11, added 2026-12-24) | anything else → `unknownKind` (stop) |
 | 2 | 1 B (`u8`) | `flags` | bit0 = replyTo present; bits 1–7 must be `0` | any bit 1–7 set → `malformed` |
 | 3 | 16 B | `messageId` | opaque 128-bit ID | — |
 
@@ -51,8 +51,8 @@ receiver reorder window, and `messageGap` surfacing).
 | `senderIdLen` | always, next field after `messageId`/`replyToId` | 1 B (`u8`) | `1..32` inclusive | `0` or `>32` → `malformed` |
 | `senderId` | always | `senderIdLen` bytes | opaque bytes (ephemeral transport peer ID) | — |
 | `sequence` | always | 8 B (`u64`, big-endian) | `1..0xFFFFFFFFFFFFFFFF` inclusive | `0` → `malformed` |
-| `bodyLen` | always | 2 B (`u16`, big-endian) | `0..2048` inclusive | `>2048` → `oversizeBody` |
-| `body` | always | `bodyLen` bytes | UTF-8; zero length is valid | invalid UTF-8 → `invalidUtf8` |
+| `bodyLen` | always | 2 B (`u16`, big-endian) | text `0..2048`, contact card `0..1024`, inclusive | larger → `oversizeBody` |
+| `body` | always | `bodyLen` bytes | text: UTF-8, zero length is valid; contact card: §11 | text: invalid UTF-8 → `invalidUtf8`; contact card: §11 |
 | (end) | — | — | no bytes may remain | any leftover byte(s) → `malformed` |
 | (any field cut short by end of buffer) | — | — | — | → `truncated` |
 
@@ -91,8 +91,8 @@ it identically:
 
 1. Read 1 byte → `version`. Buffer too short → `truncated`. `version != 1` →
    `unknownVersion`, stop.
-2. Read 1 byte → `kind`. Buffer too short → `truncated`. `kind != 1` →
-   `unknownKind`, stop.
+2. Read 1 byte → `kind`. Buffer too short → `truncated`. A `kind`
+   outside §1.1's list → `unknownKind`, stop.
 3. Read 1 byte → `flags`. Buffer too short → `truncated`. Any bit outside
    bit0 set → `malformed`, stop.
 4. Read 16 bytes → `messageId`. Buffer too short → `truncated`.
@@ -113,12 +113,12 @@ it identically:
    invalid field value as soon as it is fully read, rather than deferring
    past fields that don't need it.
 9. Read 2 bytes, big-endian → `bodyLen`. Buffer too short → `truncated`.
-   **Range-check `bodyLen` against `0..2048` immediately, before attempting
-   to read that many bytes.** `bodyLen > 2048` → `oversizeBody`, stop. (Same
+   **Range-check `bodyLen` against the kind's maximum (§1.2) immediately, before
+   attempting to read that many bytes.** Larger → `oversizeBody`, stop. (Same
    reasoning as step 6: `bodyLen=2049` with zero body bytes present is
    `oversizeBody`, not `truncated`.)
 10. Read `bodyLen` bytes → `body`. Buffer too short → `truncated`.
-11. Validate `body` as UTF-8 (strict — overlong encodings, truncated
+11. For a contact card, decode `body` as §11 says. For a text, validate `body` as UTF-8 (strict — overlong encodings, truncated
     multi-byte sequences, and lone continuation/lead bytes are all
     rejected, not just outright invalid byte values). Invalid → `invalidUtf8`.
 12. If any bytes remain in the buffer after step 11 → `malformed` (trailing
@@ -133,18 +133,18 @@ its comments cite this section for every branch.
 Encoding is canonical: for **every** `expect: "decode"` golden vector,
 re-encoding the decoded value must reproduce the input bytes exactly,
 byte for byte. There is exactly one legal encoded form of any given
-`(version, kind, messageId, replyToId, senderId, sequence, body)` tuple — no
+`(version, kind, messageId, replyToId, senderId, sequence, content)` tuple — no
 padding, no alternate flag combinations for the same semantic value, no
 field reordering.
 
 The encoder enforces the same bounds as the decoder (senderId length
-1..32, sequence nonzero, body length 0..2048, body must already be valid
-UTF-8) and raises the matching named error rather than silently clamping or
+1..32, sequence nonzero, body length by kind, text already valid UTF-8, contact
+fields as §11 says) and raises the matching named error rather than silently clamping or
 truncating. Encoders never need to *produce* `truncated` or
 `malformed`-trailing-bytes errors — those only arise from parsing an
 externally supplied byte buffer — so in practice an encoder only needs to
 guard `unknownVersion`, `unknownKind`, `malformed` (bad ID/senderId
-lengths, zero sequence), `oversizeBody`, and `invalidUtf8`.
+lengths, zero sequence, a refused contact field), `oversizeBody`, and `invalidUtf8`.
 
 ## 4. Maximum encoded size
 
@@ -169,11 +169,11 @@ None of them carry a numeric code on the wire — the envelope itself has no
 | Name | Fires on |
 |---|---|
 | `unknownVersion` | `version` byte is not `0x01` |
-| `unknownKind` | `kind` byte is not `0x01` |
-| `malformed` | undefined `flags` bit set; `senderIdLen` outside `1..32`; `sequence == 0`; trailing bytes after a complete envelope |
-| `truncated` | buffer ends before a field (of any kind) can be fully read |
-| `oversizeBody` | `bodyLen` field value exceeds `2048`, checked before reading body bytes |
-| `invalidUtf8` | `body` bytes, once fully read, do not form strict, valid UTF-8 |
+| `unknownKind` | `kind` byte is not one of §1.1's |
+| `malformed` | undefined `flags` bit set; `senderIdLen` outside `1..32`; `sequence == 0`; trailing bytes after a complete envelope; a contact card that breaks a rule of §11 |
+| `truncated` | buffer ends before a field (of any kind) can be fully read; a contact card's last field is cut short |
+| `oversizeBody` | `bodyLen` field value exceeds the kind's maximum, checked before reading body bytes |
+| `invalidUtf8` | a text's `body`, or a contact field's value, once fully read, is not strict, valid UTF-8 |
 
 Swift: `enum ChatEnvelopeError: Error, Equatable` with one case per row above
 (implementation lands with the rest of `CyrinxChatKit`). Kotlin: a sealed
@@ -269,7 +269,9 @@ Field notes:
   `flags` bit0 is clear, otherwise a lowercase hex string; `body` is the
   decoded Unicode string (not hex — this is the whole point of the
   UTF-8-validation vectors: comparing decoded *text*, not bytes); `kind` is
-  always the string `"text"` in v1 (the only defined kind).
+  `"text"` or `"contact"`. For a contact card `body` is `""` and `contact` holds
+  `name` (string), `phones`, `emails`, `webAddresses` (arrays), `organization`
+  and `note` (string or `null`); for a text there is no `contact`.
   `version` is the JSON number `1`. `sequence` is the JSON number matching
   the wire `u64` value exactly — Python's `json` module preserves arbitrary
   integer precision natively, and the Swift/Kotlin sides of this fixture
@@ -319,8 +321,8 @@ a fixture that fails its own checks.
 
 ## 10. Required coverage (traceability)
 
-Every row below has exactly one vector in the fixture (three vectors for
-the "invalid UTF-8" row — see the note under that row, a scope decision the
+Every row below has exactly one vector in the fixture (several for the contact
+card rows, and three for the "invalid UTF-8" row — see the note under that row, a scope decision the
 design brief left to the writer of this document).
 
 | Required coverage | Vector name(s) |
@@ -345,8 +347,15 @@ design brief left to the writer of this document).
 | Truncated mid-sequence | `truncated_mid_sequence` |
 | `bodyLen` larger than remaining bytes → `truncated` | `reject_body_len_exceeds_remaining` |
 | Single trailing byte → `malformed` | `reject_single_trailing_byte` |
+| Contact card: name only; every field at its maximum count; exactly 1024 bytes | `contact_name_only`, `contact_every_field`, `contact_max_1024` |
+| Contact card of 1025 bytes → `oversizeBody` | `reject_contact_oversize_1025` |
+| Contact card empty, without a name, with two names, or with a fourth phone → `malformed` | `reject_contact_empty`, `reject_contact_without_name`, `reject_contact_two_names`, `reject_contact_fourth_phone` |
+| Contact fields out of order, of an unknown tag, or empty → `malformed` | `reject_contact_order`, `reject_contact_unknown_tag`, `reject_contact_empty_value` |
+| Contact value with a line feed, U+2028 or a C1 control → `malformed` | `reject_contact_line_break`, `reject_contact_line_separator`, `reject_contact_c1_control` |
+| Contact field cut short → `truncated` | `reject_contact_missing_length`, `reject_contact_value_cut_short` |
+| Contact value that is not UTF-8 → `invalidUtf8` | `reject_contact_invalid_utf8` |
 
-**22 vectors total** (6 `expect: "decode"`, 16 `expect: "error"`).
+**39 vectors total** (9 `expect: "decode"`, 30 `expect: "error"`).
 
 Duplicate-ID handling is intentionally absent from this table — per §5 it is
 app-layer behavior, exercised by the `duplicateIncoming` scenario in
@@ -357,3 +366,45 @@ nonzero `u64`, including the maximum, per `sequence_max_u64_accepted` above;
 exhaustion handling itself is client-layer behavior reserved for a later
 stage, out of scope for this amendment (see `docs/CYRINX_3_PLAN.md`'s
 Reconciliation paragraph).
+
+## 11. Contact card body (`kind` `0x02`)
+
+In plain English: a contact card is a short list of labelled lines, such as a
+name and a phone number. The rules are strict because the card comes from a
+device nobody has verified.
+
+The body is a sequence of fields, at most 1,024 bytes in all. Each field is a
+tag (1 byte), a length (1 byte, `1..255`) and that many bytes of UTF-8.
+
+| Tag | Field | How many |
+|---|---|---|
+| 1 | name | exactly 1 |
+| 2 | phone | 0 to 3 |
+| 3 | email | 0 to 3 |
+| 4 | organization | 0 or 1 |
+| 5 | web address | 0 to 2 |
+| 6 | note | 0 or 1 |
+
+Tags never decrease from one field to the next, so a card has exactly one
+encoding. For each field, a decoder checks in this order and stops at the first
+failure:
+
+1. The tag is known, not lower than the previous one, and not over its count;
+   otherwise `malformed`.
+2. The length byte is present, otherwise `truncated`; it is not zero, otherwise
+   `malformed`.
+3. That many bytes remain, otherwise `truncated`.
+4. They are strict UTF-8, otherwise `invalidUtf8`.
+5. They hold no control character (U+0000 to U+001F, U+007F to U+009F), line
+   separator (U+2028) or paragraph separator (U+2029); otherwise `malformed`.
+
+A card without a name is `malformed`. The decoder does not check that a phone,
+an email or a web address looks like one: to the app they are plain text.
+
+An app must show every value as plain text, and must not dial, open or save
+anything unless the person asks. The sample saves a card only by handing it to
+the system's own contact or share screen. No vCard crosses the air, so there is
+no vCard parser to attack.
+
+An app built before this kind existed drops a card as `unknownKind`. The sender
+still sees "Delivered", because the receipt covers bytes, not understanding.

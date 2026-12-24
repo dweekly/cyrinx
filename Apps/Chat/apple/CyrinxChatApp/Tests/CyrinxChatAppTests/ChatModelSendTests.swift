@@ -43,7 +43,7 @@ struct ChatModelSendTests {
             disconnectCallCount += 1
         }
 
-        func send(body: String) async throws -> String {
+        func send(content: ChatContent) async throws -> String {
             sendCallCount += 1
             if let sendError { throw sendError }
             return nextSendMessageIdHex

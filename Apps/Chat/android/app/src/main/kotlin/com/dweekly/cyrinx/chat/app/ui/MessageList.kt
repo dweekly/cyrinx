@@ -24,10 +24,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatTestTags
 import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import com.dweekly.cyrinx.chat.app.ChatMessageGapNotice
+import com.dweekly.cyrinx.chat.app.visible
 import com.dweekly.cyrinx.chat.toHexString
 
 /**
@@ -85,6 +87,7 @@ fun MessageList(
     messages: List<ChatMessage>,
     gapNotices: List<ChatMessageGapNotice> = emptyList(),
     modifier: Modifier = Modifier,
+    onOpeningContacts: () -> Unit = {},
 ) {
     val rows = interleaveWithGapNotices(messages, gapNotices)
     val listState = rememberLazyListState()
@@ -106,7 +109,7 @@ fun MessageList(
             },
         ) { _, row ->
             when (row) {
-                is ChatMessageListRow.MessageRow -> MessageRow(row.message)
+                is ChatMessageListRow.MessageRow -> MessageRow(row.message, onOpeningContacts)
                 is ChatMessageListRow.GapNoticeRow -> GapNoticeRow(row.notice)
             }
         }
@@ -146,14 +149,20 @@ private fun GapNoticeRow(notice: ChatMessageGapNotice) {
 }
 
 @Composable
-private fun MessageRow(message: ChatMessage) {
+private fun MessageRow(message: ChatMessage, onOpeningContacts: () -> Unit) {
     val isOutgoing = message.direction == ChatMessage.Direction.OUTGOING
     val bubbleColor = if (isOutgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val bubbleTextColor =
         if (isOutgoing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
     // Peer text is shown as plain text with hidden or reordering controls made visible.
-    val body = ChatDisplayText.visible(message.body)
-    val rowDescription = (if (isOutgoing) "You: " else "Peer: ") + body
+    val content = message.content
+    val description =
+        when (content) {
+            is ChatContent.Text -> ChatDisplayText.visible(content.text)
+            is ChatContent.Contact ->
+                content.contact.visible().let { "contact card. " + (listOf(it.name) + it.detailLines()).joinToString(", ") }
+        }
+    val rowDescription = (if (isOutgoing) "You: " else "Peer: ") + description
 
     Box(
         modifier =
@@ -174,7 +183,12 @@ private fun MessageRow(message: ChatMessage) {
                         .background(bubbleColor, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Text(text = body, color = bubbleTextColor, style = MaterialTheme.typography.bodyLarge)
+                when (content) {
+                    is ChatContent.Text ->
+                        Text(text = description, color = bubbleTextColor, style = MaterialTheme.typography.bodyLarge)
+                    is ChatContent.Contact ->
+                        ContactCard(content.contact.visible(), !isOutgoing, bubbleTextColor, onOpeningContacts)
+                }
             }
             if (isOutgoing) {
                 MessageStatusView(status = message.status, modifier = Modifier.padding(top = 2.dp, end = 4.dp))

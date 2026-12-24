@@ -3,6 +3,9 @@
 package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatContent
+import com.dweekly.cyrinx.chat.ChatEnvelope
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.app.ChatLaunchConfig
@@ -100,6 +103,29 @@ class LiveChatTransportClientTest {
         assertEquals(
             listOf("status:$id:queued", "status:$id:transmitting", "status:$id:delivered", "connection:disconnected(stopped)"),
             described(client).drop(3),
+        )
+    }
+
+    @Test
+    fun aContactCardCrossesInBothDirections() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val card = ChatContent.Contact(ChatContact("Ada", phones = listOf("+1 555 0100")))
+        client.send(card)
+        val payload = port.sent.single().second
+        assertEquals(card, ChatEnvelopeCodec.decode(payload).content)
+        assertThrows<ChatTransportError> { client.send(ChatContent.Contact(ChatContact(""))) }
+        assertEquals(1, port.sent.size)
+        val incoming =
+            ChatEnvelope(
+                ChatEnvelopeCodec.VERSION, ByteArray(16) { 9 }, null, LiveChatTransportClient.wireBytes(Script.PEER), 1L, card,
+            )
+        port.mailbox += 1L to ChatEnvelopeCodec.encode(incoming)
+        client.pumpOnce()
+        client.stop()
+        assertEquals(
+            listOf<ChatContent>(card),
+            allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.content },
         )
     }
 
