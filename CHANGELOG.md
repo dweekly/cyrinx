@@ -37,6 +37,9 @@ Experimental. The over-the-air results are from one desk in one room.
   reliable ones with receipts.
 - **Chat apps on the live link** (PRs #169, #175 to #179, #242) for macOS and
   Android ([Apps/Chat/LIVE.md](Apps/Chat/LIVE.md)).
+- **Contact cards in the chat apps**, on macOS, iOS and Android, checked by
+  shared test files and in simulation. Not yet sent over the air
+  ([format](Apps/Chat/ENVELOPE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal

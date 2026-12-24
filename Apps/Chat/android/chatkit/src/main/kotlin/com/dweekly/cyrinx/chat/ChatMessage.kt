@@ -48,8 +48,8 @@ class ChatMessage(
      * [ChatEnvelope]'s doc comment). */
     val sequence: Long,
     val direction: Direction,
-    /** Decoded UTF-8 text. */
-    val body: String,
+    /** What the message carries. */
+    val content: ChatContent,
     /** Lowercase hex. */
     val senderPeerIdHex: String,
     /** Display metadata only -- see ../../../ENVELOPE.md section 6. Peer clocks are
@@ -57,6 +57,20 @@ class ChatMessage(
     val sentAtWallClockMs: Long,
     val status: ChatMessageDisplayStatus,
 ) {
+    /** A text message. */
+    constructor(
+        id: ByteArray,
+        sequence: Long,
+        direction: Direction,
+        body: String,
+        senderPeerIdHex: String,
+        sentAtWallClockMs: Long,
+        status: ChatMessageDisplayStatus,
+    ) : this(id, sequence, direction, ChatContent.Text(body), senderPeerIdHex, sentAtWallClockMs, status)
+
+    /** The text of a text message; empty for every other kind. */
+    val body: String get() = content.textOrEmpty
+
     private val idBytes: ByteArray = id.copyOf()
 
     val id: ByteArray
@@ -72,7 +86,7 @@ class ChatMessage(
             idBytes.contentEquals(other.idBytes) &&
             sequence == other.sequence &&
             direction == other.direction &&
-            body == other.body &&
+            content == other.content &&
             senderPeerIdHex == other.senderPeerIdHex &&
             sentAtWallClockMs == other.sentAtWallClockMs &&
             status == other.status
@@ -81,6 +95,6 @@ class ChatMessage(
 
     override fun toString(): String =
         "ChatMessage(id=${idBytes.toHexString()}, sequence=${sequence.toULong()}, direction=$direction, " +
-            "body.length=${body.length}, senderPeerIdHex=$senderPeerIdHex, " +
+            "content=$content, senderPeerIdHex=$senderPeerIdHex, " +
             "sentAtWallClockMs=$sentAtWallClockMs, status=$status)"
 }
