@@ -493,7 +493,8 @@ extension CyrinxSessionLossProofTests {
     /// The same, but the responder's return gets through before the initiator speaks: nothing more of
     /// that turn can follow, so the list of what is missing goes out at once, not a turn later.
     @Test func aLateReturnReleasesTheList() throws {
-        var (held, own, blocks): (Bool, UInt64?, Int) = (false, nil, 0)
+        var (held, blocks) = (false, 0)
+        var own: UInt64?
         var types: [UInt8] = []
         let ending = try send(from: 1, segments: 2, rounds: 2, speaking: true) { link in
             let before = link.nodes[0].snapshot().turns_reclaimed
