@@ -187,7 +187,9 @@ with the released receiver, and its result is printed, not asserted. Verified bl
 | 14 | released | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 |
 | 15 | clock-corrected | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 |
 | 15 | released | 23/23 | 23/23 | 23/23 | 21/23 | 23/23 | 22/23 | 23/23 |
-@@
+| 16 | clock-corrected | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 |
+| 16 | released | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 34/47 | 31/47 |
+
 In this channel the released receiver lost blocks less often than expected: at 30 ppm only on
 profile 15 (2 blocks at +30), and at 60 ppm on the 16-QAM profiles. The QPSK profiles did not
 lose a block at any offset. The channel's echo ends well inside every desk profile's guard, so

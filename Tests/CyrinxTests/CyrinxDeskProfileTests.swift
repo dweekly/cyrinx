@@ -73,7 +73,7 @@ import Testing
         #expect(cyrinx_profile_v2_get_by_index_all(0, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
-    @Test func deskGeometriesAreTheLadderCells() throws {
+    @Test func deskGeometriesAreTheMeasuredOnes() throws {
         struct Cell {
             var modulation: cyrinx_modulation_t
             var highHz: Double
@@ -82,6 +82,7 @@ import Testing
             var blocks: Int
             var payloadBytes: Int
             var frameSamples: Int
+            var codeRate = CYRINX_CODE_RATE_1_2
         }
         var expected: [UInt32: Cell] = [:]
         expected[11] = Cell(
@@ -99,12 +100,15 @@ import Testing
         expected[15] = Cell(
             modulation: CYRINX_MODULATION_16QAM, highHz: 17000, cyclicPrefix: 8192, symbols: 10,
             blocks: 23, payloadBytes: 5888, frameSamples: 202_752)
+        expected[16] = Cell(
+            modulation: CYRINX_MODULATION_16QAM, highHz: 17000, cyclicPrefix: 4096, symbols: 15,
+            blocks: 47, payloadBytes: 12032, frameSamples: 215_040, codeRate: CYRINX_CODE_RATE_2_3)
         for id in Self.deskIDs {
             let profile = try #require(Self.deskProfile(id))
             let want = try #require(expected[id])
             let sizes = try #require(C3V2.sizes(profile))
             #expect(profile.modulation == want.modulation.rawValue, "profile \(id)")
-            #expect(profile.code_rate == CYRINX_CODE_RATE_1_2.rawValue)
+            #expect(profile.code_rate == want.codeRate.rawValue)
             #expect(profile.low_frequency_hz == 300 && profile.high_frequency_hz == want.highHz)
             #expect(profile.fft_size == 8192 && profile.cyclic_prefix == want.cyclicPrefix)
             #expect(profile.symbol_count == want.symbols && profile.pilot_every == 8)

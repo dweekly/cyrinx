@@ -26,14 +26,6 @@ Experimental. The over-the-air results are from one desk in one room.
   `cyrinx_open` answers a peer's handshake at most once a second. That limit was
   shared by every session in the process, so one session's answer kept the
   others silent for a second.
-- **A frame with room to spare repeats its blocks.** A short message, or the last
-  few pieces of a long one, used to be padded with filler. Now each piece goes
-  out several times in the same frame, so losing one copy loses nothing.
-- **Profile 16**, experimental: four times the bytes of profile 14 in a frame
-  of about the same length. A 10.8 KB message fits in one frame of 4.5 s.
-  Between two still phones in one garage every block of it arrived, 282 of 282
-  each way; nothing uses it by default
-  ([docs/DESK_PROFILES.md](docs/DESK_PROFILES.md)).
 - **Streaming audio in** (PRs #135, #136, #217) and adapters for macOS (PR
   #140) and Android (PRs #142, #199 to #201)
   ([receiver](docs/STREAM_RX.md), [macOS](docs/APPLE_AUDIO.md),
