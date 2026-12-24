@@ -347,6 +347,23 @@
             await link.close()
         }
 
+        /// A device that does not ask for a second try (every device on macOS) gets one: the first
+        /// failure is the one reported.
+        @Test func failedRestartIsTriedOnce() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            try await link.start()
+            wire.state.withLock { $0.failStart = true }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            await link.service()
+            guard case .failed = await link.report().state else {
+                Issue.record("the restart should have failed")
+                return
+            }
+            #expect(wire.state.withLock { ($0.attempts, $0.relinquishes) } == (2, 1))
+            await link.close()
+        }
+
         /// A failed service pass stops IO and gives the session back without waiting for the
         /// caller; the link can be started again.
         @Test func serviceFailureReleasesTheSession() async throws {

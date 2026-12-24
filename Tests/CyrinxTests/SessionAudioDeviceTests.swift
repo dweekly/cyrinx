@@ -208,6 +208,36 @@
             await b.close()
         }
 
+        /// The planned data source is replaced, so the first link's repair ends on another route. The
+        /// second link moves to it without configuring the session under the first.
+        @Test func secondLinkFollowsARepairToAnotherRoute() async throws {
+            let rig = SessionRig()
+            let (first, second) = (FakeAudioUnit(), FakeAudioUnit())
+            let (a, b) = (try rig.link(first), try rig.link(second))
+            try await a.start()
+            try await b.start()
+            rig.session.current.availableInputs[0].dataSources[0].id = 9
+            rig.moveMicrophone(to: 2)
+            await a.service()
+            #expect(rig.session.current.inputs[0].selectedDataSourceID == 9)
+            let calls = rig.session.calls
+            await SessionInterruptionTests.expectRunning(b, second, starts: 2)
+            #expect(rig.session.calls == calls && first.running)
+            await a.close()
+            await b.close()
+        }
+
+        /// The live link plans with one device and opens another, so the plan itself tells
+        /// microphones apart that share a port and a name.
+        @Test func liveLinkComparesTheMicrophone() throws {
+            let rig = SessionRig()
+            let planned = try #require(try rig.device().defaultInput())
+            rig.session.current.availableInputs[0].dataSources[0].id = 9
+            let other = try #require(try rig.device().defaultInput())
+            #expect(planned.name == other.name && planned.uid == other.uid)
+            #expect(LiveLinkAudioIO.same(planned, planned) && !LiveLinkAudioIO.same(other, planned))
+        }
+
         /// A link told to wait for its caller is not resumed by an interruption of another link.
         @Test func anotherLinksInterruptionDoesNotResume() async throws {
             let rig = SessionRig()
@@ -307,8 +337,6 @@
             #expect(try route { $0.isMeasurementMode = false } == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
             #expect(
                 try route { $0.inputs[0].selectedDataSourceID = 2 } == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
-            watch.stopped()
-            #expect(try route(headset) == 0, "IO is stopped")
             for event in [SessionEvent.interruptionBegan, .interruptionEnded(shouldResume: false)] {
                 #expect(notices(event) == CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
             }
@@ -492,11 +520,11 @@
             let (rig, unit) = (SessionRig(), FakeAudioUnit())
             let link = try await Self.interrupted(rig, unit)
             rig.owner.deliver(.mediaServicesLost)
-            rig.session.failing = ["category"]
+            let calls = rig.session.calls
             rig.endInterruption(resume: true)
             await link.service()
             #expect(await link.report().state == .interrupted)
-            rig.session.failing = []
+            #expect(rig.session.calls == calls)
             rig.owner.deliver(.mediaServicesReset)
             await Self.expectRunning(link, unit, starts: 2)
             await link.close()
@@ -673,9 +701,11 @@
                     input: device.defaultInput(), output: nil, preferences: .init())
                 rig.interrupt()
                 if ended { rig.endInterruption(resume: resume) }
+                let calls = rig.session.calls
                 let pump = try StreamAudioTimingTests.pump()
                 try? device.start(bridge: pump.bridge, route: route, input: true, output: false)
                 #expect(rig.session.isActive == resume && unit.running == resume)
+                #expect(resume || rig.session.calls == calls, "nothing is asked of a lost session")
                 device.relinquish()
                 #expect(!rig.session.isActive)
             }

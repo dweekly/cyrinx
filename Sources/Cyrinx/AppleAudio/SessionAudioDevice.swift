@@ -34,10 +34,6 @@
             }
         }
 
-        /// IO stopped. Route changes no longer matter; interruptions still do, so that the end of
-        /// one reaches the link.
-        func stopped() { state.withLock { $0.running = nil } }
-
         /// The link gave its audio up, and its bridge may go.
         func detach() { state.withLock { $0 = State() } }
 
@@ -177,10 +173,7 @@
             owner.confirmRunning(claim)
         }
 
-        func stop() {
-            watch.stopped()
-            unit.stop()
-        }
+        func stop() { unit.stop() }
 
         func yield() {
             stop()

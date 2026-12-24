@@ -120,6 +120,8 @@ final class FakeWire: Sendable {
         /// The bridge notices go to; kept while stopped, as a session observer outlives IO.
         var noticeAddress: Int?
         var starts = 0
+        /// Starts tried, refused ones included.
+        var attempts = 0
         var stops = 0
         var relinquishes = 0
         /// Notice bits the device posts from inside `stop()`, as a session observer might while
@@ -169,6 +171,7 @@ final class FakeAudioDevice: StreamAudioDevice {
     {
         let address = Int(bitPattern: bridge)
         let refuse = wire.state.withLock { state -> Bool in
+            state.attempts += 1
             if state.failStart { return true }
             state.bridgeAddress = address
             state.noticeAddress = address

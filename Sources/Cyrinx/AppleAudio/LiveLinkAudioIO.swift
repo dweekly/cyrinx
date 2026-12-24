@@ -111,8 +111,7 @@
             device.relinquish()
         }
 
-        private static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool
-        {
+        static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool {
             guard let planned else { return false }
             return device.uid == planned.uid && device.source == planned.source
                 && device.sampleRate == planned.sampleRate
