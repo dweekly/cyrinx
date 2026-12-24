@@ -262,6 +262,7 @@ class LiveLinkAudio(
 
     init {
         require(capture.channels == link.config.channels) { "capture has ${capture.channels} channels, link ${link.config.channels}" }
+        PlaybackQueuePolicy.requireBlockFits(chunkFrames, render.bufferFrames)
         link.bindCapture(captureBuffer, capture.encoding, chunkFrames)
         link.bindRender(renderBuffer, render.encoding, chunkFrames)
     }

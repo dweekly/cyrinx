@@ -14,7 +14,6 @@ import com.dweekly.cyrinx.audio.LinkText
 import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.LiveLinkAudio
 import com.dweekly.cyrinx.audio.PcmEncoding
-import com.dweekly.cyrinx.audio.RenderRequest
 import com.dweekly.cyrinx.audio.sha256Hex
 import org.json.JSONArray
 import org.json.JSONObject
@@ -235,7 +234,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         // or the command thread is interrupted (activity destroyed): the audio threads stop before
         // the link they call into is destroyed.
         try {
-            val render = AudioTrackRender.open(RenderRequest(48_000))
+            val render = AudioTrackRender.open(renderRequest(intent, 48_000))
             try {
                 LiveLink(config).use { link ->
                     runLiveLink(intent, requestId, outName, config, seconds, lingerMs, capture, render, link)
@@ -301,10 +300,12 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
                 .put("elapsed_s", (System.nanoTime() - started) / 1e9)
                 .put("frames_captured", audio.framesCaptured).put("frames_rendered", audio.framesRendered)
                 .put("capture_errors", audio.captureErrors)
+                .put("render", JSONObject(render.describe()))
             AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
             log(
                 "link done: request=$requestId delivered=${recorder.delivered} role=${recorder.role} " +
-                    "outbound=${recorder.outbound ?: "none"} inbound=${recorder.inbound.length()} out=$outName",
+                    "outbound=${recorder.outbound ?: "none"} inbound=${recorder.inbound.length()} " +
+                    "output_underruns=${render.underrunCount()} queue_frames=${render.bufferFrames} out=$outName",
             )
         }
     }

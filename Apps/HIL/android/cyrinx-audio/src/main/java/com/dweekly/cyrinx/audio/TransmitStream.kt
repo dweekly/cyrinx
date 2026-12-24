@@ -80,6 +80,7 @@ class TransmitStream(
         private set
 
     init {
+        PlaybackQueuePolicy.requireBlockFits(options.writeFrames, render.bufferFrames)
         engine.bind(buffer, render.encoding, options.writeFrames)
     }
 
