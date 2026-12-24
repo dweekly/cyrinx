@@ -2,7 +2,9 @@
 
 ## In plain English
 
-The batch encoder turns one payload into one complete frame of audio. A sending app needs more than that: it has a queue of messages, and its audio output asks for a few hundred samples at a time, whenever the sound card wants them. The streaming transmitter in `cyrinx_stream_tx.h` sits between the two. The app hands it messages; a worker thread turns each into its frame ahead of time with the existing batch encoder; and the audio callback pulls samples out in whatever sizes it likes, down to one sample per call. However the callback slices the output, the samples are exactly the batch encoder's frames with the declared silences between them, and the callback never allocates memory, takes a lock, logs, or calls back into the app. Every message reports, as positions in the output, when it was accepted, when its first and last samples went out, and whether it completed or was cancelled. "Completed" means the samples were handed to the audio output; nothing in this module observes sound reaching a receiver. All of the evidence below is digital: deterministic tests on this Mac with no audio hardware.
+The batch encoder turns one payload into one complete frame of audio. A sending app needs more than that: it has a queue of messages, and its audio output asks for a few hundred samples at a time, whenever the sound card wants them. The streaming transmitter in `cyrinx_stream_tx.h` sits between the two. The app hands it messages; a worker thread turns each into its frame ahead of time with the existing batch encoder; and the audio callback pulls samples out in whatever sizes it likes, down to one sample per call. However the callback slices the output, the samples are exactly the batch encoder's frames with the declared silences between them, and the callback never allocates memory, takes a lock, logs, or calls back into the app. Every message reports, as positions in the output, when it was accepted, when its first and last samples went out, and whether it completed or was cancelled. "Completed" means the samples were handed to the audio output; nothing in this module observes sound reaching a receiver. All of the evidence below is digital: repeatable tests on a Mac with no audio hardware. The transmitter has since played live sound on the Mac and two Android phones in the [cold-start study](research/cold-start-matrix-2026-12-02.md), which did not time it against a deadline.
+
+"C3-10" is this module's step in the [3.0 plan](CYRINX_3_PLAN.md).
 
 ## What a stream looks like
 
@@ -73,9 +75,8 @@ Render cost on this Mac (M4 MacBook Pro, release build, `swift test -c release -
 
 ## Not done yet
 
-- The gate specification's on-device deadline margins on the Pixel 7a and the slowest Apple target, with retained traces, which C3-10 promotion requires; nothing here was run on a phone.
+- Proof that a live audio callback always gets its samples in time. Filling a buffer that is then thrown away took a small part of the time allowed on the Mac and the Pixel 7a, but on the Moto G (2026) two calls took about twice their 10 ms, for a reason not found ([report](research/gate-evidence-2026-12-01.md), issue #211). No live callback was timed, and no iPhone.
 - Route invalidation and caller-supplied silence policy: the transmitter always renders zeros and knows nothing of routes.
 - Cancellation during prepare: `prepare` runs on the control thread, so a cancel cannot overlap it.
 - Lock, wait, logging and callback hooks at run time. Only allocation is instrumented at run time; the others are covered by the source audit.
 - The 1,000-sequence nightly tier and the shared conformance manifest and report format of C3-08.
-- A Swift or Kotlin binding.

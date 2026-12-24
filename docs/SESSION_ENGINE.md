@@ -669,9 +669,10 @@ sanitizer pass runs their first 100 seeds while `swift test` and
 
 ## Not yet built
 
-Message transfers, the mailbox (C3-19) and reliable delivery (C3-22) are
-built and tested in simulation (docs/SESSION_MESSAGES.md). Physical
-demonstrations, the long noise corpus run, and wiring to
-the control bearer (`cyrinx_control.h`) stay open; the turn rule's safety
-over the air depends on the real decode latency staying within
-`turn_latency_ticks`, which has not been measured.
+- A long run on recorded room noise, to show that noise is never taken for a
+  message.
+- Proof that taking turns is safe in every case over the air. It depends on
+  each device decoding within `turn_latency_ticks`, and that delay has not been
+  measured on real devices (issue #236).
+- Demonstrations over the air of the recovery and rejection rules above. The
+  one study so far exchanged short messages only.
