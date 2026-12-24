@@ -16,6 +16,7 @@ let appleOnlyTests = [
     "CyrinxBulkReceiverContractTests.swift",
     "CyrinxBulkTXTests.swift",
     "CyrinxControlChannelTests.swift",
+    "CyrinxDeskDeadTonesTests.swift",
     "CyrinxDeskProfileTests.swift",
     "CyrinxGoldenVectorTests.swift",
     "CyrinxPHYSequentialTests.swift",
@@ -36,6 +37,7 @@ let appleOnlyTests = [
 let transformTests = [
     "CyrinxBulkPHYTests.swift",
     "CyrinxBulkTXTests.swift",
+    "CyrinxDeskDeadTonesTests.swift",
     "CyrinxDeskProfileTests.swift",
     "CyrinxGoldenVectorTests.swift",
     "CyrinxScrambledBatchTests.swift",
