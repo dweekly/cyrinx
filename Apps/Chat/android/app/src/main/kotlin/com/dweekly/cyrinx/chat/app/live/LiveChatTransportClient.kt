@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.audio.LinkEvent
+import com.dweekly.cyrinx.audio.LinkMailboxEntry
 import com.dweekly.cyrinx.chat.ChatConnectionState
 import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatEnvelope
@@ -299,9 +300,9 @@ class LiveChatTransportClient(
         }
         // Complete messages, also those whose events were lost to a full event queue.
         while (true) {
-            val (transfer, _) = port.mailboxPeek() ?: break
-            val bytes = port.claim(transfer) ?: break
-            deliver(bytes, transfer)
+            val entry = port.mailboxPeek() ?: break
+            val bytes = port.claim(entry.transfer) ?: break
+            deliver(bytes, entry)
         }
     }
 
@@ -414,11 +415,13 @@ class LiveChatTransportClient(
     }
 
     /** A complete message from the mailbox: hostile until the decoder and the checks accept it. */
-    private fun deliver(bytes: ByteArray, transfer: Long) {
+    private fun deliver(bytes: ByteArray, entry: LinkMailboxEntry) {
         fun drop(cause: String) {
             dropped[cause] = (dropped[cause] ?: 0) + 1
         }
         if (terminal) return drop("afterDisconnect")
+        // Its sequence number belongs to a connection that has been replaced since.
+        if (entry.connection != scopeConnection) return drop("earlierConnection")
         if (bytes.size > ChatEnvelopeCodec.MAX_ANY_ENVELOPE_LEN) return drop("oversize")
         val envelope =
             try {
@@ -444,7 +447,7 @@ class LiveChatTransportClient(
         }
         lastDelivered[sender] = envelope.sequence
         deliveredIds += idHex
-        inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, transfer)
+        inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, entry.transfer)
         val message =
             ChatMessage(
                 envelope.messageId, envelope.sequence, ChatMessage.Direction.INCOMING, envelope.content, sender,

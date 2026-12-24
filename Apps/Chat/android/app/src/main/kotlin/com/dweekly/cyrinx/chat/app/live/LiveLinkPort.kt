@@ -9,6 +9,7 @@ import com.dweekly.cyrinx.audio.CyrinxException
 import com.dweekly.cyrinx.audio.CyrinxStatus
 import com.dweekly.cyrinx.audio.LinkConfig
 import com.dweekly.cyrinx.audio.LinkEvent
+import com.dweekly.cyrinx.audio.LinkMailboxEntry
 import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.LiveLinkAudio
 import com.dweekly.cyrinx.audio.RenderRequest
@@ -45,7 +46,7 @@ class LiveLinkPort(
 
     override fun pollEvent(): LinkEvent? = link.pollEvent()
 
-    override fun mailboxPeek(): Pair<Long, Int>? = link.mailboxPeek()?.let { it.transfer to it.length }
+    override fun mailboxPeek(): LinkMailboxEntry? = link.mailboxPeek()
 
     override fun claim(transfer: Long): ByteArray? = link.claim(transfer)
 

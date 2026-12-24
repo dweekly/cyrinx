@@ -26,12 +26,34 @@ class LiveChatRobustnessTest {
         client.pumpOnce()
         port.events += Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2) // repeated: no reset
         port.mailbox += 3L to Script.envelope(1, "b1", id = 3)
+        port.mailboxConnection = 2
         client.pumpOnce()
         client.send("second")
         assertEquals(listOf(1L, 1L), port.sent.map { ChatEnvelopeCodec.decode(it.second).sequence })
         client.stop()
         val received = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }
         assertEquals(listOf("a1", "a2", "b1"), received)
+    }
+
+    /** Its high sequence number would otherwise make the new connection's first messages stale. */
+    @Test
+    fun aMessageLeftOverFromAReplacedConnectionIsNotCountedInTheNewOne() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        port.mailbox += 1L to Script.envelope(7, "old", id = 1)
+        port.refuseClaims = 1
+        client.pumpOnce()
+        port.events += Script.connection(LinkCodes.CONNECTION_FAILED, reason = 1)
+        port.events += Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2)
+        client.pumpOnce()
+        assertTrue(port.mailbox.isEmpty())
+        port.mailbox += 2L to Script.envelope(1, "new", id = 2)
+        port.mailboxConnection = 2
+        client.pumpOnce()
+        assertEquals(1, client.diagnostics().droppedEnvelopes["earlierConnection"])
+        client.stop()
+        val received = allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }
+        assertEquals(listOf("new"), received)
     }
 
     @Test

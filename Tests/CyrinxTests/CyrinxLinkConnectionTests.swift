@@ -1,8 +1,8 @@
 import CCyrinx
 import Testing
 
-/// A program that chose a recipient must not reach a different one, and must be able to tell where
-/// a received message came from without having read every event.
+/// A message for a connection that has ended must not go out on the one that replaced it, and a
+/// program must be able to tell on which connection a message arrived without having read every event.
 @Suite("Live link: sends and received messages belong to a connection")
 struct CyrinxLinkConnectionTests {
     private static func connect(_ pair: LinkVirtualChannel) -> Bool {
