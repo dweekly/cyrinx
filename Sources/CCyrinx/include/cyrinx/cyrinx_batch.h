@@ -106,10 +106,9 @@ typedef struct cyrinx_batch_result {
 
 /* Decode one frame from a capture: the one whose chirp stands out most. The
  * profile must pass cyrinx_profile_validate (a stale identity digest is
- * rejected). Every channel
- * must hold at least one frame of logical samples (logical_frame_samples); a
- * shorter capture is CYRINX_STATUS_ERR_INVALID_ARGUMENT. `out_result` may be
- * NULL.
+ * rejected). Every channel must hold at least one frame of logical samples
+ * (logical_frame_samples); a shorter capture is
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT. `out_result` may be NULL.
  *
  * `block_validity` is required caller storage: on success entry [i] is exactly
  * 0 or 1 for block i in payload order, for all blocks_total entries. The whole
