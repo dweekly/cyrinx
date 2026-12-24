@@ -170,7 +170,7 @@ a:hover {
   right: 0;
   width: min(48vw, 43rem);
   height: 36rem;
-  background: radial-gradient(circle at 60% 40%, rgba(91, 33, 182, 0.12), transparent 67%);
+  background: radial-gradient(closest-side, rgba(91, 33, 182, 0.13), transparent);
   content: "";
   pointer-events: none;
 }
