@@ -4,121 +4,40 @@
     import Foundation
     import os
 
-    /// The iPhone's built-in microphone and speaker through one RemoteIO unit, configured by
-    /// `AudioSessionPolicy` (play-and-record, measurement mode, default to speaker). The unit's
-    /// callbacks are the C functions in `CCyrinxAudioBridge`, so no Swift code runs on the audio
-    /// threads. Session notifications become bridge notices through `AudioSessionWatch`; the link
-    /// decides what to do with them on its worker.
-    final class RemoteIOAudioDevice: StreamAudioDevice {
-        private let preferences: AudioSessionPreferences
-        private let stereo: Bool
-        private let sampleRate: Double
-        private let control = AVAudioSessionControl()
-        private let watch = AudioSessionWatch()
-        /// Bridge address notices go to from the first start until the caller relinquishes the
-        /// device. It survives internal stops (an interruption, a restart), so the end of an
-        /// interruption still reaches the link; relinquish and deinit clear it under the lock,
-        /// after which no observer posts.
-        private let noticeTarget = OSAllocatedUnfairLock<Int?>(initialState: nil)
-        private var observers: [NSObjectProtocol] = []
+    extension SessionAudioDevice {
+        /// The iPhone's built-in microphone and speaker through one RemoteIO unit, on the
+        /// process's shared `AVAudioSession`.
+        static func remoteIO(
+            preferences: AudioSessionPreferences, capture: CaptureLayout, sampleRate: Double = 48_000
+        ) -> SessionAudioDevice {
+            SessionAudioDevice(
+                owner: AVAudioSessionOwner.shared, unit: RemoteIOUnit(), preferences: preferences,
+                capture: capture, sampleRate: sampleRate)
+        }
+    }
+
+    /// One RemoteIO unit. Its callbacks are the C functions in `CCyrinxAudioBridge`, so no Swift
+    /// code runs on the audio threads.
+    final class RemoteIOUnit: SessionAudioUnit {
         private var unit: AudioUnit?
         private var inputContext: OpaquePointer?
         private var outputContext: OpaquePointer?
-        private var report: AudioSessionReport?
-        private var active = false
-        /// Devices in this process holding the shared session active. The session is
-        /// deactivated only when the last one relinquishes, so a probe cannot deactivate a
-        /// running link's session.
-        private static let owners = OSAllocatedUnfairLock(initialState: 0)
 
-        init(preferences: AudioSessionPreferences, capture: CaptureLayout, sampleRate: Double = 48_000) {
-            self.preferences = preferences
-            stereo = capture == .stereo
-            self.sampleRate = sampleRate
-            observers = Self.observers(watch: watch, target: noticeTarget, control: control)
-        }
+        deinit { stop() }
 
-        deinit {
-            stop()
-            relinquish()
-            for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        }
-
-        var isInterrupted: Bool { watch.snapshot().interrupted }
-        var resumesAfterInterruption: Bool { watch.snapshot().resumes }
-
-        func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription? {
-            let state = try configured()
-            guard state.recordPermission == "granted" else {
-                throw .permissionDenied("microphone (record permission \(state.recordPermission))")
-            }
-            return AudioSessionPolicy.inputDescription(state)
-        }
-
-        func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription? {
-            AudioSessionPolicy.outputDescription(try configured())
-        }
-
-        func sessionReport() -> AudioSessionReport? { report }
-
-        func latency() -> StreamAudioLatency? {
-            guard active else { return report?.latency }
-            let state = control.state()
-            return StreamAudioLatency(
-                inputSeconds: state.inputLatency, outputSeconds: state.outputLatency,
-                ioBufferSeconds: state.ioBufferDuration,
-                source: "AVAudioSession inputLatency, outputLatency, IOBufferDuration")
-        }
-
-        /// Configures and activates the session when it is not, or when an event invalidated it.
-        private func configured() throws(StreamAudioError) -> SessionState {
-            if !active || watch.snapshot().needsConfiguration {
-                report = try AudioSessionPolicy.configure(
-                    control, preferences: preferences, sampleRate: sampleRate, stereo: stereo)
-                if !active { Self.owners.withLock { $0 += 1 } }
-                active = true
-                watch.configured()
-            }
-            return control.state()
-        }
-
-        func start(bridge: OpaquePointer, route: StreamAudioRoute, input: Bool, output: Bool)
+        func start(bridge: OpaquePointer, state: SessionState, input: Bool, output: Bool)
             throws(StreamAudioError)
         {
             stop()
-            let state = try configured()
-            // The route may have changed since planning, while no route notice could reach the
-            // link: start only on what was planned.
-            try AudioSessionPolicy.verify(state)
-            guard state.sampleRate == route.sampleRate else {
-                throw .sampleRateMismatch(
-                    direction: "session", device: state.sampleRate, required: route.sampleRate)
-            }
-            if input, !Self.same(AudioSessionPolicy.inputDescription(state), route.input) {
-                throw .layoutUnavailable("the input changed since the route was planned")
-            }
-            if output, !Self.same(AudioSessionPolicy.outputDescription(state), route.output) {
-                throw .layoutUnavailable("the output changed since the route was planned")
-            }
             do throws(StreamAudioError) {
                 try startUnit(bridge: bridge, state: state, input: input, output: output)
             } catch {
                 stop()
                 throw error
             }
-            let address = Int(bitPattern: bridge)
-            noticeTarget.withLock { $0 = address }
-            watch.started(SessionRouteSignature(state))
-        }
-
-        private static func same(_ now: AudioDeviceDescription?, _ planned: AudioDeviceDescription?) -> Bool {
-            guard let now, let planned else { return false }
-            return now.uid == planned.uid && now.channelCount == planned.channelCount
-                && now.sampleRate == planned.sampleRate
         }
 
         func stop() {
-            watch.stopped()
             if let unit {
                 AudioOutputUnitStop(unit)  // synchronous: no callback runs after it returns
                 AudioUnitUninitialize(unit)
@@ -130,21 +49,6 @@
             inputContext = nil
             outputContext = nil
         }
-
-        func relinquish() {
-            stop()
-            noticeTarget.withLock { $0 = nil }
-            guard active else { return }
-            active = false
-            watch.invalidate()
-            let last = Self.owners.withLock { owners -> Bool in
-                owners = max(0, owners - 1)
-                return owners == 0
-            }
-            if last { do { try control.setActive(false) } catch {} }
-        }
-
-        // MARK: - RemoteIO
 
         private static let outputBus: AudioUnitElement = 0
         private static let inputBus: AudioUnitElement = 1
@@ -264,41 +168,36 @@
 
     // MARK: - Notifications
 
-    extension RemoteIOAudioDevice {
-        /// Observers run on the posting thread. They touch only the watch and the notice target,
-        /// both behind locks, and post with one atomic OR.
-        fileprivate static func observers(
-            watch: AudioSessionWatch, target: OSAllocatedUnfairLock<Int?>, control: AVAudioSessionControl
-        ) -> [NSObjectProtocol] {
+    /// The process's shared audio session: its notifications reach every device.
+    enum AVAudioSessionOwner {
+        static let shared: AudioSessionOwner = {
+            let owner = AudioSessionOwner(control: AVAudioSessionControl())
+            observe { owner.deliver($0) }
+            return owner
+        }()
+
+        /// Observes for the life of the process. The observers run on the posting thread.
+        private static func observe(_ deliver: @escaping @Sendable (SessionEvent) -> Void) {
             let center = NotificationCenter.default
-            let deliver: @Sendable (SessionEvent) -> Void = { event in
-                let bits = watch.handle(event)
-                guard bits != 0 else { return }
-                target.withLock { address in
-                    if let address, let bridge = OpaquePointer(bitPattern: address) {
-                        cyrinx_audio_bridge_post_notice(bridge, bits)
-                    }
-                }
-            }
-            let interruption = center.addObserver(
+            let control = AVAudioSessionControl()
+            _ = center.addObserver(
                 forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
             ) { note in
                 if let event = interruptionEvent(note.userInfo) { deliver(event) }
             }
-            let route = center.addObserver(
+            _ = center.addObserver(
                 forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil
             ) { note in
                 let raw = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue ?? 0
                 deliver(
                     .routeChanged(reason: reasonName(raw), current: SessionRouteSignature(control.state())))
             }
-            let lost = center.addObserver(
+            _ = center.addObserver(
                 forName: AVAudioSession.mediaServicesWereLostNotification, object: nil, queue: nil
             ) { _ in deliver(.mediaServicesLost) }
-            let reset = center.addObserver(
+            _ = center.addObserver(
                 forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil
             ) { _ in deliver(.mediaServicesReset) }
-            return [interruption, route, lost, reset]
         }
 
         fileprivate static func interruptionEvent(_ info: [AnyHashable: Any]?) -> SessionEvent? {
@@ -331,11 +230,12 @@
     }
 
     /// `AudioSessionControl` on the shared `AVAudioSession`.
-    final class AVAudioSessionControl: AudioSessionControl, Sendable {
+    final class AVAudioSessionControl: AudioSessionControl {
         private var session: AVAudioSession { AVAudioSession.sharedInstance() }
 
         func state() -> SessionState {
             let session = self.session
+            let route = session.currentRoute  // read once, so inputs and outputs belong together
             var echo: Bool?
             if #available(iOS 18.2, *) { echo = session.isEchoCancelledInputEnabled }
             return SessionState(
@@ -350,8 +250,8 @@
                 outputChannels: session.outputNumberOfChannels,
                 maximumInputChannels: session.maximumInputNumberOfChannels,
                 maximumOutputChannels: session.maximumOutputNumberOfChannels,
-                inputs: session.currentRoute.inputs.map(Self.port),
-                outputs: session.currentRoute.outputs.map(Self.port),
+                inputs: route.inputs.map(Self.port),
+                outputs: route.outputs.map(Self.port),
                 availableInputs: (session.availableInputs ?? []).map(Self.port),
                 outputVolume: Double(session.outputVolume), otherAudioPlaying: session.isOtherAudioPlaying,
                 recordPermission: Self.permission(), echoCancelledInput: echo)

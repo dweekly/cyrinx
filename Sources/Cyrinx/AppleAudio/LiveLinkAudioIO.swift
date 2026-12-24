@@ -35,7 +35,7 @@
             #if os(macOS)
                 CoreAudioDevice()
             #else
-                RemoteIOAudioDevice(preferences: session, capture: capture)
+                SessionAudioDevice.remoteIO(preferences: session, capture: capture)
             #endif
         }
 
@@ -111,10 +111,10 @@
             device.relinquish()
         }
 
-        private static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool
-        {
+        static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool {
             guard let planned else { return false }
-            return device.uid == planned.uid && device.sampleRate == planned.sampleRate
+            return device.uid == planned.uid && device.source == planned.source
+                && device.sampleRate == planned.sampleRate
                 && device.channelCount == planned.channelCount
         }
 
@@ -137,8 +137,9 @@
         /// object does not restart itself.
         public func takeNotices() -> UInt32 { cyrinx_audio_bridge_take_notices(bridge) }
 
-        /// True while the system holds audio interrupted (iOS).
-        public var isInterrupted: Bool { device.isInterrupted }
+        /// True while the system holds the audio of a started link interrupted (iOS). `stop()`
+        /// ends it, since the link then no longer uses audio.
+        public var isInterrupted: Bool { device.interruption == .active }
 
         /// What the iOS audio session granted; nil on macOS.
         public func sessionReport() -> AudioSessionReport? { device.sessionReport() }

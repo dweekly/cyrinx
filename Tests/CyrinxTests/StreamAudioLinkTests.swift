@@ -220,11 +220,11 @@
             let watchdog = Self.watchdog(link)
             var reader = EventReader(link)
             try await link.start()
-            wire.state.withLock { $0.interrupted = true }
+            wire.state.withLock { $0.interruption = .active }
             wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
             _ = await reader.read { $0.states.contains(.interrupted) }
             #expect(wire.state.withLock { $0.stops } == 1)
-            wire.state.withLock { $0.interrupted = false }
+            wire.state.withLock { $0.interruption = .ended(resume: true) }
             wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
             _ = await reader.read { $0.states.contains(.running) }
             #expect(wire.state.withLock { $0.starts } == 2)
@@ -245,13 +245,10 @@
             let watchdog = Self.watchdog(link)
             var reader = EventReader(link)
             try await link.start()
-            wire.state.withLock { $0.interrupted = true }
+            wire.state.withLock { $0.interruption = .active }
             wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
             _ = await reader.read { $0.states.contains(.interrupted) }
-            wire.state.withLock {
-                $0.interrupted = false
-                $0.resumes = false
-            }
+            wire.state.withLock { $0.interruption = .ended(resume: false) }
             wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
             await link.service()
             #expect(await link.report().state == .interrupted)
@@ -310,12 +307,12 @@
         @Test func interruptionBetweenPassesIsNotLost() async throws {
             for resumes in [true, false] {
                 let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
-                wire.state.withLock { $0.resumes = resumes }
                 let link = try Self.link(wire: wire)
                 let watchdog = Self.watchdog(link)
                 defer { watchdog.cancel() }
                 var reader = EventReader(link)
                 try await link.start()
+                wire.state.withLock { $0.interruption = .ended(resume: resumes) }
                 wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
                 if resumes {
                     _ = await reader.read { batch in
@@ -338,6 +335,7 @@
             let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
             let link = try Self.link(wire: wire)
             try await link.start()
+            wire.state.withLock { $0.interruption = .ended(resume: true) }
             wire.post(
                 CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
                     | CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
@@ -346,6 +344,23 @@
             let report = await link.report()
             #expect(report.state == .running)
             #expect((report.interruptions, report.deviceLosses, report.routeChanges) == (1, 1, 1))
+            await link.close()
+        }
+
+        /// A device that does not ask for a second try (every device on macOS) gets one: the first
+        /// failure is the one reported.
+        @Test func failedRestartIsTriedOnce() async throws {
+            let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+            let link = try Self.link(wire: wire)
+            try await link.start()
+            wire.state.withLock { $0.failStart = true }
+            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            await link.service()
+            guard case .failed = await link.report().state else {
+                Issue.record("the restart should have failed")
+                return
+            }
+            #expect(wire.state.withLock { ($0.attempts, $0.relinquishes) } == (2, 1))
             await link.close()
         }
 

@@ -17,8 +17,6 @@
         private var inputDevice: AudioObjectID?
         private var outputDevice: AudioObjectID?
 
-        var isInterrupted: Bool { false }  // macOS has no audio-session interruptions
-
         deinit { stop() }
 
         func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription? {
