@@ -81,10 +81,15 @@ public final class StreamTransmitter {
     public struct EventKind: RawRepresentable, Sendable, Hashable {
         public let rawValue: UInt32
         public init(rawValue: UInt32) { self.rawValue = rawValue }
+        /// The message was queued.
         public static let accepted = Self(rawValue: CYRINX_STREAM_TX_EVENT_ACCEPTED)
+        /// Its first sample was handed to the output.
         public static let firstSample = Self(rawValue: CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE)
+        /// Its last sample was handed to the output; the silence after it was not yet.
         public static let finalSample = Self(rawValue: CYRINX_STREAM_TX_EVENT_FINAL_SAMPLE)
+        /// All of it, including the silence after it, was handed to the output.
         public static let completed = Self(rawValue: CYRINX_STREAM_TX_EVENT_COMPLETED)
+        /// It ended early. The event says how much of it was played.
         public static let cancelled = Self(rawValue: CYRINX_STREAM_TX_EVENT_CANCELLED)
     }
 
@@ -102,11 +107,15 @@ public final class StreamTransmitter {
         public let renderedFirst: UInt64
         /// Frame samples actually rendered; set for completed and cancelled messages.
         public let renderedCount: UInt64
+        /// Length of one frame of the message's profile, in samples.
         public let frameSamples: UInt64
         /// `CYRINX_STREAM_TX_PRE_*`.
         public let preKind: UInt32
+        /// Silence before the frame, in samples.
         public let preSamples: UInt32
+        /// Samples at the start of the frame that carry no data.
         public let preambleSamples: UInt32
+        /// Silence after the frame, in samples.
         public let tailSamples: UInt32
 
         init(_ raw: cyrinx_stream_tx_event_t) {
@@ -129,9 +138,13 @@ public final class StreamTransmitter {
     public struct Snapshot: Sendable, Equatable {
         /// `CYRINX_STREAM_TX_RENDER_*`.
         public let renderState: UInt32
+        /// Messages holding a queue slot, including finished ones whose events are unread.
         public let queuedMessages: UInt32
+        /// Samples produced since the transmitter was created.
         public let samplesRendered: UInt64
+        /// The message being played, or 0.
         public let activeMessage: UInt64
+        /// Payload bytes of unfinished messages.
         public let queuedBytes: UInt64
         public let messagesAccepted: UInt64
         public let messagesCompleted: UInt64
@@ -142,11 +155,16 @@ public final class StreamTransmitter {
         public let underrunEpisodes: UInt64
         /// Silence rendered with nothing queued.
         public let idleSamples: UInt64
+        /// Memory allocated when the transmitter was created.
         public let contextBytes: UInt64
+        /// Encoded frames held.
         public let preparedInUse: UInt32
+        /// Events not yet read.
         public let eventsPending: UInt32
         public let eventCapacity: UInt32
+        /// Length of the longest frame of any registered profile.
         public let maxFrameSamples: UInt32
+        /// Largest payload one message can hold.
         public let maxPayloadBytes: UInt32
 
         init(_ raw: cyrinx_stream_tx_snapshot_t) {
@@ -328,21 +346,28 @@ public final class StreamReceiver {
         /// `CYRINX_BULK_AUTO_REASON_*`.
         public let selectionReason: UInt32
         public let blocksTotal: UInt32
+        /// Blocks whose checksum matched.
         public let blocksOK: UInt32
         /// How many times the receiver had been reset.
         public let generation: UInt32
         /// Event number within that generation, from 0.
         public let sequence: UInt64
+        /// Where the frame began.
         public let frameStartSample: UInt64
+        /// One past where it ended.
         public let frameEndSample: UInt64
+        /// The samples handed to the decoder, which include some around the frame.
         public let windowStartSample: UInt64
         public let windowEndSample: UInt64
         /// The whole frame's bytes, damaged blocks included.
         public let payload: [UInt8]
         /// One byte per payload block in wire order; 1 is valid.
         public let blockValidity: [UInt8]
+        /// Samples at or above 0.999 in magnitude in that window.
         public let clippingEvidence: UInt32
+        /// Samples in that window that were not finite numbers.
         public let nonfiniteEvidence: UInt32
+        /// Error vector magnitude as a fraction. Lower is cleaner.
         public let evmRMS: Double
         public let primaryHoldoutPilotRMS: Double
         public let mrcHoldoutPilotRMS: Double
@@ -369,26 +394,36 @@ public final class StreamReceiver {
     public struct Snapshot: Sendable, Equatable {
         /// `CYRINX_STREAM_RX_STATE_*`.
         public let acquisitionState: UInt32
+        /// True from a gap until a frame that began after it is delivered.
         public let reacquiring: Bool
         public let channelCount: UInt32
         public let generation: UInt32
+        /// Events not yet drained.
         public let queuedEvents: UInt32
+        /// Forbidden work, such as allocation, seen inside a push. Should be 0.
         public let realtimeViolations: UInt32
+        /// Sample frames pushed so far, gaps included.
         public let producerPosition: UInt64
+        /// Sample frames processed so far.
         public let consumerPosition: UInt64
+        /// Pushes that lost samples because `process` had fallen behind.
         public let overflowEvents: UInt64
         public let overflowDroppedSamples: UInt64
         public let declaredGaps: UInt64
         public let declaredGapSamples: UInt64
         public let framesDelivered: UInt64
+        /// Frames found but cut short by a gap.
         public let framesAbandoned: UInt64
         public let ingressCapacityFrames: UInt64
+        /// Most sample frames ever waiting for `process`.
         public let ingressHighWaterFrames: UInt64
         public let historyCapacityFrames: UInt64
         public let historyHighWaterFrames: UInt64
         public let eventQueueHighWater: UInt64
+        /// Memory allocated when the receiver was created.
         public let contextBytes: UInt64
         public let detectionThreshold: Double
+        /// Calls to `process` that stopped because the event queue was full.
         public let processBlocked: UInt64
         /// Chirps inside a just-delivered frame that were not delivered because a trial decode
         /// found no valid block.

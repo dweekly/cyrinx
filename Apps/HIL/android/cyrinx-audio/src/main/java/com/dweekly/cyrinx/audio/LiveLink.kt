@@ -6,24 +6,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** One event of the C live link (cyrinx_link.h, cyrinx_link_event_t). */
 data class LinkEvent(
+    /** What happened: [LIFECYCLE], [PEER_FOUND] and so on. The other fields depend on it. */
     val kind: Int,
+    /** For a refused command, why; otherwise [CyrinxStatus.OK]. */
     val status: Int,
     val state: Int,
+    /** `CYRINX_LINK_REASON_*`; for lifecycle and lost-peer events, a session engine reason. */
     val reason: Int,
+    /** How a finished message ended: an index into [OUTCOMES]. */
     val outcome: Int,
     val direction: Int,
     val role: Int,
+    /** The other device's 4-byte id. Nothing proves who is using it. */
     val peerWireId: Long,
     val localWireId: Long,
+    /** Pieces the message was cut into, or 0 when not known. */
     val fragmentsTotal: Int,
+    /** Pieces sent (or, for a reliable message, acknowledged), or held when receiving. */
     val fragmentsValid: Int,
     val fragmentMask: Long,
+    /** Event number, from 1. */
     val sequence: Long,
+    /** The link's clock in milliseconds. It counts audio samples, not real time. */
     val tick: Long,
+    /** The id that [LiveLink.send] returned, on events about that message; 0 when none. */
     val command: Long,
+    /** The id to pass to [LiveLink.claim] or [LiveLink.cancel]; 0 when none. */
     val transfer: Long,
     val connection: Long,
     val peer: Long,
+    /** Length of the message when known. */
     val bytes: Long,
     val sampleFirst: Long,
     val sampleEnd: Long,
@@ -74,6 +86,11 @@ data class LinkConfig(
  * A handle on one C live link. Thread rules follow the C header: [push], [declareGap] and
  * [render] belong to the capture and render threads (through [LiveLinkAudio]); every other call
  * must come from one worker thread. [close] only after the audio threads have stopped.
+ *
+ * To use it: [start], then call [service] and read [pollEvent] until it returns null, over and
+ * over. The link looks for another device and connects by itself. Once a [LinkEvent.CONNECTION]
+ * event says it is active, call [send]. [start], [stop], [send] and [cancel] only queue a request,
+ * which the next [service] carries out; what came of it arrives as an event.
  */
 class LiveLink(val config: LinkConfig) : AutoCloseable {
     private val handle: Long
@@ -96,21 +113,30 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
 
     internal val nativeHandle: Long get() = handle
 
+    /** Asks to start listening and looking for another device. Returns a [CyrinxStatus] code. */
     fun start(): Int = LinkNative.linkStart(handle)
 
+    /** Asks to stop. The other device may not be told and can go on waiting until it times out. */
     fun stop(): Int = LinkNative.linkStop(handle)
 
-    /** Enqueue a message; returns the command id its events will carry. */
+    /**
+     * Queues a message and returns the command id its events will carry. By default the other
+     * device confirms the message and lost pieces are sent again; with [bestEffort] it is sent once
+     * and nobody confirms it. Throws when the message is too long or the queue is full.
+     */
     fun send(payload: ByteArray, bestEffort: Boolean = false): Long {
         val out = LongArray(1)
         checkStatus(LinkNative.linkSend(handle, payload, if (bestEffort) 1 else 0, out), "link send")
         return out[0]
     }
 
+    /** Asks to stop sending a message. Sound already played cannot be taken back. */
     fun cancel(transfer: Long): Int = LinkNative.linkCancel(handle, transfer)
 
+    /** Does everything that is due, decoding included. Call it often; never from an audio thread. */
     fun service(): Int = LinkNative.linkService(handle)
 
+    /** The oldest unread event, or null when there is none. */
     fun pollEvent(): LinkEvent? {
         if (LinkNative.linkPollEvent(handle, eventLongs, eventSha) != CyrinxStatus.OK) return null
         val v = eventLongs
@@ -122,7 +148,7 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
         )
     }
 
-    /** Take a received message out of the mailbox, or null when it is not there. */
+    /** Takes a received message out of the mailbox, or null when it is not there or was already taken. */
     fun claim(transfer: Long): ByteArray? {
         val length = IntArray(1)
         var buffer = ByteArray(0)
@@ -148,12 +174,16 @@ class LiveLink(val config: LinkConfig) : AutoCloseable {
     fun bindRender(buffer: ByteBuffer, encoding: PcmEncoding, frames: Int) =
         checkStatus(LinkNative.linkBindRender(handle, buffer, encoding.nativeCode, frames), "link bind render")
 
+    /** Hands over [frames] sample frames from the bound capture buffer. */
     fun push(frames: Int): Int = LinkNative.linkPush(handle, frames)
 
+    /** Says that [missing] sample frames were lost before the next [push]; 0 when the number is unknown. */
     fun declareGap(missing: Long): Int = LinkNative.linkDeclareGap(handle, missing)
 
+    /** Fills the bound render buffer with the next [frames] samples to play, or silence. */
     fun render(frames: Int): Int = LinkNative.linkRender(handle, frames)
 
+    /** Frees the C link. Do not use this object afterwards. */
     override fun close() {
         if (closed.compareAndSet(false, true)) LinkNative.linkDestroy(handle)
     }
