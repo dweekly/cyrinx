@@ -10,7 +10,7 @@ measured to hold a phone, or was moved faster. We timed what a person would noti
 seeing the message confirmed.
 
 - **Short texts are quick, also from a held phone.** About 3 seconds, in all 40 rooms.
-- **Photos are the weak spot.** With both phones still, a 10.8 KB photo took 21 to 23 seconds and always
+- **Photos are the weak spot.** With both phones still, a 10.8 KB photo took 21 to 28 seconds and always
   arrived. With one phone held, 13 of 40 conversations did not get through the photo.
 - **Shorter data sounds help a held phone, and cost time when nothing moves.** With the 1.4-second sound of
   PR #312, 9 of 40 failed, but the photo took 34 to 37 seconds.
