@@ -25,6 +25,8 @@ data class CaptureRequest(
     val sampleRate: Int,
     val channels: Int,
     val source: CaptureSource = CaptureSource.UNPROCESSED,
+    /** Try the other sources of [CaptureSourcePolicy] when [source] is unsupported or does not open.
+     * One that opens at the wrong rate or channel count is an error, not a reason to try another. */
     val allowSourceFallback: Boolean = true,
     /** Float is preferred: the C core takes float, so PCM16 adds a quantization step. */
     val encodings: List<PcmEncoding> = listOf(PcmEncoding.FLOAT, PcmEncoding.PCM16),
@@ -301,6 +303,10 @@ class AudioTrackRender private constructor(
     }
 
     companion object {
+        /**
+         * Open playback for [request], trying its encodings in order. Throws
+         * [IllegalStateException] listing every attempt when none opens at the requested rate.
+         */
         fun open(request: RenderRequest): AudioTrackRender {
             val attempts = ArrayList<String>()
             for (encoding in request.encodings) {

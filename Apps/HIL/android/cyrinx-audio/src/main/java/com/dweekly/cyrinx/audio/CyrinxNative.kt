@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 /**
  * The JNI surface of libcyrinx_audio.so. Each function is one C call plus bounded copies; see
  * src/main/cpp/cyrinx_audio_jni.c for the array layouts. Handles are native pointers. Callers
- * outside this package use [ReceiveStream] and [TransmitStream].
+ * outside this package use [LiveLink], or [ReceiveStream] and [TransmitStream].
  */
 internal object CyrinxNative {
     const val BUFFER_FLOAT = 0

@@ -28,8 +28,10 @@ permissions:
   contents: read
 
 concurrency:
+  # On main a run that has started finishes, and only the newest merge waits behind it. Cancelling
+  # there meant that merges close together left main without a finished run.
   group: mac-gates-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # The image's default Xcode 16.4 refuses one example's concurrency; see batch-replay.yml.
@@ -134,9 +136,7 @@ jobs:
         run: scripts/ci/step.sh research ./scripts/test-research.sh
       - name: Accelerate FFT backend
         if: always()
-        # Only the C core is optimized here: these few suites spend their time in it, and compiling
-        # the test files with optimization takes longer than running them.
-        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh -Xcc -O2
+        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
       - name: Build the example programs
         if: always()
         # As a user of the package would, with no special flags.
