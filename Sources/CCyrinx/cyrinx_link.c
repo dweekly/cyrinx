@@ -2279,6 +2279,10 @@ static void apply_commands(cyrinx_link_t *link) {
         switch (cmd->kind) {
         case CMD_START:
         case CMD_STOP:
+            if (cmd->kind == CMD_STOP) {
+                /* Stopping empties the engine's mailbox, and the senders may already have their receipts. */
+                process_claims(link);
+            }
             input_init(&in, cmd->kind == CMD_START ? CYRINX_SESSION_INPUT_START : CYRINX_SESSION_INPUT_STOP,
                        link->now);
             link->current_command = cmd->id;

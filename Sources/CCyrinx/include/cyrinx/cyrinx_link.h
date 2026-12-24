@@ -35,8 +35,10 @@
  *   - render (real-time safe): cyrinx_link_render. One thread at a time. It
  *     copies prepared PCM (or writes silence) and advances a counter, under the
  *     same restrictions.
- *   - worker: every other call, serialized on one thread (the caller's
- *     choice). The worker may run concurrently with the two real-time roles.
+ *   - worker: every other call, one at a time. They may come from different
+ *     threads if each call has returned, and is visible to the next thread,
+ *     before the next one begins, as under a mutex or in a Swift actor. The
+ *     worker may run concurrently with the two real-time roles.
  * create and destroy are exclusive: no other call may be in progress or
  * follow destroy.
  *
@@ -217,7 +219,7 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_REASON_TIMEOUT 1u           /* association, link silence or reassembly timeout */
 #define CYRINX_LINK_REASON_NOT_CONNECTED 2u     /* no active connection, or the one asked for has ended */
 #define CYRINX_LINK_REASON_REMOTE_INCOMPLETE 3u /* not produced since the engine carries messages */
-#define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* the peer's mailbox was full */
+#define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* its mailbox was full, or it gave up on it */
 #define CYRINX_LINK_REASON_STOPPED 5u           /* the transport stopped */
 #define CYRINX_LINK_REASON_TRANSPORT_FAILED 6u  /* the transport failed */
 #define CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER 7u
@@ -346,7 +348,12 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *ou
  * cancel is seen on the transfer it ends (the terminal event names the
  * transfer and the send's id, not the cancel's). CYRINX_STATUS_ERR_BUSY when
  * the command queue is full; INVALID_ARGUMENT for NULL link or payload with a
- * nonzero length, a payload over max_message_bytes, or unknown flags. */
+ * nonzero length, a payload over max_message_bytes, or unknown flags.
+ *
+ * Messages in the mailbox can still be claimed after a stop. Claim what is
+ * there before you call cyrinx_link_stop: a message for which the mailbox had
+ * no room is moved into it as the stop is carried out, and is lost if there is
+ * still none, even when its sender has been told that it was delivered. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_start(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_stop(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,
