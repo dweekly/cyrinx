@@ -157,12 +157,16 @@ Beacon, 16 bytes, sent in the bearer's beacon class:
 | 4 | 4 | Sender's ephemeral wire id |
 | 8 | 2 | Role nonce |
 | 10 | 2 | Capability hash: CRC-16 of the two bytes (version range, security mechanism) |
-| 12 | 1 | Flags: bit 0 accepting associations (set while `CYRINX_SESSION_ACCEPT_INBOUND` is on), bit 1 seeking a peer, bits 2-4 security mechanism (0 = none) |
+| 12 | 1 | Flags: bit 0 accepting associations (set while `CYRINX_SESSION_ACCEPT_INBOUND` is on), bit 1 seeking a peer (set while the sender knows none), bits 2-4 security mechanism (0 = none) |
 | 13 | 1 | Seek target: low byte of the sought peer's wire id (0 when not seeking) |
 | 14 | 2 | CRC-16 of bytes 0 to 13 |
 
-This version never sets the accepting or seeking flags or a security
-mechanism; a connection is requested with its own message instead.
+This version never sets a security mechanism or a seek target; a connection is
+requested with its own message instead. A request that answers a greeting with
+the seeking flag set, from the only peer known and with nothing heard since,
+goes out without listen before talk: its sender knew nobody, so it cannot be
+asking us, and has stopped to listen. After any other frame a request waits its
+random turn as above.
 
 ## Connections and turns
 
@@ -239,12 +243,18 @@ zero). Connection ids are unique within an epoch.
   before the initiator speaks again, and a return sent at the end of the
   lease is decoded before the turn is reclaimed (a return that arrives after
   reclaim is stale). A duplicate return is not evidence of liveness. After
-  becoming active the initiator also holds off until its last request's
-  `TX_DONE` plus `turn_latency_ticks` plus the longer of its own
-  `control_airtime_ticks` and the responder's stated return time, because a
-  duplicate of that request can still draw an acceptance. A responder that
-  refused the timing takes no grant. An idle grant lends just enough for a return (the next
-  whole lease unit above `control_airtime_ticks`), so a lost grant costs
+  becoming active an initiator that had to ask more than once also holds off
+  until its last request's `TX_DONE` plus `turn_latency_ticks` plus the longer
+  of its own `control_airtime_ticks` and the responder's stated return time,
+  because the acceptance it heard may answer an earlier request and one to the
+  last may still follow. After a single request it may speak at once: a
+  responder answers a repeat only `establish_retry_ticks` less
+  `turn_latency_ticks` after its last answer, when it can be a real retry, so
+  no copy of that request draws a second acceptance. With nothing to send, the
+  first grant waits `lbt_guard_ticks`, so that an application told of the
+  connection just now can send first. A responder that refused the timing takes
+  no grant. An idle grant lends just enough for a return (the next whole lease
+  unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
   return time. A return flagged "more to send" earns the next grant
   the full `turn_lease_ticks`. The initiator offers an idle turn every

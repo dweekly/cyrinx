@@ -18,7 +18,12 @@ import Testing
         #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
         pair.done()
+        // Another copy of the same request, sooner than a retry can come: the
+        // peer may have heard our answer and be speaking, so stay silent.
+        pair.engine.now += 999
+        #expect(sentControl(pair.hear(request)) == nil)
         // The acceptance was lost and the request repeated: answer again.
+        pair.engine.now += 1
         #expect(pair.hear(request).effects(CYRINX_SESSION_EFFECT_TX_CONTROL).count == 1)
         pair.done()
         // The first grant activates the responder, which returns the turn at once.
@@ -166,7 +171,8 @@ import Testing
         #expect(firstByte(pair.inFlight) == 0x13)
         pair.hear(request(pair, 0x77))
         #expect(sentControl(pair.done()) == nil, "coalesced")
-        #expect(sentControl(pair.hear(request(pair, 0x77)))?.first == 0x13, "a later repeat is answered")
+        pair.engine.now += 1000  // the retry interval less a latency bound
+        #expect(sentControl(pair.hear(request(pair, 0x77)))?.first == 0x13, "a retry is answered")
     }
 
     @Test func crossedRequestsWithEqualIdsStillElectOneResponder() throws {
