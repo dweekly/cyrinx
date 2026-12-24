@@ -17,7 +17,7 @@ imports `harness` or `ios_harness` can do so. Commands and volume warnings are i
 | Folder | What it holds |
 |---|---|
 | [`hw20k/`](hw20k/NOTES.md) | The reference modem in Python (`modem.py`), which the C code was written to match, and the measurements between touching devices from June and July 2026. `mfsk.py` is the slow tone signal. `harness.py` drives an Android phone, `ios_harness.py` an iPhone. `NOTES.md` is the lab notebook |
-| [`garage/`](garage/README.md) | Tools for devices apart on a desk, from November 2026 on: echo and range measurement, the timed attempts to exchange a first message, and replays of saved recordings |
+| [`garage/`](garage/README.md) | Tools for devices apart on a desk, from September 2026 on: echo and range measurement, the timed attempts to exchange a first message, and replays of saved recordings |
 | [`sim/`](sim/README.md) | A simulator: plays the modem's signal through made-up echoes and rooms, or a room that was measured, and reports what breaks it. A simulated pass is not evidence about a real room |
 | [`moving/`](moving/README.md) | A trial receiver that keeps following the echoes while a device moves. Tested in simulation only; the library does not use it |
 | `spikes/` | Small experiments, each run to answer one question: [which slow signal devices should use to find each other](spikes/bootstrap_bearer_c3_11/README.md), [a shorter control message](spikes/control_frame_c2/README.md), [a variant of the fast signal](spikes/dfts_ofdm_8c/README.md), and the first try at simulated rooms (`sim_feasibility/`) |
@@ -35,8 +35,8 @@ What was learned, including what failed, is in [docs/RESULTS.md](../docs/RESULTS
 
 ## Running the tests
 
-On a Mac, `./scripts/test-research.sh` builds the C code and runs the tests in these folders. They play
-no sound. The scripts need NumPy and SciPy, and those that use sound also need `sounddevice`, in the
+On a Mac, `./scripts/test-research.sh` builds the C code and runs the tests in `hw20k/`, `garage/`, `moving/`,
+`sim/` and two of the `spikes/`. They play no sound. The scripts need NumPy and SciPy, and those that use sound also need `sounddevice`, in the
 project's own environment:
 
 ```sh

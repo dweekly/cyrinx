@@ -136,6 +136,10 @@ useful implementation diversity. Python remains valuable as a frozen research
 oracle and as an independently implemented campaign referee; it should not
 become a second shipping PHY.
 
+(Update, 2026-12-24: Android now runs the C streaming receiver and transmitter through JNI, see
+[ANDROID_AUDIO.md](ANDROID_AUDIO.md). The older Kotlin decoder in the test app has not been retired, and
+the paragraph below is kept as it was planned.)
+
 The remaining consolidation target is therefore narrower and explicit: bind
 Android to `CCyrinx` through JNI, retain Swift/Kotlin/Python vectors only where
 they provide independent cross-checks, and run the same receiver-contract and
@@ -236,8 +240,8 @@ assertions at the tiered tolerance above.
       validated to decode the same golden vectors as the KISS path. This is the
       *Apple optimization* — correctness comes from the portable path.
 - [ ] **1.7 Bindings + retire forks — PARTIAL.** The thin Swift wrapper over the
-      C bulk PHY exists in `Sources/Cyrinx`. Android still needs a **JNI**
-      binding to the same core; re-point the HIL app and retire Kotlin
+      C bulk PHY exists in `Sources/Cyrinx`, and Android has a **JNI** binding to
+      the same core in `Apps/HIL/android/cyrinx-audio`. Still to do: retire Kotlin
       `BulkDemod` as shipping DSP, retaining only intentional validation
       fixtures.
 - [ ] **1.8 Transport integration** — wire the wideband PHY into the Cyrinx

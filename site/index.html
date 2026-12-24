@@ -329,17 +329,20 @@
 
   <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
   <p class="route-intro">
-    Two copies of your app find each other by sound, swap short messages such
-    as a contact card, and learn whether each one arrived. This works on a Mac
-    and on Android 9 or newer, with a Mac talking to a phone. Live sound on an
-    iPhone is not ready.
+    Two copies of your app find each other by sound and swap short messages,
+    such as a contact card. Your app hears back when a message is confirmed,
+    and is told when nobody can be sure. It works between a Mac and an Android
+    phone, tried so far with two phone models. Live sound on an iPhone is not
+    ready.
   </p>
 
   <div class="integration-grid">
     <article class="integration-card">
       <p class="label">Swift · Mac</p>
       <h3>Connect and send</h3>
-      <pre><code>let route = try LiveLinkAudioIO.plan(
+      <pre><code>import Cyrinx
+
+let route = try LiveLinkAudioIO.plan(
     speakers: .both, capture: .automatic)
 let link = try SoundLink(
     sendProfile: 12, receiveProfile: 14,
@@ -349,18 +352,20 @@ let audio = try LiveLinkAudioIO(
 try audio.start()
 try link.start()
 
-// About 100 times a second:
+// About 100 times a second, on one thread:
 for event in try link.update() {
     switch event {
     case .connected: try link.send(myCard)
     case .received(let bytes): show(bytes)
     case .delivered: showTick()
-    case .notDelivered: offerToRetry()
-    case .disconnected, .stopped: break
+    case .notDelivered(_, let mayHaveArrived):
+        offerToRetry(mayHaveArrived)
+    default: break
     }
 }</code></pre>
       <p class="code-note">
-        <code>SoundLink</code> is one short file that you copy into your app.
+        Shortened: the guide adds microphone permission, errors and how to
+        finish. <code>SoundLink</code> is one file that you copy into your app.
         <code>show</code>, <code>showTick</code> and <code>offerToRetry</code>
         are yours to write.
       </p>
@@ -371,19 +376,19 @@ for event in try link.update() {
       <h3>Slow to connect, and audible</h3>
       <ul class="check-list">
         <li>
-          In 30 tests on one desk, two devices found each other, swapped a short
-          text and confirmed it within 90 seconds 23 times. The typical wait
-          was about 70 seconds.
+          On one desk, a Mac and a phone found each other and swapped a short
+          text each way, both confirmed, within 90 seconds in 15 of 20 tries. A
+          confirmation typically came about 70 seconds after the start.
         </li>
         <li>
-          Once connected, a contact card takes about 4 seconds to play. This is
-          calculated, and leaves out waiting for turns and confirmation.
+          Once connected, a contact card takes at least 8 seconds to play. This
+          is calculated, and leaves out waiting for turns and confirmation.
         </li>
       </ul>
       <h3>Know before you ship</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
-        <li>Nothing proves who sent it, so ask before you save anything</li>
+        <li>It connects to any device nearby that runs Cyrinx, and nothing proves whose it is, so ask before you save anything</li>
         <li>It is on the main branch, not in a release, and can change</li>
         <li>On Android you build it from source, with no package to download</li>
       </ul>
@@ -397,7 +402,8 @@ for event in try link.update() {
   <h3 class="route-title">Turn bytes into sound yourself (version 2.0)</h3>
   <p class="route-intro">
     The released codec turns a block of bytes into audio samples, and a
-    recording back into bytes, on a Mac, an iPhone or anything that compiles C.
+    recording back into bytes, on a Mac, an iPhone or another system with a C
+    compiler.
     Your app does the rest, including splitting long messages and trying again.
   </p>
 
