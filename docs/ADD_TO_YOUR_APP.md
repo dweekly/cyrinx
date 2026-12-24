@@ -18,7 +18,7 @@ seconds after the start.
 |---|---|
 | Mac, macOS 13 or newer | Finding a device, connecting, messages and receipts, with real sound |
 | Android 9 or newer | The same, by building this repository's library with your app. Tried on a Pixel 7a (Android 17) and a Moto G (Android 16) |
-| iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Playing, recording, connecting and receipts are not ready |
+| iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Code for playing, recording, connecting and receipts is on `main`, but it has only run in a simulator, never on an iPhone |
 | Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
 A Mac and an Android phone can talk to each other. With the settings below, two Macs or two Android
@@ -257,9 +257,15 @@ Keep the app on screen while it runs: in one test, Android stopped the sample ap
 
 The codec is in version 2.0 for iOS 17 and newer: it turns bytes into sound samples and a recording back
 into bytes. An earlier Swift version of the decoder was
-[measured on an iPhone](IOS_HIL.md); the released one has not been. Your app plays, records, retries and finds the other device. Start with
+[measured on an iPhone](IOS_HIL.md); the released one has not been. With the codec alone, your app plays, records, retries and finds the
+other device. Start with
 [Using the library](../README.md#using-the-library-swiftpm). For devices apart on a desk use
 [`BatchPHY`](BATCH_PHY.md#desk-profiles) from `main`.
+
+The same `LiveLinkAudioIO` that plays and records on a Mac now also has an iPhone version on `main`. It
+has been tested with generated sound and in the iOS simulator only, so treat it as something to try, not
+to ship. It takes over the iPhone's audio settings while it runs, and stops other apps' sound;
+[what it changes and what your app must do](APPLE_AUDIO.md#ios).
 
 ## C, on any other system
 
