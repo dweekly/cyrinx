@@ -1128,11 +1128,15 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
         return;
     }
-    if (session->now < conn->hold_until && !session_transfer_queued(session) &&
-        conn->lease_end >= session_add_ticks(conn->hold_until,
-                                             session->control_airtime_ticks + session->text_airtime_ticks)) {
-        return; /* first_moment, if a bundle still fits after it */
+    uint64_t bundle_airtime = session->text_airtime_ticks > session->control_airtime_ticks
+                                  ? session->text_airtime_ticks
+                                  : session->control_airtime_ticks;
+    if (session->now < conn->hold_until && !session_transfer_queued(session) && !session->msg.rx_valid &&
+        conn->lease_end >=
+            session_add_ticks(conn->hold_until, session->control_airtime_ticks + bundle_airtime)) {
+        return; /* first_moment, if a bundle still fits after it and no message is half received */
     }
+    conn->hold_until = 0;
     /* Messages fit in what is left of the lease after the return. */
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
         (transmit_bundle(session, left - session->control_airtime_ticks) ||
@@ -1339,7 +1343,8 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
          * armed: a stale callback at that tick transmits nothing. */
         deadline = earliest(deadline, conn->close_after);
-    } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && session->now < conn->hold_until) {
+    } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && conn->hold_until != 0) {
+        /* first_moment: a tick already due stays armed here too. */
         deadline = earliest(deadline, conn->hold_until);
     }
     if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->floor_from != 0 && idle &&

@@ -286,7 +286,8 @@ zero). Connection ids are unique within an epoch.
   first. For the same reason a responder that bundles
   ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Bundles") waits as long before
   its first transmission after the connection became active, unless it already
-  has a message or its lease has no room to spare. In simulation, with both
+  has a message, is in the middle of receiving a longer one, or its lease has no
+  room to spare. In simulation, with both
   applications sending at once on being connected, that took the mean time from
   start to both receipts from 14.9 to 11.3 seconds. A responder that refused the timing takes
   no grant. An idle grant lends just enough for a return (the next whole lease
