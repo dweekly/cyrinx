@@ -4,7 +4,8 @@
 //   swift run -c release cyrinx-example-add-to-your-app
 //       Both devices are in this program and the sound is passed between them in memory. Silent.
 //   swift run -c release cyrinx-example-add-to-your-app --time-message 10000
-//       Silent too. Says how long a message of that many bytes would take, for each pair of Mac and phone.
+//       Silent too. Says how long a message of that many bytes takes once connected, in simulation:
+//       Mac to phone, phone to Mac, phone to phone and Mac to Mac.
 //   swift run -c release cyrinx-example-add-to-your-app --play-sound
 //       This Mac is one device. PLAYS SOUND and records from the microphone; macOS asks to let the
 //       terminal use it. The other device must send a message too: docs/ADD_TO_YOUR_APP.md gives the

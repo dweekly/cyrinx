@@ -11,7 +11,8 @@ can still change. Expect to wait. In [timed tests on one desk](research/cold-sta
 a Mac and a phone swapped a short text each way, with both confirmed, within 90 seconds in 15 of 20 tries.
 Two phones, with their formats set by hand, managed it in 8 of 10. A confirmation typically came about 70
 seconds after the start. Since then the code listens for both formats by itself, and on 2026-12-24 the two
-phones managed it in [7 of 8 tries](LIVE_LINK.md); the eighth took 142 seconds.
+phones, at full volume, managed it in [7 of 8 tries](LIVE_LINK.md). In the eighth the second confirmation came
+after 141 seconds.
 
 ## Will it do what you need?
 
@@ -24,8 +25,8 @@ phones managed it in [7 of 8 tries](LIVE_LINK.md); the eighth took 142 seconds.
 
 A Mac can talk to an Android phone, and two Android phones can talk to each other. Two Macs can in
 simulation, but have never been tried with real sound. Each kind of device sends in one format and listens
-for both. Copies from before 2026-12-24 listened for one only, so two devices of the same kind both need
-the newer code.
+for both. If you copied `SoundLink.swift` before it set `second_rx_profile_id`, copy it again on both
+devices: the earlier file listened for one format only.
 
 ### How long a message takes
 
@@ -139,8 +140,8 @@ Keep `link` and `audio` as properties of one object that lives as long as the ex
 keep `link` alive, and the app can crash if `link` goes away first.
 
 The numbers name signal formats, called profiles. 12 is meant for a laptop's speakers and 14 for a
-phone's. A phone uses them the other way round. `SoundLink` listens for both, so either kind of device can
-connect.
+phone's. A Mac sends 12 and a phone sends 14, so on a phone swap the two numbers. `SoundLink` listens for
+both, whichever way round they are.
 
 **5. Call `update` about 100 times a second** from one background thread or serial queue. Make every other
 call on `link` from there too, and go back to the main thread to change what is on screen.
@@ -284,8 +285,9 @@ one other thread. Compile the `.c` files in `Sources/CCyrinx` and `Sources/CCyri
 ## When it does not work
 
 - **Nothing connects.** Check that the volume is up and that the devices are still, close and not facing
-  away from each other. Two devices of the same kind both need code from 2026-12-24 or later. If you
-  changed the formats, check that each device listens for what the other sends.
+  away from each other. Check that each device listens for the format the other sends. Two devices of
+  the same kind must also listen for the one they send themselves: the Android library does that only when
+  `secondRxProfile` is set.
 - **It connects but messages are not confirmed.** Try a shorter message, and move the devices closer.
 - **`plan` throws on a Mac.** Set the input and output to 48,000 Hz in Audio MIDI Setup, or choose the
   built-in devices.

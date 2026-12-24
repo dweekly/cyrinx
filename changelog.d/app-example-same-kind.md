@@ -1,5 +1,5 @@
-- **The app example can talk to a device of its own kind** (PR #303):
-  `SoundLink.swift` listens for the format its own device sends as well as the
-  other one, so two Macs or two phones can connect. All four pairings of Mac and
-  phone passed in simulation; two Macs are untested over the air
+- **The app example now listens for both sound formats** (PR #303), so it can
+  also connect to a device of its own kind. In simulation, messages passed from
+  Mac to phone, phone to Mac, phone to phone and Mac to Mac. Two Macs have never
+  been tried with real sound
   ([guide](/docs/ADD_TO_YOUR_APP.md)).
