@@ -96,8 +96,10 @@ The settings govern sending only; a short text that arrives is always taken.
 - A message that fits with its 10 bytes of header and checksum is sent as a
   short text, a longer one as before. The profile named in `SEND` is still
   checked, but not used.
-- The effect is `TX_CONTROL` with class `TEXT` or `LONG_TEXT`; its bytes are
-  read with `cyrinx_session_read_tx`, since they do not fit in `control[]`.
+- The effect is `TX_CONTROL` in the smallest class that holds it. Up to 64
+  bytes (54 of text) that is `CAPABILITY`, with the bytes in `control[]`: 0.81
+  seconds with the compact frame. Beyond that it is `TEXT` or `LONG_TEXT`,
+  whose bytes are read with `cyrinx_session_read_tx`.
 - The receiver treats it as the announcement and the only segment of a
   message, so ids, duplicates, receipts, the mailbox and outcomes follow the
   rules below unchanged. No other message is in progress on either side while
@@ -111,6 +113,32 @@ The settings govern sending only; a short text that arrives is always taken.
   asks for the full lease. So does silence where a return was due, if the peer
   was heard in that turn or on the second time in a row
   ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Turns").
+
+## Bundles
+
+A turn that carries a receipt, a short text and the change of turn is three
+control frames, each with its own preamble and the gap after it. With
+`CYRINX_SESSION_BUNDLE` in `association_flags`, which needs short texts, what
+fits goes in one frame instead. The live link sets it with the compact control
+frame. In simulation with a phone's delay, the median time from send to receipt
+for a 40-byte text falls from 3.6 to 2.9 seconds for the initiator and from 2.7
+to 2.5 for the responder.
+
+- A bundle holds two or three messages in this order: one acknowledgement, one
+  short text, and the grant or return. Each keeps the form it has alone, with
+  its own checksum. The receiver takes them one after the other as if they had
+  come alone, so every rule for receipts, repeats and turns stays as it is.
+- The turn goes along only when nothing else is left to send in it. An
+  acknowledgement of several fragments, an announcement and a best-effort text
+  with another message waiting do not end the turn in a bundle.
+- A text fits beside a change of turn up to 219 bytes, and beside an
+  acknowledgement too up to 202. A longer one goes in frames of its own.
+- A bundle that arrives is always taken. The flag governs sending, and nothing
+  is negotiated.
+- **The price:** what is in one frame is lost together. Several frames give the
+  peer several chances to hear that the other end is there. With 20% of frames
+  lost or damaged and a 90-second link timeout, 15 of 150 simulated connections
+  ended early, against 7 without bundles.
 
 ## Wire formats (session wire version 2)
 
@@ -144,7 +172,7 @@ per-block CRC covers it, so it has no CRC of its own):
 | 6 | segment index, u16 |
 | 8 | the segment: `segment bytes` long, or the remainder for the last; filler after it |
 
-Short text, 11 to 248 bytes, text or long-text class:
+Short text, 11 to 248 bytes, capability, text or long-text class:
 
 | Offset | Field |
 |---:|---|
@@ -155,6 +183,15 @@ Short text, 11 to 248 bytes, text or long-text class:
 | 7 | the message's length in bytes, u8, never 0 |
 | 8 | the message |
 | 8 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |
+
+Bundle, 30 to 248 bytes, capability, text or long-text class:
+
+| Offset | Field |
+|---:|---|
+| 0 | version 2 \| type 12 |
+| 1 | length of the first message, u8, never 0 |
+| 2 | the first message: type 8, 11, 4 or 6 with its version |
+| ... | the next ones, each behind its length; types in the order 8, 11, then 4 or 6, none twice |
 
 A message is cut into `ceil(length / (block_bytes - 8))` segments. Segment
 `i` is bytes `i * s` to `min(length, (i + 1) * s)` of the message, where `s`

@@ -924,7 +924,7 @@ static bool transmit_bundle(cyrinx_session_engine_t *session, uint64_t budget) {
     if (!bundle.ack && !bundle.text) {
         return false;
     }
-    bool turn = bundle.ends && !conn->spoke_up && (!initiator || number_ready(session));
+    bool turn = bundle.ends && (!initiator || number_ready(session));
     if (!turn && !(bundle.ack && bundle.text)) {
         return false;
     }
@@ -984,42 +984,77 @@ uint64_t session_answer_ticks(const cyrinx_session_engine_t *session) {
 
 /* Responder: after a return that said nothing is waiting, and with nothing
  * heard since, both sides are quiet. Rather than wait for the next idle poll,
- * send a short text at once, or for a longer message ask for the turn by
- * repeating the return, now with the pending flag. The initiator may start at
- * the same moment: then both are lost. If that was a grant, it now waits for
- * the return, so trying again when no answer comes is safe; after two tries
- * the message waits for a grant. False when there is nothing to do. */
-static bool speak_up(cyrinx_session_engine_t *session) {
+ * send a short text at once (take_floor), or for anything else ask for the
+ * turn by repeating the return, now with the pending flag (ask_for_turn). The
+ * initiator may start at the same moment: then both are lost. If that was a
+ * grant, it now waits for the return, so trying again when no answer comes is
+ * safe; after two tries the message waits for a grant. */
+static bool floor_open(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    return conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
+           conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->floor_from != 0 &&
+           session->now >= conn->floor_from && !conn->close_pending && session->tx_token == 0 &&
+           session_transfer_pending(session);
+}
+
+/* A turn nobody lent, for one text and nothing else. Begins in the timer, whose
+ * commit carries the message's change of state. */
+static void take_floor(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    if (conn->floor_from == 0 || session->now < conn->floor_from || conn->close_pending ||
-        conn->state != CYRINX_SESSION_CONNECTION_ACTIVE || !session_transfer_pending(session)) {
-        return false;
+    if (!floor_open(session) || !session_transfer_text_first(session)) {
+        return;
     }
     conn->floor_from = 0; /* set again when this has gone out */
     conn->speak_ups++;
-    if (!session_transfer_text_first(session)) {
-        conn->returned_idle = false;
-        transmit_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence);
-        return false;
-    }
     conn->turn = CYRINX_SESSION_TURN_LOCAL;
     conn->spoke_up = true;
     conn->turn_began = session->now;
     conn->lease_end =
         session_add_ticks(session->now, session->text_airtime_ticks + session->control_airtime_ticks);
     session_transfer_turn_started(session);
-    return true;
+}
+
+static void ask_for_turn(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    conn->floor_from = 0;
+    conn->speak_ups++;
+    conn->returned_idle = false;
+    /* The last lease is long over: this has a latest start of its own. */
+    conn->lease_end = session_add_ticks(session->now, 2u * session->control_airtime_ticks);
+    transmit_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence);
+}
+
+/* The turn take_floor began: its text, then silence. An acknowledgement never
+ * goes out here: the peer takes one to answer the turn it handed over last
+ * (composed_after_data), and nobody handed this one over. */
+static void pump_floor(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (!conn->close_pending && session_transfer_transmit_text(session, lease_left(session))) {
+        return;
+    }
+    conn->turn = CYRINX_SESSION_TURN_REMOTE; /* nothing was lent, so nothing goes back */
+    conn->spoke_up = false;
+    /* Once more if no answer comes. A peer heard meanwhile (speak_ups is 0)
+     * has the turn, and closed this until the next idle return. */
+    bool again = conn->speak_ups > 0 && conn->speak_ups < MAX_SPEAK_UPS;
+    conn->floor_from = again ? session_add_ticks(session->now, session_answer_ticks(session)) : 0;
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    if (conn->turn != CYRINX_SESSION_TURN_LOCAL && !speak_up(session)) {
+    if (conn->turn != CYRINX_SESSION_TURN_LOCAL) {
+        if (floor_open(session) && !session_transfer_text_first(session)) {
+            ask_for_turn(session);
+        }
+        return;
+    }
+    if (conn->spoke_up) {
+        pump_floor(session);
         return;
     }
     uint64_t left = lease_left(session);
     if (left < session->control_airtime_ticks) {
         conn->turn = CYRINX_SESSION_TURN_REMOTE; /* nothing more fits: stay silent until the next grant */
-        conn->spoke_up = false;
         return;
     }
     if (conn->close_pending) {
@@ -1044,14 +1079,6 @@ static void pump_responder(cyrinx_session_engine_t *session) {
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
         (transmit_bundle(session, left - session->control_airtime_ticks) ||
          session_transfer_transmit(session, left - session->control_airtime_ticks))) {
-        return;
-    }
-    if (conn->spoke_up) {
-        conn->turn = CYRINX_SESSION_TURN_REMOTE;
-        conn->spoke_up = false; /* nothing was lent, so nothing goes back */
-        conn->floor_from = conn->speak_ups < MAX_SPEAK_UPS
-                               ? session_add_ticks(session->now, session_answer_ticks(session))
-                               : 0;
         return;
     }
     uint8_t flags = hand_back(session);
@@ -1208,6 +1235,7 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         }
         session_transfer_turn_started(session);
     }
+    take_floor(session);
 }
 
 static uint64_t earliest(uint64_t a, uint64_t b) {

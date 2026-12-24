@@ -266,7 +266,7 @@ uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
     return out->association != 0 && out->message_id != 0 ? SESSION_WIRE_DATA : 0;
 }
 
-/* Short text, 11 to 248 bytes, text or long-text class: a message whole, in
+/* Short text, 11 to 248 bytes, capability, text or long-text class: a message whole, in
  * place of an announcement and its one data frame:
  *   0  version | type 11
  *   1  association id, u24 (never 0)
@@ -318,15 +318,15 @@ static uint32_t bundle_rank(const uint8_t *part) {
         return 0;
     }
     switch (part[0] & 0x0Fu) {
-        case SESSION_WIRE_ACK:
-            return 1;
-        case SESSION_WIRE_TEXT:
-            return 2;
-        case SESSION_WIRE_GRANT:
-        case SESSION_WIRE_RETURN:
-            return 3;
-        default:
-            return 0;
+    case SESSION_WIRE_ACK:
+        return 1;
+    case SESSION_WIRE_TEXT:
+        return 2;
+    case SESSION_WIRE_GRANT:
+    case SESSION_WIRE_RETURN:
+        return 3;
+    default:
+        return 0;
     }
 }
 

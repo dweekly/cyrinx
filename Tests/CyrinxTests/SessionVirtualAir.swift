@@ -262,7 +262,9 @@ final class VirtualAir {
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
         let bytes = controlBytes(node, effect)
-        if sinkRefuses(node, false) {
+        // As the live link does, drop what may no longer start.
+        let late = effect.deadline != 0 && clock(node).air(effect.deadline) < now
+        if late || sinkRefuses(node, false) {
             refuse(node, effect)
             return
         }

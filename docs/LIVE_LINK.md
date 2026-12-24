@@ -300,7 +300,7 @@ the price of using the signal that is known to work.
 | `max_message_bytes` | passed through |
 | `outbound_capacity`, `mailbox_capacity` | the link's, capped at 7 each (the engine requires their sum to be at most 14) |
 | `frames_per_turn`, `max_rounds` | 4 and 16 |
-| `association_flags` | `CYRINX_SESSION_ACCEPT_INBOUND`, and with the compact frame `CYRINX_SESSION_SPEAK_UP` ([rules](SESSION_ENGINE.md#connections-and-turns)) |
+| `association_flags` | `CYRINX_SESSION_ACCEPT_INBOUND`, and with the compact frame `CYRINX_SESSION_SPEAK_UP` ([rules](SESSION_ENGINE.md#connections-and-turns)) and `CYRINX_SESSION_BUNDLE` ([rules](SESSION_MESSAGES.md#bundles)) |
 | `cursor_lease_ticks` | 2^40: the link acknowledges every commit as it is made |
 
 `receipt_timeout_ticks` is no longer used (it must still be nonzero).

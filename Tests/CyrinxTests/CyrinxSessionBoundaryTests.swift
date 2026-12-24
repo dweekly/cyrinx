@@ -177,7 +177,8 @@ private func versionThreeMutations() -> [(inout cyrinx_session_config_t) -> Void
     mutations.append { $0.establish_attempts = 0 }
     mutations.append { $0.establish_attempts = 65 }
     mutations.append { $0.association_flags = 2 }  // speaking up needs short texts
-    mutations.append { $0.association_flags = 4 }
+    mutations.append { $0.association_flags = 4 }  // so do bundles
+    mutations.append { $0.association_flags = 8 }
     mutations.append { $0.max_message_bytes = 0 }
     mutations.append { $0.max_message_bytes = CYRINX_SESSION_MAX_MESSAGE + 1 }
     mutations.append { $0.outbound_capacity = CYRINX_SESSION_MAX_OUTBOUND + 1 }

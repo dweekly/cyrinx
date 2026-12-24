@@ -175,7 +175,8 @@ bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, s
 /* The messages of a bundle, in order; 0 unless it holds two or three, each of
  * a type that may be bundled, in the order ACK, TEXT, GRANT or RETURN, filling
  * it exactly. Each message still has to pass its own decoder. */
-uint32_t session_bundle_decode(const uint8_t *data, size_t length, session_part_t parts[SESSION_BUNDLE_PARTS]);
+uint32_t session_bundle_decode(const uint8_t *data, size_t length,
+                               session_part_t parts[SESSION_BUNDLE_PARTS]);
 /* Write SESSION_WIRE_ACK_OVERHEAD + bitmap_bytes bytes; returns that length. */
 size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out);
 bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out);

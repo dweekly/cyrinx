@@ -5,7 +5,7 @@ import Testing
 /// A short text built independently of the engine's encoder: type 11,
 /// association u24, message id u16, flags, length, the message, CRC over the
 /// service id and the rest.
-private func makeText(
+func makeText(
     tag: UInt32, id: UInt16, _ message: [UInt8], reliable: Bool = true, flags: UInt8? = nil,
     length: Int? = nil, service: UInt16 = 0
 ) -> [UInt8] {
@@ -16,7 +16,7 @@ private func makeText(
     return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
 }
 
-private func withTexts(_ config: inout cyrinx_session_config_t) {
+func withTexts(_ config: inout cyrinx_session_config_t) {
     config.text_max_bytes = UInt32(CYRINX_SESSION_TEXT_MAX)
     config.text_airtime_ticks = 1500
 }
@@ -25,10 +25,16 @@ private func textLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> M
     try MessageLink(seed: seed, faults: faults) { _, config in withTexts(&config) }
 }
 
-private func speakingLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> MessageLink {
+/// The bound on a text's airtime is generous, so a turn taken for one would hold other messages too.
+private func speakingLink(seed: UInt64) throws -> MessageLink {
+    try flaggedLink(seed: seed, flags: CYRINX_SESSION_SPEAK_UP)
+}
+
+func flaggedLink(seed: UInt64, faults: AirFaults = AirFaults(), flags: UInt32) throws -> MessageLink {
     try MessageLink(seed: seed, faults: faults) { _, config in
         withTexts(&config)
-        config.association_flags |= CYRINX_SESSION_SPEAK_UP
+        if flags & CYRINX_SESSION_SPEAK_UP != 0 { config.text_airtime_ticks = 4500 }
+        config.association_flags |= flags
     }
 }
 
@@ -214,13 +220,14 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
 
     @Test(
         "Through loss, copies, delay and damage: nothing false, nothing twice, no two at once",
-        arguments: [false, true])
-    func sweep(speaking: Bool) throws {
+        arguments: [false, true], [false, true])
+    func sweep(speaking: Bool, bundled: Bool) throws {
+        let flags = (speaking ? CYRINX_SESSION_SPEAK_UP : 0) | (bundled ? CYRINX_SESSION_BUNDLE : 0)
         var (delivered, endedEarly) = (0, 0)
         for seed: UInt64 in 1...150 {
             let faults = AirFaults(
                 lossPerMille: 150, duplicatePerMille: 200, corruptPerMille: 50, maxDelay: 1500)
-            let link = try (speaking ? speakingLink : textLink)(seed, faults)
+            let link = try flaggedLink(seed: seed, faults: faults, flags: flags)
             guard link.establish() else { continue }
             var random = TestRandom(state: seed)
             for index in 0..<6 {
@@ -247,13 +254,16 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
                     $0.tick > link.establishedAt && $0.state != CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
                 }?.tick ?? .max
             endedEarly += ended == .max ? 0 : 1
+            #expect(unlentAcknowledgements(link) == 0, "seed \(seed)")
             // Speaking up trades that rule for a quicker answer.
             #expect(
                 speaking || link.air.overlappingFrames(from: link.establishedAt, until: ended).isEmpty,
                 "seed \(seed)")
         }
 
-        #expect(delivered > 700 && endedEarly < 10)
+        // A bundle that is lost leaves nothing else of its turn to hear, so silence is likelier.
+        let limit = bundled ? 25 : 10
+        #expect(delivered > 700 && endedEarly < limit, "\(delivered) delivered, \(endedEarly) ended early")
     }
 }
 
@@ -278,10 +288,50 @@ extension CyrinxSessionTextTests {
         return Quiet(id: link.send(node, message, reliable: true).handle, node: node, at: at)
     }
 
+    /// Acknowledgements a responder sent although no turn had been lent since its last return: the
+    /// initiator would take one for the answer to a turn it handed over (composed_after_data).
+    fileprivate func unlentAcknowledgements(_ link: MessageLink) -> Int {
+        var (lent, count): (UInt8?, Int) = (nil, 0)  // the number of the turn lent last, until it is returned
+        let grantee = grantee(link)
+        for frame in link.air.frames {
+            for part in bundleParts(frame.bytes) {
+                switch wireType(part) {
+                case 4: lent = part[13]
+                case 6 where part[13] == lent: lent = nil  // not a request, which repeats an older one
+                case 8 where lent == nil && grantee == frame.sender: count += 1
+                default: break
+                }
+            }
+        }
+        return count
+    }
+
+    /// The node that never grants.
+    private func grantee(_ link: MessageLink) -> Int? {
+        link.air.frames.first { bundleParts($0.bytes).contains { wireType($0) == 4 } }.map { 1 - $0.sender }
+    }
+
+    @Test("A text on its last round is not spent on speaking up: it asks for a turn and goes in that")
+    func keepsARound() throws {
+        let link = try MessageLink(seed: 15) { _, config in
+            withTexts(&config)
+            config.association_flags |= CYRINX_SESSION_SPEAK_UP
+            config.max_rounds = 1
+        }
+        let sent = try quietThenSend(link, [5])
+        link.run(until: link.air.now + 200_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        let after = link.air.frames.filter { $0.start >= sent.at }.map { wireType($0.bytes) }
+        #expect(after.prefix(3) == [6, 4, 11])
+    }
+
     @Test("Once quiet, a responder that may speak up sends its text without waiting for a turn")
     func speaksUp() throws {
         let link = try speakingLink(seed: 12)
         let sent = try quietThenSend(link, [1, 2, 3])
+        link.run(until: link.air.now + 100) { false }
+        #expect(link.transfer(sent.node, sent.id)?.state == CYRINX_SESSION_TRANSFER_RENDERING.rawValue)
+        #expect(link.transfer(sent.node, sent.id)?.message_id != 0)
         link.run(until: link.air.now + 60_000) { link.settled }
         #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
         #expect(link.claimed[1 - sent.node] == [[1, 2, 3]])
@@ -321,6 +371,8 @@ extension CyrinxSessionTextTests {
         #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
         #expect(link.claimed[1 - sent.node] == [[5]])
         let after = link.air.frames.filter { $0.start >= sent.at }.map { wireType($0.bytes) }
-        #expect(after.prefix(4) == [11, 11, 4, 11] || after.prefix(4) == [11, 4, 11, 6])
+        let grant = try #require(after.firstIndex(of: 4))
+        let spokenUp = after[..<grant].filter { $0 == 11 }.count
+        #expect((1...2).contains(spokenUp) && after[grant...].contains(11), "\(after.prefix(8))")
     }
 }

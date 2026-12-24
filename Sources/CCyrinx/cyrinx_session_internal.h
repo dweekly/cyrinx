@@ -445,7 +445,10 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session);
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
-/* Whether the oldest message waiting to be sent goes as a short text. */
+/* Send the planned short text and nothing else; false when there is none. */
+bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
+/* Whether the oldest message waiting to be sent goes as a short text, with a
+ * round left over for a turn the peer lends. */
 bool session_transfer_text_first(const cyrinx_session_engine_t *session);
 /* Whether that is one short text, which a short lease has room for. */
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session);

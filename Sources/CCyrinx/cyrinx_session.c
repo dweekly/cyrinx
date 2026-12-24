@@ -1307,7 +1307,8 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
         return false;
     }
     return config->establish_attempts >= 1 && config->establish_attempts <= 64 &&
-           (config->association_flags & ~(CYRINX_SESSION_ACCEPT_INBOUND | CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)) == 0 &&
+           (config->association_flags &
+            ~(CYRINX_SESSION_ACCEPT_INBOUND | CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)) == 0 &&
            config->max_message_bytes >= 1 && config->max_message_bytes <= CYRINX_SESSION_MAX_MESSAGE &&
            config->outbound_capacity >= 1 && config->outbound_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
            config->mailbox_capacity >= 1 && config->mailbox_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&

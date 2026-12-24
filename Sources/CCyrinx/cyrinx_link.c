@@ -1243,6 +1243,9 @@ static inflight_t *inflight_free_entry(cyrinx_link_t *link) {
 }
 
 static uint64_t message_transfer(const cyrinx_link_t *link, uint32_t message_id) {
+    if (message_id == 0) {
+        return 0;
+    }
     for (uint32_t i = 0; i < MAX_XFERS; i++) {
         const xfer_t *x = &link->xfers[i];
         if (x->used && x->direction == CYRINX_LINK_DIRECTION_OUTBOUND && x->message_id == message_id) {
@@ -1259,6 +1262,19 @@ static uint64_t frame_transfer(const cyrinx_link_t *link, const uint8_t *frame) 
     return session_block_decode(frame, &header) == SESSION_WIRE_DATA
                ? message_transfer(link, header.message_id)
                : 0;
+}
+
+/* The message id of the short text a control frame carries, alone or in a
+ * bundle; 0 when it carries none. */
+static uint32_t text_message(const uint8_t *bytes, uint32_t length) {
+    session_part_t parts[SESSION_BUNDLE_PARTS] = {{bytes, length}};
+    uint32_t bundled = session_bundle_decode(bytes, length, parts);
+    for (uint32_t i = 0; i < (bundled == 0 ? 1u : bundled); i++) {
+        if ((parts[i].data[0] & 0x0Fu) == SESSION_WIRE_TEXT && parts[i].length > SESSION_WIRE_TEXT_OVERHEAD) {
+            return get16(parts[i].data + 4);
+        }
+    }
+    return 0;
 }
 
 /* Hand one engine transmission to the bearer. */
@@ -1299,7 +1315,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
                                                                             : link->cfg.tail_samples;
         memset(link->ctl_pcm + total, 0, (size_t)tail * sizeof(float));
         link->ctl_item = *item;
-        link->ctl_transfer = text ? message_transfer(link, get16(body + 4)) : 0;
+        link->ctl_transfer = message_transfer(link, text_message(bytes, item->length));
         xfer_t *owner = xfer_by_id(link, link->ctl_transfer);
         if (owner != NULL) {
             owner->on_air = 1;

@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1814,
+   "experimental": 1815,
    "replace": 126,
    "retain": 45
   },
@@ -16719,6 +16719,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "3bc30747ed82f71952ec1f57a08d424698ff0064214a1e97f34a84dd99c130d1",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_BUNDLE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_BUNDLE",
+   "declaration": "#define CYRINX_SESSION_BUNDLE 4u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "02e771649b9f8f0d254c926b38ac92066f4858ab8514b7c6dd11bafb40226787",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
