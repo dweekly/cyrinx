@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install and use the pinned Linux x86_64 toolchains the CI gates use, without root.
+# Install and use the pinned Linux x86_64 toolchains the CI gates use, without root. On arm64 only
+# `swift` is pinned.
 #
 #   scripts/ci/toolchain.sh install <component>...   install into $CYRINX_TOOLCHAIN_DIR
 #   scripts/ci/toolchain.sh github <component>...    install into a fresh $RUNNER_TEMP/cyrinx-tools,
@@ -45,8 +46,15 @@ DOWNLOADS="${CYRINX_DOWNLOAD_DIR:-$HOME/.cache/cyrinx-ci/downloads}"
 BUILT="${CYRINX_BUILT_DIR:-$HOME/.cache/cyrinx-ci/built}"
 
 SWIFT_VERSION="6.4.2"
-SWIFT_URL="https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz"
-SWIFT_SHA256="2e9ebec040ad459dd89a6d093a02d8314939135104850fae4d5c0f174fb3ba8c"
+if [ "$(uname -m)" = aarch64 ]; then
+    # Recorded 2026-12-24, after checking the archive's signature against swift.org's release key.
+    SWIFT_PLATFORM="ubuntu24.04-aarch64"
+    SWIFT_SHA256="307772afcc0b9501faa4797eb4197076facf5768593a0d8d2b83615c95b0040e"
+else
+    SWIFT_PLATFORM="ubuntu24.04"
+    SWIFT_SHA256="2e9ebec040ad459dd89a6d093a02d8314939135104850fae4d5c0f174fb3ba8c"
+fi
+SWIFT_URL="https://download.swift.org/swift-${SWIFT_VERSION}-release/$(echo "$SWIFT_PLATFORM" | tr -d .)/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-${SWIFT_PLATFORM}.tar.gz"
 SWIFT_FORMAT_VERSION="604.0.0"
 SWIFT_FORMAT_URL="https://github.com/swiftlang/swift-format/archive/refs/tags/${SWIFT_FORMAT_VERSION}.tar.gz"
 SWIFT_FORMAT_SHA256="43f7f4d039dd85733fdb6119dcd29271d08936592ee9904840f0fd743b061894"
@@ -95,7 +103,7 @@ fail() {
 
 # Directory of each entry, and the pin it must have been installed from.
 swift_dir() { echo "$TOOLS/swift-$SWIFT_VERSION"; }
-swift_bin() { echo "$(swift_dir)/swift-$SWIFT_VERSION-RELEASE-ubuntu24.04/usr/bin"; }
+swift_bin() { echo "$(swift_dir)/swift-$SWIFT_VERSION-RELEASE-$SWIFT_PLATFORM/usr/bin"; }
 format_dir() { echo "$TOOLS/swift-format-$SWIFT_FORMAT_VERSION"; }
 format_bin() { echo "$(format_dir)/swift-format-$SWIFT_FORMAT_VERSION/.build/release/swift-format"; }
 static_dir() { echo "$TOOLS/static-bin"; }
@@ -291,8 +299,11 @@ main() {
         exit 2
         ;;
     esac
-    [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] ||
-        fail "these pins are for Linux x86_64; on macOS use the tools CONTRIBUTING.md names"
+    case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) ;;
+    Linux-aarch64) [ "$*" = swift ] || fail "on Linux arm64 only swift is pinned" ;;
+    *) fail "these pins are for Linux; on macOS use the tools CONTRIBUTING.md names" ;;
+    esac
     if [ "$mode" = github ]; then
         : "${GITHUB_PATH:?not running under GitHub Actions}"
         TOOLS="${RUNNER_TEMP:?not running under GitHub Actions}/cyrinx-tools"
