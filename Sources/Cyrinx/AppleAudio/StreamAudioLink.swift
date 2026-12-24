@@ -412,11 +412,12 @@
             if case .dropped = continuation.yield(event) { eventsDropped += 1 }
         }
 
+        /// One service pass; the last one, after the device has stopped, leaves notices alone.
         private func tick(handlingNotices: Bool = true) {
             guard let pump else { return }
             if handlingNotices { handleNotices(pump.takeNotices(), pump: pump) }
             do {
-                for event in try pump.service() { emit(event) }
+                for event in try handlingNotices ? pump.service() : pump.finishCapture() { emit(event) }
             } catch {
                 serviceFailed(error)
             }

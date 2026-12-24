@@ -246,6 +246,23 @@ public final class StreamAudioPump {
         return events
     }
 
+    /// The last worker step once capture has ended: a frame whose end was captured is decoded now
+    /// instead of waiting for the samples after it. The receiver learns of the end from a zero-length
+    /// gap, which is left out of the events, so `sequence` skips one number here.
+    func finishCapture() throws(StreamAudioError) -> [StreamAudioEvent] {
+        var events = try service()
+        guard let receiver, !isArmed, activeCalls == 0 else { return events }
+        let end: UInt64
+        do {
+            end = try receiver.snapshot().producerPosition
+            _ = try receiver.declareGap(missingFrames: 0)
+        } catch { throw .stream(error) }
+        events += try service().filter { event in
+            if case .gap(let gap) = event { gap.startSample != end || gap.endSample != end } else { true }
+        }
+        return events
+    }
+
     private static func service(_ receiver: StreamReceiver, into events: inout [StreamAudioEvent])
         throws(StreamStatusError)
     {

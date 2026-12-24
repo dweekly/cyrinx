@@ -108,7 +108,7 @@ Session events become the bridge's notice bits through `AudioSessionWatch`, and 
 
 A start compares the route with the one that was planned, sends events to the bridge, and then looks at the claim and the route once more before it starts the unit. Events before that look are seen by it, and later ones post a notice. An automatic restart that fails is tried once more on iOS, because the route may change again while IO is stopped. A restart that an interruption prevented leaves the link `interrupted`, not `failed`.
 
-The last row matters: the adapter's own configuration and override cause route changes, and posting them would restart IO in a loop. The deprecated `AVAudioSessionInterruptionNotification` is the one observed; the iOS 27 SDK deprecates it in favour of `AVAudioSessionDidBecomeInactiveNotification` and `AVAudioSessionResumptionRecommendationNotification`, which the adapter does not observe yet. `stop()` drains modem events without handling notices, so a notice pending at shutdown cannot restart IO (issue #219, item 1).
+The last row matters: the adapter's own configuration and override cause route changes, and posting them would restart IO in a loop. The deprecated `AVAudioSessionInterruptionNotification` is the one observed; the iOS 27 SDK deprecates it in favour of `AVAudioSessionDidBecomeInactiveNotification` and `AVAudioSessionResumptionRecommendationNotification`, which the adapter does not observe yet. `stop()` still decodes a frame whose end was captured, and drains modem events without handling notices, so a notice pending at shutdown cannot restart IO (issue #219, item 1).
 
 ### What the iOS simulator granted
 
