@@ -14,8 +14,8 @@ import Testing
     static func seeds(_ count: Int) -> [Int] { testCases(Array(0..<count)) { $0 == 0 } }
 
     /// Frame RMS over the symbols (the chirp and gap excluded), the reference for SNR.
-    static func symbolRMS(_ frame: [Float]) -> Double {
-        let body = frame[8_160...]
+    static func symbolRMS(_ frame: [Float], geometry: UInt32) -> Double {
+        let body = frame[(geometry == CYRINX_CONTROL_GEOMETRY_COMPACT ? 6_144 : 8_160)...]
         return (body.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(body.count)).squareRoot()
     }
 
@@ -45,7 +45,7 @@ import Testing
         var samples = channel(
             [Float](repeating: 0, count: lead) + frame + [Float](repeating: 0, count: 6_000))
         if let snr {
-            let rms = symbolRMS(frame) / pow(10, snr / 20)
+            let rms = symbolRMS(frame, geometry: geometry) / pow(10, snr / 20)
             samples = Control.add(samples, Control.noise(samples.count, rms: rms, seed: random.next()))
         }
         let receiver = try ControlReceiver(ControlReceiver.config(geometry: geometry))
@@ -85,7 +85,7 @@ import Testing
     @Test func whiteNoiseDeliveryRates() throws {
         let seeds = Self.seeds(12)
         var rates: [Double: [UInt32: Int]] = [:]
-        for snr in [0.0, -6.0, -10.0, -14.0] {
+        for snr in [0.0, -3.0, -6.0, -10.0, -14.0] {
             for geometry in Control.geometries {
                 var outcome = Outcome()
                 for seed in seeds {
@@ -100,11 +100,13 @@ import Testing
         }
         for geometry in Control.geometries {
             #expect(rates[0]?[geometry] == seeds.count)
-            #expect(rates[-6]?[geometry] == seeds.count)
         }
-        // Every geometry integrates the same 75 ms window per symbol (symbol minus skip), so white
-        // noise affects them alike; -10 dB is a regression floor, -14 dB the measured edge.
-        for geometry in Control.geometries {
+        // The compact frame is shorter and carries less energy: it fails between -3 and -6 dB.
+        #expect(rates[-3]![CYRINX_CONTROL_GEOMETRY_COMPACT]! >= seeds.count - 2)
+        // Every tone geometry integrates the same 75 ms window per symbol (symbol minus skip), so
+        // white noise affects them alike; -10 dB is a regression floor, -14 dB the measured edge.
+        for geometry in Control.toneGeometries {
+            #expect(rates[-6]?[geometry] == seeds.count)
             #expect(rates[-10]![geometry]! >= seeds.count - 2)
         }
     }
@@ -144,6 +146,55 @@ import Testing
                 Self.report("clock ppm=\(ppm) snr=20dB", geometry, outcome)
                 #expect(outcome.delivered == outcome.trials, "ppm \(ppm) geometry \(geometry)")
             }
+        }
+    }
+
+    /// The compact frame follows a steady stretch or squeeze, such as a path changing at constant
+    /// speed: 1000 ppm is 0.34 m/s. The beacon at 0 dB up to that speed.
+    @Test func compactFrameFollowsSteadyMotion() throws {
+        for ppm in [150.0, -150, 300, -300, 1_000, -1_000, 2_000, -2_000] {
+            let beaconSNR = abs(ppm) > 1_000 ? 20.0 : 0.0
+            let classes = [CYRINX_CONTROL_CLASS_BEACON: beaconSNR, CYRINX_CONTROL_CLASS_CAPABILITY: 20]
+            for (messageClass, snr) in classes {
+                var outcome = Outcome()
+                for seed in 0..<4 {
+                    outcome.add(
+                        try Self.trial(
+                            geometry: CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass: messageClass, snr: snr,
+                            seed: UInt64(seed) &+ 31 &* UInt64(ppm + 5_000), tolerance: 40,
+                            channel: { Self.resample($0, ppm: ppm) },
+                            expectedStart: { Int((Double($0) / (1 + ppm / 1_000_000)).rounded()) }))
+                }
+                Self.report("motion ppm=\(ppm) snr=\(snr)dB", messageClass, outcome)
+                #expect(outcome.delivered >= 3, "ppm \(ppm) class \(messageClass)")
+            }
+        }
+    }
+
+    /// A steady tone as strong as the signal decides neither the motion estimate nor the timing of the data.
+    /// The first frequency is a data carrier whose two training signs differ, the last falls on a pilot:
+    /// the two cases that misled an unweighted estimate.
+    @Test func compactFrameIgnoresASteadyTone() throws {
+        for frequency in [2_085.94, 3_000.0, 6_500.0] {
+            var outcome = Outcome()
+            for seed in 0..<4 {
+                outcome.add(
+                    try Self.trial(
+                        geometry: CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass: CYRINX_CONTROL_CLASS_BEACON,
+                        snr: 20, seed: UInt64(seed) + UInt64(frequency),
+                        channel: { samples in
+                            let power = samples.reduce(0.0) { $0 + Double($1) * Double($1) }
+                            let frame = Control.frameSamples(
+                                CYRINX_CONTROL_GEOMETRY_COMPACT, CYRINX_CONTROL_CLASS_BEACON)!
+                            let amplitude = (2 * power / Double(frame)).squareRoot()
+                            return samples.indices.map {
+                                let phase = 2 * Double.pi * frequency * Double($0) / 48_000
+                                return samples[$0] + Float(amplitude * sin(phase))
+                            }
+                        }))
+            }
+            Self.report("tone \(frequency)Hz", CYRINX_CONTROL_GEOMETRY_COMPACT, outcome)
+            #expect(outcome.delivered == 4, "\(frequency) Hz")
         }
     }
 
@@ -194,7 +245,8 @@ import Testing
             }
         }
         // Regression floors on the rows inside the measured rooms' decay times. The two longer
-        // geometries decode nearly every trial up to 123 ms; the 120 ms geometry does up to
+        // tone geometries and the compact frame, whose guard is 85 ms, decode nearly every trial up
+        // to 123 ms; the 120 ms geometry does up to
         // 80 ms and degrades at 123 ms, where the previous symbol's tail reaches its 75 ms window.
         for (condition, row) in rates where !condition.contains("t10=250") {
             for geometry in Control.geometries where geometry != 1 || !condition.contains("t10=123") {

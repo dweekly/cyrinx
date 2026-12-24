@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "cyrinx/cyrinx_control.h"
+#include "cyrinx_control_compact.h"
 
 /* ---------------- Wire constants (version 1) ---------------- */
 enum {
@@ -26,17 +27,18 @@ enum {
     RS_N = 15,
     RS_K = 11,
     RS_PARITY = 4,
-    MAX_BODY = CYRINX_CONTROL_MAX_PAYLOAD_BYTES + 6,
+    MAX_BODY = CYRINX_CONTROL_CAPABILITY_SLOT_BYTES + 6, /* the largest class sent as tones */
     MAX_BASE_NIBBLES = 2 * MAX_BODY,
     MAX_CODEWORDS = (MAX_BASE_NIBBLES + RS_K - 1) / RS_K,
     MAX_STREAM = ((MAX_CODEWORDS * RS_N + BLOCKS - 1) / BLOCKS) * BLOCKS,
     MAX_SYMBOLS = MAX_STREAM / BLOCKS,
-    CLASS_COUNT = 3
+    CLASS_COUNT = 5
 };
 #define LOW_HZ 2000.0
 #define HIGH_HZ 15000.0
 #define AMPLITUDE 0.6
-#define CHIRP_SECONDS 0.12
+#define COMPACT_HIGH_HZ 10000.0
+#define COMPACT_AMPLITUDE 0.5 /* the peak of the bulk profiles, and of the frame as tried on air */
 #define ERASURE_RATIO 1.3
 /* Below the lowest true-chirp correlation the C3-11 spike measured in its
  * rooms (0.15); provisional until a held-out comparison (docs/CONTROL_BEARER.md). */
@@ -46,14 +48,25 @@ enum {
 
 typedef struct geometry_row {
     uint32_t id;
+    bool compact; /* the coded OFDM frame of cyrinx_control_compact.h, not MFSK */
     uint32_t symbol_samples;
     uint32_t skip_samples;
+    uint32_t chirp_samples;
+    uint32_t gap_samples;
+    double chirp_start_hz;
+    double chirp_end_hz;
+    double amplitude;
 } geometry_row_t;
 
 static const geometry_row_t k_control_geometries[CYRINX_CONTROL_GEOMETRY_COUNT] = {
-    {CYRINX_CONTROL_GEOMETRY_S120_K45, 5760u, 2160u},
-    {CYRINX_CONTROL_GEOMETRY_S240_K165, 11520u, 7920u},
-    {CYRINX_CONTROL_GEOMETRY_S360_K285, 17280u, 13680u},
+    {CYRINX_CONTROL_GEOMETRY_S120_K45, false, 5760u, 2160u, CHIRP_SAMPLES, GAP_SAMPLES, LOW_HZ, HIGH_HZ,
+     AMPLITUDE},
+    {CYRINX_CONTROL_GEOMETRY_S240_K165, false, 11520u, 7920u, CHIRP_SAMPLES, GAP_SAMPLES, LOW_HZ, HIGH_HZ,
+     AMPLITUDE},
+    {CYRINX_CONTROL_GEOMETRY_S360_K285, false, 17280u, 13680u, CHIRP_SAMPLES, GAP_SAMPLES, LOW_HZ, HIGH_HZ,
+     AMPLITUDE},
+    {CYRINX_CONTROL_GEOMETRY_COMPACT, true, COMPACT_SYMBOL, COMPACT_PREFIX, COMPACT_CHIRP, COMPACT_GAP,
+     COMPACT_HIGH_HZ, LOW_HZ, COMPACT_AMPLITUDE},
 };
 
 static inline const geometry_row_t *find_geometry(uint32_t id) {
@@ -65,7 +78,8 @@ static inline const geometry_row_t *find_geometry(uint32_t id) {
     return NULL;
 }
 
-static inline uint32_t class_slot(uint32_t message_class) {
+/* Payload bytes of a class at a geometry; 0 when the geometry does not have it. */
+static inline uint32_t class_slot(const geometry_row_t *g, uint32_t message_class) {
     switch (message_class) {
     case CYRINX_CONTROL_CLASS_ACK:
         return CYRINX_CONTROL_ACK_SLOT_BYTES;
@@ -73,6 +87,10 @@ static inline uint32_t class_slot(uint32_t message_class) {
         return CYRINX_CONTROL_BEACON_SLOT_BYTES;
     case CYRINX_CONTROL_CLASS_CAPABILITY:
         return CYRINX_CONTROL_CAPABILITY_SLOT_BYTES;
+    case CYRINX_CONTROL_CLASS_TEXT:
+        return g->compact ? CYRINX_CONTROL_TEXT_SLOT_BYTES : 0;
+    case CYRINX_CONTROL_CLASS_LONG_TEXT:
+        return g->compact ? CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES : 0;
     default:
         return 0;
     }
@@ -98,6 +116,9 @@ static inline layout_t class_layout(uint32_t slot) {
 }
 
 static inline uint64_t frame_samples_for(const geometry_row_t *g, uint32_t slot) {
+    if (g->compact) {
+        return compact_frame_samples(slot);
+    }
     return (uint64_t)CHIRP_SAMPLES + GAP_SAMPLES + (uint64_t)class_layout(slot).symbols * g->symbol_samples;
 }
 
@@ -122,13 +143,14 @@ static inline double ramp_env(uint64_t i, uint64_t n, uint32_t r) {
     return 0.5 - 0.5 * cos((CONTROL_PI * (double)k) / (double)r);
 }
 
-/* The chirp at amplitude amp, sample i (mfsk._chirp). */
-static inline double chirp_sample(uint32_t i, double amp) {
+/* The geometry's chirp at amplitude amp, sample i (mfsk._chirp). */
+static inline double chirp_sample(const geometry_row_t *g, uint32_t i, double amp) {
     const double t = (double)i / (double)SAMPLE_RATE;
-    const double f0 = LOW_HZ;
-    const double half_sweep = 0.5 * (HIGH_HZ - LOW_HZ);
-    const double phase = f0 * t + ((half_sweep * t) * t) / CHIRP_SECONDS;
-    return amp * sin(CONTROL_TWO_PI * phase) * ramp_env(i, CHIRP_SAMPLES, CHIRP_RAMP);
+    const double f0 = g->chirp_start_hz;
+    const double half_sweep = 0.5 * (g->chirp_end_hz - g->chirp_start_hz);
+    const double seconds = (double)g->chirp_samples / (double)SAMPLE_RATE;
+    const double phase = f0 * t + ((half_sweep * t) * t) / seconds;
+    return amp * sin(CONTROL_TWO_PI * phase) * ramp_env(i, g->chirp_samples, CHIRP_RAMP);
 }
 
 #endif /* CYRINX_CONTROL_WIRE_H */

@@ -31,6 +31,23 @@
  * each symbol it ignores so the previous symbol's echo can decay) are a named,
  * versioned set selected at create, not constants. Transmitter and receiver
  * must use the same geometry.
+ *
+ * Wire format, version CYRINX_CONTROL_WIRE_VERSION_COMPACT (2), used by
+ * CYRINX_CONTROL_GEOMETRY_COMPACT only:
+ *   frame   = linear chirp of 4096 samples, falling from 10 to 2 kHz (the bulk
+ *             profiles' chirps rise, so neither receiver often takes one for
+ *             the other), 2048 samples of silence, two known training
+ *             symbols, then one data symbol (8- and 16-byte slots) or two
+ *             (64-byte slot);
+ *   symbol  = a 4096-point OFDM symbol after a 4096-sample cyclic prefix, on
+ *             the 683 carriers from 2 to 10 kHz; every eighth is a known pilot;
+ *   body    = [0xC2][payload length, 1 byte][payload, zero-padded to the class
+ *             slot][CRC-32 of the preceding bytes, LE];
+ *   coding  = body bits scrambled, K=7 rate-1/2 convolutional code (133, 171)
+ *             with six tail bits, repeated to fill every data carrier,
+ *             interleaved over all of them, QPSK.
+ * The fixed sequences are in cyrinx_control_compact_tables.h. The classes,
+ * slots and class search are those of version 1.
  */
 #ifndef CYRINX_CONTROL_H
 #define CYRINX_CONTROL_H
@@ -42,25 +59,36 @@ extern "C" {
 #endif
 
 #define CYRINX_CONTROL_WIRE_VERSION 1u
+#define CYRINX_CONTROL_WIRE_VERSION_COMPACT 2u /* the frame of CYRINX_CONTROL_GEOMETRY_COMPACT */
 #define CYRINX_CONTROL_SAMPLE_RATE 48000u
 
 /* ---------------- Message classes ---------------- */
 #define CYRINX_CONTROL_CLASS_ACK 1u        /* ACK and other control, slot 8 bytes */
 #define CYRINX_CONTROL_CLASS_BEACON 2u     /* discovery beacon, slot 16 bytes */
 #define CYRINX_CONTROL_CLASS_CAPABILITY 3u /* capability fragment, slot 64 bytes */
+/* Only for CYRINX_CONTROL_GEOMETRY_COMPACT, and tried by a receiver only when its class_mask names
+ * them. Both take 1.15 s; the longer message has less protection against noise and motion. */
+#define CYRINX_CONTROL_CLASS_TEXT 4u      /* a short message whole, slot 140 bytes */
+#define CYRINX_CONTROL_CLASS_LONG_TEXT 5u /* slot 248 bytes */
 #define CYRINX_CONTROL_ACK_SLOT_BYTES 8u
 #define CYRINX_CONTROL_BEACON_SLOT_BYTES 16u
 #define CYRINX_CONTROL_CAPABILITY_SLOT_BYTES 64u
-#define CYRINX_CONTROL_MAX_PAYLOAD_BYTES 64u
+#define CYRINX_CONTROL_TEXT_SLOT_BYTES 140u
+#define CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES 248u
+#define CYRINX_CONTROL_MAX_PAYLOAD_BYTES 248u
 /* class_mask bits: 1u << class */
-#define CYRINX_CONTROL_CLASS_MASK_ALL 0xEu
+#define CYRINX_CONTROL_CLASS_MASK_ALL 0xEu   /* ACK, BEACON and CAPABILITY */
+#define CYRINX_CONTROL_CLASS_MASK_TEXT 0x30u /* TEXT and LONG_TEXT */
 
 /* ---------------- Geometries ----------------
  * Named by symbol duration / detector skip in milliseconds at 48 kHz. */
 #define CYRINX_CONTROL_GEOMETRY_S120_K45 1u
 #define CYRINX_CONTROL_GEOMETRY_S240_K165 2u
 #define CYRINX_CONTROL_GEOMETRY_S360_K285 3u
-#define CYRINX_CONTROL_GEOMETRY_COUNT 3u
+/* Not MFSK but one coded OFDM frame: 0.64 s for a slot of 8 or 16 bytes, 0.81 s for 64, 1.15 s for
+ * the two text classes. */
+#define CYRINX_CONTROL_GEOMETRY_COMPACT 4u
+#define CYRINX_CONTROL_GEOMETRY_COUNT 4u
 
 #define CYRINX_CONTROL_GEOMETRY_ABI_VERSION 1u
 #define CYRINX_CONTROL_GEOMETRY_V1_SIZE 104u
@@ -77,11 +105,11 @@ typedef struct cyrinx_control_geometry {
     uint32_t chirp_ramp_samples;  /* raised-cosine ramp at each chirp end */
     uint32_t gap_samples;         /* silence between chirp and first symbol */
     uint32_t symbol_ramp_samples; /* raised-cosine ramp at each symbol end */
-    uint32_t tone_count;          /* 128 */
-    uint32_t blocks_per_symbol;   /* 8 */
+    uint32_t tone_count;          /* 128 tones; COMPACT: 683 carriers */
+    uint32_t blocks_per_symbol;   /* 8; COMPACT: 0 */
     uint32_t reserved0;
-    double low_hz;              /* lowest tone and chirp start */
-    double high_hz;             /* highest tone and chirp end */
+    double low_hz;              /* lowest tone; COMPACT: lowest carrier, where the chirp ends */
+    double high_hz;             /* highest tone; COMPACT: highest carrier, where the chirp starts */
     double amplitude;           /* chirp amplitude and symbol peak */
     double erasure_ratio;       /* best/second tone energy below this marks an erasure */
     double detection_threshold; /* default normalized chirp-correlation threshold */
@@ -102,10 +130,12 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_frame_samples(uint32_t geometry_id
 /* ---------------- Transmit ----------------
  * Write one frame of mono PCM at 48 kHz: exactly the frame_samples of the
  * class, sample-identical within float rounding to the Python reference
- * (mfsk.modulate with this geometry's symbol duration, trailing pad removed).
+ * (mfsk.modulate with this geometry's symbol duration, trailing pad removed;
+ * for COMPACT compact_ofdm.encode, within 1e-6).
  * payload_len is 0..the class slot (shorter payloads are zero-padded, with
  * the true length in the length field); payload may be NULL only when
- * payload_len is 0. Returns INVALID_ARGUMENT for an unknown class, a payload
+ * payload_len is 0. Returns INVALID_ARGUMENT for an unknown class, a text
+ * class at another geometry than COMPACT, a payload
  * longer than its slot, a NULL payload with a nonzero length, or a NULL
  * out_pcm with a nonzero out_capacity; NOT_FOUND for an unknown geometry;
  * BUFFER_TOO_SMALL when out_capacity is below the frame length, including the
@@ -185,7 +215,7 @@ typedef struct cyrinx_control_rx_config {
     uint32_t abi_version;
     uint32_t geometry_id;             /* CYRINX_CONTROL_GEOMETRY_* */
     uint32_t channel_count;           /* 1, or 2 interleaved (primary first) */
-    uint32_t class_mask;              /* classes to try; 0 selects all */
+    uint32_t class_mask;              /* classes to try; 0 selects CYRINX_CONTROL_CLASS_MASK_ALL */
     uint32_t max_queued_events;       /* 0 selects the default; at most the maximum */
     uint64_t ingress_capacity_frames; /* 0 selects the default; at most the maximum */
     double detection_threshold;       /* 0 selects the geometry's; otherwise in (0, 1] */
@@ -206,7 +236,7 @@ typedef struct cyrinx_control_rx_config {
 #define CYRINX_CONTROL_RX_PATH_COMBINED 3u
 
 #define CYRINX_CONTROL_RX_EVENT_ABI_VERSION 1u
-#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 184u
+#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 368u
 
 typedef struct cyrinx_control_rx_event {
     uint32_t struct_size;

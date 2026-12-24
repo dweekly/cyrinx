@@ -81,6 +81,37 @@ has no message framing of its own; the stand-in it once had was removed. It:
    reassembles nothing itself.
 5. Reads outcomes from the commit cursor and collects messages with `CLAIM`.
 
+## Short texts
+
+A message normally costs an announcement and at least one bulk frame of about
+four seconds. Where the control bearer has a class for it, a short message
+travels whole in one control frame instead: with the compact control frame
+([CONTROL_BEARER.md](CONTROL_BEARER.md)) that is 1.15 seconds for up to 238
+bytes. The host turns this on with `text_max_bytes`, the largest control
+payload it can carry, and `text_airtime_ticks`, how long one takes at most;
+both are 0, off, by default. The live link sets them when `control_geometry` is
+`COMPACT`. Both ends must be configured the same way: nothing is negotiated.
+The settings govern sending only; a short text that arrives is always taken.
+
+- A message that fits with its 10 bytes of header and checksum is sent as a
+  short text, a longer one as before. The profile named in `SEND` is still
+  checked, but not used.
+- The effect is `TX_CONTROL` with class `TEXT` or `LONG_TEXT`; its bytes are
+  read with `cyrinx_session_read_tx`, since they do not fit in `control[]`.
+- The receiver treats it as the announcement and the only segment of a
+  message, so ids, duplicates, receipts, the mailbox and outcomes follow the
+  rules below unchanged. No other message is in progress on either side while
+  one is sent.
+- A reliable text without a receipt is sent whole again under the same id. It
+  spends a round each time.
+- A turn that carried only texts and receipts is followed by a grant of a
+  short lease, enough for a receipt, one text and the return, so with the live
+  link's settings a lost grant costs about 12 seconds instead of 32. A return
+  whose sender has more than one text waiting, or could not fit what it owed,
+  asks for the full lease. So does silence where a return was due, if the peer
+  was heard in that turn or on the second time in a row
+  ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Turns").
+
 ## Wire formats (session wire version 2)
 
 Multi-byte fields are big-endian. The association id is the connection's
@@ -112,6 +143,18 @@ per-block CRC covers it, so it has no CRC of its own):
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
 | 8 | the segment: `segment bytes` long, or the remainder for the last; filler after it |
+
+Short text, 11 to 248 bytes, text or long-text class:
+
+| Offset | Field |
+|---:|---|
+| 0 | version 2 \| type 11 |
+| 1 | association id, u24, never 0 |
+| 4 | message id, u16; its low 15 bits never 0 |
+| 6 | flags: bit 0 reliable, other bits zero |
+| 7 | the message's length in bytes, u8, never 0 |
+| 8 | the message |
+| 8 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |
 
 A message is cut into `ceil(length / (block_bytes - 8))` segments. Segment
 `i` is bytes `i * s` to `min(length, (i + 1) * s)` of the message, where `s`

@@ -33,7 +33,7 @@ import Testing
         let white = Control.noise(minutes * 60 * 48_000, rms: 0.1, seed: 11)
         let pink = Self.pink(minutes * 60 * 48_000, seed: 12)
         for (name, samples) in [("white", white), ("pink", pink)] {
-            for geometry in [CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S360_K285] {
+            for geometry in [1, 3, CYRINX_CONTROL_GEOMETRY_COMPACT] {
                 let (detections, messages) = try Self.scan(samples, geometry: geometry)
                 let counts = "detections=\(detections) deliveries=\(messages.count)"
                 print("control-false: \(name) noise \(minutes) min geometry=\(geometry) \(counts)")
@@ -42,17 +42,17 @@ import Testing
         }
     }
 
-    /// Every registered bulk profile's frame, back to back and repeated to about a minute.
+    /// Every bulk profile's frame, the desk profiles included, back to back for at least `seconds`.
     static func bulkStream(seconds: Int) throws -> [Float] {
         var stream: [Float] = []
         var seed: UInt32 = 1
         while stream.count < seconds * 48_000 {
-            for index in 0..<cyrinx_profile_v2_get_count() {
+            for id in UInt32(1)...15 {
                 var profile = C3V2.emptyProfile()
-                guard cyrinx_profile_v2_get_by_index(index, &profile) == CYRINX_STATUS_OK,
+                guard cyrinx_profile_v2_get_by_id_all(id, &profile) == CYRINX_STATUS_OK,
                     let sizes = C3V2.sizes(profile),
                     let frame = C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: seed))
-                else { throw Control.Failure(description: "bulk profile \(index)") }
+                else { throw Control.Failure(description: "bulk profile \(id)") }
                 stream += frame
                 seed += 1
             }

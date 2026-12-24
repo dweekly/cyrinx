@@ -10,7 +10,9 @@ It is a preview. The part that finds devices and confirms messages is on `main`,
 can still change. Expect to wait. In [timed tests on one desk](research/cold-start-matrix-2026-12-02.md),
 a Mac and a phone swapped a short text each way, with both confirmed, within 90 seconds in 15 of 20 tries.
 Two phones, with their formats set by hand, managed it in 8 of 10. A confirmation typically came about 70
-seconds after the start.
+seconds after the start. Since then the code listens for both formats by itself, and on 2026-12-24 the two
+phones, at full volume, managed it in [7 of 8 tries](LIVE_LINK.md). In the eighth the second confirmation came
+after 141 seconds.
 
 ## Will it do what you need?
 
@@ -21,10 +23,10 @@ seconds after the start.
 | iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Code for playing, recording, connecting and receipts is on `main`, but it has only run in simulation, never on an iPhone |
 | Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
-A Mac and an Android phone can talk to each other. With the settings below, two Macs or two Android
-phones cannot, because each kind of device sends in one format and listens for the other. A change that
-would let a device listen for both is [being worked on](https://github.com/dweekly/cyrinx/pull/277).
-Two Macs have never been tried.
+A Mac can talk to an Android phone, and two Android phones can talk to each other. Two Macs can in
+simulation, but have never been tried with real sound. Each kind of device sends in one format and listens
+for both. If you copied `SoundLink.swift` before it set `second_rx_profile_id`, copy it again on both
+devices: the earlier file listened for one format only.
 
 ### How long a message takes
 
@@ -138,7 +140,8 @@ Keep `link` and `audio` as properties of one object that lives as long as the ex
 keep `link` alive, and the app can crash if `link` goes away first.
 
 The numbers name signal formats, called profiles. 12 is meant for a laptop's speakers and 14 for a
-phone's. The other device must use them the other way round.
+phone's. A Mac sends 12 and a phone sends 14, so on a phone swap the two numbers. `SoundLink` listens for
+both, whichever way round they are.
 
 **5. Call `update` about 100 times a second** from one background thread or serial queue. Make every other
 call on `link` from there too, and go back to the main thread to change what is on screen.
@@ -244,8 +247,8 @@ your app's permissions; the person must still allow the microphone.
 the microphone, speaker and link, and
 [`LiveChatTransportClient.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveChatTransportClient.kt)
 runs it: which thread does what, how messages are collected, and how each one ends. It sends format 14 and
-listens for 12, to match a Mac. The rules above about sending once, the three ways a message can end
-apply here too. To finish, call
+listens for 12, which a Mac sends, and 14, which another phone sends. The rules above about sending once
+and the three ways a message can end apply here too. To finish, call
 `disconnect` on the `LiveLink`, keep calling `service` until the connection is reported closed, for at most
 about 75 seconds, then call `stop`, wait for the link to stop, and call `shutdown`.
 
@@ -281,8 +284,10 @@ one other thread. Compile the `.c` files in `Sources/CCyrinx` and `Sources/CCyri
 
 ## When it does not work
 
-- **Nothing connects.** Check that each device listens for what the other sends, that the volume is up,
-  and that the devices are still, close and not facing away from each other.
+- **Nothing connects.** Check that the volume is up and that the devices are still, close and not facing
+  away from each other. Check that each device listens for the format the other sends. Two devices of
+  the same kind must also listen for the one they send themselves: the Android library does that only when
+  `secondRxProfile` is set.
 - **It connects but messages are not confirmed.** Try a shorter message, and move the devices closer.
 - **`plan` throws on a Mac.** Set the input and output to 48,000 Hz in Audio MIDI Setup, or choose the
   built-in devices.

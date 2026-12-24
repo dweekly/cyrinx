@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "cyrinx/cyrinx_base.h"
+
 static uint16_t crc16_update(uint16_t crc, const uint8_t *data, size_t length) {
     for (size_t i = 0; i < length; i++) {
         crc ^= (uint16_t)((uint16_t)data[i] << 8);
@@ -194,7 +196,8 @@ bool session_turn_decode(const uint8_t *data, size_t length, uint16_t service, s
     case SESSION_WIRE_GRANT:
         return out->arg != 0 && out->sequence != 0;
     default:
-        return (out->arg & ~SESSION_RETURN_PENDING) == 0 && out->sequence != 0;
+        return (out->arg & ~(SESSION_RETURN_PENDING | SESSION_RETURN_SHORT)) == 0 &&
+               out->arg != SESSION_RETURN_SHORT && out->sequence != 0;
     }
 }
 
@@ -261,6 +264,48 @@ uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
     out->message_id = get16(data + 4);
     out->index = get16(data + 6);
     return out->association != 0 && out->message_id != 0 ? SESSION_WIRE_DATA : 0;
+}
+
+/* Short text, 11 to 248 bytes, text or long-text class: a message whole, in
+ * place of an announcement and its one data frame:
+ *   0  version | type 11
+ *   1  association id, u24 (never 0)
+ *   4  message id, u16 (low 15 bits never 0)
+ *   6  flags: bit 0 reliable; others zero
+ *   7  message length in bytes, u8 (never 0): exactly what is left
+ *   8  the message
+ *   8 + n  CRC-16 of the service id (u16, not sent) then every byte before it
+ * The control bearer adds its own CRC-32, so no digest is sent. */
+size_t session_text_encode(const session_announce_t *announce, const uint8_t *message, uint16_t service,
+                           uint8_t *out) {
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_TEXT);
+    put24(out + 1, announce->association);
+    put16(out + 4, announce->message_id);
+    out[6] = announce->reliable ? 1u : 0u;
+    out[7] = (uint8_t)announce->length;
+    memcpy(out + SESSION_WIRE_TEXT_HEADER, message, announce->length);
+    size_t end = SESSION_WIRE_TEXT_HEADER + (size_t)announce->length;
+    put16(out + end, service_crc16(service, out, end));
+    return end + 2u;
+}
+
+bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, session_announce_t *announce) {
+    if (data == NULL || length <= SESSION_WIRE_TEXT_OVERHEAD ||
+        data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_TEXT) || (data[6] & ~1u) != 0 ||
+        length != SESSION_WIRE_TEXT_OVERHEAD + (size_t)data[7] ||
+        get16(data + length - 2) != service_crc16(service, data, length - 2)) {
+        return false;
+    }
+    uint8_t digest[32];
+    memset(announce, 0, sizeof(*announce));
+    announce->association = get24(data + 1);
+    announce->message_id = get16(data + 4);
+    announce->reliable = data[6] != 0;
+    announce->length = data[7];
+    announce->segment_bytes = data[7];
+    cyrinx_sha256(data + SESSION_WIRE_TEXT_HEADER, announce->length, digest);
+    memcpy(announce->digest, digest, 4);
+    return announce->association != 0 && (announce->message_id & 0x7FFFu) != 0;
 }
 
 /* Acknowledgement fragment, 13 to 64 bytes (C3-22):
