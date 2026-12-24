@@ -1,5 +1,6 @@
 import CCyrinx
 import CRealtimeProbe
+import Foundation
 import Testing
 
 /// A 1,000-message soak of the streaming transmitter (C3-10, gate spec "Boundedness and callback
@@ -150,11 +151,11 @@ import Testing
                 let same = chunk[index..<(index + take)].withUnsafeBytes { got in
                     if let frame = segment.frame {
                         return frame[offset..<(offset + take)].withUnsafeBytes { want in
-                            memcmp(got.baseAddress, want.baseAddress, got.count) == 0
+                            memcmp(got.baseAddress!, want.baseAddress!, got.count) == 0
                         }
                     }
                     return Self.zeros[0..<take].withUnsafeBytes {
-                        memcmp(got.baseAddress, $0.baseAddress, got.count) == 0
+                        memcmp(got.baseAddress!, $0.baseAddress!, got.count) == 0
                     }
                 }
                 if !same {

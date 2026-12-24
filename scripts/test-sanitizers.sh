@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Run the whole Swift and C test suite under AddressSanitizer and ThreadSanitizer.
 #
-#   ./scripts/test-sanitizers.sh [address|thread]
+#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --threaded-only | --track-everything]
 #
-# With no argument both run, one after the other; CI runs each in its own job. Set
-# CYRINX_SANITIZER_LOGS to a directory to keep each run's full log there.
+# With no sanitizer named both run, one after the other. Set CYRINX_SANITIZER_LOGS to a directory
+# to keep each run's full log there.
+#
+# On Linux the package's test target holds only the tests of the C core (see Package.swift).
+# --apple-only, on macOS, runs the rest: the suites in the files Package.swift lists as Apple
+# only. A pull request's checks do both.
+#
+# The thread sanitizer does not track the functions in scripts/thread-sanitizer-ignore.txt, which
+# are pure arithmetic and most of the work. --threaded-only runs just the tests that start threads
+# or tasks, with everything tracked; --apple-only tracks everything too. --track-everything does so
+# for the whole suite, which takes about four times as long.
 #
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
@@ -28,14 +37,26 @@
 # Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
 
-case "${1:-both}" in
-both) sanitizers=(address thread) ;;
-address | thread) sanitizers=("$1") ;;
-*)
-    echo "usage: $0 [address|thread]" >&2
+sanitizers=(address thread)
+apple_only=0
+threaded_only=0
+track_everything=0
+for arg in "$@"; do
+    case "$arg" in
+    address | thread) sanitizers=("$arg") ;;
+    --apple-only) apple_only=1 ;;
+    --threaded-only) threaded_only=1 ;;
+    --track-everything) track_everything=1 ;;
+    *)
+        echo "usage: $0 [address|thread] [--apple-only | --threaded-only | --track-everything]" >&2
+        exit 2
+        ;;
+    esac
+done
+if [ $((apple_only + threaded_only + track_everything)) -gt 1 ]; then
+    echo "$0: give one of --apple-only, --threaded-only and --track-everything" >&2
     exit 2
-    ;;
-esac
+fi
 
 export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-100}"
 echo "many-seed tests run their first $CYRINX_TEST_SEED_LIMIT seeds under the sanitizers (CYRINX_TEST_SEED_LIMIT)"
@@ -77,10 +98,21 @@ int main(void) {
 }
 EOF
 
+# The thread sanitizer in Swift's Linux toolchain refers to the blocks and dispatch libraries.
+control_libraries=()
+if [ "$(uname)" = Linux ]; then
+    swift_libraries="$(dirname "$(dirname "$(readlink -f "$(command -v swift)")")")/lib/swift/linux"
+    control_libraries=(-L "$swift_libraries" "-Wl,-rpath,$swift_libraries" -ldispatch -lBlocksRuntime)
+    # On Linux the address sanitizer also reports leaks. XCTest leaks a few objects of its own.
+    echo "leak:libXCTest" >"$work/leaks.txt"
+    export LSAN_OPTIONS="suppressions=$work/leaks.txt:print_suppressions=0"
+fi
+
 # must_catch <sanitizer> <source> <banner>
 must_catch() {
     local sanitizer="$1" source="$2" banner="$3"
-    clang -std=c11 -g -O1 "-fsanitize=$sanitizer" "$source" -o "$work/control-$sanitizer"
+    clang -std=c11 -g -O1 "-fsanitize=$sanitizer" "$source" -o "$work/control-$sanitizer" \
+        ${control_libraries[@]+"${control_libraries[@]}"}
     # The shell prints an "Abort trap" notice here: that is the sanitizer stopping the program.
     if TSAN_OPTIONS="halt_on_error=1" "$work/control-$sanitizer" >"$work/control-$sanitizer.log" 2>&1; then
         echo "self-check failed: the $sanitizer sanitizer let a known defect run to completion" >&2
@@ -96,12 +128,56 @@ must_catch() {
 must_catch address "$work/overflow.c" "AddressSanitizer"
 must_catch thread "$work/race.c" "ThreadSanitizer"
 
+# The test files this run covers. Package.swift lists those that need Apple frameworks.
+apple_files="$(sed -n '/appleOnlyTests = \[/,/\]/s/.*"\(.*\.swift\)".*/\1/p' Package.swift)"
+[ -n "$apple_files" ] || { echo "Package.swift lists no Apple-only tests" >&2; exit 1; }
+if [ "$apple_only" -eq 1 ]; then
+    files="$apple_files"
+else
+    files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
+    [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
+fi
+if [ "$threaded_only" -eq 1 ]; then
+    files="$(cd Tests/CyrinxTests && echo "$files" |
+        xargs grep -lE '\bThread( \{|\()|DispatchQueue|pthread_create|withTaskGroup|withThrowingTaskGroup|async let|Task( \{|\.detached)')"
+fi
+
+# Their suites, as one --filter when this is not the whole target.
+filter=()
+if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
+    suites=""
+    for file in $files; do
+        found="$(sed -nE 's/^ *(@Suite.* |final )?(struct|class) ([A-Za-z0-9_]+Tests)([ :{].*)?$/\3/p' "Tests/CyrinxTests/$file")"
+        if [ -z "$found" ] && grep -Eq '@Test|func test' "Tests/CyrinxTests/$file"; then
+            echo "no suite name found in $file, so its tests would not run" >&2
+            exit 1
+        fi
+        for suite in $found; do suites="${suites:+$suites|}$suite"; done
+    done
+    filter=(--filter "CyrinxTests\\.($suites)/")
+    echo "suites: $suites"
+fi
+
+# How many Swift Testing tests must run: a file compiled out by `#if`, or a suite the filter
+# misses, would otherwise go unnoticed.
+expected="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
+# The same for the older XCTest tests, counted only in the files that import XCTest.
+expected_xctest="$(for file in $files; do
+    if grep -qx 'import XCTest' "Tests/CyrinxTests/$file"; then cat "Tests/CyrinxTests/$file"; fi
+done | grep -cE '^ *func test' || true)"
+
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
+    flags=("--sanitize=$sanitizer" "${optimized[@]}" --build-path ".build/sanitize-$sanitizer")
+    if [ "$sanitizer" = thread ] && [ "$track_everything" -eq 0 ] && [ "${#filter[@]}" -eq 0 ]; then
+        flags+=(-Xcc "-fsanitize-ignorelist=$ROOT_DIR/scripts/thread-sanitizer-ignore.txt")
+    fi
     echo "== swift test --sanitize=$sanitizer"
-    if ! TSAN_OPTIONS="halt_on_error=1" swift test "--sanitize=$sanitizer" "${optimized[@]}" \
-        --build-path ".build/sanitize-$sanitizer" >"$log" 2>&1; then
+    # Building only the test product leaves out the example programs.
+    if ! { swift build --product cyrinxPackageTests "${flags[@]}" &&
+        TSAN_OPTIONS="halt_on_error=1" swift test --skip-build "${flags[@]}" ${filter[@]+"${filter[@]}"}; } \
+        >"$log" 2>&1; then
         # The whole log: the failing assertion can be far above the last lines, and the log is
         # deleted when this script exits unless CYRINX_SANITIZER_LOGS keeps it.
         cat "$log" >&2
@@ -113,5 +189,13 @@ for sanitizer in "${sanitizers[@]}"; do
         exit 1
     fi
     grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
+    if ! grep -q "Test run with $expected tests" "$log"; then
+        echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
+        exit 1
+    fi
+    if [ "$expected_xctest" -gt 0 ] && ! grep -q "Executed $expected_xctest tests" "$log"; then
+        echo "expected $expected_xctest XCTest tests to run (func test in Tests/CyrinxTests)" >&2
+        exit 1
+    fi
 done
-echo "The whole suite ran with no report under: ${sanitizers[*]}."
+echo "No report under: ${sanitizers[*]}."
