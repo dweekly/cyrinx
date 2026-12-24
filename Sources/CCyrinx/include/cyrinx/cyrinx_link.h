@@ -40,7 +40,7 @@
  * create and destroy are exclusive: no other call may be in progress or
  * follow destroy.
  *
- * Commands and events. cyrinx_link_start, _stop, _send and _cancel only
+ * Commands and events. cyrinx_link_start, _stop, _send, _send_on and _cancel only
  * enqueue a command on a bounded queue (CYRINX_STATUS_ERR_BUSY when full);
  * cyrinx_link_service applies queued commands in order, so admission happens
  * in the same order as every other input. Every outcome is reported as an
@@ -339,6 +339,16 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_start(cyrinx_link_t *link, uint64_t *
 CYRINX_API cyrinx_abi_status_t cyrinx_link_stop(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,
                                                 uint32_t flags, uint64_t *out_command);
+/* cyrinx_link_send, but only on `connection` (cyrinx_link_event_t.connection of
+ * the CONNECTION event that reported it active). Connections change inside
+ * service, so whether that one is still the active one is decided when service
+ * applies the command: the send is rejected (ERR_STATE, NOT_CONNECTED) when it
+ * has ended, also when another connection has taken its place. A program that
+ * chose a recipient can therefore never reach a different one. Also
+ * INVALID_ARGUMENT for connection 0. */
+CYRINX_API cyrinx_abi_status_t cyrinx_link_send_on(cyrinx_link_t *link, uint64_t connection,
+                                                   const uint8_t *payload, size_t length, uint32_t flags,
+                                                   uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_cancel(cyrinx_link_t *link, uint64_t transfer,
                                                   uint64_t *out_command);
 /* Close the current connection through the engine's DISCONNECT: this end's
@@ -374,6 +384,29 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_claim(cyrinx_link_t *link, uint64_t t
  * lost to a full event queue, so it can still be claimed. Read-only. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *link, uint64_t *out_transfer,
                                                         size_t *out_length);
+
+#define CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE 80u
+
+/* A received message waiting to be claimed. The connection and peer are the
+ * ones it arrived on, which may have ended or been replaced since. */
+typedef struct cyrinx_link_mailbox_entry {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t peer_wire_id; /* unauthenticated: what the sender calls itself */
+    uint32_t reserved0;
+    uint64_t transfer;
+    uint64_t connection;
+    uint64_t peer;
+    uint64_t length;
+    uint8_t sha256[32];
+} cyrinx_link_mailbox_entry_t;
+
+/* Worker. cyrinx_link_mailbox_peek with the connection and peer the message
+ * came from (struct_size and abi_version preset by the caller), so that a
+ * program does not have to have read its events to know. NOT_FOUND when the
+ * mailbox is empty. Read-only. */
+CYRINX_API cyrinx_abi_status_t cyrinx_link_mailbox_peek_entry(const cyrinx_link_t *link,
+                                                              cyrinx_link_mailbox_entry_t *out_entry);
 
 /* Test hook, worker. When set, called for every bulk frame the link is about
  * to hand to the engine, after decode: payload holds blocks * block_bytes

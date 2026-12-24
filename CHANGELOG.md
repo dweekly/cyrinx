@@ -43,6 +43,10 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Small pictures in the chat apps**, with progress, stop and going on after a
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
+- **Sends tied to a connection** (`cyrinx_link_send_on`): a message goes out only
+  on the connection it was written for, never to a device that has taken its
+  place. `cyrinx_link_mailbox_peek_entry` says which connection and device a
+  received message came from. Both are available on Android too.
 - **An Android chat app to install and start by hand**, built by CI and
   unpublished. It chats with a Mac in live mode; two Android phones can't chat
   yet. Nothing listens or plays before the person taps "Chat by sound"
