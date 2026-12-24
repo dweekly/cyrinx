@@ -1,6 +1,41 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// The Cyrinx Swift library needs Apple frameworks, so on Linux the test target leaves out the files
+// that use it and tests the C core alone: `swift build --product cyrinxPackageTests`, then
+// `swift test --skip-build`. scripts/test-sanitizers.sh does this.
+#if os(Linux)
+    let testedLibraries: [Target.Dependency] = ["CCyrinx"]
+    let appleOnlyTests = [
+        "BatchPHYConcurrencyTests.swift",
+        "BatchPHYScrambledTests.swift",
+        "BatchPHYTests.swift",
+        "CyrinxAcousticPHYTests.swift",
+        "CyrinxAudioResamplerTests.swift",
+        "CyrinxAudioStubTests.swift",
+        "CyrinxBulkPHYProfileTests.swift",
+        "CyrinxBulkPHYTests.swift",
+        "CyrinxBulkReceiverContractTests.swift",
+        "CyrinxBulkTXTests.swift",
+        "CyrinxControlChannelTests.swift",
+        "CyrinxDeskProfileTests.swift",
+        "CyrinxGoldenVectorTests.swift",
+        "CyrinxPHYSequentialTests.swift",
+        "CyrinxRepositioningTests.swift",
+        "CyrinxSounderTests.swift",
+        "CyrinxTests.swift",
+        "CyrinxVDSPPHYTests.swift",
+        "LiveLinkTextTests.swift",
+        "ReleasedWaveformTests.swift",
+        "StreamAudioAdapterTests.swift",
+        "StreamAudioLinkTests.swift",
+        "StreamAudioTestSupport.swift"
+    ]
+#else
+    let testedLibraries: [Target.Dependency] = ["Cyrinx", "CCyrinx", "CCyrinxAudioBridge"]
+    let appleOnlyTests: [String] = []
+#endif
+
 let package = Package(
     name: "cyrinx",
     platforms: [
@@ -170,11 +205,12 @@ let package = Package(
         ),
         .testTarget(
             name: "CyrinxTests",
-            dependencies: [
-                "Cyrinx", "CCyrinx", "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics",
-                "CRealtimeProbe", "CStreamRxDiagnostics", "CCyrinxAudioBridge"
+            dependencies: testedLibraries + [
+                "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics", "CRealtimeProbe",
+                "CStreamRxDiagnostics"
             ],
-            path: "Tests/CyrinxTests"
+            path: "Tests/CyrinxTests",
+            exclude: appleOnlyTests
         )
     ]
 )

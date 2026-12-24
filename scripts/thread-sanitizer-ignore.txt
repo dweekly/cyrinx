@@ -1,0 +1,16 @@
+# Code that ThreadSanitizer does not track (clang's -fsanitize-ignorelist; test-sanitizers.sh).
+#
+# These are numeric loops one thread runs from start to finish, on memory its caller owns. They
+# made most of the memory accesses, so tracking them made the race check about four times slower.
+# A race on a buffer is still seen wherever tracked code touches it; a race only inside these
+# functions is not. Never add code that shares state between threads (atomics, locks, queues,
+# caches, `static` data), and remove a function from this list if it gains any.
+[thread]
+src:*/CCyrinx/kissfft/*
+src:*/CCyrinx/cyrinx_fft.c
+fun:cyrinx_viterbi
+fun:cyrinx_matched_filter
+fun:cyrinx_earliest_arrival
+fun:cyrinx_correlation_estimates
+fun:cyrinx_internal_clock_resample
+fun:srx_direct_peak
