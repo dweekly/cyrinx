@@ -110,6 +110,8 @@ public enum LinkConstants {
     public static let outcomePartial: UInt32 = 4
     public static let outcomeFailed: UInt32 = 5
     public static let outcomeCancelled: UInt32 = 6
+    /// Sent in full, never answered: the peer may hold it.
+    public static let outcomeUnconfirmed: UInt32 = 7
 
     /// `cyrinx_session_lifecycle_t`.
     public static let lifecycleStopped: UInt32 = 0

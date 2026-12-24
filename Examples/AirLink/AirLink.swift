@@ -140,7 +140,9 @@ let lifecycleNames = ["stopped", "starting", "running", "stopping", "failed"]
 let connectionNames = ["none", "establishing", "active", "closed", "failed"]
 let roleNames = ["none", "initiator", "responder"]
 let transferNames = ["none", "accepted", "rendering", "rendered", "awaiting-receipt", "receiving", "terminal"]
-let outcomeNames = ["none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled"]
+let outcomeNames = [
+    "none", "best-effort-complete", "receipt-confirmed", "received", "partial", "failed", "cancelled", "unconfirmed",
+]
 
 func name(_ table: [String], _ value: UInt32) -> String {
     Int(value) < table.count ? table[Int(value)] : String(value)

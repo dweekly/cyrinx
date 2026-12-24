@@ -519,6 +519,7 @@ class LiveChatTransportClient(
             when (e.outcome) {
                 LinkCodes.OUTCOME_PARTIAL -> "partial"
                 LinkCodes.OUTCOME_CANCELLED -> ChatReasons.CANCELLED
+                LinkCodes.OUTCOME_UNCONFIRMED -> "unconfirmed"
                 LinkCodes.OUTCOME_BEST_EFFORT_COMPLETE -> ChatReasons.NO_ACKNOWLEDGMENT
                 // No receipt in time, or none after every retransmission round the link allows.
                 else ->
