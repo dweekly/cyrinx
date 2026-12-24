@@ -1,6 +1,6 @@
 # The deterministic gates that need macOS, on GitHub-hosted macos-15 runners: the root package's
 # Swift and C tests with both FFT backends, the tests that need macOS under AddressSanitizer and
-# ThreadSanitizer (after a merge, all of them), and the research suites. CONTRIBUTING.md lists what still runs only locally.
+# ThreadSanitizer (after a merge, all of them under AddressSanitizer), and the research suites. CONTRIBUTING.md lists what still runs only locally.
 #
 # Like linux-gates.yml, these jobs run for forks too: disposable hosted machines, no secrets, a
 # read-only token, and no pull_request_target trigger. Standard hosted runners cost nothing on a
@@ -86,7 +86,9 @@ jobs:
     timeout-minutes: 90
     # A pull request runs the C core's tests under the sanitizers on Linux (linux-gates.yml) and
     # here only the tests that need macOS, in one job: at most five macOS jobs run at once for the
-    # account. After a merge, and by hand, the whole suite runs here.
+    # account. After a merge, and by hand, the whole suite also runs here under the address
+    # sanitizer, for memory errors that only this platform shows. A race does not depend on the
+    # platform, so the whole race check runs only on Linux.
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +96,7 @@ jobs:
           {"name":"macOS-only tests under both sanitizers","id":"apple-only","arguments":"--apple-only"}
           ]' || '[
           {"name":"Root package tests under the address sanitizer","id":"address","arguments":"address"},
-          {"name":"Root package tests under the thread sanitizer","id":"thread","arguments":"thread"}
+          {"name":"macOS-only tests under the thread sanitizer","id":"thread","arguments":"thread --apple-only"}
           ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

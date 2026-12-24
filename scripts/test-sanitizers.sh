@@ -8,7 +8,7 @@
 #
 # On Linux the package's test target holds only the tests of the C core (see Package.swift).
 # --apple-only, on macOS, runs the rest: the suites in the files Package.swift lists as Apple
-# only. A pull request's checks do both; after a merge the whole suite runs on macOS.
+# only. A pull request's checks do both.
 #
 # The thread sanitizer does not track the functions in scripts/thread-sanitizer-ignore.txt, which
 # are pure arithmetic and most of the work. --threaded-only runs just the tests that start threads
@@ -53,6 +53,10 @@ for arg in "$@"; do
         ;;
     esac
 done
+if [ $((apple_only + threaded_only + track_everything)) -gt 1 ]; then
+    echo "$0: give one of --apple-only, --threaded-only and --track-everything" >&2
+    exit 2
+fi
 
 export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-100}"
 echo "many-seed tests run their first $CYRINX_TEST_SEED_LIMIT seeds under the sanitizers (CYRINX_TEST_SEED_LIMIT)"
@@ -98,7 +102,7 @@ EOF
 control_libraries=()
 if [ "$(uname)" = Linux ]; then
     swift_libraries="$(dirname "$(dirname "$(readlink -f "$(command -v swift)")")")/lib/swift/linux"
-    control_libraries=(-L "$swift_libraries" -Wl,-rpath,"$swift_libraries" -ldispatch -lBlocksRuntime)
+    control_libraries=(-L "$swift_libraries" "-Wl,-rpath,$swift_libraries" -ldispatch -lBlocksRuntime)
     # On Linux the address sanitizer also reports leaks. XCTest leaks a few objects of its own.
     echo "leak:libXCTest" >"$work/leaks.txt"
     export LSAN_OPTIONS="suppressions=$work/leaks.txt:print_suppressions=0"
@@ -130,7 +134,7 @@ apple_files="$(sed -n '/appleOnlyTests = \[/,/\]/s/.*"\(.*\.swift\)".*/\1/p' Pac
 if [ "$apple_only" -eq 1 ]; then
     files="$apple_files"
 else
-    files="$(cd Tests/CyrinxTests && ls ./*.swift | sed 's|^\./||')"
+    files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
 fi
 if [ "$threaded_only" -eq 1 ]; then
@@ -158,8 +162,9 @@ fi
 # misses, would otherwise go unnoticed.
 expected="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
 # The same for the older XCTest tests, counted only in the files that import XCTest.
-expected_xctest="$(cd Tests/CyrinxTests && { grep -lx 'import XCTest' $files || true; } |
-    xargs cat /dev/null | grep -cE '^ *func test' || true)"
+expected_xctest="$(for file in $files; do
+    if grep -qx 'import XCTest' "Tests/CyrinxTests/$file"; then cat "Tests/CyrinxTests/$file"; fi
+done | grep -cE '^ *func test' || true)"
 
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
