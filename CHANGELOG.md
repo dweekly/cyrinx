@@ -18,6 +18,7 @@ experimental; none of this C code has been sent over the air from `main`.
   receipts took about 28 s from a cold start instead of about 69 s. Off by
   default; simulation only
   ([frame](docs/CONTROL_BEARER.md), [link](docs/LIVE_LINK.md)).
+
 - **A control frame no longer hides the frame behind it** (live link, MFSK
   bearer): the bulk receiver could take the end of a control frame for a bulk
   frame, wait a whole frame for it, and miss a real one. It now drops the false

@@ -147,17 +147,6 @@ it is taken for a bulk frame. If the audio system reports lost samples in the
 middle of a bulk frame, the frame cannot be decoded, but the link still keeps
 quiet until it would have ended.
 
-While a control receiver runs, the two receivers share the microphone, so the
-link reconciles them. The control receiver runs first, and events from both
-are handled in the order their frames ended. A bulk chirp found inside a
-control frame the link has heard, or is playing, is dismissed, and the bulk
-receiver goes back to searching, so a real bulk frame just behind the control
-frame is still found. A bulk chirp that no control frame has explained yet
-holds the channel only for as long as a control frame could last; after that
-it is taken for a bulk frame. If the audio system reports lost samples in the
-middle of a bulk frame, the frame cannot be decoded, but the link still keeps
-quiet until it would have ended.
-
 Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
 (at most 64), the engine's message, then a CRC-32 (zlib) over everything before
 it. Any frame whose first block is valid and starts with `C7` is a control
