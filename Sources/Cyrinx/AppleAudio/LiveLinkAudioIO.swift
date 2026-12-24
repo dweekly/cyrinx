@@ -75,27 +75,39 @@
         public func start() throws(StreamAudioError) {
             guard !running else { return }
             // The defaults may have changed since planning: open only the devices the route names.
-            guard let input = try device.defaultInput(), let output = try device.defaultOutput(),
-                Self.same(input, route.input), Self.same(output, route.output)
-            else {
-                throw .layoutUnavailable("the default input or output changed since the route was planned")
+            do {
+                guard let input = try device.defaultInput(), let output = try device.defaultOutput(),
+                    Self.same(input, route.input), Self.same(output, route.output)
+                else {
+                    throw StreamAudioError.layoutUnavailable(
+                        "the default input or output changed since the route was planned")
+                }
+            } catch let error as StreamAudioError {
+                device.relinquish()
+                throw error
+            } catch {
+                device.relinquish()
+                throw .layoutUnavailable("\(error)")
             }
             cyrinx_audio_bridge_arm(bridge)
             do {
                 try device.start(bridge: bridge, route: route, input: true, output: true)
             } catch {
                 cyrinx_audio_bridge_disarm(bridge)
+                device.relinquish()
                 throw error
             }
             running = true
         }
 
-        /// Stops both directions; when it returns no callback is running or will start.
+        /// Stops both directions; when it returns no callback is running or will start. On iOS
+        /// the audio session is released, so other apps' audio may resume.
         public func stop() {
             guard running else { return }
             device.stop()
             cyrinx_audio_bridge_disarm(bridge)
             running = false
+            device.relinquish()
         }
 
         private static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool

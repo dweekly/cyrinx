@@ -202,30 +202,75 @@ void cyrinx_audio_bridge_destroy(cyrinx_audio_bridge_t *bridge) {
     free(bridge);
 }
 
-/* Exclusive: a new capture sink starts its clock at zero. */
-static void reset_capture(cyrinx_audio_bridge_t *bridge) {
+/* Exclusive: a newly attached capture sink continues from its own clock, so
+ * anchors share the positions of its events. */
+static void reset_capture(cyrinx_audio_bridge_t *bridge, uint64_t position) {
     bridge->capture_started = 0;
     bridge->has_expected_time = 0;
     bridge->missing_frames = 0;
-    bridge->capture_position = 0;
+    bridge->capture_position = position;
     anchor_reset(&bridge->capture_anchor);
 }
 
-/* Exclusive: a new render source starts its clock at zero. */
-static void reset_render(cyrinx_audio_bridge_t *bridge) {
-    bridge->render_position = 0;
+/* Exclusive: likewise for a newly attached render source. */
+static void reset_render(cyrinx_audio_bridge_t *bridge, uint64_t position) {
+    bridge->render_position = position;
     anchor_reset(&bridge->render_anchor);
+}
+
+/* The current capture and render clocks of the attached sink (0 when none).
+ * Called only while no capture or render call is in progress. */
+static uint64_t sink_capture_clock(const cyrinx_audio_bridge_t *bridge) {
+    if (bridge->link != NULL) {
+        cyrinx_link_snapshot_t snapshot;
+        memset(&snapshot, 0, sizeof snapshot);
+        snapshot.struct_size = CYRINX_LINK_SNAPSHOT_V1_SIZE;
+        snapshot.abi_version = CYRINX_LINK_ABI_VERSION;
+        return cyrinx_link_snapshot(bridge->link, &snapshot) == CYRINX_STATUS_OK ? snapshot.captured_samples
+                                                                                 : 0;
+    }
+    if (bridge->rx != NULL) {
+        cyrinx_stream_rx_snapshot_t snapshot;
+        memset(&snapshot, 0, sizeof snapshot);
+        snapshot.struct_size = CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE;
+        snapshot.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION;
+        return cyrinx_stream_rx_snapshot(bridge->rx, &snapshot) == CYRINX_STATUS_OK
+                   ? snapshot.producer_position
+                   : 0;
+    }
+    return 0;
+}
+
+static uint64_t sink_render_clock(const cyrinx_audio_bridge_t *bridge) {
+    if (bridge->link != NULL) {
+        cyrinx_link_snapshot_t snapshot;
+        memset(&snapshot, 0, sizeof snapshot);
+        snapshot.struct_size = CYRINX_LINK_SNAPSHOT_V1_SIZE;
+        snapshot.abi_version = CYRINX_LINK_ABI_VERSION;
+        return cyrinx_link_snapshot(bridge->link, &snapshot) == CYRINX_STATUS_OK ? snapshot.rendered_samples
+                                                                                 : 0;
+    }
+    if (bridge->tx != NULL) {
+        cyrinx_stream_tx_snapshot_t snapshot;
+        memset(&snapshot, 0, sizeof snapshot);
+        snapshot.struct_size = CYRINX_STREAM_TX_SNAPSHOT_V1_SIZE;
+        snapshot.abi_version = CYRINX_STREAM_TX_SNAPSHOT_ABI_VERSION;
+        return cyrinx_stream_tx_snapshot(bridge->tx, &snapshot) == CYRINX_STATUS_OK
+                   ? snapshot.samples_rendered
+                   : 0;
+    }
+    return 0;
 }
 
 void cyrinx_audio_bridge_attach_rx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx) {
     bridge->rx = rx;
-    reset_capture(bridge);
+    reset_capture(bridge, sink_capture_clock(bridge));
 }
 
 void cyrinx_audio_bridge_attach_link(cyrinx_audio_bridge_t *bridge, cyrinx_link_t *link) {
     bridge->link = link;
-    reset_capture(bridge);
-    reset_render(bridge);
+    reset_capture(bridge, sink_capture_clock(bridge));
+    reset_render(bridge, sink_render_clock(bridge));
 }
 
 /* The capture sink: the link when one is attached, else the receiver. */
@@ -242,7 +287,7 @@ static int sink_push(cyrinx_audio_bridge_t *bridge, cyrinx_stream_rx_t *rx, cons
 
 void cyrinx_audio_bridge_attach_tx(cyrinx_audio_bridge_t *bridge, cyrinx_stream_tx_t *tx) {
     bridge->tx = tx;
-    reset_render(bridge);
+    reset_render(bridge, sink_render_clock(bridge));
 }
 
 int cyrinx_audio_bridge_set_input_map(cyrinx_audio_bridge_t *bridge, uint32_t primary, uint32_t secondary) {

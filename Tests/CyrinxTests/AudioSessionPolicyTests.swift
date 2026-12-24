@@ -198,6 +198,8 @@ final class FakeAudioSession: AudioSessionControl {
         ) {
             try Self.configure(stuck)
         }
+        // The refused configuration gives the session back.
+        #expect(stuck.calls.last == "active=false")
 
         let wired = FakeAudioSession()
         wired.headphones = true
@@ -293,6 +295,12 @@ final class FakeAudioSession: AudioSessionControl {
         let route = try StreamAudioRoute.plan(input: input, output: nil, preferences: .init(capture: .stereo))
         #expect(route.captureChannels == [0, 1])
 
+        // The stereo pattern asked for with an automatic layout keeps its two channels.
+        let automatic = FakeAudioSession()
+        _ = try Self.configure(automatic, .init(polarPattern: .stereo), stereo: false)
+        #expect(automatic.calls.contains("inputChannels=2"))
+        #expect(AudioSessionPolicy.inputDescription(automatic.state())?.channelCount == 2)
+
         let back = FakeAudioSession()
         _ = try Self.configure(back, .init(microphone: .back), stereo: true)
         let mono = try #require(AudioSessionPolicy.inputDescription(back.state()))
@@ -331,6 +339,9 @@ final class FakeAudioSession: AudioSessionControl {
             #expect(watch.snapshot().needsConfiguration)
             let headset = try Self.signature { $0.outputs = [FakeAudioSession.headphonePort] }
             #expect(watch.handle(.routeChanged(reason: "newDeviceAvailable", current: headset)) == 1)
+            // Another component taking the session out of measurement mode is a change.
+            let processed = try Self.signature { $0.isMeasurementMode = false }
+            #expect(watch.handle(.routeChanged(reason: "categoryChange", current: processed)) == 1)
             let otherSource = try Self.signature { $0.inputs[0].selectedDataSourceID = 2 }
             #expect(
                 watch.handle(.routeChanged(reason: "routeConfigurationChange", current: otherSource)) == 1)

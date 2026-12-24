@@ -15,8 +15,10 @@
         private let sampleRate: Double
         private let control = AVAudioSessionControl()
         private let watch = AudioSessionWatch()
-        /// Bridge address notices go to while IO runs; cleared (under the lock) before stop
-        /// returns, so no observer posts to a bridge after that.
+        /// Bridge address notices go to from the first start until the caller relinquishes the
+        /// device. It survives internal stops (an interruption, a restart), so the end of an
+        /// interruption still reaches the link; relinquish and deinit clear it under the lock,
+        /// after which no observer posts.
         private let noticeTarget = OSAllocatedUnfairLock<Int?>(initialState: nil)
         private var observers: [NSObjectProtocol] = []
         private var unit: AudioUnit?
@@ -24,6 +26,10 @@
         private var outputContext: OpaquePointer?
         private var report: AudioSessionReport?
         private var active = false
+        /// Devices in this process holding the shared session active. The session is
+        /// deactivated only when the last one relinquishes, so a probe cannot deactivate a
+        /// running link's session.
+        private static let owners = OSAllocatedUnfairLock(initialState: 0)
 
         init(preferences: AudioSessionPreferences, capture: CaptureLayout, sampleRate: Double = 48_000) {
             self.preferences = preferences
@@ -69,6 +75,7 @@
             if !active || watch.snapshot().needsConfiguration {
                 report = try AudioSessionPolicy.configure(
                     control, preferences: preferences, sampleRate: sampleRate, stereo: stereo)
+                if !active { Self.owners.withLock { $0 += 1 } }
                 active = true
                 watch.configured()
             }
@@ -80,9 +87,18 @@
         {
             stop()
             let state = try configured()
+            // The route may have changed since planning, while no route notice could reach the
+            // link: start only on what was planned.
+            try AudioSessionPolicy.verify(state)
             guard state.sampleRate == route.sampleRate else {
                 throw .sampleRateMismatch(
                     direction: "session", device: state.sampleRate, required: route.sampleRate)
+            }
+            if input, !Self.same(AudioSessionPolicy.inputDescription(state), route.input) {
+                throw .layoutUnavailable("the input changed since the route was planned")
+            }
+            if output, !Self.same(AudioSessionPolicy.outputDescription(state), route.output) {
+                throw .layoutUnavailable("the output changed since the route was planned")
             }
             do throws(StreamAudioError) {
                 try startUnit(bridge: bridge, state: state, input: input, output: output)
@@ -95,8 +111,13 @@
             watch.started(SessionRouteSignature(state))
         }
 
+        private static func same(_ now: AudioDeviceDescription?, _ planned: AudioDeviceDescription?) -> Bool {
+            guard let now, let planned else { return false }
+            return now.uid == planned.uid && now.channelCount == planned.channelCount
+                && now.sampleRate == planned.sampleRate
+        }
+
         func stop() {
-            noticeTarget.withLock { $0 = nil }
             watch.stopped()
             if let unit {
                 AudioOutputUnitStop(unit)  // synchronous: no callback runs after it returns
@@ -111,10 +132,16 @@
         }
 
         func relinquish() {
-            guard active, unit == nil else { return }
-            do { try control.setActive(false) } catch {}
+            stop()
+            noticeTarget.withLock { $0 = nil }
+            guard active else { return }
             active = false
             watch.invalidate()
+            let last = Self.owners.withLock { owners -> Bool in
+                owners = max(0, owners - 1)
+                return owners == 0
+            }
+            if last { do { try control.setActive(false) } catch {} }
         }
 
         // MARK: - RemoteIO

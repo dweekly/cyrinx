@@ -46,7 +46,7 @@ experimental.
 | `CLOSE_BEARER` | Close them (teardown token) | `EFFECT_RESULT`, which commits `stopped` |
 | `ARM_TIMER` | Wake the engine at absolute tick `deadline` | `TIMER_FIRED` with the token at or after the deadline |
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
-| `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink |
+| `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink (it may still be playing: see "Playout against enqueue time") |
 
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
@@ -193,6 +193,27 @@ zero). Connection ids are unique within an epoch.
   `TIMING_INCOMPATIBLE`; the initiator fails with the same reason on reading
   the acceptance and never grants. Every pair using the default
   configuration is compatible (96 units of lease against a 13-unit return).
+- **Lease admission (the rule since #220).** A pairing, and then a send, is
+  admitted only if the turns it implies can carry it; otherwise it is refused
+  before anything is accepted, never accepted and then failed. The responder
+  also refuses the timing (`TIMING_INCOMPATIBLE` on both sides, before either
+  is active) when its own `turn_lease_ticks`, which caps every grant, cannot
+  hold an acknowledgement and a return (twice its return time), or when its
+  `link_timeout_ticks` does not exceed the longest silence an initiator may
+  leave it: the turn it is lent (the shorter of the two leases), the
+  protocol's longest idle poll (`CYRINX_SESSION_MAX_IDLE_POLL_TICKS`, 30,000;
+  `cyrinx_session_create` refuses a larger `idle_poll_ticks`), two latency
+  bounds and a control airtime. The initiator cannot see either, so the
+  acceptance says so: a timing byte of 0 (never valid otherwise, so an endpoint built before this rule rejects the acceptance) refuses the pairing. The initiator
+  refuses a reliable `SEND` (`TIMING_INCOMPATIBLE`) when its own lease cannot
+  hold the responder's acknowledgement and return (twice the stated return
+  time); best effort is still carried. A responder counts its rounds, and
+  refuses a `SEND` its turns can never carry (`PROFILE_INVALID`), at the
+  shorter of its own lease and the initiator's stated one. The initiator
+  sends in its own turn only while its link deadline still leaves a grant,
+  the full lease and two latency bounds for the peer's answer, and counts its
+  rounds at what such a turn holds. This keeps the shared timing profile:
+  nothing is negotiated beyond the two existing timing bytes.
 - **Turns.** After the election the initiator holds the turn. It grants the
   turn with a lease and stays silent until the turn comes back; the
   responder transmits only while it holds an unexpired lease, starts nothing
@@ -250,15 +271,68 @@ zero). Connection ids are unique within an epoch.
   passed, whatever input runs first. An idle grant that
   went unanswered is followed by one with the full lease, in case the
   responder's airtime bound needed more.
-- **Liveness.** Nothing valid from the peer under the association for
-  `link_timeout_ticks` fails the connection (`LINK_TIMEOUT`); a responder
-  that accepted but never received a grant fails after the same time
-  (`ASSOCIATION_TIMEOUT`).
+- **Playout against enqueue time (the rule since #220).** `TX_DONE` means
+  the sink took the last sample, not that it has played. A transmission has
+  four moments: the engine asks for it, the sink takes its last sample
+  (`TX_DONE`), its last sample plays, and the peer's decoder hands it over.
+  `turn_latency_ticks` bounds the time from `TX_DONE` to that hand-over,
+  sink buffering and playout included, not only decoding; every deadline the
+  engine counts from a `TX_DONE` (the reclaim, the request's reply window,
+  the hold-off, the message boundary) adds it. A host sets it to its output
+  buffering plus its decode and service delay. With that bound the reclaim
+  at the grant's `TX_DONE` plus the lease plus twice the bound plus one is
+  never early: the grant is decoded within one bound, the return ends inside
+  the lease, and it is decoded within one more. The engine code did not
+  change; the reviewer's case (200 ticks of buffering and 2,000 of decoding
+  against a 2,000-tick bound) is outside the stated bound, and the test
+  keeps it as the negative control.
+- **Liveness (the rule since #220).** Nothing valid from the peer under the
+  association for `link_timeout_ticks` fails the connection
+  (`LINK_TIMEOUT`); a responder that accepted but never received a grant
+  fails after the same time (`ASSOCIATION_TIMEOUT`). Only traffic that is
+  accepted, or recognized as a repeat of something accepted, counts as
+  hearing the peer: an acknowledgement after every check passed, an
+  announcement admitted or repeated exactly, a block admitted or a copy of
+  one held or of a message that ended here. A stale receipt, a refused
+  announcement or a block no announcement covers does not postpone the
+  timeout, and a refused announcement does not prove the responder active.
+- **Turn numbers (the rule since #220).** They run from 1 to 255 and then
+  repeat, and a responder tells newer from older over half of them, 127. Two
+  rules keep an old frame from passing for a current turn. An initiator that
+  has reclaimed 127 turns since the last return it accepted ends the
+  connection (`LINK_TIMEOUT`): the responder may by then take its grants for
+  old ones, and a return held back any longer could meet its own number
+  again. And it spends more than one `turn_latency_ticks` on every 32 numbers,
+  so a copy still under way is never 127 turns old. Neither shows in ordinary
+  use: with the default 90,000-tick link timeout a silent peer ends the
+  connection long before, and 32 real turns take over half a minute.
+  *Known limit, accepted for 3.0 (2026-12-24):* the initiator counts returns
+  it did not hear, not grants the responder missed. If 127 returns in a row
+  are lost while other frames still arrive, it ends a connection that could
+  have recovered, and a delivered message still waiting for its receipt ends
+  `unconfirmed`. At the default timing that takes about an hour (calculated,
+  not measured). Zero is never sent, so a responder whose last accepted number
+  is 129 to 255 takes only the next 126 grants; the 127th is one wasted turn
+  before the connection ends.
+- **Channel wait.** The engine starts nothing that does not fit its lease, but
+  `TX_DONE` may come later than that: the live link holds a frame back while
+  it senses a carrier, with no limit, so a responder's frame can play after
+  its lease ended and its turn was reclaimed. No outcome depends on that wait
+  being short ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "`failed` and
+  `partial` need proof").
+- **Last request (the rule since #220).** When the request just sent is the
+  last one (by count or by the association lifetime), the attempt records
+  that no retry remains: its reply window is only the time to accept the
+  final reply, and at its end the attempt fails `ASSOCIATION_TIMEOUT`; it is
+  never read as the time of another request.
 - **Close.** `DISCONNECT` on an `establishing` connection commits `closing`
   and `closed` together and sends nothing. On an `active` one it commits
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at
-  its `TX_DONE`; if no turn comes within one lease plus latency plus a
-  control airtime, it commits `closed` without telling the peer. A received
+  its `TX_DONE`; if no turn comes within one lease plus latency plus two
+  control airtimes, it commits `closed` without telling the peer. A receipt
+  owed goes first and `CLOSE` waits until it can have been decoded, with a
+  longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt
+  owed at a graceful close"). A received
   `CLOSE` from the peer, to us, with the association id commits `closed`
   (`REMOTE_CLOSE`).
   `STOP` commits the connection `closing`, then `closed` (`TRANSPORT_STOPPED`), in the
@@ -311,7 +385,7 @@ Association request (type 2) and acceptance (type 3):
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
-| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time |
+| 13 | 1 | Turn timing in units of 256 ticks, never 0. Request: the requester's longest lease. Acceptance: the responder's return time, or 0 when it refuses the pairing's timing (accepted only in an acceptance) |
 | 14 | 2 | CRC-16 of the service id (2 bytes, big-endian, not sent) followed by bytes 0 to 13 |
 
 Turn grant (type 4), close (type 5) and turn return (type 6):
@@ -408,7 +482,7 @@ single cursor:
 
 | Resource | Limit | When full |
 |---|---|---|
-| Effects per step, changes per commit | 16, 64 (`CYRINX_SESSION_MAX_EFFECTS`, `_CHANGES`) | Cannot happen by construction; the engine aborts rather than drop one |
+| Effects per step, changes per commit | 16, 64 (`CYRINX_SESSION_MAX_EFFECTS`, `_CHANGES`) | Not reached by design. Should a step reach one, the library does not abort (since #220): the commit that lost a change is not published, the step's effects are withdrawn, and a starting or running run fails with `INTERNAL_LIMIT` (host status `ERR_INTERNAL`, also the step's `reason`); a stopping run is asked again to close its bearer. `cyrinx_session_set_output_limits` (a test hook) lowers the ceilings so tests reach both paths |
 | Retained commits per cursor | `event_queue_capacity`, 1 to 64, default 32 | Sticky overflow, counted in `events_dropped`, cleared only by rebase |
 | Completed-run records | 4 (`CYRINX_SESSION_MAX_RUN_RECORDS`) | `START` refused with `HISTORY_FULL` until acknowledged or lease expiry |
 | Live cursors | 1 | `SUBSCRIBE` refused with `ERR_BUSY` until release or lease expiry |
@@ -416,7 +490,7 @@ single cursor:
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
 | Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored (a retry opens them later) |
-| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`. Should it fill, the attempt is refused and counted in `retired_table_full` |
+| Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`, or whose `idle_poll_ticks` exceeds `CYRINX_SESSION_MAX_IDLE_POLL_TICKS` (30,000). Should it fill, the attempt is refused and counted in `retired_table_full` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 
 Defaults: startup timeout 5000 ticks, cursor lease 60000 ticks, event queue 32,
@@ -574,6 +648,15 @@ test fail (checked by hand for the security, addressing, coalescing and lease
 fixes, and for every second-review fix).
 A facade rebuilt from `CONNECTION` changes matches the snapshot; a seed gives
 byte-identical traces.
+
+A wire fuzz test (`CyrinxSessionWireFuzzTests.swift`, modelled on the
+diagnostics reader's) feeds two connected engines, mid-transfer, 20 seeds of
+300 mutations each of real session traffic: control messages (half with a
+recomputed CRC, so they reach the decoders) and bulk frames with random
+block validity. Every input must be applied or refused by status, the
+bounded tables stay bounded, nothing is delivered that was not sent, and the
+mutations must reach every rejection counter. It runs under both sanitizers
+with the rest of the suite; no fuzzing engine or new build step is involved.
 
 Tests tagged `manySeeds` read `CYRINX_TEST_SEED_LIMIT`;
 `./scripts/test-sanitizers.sh` sets it to 100 (and says so), so the

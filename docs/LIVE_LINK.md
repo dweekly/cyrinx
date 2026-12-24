@@ -291,6 +291,8 @@ swift run cyrinx-air-link --dry-run --send-file /tmp/msg20k.bin --seconds 400 --
 
 # Acoustic bench only: plays and records.
 swift run -c release cyrinx-air-link --send-text "hello from the Mac" --speakers right --seconds 240 --out /tmp/link
+# The MFSK control bearer at a chosen geometry (s120, s240 or s360; the link's default is s240).
+swift run -c release cyrinx-air-link --send-text "hello" --bearer mfsk --geometry s360 --out /tmp/link-mfsk
 
 # Android, debug build: no audio, two links on the phone.
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link_selftest --es request_id selftest-1 \

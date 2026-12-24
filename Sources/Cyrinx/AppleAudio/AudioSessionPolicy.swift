@@ -260,14 +260,20 @@ enum AudioSessionPolicy {
     ) throws(StreamAudioError) -> AudioSessionReport {
         var steps = Steps()
         try activate(session, preferences: preferences, sampleRate: sampleRate, steps: &steps)
-        try selectMicrophone(session, preferences: preferences, stereo: stereo, steps: &steps)
-        // Output: the built-in speaker, never the receiver.
-        if !isBuiltInSpeaker(session.state().outputs) {
-            steps.optional("overrideOutputAudioPort(speaker)") { try session.overrideOutputToSpeaker() }
+        do throws(StreamAudioError) {
+            try selectMicrophone(session, preferences: preferences, stereo: stereo, steps: &steps)
+            // Output: the built-in speaker, never the receiver.
+            if !isBuiltInSpeaker(session.state().outputs) {
+                steps.optional("overrideOutputAudioPort(speaker)") { try session.overrideOutputToSpeaker() }
+            }
+            let granted = session.state()
+            try verify(granted)
+            return report(granted, steps: steps.lines)
+        } catch {
+            // A refused configuration does not keep the (non-mixable) session active.
+            try? session.setActive(false)
+            throw error
         }
-        let granted = session.state()
-        try verify(granted)
-        return report(granted, steps: steps.lines)
     }
 
     private static func activate(
@@ -329,13 +335,15 @@ enum AudioSessionPolicy {
                 try session.setPreferredInputOrientationPortrait()
             }
         }
-        steps.optional("setPreferredInputNumberOfChannels(\(stereo ? 2 : 1))") {
-            try session.setPreferredInputNumberOfChannels(stereo ? 2 : 1)
+        // The stereo pattern gives two channels whatever the layout; `.mono` then uses the first.
+        let channels = pattern == .stereo ? 2 : 1
+        steps.optional("setPreferredInputNumberOfChannels(\(channels))") {
+            try session.setPreferredInputNumberOfChannels(channels)
         }
     }
 
     /// Refuses a grant that would process the signal or use another microphone or speaker.
-    private static func verify(_ granted: SessionState) throws(StreamAudioError) {
+    static func verify(_ granted: SessionState) throws(StreamAudioError) {
         guard granted.isPlayAndRecord, granted.isMeasurementMode else {
             throw .audioSession(
                 call: "category and mode",
@@ -436,6 +444,9 @@ enum AudioSessionPolicy {
 
 /// The parts of a running route whose change requires a restart.
 struct SessionRouteSignature: Equatable, Sendable {
+    /// Play-and-record in measurement mode: leaving it (another component setting the mode) is a
+    /// change the link must restart for.
+    var measurement: Bool
     var inputUID: String?
     var inputDataSourceID: Int?
     var inputPolarPattern: MicrophonePolarPattern?
@@ -446,6 +457,7 @@ struct SessionRouteSignature: Equatable, Sendable {
 
     init(_ state: SessionState) {
         let input = state.inputs.first
+        measurement = state.isPlayAndRecord && state.isMeasurementMode
         inputUID = input?.uid
         inputDataSourceID = input?.selectedDataSourceID
         inputPolarPattern = input?.selectedDataSource?.selectedPolarPattern

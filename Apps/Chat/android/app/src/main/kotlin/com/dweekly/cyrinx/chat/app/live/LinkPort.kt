@@ -80,6 +80,9 @@ object LinkCodes {
     const val OUTCOME_FAILED = 5
     const val OUTCOME_CANCELLED = 6
 
+    /** Sent in full, never answered: the peer may hold it. */
+    const val OUTCOME_UNCONFIRMED = 7
+
     const val LIFECYCLE_STOPPED = 0
     const val LIFECYCLE_FAILED = 4
 

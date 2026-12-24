@@ -271,7 +271,9 @@
             let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
             let link = try Self.link(wire: wire)
             try await link.start()
-            wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            // The notice is posted from inside the device's stop, so it is pending during the
+            // final drain whatever the worker's schedule.
+            wire.state.withLock { $0.postOnStop = CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE }
             await link.close()
             #expect(wire.state.withLock { ($0.starts, $0.stops, $0.relinquishes) } == (1, 1, 1))
             #expect(await link.report().lifecycle == [.idle, .running, .stopped, .closed])
@@ -288,6 +290,44 @@
             await other.stop()
             #expect(restarted.state.withLock { $0.relinquishes } == 1)
             await other.close()
+        }
+
+        #if os(iOS)
+            /// The iOS device does not resample, so planning refuses output resampling there
+            /// rather than advertising a route RemoteIO would not open.
+            @Test func iosPlanningRefusesOutputResampling() throws {
+                let wire = FakeWire(input: nil, output: Fixture.description(rate: 44_100, channels: 2))
+                let configuration = StreamAudioLink.Configuration(transmit: true, allowOutputResampling: true)
+                #expect(throws: StreamAudioError.resamplingUnsupported("output on iOS")) {
+                    try StreamAudioLink.plan(configuration, device: FakeAudioDevice(wire))
+                }
+            }
+        #endif
+
+        /// An interruption that began and ended between two service passes (one notice, the
+        /// device no longer interrupted) restarts IO when the system says to resume, and leaves
+        /// the link interrupted when it says not to.
+        @Test func interruptionBetweenPassesIsNotLost() async throws {
+            for resumes in [true, false] {
+                let wire = FakeWire(input: Fixture.description(channels: 1), output: nil)
+                wire.state.withLock { $0.resumes = resumes }
+                let link = try Self.link(wire: wire)
+                var reader = EventReader(link)
+                try await link.start()
+                wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+                if resumes {
+                    _ = await reader.read { batch in
+                        batch.contains { if case .routeChanged = $0 { return true } else { return false } }
+                    }
+                    #expect(wire.state.withLock { $0.starts } == 2)
+                    #expect(await link.report().state == .running)
+                } else {
+                    _ = await reader.read { $0.states.contains(.interrupted) }
+                    #expect(wire.state.withLock { $0.starts } == 1)
+                }
+                #expect(await link.report().interruptions == 1)
+                await link.close()
+            }
         }
 
         /// The report carries the latest callback anchors and the device's reported latencies.
@@ -328,6 +368,8 @@
             let strict = try Self.link(wire: mono, capture: .stereo)
             await #expect(throws: StreamAudioError.self) { try await strict.start() }
             #expect(mono.state.withLock { $0.starts } == 0)
+            // A refused start gives the session back (iOS) though the link never ran.
+            #expect(mono.state.withLock { $0.relinquishes } == 1)
 
             let wire = FakeWire(
                 input: Fixture.description(channels: 2), output: Fixture.description(channels: 1))
