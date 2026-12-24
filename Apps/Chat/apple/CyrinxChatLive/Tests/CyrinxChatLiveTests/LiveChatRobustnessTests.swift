@@ -28,6 +28,7 @@ struct LiveChatRobustnessTests {
         _ = try await client.send(body: "second")
         let sequences = try port.sent.map { try ChatEnvelopeCodec.decode(Data($0.payload)).sequence }
         #expect(sequences == [1, 1])
+        #expect(port.sentOn == [1, 2])
         await client.stop()
         let received = await allEvents(client).compactMap { kind -> String? in
             if case .messageReceived(let message) = kind { return message.body }
@@ -66,7 +67,9 @@ struct LiveChatRobustnessTests {
         await client.stop()
     }
 
-    @Test("lost link events fail every open message; none stays queued forever")
+    @Test(
+        "lost link events fail every open message and end the session, after handing over what arrived",
+        .timeLimit(.minutes(1)))
     func eventsLostFailOpenSends() async throws {
         let port = ScriptedLinkPort()
         let client = try await connected(port)
@@ -74,12 +77,26 @@ struct LiveChatRobustnessTests {
         var lost = LinkPortEvent(kind: LinkConstants.eventEventsLost)
         lost.value = 3
         port.events.append(lost)
+        port.mailbox.append((1, Script.envelope(sequence: 1, content: .text("arrived"))))
+        port.refuseCommands = 1
         client.pumpOnce()
         #expect(client.diagnostics().linkEventsLost == 3)
-        await client.stop()
+        // The connection it knows may be gone, so it takes no more messages for it.
+        await #expect(throws: ChatSimulatedTransportError.terminal) { try await client.send(body: "y") }
+        // It stops by itself, also when the link was too busy to take the stop at first.
+        let events = await allEvents(client)
+        #expect(port.stopCount == 1)  // accepted the second time
+        #expect(port.shutDownCount == 1)
+        let failed = ChatMessageDisplayStatus.failed(reason: "linkEventsLost")
+        #expect(events.contains(.messageStatusChanged(messageIdHex: id, status: failed)))
         #expect(
-            await allEvents(client).contains(
-                .messageStatusChanged(messageIdHex: id, status: .failed(reason: "linkEventsLost"))))
+            events.contains(.clientFailed(reason: "The app fell behind and lost track of the connection.")))
+        #expect(events.last == .connectionChanged(.disconnected(reason: "linkEventsLost")))
+        let received = events.compactMap { kind -> String? in
+            if case .messageReceived(let message) = kind { return message.body }
+            return nil
+        }
+        #expect(received == ["arrived"])
     }
 
     @Test("a received message with the id of one of our own is dropped")

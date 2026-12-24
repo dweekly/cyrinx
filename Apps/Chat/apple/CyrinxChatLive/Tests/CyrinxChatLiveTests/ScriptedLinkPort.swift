@@ -9,6 +9,8 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
     var events: [LinkPortEvent] = []
     var mailbox: [(transfer: UInt64, bytes: [UInt8])] = []
     var sent: [(command: UInt64, payload: [UInt8])] = []
+    /// The connection each of them names.
+    var sentOn: [UInt64] = []
     var cancels: [UInt64] = []
     var nextCommand: UInt64 = 100
     var sendOverride: LinkSendResult?
@@ -32,10 +34,11 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
         return true
     }
 
-    func send(_ payload: [UInt8]) -> LinkSendResult {
+    func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult {
         if let sendOverride { return sendOverride }
         nextCommand += 1
         sent.append((nextCommand, payload))
+        sentOn.append(connection)
         return .accepted(command: nextCommand)
     }
 

@@ -157,7 +157,8 @@ public final class ChatModel {
     /// and dominant for the lifetime of the instance, matching its
     /// top-priority position in the brief's pinned banner ordering.
     private var clientFailedReason: String?
-    var hasFailed: Bool { clientFailedReason != nil }
+    /// The session is over: only a new one can connect again.
+    public var hasFailed: Bool { clientFailedReason != nil }
     /// Set by a `peerLost` event that names `connectedPeerIdHex`, for the
     /// defensive banner fallback described on `recomputeBanner()`. Cleared
     /// alongside `connectedPeerIdHex` on the same transitions.
