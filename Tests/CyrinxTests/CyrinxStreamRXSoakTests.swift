@@ -9,20 +9,6 @@ import Testing
 @Suite struct CyrinxStreamRXSoakTests {
     typealias Equivalence = CyrinxStreamRXEquivalenceTests
 
-    /// Profile 8 cut to `symbols` data symbols and restamped: a valid registry-shaped v2 profile
-    /// with short frames, so a thousand-frame replay stays cheap in debug and sanitizer builds.
-    static func shortProfile(symbols: UInt32) -> cyrinx_profile_v2_t? {
-        guard var profile = SRX.profile(8) else { return nil }
-        profile.symbol_count = symbols
-        profile.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
-        guard C3V2.restamp(&profile) == CYRINX_STATUS_OK else { return nil }
-        for blocks in UInt32(1)...64 {
-            profile.block_count = blocks
-            if cyrinx_profile_v2_validate(&profile) == CYRINX_STATUS_OK { return profile }
-        }
-        return nil
-    }
-
     /// The soak profile: CYRINX_STREAM_RX_SOAK_PROFILE names a registered profile for a
     /// full-length run; otherwise the short profile.
     static func soakProfile() -> cyrinx_profile_v2_t? {
@@ -31,7 +17,7 @@ import Testing
         {
             return SRX.profile(id)
         }
-        return shortProfile(symbols: 2)
+        return SRX.shortProfile(symbols: 2)
     }
 
     struct SoakPlan {
