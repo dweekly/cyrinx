@@ -1175,6 +1175,10 @@ The 3.0 sample stores conversation state in memory only. It does not implement
 accounts, cloud sync, background delivery, push notifications, read receipts,
 typing indicators, contact identity, attachments, or encryption.
 
+*Changed 2026-12-24:* the sample now also exchanges contact cards
+([`Apps/Chat/ENVELOPE.md`](../Apps/Chat/ENVELOPE.md) section 11). They are text the
+sender typed, not a verified identity.
+
 ### Chat message envelope
 
 The sample owns a compact, versioned application envelope separate from the

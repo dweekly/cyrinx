@@ -31,6 +31,13 @@ public enum ChatAccessibilityID {
     /// `messageRow` above -- it carries no `ChatMessage`, so it needs its
     /// own identifier for VoiceOver/XCUITest to find it independently.
     public static let messageGapNotice = "chat.messageGapNotice"
+    /// Contact cards: the composer's button, the form's name field and Send, a card in the message
+    /// list, and the button on a received card that hands it to the system's contact screen.
+    public static let contactButton = "chat.contactButton"
+    public static let contactNameField = "chat.contactNameField"
+    public static let contactSendButton = "chat.contactSendButton"
+    public static let contactCard = "chat.contactCard"
+    public static let contactSaveButton = "chat.contactSaveButton"
 }
 
 /// Launch/instrumentation argument keys. Apps/Chat/CONTRACT.md §5. Apple:

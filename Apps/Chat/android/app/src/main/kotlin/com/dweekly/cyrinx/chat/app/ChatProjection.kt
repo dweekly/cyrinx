@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat.app
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
@@ -153,7 +154,7 @@ object ChatProjection {
  * is carried through unchanged -- CONTRACT.md section 1.6: the envelope's
  * `sequence` never changes after a message is created. */
 fun ChatMessage.withStatus(newStatus: ChatMessageDisplayStatus): ChatMessage =
-    ChatMessage(id, sequence, direction, body, senderPeerIdHex, sentAtWallClockMs, newStatus)
+    ChatMessage(id, sequence, direction, content, senderPeerIdHex, sentAtWallClockMs, newStatus)
 
 /**
  * Inserts a new OUTGOING [ChatMessage] with [ChatMessageDisplayStatus.Queued]
@@ -179,7 +180,7 @@ fun ChatUiState.withOutgoingQueuedIfAbsent(
      * outgoing counter mirroring CONTRACT.md section 2's "Outgoing sequence
      * assignment (pinned)" rule -- see that call site's doc comment. */
     sequence: Long,
-    body: String,
+    content: ChatContent,
     senderPeerIdHex: String,
     sentAtWallClockMs: Long,
 ): ChatUiState {
@@ -189,7 +190,7 @@ fun ChatUiState.withOutgoingQueuedIfAbsent(
             id = idHex.hexToByteArray(),
             sequence = sequence,
             direction = ChatMessage.Direction.OUTGOING,
-            body = body,
+            content = content,
             senderPeerIdHex = senderPeerIdHex,
             sentAtWallClockMs = sentAtWallClockMs,
             status = ChatMessageDisplayStatus.Queued,

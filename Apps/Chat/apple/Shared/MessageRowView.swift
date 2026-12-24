@@ -19,13 +19,10 @@ struct MessageRowView: View {
         HStack {
             if message.direction == .outgoing { Spacer(minLength: 32) }
             VStack(alignment: message.direction == .outgoing ? .trailing : .leading, spacing: 2) {
-                // Verbatim: peer text is never Markdown, and controls that could hide or reorder
-                // it are shown (ChatDisplayText).
-                Text(verbatim: ChatDisplayText.visible(message.body))
+                bubble
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(bubbleBackground, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel(bubbleAccessibilityLabel)
                 if message.direction == .outgoing {
                     statusLabel
                 }
@@ -41,6 +38,19 @@ struct MessageRowView: View {
         // two separate, independently identifiable accessibility elements
         // instead.
         .accessibilityIdentifier(ChatAccessibilityID.messageRow)
+    }
+
+    @ViewBuilder
+    private var bubble: some View {
+        switch message.content {
+        case .text(let text):
+            // Verbatim: peer text is never Markdown, and controls that could hide or reorder it are
+            // shown (ChatDisplayText).
+            Text(verbatim: ChatDisplayText.visible(text))
+                .accessibilityLabel(bubbleAccessibilityLabel)
+        case .contact(let contact):
+            ContactCardView(contact: contact, isIncoming: message.direction == .incoming)
+        }
     }
 
     private var bubbleBackground: Color {

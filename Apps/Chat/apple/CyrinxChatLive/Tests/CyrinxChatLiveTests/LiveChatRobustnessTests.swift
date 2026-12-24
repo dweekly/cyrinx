@@ -81,4 +81,32 @@ struct LiveChatRobustnessTests {
             await allEvents(client).contains(
                 .messageStatusChanged(messageIdHex: id, status: .failed(reason: "linkEventsLost"))))
     }
+
+    @Test("a received message with the id of one of our own is dropped")
+    func idCollision() async throws {
+        let port = ScriptedLinkPort()
+        let client = try await connected(port)
+        _ = try await client.send(body: "mine")
+        let ours = try ChatEnvelopeCodec.decode(Data(try #require(port.sent.first).payload)).messageId
+        port.mailbox.append((1, Script.envelope(sequence: 1, content: .text("x"), id: ours)))
+        client.pumpOnce()
+        #expect(client.diagnostics().droppedEnvelopes == ["idCollision": 1])
+        await client.stop()
+    }
+
+    @Test("the id of a shown message is never accepted again, however many follow")
+    func shownIdsAreNotForgotten() async throws {
+        let port = ScriptedLinkPort()
+        let client = try await connected(port)
+        func id(_ n: UInt64) -> Data { withUnsafeBytes(of: n.bigEndian) { Data(repeating: 0, count: 8) + Data($0) } }
+        // More than the 4,096 ids that were once remembered.
+        for n in 1...UInt64(4_200) {
+            port.mailbox.append((n, Script.envelope(sequence: n, content: .text("x"), id: id(n))))
+            client.pumpOnce()
+        }
+        port.mailbox.append((5_000, Script.envelope(sequence: 4_201, content: .text("again"), id: id(1))))
+        client.pumpOnce()
+        #expect(client.diagnostics().droppedEnvelopes == ["duplicate": 1])
+        await client.stop()
+    }
 }
