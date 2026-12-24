@@ -58,13 +58,17 @@ public enum SimulationProfile: String, CaseIterable, Sendable {
 
 /// Inputs that control a simulation run.
 public struct SimulationOptions: Sendable {
+    /// Messages to send, at least 1. A value out of range here or below stops the program.
     public var packetCount: Int
     /// Bytes in each message, 1 to 4096.
     public var payloadBytes: Int
+    /// Stream number given to every message.
     public var streamID: UInt16
+    /// Priority given to every message.
     public var priority: StreamPriority
     /// Real time to wait after each message, the last included, in milliseconds.
     public var interPacketIntervalMS: UInt32
+    /// Start value for the invented readings. The same seed gives the same readings.
     public var seed: UInt64
 
     public init(
@@ -90,16 +94,23 @@ public struct SimulationResult: Codable, Sendable {
     public let seed: UInt64
     public let packetCount: Int
     public let payloadBytes: Int
+    /// Messages that came out of the other session with the right bytes and stream number.
     public let packetsDelivered: Int
+    /// All the others.
     public let packetsFailed: Int
     /// Real time the run took, in milliseconds.
     public let durationMS: UInt64
+    /// Frames sent by the sending session.
     public let txFrames: UInt32
+    /// Frames the sending session sent again.
     public let txRetries: UInt32
+    /// Frames received by the receiving session.
     public let rxFrames: UInt32
     /// Checksum failures reported by the invented readings and by real frames, at both ends.
     public let crcFailures: UInt32
+    /// Link resets counted at both ends.
     public let linkResets: UInt32
+    /// The sending session's speed setting at the end of the run.
     public let finalGear: String
     /// How many messages ended with the session at each speed setting.
     public let gearHistogram: [String: Int]

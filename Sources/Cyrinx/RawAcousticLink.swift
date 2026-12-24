@@ -2,12 +2,20 @@
     import AVFoundation
     import Foundation
 
+    /// What a ``RawAcousticMacLink`` has done so far. The counters are read without locking, so a value can
+    /// be slightly out of date.
     public struct RawAcousticDiagnostics: Sendable {
+        /// Samples per second of the microphone, or 0 before the link has started.
         public let observedInputSampleRateHz: UInt32
+        /// Samples per second of the speaker, or 0 before the link has started.
         public let observedOutputSampleRateHz: UInt32
+        /// Calls to `send`, whether or not the sound has been played.
         public let txFrameCount: UInt64
+        /// Frames decoded and handed to the receive closure.
         public let rxFrameCount: UInt64
+        /// Samples waiting to be played, at the configured rate.
         public let pendingOutputSampleCount: UInt64
+        /// Loudness (root mean square) of the latest microphone buffer, where full scale is 1.
         public let recentInputRms: Float
     }
 
@@ -58,6 +66,15 @@
             )
         }()
 
+        /// Sets up the codec; nothing is played or recorded until `start`.
+        ///
+        /// - Parameters:
+        ///   - config: Supplies the sample rate, among other settings. The microphone must run at that rate:
+        ///     its samples are decoded as they arrive, without converting them.
+        ///   - rawCodec: The tone code. Both ends must use the same one.
+        ///   - dcssSymbolSamples: Length of one symbol or timing unit of the tone code, in samples; nil
+        ///     means 960. Both ends must use the same value.
+        ///   - preambleSyncThreshold: Has no effect.
         public init(
             config: Config,
             rawCodec: RawAcousticCodec = .auto,
@@ -94,6 +111,8 @@
             }
         }
 
+        /// Starts the speaker and the microphone. `onReceive` gets each decoded frame, normally on a private
+        /// queue, not the main thread. `stop` can also call it, on the thread that called `stop`.
         public func start(onReceive: @escaping (Data) -> Void) throws {
             guard let sourceFormat else {
                 throw NSError(
@@ -134,6 +153,8 @@
                 engine.outputNode.outputFormat(forBus: 0).sampleRate.rounded())
         }
 
+        /// Stops both. Sound that has not been played yet is dropped. A burst still being collected is
+        /// decoded first, and can still reach the receive closure.
         public func stop() {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -146,6 +167,11 @@
             receiveHandler = nil
         }
 
+        /// Turns `frame` into sound and queues it, then returns without waiting for it to play. Frames
+        /// queued before `start` play once it is called. A frame longer than the tone code carries is
+        /// cut without an error; see
+        /// ``RawAcousticDebug/encodeWaveform(config:payload:symbolSamples:rawCodec:)`` for the limits.
+        /// It never throws in the current version.
         public func send(frame: Data) throws {
             codecLock.lock()
             let waveform: [Float]
@@ -175,6 +201,7 @@
             enqueueTxSamples(waveform)
         }
 
+        /// The counters and rates at this moment.
         public var diagnostics: RawAcousticDiagnostics {
             RawAcousticDiagnostics(
                 observedInputSampleRateHz: observedInputSampleRateHz,
@@ -186,6 +213,8 @@
             )
         }
 
+        /// Starts or stops keeping every microphone sample, for saving a recording. It grows without
+        /// limit while this is on. Turning it off discards what was kept, so take the snapshot first.
         public func setInputCaptureEnabled(_ enabled: Bool) {
             captureLock.lock()
             captureInputEnabled = enabled
@@ -195,6 +224,7 @@
             captureLock.unlock()
         }
 
+        /// A copy of the microphone samples kept since capture was turned on, at the microphone's own rate.
         public func snapshotCapturedInput() -> [Float] {
             captureLock.lock()
             let snapshot = capturedInputSamples

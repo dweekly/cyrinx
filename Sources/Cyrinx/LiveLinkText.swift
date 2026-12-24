@@ -12,6 +12,7 @@ public enum LiveLinkText {
         return terminalSafe(String(decoding: bytes, as: UTF8.self))
     }
 
+    /// The same for text that is already a string.
     public static func terminalSafe(_ text: String) -> String {
         var out = ""
         out.reserveCapacity(text.unicodeScalars.count)
