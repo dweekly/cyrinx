@@ -383,11 +383,9 @@
                 #expect(Double(try BatchPHY.Profile(id: id).sampleRate) == StreamAudioLink.modemSampleRate)
             }
             let device = Fixture.description(rate: 44_100, channels: 1)
-            let configurations = [
-                StreamAudioLink.Configuration(transmit: true, sampleRate: 44_100),
-                StreamAudioLink.Configuration(receiveProfileID: 8, transmit: false, sampleRate: 44_100),
-            ]
-            for configuration in configurations {
+            let sending = StreamAudioLink.Configuration(transmit: true, sampleRate: 44_100)
+            let receiving = StreamAudioLink.Configuration(receiveProfileID: 8, sampleRate: 44_100)
+            for configuration in [sending, receiving] {
                 let refusal = StreamAudioError.sampleRateMismatch(
                     direction: "configuration", device: 44_100, required: 48_000)
                 #expect(throws: refusal) {
