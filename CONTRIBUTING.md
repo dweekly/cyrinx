@@ -125,21 +125,27 @@ mkdir -p "$GRADLE_USER_HOME" && printf '%s\n' org.gradle.java.installations.auto
 
 The tools go under `~/.cache/cyrinx-ci`. On macOS use the tools named above.
 
-Two other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
+Three other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
 macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` runs a
 Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change.
 
-**Not run by any CI; run these locally on macOS before merging a change they cover** (a hosted
-macOS job for the first two is proposed in [#188](https://github.com/dweekly/cyrinx/issues/188)):
+`.github/workflows/mac-gates.yml` runs the gates that need macOS on standard `macos-15` runners
+(3 cores, 7 GB), when the sources, tests, examples, scripts or `scratch/` change. The library
+imports CryptoKit and Accelerate, which do not exist on Linux. Its jobs run side by side; times are
+from the first run, 2026-12-24:
 
-- `./scripts/check.sh` as a whole, in particular `swift test` for the root package. The library
-  imports CryptoKit and Accelerate, which do not exist on Linux, so the Swift and XCTest suites
-  and the Accelerate FFT backend run only on macOS.
-- `./scripts/test-sanitizers.sh` (ASan and TSan over the Swift and C test suite).
-- `./scripts/test-accelerate.sh`.
-- `./scripts/check-api-inventory.sh` without `--structural-only`: it compares the inventory with
-  the surface extracted by the pinned Apple toolchain.
-- `./scripts/test-research.sh`: the research suites build macOS dynamic libraries.
+| CI job | Local command | Time |
+| --- | --- | --- |
+| swift-test | `swift test`, then `./scripts/test-accelerate.sh` | 25 min |
+| sanitizers (address) | `./scripts/test-sanitizers.sh address` | 43 min |
+| sanitizers (thread) | `./scripts/test-sanitizers.sh thread` | 97 min |
+| research | `./scripts/test-research.sh` | 50 min |
+
+**Not run by any CI; run these locally before merging a change they cover:**
+
+- `./scripts/check-api-inventory.sh` without `--structural-only` (part of `./scripts/check.sh`): it
+  compares the inventory with the surface extracted by the pinned Apple toolchain.
+- `./scripts/test-research.sh --retained`: it needs bench recordings kept outside the repository.
 - `.venv/bin/python scripts/check-x86-32.py --host <linux host>`: runs the decoder in a 32-bit x86
   container on a Linux machine with Docker reached over ssh; not yet wired into CI.
 - Anything that needs a phone, a microphone or a speaker.

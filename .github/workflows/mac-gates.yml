@@ -1,0 +1,125 @@
+# The deterministic gates that need macOS, on GitHub-hosted macos-15 runners: the root package's
+# Swift and C tests with both FFT backends, the same tests under AddressSanitizer and
+# ThreadSanitizer, and the research suites. CONTRIBUTING.md lists what still runs only locally.
+#
+# Like linux-gates.yml, these jobs run for forks too: disposable hosted machines, no secrets, a
+# read-only token, and no pull_request_target trigger. Standard hosted runners cost nothing on a
+# public repository; do not change the label to a larger runner, which is billed.
+name: mac-gates
+
+on:
+  push:
+    branches:
+      - main
+    paths: &inputs
+      - "Sources/**"
+      - "Tests/**"
+      - "Examples/**"
+      - "Package.swift"
+      - "scratch/**"
+      - "scripts/**"
+      - ".github/workflows/mac-gates.yml"
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The image's default Xcode 16.4 refuses one example's concurrency; see batch-replay.yml.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  swift-test:
+    name: Root package tests (KISS and Accelerate FFT)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report tool versions and machine
+        run: |
+          swift --version
+          sysctl -n hw.ncpu hw.memsize
+      - name: Create the Python environment
+        run: python3 -m venv .venv
+      - name: swift test
+        run: >-
+          mkdir -p artifacts/ci-logs/xunit &&
+          scripts/ci/step.sh swift-test swift test --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
+      - name: No skipped or missing tests
+        run: |
+          ls -l artifacts/ci-logs/xunit/
+          scripts/ci/step.sh swift-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
+            artifacts/ci-logs/xunit
+          # That report covers Swift Testing only; the XCTest suites are read from the log, where a
+          # skip is printed as "Executed N tests, with M tests skipped and 0 failures".
+          grep -E "Executed [1-9][0-9]* tests, with 0 failures" artifacts/ci-logs/swift-test.log | tail -n 1
+          if grep -E "Executed [0-9]+ tests?, with [0-9]+ tests? skipped" artifacts/ci-logs/swift-test.log; then
+            echo "an XCTest was skipped; a skipped test has not passed" >&2
+            exit 1
+          fi
+      - name: Accelerate FFT backend
+        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-swift-test-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
+
+  sanitizers:
+    name: Root package tests under the ${{ matrix.sanitizer }} sanitizer
+    runs-on: macos-15
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, thread]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the suite
+        env:
+          # Written as the tests run, so a job that times out still leaves its log.
+          CYRINX_SANITIZER_LOGS: ${{ github.workspace }}/artifacts/ci-logs
+        run: scripts/ci/step.sh "sanitizers-${{ matrix.sanitizer }}" ./scripts/test-sanitizers.sh "${{ matrix.sanitizer }}"
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-sanitizer-${{ matrix.sanitizer }}-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
+
+  research:
+    name: Research suites (scratch/)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the Python environment
+        run: |
+          python3 --version
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements-research.txt
+      - name: Run the suites (a skipped test fails)
+        run: scripts/ci/step.sh research ./scripts/test-research.sh
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-research-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
