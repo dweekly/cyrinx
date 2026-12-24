@@ -272,7 +272,9 @@ struct AirSend {
                     finished += 1
                     await fill()
                 }
-            case .state(let state): say("state=\(state)")
+            case .state(let state):
+                say("state=\(state)")
+                if case .failed = state { await link.close() }  // nothing more will play
             case .routeChanged(let route): say("route-changed: " + route.summary)
             case .overload: say("overload")
             default: break
@@ -291,7 +293,9 @@ struct AirSend {
                 + "completed=\(tx.messagesCompleted) cancelled=\(tx.messagesCancelled)")
         }
         say("lifecycle=\(report.lifecycle) routeChanges=\(report.routeChanges) overloads=\(report.overloads)")
-        exit(completed == frames.count ? 0 : 1)
+        // From the report too: the event of a failure is lost when the event buffer is full.
+        let failed = report.lifecycle.contains { if case .failed = $0 { true } else { false } }
+        exit(completed == frames.count && !failed ? 0 : 1)
     }
 }
 #else

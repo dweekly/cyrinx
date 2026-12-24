@@ -265,7 +265,7 @@
         }
 
         /// Stops and ends the event stream. Messages not yet sent to their end are cancelled first,
-        /// each with its event; `stop()` alone keeps them for the next `start()`.
+        /// each with its event if the buffer has room; `stop()` alone keeps them for the next `start()`.
         public func close() {
             guard state != .closed else { return }
             stop()
@@ -438,7 +438,7 @@
         /// One service pass; the last one, after the device has stopped, leaves notices alone.
         private func tick(handlingNotices: Bool = true) {
             guard let pump else { return }
-            if handlingNotices { handleNotices(pump.takeNotices(), pump: pump) }
+            if handlingNotices { handleNotices(pump.takeNotices(), pump: pump) } else { countOverloads(pump) }
             do {
                 for event in try handlingNotices ? pump.service() : pump.finishCapture() { emit(event) }
             } catch {
@@ -457,10 +457,14 @@
         }
 
         /// Every overload counts; those since the last pass share one event.
-        private func count(_ bits: UInt32, pump: StreamAudioPump) {
+        private func countOverloads(_ pump: StreamAudioPump) {
             let overloaded = pump.takeOverloads()
             overloads += overloaded
             if overloaded > 0 { emit(.overload) }
+        }
+
+        private func count(_ bits: UInt32, pump: StreamAudioPump) {
+            countOverloads(pump)
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }

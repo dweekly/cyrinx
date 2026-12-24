@@ -631,6 +631,10 @@
             wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD)
             await link.service()
             #expect(await link.report().overloads == 4)
+            // Those of the last moments before a stop count too.
+            for _ in 0..<2 { wire.post(CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD) }
+            await link.stop()
+            #expect(await link.report().overloads == 6)
             await link.close()
         }
 

@@ -174,7 +174,9 @@ def estimate(mac_rx, phone_rx, temp_c):
     """Distance from one pair of recordings; None when no chirp pair is usable.
 
     ``detail["weak_first_arrival_m"]`` is present when weaker early sound gives another distance: then the
-    answer is one of the two, and the spread says nothing about which.
+    answer depends on how weak a sound may count as the first arrival. Neither distance need be right, and the
+    spread says nothing about it. Without it the answer can still be wrong: direct sound weaker than the lower
+    limit, too long before the strongest, or under a blanked stretch goes unnoticed.
     """
     distance, detail = _estimate(mac_rx, phone_rx, temp_c, None)
     if distance is not None:
@@ -190,7 +192,7 @@ def shown(distance, detail):
         return "no usable chirp pair"
     text = f"{distance * 100:.1f} cm ({distance / 0.0254:.1f} in)"
     other = detail.get("weak_first_arrival_m")
-    return text if other is None else f"UNCERTAIN: {text}, or {other * 100:.1f} cm if the direct sound is weak"
+    return text if other is None else f"UNCERTAIN: {text}, or {other * 100:.1f} cm counting weaker sound; either may be an echo"
 
 
 def _estimate(mac_rx, phone_rx, temp_c, fraction):

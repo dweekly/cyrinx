@@ -84,7 +84,7 @@ public final class AcousticCalibration: Sendable {
             let fundamentalBin = Int(round(fundamentalHz / binWidth))
 
             // With no harmonic below half the sample rate, nothing would be measured.
-            guard fundamentalBin > 0, fundamentalBin * 2 < n / 2 else {
+            guard fundamentalBin > 0, fundamentalBin < n / 4 else {
                 print(
                     "[AcousticCalibration] THD failed: fundamental frequency "
                         + "\(fundamentalHz) Hz or its second harmonic lies out of Nyquist bounds."

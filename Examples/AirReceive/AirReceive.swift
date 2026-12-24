@@ -339,6 +339,8 @@ struct AirReceive {
         }
         watchdog.cancel()
         let report = await link.report()
+        // From the report too: the event of a failure is lost when the event buffer is full.
+        for case .failed(let reason) in report.lifecycle { writer.failure = writer.failure ?? reason }
         writer.summary(
             route: report.route, counters: report.counters, receiver: report.receiver,
             extra: "lifecycle=\(report.lifecycle) routeChanges=\(report.routeChanges) overloads=\(report.overloads) "
