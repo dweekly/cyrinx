@@ -22,8 +22,8 @@
 #
 # Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SessionConnectionSupport.swift) run
 # hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
-# hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 20, override by
-# setting it). The memory and race checks still cover every code path those tests reach; the
+# hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 100, override by
+# setting it); one that simulates audio for each seed runs a tenth of that. The memory and race checks still cover every code path those tests reach; the
 # full seed counts, and the convergence bounds measured over them, run in `swift test` and
 # ./scripts/check.sh. Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
@@ -37,7 +37,7 @@ address | thread) sanitizers=("$1") ;;
     ;;
 esac
 
-export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-20}"
+export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-100}"
 echo "many-seed tests run their first $CYRINX_TEST_SEED_LIMIT seeds under the sanitizers (CYRINX_TEST_SEED_LIMIT)"
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

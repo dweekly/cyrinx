@@ -72,7 +72,7 @@ struct CyrinxLinkMailboxTests {
 struct CyrinxLinkDeterminismTests {
     @Test(
         "Each of 100 seeds gives byte-identical events and audio over its first 20 s",
-        .tags(.manySeeds), arguments: testSeeds(100))
+        .tags(.manySeeds), arguments: testSeeds(100, simulatingAudio: true))
     func identicalPerSeed(seed: UInt64) throws {
         let first = try run(seed: seed &+ 999, seconds: 20)
         let second = try run(seed: seed &+ 999, seconds: 20)
