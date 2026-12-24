@@ -113,15 +113,15 @@ final class FakeWire: Sendable {
     struct State {
         var input: AudioDeviceDescription?
         var output: AudioDeviceDescription?
-        var interrupted = false
-        /// What the device says about resuming once `interrupted` clears.
-        var resumes = true
+        var interruption = StreamAudioInterruption.none
         var failStart = false
         /// The bridge while IO runs; nil when stopped.
         var bridgeAddress: Int?
         /// The bridge notices go to; kept while stopped, as a session observer outlives IO.
         var noticeAddress: Int?
         var starts = 0
+        /// Starts tried, refused ones included.
+        var attempts = 0
         var stops = 0
         var relinquishes = 0
         /// Notice bits the device posts from inside `stop()`, as a session observer might while
@@ -162,8 +162,7 @@ final class FakeAudioDevice: StreamAudioDevice {
     func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription? {
         wire.state.withLock { $0.output }
     }
-    var isInterrupted: Bool { wire.state.withLock { $0.interrupted } }
-    var resumesAfterInterruption: Bool { wire.state.withLock { $0.resumes } }
+    var interruption: StreamAudioInterruption { wire.state.withLock { $0.interruption } }
     func latency() -> StreamAudioLatency? { wire.state.withLock { $0.latency } }
     func relinquish() { wire.state.withLock { $0.relinquishes += 1 } }
 
@@ -172,10 +171,12 @@ final class FakeAudioDevice: StreamAudioDevice {
     {
         let address = Int(bitPattern: bridge)
         let refuse = wire.state.withLock { state -> Bool in
+            state.attempts += 1
             if state.failStart { return true }
             state.bridgeAddress = address
             state.noticeAddress = address
             state.starts += 1
+            state.interruption = .none
             state.lastRoute = route
             return false
         }
