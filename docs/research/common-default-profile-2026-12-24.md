@@ -15,7 +15,8 @@ API. The cost is that a Mac sending a long transfer to a phone carries about a q
 per second as now. A chat message fits in one frame of either profile, so it costs little more.
 
 This fixes a configuration mistake. It does not show that profile 14 is robust. Every
-measurement below comes from one desk, and nothing has been measured while moving.
+measurement below comes from one desk, and nothing has been measured while moving. In simulation, a
+strong moving echo loses frames on every desk profile tested, 14 included.
 
 ## What happens today
 
@@ -73,15 +74,27 @@ any moving device.
 
 ### Movement is the main unknown
 
-All five usable profiles have the same 5.9 Hz spacing between tones and frames of about 4 s. At
-17 kHz, walking the phone at 0.1 m/s shifts the pitch by about 5 Hz, or 290 parts per million.
-The receiver estimates one steady clock error, searching 150 parts per million either way in each
-of two passes, and learns the room once at the start of the frame. A phone moved during a 4 s
-frame may therefore be lost, whichever of these profiles is used. A longer echo guard does not
-help. This is reasoning from the receiver's design; no test has measured it.
+No recording of a moving device exists. A simulation on 2026-12-24 (PR #264,
+`docs/research/moving-echoes-2026-12-24.md` on `claude/project-thread-qjgl8a`) says where the risk
+lies. **These results are simulated**; that study treats a failure as a lead to check on hardware,
+and a pass as no proof for a real room.
 
-If movement matters for 3.0, the answer is a different frame design, not a different choice among
-these five.
+- **A strong echo that changes length loses frames on every desk profile it tested, 14
+  included.** With one echo lengthening at 3 mm/s or more, 14 kept 9 or 10 frames of 15, and lost
+  them once the echo was 0.6 times as strong as the direct sound. The same echoes standing still
+  cost nothing.
+- **14 did no worse than the others tested** (11, 12 and 13). At 3 mm/s, 12 and 13 kept 6 of 15.
+  Profile 15 was not tested.
+- **A shift of all the sound together is easier.** The desk profiles decoded at 10 cm/s and failed
+  at 30 cm/s, a slow walk.
+
+The study's likely explanation, which it did not isolate, is that the receiver learns the room once
+and holds that for the whole frame of about 4 s. A longer echo guard would not help with that.
+Whether a phone moved by hand produces echoes this strong is not known; recording one is the next
+check.
+
+If it does, the answer for 3.0 is shorter frames or a receiver that follows the room during a
+frame, not a different choice among these five profiles.
 
 ### Would two devices on one profile hear themselves?
 
@@ -140,9 +153,9 @@ always looks complementary.
   over many random seeds.
 - Repeat the self-hearing tests on 14, with a late echo, with both ends starting together, and
   with a real reply near the discard margin.
-- Movement needs a simulation that changes the sound itself during a frame. The existing "moving
-  phone" simulation only generates packet statistics, and the virtual channel only a steady clock
-  error.
+- Movement needs a simulation that changes the sound itself during a frame. The tester in PR #264
+  does. On `main`, the "moving phone" simulation only generates packet statistics, and the virtual
+  channel only a steady clock error.
 - On the air, when someone can be at the bench: the Mac with each phone on 14 both ways, at both
   volumes, and one iPhone.
 
