@@ -133,6 +133,14 @@ classes through the same calls, and two text classes of its own.
   frame, from motion or a clock offset, shows as a delay between the two
   training symbols; one of a quarter sample or more (30 parts per million) is
   removed by resampling before the channel is estimated.
+- **How good the path is**: a MESSAGE event's `effective_snr_db` is the
+  signal-to-noise ratio of a flat channel that could carry as much between 2
+  and 10 kHz. Whatever differs between the two training symbols counts as
+  noise: noise itself, echoes longer than the guard, and movement; a steady
+  stretch does not. Two microphones count together, because the bulk
+  receiver combines them. It reads at most 25 dB, or 28 with two microphones.
+  It is meant for choosing the signal of the next bulk frame. Nothing uses it yet, and it has only been
+  compared with bulk frames in simulated rooms.
 
 **Where it comes from.** A comparison of short control signals on recorded
 rooms selected it (`scratch/spikes/control_frame_c2`); the C code is a port of

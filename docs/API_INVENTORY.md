@@ -70,7 +70,7 @@ The C total includes all declarations from every header in
 | `cyrinx_base.h` | 0 | 0 | 21 | 0 | 21 |
 | `cyrinx_batch.h` | 0 | 0 | 45 | 0 | 45 |
 | `cyrinx_bulk.h` | 26 | 63 | 15 | 0 | 104 |
-| `cyrinx_control.h` | 0 | 0 | 151 | 0 | 151 |
+| `cyrinx_control.h` | 0 | 0 | 152 | 0 | 152 |
 | `cyrinx_diag.h` | 0 | 0 | 126 | 0 | 126 |
 | `cyrinx_diag_bundle.h` | 0 | 0 | 110 | 0 | 110 |
 | `cyrinx_diag_kinds.h` | 0 | 0 | 138 | 0 | 138 |

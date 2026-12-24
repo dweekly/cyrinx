@@ -236,7 +236,7 @@ typedef struct cyrinx_control_rx_config {
 #define CYRINX_CONTROL_RX_PATH_COMBINED 3u
 
 #define CYRINX_CONTROL_RX_EVENT_ABI_VERSION 1u
-#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 368u
+#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 376u
 
 typedef struct cyrinx_control_rx_event {
     uint32_t struct_size;
@@ -261,6 +261,13 @@ typedef struct cyrinx_control_rx_event {
     double detection_peak; /* MESSAGE: largest normalized correlation, either channel, in the refinement
                               window */
     uint8_t payload[CYRINX_CONTROL_MAX_PAYLOAD_BYTES]; /* MESSAGE: payload_len bytes, rest zero */
+    /* MESSAGE at the COMPACT geometry (0 at the others): how good the path is between 2 and 10 kHz, as
+     * the signal-to-noise ratio in dB of a flat channel that could carry as much. Whatever changed
+     * between the frame's two training symbols counts as noise: noise itself, echoes longer than the
+     * guard, and movement. A steady stretch from the clocks does not. With two microphones, of both
+     * together, since the bulk receiver combines them; a second channel that repeats the first adds
+     * nothing. */
+    double effective_snr_db;
 } cyrinx_control_rx_event_t;
 
 /* ---------------- Snapshot ---------------- */

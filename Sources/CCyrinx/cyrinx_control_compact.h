@@ -62,9 +62,17 @@ typedef struct compact_work {
 
 /* Soft bits of one channel's frame. frame points at the located chirp start, with
  * compact_frame_samples(slot) samples readable. A steady stretch or squeeze of the frame, from motion
- * or a clock offset, is measured between the training symbols and removed. */
+ * or a clock offset, is measured between the training symbols and removed. With llr NULL only the channel
+ * is measured, for compact_add_snr. */
 void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
                        double *llr);
+
+/* Add the signal-to-noise ratio of each of the COMPACT_CARRIERS carriers, for the channel
+ * compact_soft_bits read last. Combining microphones adds up their ratios, so both go into one sum. */
+void compact_add_snr(compact_work_t *work, double *snr);
+
+/* The event's effective_snr_db, from those sums. */
+double compact_effective_snr_db(const double *snr);
 
 /* Decode soft bits. True when the CRC, type, length and padding are all right. */
 bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t *payload_len);

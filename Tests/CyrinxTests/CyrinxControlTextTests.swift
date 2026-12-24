@@ -156,4 +156,29 @@ import Testing
             #expect(delivered >= 7, "class \(messageClass) at \(snr) dB: \(delivered) of 8")
         }
     }
+
+    /// The measure of the path follows white noise, does not depend on volume, and ignores a clock
+    /// difference between the devices. The noise is set by the power on the carriers, 2 to 10 kHz.
+    @Test func effectiveSignalToNoiseFollowsTheNoise() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        // 100 parts per million slow: linear interpolation is exact enough at these noise levels.
+        let slow = (0..<frame.count - 8).map { index -> Float in
+            let at = Double(index) * 0.9999
+            let whole = Int(at)
+            let part = Float(at - Double(whole))
+            return frame[whole] * (1 - part) + frame[whole + 1] * part
+        }
+        for snr in [6.0, 12.0, 18.0] {
+            // White noise spreads over 24 kHz, the signal over 8.
+            let noise = (power * 3).squareRoot() * pow(10, -snr / 20)
+            for (signal, gain) in [(frame, Float(1)), (frame, 0.1), (slow, 1)] {
+                let stream = (Self.silence + signal + Self.silence).map { $0 * gain }
+                let found = try Self.messages(stream, noise: noise * Double(gain), seed: 11)
+                let read = try #require(found.first).effective_snr_db
+                #expect(abs(read - snr) < 1.5, "\(snr) dB read as \(read)")
+            }
+        }
+    }
 }
