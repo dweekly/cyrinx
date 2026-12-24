@@ -13,13 +13,13 @@ object LaunchChoice {
 
     /**
      * Whether a start under [name] replaces the session on screen, which is by sound ([live]) or a
-     * demonstration, and may have [ended]. A choice the session already meets keeps it, so choosing
-     * sound again does not lose the conversation. Any other start, such as another app's, changes nothing.
+     * demonstration, and may have [ended]. Choosing sound again keeps a running sound session, so the
+     * conversation is not lost. The demonstration always starts afresh. Any other start, such as another app's, changes nothing.
      */
     fun replacesSession(name: String?, hasChatArguments: Boolean, live: Boolean, ended: Boolean): Boolean =
         when (name) {
             SOUND_CHAT -> !live || ended
-            DEMO -> live
+            DEMO -> true
             LIVE_LAUNCH -> hasChatArguments
             else -> false
         }

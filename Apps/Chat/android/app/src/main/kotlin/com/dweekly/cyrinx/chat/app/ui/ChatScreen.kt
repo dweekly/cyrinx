@@ -71,7 +71,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                         IconButton(onClick = { viewModel.disconnect() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to peer list")
                         }
-                    } else if (uiState.liveTransport) {
+                    } else {
                         IconButton(onClick = onLeave) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to the start")
                         }

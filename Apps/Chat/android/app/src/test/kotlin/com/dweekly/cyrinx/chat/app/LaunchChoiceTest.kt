@@ -16,9 +16,13 @@ class LaunchChoiceTest {
     }
 
     @Test
-    fun choosingTheSameModeKeepsARunningSession() {
+    fun choosingSoundAgainKeepsARunningSession() {
         assertFalse(replaces(LaunchChoice.SOUND_CHAT, live = true, arguments = true))
-        assertFalse(replaces(LaunchChoice.DEMO, live = false))
+    }
+
+    @Test
+    fun choosingTheDemonstrationAgainStartsItAfresh() {
+        assertTrue(replaces(LaunchChoice.DEMO, live = false))
     }
 
     @Test
