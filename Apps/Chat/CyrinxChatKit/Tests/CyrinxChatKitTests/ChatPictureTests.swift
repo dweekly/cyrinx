@@ -140,7 +140,8 @@ struct ChatJPEGTests {
         #expect(ChatJPEG.check(with(0xC4, [])) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts, [5, 6]))) == nil)
-        // Three codes of one bit.
+        // Two codes of one bit, which use up the reserved one of all ones, and three.
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11, 2], [UInt8](repeating: 0, count: 15), [1, 2]))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11, 3], [UInt8](repeating: 0, count: 15), [1, 2, 3]))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x21], counts, [5]))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x02], counts, [5]))) == nil)

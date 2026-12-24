@@ -54,7 +54,9 @@ internal class ChatPictures(
     private var early: HashMap<String, Boolean?>? = null
 
     /** How often some of the transport's events were lost. */
-    private var eventGaps = 0
+    var eventGaps = 0
+        get() = synchronized(exchange) { field }
+        private set
 
     /** The person's messages that were unfinished when events were lost. Their ends may never come, so no
      * picture waits for them. */
@@ -153,6 +155,11 @@ internal class ChatPictures(
         val message = change { exchange.cancel(rowId) } ?: return
         scope.launch { command.withLock { transport()?.cancelSend(message) } }
     }
+
+    /** The person's message is in the conversation. Its end may already be among events lost since
+     * [gapsBefore], when it was given to the transport. */
+    fun messageAppeared(messageIdHex: String, gapsBefore: Int) =
+        change { if (eventGaps > gapsBefore) maybeFinished = maybeFinished + messageIdHex }
 
     private fun unfinishedMessages(): Set<String> =
         uiState.value.messages

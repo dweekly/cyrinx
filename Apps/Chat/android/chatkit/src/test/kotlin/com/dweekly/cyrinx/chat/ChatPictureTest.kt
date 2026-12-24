@@ -123,7 +123,8 @@ class ChatPictureTest {
         assertFalse(passes(0xC4))
         assertFalse(passes(0xC4, 0x11, *counts))
         assertFalse(passes(0xC4, 0x11, *counts, 5, 6))
-        // Three codes of one bit.
+        // Two codes of one bit, which use up the reserved one of all ones, and three.
+        assertFalse(passes(0xC4, 0x11, 2, *IntArray(15), 1, 2))
         assertFalse(passes(0xC4, 0x11, 3, *IntArray(15), 1, 2, 3))
         assertFalse(passes(0xC4, 0x21, *counts, 5))
         assertFalse(passes(0xC4, 0x02, *counts, 5))

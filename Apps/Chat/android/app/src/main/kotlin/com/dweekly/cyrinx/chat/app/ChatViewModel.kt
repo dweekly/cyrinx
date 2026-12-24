@@ -308,6 +308,7 @@ class ChatViewModel(
         // Held until the row exists, so that sequences and rows keep the order of the messages, and a
         // picture's part sees that the person is waiting.
         pictures.command.withLock {
+            val gapsBefore = pictures.eventGaps
             try {
                 val idHex = if (recipient != null) client.send(content, onlyTo = recipient) else client.send(content)
                 // Only advances after client.send() has already returned
@@ -329,6 +330,7 @@ class ChatViewModel(
                         }
                     withMessage.copy(transientError = null)
                 }
+                pictures.messageAppeared(idHex, gapsBefore)
                 // A status that arrived before the row existed was dropped by the reducer: take the
                 // adapter's current one.
                 liveClient?.diagnostics()?.outbound?.firstOrNull { it.messageIdHex == idHex }?.let { latest ->

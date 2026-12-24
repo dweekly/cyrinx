@@ -253,6 +253,24 @@ struct ChatModelPictureTests {
         #expect(two.a.pictures.rows[0].state == .sending(.confirmed))
     }
 
+    @Test("a text whose end was lost before it was in the list does not hold up pictures")
+    func textEndLostEarly() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        two.transportA.isSilent = true
+        two.transportA.whileTaking = { [weak transport = two.transportA, weak model = two.a] in
+            transport?.whileTaking = nil
+            transport?.loseEvent()
+            transport?.emit(.connectionChanged(.connected))
+            while model?.eventGaps == 0 { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        await two.a.send("hello")
+        two.transportA.isSilent = false
+        two.a.sendPicture(picture(), to: two.transportB.id)
+        await wait { two.a.pictures.rows[0].state == .sending(.confirmed) }
+        #expect(two.a.pictures.rows[0].state == .sending(.confirmed))
+    }
+
     @Test("events lost while a part is being taken stop the picture instead of blocking it")
     func partEndLost() async throws {
         let two = Two()

@@ -214,7 +214,7 @@ object ChatJpeg {
         s.isNotEmpty() && s.size % 65 == 0 && (s.indices step 65).all { start -> s[start] <= 3 && (start + 1..start + 64).none { s[it] == 0 } }
 
     /** One or more baseline tables: class and number, how many codes there are of each length, and a value
-     * for each code. No length may have more codes than the shorter ones leave room for. */
+     * for each code. The codes must leave room, because the one of all ones is reserved. */
     private fun areHuffmanTables(s: IntArray): Boolean {
         var position = 0
         do {
@@ -224,7 +224,7 @@ object ChatJpeg {
             for (index in position + 1..position + 16) {
                 codes += s[index]
                 room = 2 * room - s[index]
-                if (room < 0) return false
+                if (room <= 0) return false
             }
             position += 17 + codes
             if (codes !in 1..256 || position > s.size) return false

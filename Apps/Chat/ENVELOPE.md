@@ -473,7 +473,7 @@ three parts and 283 as twelve. Half a turn from a phone, two of its frames, hold
 **The plain JPEG form.** When the last byte is there, the receiver checks the
 digest, then walks the file itself before any system decoder sees it. It accepts a
 start marker; 8-bit quantization tables without zeros and baseline Huffman tables
-whose code lengths are possible, a
+whose code lengths are possible (the code of all ones stays free), a
 restart interval, and exactly one
 baseline frame (8 bits, 1 or 3 components, sampling factors 1 or 2) of the stated
 size; one scan with every component; and an end marker as the last two bytes. It

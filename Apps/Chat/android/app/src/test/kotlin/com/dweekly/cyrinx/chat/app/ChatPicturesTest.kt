@@ -304,6 +304,25 @@ class ChatPicturesTest {
     }
 
     @Test
+    fun aTextWhoseEndWasLostBeforeItsRowExistedDoesNotHoldUpPictures() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        pair.transportA.isSilent = true
+        pair.transportA.whileTaking = {
+            pair.transportA.loseEvent()
+            pair.transportA.connection(ChatConnectionState.Connected)
+            delay(10)
+        }
+        pair.a.sendMessage("hello")
+        advanceTimeBy(100)
+        pair.transportA.isSilent = false
+        assertEquals(1, pair.a.uiState.value.messages.size)
+        pair.a.sendPicture(picture(), "bbbbbbbb")
+        advanceTimeBy(10_000)
+        assertEquals(Row.State.Sending(ChatPictureSender.State.CONFIRMED), row(pair.a).state)
+    }
+
+    @Test
     fun eventsLostWhileAPartIsBeingTakenStopThePictureInsteadOfBlockingIt() = runTest {
         val pair = Two(this)
         advanceTimeBy(10)

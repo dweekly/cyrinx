@@ -220,7 +220,7 @@ public enum ChatJPEG {
     }
 
     /// One or more baseline tables: class and number, how many codes there are of each length, and a
-    /// value for each code. No length may have more codes than the shorter ones leave room for.
+    /// value for each code. The codes must leave room, because the one of all ones is reserved.
     private static func areHuffmanTables(_ s: [UInt8]) -> Bool {
         var position = 0
         repeat {
@@ -230,7 +230,7 @@ public enum ChatJPEG {
             var room = 1
             for count in counts {
                 room = 2 * room - count
-                if room < 0 { return false }
+                if room <= 0 { return false }
             }
             position += 17 + codes
             guard (1...256).contains(codes), position <= s.count else { return false }

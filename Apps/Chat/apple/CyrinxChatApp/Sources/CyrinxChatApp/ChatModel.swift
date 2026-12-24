@@ -349,6 +349,7 @@ public final class ChatModel {
         do {
             // For the device on the screen now, even if another connects before this message's turn comes.
             let recipient = pictures.peer
+            let gapsBefore = eventGaps
             let messageIdHex = try await command {
                 guard let recipient else { return try await transport.send(content: content) }
                 return try await transport.send(content: content, onlyTo: recipient)
@@ -368,6 +369,8 @@ public final class ChatModel {
             )
             nextOutgoingSequence += 1
             appendMessage(message)
+            // Its end may already be among lost events, from before it was in the list.
+            if eventGaps > gapsBefore { maybeFinished.insert(messageId) }
         } catch {
             composerError = Self.composerErrorDescription(for: error)
         }
