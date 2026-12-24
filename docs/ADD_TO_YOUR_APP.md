@@ -268,16 +268,16 @@ still in one quiet garage, with 40-byte texts:
 | The same, about half volume | 57.8 (53.2 to 64.3) | 12.4 (10.9 to 15.7) |
 | A text in a conversation that is under way, from sending to confirmed, full volume | not measured | 3.0 (2.9 to 3.5) for the phone that opened the connection, 2.7 (2.6 to 2.9) for the other |
 
-The first two rows are 6 starts for each figure, and all passed. The last is 36 texts in three conversations, each
-sent 3 seconds after the other phone's text arrived, and all were confirmed. A failure that happens once in
+The first two rows are 6 starts for each figure, and all passed. The last is 36 texts in three conversations,
+each sent 3 seconds after the other phone's text arrived, and all were confirmed. A failure that happens once in
 twenty tries could have been missed. The setting has not been tried with a Mac, in another room or with moving
 devices. Longer messages still travel in the longer sounds; that has been simulated with this setting, but not
 measured with real sound.
 
 To use it you have to work with the [live link](LIVE_LINK.md) below the library, and choose it on both devices
 before connecting, because they do not negotiate it. In C or Swift, set `bearer` to `CYRINX_LINK_BEARER_MFSK`
-and `control_geometry` to `CYRINX_CONTROL_GEOMETRY_COMPACT`. On Android, set `bearerMfsk = true` and `geometry
-= 4` in `LinkConfig`. [The live link page](LIVE_LINK.md#bearer-mapping-and-airtime) explains it.
+and `control_geometry` to `CYRINX_CONTROL_GEOMETRY_COMPACT`. On Android, set `bearerMfsk = true` and
+`geometry = 4` in `LinkConfig`. [The live link page](LIVE_LINK.md#bearer-mapping-and-airtime) explains it.
 
 A message can have up to 32,768 bytes. For more, raise `maxMessageBytes` on both devices, to at most 65,536.
 
@@ -285,9 +285,9 @@ The sample chat apps can send small pictures, in simulation so far: no picture h
 the iPhone app has only a simulated chat. They shrink each picture to one of three sizes, at most 5,361,
 10,817 or 32,451 bytes, send large ones in parts, and check what arrives before showing it. In a simulation
 with mild echo and no loss, 5,361 bytes took 30 seconds from a Mac to a phone, from connecting until the Mac
-heard that the bytes had arrived. The [picture
-format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and [more
-times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
+heard that the bytes had arrived. The
+[picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
+[more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
 
 ## iPhone, and turning bytes into sound yourself
 
