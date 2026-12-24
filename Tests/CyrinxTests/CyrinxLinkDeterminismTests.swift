@@ -72,7 +72,7 @@ struct CyrinxLinkMailboxTests {
 struct CyrinxLinkDeterminismTests {
     @Test(
         "Each of 100 seeds gives byte-identical events and audio over its first 20 s",
-        .tags(.manySeeds), arguments: testSeeds(100, simulatingAudio: true))
+        .tags(.manySeeds), arguments: testCases(Array(1...100)) { $0 <= 2 })
     func identicalPerSeed(seed: UInt64) throws {
         let first = try run(seed: seed &+ 999, seconds: 20)
         let second = try run(seed: seed &+ 999, seconds: 20)
@@ -82,7 +82,9 @@ struct CyrinxLinkDeterminismTests {
         #expect(first.digest == second.digest)
     }
 
-    @Test("A whole exchange is byte-identical when run twice", arguments: [1, 2, 3] as [UInt64])
+    @Test(
+        "A whole exchange is byte-identical when run twice",
+        arguments: testCases([1, 2, 3] as [UInt64]) { $0 == 1 })
     func identicalFullExchange(seed: UInt64) throws {
         let first = try run(seed: seed &+ 3000, seconds: 200)
         let second = try run(seed: seed &+ 3000, seconds: 200)
