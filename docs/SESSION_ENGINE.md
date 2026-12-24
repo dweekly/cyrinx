@@ -303,6 +303,10 @@ zero). Connection ids are unique within an epoch.
   the last return it accepted therefore ends the connection (`LINK_TIMEOUT`).
   The limit is the number of turn numbers less one. With the default
   90,000-tick link timeout a silent peer ends the connection long before.
+  A late copy must not pass for a current turn either: the initiator spends
+  more than one `turn_latency_ticks` on every 32 numbers, so the 127 over
+  which the responder tells newer from older always take longer than a copy
+  can be under way. With real frames, over a second a turn, this never waits.
 - **Channel wait.** The engine starts nothing that does not fit its lease, but
   `TX_DONE` may come later than that: the live link holds a frame back while
   it senses a carrier, with no limit, so a responder's frame can play after

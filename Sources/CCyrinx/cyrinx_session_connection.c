@@ -29,6 +29,11 @@
  * could answer the first of them and be taken to answer the last, so an
  * initiator gives up one earlier. */
 #define MAX_UNANSWERED_TURNS 254u
+/* The responder tells newer from older over half the numbers. A late copy
+ * arrives within one latency bound, so each block of numbers takes longer
+ * than that, and 127 turns always span a whole block. Real turns take over a
+ * second each, so this holds nothing back. */
+#define TURN_NUMBER_BLOCK 32u
 
 static bool terminal(uint32_t state) {
     return state == CYRINX_SESSION_CONNECTION_CLOSED || state == CYRINX_SESSION_CONNECTION_FAILED;
@@ -693,12 +698,14 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
-    if (type != SESSION_WIRE_CLOSE) {
+    bool dated = conn->answers_after != UINT64_MAX && conn->handed_at > session->msg.decoded_by;
+    if (type != SESSION_WIRE_CLOSE && !dated) {
         /* The peer sent everything it composed in earlier turns before the
          * handover that began this one, so all of that arrives within a
          * latency bound of it. What arrives later answers this handover,
          * however long the peer's link held it back. A turn that was
-         * reclaimed began with no such handover (#220). */
+         * reclaimed began with no such handover (#220). An earlier handover
+         * that already dates the answers to the last data frame stays. */
         conn->handed_at = session->now;
         conn->answers_after = session_add_ticks(conn->turn_began, session->turn_latency_ticks);
     }
@@ -770,6 +777,14 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
         (conn->data_turn || session->now >= conn->next_poll_at || session_transfer_grace(session))) {
+        if ((conn->turn_sequence + 1u) % TURN_NUMBER_BLOCK == 0) {
+            if (session->now < conn->numbers_from) {
+                conn->hold_until = conn->numbers_from;
+                conn->next_poll_at = conn->numbers_from;
+                return;
+            }
+            conn->numbers_from = session_add_ticks(session->now, session->turn_latency_ticks + 1u);
+        }
         conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
         if (conn->turn_sequence == 0) {
             conn->turn_sequence = 1;

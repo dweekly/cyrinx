@@ -151,6 +151,7 @@ typedef struct session_connection {
     uint64_t handed_at;         /* our latest handover (grant or return) was requested */
     uint64_t answers_after;     /* what arrives after this tick was composed after that handover */
     uint32_t unanswered;        /* initiator: turns reclaimed since the last return */
+    uint64_t numbers_from;      /* initiator: the next block of turn numbers starts no earlier */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
