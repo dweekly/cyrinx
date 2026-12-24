@@ -2,23 +2,28 @@
 
 ## In plain English
 
-A Cyrinx session has to keep track of many things at once. Today the engine
-in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
+A Cyrinx session has to keep track of many things at once. Today the engine in
+`Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
 which nearby devices it has heard, what an observer has seen, and one
-connection to another device: which of the two leads, and whose turn it is
-to make sound, so that the two never talk over each other. It also carries
-application messages over a connection, best effort or with a receipt
-(docs/SESSION_MESSAGES.md), tested in simulation only. It
-works like a ledger: the app or platform layer hands it one event at a time
-(a command, a timer firing, a result from the audio side) and it answers with
-the new state and a short list of things to do next, such as "open the audio
+connection to another device: which of the two leads, and whose turn it is to
+make sound, so that the two avoid talking over each other. How well that works
+depends on playback and decoding delays that have not been fully measured on
+real devices. It also carries application messages over a connection, best
+effort or with a receipt ([SESSION_MESSAGES.md](SESSION_MESSAGES.md)). It
+works like a ledger: the app or platform layer hands it one event at a time (a
+command, a timer firing, a result from the audio side) and it answers with the
+new state and a short list of things to do next, such as "open the audio
 route" or "wake me at tick 5000". It never reads a clock, sleeps, or touches
 audio itself, so a test can drive it through exactly the same steps a real
 session would, with a fake clock, and get the same bytes out every time.
 
-This is built and tested in simulation only. Nothing here has been run over
-the air; the audio side and the robust control bearer it will drive are
-being built separately. Plan steps C3-17 and C3-18; every symbol is
+The live link ([LIVE_LINK.md](LIVE_LINK.md)) runs this engine over real sound:
+on one desk, idle devices found each other, connected and exchanged receipted
+messages in 23 of 30 timed attempts
+([study](research/cold-start-matrix-2026-12-02.md)). That was the code of
+2026-12-02. The fixes merged since then, and the rules below for damaged,
+hostile or badly timed input, are tested in simulation only. These are steps
+C3-17 and C3-18 of the [3.0 plan](CYRINX_3_PLAN.md); every symbol is
 experimental.
 
 ## The reducer
@@ -319,7 +324,11 @@ zero). Connection ids are unique within an epoch.
   it senses a carrier, with no limit, so a responder's frame can play after
   its lease ended and its turn was reclaimed. No outcome depends on that wait
   being short ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "`failed` and
-  `partial` need proof").
+  `partial` need proof"). A host must drop a frame that still waits when
+  the connection it was composed under ends, and report its `TX_DONE` with an
+  error status. Ids can repeat, so a frame played later could be taken for
+  part of another connection. Beacons and `CLOSE` may still go out. The live
+  link does this (#263).
 - **Last request (the rule since #220).** When the request just sent is the
   last one (by count or by the association lifetime), the attempt records
   that no retry remains: its reply window is only the time to accept the
@@ -665,9 +674,10 @@ sanitizer pass runs their first 100 seeds while `swift test` and
 
 ## Not yet built
 
-Message transfers, the mailbox (C3-19) and reliable delivery (C3-22) are
-built and tested in simulation (docs/SESSION_MESSAGES.md). Physical
-demonstrations, the long noise corpus run, and wiring to
-the control bearer (`cyrinx_control.h`) stay open; the turn rule's safety
-over the air depends on the real decode latency staying within
-`turn_latency_ticks`, which has not been measured.
+- A long run on recorded room noise, to show that noise is never taken for a
+  message.
+- Proof that taking turns is safe in every case over the air. It depends on
+  each device decoding within `turn_latency_ticks`, and that delay has not been
+  measured on real devices (issue #236).
+- Demonstrations over the air of the recovery and rejection rules above. The
+  one study so far exchanged short messages only.

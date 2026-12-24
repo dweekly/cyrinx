@@ -18,8 +18,16 @@ pieces it holds, the sender plays only the missing ones again, and the
 sender reports the message delivered only when the receiver says it has
 put the whole message in its mailbox. A message with a missing piece is
 never delivered; the receiver reports it partial only if at least one piece
-arrived. Everything here is exercised in simulation only; no frame
-of this protocol has been sent between two devices yet.
+arrived.
+
+Short reliable messages have been exchanged this way over the air between a
+Mac and two Android phones on one desk
+([study](research/cold-start-matrix-2026-12-02.md)), with the code of
+2026-12-02. An earlier branch also moved 20,000 bytes each way between the Mac
+and a Pixel 7a, with receipts ([record](LAUNCH_PUSH_2026-11-30.md)); whether any
+piece had to be sent again was not established. Longer messages on the merged
+code, best-effort messages, recovery rules changed since then, and the handling
+of damaged or hostile input have been tested in simulation only.
 
 ## How the host drives it
 
@@ -336,9 +344,10 @@ Reliable delivery (C3-22):
   channel, and none is needed. The cost: the answer to the last data round is
   normally composed too soon to count, so a message really lost in that round
   ends `unconfirmed`. A round that only asks, or a grace turn answered late,
-  gives the proof. One known gap: a refusal held over from an earlier
-  connection that drew the same 24-bit id can still end a delivered message
-  `failed` (#263).
+  gives the proof. One condition is the host's: a frame still waiting for
+  the channel when its connection ends must never play. A refusal held over
+  into a later connection that drew the same 24-bit id could end a delivered
+  message `failed`; the live link drops such frames (#263).
 - **A receipt owed at a graceful close (#205).** A `DISCONNECT` of an active
   connection sends a receipt or refusal still owed for a message that ended
   here before its `CLOSE`, in this endpoint's turn, so the sender is
@@ -442,21 +451,14 @@ message in a later one.
 - **Not in this version:** priority classes, deadlines and profile policies
   from `SendOptions` (section 8.1).
 
-## Depends on the parked connection pull request
+## How it fits with connections
 
-This builds on `feature/c3-18-election` (PR #166), whose open question is
-what happens when the initiator's turn lease is shorter than a responder
-needs. Messages inherit it; locally, a responder refuses sends its own lease
-cannot carry, and a message whose peer's full grants never fit spends a
-round per such grant and ends within `max_rounds`. Refusing such a pairing
-before either side is active, the recommended answer, would remove the
-case. The integration with
-#166's code is limited to: a `turn started` hook at each place a turn
-begins, the transfer module's transmissions ahead of the grant (initiator,
-only after a return confirmed the responder) and the return (responder), the
-pending flag, a full lease after a turn that carried messages, cancelling
-transfers on a local `DISCONNECT`, and ending them when the connection
-becomes terminal.
+Messages use the connections and turns of [SESSION_ENGINE.md](SESSION_ENGINE.md).
+A pairing whose turns are too short to carry a message is refused before either
+side becomes active (issue #220, PR #244). The two parts meet wherever a
+turn begins or ends, in the "more to send" flag and the turn's length, and when
+a connection ends: a graceful close sends a receipt still owed, and cancelling,
+stopping or losing the connection gives every open message an outcome.
 
 ## Tests
 

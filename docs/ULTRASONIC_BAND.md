@@ -1,5 +1,15 @@
 # Ultrasonic-Band (Inaudible) Bulk PHY — Measured Results
 
+## In plain English
+
+Can the same method work above about 18.5 kHz, too high for most adults to hear? One way only, on the
+one pair of devices tried. The MacBook sent about 9 kbps to a Pixel 7a. The Pixel could not send back:
+its small speaker does make sound that high, but not steadily enough for this kind of signal. A reply
+would need a different, much slower one.
+
+This was a research experiment. Cyrinx has no inaudible mode that an app can use. Terms such as OFDM
+and EVM are in the [glossary](GLOSSARY.md).
+
 Fresh as of 2026-07-17. Status: the physical-band investigation is complete
 (original branch `ultrasonic-band`, PR #1); an integrated Cyrinx ultrasonic
 mode is **not** complete.

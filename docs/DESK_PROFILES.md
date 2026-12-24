@@ -1,10 +1,11 @@
 # Desk profiles and the clock-corrected receiver
 
 Status: built in the C core, Swift, the Kotlin probe and the replay; measured in digital
-loopback and by replaying retained recordings. Profiles 12 and 14 were also carried over the
-air on 2026-12-01 in a smoke test on an integration branch that is not `main` (below). The
-over-the-air screen below passed for profiles 11, 12 and 13 on 2026-12-01; it does not send
-profiles 14 and 15. Written 2026-11-30.
+loopback, by replaying retained recordings, and over the air on one desk. Profiles 11, 12 and 13
+passed the over-the-air screen below on 2026-12-01. Profiles 12 and 14 carried the messages of the
+[cold-start study](research/cold-start-matrix-2026-12-02.md) on 2026-12-02, from `main`. The
+same study sent single frames of all five in every direction (its device-pair table). Written 2026-11-30, status updated
+2026-12-24.
 
 ## In plain English
 
@@ -28,7 +29,7 @@ and their results are unchanged bit for bit. The new profiles are experimental. 
 measured in a simulated channel and by replaying that evening's recordings, which were sent
 unscrambled. On 2026-12-01 a smoke test on an integration branch carried profile 12 to both
 phones and profile 14 from both phones, three frames each way, every one whole; that branch
-held other unmerged work, so it is not evidence about `main`. Later that night the over-the-air
+held other work that had not merged. Later that night the over-the-air
 screen below passed for profiles 11, 12 and 13, Mac to both phones; profiles 14 and 15 are
 phone-to-Mac geometries, which the screen does not send.
 
@@ -86,6 +87,12 @@ vectors, the released-waveform pins and the replay fixtures pass unchanged.
 
 On this Mac (M4, `-O2`) a clock-corrected decode of one 4.2 s frame took about 0.08 s with one
 microphone and 0.11 s with two, against 0.03 s for the released receiver.
+
+Those times are from before the 2026-12-24 speedup. It gave the same payloads, block validity and
+microphone choice on 168 simulated frames, with error measures equal to about one part in 10^15,
+in a half to a third of the CPU time on x86-64 Linux; see
+[`scratch/decoder_bench`](../scratch/decoder_bench/README.md) to repeat the comparison. Since then
+"bit for bit" above holds for decoded results, not for every intermediate value.
 
 ## How the profile type carries it
 
@@ -189,8 +196,9 @@ recovers a usable frame, and it was not investigated further.
 On 2026-12-01, on the branch `integration/launch-push` (which merged this work with the
 unmerged streaming receiver and audio adapters), profile 12 went from the Mac to both phones and
 profile 14 from both phones to the Mac, three frames each way, each frame whole (docs/research/desk-distance-2026-11-30.md, "The first on-device transfers").
-That is a smoke test of that combination, not evidence about `main`, and it did not use the
-screen below.
+That was a smoke test of that combination, and it did not use the screen below. The streaming
+receiver and audio adapters have since merged, and the
+[cold-start study](research/cold-start-matrix-2026-12-02.md) repeated both profiles from `main`.
 
 On 2026-12-01, between about 01:50 and 02:38 PST, the screen below was run from this change's
 commit 61a05da for candidates 11, 12 and 13, with both phones where they lay (Moto G about

@@ -54,7 +54,7 @@ Kotlin HIL `BulkDemod` fork; 1.8 transport integration; 1.9 optional crypto +
 tradeoff doc; Phase 2 (#4 BPSK, #6 spread-spectrum, #5 research); a stable raw
 evidence archive. A separate
 11-page Cyrinx 2.0 follow-on source/PDF now documents the 2026-07-17 results;
-the 28-page Cyrinx 1.0 paper remains the historical system report.
+the Cyrinx 1.0 paper remains the historical system report.
 
 **1.10 library-native OTA — DEMONSTRATED and extended:** the 2026-06-10
 12.8 kbps QPSK r1/2 demonstration first established the C codec OTA path

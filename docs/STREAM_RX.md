@@ -15,15 +15,22 @@ When audio is lost, because the worker fell behind or the platform reported a
 glitch, the receiver says exactly which samples were lost and never delivers a
 frame that spans the hole.
 
-The receiver is experimental. Everything below is measured in digital tests on
-generated and replayed audio, with no speaker or microphone involved. The
-on-device throughput measurement that the C3-09 merge gate requires has not
-been run on a phone.
+The receiver is experimental. The speed and memory figures below used
+generated or recorded audio, with no speaker or microphone involved. Fed from a
+file on the phone, it processed at least 22.7 seconds of audio per second of
+processor time on a Pixel 7a and 14.2 on a Moto G (2026). By the clock on the
+wall, file reading included, the slowest settings' typical figures were 20.4
+and 13.1 ([measurements](research/gate-evidence-2026-12-01.md)). It has also decoded live
+sound, in the [cold-start study](research/cold-start-matrix-2026-12-02.md).
+
+"C3-09" is this module's step in the [3.0 plan](CYRINX_3_PLAN.md). The step is
+not finished: the decoder still allocates memory in a way its rules forbid
+(issue #186).
 
 ## What it is
 
 `Sources/CCyrinx/include/cyrinx/cyrinx_stream_rx.h` declares an opaque
-`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 10, or any
+`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 15, or any
 profile that passes `cyrinx_profile_v2_validate`).
 
 | Call | Side | What it does |
@@ -198,12 +205,7 @@ delivered frame carries what the batch decoder returns for the decode window. Th
 detected; when the decoder synchronized on a stronger chirp later in the same
 window (a transmission cut off after part of its chirp and restarted at once),
 the payload is the restart's but the start sample is the cut-off chirp's
-(issue #203). Also known (issue #203): when a gap is declared right at the end
-of a frame whose peak came from an unconfirmed secondary channel (the
-primary's chirp too weak to confirm, the secondary later), the worker measures
-readiness from the later secondary peak, finds the frame incomplete at the
-gap, and abandons it, although the audio before the gap holds the whole frame
-on the primary and the batch decoder recovers it.
+(issue #203).
 
 ## Discontinuities and reacquisition
 
@@ -213,7 +215,13 @@ handles it in stream order:
 
 - a frame whose samples, tail margin aside, all precede the gap is decoded
   first, with the window cut at the gap;
-- a frame or peak search still pending is abandoned (`frames_abandoned`);
+- a frame that falls short of its nominal length, but whose decode window still
+  holds that many samples, is tried as well. That is a whole frame when the
+  sender's clock runs fast, or when the peak came from a microphone that heard
+  it later. It is delivered if at least one block passes its checksum, and its
+  end sample is then the gap's start;
+- any other frame or peak search still pending is abandoned
+  (`frames_abandoned`);
 - a GAP event with the exact `[gap_start_sample, gap_end_sample)` range is
   queued;
 - history restarts at the gap's end, `reacquiring` becomes 1 and
@@ -318,13 +326,11 @@ Apple M4 Max running macOS 26.7.3, five runs of 40 frames each, on
 Push took 0.09 to 0.20 percent of that CPU time, including the clock reads
 around it. With 64-sample chunks (20 frames), profile 3 measured 40.7x. These are
 digital-input measurements of the receive path only; they say nothing about an
-acoustic link, and the Pixel 7a measurement the merge gate names has not been
-made.
+acoustic link. A later and larger set, on the Mac and both phones, is in the
+[gate evidence report](research/gate-evidence-2026-12-01.md).
 
 ## Not done
 
-- Pixel 7a throughput with CPU and allocation traces (merge-gate item; needs
-  the C3-07 NDK runner and the hardware).
 - Clock skew between the two devices, and caller-supplied timestamps: indices
   are receiver sample counts only, and no test feeds skewed audio. What it
   would take: the clock-corrected receiver (`CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`,
@@ -338,8 +344,8 @@ made.
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
-  audio; once a profile with the clock-corrected receiver is registered, the
-  equivalence suite run on it; and, for long sessions, a running offset
+  audio; the equivalence suite, which covers profiles 1 to 10, extended to the
+  registered clock-corrected profiles 11 to 15; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08
@@ -353,9 +359,8 @@ made.
 - A failed frame reported ahead of a stronger reflection that decodes (issue
   #192).
 - The differences from decoding a frame alone listed above: a strong transient
-  in the tail margin and the clock-correction grid (issue #192); frame-start
-  attribution after a restart inside the window, and a frame abandoned at a gap
-  after an unconfirmed secondary peak (issue #203).
-- An over-the-air rerun with the current duplicate rule: the one observed
-  duplicate (above) came before it, and the reflection tests are synthetic.
+  in the tail margin and the clock-correction grid (issue #192), and frame-start
+  attribution after a restart inside the window (issue #203).
+- An over-the-air test aimed at the current duplicate rule: the one duplicate
+  examined (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
