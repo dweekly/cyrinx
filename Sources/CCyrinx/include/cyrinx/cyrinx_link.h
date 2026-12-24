@@ -345,7 +345,12 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *ou
  * cancel is seen on the transfer it ends (the terminal event names the
  * transfer and the send's id, not the cancel's). CYRINX_STATUS_ERR_BUSY when
  * the command queue is full; INVALID_ARGUMENT for NULL link or payload with a
- * nonzero length, a payload over max_message_bytes, or unknown flags. */
+ * nonzero length, a payload over max_message_bytes, or unknown flags.
+ *
+ * Messages in the mailbox can still be claimed after a stop. Claim what is
+ * there before you call cyrinx_link_stop: a message for which the mailbox had
+ * no room is moved into it as the stop is carried out, and is lost if there is
+ * still none, even when its sender has been told that it was delivered. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_start(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_stop(cyrinx_link_t *link, uint64_t *out_command);
 CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8_t *payload, size_t length,

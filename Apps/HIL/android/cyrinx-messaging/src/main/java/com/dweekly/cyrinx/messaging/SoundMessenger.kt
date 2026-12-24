@@ -137,7 +137,7 @@ public class SoundMessenger internal constructor(
         public data class Other(val code: Int) : Reason
     }
 
-    /** Why a messenger ended by itself. */
+    /** Why a messenger ended by itself, or what went wrong as it ended. */
     public sealed interface Failure {
         /** The microphone or speaker stopped working. */
         public data class SoundStopped(val why: String) : Failure
@@ -168,7 +168,7 @@ public class SoundMessenger internal constructor(
         /** Comes exactly once for every message that [send] accepted. */
         public data class Sent(val id: SendId, val outcome: Outcome) : Event
 
-        /** The messenger ended by itself. [Stopped] follows. */
+        /** The messenger ended by itself, or its sound did not close well. [Stopped] follows. */
         public data class Failed(val failure: Failure) : Event
 
         /** The last event. */
@@ -254,6 +254,9 @@ public class SoundMessenger internal constructor(
     private var lastClockChange = 0L
     private val ended = CompletableDeferred<Unit>()
 
+    /** Tells this messenger's connections apart from another's. Not `this`, which a saved one would keep. */
+    internal val owner = Any()
+
     /**
      * Opens the microphone and speaker and begins to look for a device. Ask the person for `RECORD_AUDIO`
      * first. Throws [StartException]; after any reason but [StartException.Reason.ALREADY_STARTED] you may
@@ -272,7 +275,7 @@ public class SoundMessenger internal constructor(
             withContext(NonCancellable + Dispatchers.IO) { open() }
             currentCoroutineContext().ensureActive()
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { mutex.withLock { finish(null) } }
+            withContext(NonCancellable + Dispatchers.IO) { mutex.withLock { finish(null) } } // closing can block
             throw e
         }
     }
@@ -293,10 +296,15 @@ public class SoundMessenger internal constructor(
             val link = opened.getOrThrow()
             this.link = link
             if (abandoned) return finish(null)
-            if (!link.start()) {
+            val started = try {
+                link.start()
+            } catch (_: Exception) {
+                false
+            }
+            if (!started) {
                 this.link = null
                 phase = Phase.Idle
-                link.close()
+                empty(link)
                 throw StartException(StartException.Reason.SOUND_UNAVAILABLE, "The link is busy.")
             }
             phase = Phase.Running
@@ -436,7 +444,7 @@ public class SoundMessenger internal constructor(
     private fun finish(failure: Failure?) {
         if (phase == Phase.Stopped) return
         phase = Phase.Stopped
-        link?.let(::empty)
+        val trouble = link?.let(::empty)
         link = null
         for (send in sends.values) {
             val unheard = if (failure == null) Outcome.Cancelled else Outcome.NotDelivered(Reason.ConnectionEnded)
@@ -444,27 +452,32 @@ public class SoundMessenger internal constructor(
         }
         sends.clear()
         endConnection()
-        if (failure != null) queue.add(Event.Failed(failure))
+        val reported = failure ?: trouble?.let { Failure.SoundStopped("it did not close well: ${it.message}") }
+        if (reported != null) queue.add(Event.Failed(reported))
         queue.add(Event.Stopped)
         queue.finish()
         ended.complete(Unit)
     }
 
-    /** The messenger ends whatever goes wrong here, so nothing is thrown. */
-    private fun empty(link: MessengerLink) {
+    /** The messenger ends whatever goes wrong here, so nothing is thrown. Returns why closing failed. */
+    private fun empty(link: MessengerLink): Throwable? {
         try {
             takeMessages(link, all = true)
-            link.service() // brings the ones that waited for room in the link's store
+            // Brings the ones that waited for room in the link's store, and perhaps a last receipt.
+            link.service()
+            while (true) handle(link.nextEvent() ?: break, link)
             takeMessages(link, all = true)
         } catch (_: Exception) {
         }
-        try {
+        return try {
             link.close()
-        } catch (_: Exception) {
+            null
+        } catch (t: Throwable) {
+            t
         }
     }
 
-    private fun made(id: Long, peer: Long) = Connection(id, Peer(peer), owner = this)
+    private fun made(id: Long, peer: Long) = Connection(id, Peer(peer), owner)
 
     private fun endConnection() {
         connection?.let { queue.add(Event.Disconnected(it)) }
@@ -494,8 +507,12 @@ public class SoundMessenger internal constructor(
                 if (send != null) queue.add(Event.Sent(send.id, Outcome.NotDelivered(LinkCodes.reason(event.reason))))
                 if (event.command == LinkCodes.START_COMMAND) finish(Failure.Link("it refused to start"))
             }
-            // What was lost could be a connection's end or a message's outcome, which never come again.
-            LinkCodes.EVENT_EVENTS_LOST -> finish(Failure.Link("it lost events"))
+            // What was lost could be a connection's end or a message's outcome, which never come again. Or the
+            // news that a message is being played.
+            LinkCodes.EVENT_EVENTS_LOST -> {
+                sends.values.forEach { it.maybeHeard = true }
+                finish(Failure.Link("it lost events"))
+            }
         }
     }
 

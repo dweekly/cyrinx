@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.concurrent.thread
 
 /** What carries a messenger's sound: a phone's microphone and speaker, or the joined pair. */
 internal interface MessengerSound {
@@ -46,6 +47,33 @@ internal fun doAll(steps: List<() -> Any?>) {
     first?.let { throw it }
 }
 
+/**
+ * Stops the audio threads with [stop], which says whether they ended in the given milliseconds, and only then
+ * takes the steps of [release], since a thread may be using its device. One that is stuck is waited for in the
+ * background.
+ */
+internal fun closeSound(stop: (Long) -> Boolean, release: List<() -> Any?>) {
+    var trouble: Throwable? = null
+    val ended = try {
+        stop(5_000)
+    } catch (t: Throwable) {
+        trouble = t
+        stop(5_000) // the devices were told to stop; this only waits for the threads
+    }
+    if (ended) {
+        doAll(release)
+    } else {
+        thread(name = "cyrinx-messaging-close", isDaemon = true) {
+            runCatching {
+                while (!stop(60_000)) Unit
+                doAll(release)
+            }
+        }
+        trouble = trouble ?: IllegalStateException("an audio thread is stuck")
+    }
+    trouble?.let { throw it }
+}
+
 internal class PhoneSound(private val context: Context) : MessengerSound {
     override val needsPump = true
 
@@ -70,11 +98,12 @@ internal class PhoneSound(private val context: Context) : MessengerSound {
             val link = LiveLink(LiveMessengerLink.config(configuration, CHANNELS))
             opened += link::close
             val audio = LiveLinkAudio(link, capture, render)
+            val closeAudio = { closeSound(audio::stop, listOf(render::release, capture::release)) }
+            opened.clear()
+            opened += listOf(link::close, closeAudio)
             audio.start()
             this.audio = audio
-            return LiveMessengerLink(link) {
-                doAll(listOf({ audio.stop() }, { render.release() }, { capture.release() }))
-            }
+            return LiveMessengerLink(link, closeAudio)
         } catch (e: CaptureUnavailableException) {
             undo(e)
             val refused = e.reason == CaptureUnavailableException.Reason.PERMISSION_DENIED

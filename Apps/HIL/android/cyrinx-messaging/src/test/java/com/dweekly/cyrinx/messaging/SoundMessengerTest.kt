@@ -17,8 +17,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /** The messenger's own rules, over a scripted link. SoundMessengerPairTest runs the real one. */
@@ -31,13 +34,15 @@ class SoundMessengerTest {
         /** Messages the session engine holds until the store above is empty. */
         val held = ArrayDeque<ReceivedMessage>()
         var closing: Exception? = null
+        var starting: Exception? = null
+        var onService = {}
         var cancelRefusals = 0
         val calls = ArrayList<String>()
         var now = LinkState(tick = 1, stopped = false, failed = false, connectionOpen = false)
         var full = false
         private var commands = 100L
 
-        override fun start() = true
+        override fun start() = starting?.let { throw it } ?: true
         override fun send(message: ByteArray, connection: Long): Long? = if (full) null else ++commands
         override fun cancel(transfer: Long): Boolean {
             calls.add("cancel $transfer")
@@ -46,6 +51,7 @@ class SoundMessengerTest {
         override fun disconnect() = calls.add("disconnect")
         override fun stop() = calls.add("stop")
         override fun service(): Boolean {
+            onService()
             if (messages.isEmpty()) while (true) messages += held.removeFirstOrNull() ?: break
             return true
         }
@@ -84,11 +90,13 @@ class SoundMessengerTest {
         override fun problem() = trouble
     }
 
+    @get:Rule val limit: Timeout = Timeout.seconds(60)
+
     private val sound = ScriptedSound()
     private val link = sound.link
     private val messenger = SoundMessenger(SoundMessenger.Configuration(maxMessageBytes = 100), sound)
-    private val one = SoundMessenger.Connection(1, SoundMessenger.Peer(0xA), messenger)
-    private val two = SoundMessenger.Connection(2, SoundMessenger.Peer(0xB), messenger)
+    private val one = SoundMessenger.Connection(1, SoundMessenger.Peer(0xA), messenger.owner)
+    private val two = SoundMessenger.Connection(2, SoundMessenger.Peer(0xB), messenger.owner)
 
     private fun message(number: Int, connection: Long = 1, peer: Long = 0xA) = ReceivedMessage(byteArrayOf(number.toByte()), connection, peer)
 
@@ -344,8 +352,9 @@ class SoundMessengerTest {
         val starting = launch(Dispatchers.Default) { messenger.start() }
         sound.opening.await()
         val stopping = launch(start = CoroutineStart.UNDISPATCHED) { messenger.stop() }
-        assertTrue(stopping.isActive)
+        val waited = stopping.isActive
         sound.gate.countDown()
+        assertTrue(waited)
         stopping.join()
         starting.join()
         assertEquals(listOf("close"), link.calls)
@@ -359,7 +368,9 @@ class SoundMessengerTest {
         val starting = async(Dispatchers.Default) { failedStart(messenger) }
         sound.opening.await()
         val stopping = launch(start = CoroutineStart.UNDISPATCHED) { messenger.stop() }
+        val waited = stopping.isActive
         sound.gate.countDown()
+        assertTrue(waited)
         stopping.join()
         assertEquals(StartException.Reason.SOUND_UNAVAILABLE, starting.await())
         assertEquals(listOf(Event.Stopped), messenger.events.toList())
@@ -385,10 +396,62 @@ class SoundMessengerTest {
         connect()
         link.closing = IllegalStateException("release failed")
         messenger.stopNow()
-        assertEquals(Event.Stopped, messenger.events.toList().last())
+        val why = Failure.SoundStopped("it did not close well: release failed")
+        assertEquals(listOf(Event.Failed(why), Event.Stopped), messenger.events.toList().takeLast(2))
         val steps = ArrayList<Int>()
         val thrown = runCatching { doAll(listOf({ steps += 1; error("first") }, { steps += 2; error("second") }, { steps += 3 })) }
         assertEquals("first" to listOf(1, 2, 3), thrown.exceptionOrNull()?.message to steps)
+    }
+
+    @Test
+    fun aReceiptInTheLastMomentStillCounts() = runBlocking {
+        connect()
+        val id = messenger.send(byteArrayOf(1), one) // command 101
+        link.event(LinkCodes.EVENT_TRANSFER, LinkCodes.TRANSFER_ACCEPTED + 1, command = 101, transfer = 11)
+        messenger.update()
+        var services = 0
+        link.onService = {
+            services += 1
+            // The first is the update's, the second the one that ends the messenger.
+            if (services == 2) link.event(LinkCodes.EVENT_TRANSFER, LinkCodes.TRANSFER_TERMINAL, command = 101, transfer = 11, outcome = LinkCodes.OUTCOME_RECEIPT_CONFIRMED)
+        }
+        sound.trouble = "unplugged"
+        assertFalse(messenger.update())
+        assertEquals(listOf(Event.Sent(id, Outcome.Delivered)), messenger.events.toList().filterIsInstance<Event.Sent>())
+    }
+
+    @Test
+    fun afterLostEventsNoSendIsCalledUnheard() = runBlocking {
+        connect()
+        val id = messenger.send(byteArrayOf(1), one)
+        link.event(LinkCodes.EVENT_EVENTS_LOST)
+        assertFalse(messenger.update())
+        assertTrue(messenger.events.toList().contains(Event.Sent(id, Outcome.Unconfirmed)))
+    }
+
+    @Test
+    fun aStartThatThrowsClosesTheSoundAndCanBeTriedAgain() = runBlocking {
+        link.starting = IllegalStateException("no")
+        assertEquals(StartException.Reason.SOUND_UNAVAILABLE, failedStart(messenger))
+        assertEquals(listOf("close"), link.calls)
+        link.starting = null
+        assertEquals(null, failedStart(messenger))
+    }
+
+    @Test
+    fun devicesAreReleasedOnlyAfterTheirThreadsEnded() {
+        val threadEnds = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val stuck = { millis: Long -> millis > 5_000 && threadEnds.await(millis, TimeUnit.MILLISECONDS) }
+        assertEquals("an audio thread is stuck", runCatching { closeSound(stuck, listOf(released::countDown)) }.exceptionOrNull()?.message)
+        assertFalse(released.await(50, TimeUnit.MILLISECONDS))
+        threadEnds.countDown()
+        assertTrue(released.await(30, TimeUnit.SECONDS))
+
+        val steps = ArrayList<String>()
+        val throwing = { _: Long -> steps += "stop"; if (steps.size == 1) error("device") else true }
+        assertEquals("device", runCatching { closeSound(throwing, listOf({ steps += "release" })) }.exceptionOrNull()?.message)
+        assertEquals(listOf("stop", "stop", "release"), steps)
     }
 
     @Test

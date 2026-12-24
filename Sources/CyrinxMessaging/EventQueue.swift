@@ -49,12 +49,15 @@ final class EventQueue: @unchecked Sendable {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 lock.lock()
-                if !waiting.isEmpty {
+                if Task.isCancelled {
+                    lock.unlock()  // what is waiting is for the next reader
+                    continuation.resume(returning: nil)
+                } else if !waiting.isEmpty {
                     let event = waiting.removeFirst()
                     if case .received = event { unreadMessages -= 1 }
                     lock.unlock()
                     continuation.resume(returning: event)
-                } else if finished || Task.isCancelled || reader != nil {
+                } else if finished || reader != nil {
                     lock.unlock()  // the end, or a second reader, which is not supported
                     continuation.resume(returning: nil)
                 } else {

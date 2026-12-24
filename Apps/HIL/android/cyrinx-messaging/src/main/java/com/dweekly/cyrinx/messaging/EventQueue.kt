@@ -22,7 +22,7 @@ internal class EventQueue {
     val unreadMessages: Int get() = synchronized(waiting) { messages }
 
     /**
-     * An event leaves the queue only as it is handed over, so a cancelled collector loses none. That is why
+     * An event leaves the queue only as it is handed to the collector, so a cancelled one loses none. That is why
      * this is not a `flow { }`: its `emit` looks for cancellation first, when the event has been taken.
      */
     @OptIn(ExperimentalForInheritanceCoroutinesApi::class)

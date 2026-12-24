@@ -51,6 +51,7 @@ private final class ScriptedSound: MessengerSound, @unchecked Sendable {
     var trouble: String?
     var refusal: SoundMessenger.StartError?
     var whileAsking: (@Sendable () async -> Void)?
+    var whileOpening: (@Sendable () -> Void)?
     private(set) var attached = 0
     private(set) var detached = 0
 
@@ -59,7 +60,10 @@ private final class ScriptedSound: MessengerSound, @unchecked Sendable {
         if let refusal { throw refusal }
     }
     func prepare() throws -> Int { 1 }
-    func attach(_ link: MessengerLink) throws { attached += 1 }
+    func attach(_ link: MessengerLink) throws {
+        attached += 1
+        whileOpening?()
+    }
     func detach() { detached += 1 }
     func problem() -> String? { trouble }
 }
@@ -254,6 +258,19 @@ struct SoundMessengerLifecycleTests {
         #expect(await Reader(messenger).task.value == [.stopped])
     }
 
+    @Test("A start cancelled while the sound opens closes it again")
+    func cancelledOpening() async throws {
+        let sound = ScriptedSound()
+        let messenger = SoundMessenger(configuration: .init(), sound: sound)
+        sound.whileOpening = { withUnsafeCurrentTask { $0?.cancel() } }
+        let start = Task { try await messenger.start() }
+        await #expect(throws: CancellationError.self) { try await start.value }
+        #expect(sound.attached == 1 && sound.detached == 1)
+        sound.whileOpening = nil
+        try await messenger.start()
+        #expect(sound.attached == 2 && sound.detached == 1)
+    }
+
     @Test("A cancelled start opens nothing and can be tried again")
     func cancelledStart() async throws {
         let sound = ScriptedSound()
@@ -330,6 +347,11 @@ struct EventQueueTests {
         reader.cancel()
         #expect(await reader.value == nil)
         queue.add(.stopped)
+        let late = Task { () async -> SoundMessenger.Event? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await queue.next()
+        }
+        #expect(await late.value == nil)
         #expect(await queue.next() == .stopped)
     }
 

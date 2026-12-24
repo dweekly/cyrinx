@@ -68,7 +68,7 @@ struct MessengerRecord {
                 return .link("it refused to start")
             }
         case .eventsLost:
-            // What was lost could be a connection's end or a message's outcome, which never come again.
+            assumeAllHeard()
             return .link("it lost events")
         }
         return nil
@@ -81,7 +81,9 @@ struct MessengerRecord {
         ended = true
         if let link {
             takeMessages(link, all: true)
-            _ = link.service()  // brings the ones that waited for room in the link's store
+            // Brings the ones that waited for room in the link's store, and perhaps a last receipt.
+            _ = link.service()
+            while let event = link.nextEvent() { _ = handle(event, link) }
             takeMessages(link, all: true)
             link.close()
         }
@@ -121,6 +123,12 @@ struct MessengerRecord {
         guard let ended = connection else { return }
         connection = nil
         queue.add(.disconnected(ended))
+    }
+
+    /// After lost events. What was lost could be a connection's end or a message's outcome, which never come
+    /// again, or the news that a message is being played.
+    private mutating func assumeAllHeard() {
+        for command in sends.keys { sends[command]?.maybeHeard = true }
     }
 
     private mutating func note(_ progress: MessengerLink.Progress, of command: UInt64) {

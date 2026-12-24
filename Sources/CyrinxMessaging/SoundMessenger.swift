@@ -63,7 +63,7 @@ public actor SoundMessenger {
     private var stopQueued = false
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
     private var lastClock: UInt64 = 0
-    private var lastClockChange = ContinuousClock.now
+    private var lastClockChange = SuspendingClock.now  // stands still while the Mac sleeps, as the sound does
 
     /// Opens nothing and asks for nothing yet.
     public init(configuration: Configuration = .init()) {
@@ -118,6 +118,7 @@ public actor SoundMessenger {
             }
             link.onClose { [sound] in sound.detach() }
             self.link = link
+            try Task.checkCancellation()
             guard let command = link.start() else { throw StartError.soundUnavailable("the link is busy") }
             record.startCommand = command
         } catch {

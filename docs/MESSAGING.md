@@ -108,8 +108,8 @@ for. Neither is certain to be heard. It needs a turn to speak, so it can take a 
 sound unless you choose another limit, and then up to 10 more for the last sound to play out. With a limit of
 0 it skips the goodbye, and the other device goes on waiting for a few minutes.
 
-You can call it while `start()` is still opening the sound; the messenger then never runs. If the task that
-called `start()` is cancelled before the sound is open, nothing stays open either.
+You can call it while `start()` is still opening the sound. If the task that called `start()` is cancelled
+before the sound is open, nothing stays open either.
 
 Always call it. In Swift, letting go of the messenger stops the sound at once, without a goodbye. In Kotlin
 nothing else stops it. It suspends, so call it from a scope that outlives the screen; if that coroutine is
