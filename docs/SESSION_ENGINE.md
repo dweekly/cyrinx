@@ -319,7 +319,11 @@ zero). Connection ids are unique within an epoch.
   it senses a carrier, with no limit, so a responder's frame can play after
   its lease ended and its turn was reclaimed. No outcome depends on that wait
   being short ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "`failed` and
-  `partial` need proof").
+  `partial` need proof"). A host must drop a frame that still waits when
+  the connection it was composed under ends, and report its `TX_DONE` with an
+  error status. Ids can repeat, so a frame played later could be taken for
+  part of another connection. Beacons and `CLOSE` may still go out. The live
+  link does this (#263).
 - **Last request (the rule since #220).** When the request just sent is the
   last one (by count or by the association lifetime), the attempt records
   that no retry remains: its reply window is only the time to accept the

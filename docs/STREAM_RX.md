@@ -198,12 +198,7 @@ delivered frame carries what the batch decoder returns for the decode window. Th
 detected; when the decoder synchronized on a stronger chirp later in the same
 window (a transmission cut off after part of its chirp and restarted at once),
 the payload is the restart's but the start sample is the cut-off chirp's
-(issue #203). Also known (issue #203): when a gap is declared right at the end
-of a frame whose peak came from an unconfirmed secondary channel (the
-primary's chirp too weak to confirm, the secondary later), the worker measures
-readiness from the later secondary peak, finds the frame incomplete at the
-gap, and abandons it, although the audio before the gap holds the whole frame
-on the primary and the batch decoder recovers it.
+(issue #203).
 
 ## Discontinuities and reacquisition
 
@@ -213,7 +208,13 @@ handles it in stream order:
 
 - a frame whose samples, tail margin aside, all precede the gap is decoded
   first, with the window cut at the gap;
-- a frame or peak search still pending is abandoned (`frames_abandoned`);
+- a frame that falls short of its nominal length, but whose decode window still
+  holds that many samples, is tried as well. That is a whole frame when the
+  sender's clock runs fast, or when the peak came from a microphone that heard
+  it later. It is delivered if at least one block passes its checksum, and its
+  end sample is then the gap's start;
+- any other frame or peak search still pending is abandoned
+  (`frames_abandoned`);
 - a GAP event with the exact `[gap_start_sample, gap_end_sample)` range is
   queued;
 - history restarts at the gap's end, `reacquiring` becomes 1 and
@@ -353,9 +354,8 @@ made.
 - A failed frame reported ahead of a stronger reflection that decodes (issue
   #192).
 - The differences from decoding a frame alone listed above: a strong transient
-  in the tail margin and the clock-correction grid (issue #192); frame-start
-  attribution after a restart inside the window, and a frame abandoned at a gap
-  after an unconfirmed secondary peak (issue #203).
+  in the tail margin and the clock-correction grid (issue #192), and frame-start
+  attribution after a restart inside the window (issue #203).
 - An over-the-air rerun with the current duplicate rule: the one observed
   duplicate (above) came before it, and the reflection tests are synthetic.
 - The four retained November captures are not in the test suites.
