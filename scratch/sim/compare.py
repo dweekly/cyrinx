@@ -11,8 +11,6 @@ import argparse
 import itertools
 import json
 import os
-import subprocess
-import tarfile
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -21,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 import rooms
-from core import CORE, Core, build
+from core import Core, at_commit, build
 from study import EVIDENCE, room_for
 
 MOTIONS = (("still", 0.0), ("hand", 0.01))
@@ -31,13 +29,7 @@ CORES = []
 
 def build_both(commit, folder):
     """Library paths for `commit` and for this checkout."""
-    root = CORE.parents[1]
-    archive = Path(folder) / "core.tar"
-    subprocess.run(["git", "archive", "-o", str(archive), commit, "Sources/CCyrinx"], cwd=root, check=True)
-    with tarfile.open(archive) as tar:
-        tar.extractall(Path(folder) / "old", filter="data")
-    return [str(build(Path(folder) / "a", core_source=Path(folder) / "old/Sources/CCyrinx")),
-            str(build(Path(folder) / "b"))]
+    return [str(build(Path(folder) / "a", core_source=at_commit(commit, folder))), str(build(Path(folder) / "b"))]
 
 
 def open_cores(paths):

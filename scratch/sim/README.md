@@ -3,18 +3,21 @@
 ## In plain English
 
 This plays the modem's own signal through echoes and noise on a computer and reports
-what breaks it. It has three levels:
+what breaks it. It has four levels:
 
 - **One moving echo**, to find out why something fails.
 - **Random rooms**, with many echoes, several kinds of noise and a microphone that can move.
 - **Replay** of a room that was measured, compared with what really decoded there.
+- **Conversations** between two copies of the real link code in those random rooms, timed from pressing send
+  to confirmed.
 
 No sound is played. A failure is a reason to look closer. A pass is not evidence that the
 modem works in a real room.
 
 What it found on 2026-12-24 is in the write-ups on
-[moving echoes](../../docs/research/moving-echoes-2026-12-24.md) and on
-[random rooms and the replay](../../docs/research/simulated-rooms-2026-12-24.md).
+[moving echoes](../../docs/research/moving-echoes-2026-12-24.md), on
+[random rooms and the replay](../../docs/research/simulated-rooms-2026-12-24.md) and on
+[whole conversations](../../docs/research/simulated-conversations-2026-12-24.md).
 
 ## Files
 
@@ -27,11 +30,12 @@ What it found on 2026-12-24 is in the write-ups on
 | `rooms.py` | A random box-shaped room, five kinds of noise, and a microphone that is still or moves |
 | `replay.py` | Replays a `pair_matrix.py` recording's channel, noise and clock, and scores the prediction |
 | `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices`, `mics`, `held`, `speaker` and `length`, and their tables |
+| `conversation.py` | Two phones holding a conversation in a random room, and its tables |
 | `compare.py` | Decodes the same simulated sound with two versions of the receiver, with and without a loud burst |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
 | `test_second_microphone.py` | Running out of memory while two microphones are decoded is a failure, not an empty frame |
-| `test_rooms.py`, `test_replay.py`, `test_compare.py` | Checks on the rooms, on the replay with a made-up recording, and on the comparison |
+| `test_rooms.py`, `test_replay.py`, `test_compare.py`, `test_conversation.py` | Checks on the rooms, on the replay with a made-up recording, on the comparison and on the conversations |
 | `results/` | The rows and tables behind the write-up |
 
 ## Running
@@ -51,8 +55,12 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/step_change.py
 .venv/bin/python scratch/sim/compare.py origin/main   # this checkout against main
+.venv/bin/python scratch/sim/conversation.py run /tmp/sim/conversation.jsonl --rooms 0 4   # add --commit HASH
 .venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
 ```
+
+`conversation.py` manages about 6 conversations a minute on four cores, so its 40 rooms, moved five ways, take
+about half an hour. Use it for a change to the link or the session engine.
 
 Use `compare.py` for a change to the receiver. It uses rooms the studies do not report on; pass `--rooms`
 to choose others for a final check, so that a change is not judged on rooms it was tuned on.
