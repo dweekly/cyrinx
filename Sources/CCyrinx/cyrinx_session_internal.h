@@ -260,8 +260,7 @@ struct cyrinx_session_engine {
     struct {
         uint32_t wire_id; /* 0 for none */
         uint64_t first_heard;
-    } lost_peers[CYRINX_SESSION_MAX_PEERS]; /* the devices that left the table last */
-    uint32_t next_lost_peer;
+    } lost_peers[CYRINX_SESSION_MAX_PEERS]; /* the devices that left the table last, newest first */
     uint64_t control_rejected;
     uint64_t identity_collisions;
     uint64_t peers_ignored;

@@ -347,16 +347,14 @@ static uint64_t first_heard(const cyrinx_session_engine_t *session, uint32_t wir
 }
 
 static void lose_peer(cyrinx_session_engine_t *session, session_peer_t *peer, uint32_t reason) {
-    uint32_t slot = 0;
-    while (slot < CYRINX_SESSION_MAX_PEERS && session->lost_peers[slot].wire_id != peer->wire_id) {
-        slot++;
+    /* The newest goes first; the last falls off, or the place this device had closes up. */
+    uint32_t last = 0;
+    while (last + 1u < CYRINX_SESSION_MAX_PEERS && session->lost_peers[last].wire_id != peer->wire_id) {
+        last++;
     }
-    if (slot == CYRINX_SESSION_MAX_PEERS) {
-        slot = session->next_lost_peer;
-        session->next_lost_peer = (slot + 1u) % CYRINX_SESSION_MAX_PEERS;
-    }
-    session->lost_peers[slot].wire_id = peer->wire_id;
-    session->lost_peers[slot].first_heard = peer->first_heard;
+    memmove(&session->lost_peers[1], &session->lost_peers[0], last * sizeof(session->lost_peers[0]));
+    session->lost_peers[0].wire_id = peer->wire_id;
+    session->lost_peers[0].first_heard = peer->first_heard;
     session_add_change(session, CYRINX_SESSION_CHANGE_PEER_LOST, 0, reason, 0, peer->handle, peer->wire_id);
     peer->used = false;
 }

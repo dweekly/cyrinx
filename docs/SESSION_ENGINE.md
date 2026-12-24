@@ -366,13 +366,15 @@ zero). Connection ids are unique within an epoch.
   was first heard after the connected peer was last heard (the last 8 devices
   to leave the peer table are remembered for this); and the connected
   peer has been silent for two of the longest beacon intervals and for one
-  `turn_lease_ticks`, two `turn_latency_ticks`, one `control_airtime_ticks` and
-  one idle poll together. The idle poll is an initiator's own
+  `turn_lease_ticks`, two `turn_latency_ticks`, one `control_airtime_ticks` (or
+  `text_airtime_ticks`, when longer) and one idle poll together. The idle poll is an initiator's own
   `idle_poll_ticks`; a responder is not told its peer's and allows for the
   longest, 30,000. An initiator must also have reclaimed two turns since the
   last return, and hold the turn: a device heard while the peer may still be
   answering is acted on when that turn is reclaimed. The same commit reports the new peer
-  (`PEER_UPDATED`), so the host can turn to it. Nothing says that it is the
+  (`PEER_UPDATED`), so the host can turn to it. This is a rule of thumb, not a
+  proof: a peer whose control messages last longer than ours, or one that waits
+  for a busy channel, can be silent for longer. Nothing says that it is the
   same device: a stranger that arrives while the peer cannot be heard for that
   long ends the connection too. For a responder one lost grant can be enough,
   if a stranger appears just then.

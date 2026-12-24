@@ -95,6 +95,65 @@ struct CyrinxSessionRestartedPeerTests {
         }
     }
 
+    @Test("A disconnect under way ends as one, also when a new device was heard")
+    func aDisconnectIsStillCarriedOut() throws {
+        let (pair, _) = try Self.connected(initiator: true)
+        while pair.engine.snapshot().turns_reclaimed < 2 || pair.inFlight != nil {
+            Self.pass(pair, until: pair.engine.now + 500)
+        }
+        Self.beacon(pair)
+        pair.note(pair.engine.step(CYRINX_SESSION_INPUT_DISCONNECT) { $0.handle = pair.connection.id })
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSING.rawValue)
+        for _ in 0..<120 where pair.connection.state != CYRINX_SESSION_CONNECTION_CLOSED.rawValue {
+            Self.pass(pair, until: pair.engine.now + 500)
+            #expect(pair.connection.state != Self.failed)
+        }
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+    }
+
+    @Test("A text that starts the peer's turn lengthens the wait")
+    func aTextMayComeFirst() throws {
+        let pair = try HandPair {
+            $0.text_max_bytes = UInt32(CYRINX_SESSION_TEXT_MAX)
+            $0.text_airtime_ticks = 3700  // 500 more than a control message
+        }
+        pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690))
+        while pair.inFlight == nil { pair.fire() }
+        pair.done(at: pair.engine.now + 3200)
+        pair.engine.now += 1000
+        pair.hear(pair.turnIn(1, lease: 13))
+        let heard = pair.engine.now
+        Self.pass(pair, until: heard + 5000)
+        Self.beacon(pair)
+        for (wait, ended) in [(Self.responderSilence + 499, false), (Self.responderSilence + 500, true)] {
+            Self.pass(pair, until: heard + wait)
+            Self.beacon(pair)
+            #expect(pair.connection.state == (ended ? Self.failed : Self.active), "after \(wait)")
+        }
+    }
+
+    @Test("The last eight devices to leave are the ones remembered")
+    func theLatestToLeaveIsRemembered() throws {
+        let pair = try HandPair { $0.peer_expiry_ticks = 20_000 }
+        // 0x55 leaves first and again after seven others; then one more leaves.
+        for sender in [0x55, 1, 2, 3, 4, 5, 6, 7, 0x55, 8] as [UInt32] {
+            pair.note(pair.engine.receive(makeBeacon(sender: sender, nonce: 1)))
+            Self.pass(pair, until: pair.engine.now + 21_000)
+        }
+        pair.hear(makeBeacon(sender: pair.peerId, nonce: 7))
+        pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690))
+        while pair.inFlight == nil { pair.fire() }
+        pair.done(at: pair.engine.now + 3200)
+        pair.engine.now += 1000
+        pair.hear(pair.turnIn(1, lease: 13))
+        let heard = pair.engine.now
+        for tick in stride(from: UInt64(5000), to: 90_000, by: 5000) {
+            Self.pass(pair, until: heard + tick)
+            Self.beacon(pair)
+            #expect(pair.connection.state == Self.active, "\(tick)")
+        }
+    }
+
     @Test("A device that left the table and came back is not taken for a restarted one")
     func aReturningDeviceIsNotNew() throws {
         let pair = try HandPair { $0.peer_expiry_ticks = 40_000 }

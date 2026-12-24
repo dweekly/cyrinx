@@ -740,8 +740,10 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
     bool initiator = conn->role == CYRINX_SESSION_ROLE_INITIATOR;
     uint64_t idle_poll = initiator ? session->idle_poll_ticks : CYRINX_SESSION_MAX_IDLE_POLL_TICKS;
     uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
-    uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks +
-                    session->control_airtime_ticks + idle_poll;
+    uint64_t airtime = session->text_airtime_ticks > session->control_airtime_ticks
+                           ? session->text_airtime_ticks
+                           : session->control_airtime_ticks; /* of the first frame after the poll's wait */
+    uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
     silence = turn > silence ? turn : silence;
     return other->first_heard > conn->last_heard &&
            session->now >= session_add_ticks(conn->last_heard, silence) &&
@@ -750,6 +752,9 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
 
 /* The connected peer restarted, as one of the devices heard: end the connection and return that one. */
 static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
+    if (session->conn.state != CYRINX_SESSION_CONNECTION_ACTIVE) {
+        return NULL; /* closing: the peer is still to be told */
+    }
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         session_peer_t *other = &session->peers[i];
         if (other->used && other_candidate(session, other) && peer_restarted(session, other)) {
