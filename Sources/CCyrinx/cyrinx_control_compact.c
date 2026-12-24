@@ -217,21 +217,28 @@ static double slip_agreement(const compact_work_t *w, double delay) {
     return sum;
 }
 
-/* How many samples late the second training symbol arrived, from -MAX_SLIP to MAX_SLIP. Each carrier's
- * say is bounded, so that a steady tone on a few of them cannot pass for motion. */
-static double training_slip(compact_work_t *w) {
+/* Bound each carrier's say in a timing estimate, so that a steady tone on one or a few of them cannot
+ * decide it. */
+static void bound_votes(double *re, double *im, uint32_t count) {
     double mean = 0.0;
+    for (uint32_t k = 0; k < count; ++k) {
+        mean += log(hypot(re[k], im[k]) + 1e-30);
+    }
+    mean = exp(mean / (double)count); /* the geometric mean: a few strong ones hardly move it */
+    for (uint32_t k = 0; k < count; ++k) {
+        const double weight = 1.0 / (hypot(re[k], im[k]) + mean);
+        re[k] *= weight;
+        im[k] *= weight;
+    }
+}
+
+/* How many samples late the second training symbol arrived, from -MAX_SLIP to MAX_SLIP. */
+static double training_slip(compact_work_t *w) {
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
         w->re[k] = w->channel_re[k] * w->first_re[k] + w->channel_im[k] * w->first_im[k];
         w->im[k] = w->channel_im[k] * w->first_re[k] - w->channel_re[k] * w->first_im[k];
-        mean += log(hypot(w->re[k], w->im[k]) + 1e-30);
     }
-    mean = exp(mean / (double)COMPACT_CARRIERS); /* the geometric mean: a few strong ones hardly move it */
-    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
-        const double weight = 1.0 / (hypot(w->re[k], w->im[k]) + mean);
-        w->re[k] *= weight;
-        w->im[k] *= weight;
-    }
+    bound_votes(w->re, w->im, COMPACT_CARRIERS);
     double best = 0.0;
     double score = slip_agreement(w, 0.0);
     for (double step = 0.25; step > 0.01; step *= 0.25) {
@@ -329,6 +336,7 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
             zr[p] = a * rr + b * ri;
             zi[p] = b * rr - a * ri;
         }
+        bound_votes(zr, zi, COMPACT_PILOTS);
         /* The delay at which the pilots add up best, and the phase they then share. */
         double best = -1.0, tau = 0.0, phase = 0.0;
         for (uint32_t t = 0; t < TIMING_STEPS; ++t) {

@@ -152,7 +152,7 @@ import Testing
         for ppm in [150.0, -150, 300, -300, 1_000, -1_000, 2_000, -2_000] {
             let beaconSNR = abs(ppm) > 1_000 ? 20.0 : 0.0
             for (messageClass, snr) in [
-                (CYRINX_CONTROL_CLASS_BEACON, beaconSNR), (CYRINX_CONTROL_CLASS_CAPABILITY, 20.0)
+                (CYRINX_CONTROL_CLASS_BEACON, beaconSNR), (CYRINX_CONTROL_CLASS_CAPABILITY, 20.0),
             ] {
                 var outcome = Outcome()
                 for seed in 0..<4 {
@@ -169,8 +169,9 @@ import Testing
         }
     }
 
-    /// A steady tone as strong as the signal does not pass for motion. The first frequency is a carrier
-    /// whose two training signs differ, the case that misled an unweighted estimate.
+    /// A steady tone as strong as the signal decides neither the motion estimate nor the timing of the data.
+    /// The first frequency is a data carrier whose two training signs differ, the last falls on a pilot:
+    /// the two cases that misled an unweighted estimate.
     @Test func compactFrameIgnoresASteadyTone() throws {
         for frequency in [2_085.94, 3_000.0, 6_500.0] {
             var outcome = Outcome()

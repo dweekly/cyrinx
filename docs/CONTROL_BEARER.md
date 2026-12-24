@@ -189,6 +189,13 @@ carrier's say in measuring it is bounded, because a steady tone as strong as the
 signal otherwise passed for motion: 23 of 60 frames were then delivered, and 60
 of 60 now (simulated, 20 dB).
 
+The same bound applies to the pilots that time the data symbols. Without it, a
+tone on one of the 86 pilot carriers decided their timing and nearly every such
+frame was lost. Of 1,056 frames under tones from 1 to 14 kHz, 37 Hz apart (three
+frames each, 20 dB), 1,011 were delivered before and all of them now; with a
+tone four times the signal's level, 943 before and all of them now (simulated).
+In white noise and with a clock offset the bound changes nothing measurable.
+
 **What is not established.** The falling chirp has not been sent through air.
 The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
 night's recordings at one desk
