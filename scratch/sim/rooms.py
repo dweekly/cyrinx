@@ -7,11 +7,16 @@ from its own random direction. Both follow the microphone, so movement changes e
 own rate, as it would in a room.
 
 SIMULATED, and not a model of any particular room: walls absorb all frequencies equally, the
-speaker has one directivity figure for the whole band, and nothing distorts.
+speaker has one directivity figure for the whole band, and nothing distorts. By default speaker and
+microphone treat all frequencies alike; `devices` applies a measured pair's response instead.
 """
+import json
 from dataclasses import asdict, dataclass, replace
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 from channel import LEAD, SPEED, SR, TAIL, resample
 
@@ -20,7 +25,11 @@ TAIL_RATE = 4000       # later arrivals per second
 STEP = 0.0004          # metres the microphone may move between impulse responses
 ARC = 0.3              # metres: radius of the `arc` movement
 TAPS, PHASES = 48, 512
+PHONE = 0.14           # metres between the two microphones, about a phone's length
 BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
+# Speaker and microphone together, from sweeps with the phone against the laptop in one session (2026-06-11).
+DEVICES = {name: f"{name}_palmrest_stand_fan.json" for name in ("mac2pixel", "pixel2mac")}
+SOUNDINGS = Path(__file__).resolve().parents[1] / "hw20k/data/freqresp"
 NOISES = ("white", "pink", "babble", "clicks", "fan")
 
 
@@ -38,6 +47,8 @@ class Room:
     snr_db: float = 30.0
     ppm: float = 0.0
     seed: int = 0
+    devices: str = "flat"  # or a key of DEVICES
+    mics: int = 1          # 2 adds one PHONE away in a random direction, moving with the first
 
     def still(self):
         return replace(self, motion="still", speed=0.0)
@@ -120,6 +131,25 @@ def _fractional():
 _TABLE = _fractional()
 
 
+@lru_cache
+def device_filter(name, taps=1024):
+    """Minimum-phase filter with the pair's measured strength, averaged over 1 kHz.
+
+    The averaging removes most of the room's own ripple, and any narrow notch of the devices with it.
+    The measured phase is not used, because it holds the room and the flight time.
+    """
+    sounding = json.loads((SOUNDINGS / DEVICES[name]).read_text())
+    f, power = np.array(sounding["freqs_hz"]), 10 ** (np.array(sounding["H_mag_db"]) / 10)
+    running = np.concatenate([[0.0], np.cumsum(power)])
+    low, high = np.searchsorted(f, f - 500), np.searchsorted(f, f + 500)
+    size = 1 << 16
+    smooth = np.interp(np.fft.rfftfreq(size, 1 / SR), f, (running[high] - running[low]) / (high - low))
+    cepstrum = np.fft.irfft(0.5 * np.log(np.maximum(smooth, smooth.max() * 1e-9)), size)
+    cepstrum[1:size // 2] *= 2
+    cepstrum[size // 2 + 1:] = 0
+    return np.fft.irfft(np.exp(np.fft.rfft(cepstrum)), size)[:taps]
+
+
 class Response:
     """The room's impulse response with the microphone displaced by any small amount."""
 
@@ -170,18 +200,34 @@ def band_power(x):
 
 
 def render(wave, room, response=None):
-    """The capture. Transmission starts at sample LEAD; the direct sound follows by its flight time."""
+    """The capture, one column per microphone if there are two. Transmission starts at sample LEAD; the
+    direct sound follows by its flight time. Both microphones hear the same loudness of separate noise."""
     response = response or Response(room)
+    if room.devices != "flat":
+        wave = fftconvolve(np.asarray(wave, float), device_filter(room.devices))[:len(wave)]
     longest, early = response.length, TAPS // 2 - 1
     n = LEAD + len(wave) + longest + TAIL
     padded = np.concatenate([np.zeros(longest + LEAD), np.asarray(wave, float), np.zeros(longest + TAIL + TAPS)])
+    way = _rng(room, 34).normal(size=3)
+    places = [np.zeros(3), PHONE * way / np.linalg.norm(way)][:room.mics]
+    dry = np.stack([_dry(room, response, padded, place, longest + early, n) for place in places], axis=1)
+    first = LEAD + int(response.arrivals(places[0])[0].min())
+    level = np.sqrt(band_power(dry[first:first + len(wave), 0])) * 10 ** (-room.snr_db / 20)
+    for m in range(room.mics):
+        dry[:, m] += level * noise(room.noise, n, _rng(room, 33 if m == 0 else 35))
+    out = (dry * (0.5 / np.max(np.abs(dry)))).astype(np.float32)
+    return out if room.mics > 1 else out[:, 0]
+
+
+def _dry(room, response, padded, place, start, n):
+    """What a microphone displaced by `place` hears, without noise. Sample 0 is `start` into `padded`."""
     dry = np.zeros(n)
     # Knots close enough together that the microphone moves under STEP between them.
     fine = track(room, (np.arange(0, n + 1, 48) - LEAD) / SR)
     moved = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))])
     knots = max(1, int(np.ceil(moved[-1] / STEP)))
     if moved[-1] == 0:
-        dry = _filter(padded, response.at(np.zeros(3)), longest + early, n)
+        dry = _filter(padded, response.at(place), start, n)
     else:
         edges = np.unique(np.rint(np.interp(np.linspace(0, moved[-1], knots + 1), moved,
                                             np.arange(len(moved)) * 48.0)).astype(int))
@@ -192,13 +238,10 @@ def render(wave, room, response=None):
             b = edges[j + 1] if j + 1 < len(edges) else at
             fade = np.concatenate([(np.arange(a, at) - a) / max(at - a, 1), 1 - (np.arange(at, b) - at) / max(b - at, 1)])
             if b > a:
-                dry[a:b] += fade * _filter(padded, response.at(spot), longest + early + a, b - a)
+                dry[a:b] += fade * _filter(padded, response.at(spot + place), start + a, b - a)
     if room.ppm:
         dry = resample(dry, room.ppm)
-    first = LEAD + int(response.arrivals(np.zeros(3))[0].min())
-    level = np.sqrt(band_power(dry[first:first + len(wave)])) * 10 ** (-room.snr_db / 20)
-    out = dry + level * noise(room.noise, n, _rng(room, 33))
-    return (out * (0.5 / np.max(np.abs(out)))).astype(np.float32)
+    return dry
 
 
 def _filter(x, h, start, count):

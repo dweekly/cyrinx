@@ -13,7 +13,8 @@ does to the modem, using made-up echoes on a computer.
   strong as the direct sound, and the QPSK ones at 0.6. The same echoes standing still cost
   nothing.
 - **Movement that shifts everything together is much easier.** The desk profiles decoded at
-  10 cm/s when the direct sound and echo moved alike, and failed at 30 cm/s, a slow walk.
+  30 cm/s, a slow walk, when the direct sound and echo moved alike. Until the wider clock search of
+  #278, merged the same day, they decoded at 10 cm/s and failed at 30.
 - **Small swaying was fine.** An echo swaying by about 1.6 mm each way, once a second, cost
   the desk profiles nothing. At about 5 mm, all but the narrow QPSK profile lost some frames.
 - **The timing rule merged in PR 231 held up.** It decoded all but two of the 1,060 frames that
@@ -63,7 +64,7 @@ third of a wavelength at 10 kHz and two thirds at 20 kHz, taking sound as 343 m/
 The cause is that **the receiver measures the channel once and holds it through the frame**. The
 next section tests that directly.
 
-Every failure was attributed to movement: 718 of 2,100 conditions lost data, and each
+Every failure was attributed to movement: 628 of 2,100 conditions lost data (718 before #278), and each
 decoded once its movement was removed. All conditions without movement decoded.
 
 The clock-corrected receiver decoded more whole frames than the released one on every profile
@@ -71,11 +72,11 @@ The clock-corrected receiver decoded more whole frames than the released one on 
 
 | Profile | Released | Clock-corrected | Of |
 | --- | --- | --- | --- |
-| 2 | 191 | 228 | 420 |
-| 11 | 218 | 317 | 420 |
-| 12 | 196 | 274 | 420 |
-| 13 | 203 | 273 | 420 |
-| 14 | 239 | 327 | 420 |
+| 2 | 191 | 246 | 420 |
+| 11 | 218 | 341 | 420 |
+| 12 | 196 | 295 | 420 |
+| 13 | 203 | 294 | 420 |
+| 14 | 239 | 351 | 420 |
 
 Profile 2 uses the released receiver, so its row shows a possible gain. This is not a case for
 switching it: these conditions are not a sample of real rooms, and profile 2 is registered
