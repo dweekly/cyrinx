@@ -24,14 +24,17 @@ cyrinx_abi_status_t cyrinx_test_stream_rx_create_shapes(const cyrinx_profile_v2_
     return cyrinx_internal_stream_rx_create_shapes(each, count, config, NULL, out_rx);
 }
 
-void cyrinx_test_bulk_choice(const double *heard_db, const double *share_ok, uint32_t count,
-                             uint32_t *profiles) {
+void cyrinx_test_bulk_choice(const double *heard_db, const double *share_ok, uint32_t count, bool *dense) {
     cyrinx_bulk_choice_t choice = {0};
     for (uint32_t i = 0; i < count; i++) {
         cyrinx_bulk_choice_heard(&choice, heard_db[i]);
-        profiles[i] = cyrinx_bulk_choice_profile(&choice);
-        const uint32_t total = profiles[i] == CYRINX_BULK_CHOICE_DENSE ? 23u : 11u;
-        const double share = profiles[i] == CYRINX_BULK_CHOICE_DENSE ? share_ok[i] : 1.0;
-        cyrinx_bulk_choice_received(&choice, profiles[i], (uint32_t)(share * total), total);
+        dense[i] = cyrinx_bulk_choice_dense(&choice);
+        const uint32_t total = dense[i] ? 47u : 11u;
+        const double share = dense[i] ? share_ok[i] : 1.0;
+        cyrinx_bulk_choice_received(&choice, dense[i] ? 16u : 14u, (uint32_t)(share * total), total);
     }
+}
+
+uint32_t cyrinx_test_bulk_choice_profile(bool dense, uint32_t blocks, uint32_t frames) {
+    return cyrinx_bulk_choice_profile(dense, blocks, frames);
 }

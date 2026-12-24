@@ -6,12 +6,22 @@
  * phones in a garage lost nothing on the dense signal at 16 dB with one microphone, nor at 12 dB on each
  * of two, which together read about 15. */
 #define DENSE_FROM_DB 15.0
-/* A dense frame beats a robust one with only a quarter of its blocks, but the rest then takes another
+/* A dense frame beats a sturdy one with only a quarter of its blocks, but the rest then takes another
  * turn: in the same rooms stepping down below half was faster than below a third or a quarter. The step
  * down is large, because a failed frame costs more than a slow one; the way back is slow. */
 #define STEP_DOWN_DB 4.0
 #define STEP_UP_DB 0.5
 #define MOST_CORRECTION_DB 12.0
+
+#define STURDY_LONG 14u
+#define STURDY_SHORT 17u
+#define DENSE_LONG 16u
+#define DENSE_SHORT 18u
+#define STURDY_SHORT_BLOCKS 3u
+#define DENSE_SHORT_BLOCKS 12u
+/* Two short frames (1.4 or 1.7 s each) and the silence between them take less time than one long one (4.2 or
+ * 4.5 s); three do not. */
+#define SHORTS_WORTH_A_LONG 2u
 
 void cyrinx_bulk_choice_heard(cyrinx_bulk_choice_t *choice, double effective_snr_db) {
     if (isfinite(effective_snr_db)) {
@@ -20,10 +30,8 @@ void cyrinx_bulk_choice_heard(cyrinx_bulk_choice_t *choice, double effective_snr
     }
 }
 
-uint32_t cyrinx_bulk_choice_profile(const cyrinx_bulk_choice_t *choice) {
-    return choice->measured && choice->path_db + choice->correction_db >= DENSE_FROM_DB
-               ? CYRINX_BULK_CHOICE_DENSE
-               : CYRINX_BULK_CHOICE_ROBUST;
+bool cyrinx_bulk_choice_dense(const cyrinx_bulk_choice_t *choice) {
+    return choice->measured && choice->path_db + choice->correction_db >= DENSE_FROM_DB;
 }
 
 void cyrinx_bulk_choice_received(cyrinx_bulk_choice_t *choice, uint32_t profile_id, uint32_t ok,
@@ -32,10 +40,19 @@ void cyrinx_bulk_choice_received(cyrinx_bulk_choice_t *choice, uint32_t profile_
         return;
     }
     double step = 0.0;
-    if (profile_id == CYRINX_BULK_CHOICE_DENSE) {
+    if (profile_id == DENSE_LONG || profile_id == DENSE_SHORT) {
         step = ok == total ? STEP_UP_DB : 2u * (uint64_t)ok < total ? -STEP_DOWN_DB : 0.0;
-    } else if (profile_id == CYRINX_BULK_CHOICE_ROBUST && ok == total) {
+    } else if ((profile_id == STURDY_LONG || profile_id == STURDY_SHORT) && ok == total) {
         step = STEP_UP_DB; /* so that a bad moment does not rule the dense signal out for good */
     }
     choice->correction_db = fmin(fmax(choice->correction_db + step, -MOST_CORRECTION_DB), MOST_CORRECTION_DB);
+}
+
+uint32_t cyrinx_bulk_choice_profile(bool dense, uint32_t blocks, uint32_t frames) {
+    const uint32_t in_short = dense ? DENSE_SHORT_BLOCKS : STURDY_SHORT_BLOCKS;
+    const uint32_t shorts = frames < SHORTS_WORTH_A_LONG ? frames : SHORTS_WORTH_A_LONG;
+    if (blocks <= shorts * in_short) {
+        return dense ? DENSE_SHORT : STURDY_SHORT;
+    }
+    return dense ? DENSE_LONG : STURDY_LONG;
 }

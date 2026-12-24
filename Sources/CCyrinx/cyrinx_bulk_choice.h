@@ -1,33 +1,36 @@
-/* Which bulk signal to ask the other device for: robust QPSK (desk profile 14, 11 blocks a frame) or
- * 16-QAM (desk profile 16, 47 blocks in about the same time). Experimental; nothing calls it yet.
+/* Which bulk signal to use, among desk profiles 14, 16, 17 and 18. Experimental; nothing calls it yet.
  *
- * The device that will receive decides, because only it hears that direction. It starts from the
- * effective_snr_db of the last control burst it heard, and corrects itself from what then arrives:
- * where rooms and devices differ from the simulated ones the thresholds came from, the correction
- * takes over. Plain arithmetic on a caller-owned struct; not thread-safe. */
+ * There are two decisions, made by different devices. The one that will receive decides between a sturdy
+ * signal (QPSK, 14 and 17) and a dense one (16-QAM, 16 and 18), because only it hears that direction. It
+ * starts from the effective_snr_db of the last control burst it heard, and corrects itself from what then
+ * arrives: where rooms and devices differ from the simulated ones the thresholds came from, the
+ * correction takes over. The one that sends then picks the length, from what it has left to send.
+ * Plain arithmetic on a caller-owned struct; not thread-safe. */
 #ifndef CYRINX_BULK_CHOICE_H
 #define CYRINX_BULK_CHOICE_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CYRINX_BULK_CHOICE_ROBUST 14u
-#define CYRINX_BULK_CHOICE_DENSE 16u
-
 typedef struct cyrinx_bulk_choice {
     double path_db;       /* the last measurement */
-    double correction_db; /* learned from frames of the dense profile */
+    double correction_db; /* learned from the frames that arrived */
     bool measured;
 } cyrinx_bulk_choice_t; /* zero-initialize for each peer */
 
 /* A control burst from the peer was read; NaN and infinities are ignored. */
 void cyrinx_bulk_choice_heard(cyrinx_bulk_choice_t *choice, double effective_snr_db);
 
-/* The profile to ask for. Without a measurement, the robust one. */
-uint32_t cyrinx_bulk_choice_profile(const cyrinx_bulk_choice_t *choice);
+/* Whether to ask the peer for the dense signal. Without a measurement, no. */
+bool cyrinx_bulk_choice_dense(const cyrinx_bulk_choice_t *choice);
 
-/* A bulk frame from the peer ended: `ok` of its `total` blocks passed their check. */
+/* A bulk frame from the peer ended: `ok` of its `total` blocks passed their check. Other profiles than
+ * the four are ignored. */
 void cyrinx_bulk_choice_received(cyrinx_bulk_choice_t *choice, uint32_t profile_id, uint32_t ok,
                                  uint32_t total);
+
+/* Sender. The profile for the next frame when the peer asked for `dense` or not, `blocks` blocks are left
+ * to send and this turn has room for `frames` more frames, this one included. */
+uint32_t cyrinx_bulk_choice_profile(bool dense, uint32_t blocks, uint32_t frames);
 
 #endif

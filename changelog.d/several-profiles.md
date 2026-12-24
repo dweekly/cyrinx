@@ -8,3 +8,8 @@
   in one garage they lost nothing except one frame under a burst of outside
   noise. Nothing uses them by default
   ([docs/DESK_PROFILES.md](/docs/DESK_PROFILES.md)).
+- **A rule for which sound to use next**, internal and not used yet. The device
+  that listens asks for a sturdy or a dense sound, from how good the path is
+  (now measured over both microphones) and from what arrives; the device that
+  sends picks the short or the long one. In simulated rooms choosing between
+  profiles 14 and 16 cut the time for a 10.8 KB message from 23.9 to 17.9 s.
