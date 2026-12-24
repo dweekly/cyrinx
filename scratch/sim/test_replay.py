@@ -20,9 +20,8 @@ def true_response():
     return h
 
 
-@pytest.fixture(scope="module")
-def folder(tmp_path_factory):
-    where = tmp_path_factory.mktemp("matrix")
+def record(where, noise):
+    """A recording folder. `noise` is the strength of the white noise at each of the two microphones."""
     frames, waves, at = [], [], 0
     for pid in (14, 12):
         wave, payload = core().encode(pid, 5)
@@ -36,13 +35,18 @@ def folder(tmp_path_factory):
     np.savez(where / "tx-mac.npz", **{k: v.astype(np.float32) for k, v in chunks.items()})
     sent = np.concatenate([np.zeros(IDLE * SR + 777), mono, np.zeros(SR), sweeps.mean(axis=1), np.zeros(2 * SR)])
     heard = resample(np.convolve(sent, true_response()), PPM)
-    heard += 1e-3 * np.random.default_rng(1).normal(size=len(heard))
-    np.stack([heard * 32767, heard * 32767], 1).astype("<i2").tofile(where / "seg-mac.rx-pixel.pcm")
+    heard = heard[:, None] + np.random.default_rng(1).normal(size=(len(heard), 2)) * noise
+    np.rint(heard * 32767).astype("<i2").tofile(where / "seg-mac.rx-pixel.pcm")
     segment = dict(tx="mac", receivers=["pixel"], idle_s=IDLE, chunks=[
         dict(kind="frames", frames=frames),
         dict(kind="sweeps", offsets=[i * (3 * SR + len(gap)) for i in range(3)], names=["ch0", "ch1", "both"])])
     (where / "record.json").write_text(json.dumps(dict(segments=[segment])))
     return where
+
+
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory):
+    return record(tmp_path_factory.mktemp("matrix"), (1e-3, 1e-3))
 
 
 def test_the_path_and_the_clock_are_recovered(folder):
@@ -62,7 +66,9 @@ def test_the_prediction_has_the_level_of_the_recording(folder):
     link = next(links(folder))
     frame = link["frames"][1]
     real = link["heard"][frame["start"]:frame["start"] + len(frame["wave"])]
-    guess = predict(link, frame["wave"], 0)[replay.LEAD:replay.LEAD + len(frame["wave"])]
+    guess = predict(link, frame["wave"], 0)
+    assert len(guess) == sum(replay.CROP) + len(frame["wave"])
+    guess = guess[replay.CROP[0]:-replay.CROP[1]]
     assert guess.shape == real.shape == (len(frame["wave"]), 2)
     assert 20 * np.log10(np.std(guess) / np.std(real)) == pytest.approx(0, abs=0.5)
 
@@ -74,3 +80,15 @@ def test_simulated_and_recorded_frames_agree(folder, tmp_path):
     assert len(rows) == 6 and all(r["evidence_class"] == "simulated:measured-channel" for r in rows)
     for r in rows:
         assert r["real"] == r["blocks"] and np.mean(r["simulated"]) >= WORKS * r["blocks"]
+        assert r["real_repeats"] == [r["blocks"]] * replay.REPEATS
+
+
+def test_a_microphone_in_too_much_noise_fails_in_both(tmp_path):
+    """The second microphone is lost in noise, so the replay must predict failure there and only there."""
+    out = tmp_path / "rows.jsonl"
+    replay.check(record(tmp_path, (1e-3, 0.1)), out)
+    rows = [json.loads(line) for line in out.read_text().splitlines()[1:]]
+    for r in (r for r in rows if r["profile"] == 12 and r["mic"] != "0+1"):
+        works = r["mic"] == "0"
+        assert (r["real"] >= WORKS * r["blocks"]) == works
+        assert (np.mean(r["simulated"]) >= WORKS * r["blocks"]) == works

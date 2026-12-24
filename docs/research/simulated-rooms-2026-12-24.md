@@ -70,8 +70,8 @@ An outside review (Astra 6.3) and follow-up runs on the same recording found:
 
 - **Simulated frames were given more silence around them than real ones** (14,400 samples before the
   frame against 3,072). With the same crop, 57 of 60 distinct rows agree, not 59, and the average
-  error in blocks is unchanged (6.2 against 6.3 points). The committed code still has the longer
-  lead-in, so that it reproduces the table above.
+  error in blocks is unchanged (6.2 against 6.3 points). The table above came from the code at
+  `d89c4c0`. The code now crops both alike.
 - **Chance explains much of the error on marginal links.** Real frames were decoded again with added
   noise 30 dB below the room's own, six times each. Pixel to Moto on profile 11 gave 17, 3, 0, 12,
   19 and 0 blocks of 21; the untouched recording gave 3. One count on a weak link means little.
