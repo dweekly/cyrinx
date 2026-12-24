@@ -1,0 +1,31 @@
+{
+  "evidence_class": "simulated:synthetic",
+  "breaks": [
+    {"name": "slow echo loses 16-QAM", "profile": 12, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.4, "speed": 0.003}], "snr_db": 30},
+    {"name": "slow echo loses 16-QAM with the longer guard", "profile": 13, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.4, "speed": 0.003}], "snr_db": 30},
+    {"name": "slow echo loses wide QPSK", "profile": 11, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.6, "speed": 0.003}], "snr_db": 30},
+    {"name": "slow echo loses narrow QPSK", "profile": 14, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.6, "speed": 0.003}], "snr_db": 30},
+    {"name": "slow echo loses the short-guard profile", "profile": 2, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0}, {"delay": 120, "gain": 0.4, "speed": 0.003}], "snr_db": 30},
+    {"name": "hand-sized sway loses 16-QAM", "profile": 12, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.6, "sway": 0.1}], "snr_db": 30},
+    {"name": "walking-pace Doppler alone loses 16-QAM", "profile": 12, "seed": 1, "stage": "movement",
+     "paths": [{"delay": 0, "speed": 0.3}], "snr_db": 30}
+  ],
+  "survives": [
+    {"name": "the same echo standing still", "profile": 12, "seed": 1,
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.4}], "snr_db": 30},
+    {"name": "a weak moving echo", "profile": 12, "seed": 1,
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.1, "speed": 0.01}], "snr_db": 30},
+    {"name": "Doppler alone at 10 cm/s", "profile": 12, "seed": 1,
+     "paths": [{"delay": 0, "speed": 0.1}], "snr_db": 30},
+    {"name": "sway of a millimetre and a half", "profile": 12, "seed": 1,
+     "paths": [{"delay": 0}, {"delay": 480, "gain": 0.6, "sway": 0.01}], "snr_db": 30},
+    {"name": "direct sound 0.7 of an echo 10.2 ms later, the garage pattern", "profile": 12, "seed": 1,
+     "paths": [{"delay": 0, "gain": 0.7}, {"delay": 490}], "snr_db": 25}
+  ]
+}
