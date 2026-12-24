@@ -108,7 +108,7 @@ per-block CRC covers it, so it has no CRC of its own):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 2 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
+| 0 | version 2 \| type 9 (data) or 10 (fill: filler, accepted but no longer sent) |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |

@@ -124,7 +124,7 @@ import Testing
         link.inject(
             1,
             control: makeAnnounce(tag: tag, id: direction | 1, length: 300, digest: digestPrefix(message)))
-        let fill = [0x1A] + [UInt8](repeating: 0x33, count: Self.blockBytes - 1)
+        let fill = [0x2A] + [UInt8](repeating: 0x33, count: Self.blockBytes - 1)
         link.inject(1, blocks: makeBlocks(tag: tag, id: direction | 1, message: message) + [fill, fill])
         link.drainMailboxes()
         #expect(link.claimed[1] == [message])
