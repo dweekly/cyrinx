@@ -349,9 +349,9 @@ static const registry_row g_registry[] = {
      2048, 96, 48000, 64, 96, 0.18, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
     {10, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_64QAM, CYRINX_CODE_RATE_5_6, 1100.0, 23000.0,
      2048, 96, 48000, 16, 64, 0.13, 3.3, 2000.0, 16000.0, SCRAMBLED, RELEASED},
-    /* 11 to 15. Desk profiles (docs/DESK_PROFILES.md): long guards for a room's
+    /* 11 to 16. Desk profiles (docs/DESK_PROFILES.md): long guards for a room's
      * late echo, scrambled, decoded by the clock-corrected receiver. The
-     * geometry, amplitude, clip and chirp of each are those of a 2026-11-30
+     * geometry, amplitude, clip and chirp of 11 to 15 are those of a 2026-11-30
      * ladder cell (scratch/garage/ladder.py). All experimental. */
     /* 11. Desk QPSK: QPSK r1/2, 300 to 23000 Hz, CP 4096 (ladder qpsk-full-g85). */
     {11, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_QPSK, CYRINX_CODE_RATE_1_2, 300.0, 23000.0,
@@ -367,13 +367,16 @@ static const registry_row g_registry[] = {
      8192, 8192, 48000, 8, 10, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED},
     /* 15. Desk 16-QAM, narrow band: 300 to 17000 Hz, CP 8192 (uplink 16qam-full-g171). */
     {15, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_1_2, 300.0, 17000.0,
-     8192, 8192, 48000, 8, 10, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED}};
+     8192, 8192, 48000, 8, 10, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED},
+    /* 16. Desk 16-QAM, narrow band, fast: r2/3, CP 4096, 15 symbols (between two phones, 2026-12-24). */
+    {16, CYRINX_CLASSIFICATION_EXPERIMENTAL, CYRINX_MODULATION_16QAM, CYRINX_CODE_RATE_2_3, 300.0, 17000.0,
+     8192, 4096, 48000, 8, 15, 0.5, 3.3, 2000.0, 16000.0, SCRAMBLED, CLOCK_CORRECTED}};
 
 #define CYRINX_REGISTRY_COUNT (sizeof(g_registry) / sizeof(g_registry[0]))
 _Static_assert(CYRINX_REGISTRY_V2_COUNT == 2 * CYRINX_REGISTRY_V1_COUNT,
                "every v1 profile has a scrambled twin");
-_Static_assert(CYRINX_REGISTRY_COUNT == CYRINX_REGISTRY_V2_COUNT + 5u,
-               "five desk profiles follow the v2 view");
+_Static_assert(CYRINX_REGISTRY_COUNT == CYRINX_REGISTRY_V2_COUNT + 6u,
+               "six desk profiles follow the v2 view");
 
 size_t cyrinx_profile_get_count(void) {
     return CYRINX_REGISTRY_V1_COUNT;
