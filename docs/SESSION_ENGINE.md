@@ -304,8 +304,11 @@ zero). Connection ids are unique within an epoch.
 - **Close.** `DISCONNECT` on an `establishing` connection commits `closing`
   and `closed` together and sends nothing. On an `active` one it commits
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at
-  its `TX_DONE`; if no turn comes within one lease plus latency plus a
-  control airtime, it commits `closed` without telling the peer. A received
+  its `TX_DONE`; if no turn comes within one lease plus latency plus two
+  control airtimes, it commits `closed` without telling the peer. A receipt
+  owed goes first and `CLOSE` waits until it can have been decoded, with a
+  longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt
+  owed at a graceful close"). A received
   `CLOSE` from the peer, to us, with the association id commits `closed`
   (`REMOTE_CLOSE`).
   `STOP` commits the connection `closing`, then `closed` (`TRANSPORT_STOPPED`), in the
