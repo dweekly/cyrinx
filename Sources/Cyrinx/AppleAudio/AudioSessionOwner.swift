@@ -40,24 +40,16 @@
             /// From its first attempt until its release: events concern the link even between
             /// two attempts, while it holds nothing.
             var engaged = false
-            /// The last interruption since the link's audio ran, or `ended(resume: true)` after
-            /// a media reset. An attempt uses up the permission to resume.
-            var interruption = StreamAudioInterruption.none
-            /// Media services were lost and have not come back.
-            var mediaLost = false
+            /// An interruption began since the link's audio ran, and has not ended.
+            var interrupted = false
+            /// An interruption ended with the hint to resume, or media services were reset. The
+            /// next attempt uses this up.
+            var mayResume = false
+            /// An interruption ended without that hint: only the caller starts the link again.
+            var needsCaller = false
             /// The caller starts the link, so an interruption known by then does not stop it.
             var callerStarts = false
             var handler: @Sendable (SessionEvent) -> Void
-
-            var mayAcquire: Bool {
-                callerStarts || !mediaLost && [.none, .ended(resume: true)].contains(interruption)
-            }
-
-            /// What the link waits for, while it holds nothing.
-            var waitsFor: StreamAudioInterruption {
-                if hold == .held { return .none }
-                return mediaLost && interruption != .ended(resume: false) ? .active : interruption
-            }
         }
 
         private struct State {
@@ -66,11 +58,28 @@
             /// What the held claims share.
             var settings: Settings?
             var route: SessionRouteSignature?
+            /// Media services were lost and have not come back: nothing can start.
+            var mediaLost = false
             /// The thread inside `operations`.
             var operating: UInt?
+            /// A claim ended during this operation. If none is left the session is deactivated.
+            var claimEnded = false
 
-            func inUse(except id: Int) -> Bool {
+            func inUse(except id: Int?) -> Bool {
                 links.contains { $0.key != id && $0.value.hold == .held }
+            }
+
+            /// What a link waits for, while it holds nothing.
+            func interruption(_ id: Int) -> StreamAudioInterruption {
+                guard let link = links[id], link.engaged, link.hold != .held else { return .none }
+                if link.needsCaller { return .ended(resume: false) }
+                if link.interrupted || mediaLost { return .active }
+                return link.mayResume ? .ended(resume: true) : .none
+            }
+
+            func mayAcquire(_ id: Int) -> Bool {
+                guard let link = links[id], !mediaLost else { return false }
+                return link.callerStarts || !link.interrupted && !link.needsCaller
             }
 
             /// Changes every engaged link.
@@ -92,6 +101,8 @@
         struct Grant {
             var state: SessionState
             var report: AudioSessionReport
+            /// The link held a claim already.
+            var renewed: Bool
         }
 
         let control: any AudioSessionControl
@@ -118,22 +129,23 @@
             let handlers = state.withLock { state -> [@Sendable (SessionEvent) -> Void] in
                 switch event {
                 case .interruptionBegan:
-                    // A link already told to wait for its caller still does.
                     state.takeAway {
-                        if $0.interruption != .ended(resume: false) { $0.interruption = .active }
+                        $0.interrupted = true
+                        $0.mayResume = false
                     }
                 case .interruptionEnded(let resume):
                     state.concern {
-                        if $0.interruption == .active { $0.interruption = .ended(resume: resume) }
+                        guard $0.interrupted else { return }
+                        $0.interrupted = false
+                        if resume { $0.mayResume = true } else { $0.needsCaller = true }
                     }
                 case .mediaServicesLost:
-                    state.takeAway { $0.mediaLost = true }
+                    state.mediaLost = true
+                    state.takeAway { _ in }
                 case .mediaServicesReset:
                     // An interruption still has to end, and with the hint to resume.
-                    state.takeAway {
-                        $0.mediaLost = false
-                        if $0.interruption == .none { $0.interruption = .ended(resume: true) }
-                    }
+                    state.mediaLost = false
+                    state.takeAway { $0.mayResume = true }
                 case .routeChanged: break
                 }
                 return state.links.values.map(\.handler)
@@ -145,7 +157,7 @@
 
         /// The interruption this link waits for or was resumed by; `none` while it holds a claim.
         func interruption(_ id: Int) -> StreamAudioInterruption {
-            state.withLock { $0.links[id]?.waitsFor ?? .none }
+            state.withLock { $0.interruption(id) }
         }
 
         /// The caller starts the link, whatever an interruption said about resuming. The link
@@ -153,7 +165,8 @@
         func forgetInterruption(_ id: Int) {
             state.withLock {
                 $0.links[id]?.callerStarts = true
-                if case .ended = $0.links[id]?.interruption { $0.links[id]?.interruption = .none }
+                $0.links[id]?.needsCaller = false
+                $0.links[id]?.mayResume = false
             }
         }
 
@@ -162,8 +175,9 @@
         func confirmRunning(_ id: Int) -> Bool {
             state.withLock {
                 guard $0.links[id]?.hold == .held else { return false }
-                $0.links[id]?.interruption = .none
-                $0.links[id]?.mediaLost = false
+                $0.links[id]?.interrupted = false
+                $0.links[id]?.mayResume = false
+                $0.links[id]?.needsCaller = false
                 $0.links[id]?.callerStarts = false
                 return true
             }
@@ -179,7 +193,14 @@
             state.withLock { $0.operating = Self.thread }
         }
 
+        /// Deactivates the session if its last claim ended meanwhile, so other apps' audio may
+        /// resume.
         private func endOperation() {
+            let unused = state.withLock { state -> Bool in
+                defer { state.claimEnded = false }
+                return state.claimEnded && !state.inUse(except: nil)
+            }
+            if unused { try? control.setActive(false) }
             state.withLock { $0.operating = nil }
             operations.unlock()
         }
@@ -199,18 +220,17 @@
             let before = state.withLock { state -> State in
                 let before = state
                 state.links[id]?.engaged = true
-                if state.links[id]?.mayAcquire == true {
+                if state.mayAcquire(id) {
                     state.links[id]?.hold = .acquiring
-                    if state.links[id]?.interruption == .ended(resume: true) {
-                        state.links[id]?.interruption = .none
-                    }
+                    state.links[id]?.mayResume = false
                 }
                 return before
             }
             let held = before.links[id]?.hold == .held
+            let shared = before.inUse(except: id)
             var active = held
             do throws(StreamAudioError) {
-                if before.inUse(except: id) {
+                if shared {
                     guard before.settings == wanted else {
                         throw .audioSession(
                             call: "share the session", message: "another link is using it with other settings"
@@ -223,7 +243,9 @@
                         try AudioSessionPolicy.verify(granted)
                         try hold(id)
                         let steps = ["joined the session another link configured"]
-                        return Grant(state: granted, report: AudioSessionPolicy.report(granted, steps: steps))
+                        return Grant(
+                            state: granted, report: AudioSessionPolicy.report(granted, steps: steps),
+                            renewed: held)
                     }
                 }
                 try checkNotInterrupted(id)
@@ -234,9 +256,11 @@
                     activated: { active = true })
                 try hold(id, configured: (wanted, SessionRouteSignature(granted)))
                 tellOthers(id, route: SessionRouteSignature(granted))
-                return Grant(state: granted, report: report)
+                return Grant(state: granted, report: report, renewed: held)
             } catch {
                 giveUp(id, active: active)
+                // A repair that failed half way may have changed the route all the same.
+                if shared, held { tellOthers(id, route: SessionRouteSignature(control.state())) }
                 throw error
             }
         }
@@ -273,38 +297,33 @@
         }
 
         /// Ends a claim that did not lead to running audio. The link stays engaged, so during an
-        /// interruption it waits for the end. Deactivates the session if this was its last use.
+        /// interruption it waits for the end. `active`: the link may have activated the session.
         private func giveUp(_ id: Int, active: Bool) {
-            let last = state.withLock { state -> Bool in
-                state.links[id]?.hold = .none
-                state.links[id]?.callerStarts = false
-                return !state.inUse(except: id)
+            state.withLock {
+                $0.links[id]?.hold = .none
+                $0.links[id]?.callerStarts = false
+                if active { $0.claimEnded = true }
             }
-            if active, last { try? control.setActive(false) }
         }
 
         /// Gives the session back but stays interested in the interruption that prevented a start.
         func yield(_ id: Int) {
-            if isNested { return giveUp(id, active: false) }
-            beginOperation()
-            defer { endOperation() }
-            giveUp(id, active: holds(id))
-        }
-
-        /// Gives a claim up. The last one held deactivates the session, so other apps' audio may
-        /// resume. Stop IO first.
-        func release(_ id: Int) {
-            // Whoever is inside `operations` holds the session or is giving it back, and
-            // deactivates it when nobody else is left.
             let nested = isNested
             if !nested { beginOperation() }
             defer { if !nested { endOperation() } }
-            let last = state.withLock { state -> Bool in
-                guard let link = state.links[id] else { return false }
+            giveUp(id, active: holds(id))
+        }
+
+        /// Gives a claim up, and forgets what the link waited for. Stop IO first.
+        func release(_ id: Int) {
+            let nested = isNested
+            if !nested { beginOperation() }
+            defer { if !nested { endOperation() } }
+            state.withLock { state in
+                guard let link = state.links[id] else { return }
                 state.links[id] = Link(handler: link.handler)
-                return link.hold == .held && !state.inUse(except: id)
+                if link.hold == .held { state.claimEnded = true }
             }
-            if last, !nested { try? control.setActive(false) }
         }
     }
 #endif

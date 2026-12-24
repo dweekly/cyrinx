@@ -137,6 +137,8 @@
                 hasRun = false
             }
             let grant = try owner.acquire(claim, settings, repairs: hasRun)
+            // The claim may have been lost since it was looked at above.
+            if !grant.renewed { hasRun = false }
             report = grant.report
             route = SessionRouteSignature(grant.state)
             return grant.state
