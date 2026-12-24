@@ -183,7 +183,11 @@ worker thread:
   frame a gap cut short is therefore no frame, as with one receiver.
 - A receiver treats an undecodable chirp inside a frame it delivered as that
   frame's echo. The link applies the same rule when the other receiver
-  delivered the frame, and such a chirp does not hold carrier sense.
+  delivered the frame.
+- Carrier sense ignores a pending chirp in two cases: it lies between the start
+  of a frame the other receiver read and that frame's data, or it is this
+  endpoint's own transmission heard back. Any other pending chirp of either
+  receiver holds the channel.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
 once. The capture callback copies its samples into a second ring; it still does
