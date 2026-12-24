@@ -33,6 +33,7 @@
 #include "cyrinx/cyrinx_bulk.h"
 #include "cyrinx/cyrinx_fft.h"
 #include "cyrinx/cyrinx_rs16.h"
+#include "cyrinx_control_rx_internal.h"
 #include "cyrinx_control_wire.h"
 
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "64-bit atomics must be lock-free");
@@ -1176,6 +1177,25 @@ cyrinx_abi_status_t cyrinx_control_rx_drain(cyrinx_control_rx_t *rx, cyrinx_cont
     rx->event_head = (rx->event_head + 1u) % rx->max_events;
     rx->event_count--;
     return CYRINX_STATUS_OK;
+}
+
+bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_t *out_start,
+                                          uint64_t *out_awaited) {
+    if (rx->state == CYRINX_CONTROL_RX_STATE_SEARCHING) {
+        return false;
+    }
+    uint64_t start = rx->detect;
+    *out_awaited = 0;
+    if (rx->state !=
+        CYRINX_CONTROL_RX_STATE_REFINING) { /* located: an untimed channel copies the timed one */
+        *out_awaited = rx->class_index < rx->class_count ? rx->class_frame[rx->class_index] : UINT64_MAX;
+        start = rx->start[0];
+        if (rx->channels == 2 && rx->start[1] < start) {
+            start = rx->start[1];
+        }
+    }
+    *out_start = start;
+    return true;
 }
 
 cyrinx_abi_status_t cyrinx_control_rx_snapshot(const cyrinx_control_rx_t *rx,
