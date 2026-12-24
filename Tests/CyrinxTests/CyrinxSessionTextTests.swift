@@ -25,9 +25,11 @@ private func textLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> M
     try MessageLink(seed: seed, faults: faults) { _, config in withTexts(&config) }
 }
 
+/// The bound on a text's airtime is generous, so a turn taken for one would hold other messages too.
 private func speakingLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> MessageLink {
     try MessageLink(seed: seed, faults: faults) { _, config in
         withTexts(&config)
+        config.text_airtime_ticks = 4500
         config.association_flags |= CYRINX_SESSION_SPEAK_UP
     }
 }
@@ -247,6 +249,7 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
                     $0.tick > link.establishedAt && $0.state != CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
                 }?.tick ?? .max
             endedEarly += ended == .max ? 0 : 1
+            #expect(unlentAcknowledgements(link) == 0, "seed \(seed)")
             // Speaking up trades that rule for a quicker answer.
             #expect(
                 speaking || link.air.overlappingFrames(from: link.establishedAt, until: ended).isEmpty,
@@ -278,10 +281,47 @@ extension CyrinxSessionTextTests {
         return Quiet(id: link.send(node, message, reliable: true).handle, node: node, at: at)
     }
 
+    /// Acknowledgements a responder sent although no turn had been lent since its last return: the
+    /// initiator would take one for the answer to a turn it handed over (composed_after_data).
+    fileprivate func unlentAcknowledgements(_ link: MessageLink) -> Int {
+        var (lent, count) = ([false, false], 0)
+        for frame in link.air.frames {
+            switch wireType(frame.bytes) {
+            case 4: lent[1 - frame.sender] = true
+            case 6: lent[frame.sender] = false
+            case 8 where !lent[frame.sender] && grantee(link) == frame.sender: count += 1
+            default: break
+            }
+        }
+        return count
+    }
+
+    /// The node that never grants.
+    private func grantee(_ link: MessageLink) -> Int? {
+        link.air.frames.first { wireType($0.bytes) == 4 }.map { 1 - $0.sender }
+    }
+
+    @Test("A text on its last round is not spent on speaking up: it asks for a turn and goes in that")
+    func keepsARound() throws {
+        let link = try MessageLink(seed: 15) { _, config in
+            withTexts(&config)
+            config.association_flags |= CYRINX_SESSION_SPEAK_UP
+            config.max_rounds = 1
+        }
+        let sent = try quietThenSend(link, [5])
+        link.run(until: link.air.now + 200_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        let after = link.air.frames.filter { $0.start >= sent.at }.map { wireType($0.bytes) }
+        #expect(after.prefix(3) == [6, 4, 11])
+    }
+
     @Test("Once quiet, a responder that may speak up sends its text without waiting for a turn")
     func speaksUp() throws {
         let link = try speakingLink(seed: 12)
         let sent = try quietThenSend(link, [1, 2, 3])
+        link.run(until: link.air.now + 100) { false }
+        #expect(link.transfer(sent.node, sent.id)?.state == CYRINX_SESSION_TRANSFER_RENDERING.rawValue)
+        #expect(link.transfer(sent.node, sent.id)?.message_id != 0)
         link.run(until: link.air.now + 60_000) { link.settled }
         #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
         #expect(link.claimed[1 - sent.node] == [[1, 2, 3]])

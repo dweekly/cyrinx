@@ -276,13 +276,15 @@ zero). Connection ids are unique within an epoch.
   a receipt and one text, and a return says when no more than that is waiting.
   The initiator offers an idle turn every
   `idle_poll_ticks`.
-- **Speaking up.** Off unless both endpoints set `CYRINX_SESSION_SPEAK_UP`,
-  which needs short texts. After a return that said nothing is waiting, a
+- **Speaking up.** Off by default. `CYRINX_SESSION_SPEAK_UP`, which needs short
+  texts, governs what this endpoint does; nothing is negotiated, so set it on
+  both. After a return that said nothing is waiting, a
   responder that is then given a message does not wait for the next grant. From
   half a `turn_latency_ticks` after that return has ended, if nothing else was
-  heard, it sends the short text at once, or for a longer message repeats the
-  return with the pending flag, which the initiator takes as a request for a
-  turn. Heard sound that does not decode puts this off by one answer time (the
+  heard, it sends the short text at once, and nothing with it, not even an
+  acknowledgement it owes. For anything else, and for a text on its last round
+  but one, it repeats the return with the pending flag, which the initiator
+  takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
   sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`); a frame
   from the initiator ends it until the next idle return. Without an answer it
   tries once more after the same time, then waits for a grant. The price is

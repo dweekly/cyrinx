@@ -586,7 +586,7 @@ bool session_transfer_text_first(const cyrinx_session_engine_t *session) {
             first = transfer;
         }
     }
-    return first != NULL && first->text;
+    return first != NULL && first->text && first->rounds + 1u < session->max_rounds;
 }
 
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session) {
@@ -941,6 +941,19 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
     return true;
 }
 
+bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget) {
+    session_messages_t *msg = &session->msg;
+    const transfer_t *transfer = find_transfer(session, msg->head);
+    if (!connection_active(session) || !msg->planned || transfer == NULL || terminal(transfer) ||
+        !transfer->text || plan_empty(msg) || msg->turn_frames >= session->frames_per_turn ||
+        budget < session->text_airtime_ticks) {
+        return false;
+    }
+    msg->turn_traffic = true;
+    transmit_text(session, transfer);
+    return true;
+}
+
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget) {
     session_messages_t *msg = &session->msg;
     if (!connection_active(session)) {
@@ -969,13 +982,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
         return true;
     }
     if (transfer->text) {
-        if (plan_empty(msg) || msg->turn_frames >= session->frames_per_turn ||
-            budget < session->text_airtime_ticks) {
-            return false;
-        }
-        msg->turn_traffic = true;
-        transmit_text(session, transfer);
-        return true;
+        return session_transfer_transmit_text(session, budget);
     }
     uint64_t slots = plan_budget(session) / session->bulk_airtime_ticks;
     uint64_t left = session->frames_per_turn - msg->turn_frames;
