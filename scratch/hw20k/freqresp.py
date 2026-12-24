@@ -38,6 +38,7 @@ import sys
 import time
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -78,7 +79,7 @@ def make_ess(f0=SWEEP_F0, f1=SWEEP_F1, dur=SWEEP_DUR, sr=SR, amp=AMP):
     # toward high freq in forward time) to flatten the sweep's pink spectrum.
     inv = x[::-1].astype(np.float64) * np.exp(-t * L)
     # normalize so that x (*) inv has unit peak
-    conv_peak = np.max(np.abs(np.convolve(x.astype(np.float64), inv, mode="full")))
+    conv_peak = np.max(np.abs(fftconvolve(x.astype(np.float64), inv, mode="full")))
     inv = inv / conv_peak
     return x, inv.astype(np.float64)
 
@@ -92,7 +93,7 @@ def deconvolve_ir(capture, inv, sr=SR):
     """
     cap = np.asarray(capture, dtype=np.float64)
     cap = cap - cap.mean()
-    full = np.convolve(cap, inv, mode="full")
+    full = fftconvolve(cap, inv, mode="full")
     pk = int(np.argmax(np.abs(full)))
     # causal window: a few ms before the peak (main tap) to ~120 ms after
     # (covers any room/desk reverberant tail; far longer than our delay spreads).
@@ -257,7 +258,7 @@ def _selftest():
     h_true = np.zeros(512)
     for d, g in taps:
         h_true[d] = g
-    rx = np.convolve(tx.astype(np.float64), h_true, mode="full")[:len(tx)]
+    rx = fftconvolve(tx.astype(np.float64), h_true, mode="full")[:len(tx)]
     rng = np.random.default_rng(1)
     rx = rx + rng.normal(0, 1e-3, len(rx))      # ~ -60 dB noise
 
