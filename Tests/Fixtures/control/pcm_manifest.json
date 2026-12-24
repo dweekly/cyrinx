@@ -1264,7 +1264,8 @@
    "payload_hex": "91abb775d4f010ffcc82a429fe109ac6",
    "sha256": "835afccd6ba5c91efdc4dda6059c01c3876f15f4271355de0fc0c61fca554b83",
    "stored_samples": 30720,
-   "stride": 1
+   "stride": 1,
+   "wire_version": 2
   },
   {
    "class": 3,
@@ -1274,7 +1275,8 @@
    "payload_hex": "6b2688082f152fdcb2ad4aec99e6c36043707a4eda730c3415cafc8e5a7756b3b136f0ada8c35069daa5e799bda4c501443ce4a34a4bc1233a2c6a1ee352db1f",
    "sha256": "295fb5aea52c2bdd7662f668c489f88e3f29bd84b9bb73838cb55028a7ab10fb",
    "stored_samples": 4864,
-   "stride": 8
+   "stride": 8,
+   "wire_version": 2
   },
   {
    "class": 3,
@@ -1284,7 +1286,8 @@
    "payload_hex": "7fedea7def2e336a7455f45af00637099452fec8eef936",
    "sha256": "70240f164acbb58881e1f773514fc6eb3fd862c1aaa4ffe09361dbcd4deae3fe",
    "stored_samples": 4864,
-   "stride": 8
+   "stride": 8,
+   "wire_version": 2
   }
  ],
  "float_abs_tol": 1e-06,

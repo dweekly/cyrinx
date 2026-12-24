@@ -124,12 +124,18 @@ classes through the same calls.
 - **Receiver**: the search, timing and event rules are those below. The channel
   and noise on each carrier come from the training symbols, the remaining
   timing error and phase from the pilots; with two channels, each is tried
-  alone and then their soft bits are added.
+  alone and then their soft bits are added. A steady stretch or squeeze of the
+  frame, from motion or a clock offset, shows as a delay between the two
+  training symbols; one of a quarter sample or more (30 parts per million) is
+  removed by resampling before the channel is estimated.
 
 **Where it comes from.** A comparison of short control signals on recorded
 rooms selected it (`scratch/spikes/control_frame_c2`); the C code is a port of
-that Python and is checked against it. Two things differ: the chirp falls
-instead of rising, and the 8-byte slot is new. The bulk frames' own chirp rises
+that Python and is checked against it. In the signal two things differ: the
+chirp falls instead of rising, and the 8-byte slot is new, so no Python frame
+checks the 8-byte slot. The C receiver differs from the Python one by removing
+the stretch above and by averaging the noise estimate correctly at the edges
+of the band. The bulk frames' own chirp rises
 from 2 to 16 kHz, and in simulation the bulk receiver mistook a rising control
 chirp for its own in 46 of 200 frames and a falling one in 4 of 200.
 
@@ -168,9 +174,23 @@ sound, the echo's path changing at a constant speed, almost no noise
 This is one echo and a device that itself stands still; it is not a moving
 phone. The bulk frames that carry the messages keep their weakness.
 
+When the device itself approaches or recedes steadily, the whole frame is
+squeezed or stretched, by 1,000 parts per million at 0.34 m/s. Beacons
+delivered of 12, no echo, the same in both directions unless a range is given
+(simulated):
+
+| SNR | 300 ppm (0.1 m/s) | 600 | 1,000 | 2,000 (0.7 m/s) | 2,900 (1 m/s) |
+|---|---:|---:|---:|---:|---:|
+| 20 dB | 12 | 12 | 12 | 12 | not reliable |
+| 0 dB | 12 | 12 | 12 | 9 to 12 | not reliable |
+
+Before the stretch was removed, frames were already lost at 600 ppm.
+
 **What is not established.** The falling chirp has not been sent through air.
 The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
-night's recordings at one desk. Moving devices have not been tested.
+night's recordings at one desk. Moving devices have not been tested through
+air. The detection threshold is the tones' 0.12; it has not been set for the
+falling chirp.
 
 ## Streaming receiver
 
@@ -194,7 +214,8 @@ interleaved channels. Its calls fall in three roles:
 How it decides, all on absolute sample positions:
 
 1. **Detect.** The normalized correlation of the input with the unit chirp is
-   computed in blocks of 10,625 lags (one 16,384-point FFT each) on a grid
+   computed in blocks of 10,625 lags (12,289 for the compact frame's shorter
+   chirp; one 16,384-point FFT each) on a grid
    anchored at the start of the current continuous segment. A block is
    computed only when all of its samples have arrived. The first lag where
    either channel's |correlation| reaches the threshold is the detection, so
@@ -233,8 +254,8 @@ and a GAP event reports the gap; the next segment starts a new grid.
 | Ingress ring | default 2 s (96,000 frames), at most 30 s |
 | Gap records | 16; beyond that, input joins one waiting gap |
 | Event queue | default 16, at most 64; `process` returns BUSY when full, nothing lost |
-| History | longest enabled frame + 29,889 frames per channel, fixed at create |
-| Memory (`context_bytes`) | 2.0 MB (`S120_K45`, mono, default ring) to 16.4 MB (`S360_K285`, stereo, 30 s ring), plus two FFT plans |
+| History | longest enabled frame + 29,889 frames per channel (31,553 for the compact frame), fixed at create |
+| Memory (`context_bytes`) | 2.0 MB (`S120_K45`, mono, default ring) to 16.4 MB (`S360_K285`, stereo, 30 s ring), plus two FFT plans (three for the compact frame) |
 | Detection threshold | default 0.12, any value in (0, 1] at create |
 | Absolute sample index | at most 2^62; a push or gap past it is refused (INVALID_ARGUMENT), so no index can wrap |
 

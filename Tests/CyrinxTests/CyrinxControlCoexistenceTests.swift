@@ -42,17 +42,17 @@ import Testing
         }
     }
 
-    /// Every registered bulk profile's frame, back to back and repeated to about a minute.
+    /// Every bulk profile's frame, the desk profiles included, back to back for at least `seconds`.
     static func bulkStream(seconds: Int) throws -> [Float] {
         var stream: [Float] = []
         var seed: UInt32 = 1
         while stream.count < seconds * 48_000 {
-            for index in 0..<cyrinx_profile_v2_get_count() {
+            for id in UInt32(1)...15 {
                 var profile = C3V2.emptyProfile()
-                guard cyrinx_profile_v2_get_by_index(index, &profile) == CYRINX_STATUS_OK,
+                guard cyrinx_profile_v2_get_by_id_all(id, &profile) == CYRINX_STATUS_OK,
                     let sizes = C3V2.sizes(profile),
                     let frame = C3V2.encode(profile, payload: C3V2.varied(sizes.payloadBytes, seed: seed))
-                else { throw Control.Failure(description: "bulk profile \(index)") }
+                else { throw Control.Failure(description: "bulk profile \(id)") }
                 stream += frame
                 seed += 1
             }

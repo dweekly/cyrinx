@@ -154,7 +154,7 @@ def pcm_vectors():
         stored = np.ascontiguousarray(frame[::stride], dtype="<f4")
         file = f"pcm_g{COMPACT_ID}_{name}{'' if length == slot else f'_{length}'}.f32"
         (OUT / file).write_bytes(stored.tobytes())
-        cases.append({"geometry": COMPACT_ID, "class": cls, "payload_hex": payload.hex(),
+        cases.append({"geometry": COMPACT_ID, "wire_version": 2, "class": cls, "payload_hex": payload.hex(),
                       "frame_samples": len(frame), "stride": stride, "file": file,
                       "stored_samples": len(stored),
                       "sha256": hashlib.sha256(stored.tobytes()).hexdigest()})

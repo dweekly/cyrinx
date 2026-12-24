@@ -138,6 +138,26 @@ import Testing
         #expect(short != padded)
     }
 
+    /// A payload lying in the output buffer is read before it is overwritten.
+    @Test func payloadMayOverlapTheOutput() throws {
+        for geometry in Control.geometries {
+            let payload = Array(UInt8(1)...16)
+            let expected = try #require(Control.encode(geometry, CYRINX_CONTROL_CLASS_BEACON, payload))
+            var pcm = [Float](repeating: 0, count: expected.count)
+            var written = 0
+            let status = pcm.withUnsafeMutableBytes { raw -> cyrinx_abi_status_t in
+                raw.copyBytes(from: payload)
+                let samples = raw.bindMemory(to: Float.self)
+                let bytes = UnsafeRawPointer(raw.baseAddress!).assumingMemoryBound(to: UInt8.self)
+                return cyrinx_control_encode(
+                    geometry, CYRINX_CONTROL_CLASS_BEACON, bytes, payload.count, samples.baseAddress,
+                    samples.count, &written)
+            }
+            #expect(status == CYRINX_STATUS_OK && written == expected.count)
+            #expect(pcm == expected, "geometry \(geometry)")
+        }
+    }
+
     @Test func badArgumentsAreRefusedWithoutWriting() {
         let geometry = CYRINX_CONTROL_GEOMETRY_S120_K45
         let needed = Control.frameSamples(geometry, CYRINX_CONTROL_CLASS_BEACON)!

@@ -130,6 +130,10 @@ cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint32_t message
         }
         return CYRINX_STATUS_ERR_BUFFER_TOO_SMALL;
     }
+    uint8_t copy[CYRINX_CONTROL_MAX_PAYLOAD_BYTES]; /* the caller's payload may lie in out_pcm */
+    if (payload_len > 0) {
+        memcpy(copy, payload, payload_len);
+    }
     size_t o = 0;
     for (uint32_t i = 0; i < g->chirp_samples; ++i) {
         out_pcm[o++] = (float)chirp_sample(g, i, g->amplitude);
@@ -138,7 +142,7 @@ cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint32_t message
         out_pcm[o++] = 0.0f;
     }
     if (g->compact) {
-        compact_encode_symbols(payload, (uint32_t)payload_len, slot, g->amplitude, out_pcm + o);
+        compact_encode_symbols(copy, (uint32_t)payload_len, slot, g->amplitude, out_pcm + o);
         if (out_written != NULL) {
             *out_written = (size_t)total;
         }
@@ -146,7 +150,7 @@ cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint32_t message
     }
     uint8_t stream[MAX_STREAM];
     layout_t l;
-    build_stream(payload, payload_len, slot, stream, &l);
+    build_stream(copy, payload_len, slot, stream, &l);
     const uint32_t slen = g->symbol_samples;
     for (uint32_t s = 0; s < l.symbols; ++s) {
         const uint8_t *nib = stream + (size_t)s * BLOCKS;

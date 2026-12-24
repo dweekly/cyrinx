@@ -30,7 +30,8 @@ enum {
     COMPACT_MAX_LLR = 2 * COMPACT_DATA * COMPACT_MAX_DATA_SYMBOLS,
     /* Each symbol is read this many samples early, inside its cyclic prefix, so sound that arrives
      * before the strongest path does not reach into the next symbol. */
-    COMPACT_BACKOFF = 512
+    COMPACT_BACKOFF = 512,
+    COMPACT_MAX_BODY = (COMPACT_TRAINING + COMPACT_MAX_DATA_SYMBOLS) * COMPACT_SYMBOL
 };
 
 /* Data symbols and total samples of a frame with this slot size. */
@@ -51,12 +52,16 @@ typedef struct compact_work {
     double channel_im[COMPACT_CARRIERS];
     double raw_noise[COMPACT_CARRIERS];
     double noise[COMPACT_CARRIERS];
+    double first_re[COMPACT_CARRIERS]; /* the first training symbol's channel estimate */
+    double first_im[COMPACT_CARRIERS];
+    float resampled[COMPACT_MAX_BODY];
     double llr[CYRINX_CONTROL_RX_MAX_CHANNELS][COMPACT_MAX_LLR];
     double combined[COMPACT_MAX_LLR];
 } compact_work_t;
 
 /* Soft bits of one channel's frame. frame points at the located chirp start, with
- * compact_frame_samples(slot) samples readable. */
+ * compact_frame_samples(slot) samples readable. A steady stretch or squeeze of the frame, from motion
+ * or a clock offset, is measured between the training symbols and removed. */
 void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
                        double *llr);
 

@@ -130,16 +130,21 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 **What the compact frame saves.** Most of a short exchange on the frame bearer
 is 4-second control frames. With two simulated links (profiles 12 and 14, a
 40-byte message each way with receipts, light noise and echo), starting cold to
-both receipts took 69.4 s on the frame bearer (mean of 6 of 6) and 29.9 s with
-the compact frame (mean of 30 of 30, worst 49.4 s). 4,000-byte messages took
+both receipts took 69.4 s on the frame bearer (mean of 6 of 6) and 28.4 s with
+the compact frame (mean of 20 of 20, worst 34.5 s). 4,000-byte messages took
 72.8 s (2 of 2) and 30.7 s (4 of 4). The frame bearer stays the default until
 the compact frame has been tried over the air.
 
 While a control receiver runs, the two receivers share the microphone, so the
-link reconciles them. A bulk chirp found inside a control frame the link has
-heard, or is playing, is not treated as a bulk frame. One that no control frame
-has explained yet holds the channel only for as long as a control frame could
-last, not for a whole bulk frame.
+link reconciles them. The control receiver runs first, and events from both
+are handled in the order their frames ended. A bulk chirp found inside a
+control frame the link has heard, or is playing, is dismissed, and the bulk
+receiver goes back to searching, so a real bulk frame just behind the control
+frame is still found. A bulk chirp that no control frame has explained yet
+holds the channel only for as long as a control frame could last; after that
+it is taken for a bulk frame. If the audio system reports lost samples in the
+middle of a bulk frame, the frame cannot be decoded, but the link still keeps
+quiet until it would have ended.
 
 Frame-bearer control envelope (big-endian): `C7`, kind `1`, a 16-bit length
 (at most 64), the engine's message, then a CRC-32 (zlib) over everything before

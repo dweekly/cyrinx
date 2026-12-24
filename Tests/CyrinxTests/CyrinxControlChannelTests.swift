@@ -12,8 +12,8 @@ import Testing
     static let trials = 12
 
     /// Frame RMS over the symbols (the chirp and gap excluded), the reference for SNR.
-    static func symbolRMS(_ frame: [Float]) -> Double {
-        let body = frame[8_160...]
+    static func symbolRMS(_ frame: [Float], geometry: UInt32) -> Double {
+        let body = frame[(geometry == CYRINX_CONTROL_GEOMETRY_COMPACT ? 6_144 : 8_160)...]
         return (body.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(body.count)).squareRoot()
     }
 
@@ -43,7 +43,7 @@ import Testing
         var samples = channel(
             [Float](repeating: 0, count: lead) + frame + [Float](repeating: 0, count: 6_000))
         if let snr {
-            let rms = symbolRMS(frame) / pow(10, snr / 20)
+            let rms = symbolRMS(frame, geometry: geometry) / pow(10, snr / 20)
             samples = Control.add(samples, Control.noise(samples.count, rms: rms, seed: random.next()))
         }
         let receiver = try ControlReceiver(ControlReceiver.config(geometry: geometry))
@@ -142,6 +142,29 @@ import Testing
                 }
                 Self.report("clock ppm=\(ppm) snr=20dB", geometry, outcome)
                 #expect(outcome.delivered == 4, "ppm \(ppm) geometry \(geometry)")
+            }
+        }
+    }
+
+    /// The compact frame follows a steady stretch or squeeze, such as a path changing at constant
+    /// speed: 1000 ppm is 0.34 m/s. The beacon at 0 dB up to that speed.
+    @Test func compactFrameFollowsSteadyMotion() throws {
+        for ppm in [150.0, -150, 300, -300, 1_000, -1_000, 2_000, -2_000] {
+            let beaconSNR = abs(ppm) > 1_000 ? 20.0 : 0.0
+            for (messageClass, snr) in [
+                (CYRINX_CONTROL_CLASS_BEACON, beaconSNR), (CYRINX_CONTROL_CLASS_CAPABILITY, 20.0)
+            ] {
+                var outcome = Outcome()
+                for seed in 0..<4 {
+                    outcome.add(
+                        try Self.trial(
+                            geometry: CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass: messageClass, snr: snr,
+                            seed: UInt64(seed) &+ 31 &* UInt64(ppm + 5_000), tolerance: 40,
+                            channel: { Self.resample($0, ppm: ppm) },
+                            expectedStart: { Int((Double($0) / (1 + ppm / 1_000_000)).rounded()) }))
+                }
+                Self.report("motion ppm=\(ppm) snr=\(snr)dB", messageClass, outcome)
+                #expect(outcome.delivered >= 3, "ppm \(ppm) class \(messageClass)")
             }
         }
     }

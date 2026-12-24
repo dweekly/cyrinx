@@ -169,12 +169,13 @@ import Testing
 extension CyrinxControlRxTests {
     /// A stereo frame whose channel 0 lost its chirp is timed by channel 1's chirp, never by an
     /// arbitrary position on the channel that has none.
-    @Test func aChannelWithoutAChirpNeverTimesAMessage() throws {
-        let ack = try #require(Control.encode(1, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
+    @Test(arguments: [(CYRINX_CONTROL_GEOMETRY_S120_K45, 5_760), (CYRINX_CONTROL_GEOMETRY_COMPACT, 4_096)])
+    func aChannelWithoutAChirpNeverTimesAMessage(geometry: UInt32, chirp: Int) throws {
+        let ack = try #require(Control.encode(geometry, CYRINX_CONTROL_CLASS_ACK, [1, 2, 3, 4, 5, 6, 7, 8]))
         var muted = ack
-        for n in 0..<5_760 { muted[n] = 0 }
+        for n in 0..<chirp { muted[n] = 0 }
         let tail = [Float](repeating: 0, count: 4_800)
-        let receiver = try ControlReceiver(ControlReceiver.config(channels: 2))
+        let receiver = try ControlReceiver(ControlReceiver.config(geometry: geometry, channels: 2))
         let samples = Control.interleave([muted + tail, ack + tail])
         let events = Control.run(receiver, [Control.Piece(samples: samples)], chunk: { _, _ in 4_096 })
         #expect(events.count == 1)

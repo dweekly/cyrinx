@@ -26,8 +26,14 @@ enum {
     MAX_COMPACT_BODY = CYRINX_CONTROL_MAX_PAYLOAD_BYTES + BODY_EXTRA,
     MAX_STEPS = 8 * MAX_COMPACT_BODY + TAIL_BITS,
     NOISE_SPAN = 31,
-    TIMING_STEPS = 129 /* -8 to 8 samples, an eighth of a sample apart */
+    TIMING_STEPS = 129, /* -8 to 8 samples, an eighth of a sample apart */
+    RESAMPLE_HALF = 8
 };
+/* Largest timing slip between the training symbols looked for, in samples: 2,930 parts per million, a
+ * path changing at 1 m/s. */
+#define MAX_SLIP 24.0
+/* Below this (30 parts per million, an ordinary clock offset) the pilots alone follow the slip. */
+#define MIN_SLIP 0.25
 #define COMPACT_TWO_PI 6.283185307179586
 #define HALF_ROOT 0.7071067811865476
 /* The transmitter clips at this many times the RMS and scales the clip level to full amplitude. */
@@ -167,37 +173,100 @@ void compact_encode_symbols(const uint8_t *payload, uint32_t payload_len, uint32
 
 /* ---------------- Receive ---------------- */
 
-/* Spectrum of symbol s into work->re and work->im (all bins). */
-static void symbol_spectrum(compact_work_t *w, cyrinx_rfft_plan *plan, const float *frame, uint32_t s) {
-    const float *x =
-        frame + COMPACT_CHIRP + COMPACT_GAP - COMPACT_BACKOFF + (size_t)s * COMPACT_SYMBOL + COMPACT_PREFIX;
+/* Spectrum of symbol s into work->re and work->im (all bins). symbols points COMPACT_BACKOFF samples
+ * before the first training symbol's prefix, so each symbol is read that much early. */
+static void symbol_spectrum(compact_work_t *w, cyrinx_rfft_plan *plan, const float *symbols, uint32_t s) {
+    const float *x = symbols + (size_t)s * COMPACT_SYMBOL + COMPACT_PREFIX;
     for (uint32_t i = 0; i < COMPACT_FFT; ++i) {
         w->time[i] = (double)x[i];
     }
     cyrinx_rfft(plan, w->time, w->re, w->im);
 }
 
-/* The channel on each carrier is the mean of the two training symbols' estimates; the noise comes
- * from their difference, averaged over neighbouring carriers. */
-static void estimate_channel(compact_work_t *w, cyrinx_rfft_plan *plan, const float *frame) {
+/* What each training symbol alone says about the channel: the first into first_re and first_im, the
+ * second into channel_re and channel_im. */
+static void training_estimates(compact_work_t *w, cyrinx_rfft_plan *plan, const float *symbols) {
     for (uint32_t s = 0; s < COMPACT_TRAINING; ++s) {
         const uint32_t *t = s == 0 ? k_compact_training0 : k_compact_training1;
-        symbol_spectrum(w, plan, frame, s);
+        double *hr = s == 0 ? w->first_re : w->channel_re;
+        double *hi = s == 0 ? w->first_im : w->channel_im;
+        symbol_spectrum(w, plan, symbols, s);
         for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
             const double a = w->re[COMPACT_FIRST_BIN + k], b = w->im[COMPACT_FIRST_BIN + k];
             const double p = sign_of(t, 2u * k), q = sign_of(t, 2u * k + 1u);
             /* Y / T = Y conj(T), because |T| = 1 */
-            const double hr = a * p + b * q, hi = b * p - a * q;
-            if (s == 0) {
-                w->channel_re[k] = hr;
-                w->channel_im[k] = hi;
-            } else {
-                const double dr = w->channel_re[k] - hr, di = w->channel_im[k] - hi;
-                w->raw_noise[k] = 0.5 * (dr * dr + di * di);
-                w->channel_re[k] = 0.5 * (w->channel_re[k] + hr);
-                w->channel_im[k] = 0.5 * (w->channel_im[k] + hi);
+            hr[k] = a * p + b * q;
+            hi[k] = b * p - a * q;
+        }
+    }
+}
+
+/* How well the second estimate, moved `delay` samples earlier, agrees with the first. */
+static double slip_agreement(const compact_work_t *w, double delay) {
+    const double step = COMPACT_TWO_PI * delay / (double)COMPACT_FFT;
+    double c = cos(step * COMPACT_FIRST_BIN), d = sin(step * COMPACT_FIRST_BIN);
+    const double sc = cos(step), sd = sin(step);
+    double sum = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double zr = w->channel_re[k] * w->first_re[k] + w->channel_im[k] * w->first_im[k];
+        const double zi = w->channel_im[k] * w->first_re[k] - w->channel_re[k] * w->first_im[k];
+        sum += zr * c - zi * d;
+        const double next = c * sc - d * sd;
+        d = c * sd + d * sc;
+        c = next;
+    }
+    return sum;
+}
+
+/* How many samples late the second training symbol arrived, from -MAX_SLIP to MAX_SLIP. */
+static double training_slip(const compact_work_t *w) {
+    double best = 0.0;
+    double score = slip_agreement(w, 0.0);
+    for (double step = 0.25; step > 0.01; step *= 0.25) {
+        const double middle = best;
+        const double reach = step == 0.25 ? MAX_SLIP : 4.0 * step;
+        for (double delay = middle - reach; delay <= middle + reach; delay += step) {
+            const double v = slip_agreement(w, delay);
+            if (v > score) {
+                score = v;
+                best = delay;
             }
         }
+    }
+    return best;
+}
+
+/* Read the frame's symbols as if they had arrived at the nominal rate. The delay is 0 at the middle of
+ * the first training symbol's window and grows by `slip` samples a symbol. */
+static void remove_slip(compact_work_t *w, const float *symbols, uint32_t count, double slip) {
+    const double origin = (double)COMPACT_PREFIX + 0.5 * (double)COMPACT_FFT;
+    for (uint32_t n = 0; n < count; ++n) {
+        const double at = (double)n + slip * ((double)n - origin) / (double)COMPACT_SYMBOL;
+        const double whole = floor(at);
+        const double frac = at - whole;
+        double sum = 0.0;
+        for (int j = 1 - RESAMPLE_HALF; j <= RESAMPLE_HALF; ++j) {
+            const double i = whole + (double)j;
+            if (i < 0.0 || i >= (double)count) {
+                continue; /* less than a guard's worth, at the ends only */
+            }
+            const double d = frac - (double)j;
+            const double x = COMPACT_TWO_PI * 0.5 * d;
+            const double sinc = fabs(d) < 1e-9 ? 1.0 : sin(x) / x;
+            sum += (double)symbols[(size_t)i] * sinc * (0.5 + 0.5 * cos(x / (double)RESAMPLE_HALF));
+        }
+        w->resampled[n] = (float)sum;
+    }
+}
+
+/* The channel on each carrier is the mean of the two training symbols' estimates; the noise comes
+ * from their difference, averaged over neighbouring carriers. */
+static void estimate_channel(compact_work_t *w) {
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double dr = w->first_re[k] - w->channel_re[k], di = w->first_im[k] - w->channel_im[k];
+        w->raw_noise[k] = 0.5 * (dr * dr + di * di);
+        w->channel_re[k] = 0.5 * (w->first_re[k] + w->channel_re[k]);
+        w->channel_im[k] = 0.5 * (w->first_im[k] + w->channel_im[k]);
     }
     double mean_power = 0.0;
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
@@ -207,12 +276,14 @@ static void estimate_channel(compact_work_t *w, cyrinx_rfft_plan *plan, const fl
     const int half = NOISE_SPAN / 2;
     for (int k = 0; k < COMPACT_CARRIERS; ++k) {
         double sum = 0.0;
+        int count = 0;
         for (int j = k - half; j <= k + half; ++j) {
             if (j >= 0 && j < COMPACT_CARRIERS) {
                 sum += w->raw_noise[j];
+                count++;
             }
         }
-        double v = sum / (double)NOISE_SPAN;
+        double v = sum / (double)count;
         const double power = w->channel_re[k] * w->channel_re[k] + w->channel_im[k] * w->channel_im[k];
         v = fmax(v, NOISE_FLOOR_RATIO * power);
         v = fmax(v, 1e-12 * mean_power);
@@ -222,10 +293,18 @@ static void estimate_channel(compact_work_t *w, cyrinx_rfft_plan *plan, const fl
 
 void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
                        double *llr) {
-    estimate_channel(w, plan, frame);
     const uint32_t data_symbols = compact_data_symbols(slot);
+    const float *symbols = frame + COMPACT_CHIRP + COMPACT_GAP - COMPACT_BACKOFF;
+    training_estimates(w, plan, symbols);
+    const double slip = training_slip(w);
+    if (fabs(slip) >= MIN_SLIP) {
+        remove_slip(w, symbols, (COMPACT_TRAINING + data_symbols) * COMPACT_SYMBOL, slip);
+        symbols = w->resampled;
+        training_estimates(w, plan, symbols);
+    }
+    estimate_channel(w);
     for (uint32_t s = 0; s < data_symbols; ++s) {
-        symbol_spectrum(w, plan, frame, COMPACT_TRAINING + s);
+        symbol_spectrum(w, plan, symbols, COMPACT_TRAINING + s);
         /* z: what each pilot says about the change since training */
         double zr[COMPACT_PILOTS], zi[COMPACT_PILOTS];
         for (uint32_t p = 0; p < COMPACT_PILOTS; ++p) {
