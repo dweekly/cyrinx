@@ -18,7 +18,7 @@ _Static_assert(offsetof(cyrinx_session_config_t, allocator) == 80, "session conf
 _Static_assert(offsetof(cyrinx_session_config_t, reserved1) == 88, "session config v3 layout");
 _Static_assert(offsetof(cyrinx_session_config_t, turn_lease_ticks) == 96, "session config v3 layout");
 _Static_assert(offsetof(cyrinx_session_config_t, establish_attempts) == 160, "session config v3 layout");
-_Static_assert(offsetof(cyrinx_session_config_t, reserved3) == 192, "session config v3 layout");
+_Static_assert(offsetof(cyrinx_session_config_t, text_airtime_ticks) == 192, "session config v3 layout");
 _Static_assert(sizeof(cyrinx_session_input_t) == CYRINX_SESSION_INPUT_V3_SIZE, "session input v3 size");
 _Static_assert(offsetof(cyrinx_session_input_t, now) == 16, "session input v3 layout");
 _Static_assert(offsetof(cyrinx_session_input_t, arg0) == 56, "session input v3 layout");
@@ -529,7 +529,7 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
 
 static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *session,
                                                    const cyrinx_session_input_t *input) {
-    if ((input->data == NULL && input->data_len != 0) || input->data_len > CYRINX_SESSION_CONTROL_MAX) {
+    if ((input->data == NULL && input->data_len != 0) || input->data_len > CYRINX_SESSION_TEXT_MAX) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_NONE);
     }
     if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
@@ -1233,6 +1233,15 @@ static bool duration_valid(uint64_t ticks) {
     return ticks != 0 && ticks <= CYRINX_SESSION_MAX_DURATION_TICKS;
 }
 
+static bool config_text_valid(const cyrinx_session_config_t *config) {
+    if (config->text_max_bytes == 0) {
+        return config->text_airtime_ticks == 0;
+    }
+    return config->text_max_bytes > SESSION_WIRE_TEXT_OVERHEAD &&
+           config->text_max_bytes <= CYRINX_SESSION_TEXT_MAX && config->text_airtime_ticks != 0 &&
+           config->text_airtime_ticks <= config->bulk_airtime_ticks;
+}
+
 /* The version-3 fields: connections, turns and messages. */
 static bool config_v3_valid(const cyrinx_session_config_t *config) {
     if (!duration_valid(config->turn_lease_ticks) || !duration_valid(config->turn_latency_ticks) ||
@@ -1269,7 +1278,7 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
            /* one inbound message and one terminal record always fit beside them */
            config->outbound_capacity + config->mailbox_capacity <= CYRINX_SESSION_MAX_TRANSFERS - 2u &&
            config->frames_per_turn >= 1 && config->frames_per_turn <= 16 && config->max_rounds >= 1 &&
-           config->max_rounds <= 64 && config->reserved2 == 0 && config->reserved3 == 0;
+           config->max_rounds <= 64 && config_text_valid(config);
 }
 
 static bool config_valid(const cyrinx_session_config_t *config) {
@@ -1375,6 +1384,8 @@ cyrinx_abi_status_t cyrinx_session_create(const cyrinx_session_config_t *config,
     session->mailbox_capacity = config->mailbox_capacity;
     session->frames_per_turn = config->frames_per_turn;
     session->max_rounds = config->max_rounds;
+    session->text_max_bytes = config->text_max_bytes;
+    session->text_airtime_ticks = config->text_airtime_ticks;
     session->random_state = config->random_seed;
     session->max_effects = CYRINX_SESSION_MAX_EFFECTS;
     session->max_changes = CYRINX_SESSION_MAX_CHANGES;

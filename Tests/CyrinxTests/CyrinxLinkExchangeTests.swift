@@ -433,6 +433,25 @@ extension CyrinxLinkExchangeTests {
             seconds.append(Double(pair.position) / 48_000)
         }
         print("compact control: exchange took \(seconds[0]) s, \(seconds[1]) s on the frame bearer")
-        #expect(seconds[0] < 0.6 * seconds[1])
+        #expect(seconds[0] < 0.4 * seconds[1])
+    }
+
+    @Test("A text of up to 238 bytes goes whole in one control frame, and reports where it was heard")
+    func shortTexts() throws {
+        let compact: (inout cyrinx_link_config_t) -> Void = {
+            $0.bearer = CYRINX_LINK_BEARER_MFSK
+            $0.control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+        }
+        let pair = try makeLinkPair(seed: 63, configureA: compact, configureB: compact)
+        let fromA = (0..<238).map { UInt8($0) }
+        let fromB = (0..<239).map { UInt8(255 - $0) }
+        #expect(exchange(pair, fromA: fromA, fromB: fromB))
+        try expectDelivered(fromA, from: pair.a, to: pair.b)
+        try expectDelivered(fromB, from: pair.b, to: pair.a)
+        let text = try #require(pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
+        let long = try #require(pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first)
+        // 1.15 s of sound against 4.2 s, each with the padding around it.
+        #expect(text.sample_first > 0 && (55_296..<65_000).contains(text.sample_end - text.sample_first))
+        #expect(long.sample_end - long.sample_first > 200_000)
     }
 }

@@ -49,6 +49,7 @@ typedef struct session_transfer {
     uint32_t profile_id;
     uint32_t block_bytes;
     uint32_t blocks_per_frame;
+    bool text;           /* outbound: sent whole as a short text */
     uint32_t slot;       /* outbound or mailbox slot of its bytes */
     uint16_t message_id; /* 0 until the message is first planned for a turn */
     uint8_t digest[4];
@@ -81,6 +82,7 @@ typedef struct session_messages {
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
+    bool turn_bulk;                         /* a bulk frame or its announcement went out in this turn */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
     bool deferred;                          /* the head waited for a fuller turn in this one (counted once) */
     bool announce_only;                     /* this turn's round asks first and planned nothing never sent */
@@ -91,7 +93,7 @@ typedef struct session_messages {
     uint64_t decoded_by;  /* the head's last data frame, taken or not, is decoded by this tick or never */
     /* The transmission in flight. */
     uint64_t tx_transfer;
-    uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE, _DATA or _ACK */
+    uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE, _DATA, _TEXT or _ACK */
     uint32_t tx_frame_length;
     /* Inbound: the announced message being reassembled. */
     bool rx_valid;
@@ -135,6 +137,7 @@ typedef struct session_connection {
     bool accept_pending;   /* responder: an acceptance is owed */
     bool close_pending;    /* closing: CLOSE not yet sent */
     bool peer_pending;     /* initiator: the responder's last return said it has more to send */
+    bool peer_short;       /* initiator: and that a short lease holds it */
     uint8_t tx_message;    /* wire type of this connection's transmission in flight */
     uint32_t attempts;     /* association requests sent */
     uint8_t answered;      /* the newest request taken to answer (responder) or answered (initiator) */
@@ -213,6 +216,8 @@ struct cyrinx_session_engine {
     uint32_t mailbox_capacity;
     uint32_t frames_per_turn;
     uint32_t max_rounds;
+    uint32_t text_max_bytes; /* 0: no short texts */
+    uint64_t text_airtime_ticks;
 
     uint64_t random_state;
 
@@ -407,6 +412,8 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
+/* Whether all of that is a receipt and one short text at most. */
+bool session_transfer_pending_short(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);
 void session_transfer_timer(cyrinx_session_engine_t *session);
 /* Overdue reassembly only (applied before a received frame is decoded). */
