@@ -34,7 +34,9 @@ both devices got the other's short text and a receipt within 90 seconds. It is
 slow: the median receipt took about 70 seconds. The Mac with the Pixel at about
 half volume passed only 1 of 5, and the two phones needed a setting chosen by
 hand to reach each other, because a device then listened for one format only
-([cold-start study](research/cold-start-matrix-2026-12-02.md)).
+([cold-start study](research/cold-start-matrix-2026-12-02.md)). On 2026-12-24,
+listening for both formats, the two phones passed 7 of 8 attempts on their
+default settings.
 
 Recovery from losses is shown in simulation only. With two links joined by a
 simulated acoustic channel, the message still arrived whole when the test marked
@@ -449,8 +451,18 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   ([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
   Mac with Pixel at half volume passed only 1 of 5. The phone pair had both
   ends set by hand to receive the format they send (profile 14); two phones on
-  their defaults listen for a format neither sends (issue #230). The Mac was
+  their defaults listened for a format neither sent (issue #230). The Mac was
   busy with other work, which was not recorded attempt by attempt.
+- Two phones on their default settings, listening for both formats (2026-12-24,
+  a build of `e9dc797`): 7 of 8 cold starts passed within 90 seconds, by the
+  same rule and on the same bench, with both phones at full volume. The Pixel 7a and the Moto G were
+  where they had been left on 2026-11-30. In the seven, both receipts were in
+  after 72 to 79 seconds. In the eighth both messages also arrived exactly, but
+  the second receipt took 141 seconds: each phone's first three greetings
+  started within 0.8 seconds of the other's, so neither heard the other until
+  73 seconds. No setting was changed between attempts.
+  Eight earlier launches stopped before any sound, because the script could not
+  find `adb`; they are not counted.
 
 Tried over the air without success, later the same evening:
 
