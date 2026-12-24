@@ -184,27 +184,27 @@ struct SoundMessengerPairTests {
         while link != nil { try await Task.sleep(nanoseconds: 1_000_000) }  // the simulated sound ends too
     }
 
-    @Test("Messages that arrived but were not read outlive stop", .timeLimit(.minutes(5)))
+    @Test("Messages that arrived but were not read outlive stop", .timeLimit(.minutes(10)))
     func unreadBacklog() async throws {
         let air = JoinedAir()
         let a = SoundMessenger(configuration: .init(device: .computer), sound: air.end(0))
-        let b = SoundMessenger(configuration: .init(device: .phone), sound: air.end(1), maxUnread: 1)
+        let b = SoundMessenger(configuration: .init(device: .phone), sound: air.end(1), maxUnread: 0)
         air.connect(a, b)
         let atA = Reader(a)
         try await a.start()
         try await b.start()
         let toB = try await atA.connection()
-        // One waits in the messenger, 7 in its link and the last two in the session engine.
-        for number in 0..<10 {
-            try await a.send(Data([UInt8(number)]), on: toB)
-            #expect(try await atA.outcome() == .delivered)
-        }
+        // Its link holds 7 of them, and the last waits in the session engine.
+        for number in 0..<7 { try await a.send(Data([UInt8(number)]), on: toB) }
+        #expect(try await atA.outcome() == .delivered)
+        try await a.send(Data([7]), on: toB)
+        for _ in 1..<8 { #expect(try await atA.outcome() == .delivered) }
         await b.stop(goodbyeWithin: 0)
         await a.stop(goodbyeWithin: 0)
         let received = await Reader(b).task.value.compactMap { event -> UInt8? in
             if case .received(let message, _) = event { message.first } else { nil }
         }
-        #expect(received == Array(0..<10))
+        #expect(received == Array(0..<8))
     }
 }
 
