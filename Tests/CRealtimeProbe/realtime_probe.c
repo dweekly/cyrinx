@@ -15,6 +15,14 @@
 
 #ifdef PROBE_SANITIZER
 #include <sanitizer/allocator_interface.h>
+#elif defined(__linux__)
+/* glibc's own names for its allocator, which the replacements below call. */
+extern void *__libc_malloc(size_t size);
+extern void *__libc_calloc(size_t count, size_t size);
+extern void *__libc_realloc(void *pointer, size_t size);
+extern void *__libc_memalign(size_t alignment, size_t size);
+extern void __libc_free(void *pointer);
+#include <errno.h>
 #else
 /* libmalloc's logging hook. Declared in libmalloc's own headers, not the SDK's
  * public ones; exported by libsystem_malloc on every macOS release. */
@@ -78,6 +86,49 @@ static void install(void) {
 }
 const char *cyrinx_rt_probe_mechanism(void) {
     return "sanitizer_hooks";
+}
+#elif defined(__linux__)
+/* glibc has no hook, but a program may define these functions itself, and then every library in
+ * the process calls the program's. */
+void *malloc(size_t size) {
+    note(true, false, size);
+    return __libc_malloc(size);
+}
+void *calloc(size_t count, size_t size) {
+    note(true, false, (uint64_t)count * size);
+    return __libc_calloc(count, size);
+}
+void *realloc(void *pointer, size_t size) {
+    note(true, pointer != NULL, size);
+    return __libc_realloc(pointer, size);
+}
+void *memalign(size_t alignment, size_t size) {
+    note(true, false, size);
+    return __libc_memalign(alignment, size);
+}
+void *aligned_alloc(size_t alignment, size_t size) {
+    return memalign(alignment, size);
+}
+int posix_memalign(void **out, size_t alignment, size_t size) {
+    if (alignment % sizeof(void *) != 0 || alignment == 0 || (alignment & (alignment - 1)) != 0) {
+        return EINVAL;
+    }
+    void *pointer = memalign(alignment, size);
+    if (pointer == NULL) {
+        return ENOMEM;
+    }
+    *out = pointer;
+    return 0;
+}
+void free(void *pointer) {
+    if (pointer != NULL) {
+        note(false, true, 0);
+    }
+    __libc_free(pointer);
+}
+static void install(void) {}
+const char *cyrinx_rt_probe_mechanism(void) {
+    return "malloc_replaced";
 }
 #else
 static void logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result,

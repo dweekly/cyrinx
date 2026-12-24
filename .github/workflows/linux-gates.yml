@@ -260,6 +260,47 @@ jobs:
           path: artifacts/ci-logs/
           retention-days: 14
 
+  core-tests:
+    # On a pull request this is the only run of these tests with every seed: mac-gates.yml repeats
+    # the ones that depend on the platform most, and all of them after a merge. The machine is
+    # arm64, as phones and current Macs are.
+    name: C core tests with every seed (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-swift-arm64-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift
+      - name: Install the locales the JSON export tests switch to
+        run: sudo locale-gen de_DE.UTF-8 ps_AF.UTF-8 fr_FR.UTF-8
+      - name: Report tool versions
+        run: |
+          uname -srm
+          nproc
+          scripts/ci/toolchain.sh versions swift
+      - name: Build and run the tests
+        env:
+          CYRINX_TEST_LOGS: ${{ github.workspace }}/artifacts/ci-logs
+        run: scripts/ci/step.sh core-tests ./scripts/test-package.sh
+      - name: No skipped tests
+        run: >-
+          scripts/ci/step.sh core-test-results python3 scripts/ci/check-test-results.py junit
+          artifacts/ci-logs/xunit
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-tests-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
+
   core-sanitizers:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
