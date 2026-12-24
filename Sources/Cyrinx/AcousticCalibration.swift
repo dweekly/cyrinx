@@ -38,7 +38,8 @@ public final class AcousticCalibration: Sendable {
     /// Calculates the Total Harmonic Distortion (THD) of a captured audio buffer
     /// given a fundamental target frequency using Apple's Accelerate vDSP framework.
     /// Formula: THD% = sqrt(HarmonicPower / FundamentalPower) * 100, over the 2nd to 4th harmonics
-    /// that lie below half the sample rate. Each power is summed over five frequency bins.
+    /// that lie below half the sample rate. Each power is summed over up to five frequency bins,
+    /// around the bin nearest the fundamental or a multiple of that bin.
     ///
     /// `samples.count` must be a power of two, at least 64. Returns 0 when it is not, when the
     /// fundamental is out of range or has almost no power, when the transform cannot be set up, and
@@ -161,8 +162,8 @@ public final class AcousticCalibration: Sendable {
         }
     }
 
-    /// Raises the transmit gain step by step and returns the last one before recorded distortion
-    /// (THD) reaches 5%.
+    /// Goes through recordings made at rising transmit gains and returns the last gain before
+    /// distortion (THD) reaches 5%.
     ///
     /// `loopbackSamples` maps a gain to what was recorded at it. Only the gains 0.12, 0.20, 0.35,
     /// 0.50 and 0.70 are looked up, in that order, stopping at the first with 5% or more; a gain

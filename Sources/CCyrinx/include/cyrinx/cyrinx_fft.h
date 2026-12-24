@@ -11,7 +11,7 @@
  * Threads. A plan holds its own work buffers, so one plan must not be used by
  * two threads at once; give each thread its own. Creating a plan allocates.
  * Transforming can too: KISS FFT takes temporary memory for a size with a prime
- * factor above 5. Sizes that are powers of two, as the profiles use, do not.
+ * factor above 5. The power-of-two sizes the profiles use do not.
  *
  * Conventions match numpy.fft so the golden vectors transfer directly:
  *   - irfft: inverse real FFT, input is the Hermitian half-spectrum of length

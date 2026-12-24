@@ -32,8 +32,8 @@
  * the demodulator failing to produce a result at all, for example for want of
  * memory (selection_reason is then CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE).
  * The result carries the retained evidence (selection, input evidence) with
- * produced bytes zero. Use neither the payload buffer nor the validity buffer
- * then: either may have been changed.
+ * produced bytes zero. The validity buffer may have been cleared; use neither
+ * it nor the payload buffer.
  *
  * The v1 result reports no timing fields: propagation delay and symbol
  * timing are not measured by this decode path, and placeholders must not be
@@ -113,7 +113,8 @@ typedef struct cyrinx_batch_result {
  * profile must pass cyrinx_profile_validate (a stale identity digest is
  * rejected). Every channel must hold at least one frame of logical samples
  * (logical_frame_samples); a shorter capture is
- * CYRINX_STATUS_ERR_INVALID_ARGUMENT. `out_result` may be NULL.
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT. `out_result` may be NULL;
+ * the capacity fields and evidence are then not reported.
  *
  * `block_validity` is required caller storage: on success entry [i] is exactly
  * 0 or 1 for block i in payload order, for all blocks_total entries. The whole
@@ -143,7 +144,7 @@ CYRINX_API cyrinx_abi_status_t cyrinx_batch_decode(const cyrinx_profile_t *profi
  * payload_len is 0. Writes the frame's samples to out_samples and, when
  * out_result is non-NULL, the produced counts. When out_cap is too small,
  * returns CYRINX_STATUS_ERR_BUFFER_TOO_SMALL with the needed number of samples
- * in logical_frame_samples.
+ * in logical_frame_samples of a non-NULL out_result.
  *
  * Caution: a v1 profile has no scrambler. In digital loopback on every v1
  * profile, an all-zero frame and a 128-byte payload padded this way decoded

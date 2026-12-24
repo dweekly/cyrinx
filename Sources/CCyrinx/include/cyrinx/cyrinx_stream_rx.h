@@ -43,8 +43,9 @@
  * merge several discontinuities. No decode window spans a discontinuity: a
  * frame that is whole before one is decoded with whatever tail there is. A
  * frame that falls short of its nominal length is tried when its window still
- * holds that many samples, and is delivered only if a block is CRC-valid. Any
- * other pending frame is abandoned.
+ * holds that many samples, and is delivered only if a block is CRC-valid;
+ * otherwise it is abandoned, wherever its chirp lies. Any other pending frame is
+ * abandoned.
  *
  * Chirps inside the last delivered frame. A chirp found at or after that
  * frame's start and more than CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES before its
@@ -58,9 +59,9 @@
  * lacked is delivered, so no recovered data is discarded, at the cost that a
  * reflection of a partly decoded frame can be reported as a second frame. Any
  * other whole frame is delivered whatever its decode yields, including zero
- * valid blocks. The queue is bounded; when it is full, process stops and
- * returns CYRINX_STATUS_ERR_BUSY, and the caller drains before calling it
- * again.
+ * valid blocks. The queue is bounded; when process needs a place in a full one,
+ * it stops and returns CYRINX_STATUS_ERR_BUSY, and the caller drains before
+ * calling it again.
  */
 #ifndef CYRINX_STREAM_RX_H
 #define CYRINX_STREAM_RX_H

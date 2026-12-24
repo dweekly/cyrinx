@@ -158,8 +158,8 @@ class ReceiveStream(
         workerThread = Thread(::workerLoop, "cyrinx-rx-worker").also { it.start() }
     }
 
-    /** Next event, waiting up to [timeoutMillis]; null on timeout. After [stop], returns what
-     * had already reached the Kotlin queue. */
+    /** Next event, waiting up to [timeoutMillis]; null on timeout. Once the worker has
+     * ended, returns only what had already reached the Kotlin queue. */
     fun poll(timeoutMillis: Long): RxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /** Wait until the worker has finished after the input ended or [stop]. */
@@ -170,10 +170,11 @@ class ReceiveStream(
      * [joinMillis] for each. If one is still running then, the state is FAILED.
      *
      * Two things can be lost. A last frame is decoded only once a little sound after it has
-     * arrived (512 samples, or 1,024 when only the second microphone heard it clearly), so stopping
-     * right at its end drops it. And if the Kotlin event queue has been full for over 2 seconds,
-     * counting time before the stop, the worker gives up on what is still in the C receiver: poll
-     * from another thread meanwhile.
+     * arrived (512 samples, or 1,024 when only the second microphone heard it clearly) or a gap
+     * follows it, and stopping does not declare a gap, so stopping right at its end can drop it.
+     * And if the Kotlin event queue has been full for over 2 seconds, counting time before the
+     * stop, the worker gives up on what is still in the C receiver: poll from another thread
+     * meanwhile.
      */
     @Synchronized
     fun stop(joinMillis: Long = 10_000) {

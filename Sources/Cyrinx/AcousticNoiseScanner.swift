@@ -13,8 +13,8 @@ public final class AcousticNoiseScanner {
     ///
     /// Bit 7 of byte 0 is the first tone in the band. A 1 bit keeps the tone; a 0 bit marks one more
     /// than `thresholdDB` above the floor, or a position past the last tone in the band. At most 112
-    /// tones fit. With too few samples, an empty band, or no working Accelerate transform, every bit is 1:
-    /// nothing was measured and nothing is left out.
+    /// tones fit. With too few samples, a band with no usable frequency, or no working
+    /// Accelerate transform, every bit is 1, so nothing is left out.
     public static func generateNotchMask(
         samples: [Float],
         sampleRateHz: UInt32,

@@ -88,8 +88,10 @@ typedef int32_t cyrinx_abi_status_t;
  * CYRINX_PROFILE_V1_SIZE). On acceptance the library reads/writes only the
  * bytes of the version it implements; caller bytes beyond that prefix are
  * never read and never modified. On rejection the entry point returns
- * CYRINX_STATUS_ERR_INVALID_ARGUMENT and leaves the structure untouched. An
- * entry point that differs says so. */
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT and leaves the structure untouched. This
+ * holds for entry points that check with cyrinx_abi_accepts, which is nearly all
+ * of them; cyrinx_profile_serialize_identity_v1, which checks neither the size
+ * nor the exact version, is an exception. */
 typedef struct cyrinx_abi_header {
     uint32_t struct_size;
     uint32_t abi_version;

@@ -136,13 +136,14 @@ class TransmitStream(
         commands.offer(Runnable { engine.flush() })
     }
 
-    /** Next event, waiting up to [timeoutMillis]; null on timeout. After [stop], returns what
-     * had already reached the Kotlin queue; events still in the C transmitter are lost. */
+    /** Next event, waiting up to [timeoutMillis]; null on timeout. Once the control
+     * thread has ended, returns only what had already reached the Kotlin queue. */
     fun poll(timeoutMillis: Long): TxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /**
-     * Stop without waiting for queued messages: end the writer, stop the sink, then wait for the
-     * control thread, up to [joinMillis] for each thread. Messages not yet played are abandoned,
+     * Stop without waiting for queued messages: ask the writer to end and wait for it, stop the
+     * sink, then wait for the control thread. Each wait is at most [joinMillis]; if a thread is
+     * still running after both, the state is FAILED. Messages not yet played are abandoned,
      * and [AudioTrackRender] discards the sound still in its buffer. To let a
      * message finish, wait for its COMPLETED event and then for the platform buffer to play out:
      * COMPLETED means the samples were rendered, not that they were heard.
@@ -165,7 +166,7 @@ class TransmitStream(
         }
     }
 
-    /** Stop if needed and release the sink, and the native context unless a thread is still in it. */
+    /** Stop if needed and release the sink, and the native context if both threads have ended. */
     @Synchronized
     fun close() {
         if (state == State.CLOSED) return
