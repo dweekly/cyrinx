@@ -451,23 +451,24 @@ static double flat_snr(const double *snr) {
 static void add_paths(const compact_path_t *a, const compact_path_t *b, double *snr) {
     const int half = NOISE_SPAN / 2;
     for (int k = 0; k < COMPACT_CARRIERS; ++k) {
-        double power_a = 0.0, power_b = 0.0, re = 0.0, im = 0.0;
+        double power_a = 0.0, power_b = 0.0, shared_power = 0.0;
         for (int j = k - half; j <= k + half; ++j) {
             if (j >= 0 && j < COMPACT_CARRIERS) {
-                const double ar = a->change_re[j], ai = a->change_im[j];
-                const double br = b->change_re[j], bi = b->change_im[j];
+                /* Each channel's noise by its own signal's phase on that carrier, as it enters the sum.
+                 * So a second channel that is only a later copy of the first, noise and all, counts for
+                 * nothing. The span is short enough to follow noise that arrives at another time. */
+                const double ar = a->change_re[j] * a->re[j] + a->change_im[j] * a->im[j];
+                const double ai = a->change_im[j] * a->re[j] - a->change_re[j] * a->im[j];
+                const double br = b->change_re[j] * b->re[j] + b->change_im[j] * b->im[j];
+                const double bi = b->change_im[j] * b->re[j] - b->change_re[j] * b->im[j];
                 power_a += ar * ar + ai * ai;
                 power_b += br * br + bi * bi;
-                re += ar * br + ai * bi; /* a times the conjugate of b */
-                im += ai * br - ar * bi;
+                shared_power += ar * br + ai * bi;
             }
         }
         const double both = sqrt(power_a) * sqrt(power_b);
-        /* the signals' phase, b over a */
-        const double c = a->re[k] * b->re[k] + a->im[k] * b->im[k];
-        const double d = a->re[k] * b->im[k] - a->im[k] * b->re[k];
         /* Without any noise there is nothing to tell them apart by, so they count as one. */
-        const double shared = both > 0.0 ? fmin(fmax((re * c - im * d) / both, 0.0), 1.0) : 1.0;
+        const double shared = both > 0.0 ? fmin(fmax(shared_power / both, 0.0), 1.0) : 1.0;
         const double sum = a->snr[k] + b->snr[k];
         snr[k] = sum > 0.0 ? sum * sum / (sum + 2.0 * shared * sqrt(a->snr[k] * b->snr[k])) : 0.0;
     }

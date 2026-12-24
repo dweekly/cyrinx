@@ -1439,6 +1439,18 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     return CYRINX_STATUS_OK;
 }
 
+/* Whether a frame that starts at most a peak search span before `peak` waits for a longer shape. The scan
+ * often stops at one chirp twice. The second time it is tried as the shortest shape, since it can be a
+ * restart, but the longer decodes look for the chirp all over that span anyway: once is enough. */
+static int srx_listed_nearby(const cyrinx_stream_rx_t *rx, uint64_t peak) {
+    for (uint32_t i = 0; i < rx->waiting_count; ++i) {
+        if (peak >= rx->waiting[i].peak && peak - rx->waiting[i].peak < SRX_PEAK_LAGS) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Decode rx->found as the shortest shape, and let the scan go on. */
 static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end, int cut_short,
                                             int *out_moved_on) {
@@ -1454,17 +1466,19 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
         if (rx->shape_count == 1) {
             return CYRINX_STATUS_OK;
         }
-        rx->found.shape = 1;
-        rx->found.quiet = rx->found.quiet || srx_inside_last(rx, rx->found.peak);
-        rx->found.unread = rx->shapes[0].follow && !rx->found.quiet ? 1 : 0;
-        srx_list(rx, &rx->found);
+        if (srx_listed_nearby(rx, rx->found.peak)) {
+            rx->suppressed_candidates += 1;
+        } else {
+            rx->found.shape = 1;
+            rx->found.quiet = rx->found.quiet || srx_inside_last(rx, rx->found.peak);
+            rx->found.unread = rx->shapes[0].follow && !rx->found.quiet ? 1 : 0;
+            srx_list(rx, &rx->found);
+        }
     }
     /* The scan resumes just past this chirp's peak search, not at the frame's
      * nominal end: a transmission can stop early and the next frame start
      * inside the nominal span. */
-    /* A listed frame's decoder looks for the chirp all over the peak search span again, so a restart
-     * inside it is not lost, and to stop at the same chirp twice would double the decodes. */
-    srx_resume_after(rx, rx->found.peak + (valid > 0 || !settled ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
+    srx_resume_after(rx, rx->found.peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
     *out_moved_on = 1;
     if (settled) {
         srx_mark_others(rx, valid);
@@ -1573,6 +1587,11 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         rx->found.quiet = 0;
         rx->found.unread = 0;
         if (rx->trigger_channel == 0) {
+            if (rx->shape_count > 1 && rx->channels > 1) { /* how loud it is counts, wherever it is louder */
+                x = rx->hist[1] + (rx->trigger_lag - rx->hist_start);
+                (void)srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &strength);
+                rx->found.strength = fmax(strength, rx->found.strength);
+            }
             rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
         } else {
             rx->secondary_peak = 1;

@@ -22,8 +22,9 @@ import Foundation
 /// - People hear it, and it is slow: expect a minute or so to connect, and 30 seconds or more for a
 ///   message.
 /// - It needs macOS 13. Live sound on an iPhone does not exist yet: `start` throws there.
-/// - Add `NSMicrophoneUsageDescription` to your Info.plist, and in a sandboxed app the
-///   `com.apple.security.device.audio-input` entitlement.
+/// - Add `NSMicrophoneUsageDescription` to your Info.plist, and tick Xcode's Audio Input box: the entitlement
+///   `com.apple.security.device.microphone` for the App Sandbox, `com.apple.security.device.audio-input` for the
+///   Hardened Runtime.
 ///
 /// Read `events` for as long as the messenger runs. Received messages wait for you, but only a few: after
 /// that the other device is told that this one is full. If about a thousand other events pile up, the

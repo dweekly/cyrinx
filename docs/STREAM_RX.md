@@ -169,12 +169,14 @@ on positions in the stream only: the decode that is due first goes first, and
 the search is held back to a fixed distance from it. Pushing the same audio in
 pieces of any size therefore gives the same events in the same order, as long
 as nothing overflows. Two rare cases are left, as in the receiver for one
-profile: a chirp exactly on the detection threshold, and a chirp whose peak
-search a gap interrupts.
+profile: a chirp exactly on the detection threshold, and a chirp so shortly
+before a gap that the last piece of audio is too short to be searched.
 
 A chirp just after a frame's own (within its preamble) is dropped as its echo
-if every block of that frame was valid. After one that was read in part it is
-decoded too, because another microphone may hold a cleaner copy.
+if every block of that frame was valid. Two devices that send less than 0.17 s
+apart, each heard by one microphone, can lose the second frame that way. After
+one that was read in part it is decoded too, because another microphone may hold
+a cleaner copy.
 
 An echo costs computing too, so the receiver leaves alone what can only be one.
 When every block of a frame is valid, at least as many coded bits arrived as
