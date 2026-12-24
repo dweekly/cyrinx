@@ -131,9 +131,11 @@ struct CyrinxLinkCarrierTests {
     @Test("Nor is one that starts with this one and sends a longer message")
     func aLongerPeerIsNotTakenForTheEcho() throws {
         let text = try Self.compactSound(CYRINX_CONTROL_CLASS_TEXT)
-        let gap = try Self.sixthAfterFifth(
-            delayMs: 200, sound: Self.silence(ms: 20) + text, configure: Self.busyCompact)
-        #expect(gap >= 200 + 20 + text.count / 48)
+        for delayMs in [200, 230] {
+            let gap = try Self.sixthAfterFifth(
+                delayMs: delayMs, sound: Self.silence(ms: 20) + text, configure: Self.busyCompact)
+            #expect(gap >= delayMs + 20 + text.count / 48, "\(delayMs) ms late")
+        }
     }
 
     /// The control receiver still tries to read this device's damaged sound when the other one starts.

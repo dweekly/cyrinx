@@ -9,7 +9,10 @@
 
 /* Worker. Where the chirp of the frame now being located or awaited starts, on
  * the earlier channel that was timed. False while the receiver is only
- * searching. */
-bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_t *out_start);
+ * searching. *out_awaited is the length of the frame it is awaiting: the shorter
+ * ones have been tried and are not what was sent. 0 while the chirp is being
+ * located. */
+bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_t *out_start,
+                                          uint64_t *out_awaited);
 
 #endif /* CYRINX_CONTROL_RX_INTERNAL_H */

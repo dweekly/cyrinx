@@ -138,12 +138,13 @@ either receiver or of the control receiver, that starts within about 30 ms of
 where the link's own sound is expected, and a bulk receiver's chirp inside its
 own control frame as heard. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
-control frame still awaited after this link's own has ended: it is longer, and
-another station's. Until the first own beacon has been decoded, a late own
-frame holds the channel too: with playback more than about 200 ms late, the
-next transmission waits for a frame that nobody is sending. A device that never
-decodes its own beacons, because it listens for another format only or hardly
-hears its own speaker, keeps that behavior.
+control frame that the receiver has found to be longer than this link's own: it
+is taken for another station's, though it can also be this link's, damaged.
+Until the first own beacon has been decoded, a late own frame holds the channel
+too: with playback more than about 200 ms late, the next transmission waits for
+a frame that nobody is sending. A device that never decodes its own beacons,
+because it listens for another format only or hardly hears its own speaker,
+keeps that behavior.
 
 ## Bearer mapping and airtime
 

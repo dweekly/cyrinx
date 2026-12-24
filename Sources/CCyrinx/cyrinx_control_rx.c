@@ -1158,13 +1158,16 @@ cyrinx_abi_status_t cyrinx_control_rx_drain(cyrinx_control_rx_t *rx, cyrinx_cont
     return CYRINX_STATUS_OK;
 }
 
-bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_t *out_start) {
+bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_t *out_start,
+                                          uint64_t *out_awaited) {
     if (rx->state == CYRINX_CONTROL_RX_STATE_SEARCHING) {
         return false;
     }
     uint64_t start = rx->detect;
+    *out_awaited = 0;
     if (rx->state !=
         CYRINX_CONTROL_RX_STATE_REFINING) { /* located: an untimed channel copies the timed one */
+        *out_awaited = rx->class_index < rx->class_count ? rx->class_frame[rx->class_index] : UINT64_MAX;
         start = rx->start[0];
         if (rx->channels == 2 && rx->start[1] < start) {
             start = rx->start[1];

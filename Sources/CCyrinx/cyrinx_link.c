@@ -108,8 +108,6 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* How far from where it is expected a chirp may start and still be our own: what a receiver's first
  * estimate of the start can be off by, and 20 ms for a delay that has changed since it was measured. */
 #define OWN_SOUND_SLACK (CYRINX_STREAM_RX_PEAK_SEARCH_LAGS + 960u)
-/* How long after the end of our own control frame, as heard, its receiver may still be reading it. */
-#define OWN_REPORT_SLACK 960u
 /* The most one message that is not a beacon moves the measured delay: 1 ms. */
 #define OWN_DELAY_STEP 48u
 #define MAX_PENDING_INPUTS 8u
@@ -1584,16 +1582,16 @@ static bool own_bulk_chirp(const cyrinx_link_t *link, uint64_t start) {
     return false;
 }
 
-/* Where our own control frame whose chirp was found at `chirp` ends as heard, 0 when the chirp is not ours.
- * The receiver tries the lengths a frame can have in turn, so one it still awaits after that is longer than
- * ours, and another device's. */
-static uint64_t own_control_end(const cyrinx_link_t *link, uint64_t chirp, uint64_t pos) {
+/* Where our own control frame whose chirp was found at `chirp` ends as heard, 0 when it is not what the
+ * receiver awaits. The receiver tries the lengths a frame can have in turn, so a frame of which it awaits
+ * more than ours is long is another device's, or our own and damaged. */
+static uint64_t own_control_end(const cyrinx_link_t *link, uint64_t chirp, uint64_t awaited) {
     const interval_t *h = own_transmission(link, chirp);
     if (h == NULL || h->end == NO_END || h->end - h->sound <= link->cfg.tail_samples) {
         return 0;
     }
-    const uint64_t end = chirp + (h->end - h->sound - link->cfg.tail_samples);
-    return pos < end + OWN_REPORT_SLACK ? end : 0;
+    const uint64_t length = h->end - h->sound - link->cfg.tail_samples;
+    return awaited <= length ? chirp + length : 0;
 }
 
 static bool own_beacon(const cyrinx_link_t *link, const session_beacon_t *beacon) {
@@ -2152,10 +2150,10 @@ static void sense_carrier(cyrinx_link_t *link) {
     bool bulk = false;    /* a preamble was found: being located or awaiting its frame */
     bool settled = false; /* one of them has outlasted any control frame */
     uint64_t end = 0;     /* where the last such frame ends */
-    uint64_t control_chirp = 0;
-    bool control = link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp);
-    /* Where our own control frame, heard late, ends; 0 when it is not what the receiver awaits. */
-    const uint64_t own_end = control ? own_control_end(link, control_chirp, pos) : 0;
+    uint64_t control_chirp = 0, awaited = 0;
+    bool control =
+        link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp, &awaited);
+    const uint64_t own_end = control ? own_control_end(link, control_chirp, awaited) : 0;
     control = control && own_end == 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t chirp = 0, unused = 0;
