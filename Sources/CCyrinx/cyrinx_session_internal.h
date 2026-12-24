@@ -105,10 +105,12 @@ typedef struct session_messages {
     session_announce_t rx;
     uint32_t rx_segments;
     uint64_t rx_held[SESSION_SEGMENT_WORDS];
-    uint64_t rx_transfer; /* its record, 0 until a block was admitted */
-    uint64_t rx_last_at;  /* its newest announcement or block */
-    bool rx_seen;         /* a message was announced on this connection */
-    uint16_t rx_last_message;
+    uint64_t rx_transfer;     /* its record, 0 until a block was admitted */
+    uint64_t rx_last_at;      /* its newest announcement or block */
+    bool rx_seen;             /* a message was announced on this connection */
+    uint16_t rx_last_message; /* the newest one announced, and the shape of its blocks */
+    uint32_t rx_last_segments;
+    uint32_t rx_last_segment_bytes;
     /* Receiver of a reliable message (C3-22): an acknowledgement is owed, and
      * the last reliable message that ended here, so its receipt (or refusal)
      * can be repeated for a sender that did not hear it. */

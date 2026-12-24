@@ -26,6 +26,7 @@
 #include "cyrinx/cyrinx_profiles.h"
 #include "cyrinx/cyrinx_session.h"
 #include "cyrinx/cyrinx_stream_rx.h"
+#include "cyrinx_control_rx_internal.h"
 #include "cyrinx_session_internal.h"
 #include "cyrinx_session_wire.h"
 #include "cyrinx_stream_rx_internal.h"
@@ -102,6 +103,14 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* Longest the control receiver takes to report a frame after its last sample: one correlation block,
  * the refinement window and the service interval. */
 #define CONTROL_REPORT_DELAY 24000u
+/* The latest a device may play what it was handed and still have its own sound told from a peer's by
+ * carrier sense: half a second. */
+#define MAX_PLAYOUT_DELAY 24000u
+/* How far from where it is expected a chirp may start and still be our own: what a receiver's first
+ * estimate of the start can be off by, and 20 ms for a delay that has changed since it was measured. */
+#define OWN_SOUND_SLACK (CYRINX_STREAM_RX_PEAK_SEARCH_LAGS + 960u)
+/* The most one message that is not a beacon moves the measured delay: 1 ms. */
+#define OWN_DELAY_STEP 48u
 #define MAX_PENDING_INPUTS 8u
 #define MAX_BULK_RX 2u
 #define READ_HISTORY 8u
@@ -230,7 +239,8 @@ typedef struct mailbox {
 
 typedef struct interval {
     uint64_t first;
-    uint64_t end; /* NO_END while open */
+    uint64_t end;   /* NO_END while open */
+    uint64_t sound; /* own transmissions: where the chirp was handed out, NO_END if only silence was */
     uint32_t used;
     uint32_t reserved;
 } interval_t;
@@ -399,6 +409,7 @@ struct cyrinx_link {
     uint64_t busy_until;    /* tick before which nothing starts */
     uint64_t capture_now;   /* capture position when this service call read the clock */
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
+    uint64_t own_delay;     /* samples from handing out our own sound to hearing it, NO_END: not known */
     uint32_t carrier;       /* CARRIER_*: a foreign frame is being received */
 
     cyrinx_link_snapshot_t stats; /* counters; prefix and derived fields filled by snapshot */
@@ -784,6 +795,7 @@ static void execute_effects(cyrinx_link_t *link, const cyrinx_session_step_resul
              * audio is the host's: opening is acknowledging. */
             link->epoch = fx->epoch;
             link->open_capture_pos = atomic_load_explicit(&link->captured, memory_order_acquire);
+            link->own_delay = NO_END;                   /* the audio device may be another one now */
             memset(&link->conn, 0, sizeof(link->conn)); /* the last run's connection is not this run's */
             input_init(&in, CYRINX_SESSION_INPUT_EFFECT_RESULT, link->now);
             in.epoch = fx->epoch;
@@ -1189,11 +1201,12 @@ static void handle_commit(cyrinx_link_t *link, const cyrinx_session_event_t *ev)
 static void history_open(cyrinx_link_t *link, uint64_t first) {
     link->history[link->hist_next].first = first;
     link->history[link->hist_next].end = NO_END;
+    link->history[link->hist_next].sound = first; /* the transmitter reports the frame, not its lead-in */
     link->history[link->hist_next].used = 1;
     link->hist_next = (link->hist_next + 1u) % CYRINX_LINK_TX_HISTORY;
 }
 
-static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end) {
+static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end, uint64_t sound) {
     for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
         if (link->history[i].used && link->history[i].end == NO_END && link->history[i].first == first) {
             link->history[i].end = end;
@@ -1202,6 +1215,7 @@ static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end) {
     }
     link->history[link->hist_next].first = first;
     link->history[link->hist_next].end = end;
+    link->history[link->hist_next].sound = sound;
     link->history[link->hist_next].used = 1;
     link->hist_next = (link->hist_next + 1u) % CYRINX_LINK_TX_HISTORY;
 }
@@ -1483,7 +1497,7 @@ static void handle_tx_event(cyrinx_link_t *link, const cyrinx_stream_tx_event_t 
     /* A completed frame ends with its tail. */
     uint64_t end = ok ? tx_to_link(link, ev->sample_index) : first + ev->rendered_count;
     if (ev->rendered_count > 0) {
-        history_close(link, first, end);
+        history_close(link, first, end, first);
         link->last_activity = link->now;
         xfer_t *owner = xfer_by_id(link, f->transfer);
         if (owner != NULL) {
@@ -1511,7 +1525,10 @@ static void poll_transmitter(cyrinx_link_t *link) {
         pending_tx_t item = link->ctl_item;
         bool ok = link->ctl_pos == link->ctl_len;
         if (link->ctl_end > link->ctl_first) {
-            history_close(link, link->ctl_first, link->ctl_end);
+            /* Cancelled or dropped in its lead-in, it made no sound. */
+            const bool sounded = link->ctl_pos > link->cfg.lead_in_samples;
+            history_close(link, link->ctl_first, link->ctl_end,
+                          sounded ? link->ctl_first + link->cfg.lead_in_samples : NO_END);
             link->last_activity = link->now;
         }
         xfer_t *owner = xfer_by_id(link, link->ctl_transfer);
@@ -1549,14 +1566,96 @@ static void engine_control_received(cyrinx_link_t *link, const uint8_t *data, si
     (void)engine_step(link, &in, NULL);
 }
 
+/* The own transmission that a chirp at `start` begins, NULL when it is not known to be our own: one that
+ * starts where our sound is heard, by the delay measured on this run's own beacons. The receiver then waits
+ * past the end of the self gate, because the frame ends that much later too. Only the start counts: any
+ * other chirp, also one inside our transmission, may be a device that sends at the same time. */
+static const interval_t *own_transmission(const cyrinx_link_t *link, uint64_t start) {
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY && link->own_delay != NO_END; i++) {
+        const interval_t *h = &link->history[i];
+        if (h->used && h->sound != NO_END && start + OWN_SOUND_SLACK >= h->sound + link->own_delay &&
+            start <= h->sound + link->own_delay + OWN_SOUND_SLACK) {
+            return h;
+        }
+    }
+    return NULL;
+}
+
+/* The same for a bulk receiver's chirp. With two receive profiles the receiver of the other profile stays
+ * pending on every own frame, so until the delay is known one of up to the margin is assumed. */
+static bool own_bulk_chirp(const cyrinx_link_t *link, uint64_t start) {
+    if (link->own_delay != NO_END || link->bulk_count < 2) {
+        return own_transmission(link, start) != NULL;
+    }
+    const uint64_t late = (uint64_t)link->cfg.lead_in_samples + link->cfg.self_gate_margin_samples;
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
+        const interval_t *h = &link->history[i];
+        if (h->used && h->sound != NO_END && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->first &&
+            start <= h->first + late) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Where our own control frame whose chirp was found at `chirp` ends as heard, 0 when it is not what the
+ * receiver awaits. The receiver tries the lengths a frame can have in turn, so a frame of which it awaits
+ * more than ours is long is another device's, or our own and damaged. */
+static uint64_t own_control_end(const cyrinx_link_t *link, uint64_t chirp, uint64_t awaited) {
+    const interval_t *h = own_transmission(link, chirp);
+    if (h == NULL || h->end == NO_END || h->end - h->sound <= link->cfg.tail_samples) {
+        return 0;
+    }
+    const uint64_t length = h->end - h->sound - link->cfg.tail_samples;
+    return awaited <= length ? chirp + length : 0;
+}
+
+static bool own_beacon(const cyrinx_link_t *link, const session_beacon_t *beacon) {
+    return beacon->sender == link->local_wire && beacon->nonce == link->local_nonce;
+}
+
+/* A message whose chirp starts at `start` was decoded: when it is our own, note how late it was heard. A
+ * beacon says whose it is. Any other message that starts where our own is expected moves the delay by a
+ * little at most: that keeps up with the two sample clocks drifting apart while no beacons are sent, and a
+ * peer that happens to start there does no harm. */
+static void measure_own_delay(cyrinx_link_t *link, uint64_t start, const uint8_t *body, size_t len) {
+    session_beacon_t beacon;
+    const bool is_beacon = session_beacon_decode(body, len, &beacon);
+    if (start < link->open_capture_pos || (is_beacon && !own_beacon(link, &beacon))) {
+        return;
+    }
+    if (!is_beacon) {
+        const interval_t *h = own_transmission(link, start);
+        if (h != NULL && start > h->sound) {
+            const uint64_t heard = start - h->sound, was = link->own_delay;
+            const uint64_t step = heard > was ? heard - was : was - heard;
+            const uint64_t move = step < OWN_DELAY_STEP ? step : OWN_DELAY_STEP;
+            link->own_delay = heard > was ? was + move : was - move;
+        }
+        return;
+    }
+    const uint64_t margin = link->cfg.self_gate_margin_samples;
+    const uint64_t longest = margin > MAX_PLAYOUT_DELAY ? margin : MAX_PLAYOUT_DELAY;
+    const interval_t *sent = NULL; /* the last one that can have been heard here */
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
+        const interval_t *h = &link->history[i];
+        if (h->used && h->sound != NO_END && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->sound &&
+            start <= h->sound + longest && (sent == NULL || h->sound > sent->sound)) {
+            sent = h;
+        }
+    }
+    if (sent != NULL) {
+        link->own_delay = start > sent->sound ? start - sent->sound : 0;
+    }
+}
+
 /* An engine control message. A beacon with our wire id and our nonce is our
  * own echo; the same id with another nonce is a collision the engine must
  * see. Other own messages heard back are recognized by the engine (the
  * direction bit of message ids, the association's sender). */
 static void engine_message(cyrinx_link_t *link, const uint8_t *body, size_t len, uint64_t airtime_ticks) {
     session_beacon_t beacon;
-    if (session_beacon_decode(body, len, &beacon) && beacon.sender == link->local_wire &&
-        beacon.nonce == link->local_nonce) {
+    if (session_beacon_decode(body, len, &beacon) && own_beacon(link, &beacon)) {
         link->stats.self_frames_by_id++;
         return;
     }
@@ -1630,6 +1729,16 @@ static bool mistaken_control(const cyrinx_link_t *link, const cyrinx_stream_rx_e
  * valid block it is taken for a control frame. */
 static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_event_t *ev, bool control) {
     link->stats.frames_received++;
+    const uint8_t *p = link->rx_payload;
+    const uint32_t len = get16(p + 2);
+    const bool envelope = link->rx_validity[0] != 0 && p[0] == ENVELOPE_MAGIC;
+    /* On the MFSK bearer control messages do not come in bulk frames. */
+    const bool message = envelope && link->crx == NULL && p[1] == KIND_ENGINE &&
+                         len <= CYRINX_SESSION_CONTROL_MAX &&
+                         get32(p + 4 + len) == cyrinx_bulk_crc32(p, 4u + len);
+    if (message) {
+        measure_own_delay(link, ev->frame_start_sample, p + 4, len);
+    }
     if (self_gated(link, ev->frame_start_sample, ev->frame_end_sample)) {
         link->stats.self_frames_gated++;
         return;
@@ -1639,7 +1748,6 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         return;
     }
     uint64_t air = samples_to_ticks(ev->frame_end_sample - ev->frame_start_sample);
-    const uint8_t *p = link->rx_payload;
     uint32_t blocks = ev->blocks_total < link->bulk[r].blocks ? ev->blocks_total : link->bulk[r].blocks;
     uint32_t valid = 0;
     for (uint32_t i = 0; i < blocks; i++) {
@@ -1653,11 +1761,8 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         foreign_frame(link, &link->stats.frames_unparsed, air);
         return;
     }
-    if (link->rx_validity[0] != 0 && p[0] == ENVELOPE_MAGIC) {
-        uint32_t len = get16(p + 2);
-        if (link->crx != NULL || p[1] != KIND_ENGINE || len > CYRINX_SESSION_CONTROL_MAX ||
-            get32(p + 4 + len) != cyrinx_bulk_crc32(p, 4u + len)) {
-            /* On the MFSK bearer control frames are not ours to use. */
+    if (envelope) {
+        if (!message) {
             foreign_frame(link, &link->stats.frames_unparsed, air);
             return;
         }
@@ -1729,14 +1834,15 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
             link->stats.frames_ignored++; /* began before this run's bearer opened */
             continue;
         }
-        if (self_gated(link, cev->frame_start_sample, cev->frame_end_sample)) {
-            link->stats.self_frames_gated++;
-            continue;
-        }
         uint32_t len = cev->payload_len <= CYRINX_CONTROL_MAX_PAYLOAD_BYTES &&
                                cev->payload_len <= CYRINX_SESSION_TEXT_MAX
                            ? cev->payload_len
                            : 0;
+        measure_own_delay(link, cev->frame_start_sample, cev->payload, len);
+        if (self_gated(link, cev->frame_start_sample, cev->frame_end_sample)) {
+            link->stats.self_frames_gated++;
+            continue;
+        }
         channel_activity(link, 0);
         uint64_t heard = session_peer_heard(link->engine);
         engine_message(link, cev->payload, len,
@@ -1912,22 +2018,14 @@ static uint32_t earliest_frame(cyrinx_link_t *link) {
     return best;
 }
 
-/* Two receive profiles: whether a pending chirp of receiver `r` is no sign of
- * another device. Either it is the start, or an echo of the start, of a frame
- * the other receiver's result was handled for, or our own transmission heard
- * back: a receiver of our own profile is pending until after that has ended. */
+/* Two receive profiles: whether a pending chirp of receiver `r` is the start,
+ * or an echo of the start, of a frame the other receiver's result was handled
+ * for, and so no sign of another device. */
 static bool known_chirp(const cyrinx_link_t *link, uint32_t r, uint64_t start) {
     for (uint32_t i = 0; i < READ_HISTORY; i++) {
         const frame_span_t *h = &link->handled[i];
         if (h->end != 0 && h->receiver != r && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->start &&
             start < h->start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD) {
-            return true;
-        }
-    }
-    uint64_t late = (uint64_t)link->cfg.lead_in_samples + link->cfg.self_gate_margin_samples;
-    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
-        const interval_t *h = &link->history[i];
-        if (h->used && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->first && start <= h->first + late) {
             return true;
         }
     }
@@ -1977,7 +2075,8 @@ static void hold_cut_frame(cyrinx_link_t *link) {
     uint64_t end = 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         bulk_rx_t *b = &link->bulk[r];
-        if (b->cut_end > end && !(link->bulk_count > 1 && known_chirp(link, r, b->cut_start))) {
+        if (b->cut_end > end && !own_bulk_chirp(link, b->cut_start) &&
+            !(link->bulk_count > 1 && known_chirp(link, r, b->cut_start))) {
             end = b->cut_end;
         }
         b->cut_end = 0;
@@ -2073,9 +2172,18 @@ static void sense_carrier(cyrinx_link_t *link) {
     bool bulk = false;    /* a preamble was found: being located or awaiting its frame */
     bool settled = false; /* one of them has outlasted any control frame */
     uint64_t end = 0;     /* where the last such frame ends */
+    uint64_t control_chirp = 0, awaited = 0;
+    bool control =
+        link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp, &awaited);
+    const uint64_t own_end = control ? own_control_end(link, control_chirp, awaited) : 0;
+    control = control && own_end == 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
-        uint64_t chirp = 0;
+        uint64_t chirp = 0, unused = 0;
         if (!cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, &chirp) ||
+            /* inside a control frame just decoded, wherever it is finally located */
+            (in_heard_control(link, chirp, &unused) &&
+             in_heard_control(link, chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, &unused)) ||
+            own_bulk_chirp(link, chirp) || (chirp >= control_chirp && chirp < own_end) ||
             (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
             continue;
         }
@@ -2085,8 +2193,6 @@ static void sense_carrier(cyrinx_link_t *link) {
             end = chirp + link->rx_frame_samples > end ? chirp + link->rx_frame_samples : end;
         }
     }
-    uint64_t control_from = 0;
-    const bool control = link->crx != NULL && control_pending(link, &control_from);
     uint32_t sensed = settled ? CARRIER_LONG : (bulk || control ? CARRIER_SHORT : CARRIER_NONE);
     if (sensed != CARRIER_NONE && (transmitter_busy(link) || self_gated(link, pos, pos + 1u))) {
         sensed = CARRIER_NONE; /* our own signal, or too close to it to tell */

@@ -394,9 +394,10 @@ zero). Connection ids are unique within an epoch.
   accepted, or recognized as a repeat of something accepted, counts as
   hearing the peer: an acknowledgement after every check passed, an
   announcement admitted or repeated exactly, a block admitted or a copy of
-  one held or of a message that ended here. A stale receipt, a refused
-  announcement or a block no announcement covers does not postpone the
-  timeout, and a refused announcement does not prove the responder active.
+  one held or of the newest message announced, after it ended here. A stale
+  receipt, a refused announcement, a block no announcement covers or a block
+  of any older message does not postpone the timeout, and a refused
+  announcement does not prove the responder active.
 - **A connected peer that restarted.** A device that dies without a `CLOSE`
   comes back under a new wire id, and waiting for the old one until
   `link_timeout_ticks` keeps it out. So the connection fails sooner, with the

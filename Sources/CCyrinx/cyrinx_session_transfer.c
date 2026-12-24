@@ -1343,6 +1343,8 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
            CYRINX_SESSION_REASON_SUPERSEDED);
     msg->rx_seen = true;
     msg->rx_last_message = announce->message_id;
+    msg->rx_last_segments = segments;
+    msg->rx_last_segment_bytes = announce->segment_bytes;
     msg->rx = *announce;
     msg->rx_valid = true;
     msg->rx_segments = segments;
@@ -1475,10 +1477,12 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
     }
 }
 
-/* What one block was: rejected, a recognized repeat, or a new segment. */
+/* What one block was: rejected, a recognized repeat, a new segment, or of a message older than the
+ * newest one announced. Nothing says whether that one was ever announced, so it proves nothing. */
 #define BLOCK_REJECTED 0
 #define BLOCK_REPEAT 1
 #define BLOCK_ADDED 2
+#define BLOCK_OLD 3
 static int receive_block(cyrinx_session_engine_t *session, const session_block_t *header,
                          const uint8_t *block, uint32_t block_bytes, uint32_t profile, bool again);
 static void rx_progressed(cyrinx_session_engine_t *session);
@@ -1551,14 +1555,21 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
     session_messages_t *msg = &session->msg;
     const uint64_t duplicate = again ? 0u : 1u;
     if (!msg->rx_valid || header->message_id != msg->rx.message_id) {
-        if (msg->done_valid && header->message_id == msg->done_message) {
-            msg->blocks_duplicate += duplicate; /* it ended here: the sender missed the receipt */
-            msg->ack_due = true;
+        if (msg->rx_seen && header->message_id == msg->rx_last_message) {
+            if (block_bytes - SESSION_WIRE_BLOCK_HEADER != msg->rx_last_segment_bytes ||
+                header->index >= msg->rx_last_segments) {
+                msg->messages_rejected++; /* no block of the message that ended here */
+                return BLOCK_REJECTED;
+            }
+            msg->blocks_duplicate += duplicate;
+            if (msg->done_valid && header->message_id == msg->done_message) {
+                msg->ack_due = true; /* the sender missed the receipt */
+            }
             return BLOCK_REPEAT;
         }
         if (msg->rx_seen && message_stale(header->message_id, msg->rx_last_message)) {
-            msg->blocks_duplicate += duplicate; /* a finished or superseded message */
-            return BLOCK_REPEAT;
+            msg->blocks_duplicate += duplicate;
+            return BLOCK_OLD;
         }
         msg->messages_rejected++; /* never announced: nothing to check it against */
         return BLOCK_REJECTED;
@@ -1645,7 +1656,7 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
         if (kind != BLOCK_REJECTED && !again && count < CYRINX_SESSION_MAX_BLOCKS) {
             taken[count++] = name;
         }
-        heard = heard || kind != BLOCK_REJECTED;
+        heard = heard || kind == BLOCK_REPEAT || kind == BLOCK_ADDED;
         progressed = progressed || kind == BLOCK_ADDED;
     }
     if (heard) {
