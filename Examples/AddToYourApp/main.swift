@@ -4,7 +4,7 @@
 //   swift run -c release cyrinx-example-add-to-your-app
 //       Both devices are in this program and the sound is passed between them in memory. Silent.
 //   swift run -c release cyrinx-example-add-to-your-app --time-message 10000
-//       Silent too. Says how long a message of that many bytes would take, each way.
+//       Silent too. Says how long a message of that many bytes would take, for each pair of Mac and phone.
 //   swift run -c release cyrinx-example-add-to-your-app --play-sound
 //       This Mac is one device. PLAYS SOUND and records from the microphone; macOS asks to let the
 //       terminal use it. The other device must send a message too: docs/ADD_TO_YOUR_APP.md gives the
@@ -79,11 +79,27 @@ struct Exchange {
     }
 }
 
+/// The formats a kind of device uses: a Mac sends 12 and a phone 14, and each hears both.
+struct Kind {
+    let name: String
+    let sendProfile: UInt32
+    let receiveProfile: UInt32
+
+    static let mac = Kind(name: "Mac", sendProfile: 12, receiveProfile: 14)
+    static let phone = Kind(name: "Phone", sendProfile: 14, receiveProfile: 12)
+
+    func link(maxMessageBytes: UInt32 = 4096) throws -> SoundLink {
+        try SoundLink(
+            sendProfile: sendProfile, receiveProfile: receiveProfile, microphones: 1,
+            maxMessageBytes: maxMessageBytes)
+    }
+}
+
 /// Two devices in one program. Each hears the other's samples directly: no speaker, room or noise, so
 /// success is one simulated exchange and says nothing about how sound carries in a room.
 func runInMemory() throws -> Bool {
-    let a = try SoundLink(sendProfile: 12, receiveProfile: 14, microphones: 1)
-    let b = try SoundLink(sendProfile: 14, receiveProfile: 12, microphones: 1)
+    let a = try Kind.mac.link()
+    let b = try Kind.phone.link()
     var atA = Exchange(name: "A", myCard: card(first: "Ada", last: "Example", email: "ada@example.com"))
     var atB = Exchange(name: "B", myCard: card(first: "Bo", last: "Example", email: "bo@example.com"))
     try a.start()
@@ -124,11 +140,10 @@ func runInMemory() throws -> Bool {
 
 /// Sends one message between two devices in this program, and says how long after connecting it arrived
 /// and was confirmed. The devices hear each other perfectly, so a real room can only be slower.
-func timeMessage(bytes: Int, from: String, sendProfile: UInt32, receiveProfile: UInt32) throws -> Bool {
-    let a = try SoundLink(
-        sendProfile: sendProfile, receiveProfile: receiveProfile, microphones: 1, maxMessageBytes: 65536)
-    let b = try SoundLink(
-        sendProfile: receiveProfile, receiveProfile: sendProfile, microphones: 1, maxMessageBytes: 65536)
+func timeMessage(bytes: Int, from sender: Kind, to receiver: Kind) throws -> Bool {
+    let from = "\(sender.name) to \(receiver.name)"
+    let a = try sender.link(maxMessageBytes: 65536)
+    let b = try receiver.link(maxMessageBytes: 65536)
     let message = (0..<bytes).map { _ in UInt8.random(in: 0...255) }
     try a.start()
     try b.start()
@@ -254,9 +269,11 @@ do {
             print("--time-message needs a number of bytes from 1 to 65536.")
             exit(2)
         }
-        let toPhone = try timeMessage(bytes: bytes, from: "Mac to phone", sendProfile: 12, receiveProfile: 14)
-        let toMac = try timeMessage(bytes: bytes, from: "Phone to Mac", sendProfile: 14, receiveProfile: 12)
-        exit(toPhone && toMac ? 0 : 1)
+        var allArrived = true
+        for (sender, receiver) in [(Kind.mac, Kind.phone), (.phone, .mac), (.phone, .phone), (.mac, .mac)] {
+            allArrived = try timeMessage(bytes: bytes, from: sender, to: receiver) && allArrived
+        }
+        exit(allArrived ? 0 : 1)
     }
     exit(try runInMemory() ? 0 : 1)
 } catch {
