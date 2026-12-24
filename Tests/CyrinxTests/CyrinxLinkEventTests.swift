@@ -152,12 +152,33 @@ struct CyrinxLinkEventTests {
                         && $0.connection != first.connection
                 }
             })
+        // The mailbox entry too names the ended connection, not the one that is active now.
+        func expectEntry(_ event: cyrinx_link_event_t) {
+            let (status, entry) = CyrinxLinkConnectionTests.peekEntry(pair.b)
+            #expect(status == CYRINX_STATUS_OK && entry.transfer == event.transfer && entry.length == 1)
+            #expect(entry.connection == event.connection && entry.peer == event.peer)
+            #expect(entry.peer_wire_id == event.peer_wire_id)
+            #expect(
+                withUnsafeBytes(of: entry.sha256) { Array($0) }
+                    == withUnsafeBytes(of: event.sha256) { Array($0) })
+        }
+        expectEntry(first)
         #expect(pair.b.claim(first.transfer) == [1])
         pair.run(seconds: 1)
         let ends = pair.b.terminal(direction: Self.inbound)
         try #require(ends.count == 2)
         #expect(ends[1].outcome == CYRINX_LINK_OUTCOME_RECEIVED)
         #expect(ends[1].connection == first.connection && ends[1].peer_wire_id == first.peer_wire_id)
+        expectEntry(ends[1])
+        #expect(pair.b.claim(ends[1].transfer) == [2])
+        // The slot is used again for the new connection.
+        try #require(pair.run(seconds: 160) { pair.a.isConnected && pair.b.isConnected })
+        pair.a.send([3])
+        try #require(pair.run(seconds: 200) { pair.b.terminal(direction: Self.inbound).count == 3 })
+        let third = pair.b.terminal(direction: Self.inbound)[2]
+        #expect(third.connection != first.connection && third.peer_wire_id != first.peer_wire_id)
+        expectEntry(third)
+        #expect(pair.b.claim(third.transfer) == [3])
     }
 
     /// One end as the test tools run it: once its own message and the peer's are done it waits

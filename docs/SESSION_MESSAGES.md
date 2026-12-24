@@ -45,9 +45,10 @@ the number of blocks per frame.
 | Collect a message | `CLAIM` input | `handle` = inbound transfer id; `output`, `value` = a buffer and its size. Result `value` = the message length |
 | Withdraw a message | `CANCEL` input | `handle` = outbound transfer id |
 
-A `TX_BULK` frame always has the profile's full block count: the engine pads
-the last frame of a message with fill blocks of seeded pseudorandom bytes
-(all-zero filler defeated a receiver in the 2026-11-22 research). Frame bytes
+A `TX_BULK` frame always has the profile's full block count. When it needs
+fewer, the engine repeats them in order until the frame is full, so a receiver
+that loses one copy may still have another. Fill blocks (type 10) are no longer
+sent, and still accepted. Frame bytes
 are copied into the engine's frame buffer when the effect is emitted, so a
 cancellation cannot change a frame already handed to the host;
 `cyrinx_session_read_tx` returns `CYRINX_STATUS_ERR_NOT_FOUND` once that
@@ -169,7 +170,7 @@ per-block CRC covers it, so it has no CRC of its own):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 2 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
+| 0 | version 2 \| type 9 (data) or 10 (fill: filler, accepted but no longer sent) |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
@@ -300,8 +301,9 @@ Receiving:
   exactly the length the announcement implies. Every length is checked before
   any copy, and `BULK_RECEIVED` bounds `aux_len` (1 to 64), `arg1` (9 to 263)
   and `data_len` (`aux_len * arg1`) before reading a byte.
-- A held segment is never overwritten. An identical copy counts as
-  `blocks_duplicate`; a copy with different bytes ends the message `failed`
+- A held segment is never overwritten. An identical copy in a later frame
+  counts as `blocks_duplicate`; copies within one frame count once. Blocks that
+  fail validation count each time, as `messages_rejected`. A copy with different bytes ends the message `failed`
   with `BLOCK_CONFLICT` and clears its buffer.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a
@@ -587,12 +589,15 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
 - every size above in both directions confirmed in one round per four
   frames on a lossless channel, and both endpoints sending reliably at once;
 - one block lost in every frame, 100 seeds each, four frames' worth of
-  message: rounds to `receiptConfirmed` measured and asserted;
+  message: rounds to `receiptConfirmed` measured and asserted. The repair frame
+  has room for copies, so one lost block in it costs nothing: every message was
+  confirmed in two rounds. Before copies replaced filler, profile 14 needed
+  three or more in 34 of 100 and profile 12 in 10;
 
-  | Geometry | Loss | 2 rounds | 3 rounds | 5 rounds | Asserted bound |
-  |---|---|---:|---:|---:|---:|
-  | profile 14, 11 blocks | 1 in 11 | 66 | 31 | 3 | 5 |
-  | profile 12, 42 blocks | 1 in 42 | 90 | 10 | 0 | 3 |
+  | Geometry | Loss | 2 rounds | Asserted bound |
+  |---|---|---:|---:|
+  | profile 14, 11 blocks | 1 in 11 | 100 | 5 |
+  | profile 12, 42 blocks | 1 in 42 | 100 | 3 |
 
 - `CyrinxSessionLossProofTests.swift`: a message really lost still ends `failed`, or
   `partial`, from either end; an acknowledgement composed early, delayed past

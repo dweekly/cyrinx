@@ -17,14 +17,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 TOLERANCE = 1e-9
-SOURCES = ("cyrinx_bulk.c", "cyrinx_fft.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "kissfft/kiss_fft.c",
+SOURCES = ("cyrinx_bulk.c", "cyrinx_bulk_echo.c", "cyrinx_fft.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "kissfft/kiss_fft.c",
            "kissfft/kiss_fftr.c")
 
 
 def build(core, out):
     subprocess.run([os.environ.get("CC", "clang"), "-std=c11", "-O2", "-Dkiss_fft_scalar=double",
                     f"-I{core / 'include'}", f"-I{core / 'kissfft'}", f"-I{core}", str(HERE / "bench.c"),
-                    *(str(core / s) for s in SOURCES), "-o", str(out), "-lm"], check=True)
+                    *(str(core / s) for s in SOURCES if (core / s).exists()), "-o", str(out), "-lm"], check=True)
 
 
 def run(program, repeats, only):
@@ -38,8 +38,9 @@ def run(program, repeats, only):
 def differences(old, new):
     """(list of mismatches, largest relative change of an error measure)"""
     wrong, worst = [], 0.0
-    if old.keys() != new.keys():
-        return ["the two builds ran different cases"], worst
+    missing = old.keys() - new.keys()
+    if missing:
+        return [f"{case}: no longer run" for case in sorted(missing)], worst
     for case, before in old.items():
         for a, b in zip(before, new[case], strict=True):
             if a == b:
@@ -71,6 +72,9 @@ def main():
         build(ROOT / "Sources/CCyrinx", folder / "bench_new")
         old, old_time = run(folder / "bench_old", options.repeats, options.profile)
         new, new_time = run(folder / "bench_new", options.repeats, options.profile)
+    added = sorted(new_time.keys() - old_time.keys())
+    if added:
+        print("only in this checkout, not compared: profile " + ", ".join(map(str, added)))
     wrong, worst = differences(old, new)
     print(f"{len(old)} simulated cases, {len(wrong)} differences; largest relative change of an error "
           f"measure {worst:.1e}")

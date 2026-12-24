@@ -22,7 +22,7 @@
 #define SESSION_WIRE_ANNOUNCE 7u /* message announcement (C3-19) */
 #define SESSION_WIRE_ACK 8u      /* acknowledgement fragment (C3-22) */
 #define SESSION_WIRE_DATA 9u     /* header of one data block in a bulk frame (C3-19) */
-#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame (C3-19) */
+#define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame: earlier senders (C3-19) */
 #define SESSION_WIRE_TEXT 11u    /* a short message whole, with its announcement */
 #define SESSION_WIRE_BUNDLE 12u  /* two or three of ACK, TEXT and GRANT or RETURN in one frame */
 #define SESSION_WIRE_BEACON_SIZE 16u

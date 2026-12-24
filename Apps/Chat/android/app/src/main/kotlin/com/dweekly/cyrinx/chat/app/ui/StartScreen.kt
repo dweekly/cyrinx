@@ -33,13 +33,13 @@ fun StartScreen(
         ) {
             Text("Cyrinx Chat", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Send messages, contact cards and small pictures to a Mac beside you, using only sound. " +
+                "Send messages, contact cards and small pictures to a device beside you, using only sound. " +
                     "No internet, no Bluetooth, no account.",
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                "The other device must be a Mac running Cyrinx Chat in live mode. Two Android phones can't " +
-                    "chat with each other yet, because neither listens for the sound the other makes.",
+                "The other device needs Cyrinx Chat too: an Android phone with this same version, or a Mac in " +
+                    "live mode. Both have to be chatting by sound at the same time.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
