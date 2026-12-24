@@ -586,8 +586,12 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session) {
     return false;
 }
 
+bool session_transfer_queued(const cyrinx_session_engine_t *session) {
+    return open_outbound(session) > 0;
+}
+
 bool session_transfer_pending(const cyrinx_session_engine_t *session) {
-    return open_outbound(session) > 0 || session->msg.ack_due;
+    return session_transfer_queued(session) || session->msg.ack_due;
 }
 
 bool session_transfer_text_first(const cyrinx_session_engine_t *session) {
