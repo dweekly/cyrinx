@@ -55,7 +55,7 @@ arrived, but the second receipt took 141 seconds.
 
 Later that day, with a newer build, came a comparison of two settings. With the
 shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
-are not on `main` yet and are off by default, every attempt passed. So did every
+are on `main` and off by default, every attempt passed. So did every
 attempt on the default settings:
 
 | Median (range), seconds | Shorter sounds, 12 starts | Default settings, 6 starts |
@@ -97,7 +97,7 @@ On `main` now, all of it experimental:
 |---|---|---|
 | Two phones, or two Macs, connect by default ([#277](https://github.com/dweekly/cyrinx/pull/277)) | Each used to listen for a sound the other never makes | DONE. Every device listens for both formats. Tried with two phones; two Macs not yet |
 | Shorter waits while connecting ([#289](https://github.com/dweekly/cyrinx/pull/289)) and shorter sound queues on Android ([#293](https://github.com/dweekly/cyrinx/pull/293)) | Less silence between sounds | DONE |
-| Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | OPEN. Tried on two phones; final checks. Then it has to become the default in the library and the apps together |
+| Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | On `main`, off by default. OPEN: becoming the default in the library and the apps together ([#310](https://github.com/dweekly/cyrinx/pull/310)), after a trial at half volume |
 | Speak as soon as it is quiet ([#301](https://github.com/dweekly/cyrinx/pull/301)); receipt, text and turn in one sound ([#304](https://github.com/dweekly/cyrinx/pull/304)) | In an open conversation, even with the shorter sounds, the device that answered the call waits about 14 s for its receipt, the other about 6 s | OPEN. Simulated only: about 3 s for either device |
 | iPhone audio ([#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | OPEN. The code is on `main` and has never run on an iPhone |
 | Cold starts with an iPhone, both ways | the claim | OPEN. Needs someone at the bench, from January 4, 2027 |
