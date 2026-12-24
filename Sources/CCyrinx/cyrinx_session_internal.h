@@ -224,9 +224,9 @@ struct cyrinx_session_engine {
     uint16_t local_nonce;
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
-    uint64_t busy_until; /* listen before talk: the channel was heard busy until here */
-    uint32_t greeted_by; /* the sender of the last frame heard, if that was the beacon of a peer who knew
-                            nobody; else 0 */
+    uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
+    uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
+                              nobody; else 0 */
     bool greeting_crossed; /* that greeting may have crossed our own last one */
     uint64_t
         sought_until;   /* a greeting that crossed our own last one, sent knowing nobody, arrives by here */
