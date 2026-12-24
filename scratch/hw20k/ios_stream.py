@@ -38,8 +38,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 BUNDLE = "com.dweekly.cyrinx.hil.ios"
-# devicectl identifiers of the bench phones (`xcrun devicectl list devices`).
-DEVICES = {"D17P": "00008150-0011654A1EF0401C", "D15P": "00008130-001C082C04C1401C"}
 
 
 def run(cmd, timeout=180, check=True):
@@ -97,7 +95,7 @@ class Phone:
     """A phone over USB through devicectl (ios_harness.py's mechanism)."""
 
     def __init__(self, identifier):
-        self.identifier = DEVICES.get(identifier, identifier)
+        self.identifier = identifier  # devicectl takes the phone's name or its identifier
         self.name = f"device {identifier}"
 
     def devicectl(self, args, timeout=180):
