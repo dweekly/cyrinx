@@ -209,3 +209,16 @@ The streaming receiver delivered more than one frame for the one sent in 230 of 
 | 5 to 10 | 12 | 12 | 12 | 12 | 1 | 0 |
 | 10 to 15 | 12 | 12 | 12 | 11 | 1 | 1 |
 | over 15 | 11 | 11 | 11 | 11 | 4 | 0 |
+
+### Whole frames in the random rooms, by speaker and microphone (SIMULATED)
+
+| Profile | Movement | Flat | Mac to Pixel | Pixel to Mac |
+| --- | --- | --- | --- | --- |
+| 11 | still | 93/100 | 89/100 | 7/100 |
+| 11 | hand 10 mm/s | 58/100 | 57/100 | 2/100 |
+| 12 | still | 68/100 | 60/100 | 0/100 |
+| 12 | hand 10 mm/s | 33/100 | 30/100 | 0/100 |
+| 13 | still | 78/100 | 68/100 | 0/100 |
+| 13 | hand 10 mm/s | 37/100 | 33/100 | 0/100 |
+| 14 | still | 96/100 | 93/100 | 87/100 |
+| 14 | hand 10 mm/s | 79/100 | 70/100 | 65/100 |

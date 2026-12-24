@@ -144,6 +144,34 @@ once and holds it for the frame, so what matters is how much of the sound is ech
 microphone goes before the frame ends. Holding a phone closer, or pointing the speaker at it, should
 therefore help in these rooms; that is an inference, and no recording has tested it.
 
+### With a measured speaker and microphone
+
+The rooms above treat all pitches alike. Real devices do not, so 1,600 of the frames were run again
+through the strength against frequency of a real pair, from sweeps made on 2026-06-11 with the
+Pixel resting on the Mac (`scratch/hw20k/data/freqresp/*_palmrest_stand_fan.json`), averaged over
+1 kHz. The noise stays as it was, and its level is set against the total signal between 2 and 20 kHz.
+Whole frames of 100 (SIMULATED):
+
+| Profile | Movement | All pitches alike | Mac to Pixel | Pixel to Mac |
+| --- | --- | --- | --- | --- |
+| 11 | still | 93 | 89 | 7 |
+| 11 | hand 1 cm/s | 58 | 57 | 2 |
+| 12 | still | 68 | 60 | 0 |
+| 12 | hand 1 cm/s | 33 | 30 | 0 |
+| 13 | still | 78 | 68 | 0 |
+| 13 | hand 1 cm/s | 37 | 33 | 0 |
+| 14 | still | 96 | 93 | 87 |
+| 14 | hand 1 cm/s | 79 | 70 | 65 |
+
+From the Pixel to the Mac, sound at 16 kHz arrives about 12 dB below the average and at 18 kHz about
+34 dB below, so the wide profiles 11 to 13 lose their upper tones in nearly any room. The narrow
+profile 14 stops at 17 kHz, and also has a longer guard. The real frames recorded on 2026-12-02 show the same split in that
+direction: no block on 11, 12 or 13, and every block on 14. That is one placement, from sweeps six
+months older, but nothing was adjusted to make them agree.
+
+The sweeps contain some of the desk as well as the devices. Above about 20 kHz the Pixel to Mac
+sweep's own signal-to-noise estimate stops falling with frequency, so the strength there is doubtful.
+
 ## Mistakes worth recording
 
 - The first version applied the clock offset by straight-line interpolation. At 40 ppm that adds an
@@ -162,13 +190,14 @@ therefore help in these rooms; that is an inference, and no recording has tested
 ```sh
 .venv/bin/python -m pytest -q scratch/sim
 .venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
+.venv/bin/python scratch/sim/study.py devices /tmp/sim/devices.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
 ```
 
 The random-room rows and tables are in `scratch/sim/results/`. The recording and the replay's rows
-are kept outside the repository. The committed random-room, motion and timing rows were made at
-`cad6aa6`; a sample of 180 conditions decoded the same after the faster decoder of #271.
+are kept outside the repository. The committed random-room, motion and timing rows come from the same
+sources, as the hash in each file's first line shows; a sample of 180 conditions decoded the same after the faster decoder of #271.
 
 (Fresh as of 2026-12-24; revisit when a moving device is recorded, when a second room is replayed,
 or when the receiver tracks the channel within a frame.)
