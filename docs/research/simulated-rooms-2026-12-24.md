@@ -18,7 +18,8 @@ This adds two ways to test the modem without playing any sound.
   With everything still, the sturdiest desk setting got its whole four-second frame through in 96
   of the 100. With the microphone drifting as if held, that fell to 79 at 1 cm/s, 42 at 3 cm/s and
   6 at 10 cm/s. The faster settings fell further. A good second microphone recovered every room at
-  1 cm/s for that setting, and 77 of 100 at 3 cm/s.
+  1 cm/s for that setting, and 77 of 100 at 3 cm/s. Moving as people were measured to when holding a
+  phone at a viewfinder, that setting got 45 of 100 through with one microphone and 78 with two.
 
 Neither says how a real phone in a real hand behaves. No retained recording has a moving device.
 
@@ -196,6 +197,31 @@ microphone recovered on profiles 11 and 14 at 1 and 3 cm/s still arrived. This i
 case. A real second microphone may be weaker, muffled by a case or hand, or no second microphone at all:
 the Moto G's two channels carry the same signal, and the Mac's recording has one.
 
+### Held as people really hold a phone
+
+The hand speeds above were invented. One published measurement gives a real anchor: ten people held an
+iPhone 12 Pro naturally while keeping an object in the viewfinder, in 50 recordings of two seconds
+([Chugunov et al., 2021](https://arxiv.org/abs/2111.13738), section 4). The median in-plane span was
+just under 6 mm, some recordings reached nearly 1 cm, neighbouring frames at 60 a second were about
+0.1 mm apart, and the paths looked like Brownian motion. `held` reproduces those figures with a speed of
+8.1 mm/s that forgets its direction after 0.2 s. Whole frames in the same 100 rooms (SIMULATED):
+
+| Profile | Still | Held | Still, two microphones | Held, two microphones |
+| --- | --- | --- | --- | --- |
+| 11 | 93 | 34 | 100 | 71 |
+| 12 | 68 | 24 | 95 | 33 |
+| 13 | 78 | 21 | 98 | 34 |
+| 14 | 96 | 45 | 100 | 78 |
+
+**So, in these rooms, simply holding the phone costs the sturdiest profile about half its frames.** It
+does worse than the 1 cm/s row above, though it is slower, because it drifts instead of swinging back.
+With one microphone it lost every room where the echoes together are stronger than the direct sound,
+and none of the 35 where the direct sound is over 5 dB stronger and the frame arrives when still.
+
+What this assumes: that two seconds of measurement extend to a frame of about four, that movement
+towards and away from the screen is like movement across it, and that framing a photo is like holding
+a phone to send data. Turning the phone is left out. Walking or gesturing would be worse.
+
 ## Mistakes worth recording
 
 - The first version applied the clock offset by straight-line interpolation. At 40 ppm that adds an
@@ -216,6 +242,7 @@ the Moto G's two channels carry the same signal, and the Mac's recording has one
 .venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
 .venv/bin/python scratch/sim/study.py devices /tmp/sim/devices.jsonl
 .venv/bin/python scratch/sim/study.py mics /tmp/sim/mics.jsonl
+.venv/bin/python scratch/sim/study.py held /tmp/sim/held.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
 ```
