@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the whole Swift and C test suite under AddressSanitizer and ThreadSanitizer.
 #
-#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only]
+#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --threaded-only]
 #
 # With no sanitizer named both run, one after the other. Set CYRINX_SANITIZER_LOGS to a directory
 # to keep each run's full log there.
@@ -9,6 +9,10 @@
 # On Linux the package's test target holds only the tests of the C core (see Package.swift).
 # --apple-only, on macOS, runs the rest: the suites in the files Package.swift lists as Apple
 # only. A pull request's checks do both; after a merge the whole suite runs on macOS.
+#
+# The thread sanitizer does not track the functions in scripts/thread-sanitizer-ignore.txt, which
+# are pure arithmetic and most of the work. --threaded-only runs just the tests that start threads
+# or tasks, with everything tracked; --apple-only tracks everything too.
 #
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
@@ -34,12 +38,14 @@ set -euo pipefail
 
 sanitizers=(address thread)
 apple_only=0
+threaded_only=0
 for arg in "$@"; do
     case "$arg" in
     address | thread) sanitizers=("$arg") ;;
     --apple-only) apple_only=1 ;;
+    --threaded-only) threaded_only=1 ;;
     *)
-        echo "usage: $0 [address|thread] [--apple-only]" >&2
+        echo "usage: $0 [address|thread] [--apple-only | --threaded-only]" >&2
         exit 2
         ;;
     esac
@@ -115,10 +121,23 @@ must_catch() {
 must_catch address "$work/overflow.c" "AddressSanitizer"
 must_catch thread "$work/race.c" "ThreadSanitizer"
 
-# The files that Package.swift lists as Apple only, and the suites they declare as one --filter.
-files="$(sed -n '/appleOnlyTests = \[/,/\]/s/.*"\(.*\.swift\)".*/\1/p' Package.swift)"
-filter=()
+# The test files this run covers. Package.swift lists those that need Apple frameworks.
+apple_files="$(sed -n '/appleOnlyTests = \[/,/\]/s/.*"\(.*\.swift\)".*/\1/p' Package.swift)"
+[ -n "$apple_files" ] || { echo "Package.swift lists no Apple-only tests" >&2; exit 1; }
 if [ "$apple_only" -eq 1 ]; then
+    files="$apple_files"
+else
+    files="$(cd Tests/CyrinxTests && ls ./*.swift | sed 's|^\./||')"
+    [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
+fi
+if [ "$threaded_only" -eq 1 ]; then
+    files="$(cd Tests/CyrinxTests && echo "$files" |
+        xargs grep -lE '\bThread( \{|\()|DispatchQueue|pthread_create|withTaskGroup|withThrowingTaskGroup|async let|Task( \{|\.detached)')"
+fi
+
+# Their suites, as one --filter when this is not the whole target.
+filter=()
+if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
     suites=""
     for file in $files; do
         found="$(sed -nE 's/^ *(@Suite.* |final )?(struct|class) ([A-Za-z0-9_]+Tests)([ :{].*)?$/\3/p' "Tests/CyrinxTests/$file")"
@@ -128,28 +147,19 @@ if [ "$apple_only" -eq 1 ]; then
         fi
         for suite in $found; do suites="${suites:+$suites|}$suite"; done
     done
-    [ -n "$suites" ] || { echo "Package.swift lists no Apple-only tests" >&2; exit 1; }
     filter=(--filter "CyrinxTests\\.($suites)/")
-    echo "Apple-only suites: $suites"
+    echo "suites: $suites"
 fi
 
 # How many Swift Testing tests must run: a file compiled out by `#if`, or a suite the filter
 # misses, would otherwise go unnoticed.
-all_tests="$(cat Tests/CyrinxTests/*.swift | grep -c '@Test')"
-apple_tests="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
-if [ "$apple_only" -eq 1 ]; then
-    expected="$apple_tests"
-elif [ "$(uname)" = Linux ]; then
-    expected=$((all_tests - apple_tests))
-else
-    expected="$all_tests"
-fi
+expected="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
 
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
     flags=("--sanitize=$sanitizer" "${optimized[@]}" --build-path ".build/sanitize-$sanitizer")
-    if [ "$sanitizer" = thread ]; then
+    if [ "$sanitizer" = thread ] && [ "${#filter[@]}" -eq 0 ]; then
         flags+=(-Xcc "-fsanitize-ignorelist=$ROOT_DIR/scripts/thread-sanitizer-ignore.txt")
     fi
     echo "== swift test --sanitize=$sanitizer"

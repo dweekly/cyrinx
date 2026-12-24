@@ -248,13 +248,23 @@ jobs:
           retention-days: 14
 
   core-sanitizers:
-    name: C core tests under the ${{ matrix.sanitizer }} sanitizer
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [address, thread]
+        include:
+          - name: C core tests under the address sanitizer
+            id: address
+            arguments: address
+          - name: C core tests under the thread sanitizer
+            id: thread
+            arguments: thread
+          # The same check with nothing left out of its tracking, on the tests that use threads.
+          - name: C core tests that use threads, every access tracked
+            id: thread-full
+            arguments: thread --threaded-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,8 +276,8 @@ jobs:
           key: cyrinx-tools-chatkit-swift-${{ hashFiles('scripts/ci/toolchain.sh') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
-      - name: Install the German locale (the JSON export tests switch to it)
-        run: sudo locale-gen de_DE.UTF-8
+      - name: Install the locales the JSON export tests switch to
+        run: sudo locale-gen de_DE.UTF-8 ar_EG.UTF-8 fr_FR.UTF-8
       - name: Report tool versions
         run: |
           uname -srm
@@ -277,11 +287,11 @@ jobs:
       - name: Run the suite
         env:
           CYRINX_SANITIZER_LOGS: ${{ github.workspace }}/artifacts/ci-logs
-        run: scripts/ci/step.sh "sanitizers-${{ matrix.sanitizer }}" ./scripts/test-sanitizers.sh "${{ matrix.sanitizer }}"
+        run: scripts/ci/step.sh "sanitizers-${{ matrix.id }}" ./scripts/test-sanitizers.sh ${{ matrix.arguments }}
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-sanitizer-${{ matrix.sanitizer }}-logs
+          name: linux-sanitizer-${{ matrix.id }}-logs
           path: artifacts/ci-logs/
           retention-days: 14
