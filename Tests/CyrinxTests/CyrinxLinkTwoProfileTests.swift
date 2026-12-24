@@ -535,19 +535,20 @@ struct CyrinxLinkTwoProfileListenerTests {
         #expect(disturbed < clean + 0.5)
     }
 
-    @Test("A text whose sound is lost goes again after three seconds without any sound of an answer")
+    @Test("The opener sends a lost text again after three seconds without any sound of an answer")
     func aLostTextGoesAgainSoon() throws {
         func receiptSeconds(lost: Bool) throws -> Double {
             let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
             try #require(exchange(pair, fromA: [1], fromB: [2]))
             pair.run(seconds: 2.8)
             let start = pair.position
-            let before = pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
-            if lost { pair.lostSpansFromA = [start..<start + 48_000] }  // its first sound
-            pair.a.send([3])
+            #expect(pair.b.snapshot().role == CYRINX_LINK_ROLE_INITIATOR)
+            let before = pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
+            if lost { pair.lostSpansFromB = [start..<start + 48_000] }  // its first sound
+            pair.b.send([3])
             #expect(
                 pair.run(seconds: 30) {
-                    pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
+                    pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
                 })
             return Double(pair.position - start) / 48_000
         }
