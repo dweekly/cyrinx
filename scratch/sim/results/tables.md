@@ -248,7 +248,7 @@ The streaming receiver delivered more than one frame for the one sent in 230 of 
 
 | Profile | Still | Held | Still, two microphones | Held, two microphones |
 | --- | --- | --- | --- | --- |
-| 11 | 93 | 34 | 100 | 71 |
-| 12 | 68 | 24 | 95 | 33 |
-| 13 | 78 | 21 | 98 | 34 |
-| 14 | 96 | 45 | 100 | 78 |
+| 11 | 93 | 42 | 100 | 68 |
+| 12 | 68 | 23 | 95 | 41 |
+| 13 | 78 | 25 | 98 | 39 |
+| 14 | 96 | 46 | 100 | 74 |
