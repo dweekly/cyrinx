@@ -90,6 +90,21 @@ Check logs:
 adb logcat -d -s CyrinxHILAndroid
 ```
 
+### Which files a command may use
+
+Any app on the phone can send this one an intent, so automation commands run only in a debuggable
+build (what Android Studio and `gradle installDebug` install) and otherwise log `refused`. That
+includes `raw_start`, `sweep` and every command below.
+
+- Files a command writes (`out_name`, `capture_path`, and `wave_path` of `raw_encode_file`) are
+  names inside the app's own files directory. Read them back with
+  `adb exec-out run-as com.dweekly.cyrinxhil cat files/NAME`.
+- Files a command reads (`path`, and `wave_path` of the decode commands) are names in that
+  directory, or absolute paths in it or in `/data/local/tmp`, where `adb push` puts files and
+  ordinary apps cannot write.
+
+On a debug build another app can still send these commands. Keep debug builds on test phones.
+
 ### Raw capture and same-device calibration
 
 `rec_pcm` supports `unprocessed`, `camcorder`, `mic`, and `voice_recognition` sources. A request for

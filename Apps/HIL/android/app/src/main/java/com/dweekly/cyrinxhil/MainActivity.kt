@@ -13,6 +13,7 @@ import android.media.MicrophoneInfo
 import android.os.Vibrator
 import android.os.VibrationEffect
 import android.os.Build
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
@@ -36,6 +37,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 private const val TAG = "CyrinxHILAndroid"
+private const val RAW_ENCODE_NAME = "cyrinx_raw_encode_f32le.bin"
 
 class MainActivity : ComponentActivity() {
     private lateinit var roleSpinner: Spinner
@@ -497,6 +499,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         val cmd = intent.getStringExtra("cmd")?.trim()?.lowercase(Locale.US) ?: return
+        // The activity is exported, so any app on the phone can send these intents. They record
+        // the microphone, play sound and read files: a bench tool of debuggable builds only.
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+            appendLog("$cmd refused: automation is available only in debuggable builds")
+            return
+        }
         val role = when (intent.getStringExtra("role")?.trim()?.lowercase(Locale.US)) {
             "master" -> Role.MASTER
             "slave" -> Role.SLAVE
@@ -512,7 +520,10 @@ class MainActivity : ComponentActivity() {
         overrideDcssSymbolSamples = intent.getIntExtra("dcss_symbol_samples", -1).takeIf { it > 0 } ?: overrideDcssSymbolSamples
         overrideSyncThreshold = intent.getFloatExtra("sync_threshold", -1f).takeIf { it > 0f } ?: overrideSyncThreshold
         overrideRawCodec = parseRawCodec(intent.getStringExtra("raw_codec")) ?: overrideRawCodec
-        overrideRawCapturePath = intent.getStringExtra("capture_path")?.takeIf { it.isNotBlank() } ?: overrideRawCapturePath
+        intent.getStringExtra("capture_path")?.takeIf { it.isNotBlank() }?.let { name ->
+            // A refused name stops the command: running it would record to the previous path.
+            overrideRawCapturePath = commandFile(cmd) { AppFiles.resolve(filesDir, name) }?.path ?: return
+        }
         overrideChannels = intent.getIntExtra("channels", -1).takeIf { it > 0 } ?: overrideChannels
         overrideForceBodyMode = intent.getStringExtra("force_body_mode")?.takeIf { it.isNotBlank() } ?: overrideForceBodyMode
 
@@ -569,6 +580,15 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** The file a command names, or null after logging why it was refused. */
+    private fun commandFile(cmd: String, request: String = "unspecified", find: () -> File): File? =
+        try {
+            find()
+        } catch (t: Exception) {
+            appendLog("$cmd failed: request=$request ${t.message}")
+            null
+        }
 
     private fun playSweep(startHz: Float, endHz: Float, durationSec: Float, amplitude: Float) {
         val sampleRate = 48000
@@ -775,6 +795,7 @@ class MainActivity : ComponentActivity() {
         val sourceName = intent.getStringExtra("source")?.trim()?.lowercase(Locale.US) ?: "unprocessed"
         val outName = intent.getStringExtra("out_name")?.takeIf { it.isNotBlank() } ?: "cap.pcm"
         val requestId = intent.getStringExtra("request_id")?.takeIf { it.isNotBlank() } ?: outName
+        val out = commandFile("rec_pcm", requestId) { AppFiles.resolve(filesDir, outName) } ?: return
         ioExecutor.execute {
             var record: AudioRecord? = null
             try {
@@ -804,7 +825,6 @@ class MainActivity : ComponentActivity() {
                 val actualRate = record.sampleRate
                 val actualCh = record.channelCount
                 val totalFrames = (durationSec * actualRate).toInt()
-                val out = File(filesDir, outName)
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
                 val buf = ShortArray(4096 * actualCh)
                 val bb = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -897,6 +917,8 @@ class MainActivity : ComponentActivity() {
             ?: "unprocessed"
         val requestId = intent.getStringExtra("request_id")?.takeIf { it.isNotBlank() }
             ?: outName
+        val out = commandFile("playrec_pcm", requestId) { AppFiles.resolve(filesDir, outName) } ?: return
+        val tx = commandFile("playrec_pcm", requestId) { AppFiles.input(filesDir, txPath) } ?: return
         ioExecutor.execute {
             var record: AudioRecord? = null
             var track: AudioTrack? = null
@@ -908,7 +930,7 @@ class MainActivity : ComponentActivity() {
                     appendLog("playrec_pcm failed: request=$requestId RECORD_AUDIO not granted")
                     return@execute
                 }
-                val txData = File(txPath).readBytes()
+                val txData = tx.readBytes()
                 val txBytesPerFrame = outputChannels * 2
                 if (txData.isEmpty() || txData.size % txBytesPerFrame != 0) {
                     appendLog(
@@ -992,7 +1014,6 @@ class MainActivity : ComponentActivity() {
                 val actualInputChannels = recorder.channelCount
                 val captureFrames =
                     ((preRollMs + postRollMs) * actualRate / 1_000L).toInt() + txFrames
-                val out = File(filesDir, outName)
                 val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 val mediaVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                 val mediaVolumeMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -1168,9 +1189,10 @@ class MainActivity : ComponentActivity() {
         val maxVolume = intent.getIntExtra("max_volume", 0)
         val requestId = intent.getStringExtra("request_id")?.takeIf { it.isNotBlank() }
             ?: "unspecified"
+        val file = commandFile("play_pcm", requestId) { AppFiles.input(filesDir, path) } ?: return
         ioExecutor.execute {
             try {
-                val data = File(path).readBytes()
+                val data = file.readBytes()
                 if (maxVolume != 0) {
                     val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                     val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -1228,10 +1250,10 @@ class MainActivity : ComponentActivity() {
     // PRBS. A headline score additionally requires a payload-independent schedule
     // origin supplied by the harness; without one, only diagnostic counts are logged.
     private fun runBulkDecode(intent: android.content.Intent) {
-        val path = intent.getStringExtra("path")?.takeIf { it.isNotBlank() }
-            ?: File(filesDir, "cap.pcm").absolutePath
+        val name = intent.getStringExtra("path")?.takeIf { it.isNotBlank() } ?: "cap.pcm"
         val requestId = intent.getStringExtra("request_id")?.takeIf { it.isNotBlank() }
             ?: "unspecified"
+        val file = commandFile("bulk_decode", requestId) { AppFiles.input(filesDir, name) } ?: return
         val channels = intent.getIntExtra("channels", 2)
         val fLo = intent.getFloatExtra("f_lo", 1100f).toDouble()
         val fHi = intent.getFloatExtra("f_hi", 23000f).toDouble()
@@ -1250,7 +1272,7 @@ class MainActivity : ComponentActivity() {
                 val t0 = System.currentTimeMillis()
                 val cfg = BulkDemod.Cfg(fLo, fHi, nSym)
                 val results = BulkDemod.decodeCapture(
-                    path, channels, fLo, fHi, nSym, nPayloads, seedBase,
+                    file.path, channels, fLo, fHi, nSym, nPayloads, seedBase,
                     scheduleOriginSample, gapSamples, slotToleranceSamples,
                 ) { appendLog("bulk_decode request=$requestId $it") }
                 val verified = results.sumOf { it.verified }
@@ -1443,10 +1465,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runDecodeFile(role: Role, intent: android.content.Intent) {
+        val wavePath = intent.getStringExtra("wave_path")?.takeIf { it.isNotBlank() }
+            ?: "/data/local/tmp/cyrinx_wave_f32le.bin"
+        val file = commandFile("decode_file") { AppFiles.input(filesDir, wavePath) } ?: return
         ioExecutor.execute {
             val cfg = buildSessionConfig(role)
-            val wavePath = intent.getStringExtra("wave_path")?.takeIf { it.isNotBlank() } ?: "/data/local/tmp/cyrinx_wave_f32le.bin"
-            val file = File(wavePath)
             if (!file.exists()) {
                 appendLog("decode_file missing path=$wavePath")
                 return@execute
@@ -1476,14 +1499,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runRawEncodeFile(role: Role, intent: android.content.Intent) {
+        val wavePath = intent.getStringExtra("wave_path")?.takeIf { it.isNotBlank() } ?: RAW_ENCODE_NAME
+        val file = commandFile("raw_encode_file") { AppFiles.resolve(filesDir, wavePath) } ?: return
         ioExecutor.execute {
             val cfg = buildSessionConfig(role)
-            val wavePath = intent.getStringExtra("wave_path")?.takeIf { it.isNotBlank() }
-                ?: "/sdcard/Download/cyrinx_raw_encode_f32le.bin"
             val text = intent.getStringExtra("text") ?: "hello-from-android"
             val payload = text.toByteArray(Charsets.UTF_8)
             val waveform = encodeRawWaveform(cfg, payload)
-            writeFloat32LE(wavePath, waveform)
+            writeFloat32LE(file, waveform)
             val decoded = decodeRawWaveform(cfg, waveform)
             val first = decoded.firstOrNull()
             appendLog(
@@ -1495,11 +1518,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runRawDecodeFile(role: Role, intent: android.content.Intent) {
+        val wavePath = intent.getStringExtra("wave_path")?.takeIf { it.isNotBlank() } ?: RAW_ENCODE_NAME
+        val file = commandFile("raw_decode_file") { AppFiles.input(filesDir, wavePath) } ?: return
         ioExecutor.execute {
             val cfg = buildSessionConfig(role)
-            val wavePath = intent.getStringExtra("wave_path")?.takeIf { it.isNotBlank() }
-                ?: "/sdcard/Download/cyrinx_raw_encode_f32le.bin"
-            val file = File(wavePath)
             if (!file.exists()) {
                 appendLog("raw_decode_file missing path=$wavePath")
                 return@execute
@@ -1547,13 +1569,13 @@ class MainActivity : ComponentActivity() {
         return if (cfg.role == Role.MASTER) RawCodec.REVERSE_BURST else RawCodec.BASIC
     }
 
-    private fun writeFloat32LE(path: String, samples: FloatArray) {
+    private fun writeFloat32LE(file: File, samples: FloatArray) {
         val out = ByteBuffer.allocate(samples.size * java.lang.Float.BYTES)
             .order(ByteOrder.LITTLE_ENDIAN)
         for (sample in samples) {
             out.putFloat(sample)
         }
-        File(path).writeBytes(out.array())
+        file.writeBytes(out.array())
     }
 
     private fun readFloat32LE(file: File): FloatArray {
