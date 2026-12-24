@@ -214,9 +214,10 @@ the Moto G's two channels carry the same signal, and the Mac's recording has one
 .venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
 ```
 
-The random-room rows and tables are in `scratch/sim/results/`. The recording and the replay's rows
-are kept outside the repository. The committed random-room, motion and timing rows come from the same
-sources, as the hash in each file's first line shows; a sample of 180 conditions decoded the same after the faster decoder of #271.
+The rows and tables are in `scratch/sim/results/`; the recording and the replay's rows are kept outside
+the repository. The room rows were made before the faster decoder of #271 and the wider clock search
+of #278. Samples decoded again after each (90 room frames, then 160 moving ones) gave the same block
+counts.
 
 (Fresh as of 2026-12-24; revisit when a moving device is recorded, when a second room is replayed,
 or when the receiver tracks the channel within a frame.)
