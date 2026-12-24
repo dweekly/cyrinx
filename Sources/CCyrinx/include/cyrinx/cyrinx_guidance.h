@@ -4,8 +4,8 @@
  * hints, so a library consumer can coach its user toward a better acoustic link
  * instead of just failing. This is a PURE FUNCTION of a metrics struct — no
  * audio I/O, no allocation — so it is trivially unit-testable. The caller
- * supplies the metrics; nothing in this library fills in the structure, and the
- * live link does not call this function.
+ * supplies the metrics: this library does not measure them, and the live link
+ * does not call this function.
  *
  * The thresholds listed at cyrinx_repositioning_hint were chosen from the
  * measured findings in docs/NEGATIVE_FINDINGS.md and docs/ACOUSTIC_BULK_PHY.md,

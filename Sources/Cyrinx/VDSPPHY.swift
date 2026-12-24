@@ -107,9 +107,10 @@ public enum VDSPPHY {
     /// `modulateOFDM`.
     ///
     /// `samples` must start at the first sample of the waveform: nothing here searches for it, and
-    /// there is no checksum. The decoder tries several phase rotations and takes the first whose
-    /// length field fits, or equals `expectedLength` when given, so damaged input can come back as
-    /// wrong bytes rather than an error.
+    /// there is no checksum. The decoder tries eight orientations of the signal and takes the first
+    /// whose length field fits, so damaged input can come back as wrong bytes rather than an error.
+    /// With `expectedLength` it prefers one of that length, but when none matches it can still return
+    /// another length: check the count and the content yourself.
     public static func demodulateOFDM(
         samples: [Float],
         mode: UInt8,

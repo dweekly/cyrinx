@@ -20,8 +20,9 @@
  * result's capacity fields (payload_bytes_required, block_validity_required,
  * blocks_total, logical_* fields) are written so the caller can resize; the
  * payload and validity buffers themselves are untouched. To ask only for the
- * sizes, pass zero capacities; the buffer pointers must still not be NULL. On
- * every other rejection no output is written at all.
+ * sizes, pass zero capacities; the buffer pointers must still not be NULL.
+ * Every other rejection writes no output at all. CYRINX_STATUS_ERR_DECODE is
+ * not a rejection; see below.
  *
  * Decode outcome classes: a capture that demodulates returns
  * CYRINX_STATUS_OK with the ordered validity mask recording exactly which
@@ -31,7 +32,8 @@
  * the demodulator failing to produce a result at all, for example for want of
  * memory (selection_reason is then CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE).
  * The result carries the retained evidence (selection, input evidence) with
- * produced bytes zero, and the payload buffer's contents are unspecified.
+ * produced bytes zero. Use neither the payload buffer nor the validity buffer
+ * then: either may have been changed.
  *
  * The v1 result reports no timing fields: propagation delay and symbol
  * timing are not measured by this decode path, and placeholders must not be
@@ -81,7 +83,8 @@ typedef struct cyrinx_batch_result {
     uint32_t selected_receiver;       /* CYRINX_BULK_DIVERSITY_* */
     uint32_t selection_reason;        /* CYRINX_BULK_AUTO_REASON_* */
     uint32_t blocks_total;            /* profile block count */
-    uint32_t blocks_ok;               /* decode: CRC-valid blocks; encode: blocks_total */
+    uint32_t blocks_ok;               /* decode: CRC-valid blocks; encode: blocks_total;
+                                       * 0 when the sizes only were reported */
     uint32_t block_validity_required; /* caller capacity needed, in bytes */
 
     uint64_t payload_bytes_required;  /* decode: caller payload capacity needed */
@@ -104,7 +107,9 @@ typedef struct cyrinx_batch_result {
     uint8_t profile_identity_sha256[32];
 } cyrinx_batch_result_t;
 
-/* Decode one frame from a capture: the one whose chirp stands out most. The
+/* Decode one frame from a capture: the one at the strongest chirp on the
+ * primary channel, or at a clear earlier arrival of it just before. It does not
+ * look for further frames, or try another chirp when that one fails. The
  * profile must pass cyrinx_profile_validate (a stale identity digest is
  * rejected). Every channel must hold at least one frame of logical samples
  * (logical_frame_samples); a shorter capture is
@@ -116,8 +121,9 @@ typedef struct cyrinx_batch_result {
  * failed their checksum: they are not data, so read the mask before the
  * payload.
  *
- * Error precedence: NULL pointers, then profile validation, then the input and
- * result structures and the capture's length, then capacity
+ * Error precedence: the NULL arguments, then profile validation, then the input
+ * (its sample pointers included) and result structures and the capture's
+ * length, then capacity
  * (CYRINX_STATUS_ERR_BUFFER_TOO_SMALL, capacity fields written to
  * out_result), then decode (CYRINX_STATUS_ERR_DECODE, evidence written).
  * CYRINX_STATUS_ERR_INTERNAL, with nothing written, means that copying the

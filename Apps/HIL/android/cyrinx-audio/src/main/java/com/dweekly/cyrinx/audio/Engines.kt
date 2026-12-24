@@ -139,8 +139,8 @@ class NativeRxEngine(val profile: CyrinxProfile, override val channels: Int, lim
 
 /**
  * Transmitter limits passed to cyrinx_stream_tx_create (cyrinx_stream_tx.h has the ranges). The
- * silences are in samples: at 48 kHz the defaults are 100 ms before and after a message sent from
- * idle, and 250 ms more between messages.
+ * silences are in samples. At 48 kHz the defaults are 100 ms before a message that starts from idle,
+ * 250 ms before one that directly follows another, and 100 ms after every message.
  */
 data class TxLimits(
     val maxQueueMessages: Int = 8,

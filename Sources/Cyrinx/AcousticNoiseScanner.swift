@@ -9,11 +9,11 @@ import Foundation
 /// It does no recording and nothing in the background: the caller supplies the samples.
 public final class AcousticNoiseScanner {
     /// Computes the power spectrum of the first `fftSize` samples, estimates the noise floor with a
-    /// 51-point moving median, and returns a 14-byte mask of the tones to use.
+    /// moving median of up to 51 points, and returns a 14-byte mask of the tones to use.
     ///
     /// Bit 7 of byte 0 is the first tone in the band. A 1 bit keeps the tone; a 0 bit marks one more
     /// than `thresholdDB` above the floor, or a position past the last tone in the band. At most 112
-    /// tones fit. With too few samples, an empty band, or no Accelerate framework, every bit is 1:
+    /// tones fit. With too few samples, an empty band, or no working Accelerate transform, every bit is 1:
     /// nothing was measured and nothing is left out.
     public static func generateNotchMask(
         samples: [Float],

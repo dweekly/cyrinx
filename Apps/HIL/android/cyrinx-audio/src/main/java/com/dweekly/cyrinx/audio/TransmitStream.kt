@@ -101,9 +101,11 @@ class TransmitStream(
     /**
      * Queue one payload for [profileId] on the control thread and wait for the C answer, not for
      * the sound. Returns the message handle, which [poll]'s events carry; throws
-     * [CyrinxException] with BUSY when the C queue is full. A
+     * [CyrinxException] with BUSY when the command queue or the C queue is full. A
      * [java.util.concurrent.TimeoutException] means only that no answer came in time: the message
-     * may still be sent. Must not be called on the control thread.
+     * may still be sent, so leave [payload] unchanged, since it is copied on the control thread.
+     * [timeoutMillis] applies to each of the two waits, for the command queue and for the answer.
+     * Must not be called on the control thread.
      */
     fun send(profileId: Int, payload: ByteArray, timeoutMillis: Long = 5_000): Long {
         check(state == State.RUNNING) { "send in $state" }
@@ -134,12 +136,14 @@ class TransmitStream(
         commands.offer(Runnable { engine.flush() })
     }
 
-    /** Next event, waiting up to [timeoutMillis]; null on timeout. Also works after [stop]. */
+    /** Next event, waiting up to [timeoutMillis]; null on timeout. After [stop], returns what
+     * had already reached the Kotlin queue; events still in the C transmitter are lost. */
     fun poll(timeoutMillis: Long): TxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /**
-     * Stop at once: the writer, then the sink, then the control thread. Messages not yet played
-     * are abandoned, and [AudioTrackRender] discards the sound still in its buffer. To let a
+     * Stop without waiting for queued messages: end the writer, stop the sink, then wait for the
+     * control thread, up to [joinMillis] for each thread. Messages not yet played are abandoned,
+     * and [AudioTrackRender] discards the sound still in its buffer. To let a
      * message finish, wait for its COMPLETED event and then for the platform buffer to play out:
      * COMPLETED means the samples were rendered, not that they were heard.
      */
@@ -161,7 +165,7 @@ class TransmitStream(
         }
     }
 
-    /** Stop if needed and release the native context and the sink. */
+    /** Stop if needed and release the sink, and the native context unless a thread is still in it. */
     @Synchronized
     fun close() {
         if (state == State.CLOSED) return
@@ -266,8 +270,9 @@ class TransmitStream(
                 }
                 if (!writerRunning) break
             }
-            // Commands that arrived while stopping still run, so that send() gets an answer instead
-            // of waiting out its timeout. The writer has ended, so a message queued here never plays.
+            // Commands that arrived while stopping still run, so that send() gets an answer. One
+            // that arrives after this loop waits out its timeout. The writer has ended, so a
+            // message queued here never plays.
             while (true) {
                 val command = commands.poll() ?: break
                 command.run()

@@ -39,26 +39,28 @@
  * stream. Indices are monotonic and never reused within a generation.
  *
  * Results. cyrinx_stream_rx_process queues events in stream order: a FRAME
- * event for each decoded frame and a GAP event for each discontinuity. No decode
- * window spans a discontinuity: a frame that is whole before one is decoded with
- * whatever tail there is. A frame that falls short of its nominal length is
- * tried when its window still holds that many samples, and is delivered only if a
- * block is CRC-valid. Any other pending frame is abandoned.
+ * event for each decoded frame and a GAP event for each gap record, which can
+ * merge several discontinuities. No decode window spans a discontinuity: a
+ * frame that is whole before one is decoded with whatever tail there is. A
+ * frame that falls short of its nominal length is tried when its window still
+ * holds that many samples, and is delivered only if a block is CRC-valid. Any
+ * other pending frame is abandoned.
  *
- * Chirps inside a delivered frame. A chirp found after a delivered frame's
- * start and more than CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES before its end is delivered only when its
- * own decode yields at least one CRC-valid block (a transmission restarted
- * before the previous one ended); otherwise it is counted in the snapshot's
- * suppressed_candidates (an echo) and not delivered. A candidate with valid
- * blocks is still not delivered when it is a duplicate of the delivered frame:
- * every one of its valid blocks was also valid in that frame and carries the
- * same bytes. It is counted in suppressed_duplicates. A candidate with any
- * valid block the delivered frame lacked is delivered, so no recovered data is
- * discarded, at the cost that a reflection of a partly decoded frame can be
- * reported as a second frame. A chirp outside such a span is delivered whatever
- * its decode yields, including zero valid blocks. The queue is bounded; when it
- * is full, process stops and returns CYRINX_STATUS_ERR_BUSY, and the caller
- * drains before calling it again.
+ * Chirps inside the last delivered frame. A chirp found at or after that
+ * frame's start and more than CYRINX_STREAM_RX_WINDOW_LEAD_SAMPLES before its
+ * end is delivered only when its own decode yields at least one CRC-valid
+ * block (a transmission restarted before the previous one ended); otherwise it
+ * is counted in the snapshot's suppressed_candidates (an echo) and not
+ * delivered. A candidate with valid blocks is still not delivered when it is a
+ * duplicate of the delivered frame: every one of its valid blocks was also
+ * valid in that frame and carries the same bytes. It is counted in
+ * suppressed_duplicates. A candidate with any valid block the delivered frame
+ * lacked is delivered, so no recovered data is discarded, at the cost that a
+ * reflection of a partly decoded frame can be reported as a second frame. Any
+ * other whole frame is delivered whatever its decode yields, including zero
+ * valid blocks. The queue is bounded; when it is full, process stops and
+ * returns CYRINX_STATUS_ERR_BUSY, and the caller drains before calling it
+ * again.
  */
 #ifndef CYRINX_STREAM_RX_H
 #define CYRINX_STREAM_RX_H
@@ -125,8 +127,8 @@ typedef struct cyrinx_stream_rx_config {
     uint32_t channel_count;           /* 1 or 2 (interleaved, primary first) */
     uint32_t max_queued_events;       /* 0 selects 16; at most CYRINX_STREAM_RX_MAX_QUEUED_EVENTS */
     uint64_t ingress_capacity_frames; /* 0 selects two seconds at the profile's rate */
-    uint64_t history_capacity_frames; /* 0 selects the profile minimum plus 16384; less than the
-                                       * minimum is INVALID_ARGUMENT */
+    uint64_t history_capacity_frames; /* 0 selects the profile minimum plus 16384, up to the
+                                       * declared limit; less than the minimum is INVALID_ARGUMENT */
     double detection_threshold;       /* 0 selects the default; otherwise in (0, 1] */
     uint32_t reserved0;               /* must be zero */
     uint32_t reserved1;               /* must be zero */
@@ -252,7 +254,8 @@ typedef struct cyrinx_stream_rx cyrinx_stream_rx_t;
 
 /* Bytes the context would obtain from its allocator for this profile and
  * config, after defaults are applied. Checks the profile and config as create
- * does, with the same errors, and allocates nothing. */
+ * does and allocates nothing. create can still fail on its allocator or on the
+ * target's atomics. */
 CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_required_bytes(const cyrinx_profile_v2_t *profile,
                                                                const cyrinx_stream_rx_config_t *config,
                                                                uint64_t *out_bytes);
@@ -297,8 +300,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_declare_gap(cyrinx_stream_rx_t *
  * available input was consumed, CYRINX_STATUS_ERR_BUSY when it stopped
  * because the event queue was full, INVALID_ARGUMENT for a NULL context, and
  * CYRINX_STATUS_ERR_INTERNAL when the decoder could not get the memory it
- * needs. That last one loses nothing by itself: the frame stays pending and the
- * next call tries it again, though input goes on filling the ring meanwhile. */
+ * needs. The frame then stays pending and the next call tries it again, though
+ * input goes on filling the ring meanwhile. */
 CYRINX_API cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx);
 
 /* Worker. Remove the oldest queued event into *out_event. For a FRAME event,

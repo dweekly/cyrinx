@@ -6,8 +6,8 @@
  * per-subcarrier bit loading.
  *
  * These are PURE FUNCTIONS of metrics (no audio). The caller measures the
- * channel and applies the answer: nothing in this library calls them, and the
- * live link uses the profile it is given. Reference: scratch/hw20k/sounder.py.
+ * channel and applies the answer. The live link does not call them; it uses the
+ * profile it is given. Reference: scratch/hw20k/sounder.py.
  */
 #ifndef CYRINX_SOUNDER_H
 #define CYRINX_SOUNDER_H
@@ -52,7 +52,8 @@ typedef struct {
  *   BPSK    SNR >=  4 and delay spread <= CYRINX_SOUNDER_CP_CAP_MS
  *   NONCOHERENT otherwise
  * The cyclic prefix is 1.25 times the delay spread, held between 5 ms and the
- * cap, so near the cap it no longer covers the whole spread.
+ * cap. Above 25.6 ms of spread the cap eats into that margin, and above the cap
+ * the prefix is shorter than the spread.
  *
  * It always returns a tier, but the bulk modulator cannot send the NONCOHERENT
  * one. MT-FSK is the tone signal of scratch/hw20k/mfsk.py, which this library

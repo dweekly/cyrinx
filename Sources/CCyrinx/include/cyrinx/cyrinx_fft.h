@@ -9,8 +9,9 @@
  * scripts/test-accelerate.sh builds and tests that backend.
  *
  * Threads. A plan holds its own work buffers, so one plan must not be used by
- * two threads at once; give each thread its own. Creating a plan allocates;
- * transforming does not.
+ * two threads at once; give each thread its own. Creating a plan allocates.
+ * Transforming can too: KISS FFT takes temporary memory for a size with a prime
+ * factor above 5. Sizes that are powers of two, as the profiles use, do not.
  *
  * Conventions match numpy.fft so the golden vectors transfer directly:
  *   - irfft: inverse real FFT, input is the Hermitian half-spectrum of length
