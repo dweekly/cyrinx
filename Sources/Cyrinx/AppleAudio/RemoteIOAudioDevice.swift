@@ -11,7 +11,8 @@
             preferences: AudioSessionPreferences, capture: CaptureLayout, sampleRate: Double = 48_000
         ) -> SessionAudioDevice {
             SessionAudioDevice(
-                owner: AVAudioSessionOwner.shared, unit: RemoteIOUnit(), preferences: preferences, capture: capture, sampleRate: sampleRate)
+                owner: AVAudioSessionOwner.shared, unit: RemoteIOUnit(), preferences: preferences,
+                capture: capture, sampleRate: sampleRate)
         }
     }
 

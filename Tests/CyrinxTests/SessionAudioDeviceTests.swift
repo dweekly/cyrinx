@@ -158,6 +158,54 @@
         }
     }
 
+    /// Which session events post to the bridge: only changes to the running route do, so the
+    /// adapter's own reconfiguration cannot loop.
+    @Suite struct AudioSessionWatchTests {
+        static func signature(_ change: (inout SessionState) -> Void = { _ in }) throws
+            -> SessionRouteSignature
+        {
+            let session = FakeAudioSession()
+            _ = try AudioSessionPolicy.configure(
+                session, preferences: .init(), sampleRate: 48_000, stereo: false)
+            var state = session.state()
+            change(&state)
+            return SessionRouteSignature(state)
+        }
+
+        @Test func eventsBecomeNotices() throws {
+            let (watch, pump) = (AudioSessionWatch(), try StreamAudioTimingTests.pump())
+            func notices(_ event: SessionEvent) -> UInt32 {
+                watch.handle(event)
+                return pump.takeNotices()
+            }
+            func route(_ change: (inout SessionState) -> Void) throws -> UInt32 {
+                notices(.routeChanged(reason: "test", current: try Self.signature(change)))
+            }
+            let headset = { (state: inout SessionState) in state.outputs = [FakeAudioSession.headphonePort] }
+            #expect(try route(headset) == 0 && notices(.interruptionBegan) == 0, "nothing is attached")
+            watch.attach(bridge: pump.bridge, route: try Self.signature())
+            #expect(try route { _ in } == 0 && !watch.takeRouteChanged(), "the route is as it was")
+            #expect(try route { $0.sampleRate = 44_100 } == CYRINX_AUDIO_BRIDGE_NOTICE_RATE)
+            #expect(watch.takeRouteChanged() && !watch.takeRouteChanged())
+            #expect(try route(headset) == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            // Another component taking the session out of measurement mode is a change.
+            #expect(try route { $0.isMeasurementMode = false } == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            #expect(
+                try route { $0.inputs[0].selectedDataSourceID = 2 } == CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE)
+            watch.stopped()
+            #expect(try route(headset) == 0, "IO is stopped")
+            for event in [SessionEvent.interruptionBegan, .interruptionEnded(shouldResume: false)] {
+                #expect(notices(event) == CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+            }
+            #expect(notices(.mediaServicesLost) == CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION)
+            #expect(
+                notices(.mediaServicesReset)
+                    == CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD)
+            watch.detach()
+            #expect(notices(.interruptionBegan) == 0)
+        }
+    }
+
     /// Interruptions of one link, in every order the notifications and the caller can come in.
     @Suite struct SessionInterruptionTests {
         /// A link that was running and has seen an interruption begin.
@@ -179,7 +227,8 @@
             await link.service()
             await link.service()
             #expect(
-                await link.report().state == .running && unit.running, comment, sourceLocation: sourceLocation)
+                await link.report().state == .running && unit.running, comment, sourceLocation: sourceLocation
+            )
             #expect(unit.starts == starts, comment, sourceLocation: sourceLocation)
         }
 
@@ -308,6 +357,25 @@
 
     /// What can happen while a link starts.
     @Suite struct SessionStartTests {
+        /// A refused configuration gives back a session it activated, and leaves alone one it did
+        /// not.
+        @Test func refusedConfigurationGivesTheSessionBack() async throws {
+            let rig = SessionRig()
+            rig.session.headphones = true
+            rig.session.overrideWorks = false
+            let refused = try rig.link(FakeAudioUnit())
+            await #expect(throws: StreamAudioError.self) { try await refused.start() }
+            #expect(rig.session.calls.contains("active=true") && !rig.session.isActive)
+            await refused.close()
+
+            let other = SessionRig()
+            other.session.failing = ["category"]
+            let inactive = try other.link(FakeAudioUnit())
+            await #expect(throws: StreamAudioError.self) { try await inactive.start() }
+            #expect(other.session.calls == ["category"])
+            await inactive.close()
+        }
+
         @Test func interruptionWhileTheUnitStartsIsSeen() async throws {
             let (rig, unit) = (SessionRig(), FakeAudioUnit())
             let link = try rig.link(unit)

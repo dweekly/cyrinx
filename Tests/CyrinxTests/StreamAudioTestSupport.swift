@@ -113,9 +113,7 @@ final class FakeWire: Sendable {
     struct State {
         var input: AudioDeviceDescription?
         var output: AudioDeviceDescription?
-        var interrupted = false
-        /// What the device says about resuming once `interrupted` clears.
-        var resumes = true
+        var interruption = StreamAudioInterruption.none
         var failStart = false
         /// The bridge while IO runs; nil when stopped.
         var bridgeAddress: Int?
@@ -162,8 +160,7 @@ final class FakeAudioDevice: StreamAudioDevice {
     func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription? {
         wire.state.withLock { $0.output }
     }
-    var isInterrupted: Bool { wire.state.withLock { $0.interrupted } }
-    var resumesAfterInterruption: Bool { wire.state.withLock { $0.resumes } }
+    var interruption: StreamAudioInterruption { wire.state.withLock { $0.interruption } }
     func latency() -> StreamAudioLatency? { wire.state.withLock { $0.latency } }
     func relinquish() { wire.state.withLock { $0.relinquishes += 1 } }
 
@@ -176,6 +173,7 @@ final class FakeAudioDevice: StreamAudioDevice {
             state.bridgeAddress = address
             state.noticeAddress = address
             state.starts += 1
+            state.interruption = .none
             state.lastRoute = route
             return false
         }

@@ -13,42 +13,88 @@
         func stop()
     }
 
-    /// The users of one audio session, and the notifications it posts.
-    final class AudioSessionOwner: Sendable {
-        let control: any AudioSessionControl
-        let owners = OSAllocatedUnfairLock(initialState: 0)
-        private let handlers = OSAllocatedUnfairLock<[Int: @Sendable (SessionEvent) -> Void]>(initialState: [:])
-        private let next = OSAllocatedUnfairLock(initialState: 0)
-
-        init(control: any AudioSessionControl) { self.control = control }
-
-        func register(_ handler: @escaping @Sendable (SessionEvent) -> Void) -> Int {
-            let id = next.withLock { value -> Int in
-                value += 1
-                return value
-            }
-            handlers.withLock { $0[id] = handler }
-            return id
+    /// Turns session events into notices on the bridge of the link that runs. A route change that
+    /// leaves the running route as it was (for example one caused by the adapter's own
+    /// configuration) posts nothing, so a restart cannot trigger another. Events arrive on system
+    /// threads; one lock covers looking the bridge up and posting to it, so nothing is posted
+    /// once `detach` has returned.
+    final class AudioSessionWatch: Sendable {
+        private struct State {
+            var bridge: Int?
+            var running: SessionRouteSignature?
+            var routeChanged = false
         }
-        func unregister(_ id: Int) { handlers.withLock { $0[id] = nil } }
-        func deliver(_ event: SessionEvent) {
-            for handler in handlers.withLock({ $0.sorted { $0.key < $1.key }.map(\.value) }) { handler(event) }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        /// IO is about to run on `bridge` over this route.
+        func attach(bridge: OpaquePointer, route: SessionRouteSignature) {
+            let address = Int(bitPattern: bridge)
+            state.withLock {
+                $0.bridge = address
+                $0.running = route
+            }
+        }
+
+        /// IO stopped. Route changes no longer matter; interruptions still do, so that the end of
+        /// one reaches the link.
+        func stopped() { state.withLock { $0.running = nil } }
+
+        /// The link gave its audio up, and its bridge may go.
+        func detach() { state.withLock { $0 = State() } }
+
+        /// True once after the running route changed: the session must be configured again.
+        func takeRouteChanged() -> Bool {
+            state.withLock {
+                defer { $0.routeChanged = false }
+                return $0.routeChanged
+            }
+        }
+
+        func handle(_ event: SessionEvent) {
+            state.withLock { state in
+                let bits = Self.notices(event, &state)
+                if bits != 0, let address = state.bridge, let bridge = OpaquePointer(bitPattern: address) {
+                    cyrinx_audio_bridge_post_notice(bridge, bits)
+                }
+            }
+        }
+
+        private static func notices(_ event: SessionEvent, _ state: inout State) -> UInt32 {
+            switch event {
+            case .interruptionBegan, .interruptionEnded, .mediaServicesLost:
+                return CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION
+            case .mediaServicesReset:
+                return CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
+            case .routeChanged(_, let current):
+                guard var changed = state.running, current != changed else { return 0 }
+                state.routeChanged = true
+                changed.sampleRate = current.sampleRate
+                return changed == current
+                    ? CYRINX_AUDIO_BRIDGE_NOTICE_RATE : CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE
+            }
         }
     }
 
-    /// A device whose capture and playback run on an audio session configured by
-    /// `AudioSessionPolicy`.
+    /// The built-in microphone and speaker of a device whose audio goes through an audio session
+    /// (iOS), configured by `AudioSessionPolicy` and shared through `AudioSessionOwner`.
+    ///
+    /// The device holds a claim on the session from planning until it is released, or until an
+    /// interruption voids it. Whether audio is interrupted follows from the claim, not from the
+    /// order notifications are handled in: a link that started again holds a new one, and a late
+    /// notice about the old one finds nothing to do.
     final class SessionAudioDevice: StreamAudioDevice {
-        private let preferences: AudioSessionPreferences
-        private let stereo: Bool
-        private let sampleRate: Double
+        private let settings: AudioSessionOwner.Settings
         private let owner: AudioSessionOwner
         private let unit: any SessionAudioUnit
         private let watch = AudioSessionWatch()
-        private let noticeTarget = OSAllocatedUnfairLock<Int?>(initialState: nil)
-        private var handler = 0
+        private let claim: Int
+        /// The device has held a claim since it was last relinquished.
+        private var claimed = false
+        /// The owner's epoch when the device last began to acquire the session.
+        private var epoch = 0
+        /// The route as the link last read it to plan.
+        private var planned: SessionRouteSignature?
         private var report: AudioSessionReport?
-        private var active = false
 
         init(
             owner: AudioSessionOwner, unit: any SessionAudioUnit,
@@ -56,45 +102,39 @@
         ) {
             self.owner = owner
             self.unit = unit
-            self.preferences = preferences
-            stereo = capture == .stereo
-            self.sampleRate = sampleRate
-            handler = owner.register { [watch, noticeTarget] event in
-                let bits = watch.handle(event)
-                guard bits != 0 else { return }
-                noticeTarget.withLock { address in
-                    if let address, let bridge = OpaquePointer(bitPattern: address) {
-                        cyrinx_audio_bridge_post_notice(bridge, bits)
-                    }
-                }
-            }
+            settings = .init(preferences: preferences, sampleRate: sampleRate, stereo: capture == .stereo)
+            claim = owner.register { [watch] in watch.handle($0) }
         }
 
         deinit {
-            stop()
             relinquish()
-            owner.unregister(handler)
+            owner.unregister(claim)
         }
 
-        var isInterrupted: Bool { watch.snapshot().interrupted }
-        var resumesAfterInterruption: Bool { watch.snapshot().resumes }
+        var interruption: StreamAudioInterruption {
+            claimed && !owner.holds(claim) ? owner.interruption : .none
+        }
+        var interruptedWhileStarting: Bool { owner.epoch != epoch }
 
         func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription? {
             let state = try configured()
             guard state.recordPermission == "granted" else {
                 throw .permissionDenied("microphone (record permission \(state.recordPermission))")
             }
+            planned = SessionRouteSignature(state)
             return AudioSessionPolicy.inputDescription(state)
         }
 
         func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription? {
-            AudioSessionPolicy.outputDescription(try configured())
+            let state = try configured()
+            planned = SessionRouteSignature(state)
+            return AudioSessionPolicy.outputDescription(state)
         }
 
         func sessionReport() -> AudioSessionReport? { report }
 
         func latency() -> StreamAudioLatency? {
-            guard active else { return report?.latency }
+            guard owner.holds(claim) else { return report?.latency }
             let state = owner.control.state()
             return StreamAudioLatency(
                 inputSeconds: state.inputLatency, outputSeconds: state.outputLatency,
@@ -102,14 +142,14 @@
                 source: "AVAudioSession inputLatency, outputLatency, IOBufferDuration")
         }
 
-        /// Configures and activates the session when it is not, or when an event invalidated it.
+        /// Acquires the session when the device holds no valid claim, or when its route changed.
         private func configured() throws(StreamAudioError) -> SessionState {
-            if !active || watch.snapshot().needsConfiguration {
-                report = try AudioSessionPolicy.configure(
-                    owner.control, preferences: preferences, sampleRate: sampleRate, stereo: stereo)
-                if !active { owner.owners.withLock { $0 += 1 } }
-                active = true
-                watch.configured()
+            let held = owner.holds(claim)
+            let changed = watch.takeRouteChanged()
+            if !held || changed {
+                epoch = owner.epoch
+                (report, epoch) = try owner.acquire(claim, settings, reconfigure: held)
+                claimed = true
             }
             return owner.control.state()
         }
@@ -119,34 +159,29 @@
         {
             stop()
             let state = try configured()
-            // The route may have changed since planning, while no route notice could reach the
-            // link: start only on what was planned.
+            // The route may have changed since planning, while no notice could reach the link:
+            // start only on what was planned.
             try AudioSessionPolicy.verify(state)
             guard state.sampleRate == route.sampleRate else {
                 throw .sampleRateMismatch(
                     direction: "session", device: state.sampleRate, required: route.sampleRate)
             }
-            if input, !Self.same(AudioSessionPolicy.inputDescription(state), route.input) {
-                throw .layoutUnavailable("the input changed since the route was planned")
+            let signature = SessionRouteSignature(state)
+            guard signature == planned else {
+                throw .layoutUnavailable("the audio route changed since it was planned")
             }
-            if output, !Self.same(AudioSessionPolicy.outputDescription(state), route.output) {
-                throw .layoutUnavailable("the output changed since the route was planned")
-            }
+            // From here on events reach the bridge; one that came just before is seen by looking
+            // again.
+            watch.attach(bridge: bridge, route: signature)
             do throws(StreamAudioError) {
+                guard owner.holds(claim), SessionRouteSignature(owner.control.state()) == signature else {
+                    throw .layoutUnavailable("the audio route changed or was interrupted while starting")
+                }
                 try unit.start(bridge: bridge, state: state, input: input, output: output)
             } catch {
                 stop()
                 throw error
             }
-            let address = Int(bitPattern: bridge)
-            noticeTarget.withLock { $0 = address }
-            watch.started(SessionRouteSignature(state))
-        }
-
-        private static func same(_ now: AudioDeviceDescription?, _ planned: AudioDeviceDescription?) -> Bool {
-            guard let now, let planned else { return false }
-            return now.uid == planned.uid && now.channelCount == planned.channelCount
-                && now.sampleRate == planned.sampleRate
         }
 
         func stop() {
@@ -154,17 +189,16 @@
             unit.stop()
         }
 
+        func release() {
+            stop()
+            owner.release(claim)
+        }
+
         func relinquish() {
             stop()
-            noticeTarget.withLock { $0 = nil }
-            guard active else { return }
-            active = false
-            watch.invalidate()
-            let last = owner.owners.withLock { owners -> Bool in
-                owners = max(0, owners - 1)
-                return owners == 0
-            }
-            if last { do { try owner.control.setActive(false) } catch {} }
+            watch.detach()
+            owner.release(claim)
+            claimed = false
         }
     }
 #endif

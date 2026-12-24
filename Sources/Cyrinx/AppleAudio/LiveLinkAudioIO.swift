@@ -114,7 +114,9 @@
         private static func same(_ device: AudioDeviceDescription, _ planned: AudioDeviceDescription?) -> Bool
         {
             guard let planned else { return false }
-            return device.uid == planned.uid && device.sampleRate == planned.sampleRate
+            // On iOS the name carries the microphone's data source and pattern.
+            return device.uid == planned.uid && device.name == planned.name
+                && device.sampleRate == planned.sampleRate
                 && device.channelCount == planned.channelCount
         }
 
@@ -138,7 +140,7 @@
         public func takeNotices() -> UInt32 { cyrinx_audio_bridge_take_notices(bridge) }
 
         /// True while the system holds audio interrupted (iOS).
-        public var isInterrupted: Bool { device.isInterrupted }
+        public var isInterrupted: Bool { device.interruption == .active }
 
         /// What the iOS audio session granted; nil on macOS.
         public func sessionReport() -> AudioSessionReport? { device.sessionReport() }
