@@ -1,4 +1,5 @@
-/* Reed-Solomon code over GF(16) for the control bearer (C3-12). Experimental.
+/* Reed-Solomon code over GF(16) for the control bearer
+ * (cyrinx_control.h). Experimental.
  *
  * The code is the one the Python reference modem uses (scratch/hw20k/rs16.py):
  * GF(2^4) with primitive polynomial x^4 + x + 1, generator element 2, first

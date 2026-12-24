@@ -37,7 +37,12 @@ public final class AcousticCalibration: Sendable {
 
     /// Calculates the Total Harmonic Distortion (THD) of a captured audio buffer
     /// given a fundamental target frequency using Apple's Accelerate vDSP framework.
-    /// Formula: THD% = sqrt(HarmonicPower / FundamentalPower) * 100
+    /// Formula: THD% = sqrt(HarmonicPower / FundamentalPower) * 100, over the 2nd to 4th harmonics
+    /// that lie below half the sample rate.
+    ///
+    /// `samples.count` must be a power of two, at least 64. Returns 0 when it is not, when the
+    /// fundamental is out of range or missing from the recording, and on platforms other than macOS
+    /// and iOS. So 0 can mean "not measured" as well as "no distortion".
     public static func calculateTHD(
         samples: [Float],
         sampleRate: Double,
@@ -155,8 +160,14 @@ public final class AcousticCalibration: Sendable {
         }
     }
 
-    /// Sweeps across multiple loopback captures, analyzes self-THD, and programmatically
-    /// resolves the optimal transmitter digital gain cap where THD remains below the 5% limit.
+    /// Picks the largest transmit gain whose recorded distortion (THD) stays below 5%.
+    ///
+    /// `loopbackSamples` maps a gain to what was recorded at it. Only the gains 0.12, 0.20, 0.35,
+    /// 0.50 and 0.70 are looked up, in that order, stopping at the first with 5% or more; a gain
+    /// with no recording is skipped. Returns 0.12 when none qualifies.
+    ///
+    /// Check the recordings first: `calculateTHD` returns 0 for one it cannot measure, and 0 passes
+    /// here as if it were clean.
     public static func calibrateOptimalTxGain(
         loopbackSamples: [Float: [Float]],
         sampleRate: Double,

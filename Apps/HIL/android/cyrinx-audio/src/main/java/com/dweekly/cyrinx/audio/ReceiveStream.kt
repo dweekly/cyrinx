@@ -14,7 +14,8 @@ data class ReceiveOptions(
     val readFrames: Int = 480,
     /** Kotlin event queue capacity. When it is full the worker stops draining the C queue, so
      * the C queue fills and process stops; capture continues into the C ingress ring, whose
-     * overflow is an exact gap. No event is dropped. */
+     * overflow is an exact gap. No event is dropped while capture runs; after it ends, see
+     * [ReceiveStream.stop]. */
     val eventQueueCapacity: Int = 64,
     val discontinuityCapacity: Int = 256,
     /** Discontinuity records retained for the report; later ones are counted only. */
@@ -130,7 +131,10 @@ class ReceiveStream(
         launch()
     }
 
-    /** Reset the C receiver (generation + 1) and start again. From STOPPED only. */
+    /**
+     * Reset the C receiver (generation + 1) and start again. From STOPPED only. Events not yet
+     * taken by [poll] stay queued ahead of the new ones, and the counters here keep counting.
+     */
     @Synchronized
     fun restart() {
         check(state == State.STOPPED) { "restart from $state" }
@@ -153,13 +157,18 @@ class ReceiveStream(
         workerThread = Thread(::workerLoop, "cyrinx-rx-worker").also { it.start() }
     }
 
-    /** Next event, waiting up to [timeoutMillis]; null on timeout. */
+    /** Next event, waiting up to [timeoutMillis]; null on timeout. Also works after [stop]. */
     fun poll(timeoutMillis: Long): RxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /** Wait until the worker has finished after the input ended or [stop]. */
     fun awaitWorker(timeoutMillis: Long): Boolean = workerDone.await(timeoutMillis, TimeUnit.MILLISECONDS)
 
-    /** Stop capture, let the worker consume what was pushed, and join both threads. */
+    /**
+     * Stop capture, let the worker consume what was pushed, and join both threads. Poll from
+     * another thread meanwhile, or leave room in the event queue: once capture has ended, a worker
+     * that finds the queue full for over 2 seconds gives up, and what was still undecoded or
+     * unread in the C receiver is lost. If the threads outlast [joinMillis] the state is FAILED.
+     */
     @Synchronized
     fun stop(joinMillis: Long = 10_000) {
         if (state != State.RUNNING && state != State.FAILED) return

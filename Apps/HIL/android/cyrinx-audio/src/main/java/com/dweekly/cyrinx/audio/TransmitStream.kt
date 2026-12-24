@@ -12,6 +12,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class TransmitOptions(
     /** Frames per render and write (480 is 10 ms at 48 kHz). */
     val writeFrames: Int = 480,
+    /** Kotlin event queue capacity. When it is full, events wait in the C transmitter, which keeps
+     * a message's queue slot until they are read: a caller that never polls ends up with
+     * [TransmitStream.send] refusing messages as BUSY. */
     val eventQueueCapacity: Int = 256,
     val commandQueueCapacity: Int = 64,
     val discontinuityCapacity: Int = 256,
@@ -83,6 +86,7 @@ class TransmitStream(
         engine.bind(buffer, render.encoding, options.writeFrames)
     }
 
+    /** Start playback and both threads. From NEW only: a stopped stream cannot be started again. */
     @Synchronized
     fun start() {
         check(state == State.NEW) { "start from $state" }
@@ -95,9 +99,11 @@ class TransmitStream(
     }
 
     /**
-     * Queue one payload for [profileId] on the control thread and wait for the C answer.
-     * Returns the message handle; throws [CyrinxException] with BUSY when the C queue is full.
-     * Must not be called on the control thread.
+     * Queue one payload for [profileId] on the control thread and wait for the C answer, not for
+     * the sound. Returns the message handle, which [poll]'s events carry; throws
+     * [CyrinxException] with BUSY when the C queue is full. A
+     * [java.util.concurrent.TimeoutException] means only that no answer came in time: the message
+     * may still be sent. Must not be called on the control thread.
      */
     fun send(profileId: Int, payload: ByteArray, timeoutMillis: Long = 5_000): Long {
         check(state == State.RUNNING) { "send in $state" }
@@ -120,14 +126,23 @@ class TransmitStream(
         }
     }
 
-    /** Request cancellation of every unfinished message (cyrinx_stream_tx_flush). */
+    /**
+     * Request cancellation of every unfinished message (cyrinx_stream_tx_flush), without waiting.
+     * The request is lost if the command queue is full.
+     */
     fun flush() {
         commands.offer(Runnable { engine.flush() })
     }
 
+    /** Next event, waiting up to [timeoutMillis]; null on timeout. Also works after [stop]. */
     fun poll(timeoutMillis: Long): TxEvent? = events.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 
-    /** Stop the writer, then the control thread, and join both. */
+    /**
+     * Stop at once: the writer, then the sink, then the control thread. Messages not yet played
+     * are abandoned, and [AudioTrackRender] discards the sound still in its buffer. To let a
+     * message finish, wait for its COMPLETED event and then for the platform buffer to play out:
+     * COMPLETED means the samples were rendered, not that they were heard.
+     */
     @Synchronized
     fun stop(joinMillis: Long = 10_000) {
         if (state != State.RUNNING && state != State.FAILED) return
@@ -146,6 +161,7 @@ class TransmitStream(
         }
     }
 
+    /** Stop if needed and release the native context and the sink. */
     @Synchronized
     fun close() {
         if (state == State.CLOSED) return
@@ -250,7 +266,8 @@ class TransmitStream(
                 }
                 if (!writerRunning) break
             }
-            // Commands that arrived after stop are refused, not left waiting.
+            // Commands that arrived while stopping still run, so that send() gets an answer instead
+            // of waiting out its timeout. The writer has ended, so a message queued here never plays.
             while (true) {
                 val command = commands.poll() ?: break
                 command.run()

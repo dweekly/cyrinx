@@ -25,6 +25,7 @@ data class CaptureRequest(
     val sampleRate: Int,
     val channels: Int,
     val source: CaptureSource = CaptureSource.UNPROCESSED,
+    /** Try the other sources of [CaptureSourcePolicy] when [source] is unsupported or fails. */
     val allowSourceFallback: Boolean = true,
     /** Float is preferred: the C core takes float, so PCM16 adds a quantization step. */
     val encodings: List<PcmEncoding> = listOf(PcmEncoding.FLOAT, PcmEncoding.PCM16),
@@ -194,6 +195,7 @@ data class RenderRequest(
     val usage: Int = AudioAttributes.USAGE_MEDIA,
     val contentType: Int = AudioAttributes.CONTENT_TYPE_UNKNOWN,
     val encodings: List<PcmEncoding> = listOf(PcmEncoding.FLOAT, PcmEncoding.PCM16),
+    /** Platform buffer, in multiples of the minimum buffer size. A larger one delays the sound. */
     val bufferMultiple: Int = 4,
 )
 
@@ -272,6 +274,10 @@ class AudioTrackRender private constructor(
     }
 
     companion object {
+        /**
+         * Open playback for [request], trying its encodings in order. Throws
+         * [IllegalStateException] listing every attempt when none opens at the requested rate.
+         */
         fun open(request: RenderRequest): AudioTrackRender {
             val attempts = ArrayList<String>()
             for (encoding in request.encodings) {

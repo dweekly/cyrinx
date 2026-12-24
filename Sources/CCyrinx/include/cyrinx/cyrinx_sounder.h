@@ -1,13 +1,13 @@
-/* Cyrinx adaptive sounder — MCS recommendation engine (docs/PUBLICATION.md 1.4).
+/* Cyrinx adaptive sounder: suggests a speed setting from channel measurements.
  *
- * The decision half of the environment-adaptive scheduler: given measured
- * channel metrics (median per-bin SNR, -15 dB delay spread, and per-bin SNR for
- * loading), choose the most aggressive MCS the channel clears, size the cyclic
- * prefix, and pick per-subcarrier bit loading — never refusing to transmit,
- * falling back to a non-coherent floor when cyclic-prefix OFDM can't equalize.
+ * Given measured channel metrics (median per-bin SNR, -15 dB delay spread, and
+ * per-bin SNR for loading), choose the fastest modulation and coding scheme
+ * (MCS) whose limits the channel meets, size the cyclic prefix, and pick
+ * per-subcarrier bit loading.
  *
- * This is a PURE FUNCTION of metrics (no audio); the capture->metrics half
- * reuses the receiver's channel estimation. Reference: scratch/hw20k/sounder.py.
+ * These are PURE FUNCTIONS of metrics (no audio). The caller measures the
+ * channel and applies the answer: nothing in this library calls them, and the
+ * live link uses the profile it is given. Reference: scratch/hw20k/sounder.py.
  */
 #ifndef CYRINX_SOUNDER_H
 #define CYRINX_SOUNDER_H
@@ -24,7 +24,7 @@ typedef enum {
     CYRINX_TIER_MEDIUM,     /* 16-QAM r1/2 */
     CYRINX_TIER_QPSK,       /* QPSK r1/2 */
     CYRINX_TIER_BPSK,       /* BPSK r1/2 — coherent OFDM floor */
-    CYRINX_TIER_NONCOHERENT /* MT-FSK — delay spread beyond the CP cap */
+    CYRINX_TIER_NONCOHERENT /* MT-FSK — SNR or delay spread outside every tier above */
 } cyrinx_mcs_tier;
 
 typedef struct {
@@ -43,12 +43,23 @@ typedef struct {
  * it and a non-coherent waveform (or repositioning) is indicated. */
 #define CYRINX_SOUNDER_CP_CAP_MS 32.0
 
-/* Recommend an MCS tier + CP + NFFT from the measured median per-bin SNR (dB)
- * and the -15 dB Schroeder delay spread (ms). Always returns a transmittable
- * recommendation (down to the non-coherent floor). */
+/* Recommend an MCS tier + CP + NFFT from the measured median per-bin SNR (dB),
+ * the -15 dB Schroeder delay spread (ms) and the sample rate `sr` (Hz). The
+ * first tier whose limits both hold is chosen:
+ *   FAST    SNR >= 22 and delay spread <= 12
+ *   MEDIUM  SNR >= 16 and delay spread <= 18
+ *   QPSK    SNR >=  9 and delay spread <= 24
+ *   BPSK    SNR >=  4 and delay spread <= CYRINX_SOUNDER_CP_CAP_MS
+ *   NONCOHERENT otherwise
+ * The cyclic prefix is 1.25 times the delay spread, held between 5 ms and the
+ * cap, so near the cap it no longer covers the whole spread.
+ *
+ * It always returns a tier, but the bulk modulator cannot send the NONCOHERENT
+ * one. MT-FSK is the tone signal of scratch/hw20k/mfsk.py, which this library
+ * has only as the short control messages of cyrinx_control.h. */
 cyrinx_mcs_recommendation cyrinx_sounder_recommend(double median_snr_db, double delay_spread_ms_15, int sr);
 
-/* Per-bin bit loading from per-bin SNR (dB): 0 (<5), 2 (>=5), 4 (>=15), 6 (>=23).
+/* Per-bin bit loading, in bits per symbol, from per-bin SNR (dB): 0 (<5), 2 (>=5), 4 (>=15), 6 (>=23).
  * Thresholds calibrated to the rate-1/2 conv code's FEC reach (QPSK floor ~5 dB).
  * Writes `n` values to `bits_out`. */
 void cyrinx_sounder_bit_loading(const double *snr_db, int n, uint8_t *bits_out);

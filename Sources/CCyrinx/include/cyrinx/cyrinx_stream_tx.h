@@ -1,4 +1,4 @@
-/* Cyrinx 3.0 queued streaming transmitter (C3-10). Experimental.
+/* Cyrinx 3.0 queued streaming transmitter. Experimental.
  *
  * A transmitter context accepts messages into a bounded queue, renders each
  * message's frame with cyrinx_batch_encode_v2 on a worker ("prepare"), and
@@ -230,9 +230,12 @@ CYRINX_API void cyrinx_stream_tx_destroy(cyrinx_stream_tx_t *tx);
  * profile of the same id (CYRINX_STATUS_ERR_UNSUPPORTED otherwise). The
  * payload, 0..payload capacity bytes, is copied; a short payload is
  * zero-filled to the frame by the batch encoder, as cyrinx_batch_encode_v2
- * does. payload may be NULL only when payload_len is 0. Returns
+ * does. payload may be NULL only when payload_len is 0. A payload longer than
+ * the profile's frame payload, or than max_queue_bytes, can never be accepted
+ * and is CYRINX_STATUS_ERR_INVALID_ARGUMENT. Returns
  * CYRINX_STREAM_TX_STATUS_QUEUE_FULL, changing nothing, when accepting would
- * exceed the message or byte limit. On success writes the message handle
+ * exceed the message or byte limit for now; reading events with poll_event is
+ * part of freeing room. On success writes the message handle
  * (nonzero, never reused by this context) and queues an ACCEPTED event. */
 CYRINX_API cyrinx_abi_status_t cyrinx_stream_tx_enqueue(cyrinx_stream_tx_t *tx,
                                                         const cyrinx_profile_v2_t *profile,

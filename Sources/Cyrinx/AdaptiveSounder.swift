@@ -11,7 +11,7 @@ public enum MCSTier: Sendable, Equatable {
     case medium  // 16-QAM r1/2
     case qpsk  // QPSK r1/2
     case bpsk  // BPSK r1/2 (coherent OFDM floor)
-    case nonCoherent  // MT-FSK (delay spread beyond the CP cap)
+    case nonCoherent  // MT-FSK (SNR or delay spread outside every tier above)
 
     fileprivate init(_ c: cyrinx_mcs_tier) {
         switch c {
@@ -39,13 +39,16 @@ public struct MCSRecommendation: Sendable {
     public let fftSize: Int
     /// The guard in milliseconds, before it was cut to a whole number of samples.
     public let cyclicPrefixMs: Double
-    /// Advisory only: the link still transmits, but a better physical spot would help.
+    /// Advisory only: a better physical spot would help.
     public let adviseReposition: Bool
 }
 
 /// Recommend an MCS tier + CP + FFT size from the measured median per-bin SNR and
-/// the −15 dB Schroeder delay spread. Always returns a transmittable profile
-/// (down to the non-coherent floor) — it never refuses to link.
+/// the −15 dB Schroeder delay spread. The limits of each tier are listed at
+/// `cyrinx_sounder_recommend` in `cyrinx_sounder.h`.
+///
+/// It always returns a tier, but `BulkPHY` cannot send the non-coherent one: the library has that
+/// tone signal only as the live link's short control messages.
 public func recommendMCS(
     medianSNRdB: Double, delaySpreadMs15: Double, sampleRate: Int = 48000
 ) -> MCSRecommendation {
@@ -62,7 +65,7 @@ public func recommendMCS(
         adviseReposition: r.advise_reposition != 0)
 }
 
-/// Per-subcarrier bit loading from per-bin SNR (dB): 0 (<5), 2 (≥5), 4 (≥15),
+/// Per-subcarrier bit loading, in bits per symbol, from per-bin SNR (dB): 0 (<5), 2 (≥5), 4 (≥15),
 /// 6 (≥23). Thresholds calibrated to the rate-1/2 FEC reach.
 public func bitLoading(perBinSNRdB snr: [Double]) -> [Int] {
     var out = [UInt8](repeating: 0, count: snr.count)

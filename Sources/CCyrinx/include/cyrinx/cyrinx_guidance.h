@@ -1,14 +1,15 @@
-/* Cyrinx repositioning guidance (docs/PUBLICATION.md PR 1.4b).
+/* Cyrinx repositioning guidance.
  *
  * Turns measured channel metrics into a small, stable set of human-actionable
  * hints, so a library consumer can coach its user toward a better acoustic link
  * instead of just failing. This is a PURE FUNCTION of a metrics struct — no
- * audio I/O, no allocation — so it is trivially unit-testable. The metrics are
- * produced by the channel sounder / receiver (per-bin SNR, delay spread, RX
- * peak, high-band roll-off, ultrasonic phase coherence).
+ * audio I/O, no allocation — so it is trivially unit-testable. The caller
+ * supplies the metrics; nothing in this library fills in the structure, and the
+ * live link does not call this function.
  *
- * Thresholds are derived from the measured findings in docs/NEGATIVE_FINDINGS.md
- * and docs/ACOUSTIC_BULK_PHY.md and are documented at each rule below.
+ * The thresholds listed at cyrinx_repositioning_hint were chosen from the
+ * measured findings in docs/NEGATIVE_FINDINGS.md and docs/ACOUSTIC_BULK_PHY.md,
+ * which come from a few devices and placements.
  */
 #ifndef CYRINX_GUIDANCE_H
 #define CYRINX_GUIDANCE_H
@@ -43,12 +44,19 @@ typedef struct {
     double evidence_value; /* the metric value that triggered the hint */
 } cyrinx_reposition_advice;
 
-/* Evaluate the metrics and return the single highest-priority hint. Priority
- * (most destructive first): clipping > ultrasonic-incoherence > excess delay
- * spread > low SNR > high-frequency roll-off > OK. */
+/* Evaluate the metrics and return the single highest-priority hint. `m` must
+ * not be NULL. The first rule that matches wins (most destructive first):
+ *   LOWER_VOLUME     strong    rx_peak >= 0.98
+ *   USE_AUDIBLE      strong    ultrasonic and coherence < 0.30
+ *   SOFT_SURFACE     strong    cp_ms > 0 and delay_spread_ms > 2 * cp_ms
+ *   MOVE_CLOSER      strong    median_snr_db < 6 and rx_peak < 0.05
+ *   MOVE_CLOSER      advisory  median_snr_db < 10
+ *   AIM_BOTTOM_EDGE  advisory  hf_rolloff_db < -10
+ *   OK               none      otherwise */
 cyrinx_reposition_advice cyrinx_repositioning_hint(const cyrinx_channel_metrics *m);
 
-/* Human-readable, English default string for a hint (consumers may localize). */
+/* Human-readable, English default string for a hint (consumers may localize).
+ * The string is static; do not free it. */
 const char *cyrinx_reposition_hint_text(cyrinx_reposition_hint hint);
 
 #ifdef __cplusplus
