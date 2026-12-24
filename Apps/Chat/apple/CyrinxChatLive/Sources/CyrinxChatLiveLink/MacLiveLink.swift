@@ -5,8 +5,7 @@
     import Foundation
 
     /// The Mac end of a live chat: a C link on the default input and output devices, with the same
-    /// profiles as `cyrinx-air-link` (transmit 12, receive 14; the phone uses the reverse). Plays and
-    /// records sound once created.
+    /// profiles as `cyrinx-air-link` (`ChatLinkProfiles.mac`). Plays and records sound once created.
     public enum MacLiveLink {
         public struct Options: Sendable, Equatable {
             public var speakers: SpeakerRouting
@@ -36,9 +35,6 @@
             }
         }
 
-        public static let txProfile: UInt32 = 12
-        public static let rxProfile: UInt32 = 14
-
         /// Plans the route, creates the link and starts the audio. The returned port stops the
         /// audio before destroying the link.
         public static func makePort(_ options: Options) throws(Failure) -> CLinkPort {
@@ -49,7 +45,7 @@
             var generator = SystemRandomNumberGenerator()
             let seed = options.seed ?? (generator.next() | 1)
             let config = CLinkPort.chatConfig(
-                txProfile: txProfile, rxProfile: rxProfile, channels: route.captureChannels.count, seed: seed)
+                profiles: .mac, channels: route.captureChannels.count, seed: seed)
             let port: CLinkPort
             do { port = try CLinkPort(config: config) } catch { throw .link(error) }
             let audio: LiveLinkAudioIO
