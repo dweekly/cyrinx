@@ -7,8 +7,9 @@ from its own random direction. Both follow the microphone, so movement changes e
 own rate, as it would in a room.
 
 SIMULATED, and not a model of any particular room: walls absorb all frequencies equally, the
-speaker has one directivity figure for the whole band, and nothing distorts. By default speaker and
-microphone treat all frequencies alike; `devices` applies a measured pair's response instead.
+speaker has one directivity figure for the whole band. By default speaker and microphone treat all
+frequencies alike, and nothing distorts; `devices` applies a measured pair's response, and
+`speaker_error_db` adds sound the speaker makes that was not in the signal.
 """
 import json
 from dataclasses import asdict, dataclass, replace
@@ -16,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import fftconvolve
+from scipy.signal import fftconvolve, istft, stft
 
 from channel import LEAD, SPEED, SR, TAIL, resample
 
@@ -55,6 +56,7 @@ class Room:
     seed: int = 0
     devices: str = "flat"  # or a key of DEVICES
     mics: int = 1          # 2 adds one PHONE away in a random direction, moving with the first
+    speaker_error_db: float | None = None  # how far below the signal the speaker's own error is
 
     def still(self):
         return replace(self, motion="still", speed=0.0)
@@ -207,6 +209,15 @@ def noise(kind, n, rng):
     return x / np.sqrt(band_power(x))
 
 
+def speaker_error(wave, below_db, rng):
+    """What a speaker adds: sound with the signal's strength in each 10 ms and at each frequency, `below_db`
+    weaker in all and unrelated to it. A stand-in for whatever a real speaker does, not a model of a cause."""
+    _, _, parts = stft(wave, SR, nperseg=SR // 100)
+    parts = np.abs(parts) * np.exp(2j * np.pi * rng.random(parts.shape))
+    error = istft(parts, SR, nperseg=SR // 100)[1][:len(wave)]
+    return error * np.sqrt(np.sum(np.square(wave, dtype=float)) / np.sum(error ** 2)) * 10 ** (-below_db / 20)
+
+
 def band_power(x):
     spectrum = np.abs(np.fft.rfft(x)) ** 2
     f = np.fft.rfftfreq(len(x), 1 / SR)
@@ -217,6 +228,8 @@ def render(wave, room, response=None):
     """The capture, one column per microphone if there are two. Transmission starts at sample LEAD; the
     direct sound follows by its flight time. Both microphones hear the same loudness of separate noise."""
     response = response or Response(room)
+    if room.speaker_error_db is not None:
+        wave = wave + speaker_error(wave, room.speaker_error_db, _rng(room, 36))
     if room.devices != "flat":
         wave = fftconvolve(np.asarray(wave, float), device_filter(room.devices))[:len(wave)]
     longest, early = response.length, TAPS // 2 - 1

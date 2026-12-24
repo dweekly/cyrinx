@@ -5,7 +5,7 @@ import pytest
 import core as core_module
 from attribute import RULES, stage
 from channel import LEAD, SR, SPEED, Channel, Path, arrivals, render
-from core import SHIPPED, Core, build, core
+from core import SHIPPED, Core, build, core, cut
 from step_change import capture, moments
 
 QUIET = 200.0  # dB: no audible noise
@@ -107,6 +107,20 @@ def test_the_instrumented_core_decodes_as_the_shipped_one(profile, unedited):
                 b.status, b.ok, b.crc, b.evm, b.frames, b.delivered, b.good)
             assert not b.decisions
             assert a.decisions
+
+
+@pytest.mark.parametrize("profile, symbols", [(14, 10), (15, 10), (12, 13)])
+def test_a_frame_cut_to_its_own_length_is_the_same_frame(profile, symbols):
+    assert core().sizes(cut(profile, symbols)) == core().sizes(profile)
+    assert np.array_equal(core().encode(cut(profile, symbols), 1)[0], core().encode(profile, 1)[0])
+
+
+@pytest.mark.parametrize("symbols", [1, 3])
+def test_a_shorter_frame_decodes_on_a_clean_channel(symbols):
+    wave, payload = core().encode(cut(14, symbols), 1)
+    got = core().batch(cut(14, symbols), render(wave, Channel((Path(50.0, 1.0),), snr_db=30.0)), payload)
+    assert got.full and got.blocks == symbols
+    assert len(core().encode(14, 1)[0]) - len(wave) == (10 - symbols) * 2 * 8192  # sound and guard
 
 
 def test_a_changed_synchronizer_stops_the_build():

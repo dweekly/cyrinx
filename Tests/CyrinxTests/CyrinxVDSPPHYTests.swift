@@ -84,6 +84,9 @@ final class CyrinxVDSPPHYTests: XCTestCase {
             }
         }
         XCTAssertEqual(decoded16, Array(payload))
+        // A payload of another length than asked for is an error, not a result.
+        XCTAssertThrowsError(
+            try VDSPPHY.demodulateOFDM(samples: samples16, mode: 2, config: config, expectedLength: 95))
 
         // Test 64-QAM (mode = 3)
         let samples64 = try VDSPPHY.modulateOFDM(payload: Array(payload), mode: 3, config: config)

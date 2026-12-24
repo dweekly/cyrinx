@@ -41,22 +41,30 @@ public final class AcousticCalibration: Sendable {
     /// that lie below half the sample rate. Each power is summed over up to five frequency bins,
     /// around the bin nearest the fundamental or a multiple of that bin.
     ///
-    /// `samples.count` must be a power of two, at least 64. Returns 0 when it is not, when the
-    /// fundamental is out of range or has almost no power, when the transform cannot be set up, and
-    /// on platforms other than macOS and iOS. So 0 can mean "not measured" as well as "no
-    /// distortion". It does not check that the power near the fundamental is the tone you played.
+    /// `samples.count` must be a power of two, at least 64. Returns NaN when it is not, when the
+    /// fundamental or its 2nd harmonic is out of range, when the fundamental has almost no power, when
+    /// the transform cannot be set up, and on platforms other than macOS and iOS. It does not check
+    /// that the power near the fundamental is the tone you played.
     public static func calculateTHD(
         samples: [Float],
         sampleRate: Double,
         fundamentalHz: Double
     ) -> Float {
+        measuredTHD(samples: samples, sampleRate: sampleRate, fundamentalHz: fundamentalHz) ?? .nan
+    }
+
+    private static func measuredTHD(
+        samples: [Float],
+        sampleRate: Double,
+        fundamentalHz: Double
+    ) -> Float? {
         #if os(macOS) || os(iOS)
             let n = samples.count
 
             // Ensure n is a power of 2 for FFT
             guard n >= 64, (n & (n - 1)) == 0 else {
                 print("[AcousticCalibration] THD failed: sample count \(n) must be a power of 2.")
-                return 0.0
+                return nil
             }
 
             guard let transformed = transformedSamples(samples) else {
@@ -64,7 +72,7 @@ public final class AcousticCalibration: Sendable {
                     "[AcousticCalibration] THD failed: Accelerate discrete "
                         + "fourier transform initialization error."
                 )
-                return 0.0
+                return nil
             }
 
             // Calculate magnitudes
@@ -72,16 +80,17 @@ public final class AcousticCalibration: Sendable {
                 real: transformed.real, imaginary: transformed.imaginary, count: n / 2)
 
             // Map frequencies to bin indices
-            let binWidth = sampleRate / Double(n)
-            let fundamentalBin = Int(round(fundamentalHz / binWidth))
+            let nearestBin = round(fundamentalHz / (sampleRate / Double(n)))
 
-            guard fundamentalBin > 0, fundamentalBin < n / 2 else {
+            // With no harmonic below half the sample rate, nothing would be measured.
+            guard nearestBin >= 1, nearestBin < Double(n / 4) else {
                 print(
                     "[AcousticCalibration] THD failed: fundamental frequency "
-                        + "\(fundamentalHz) Hz lies out of Nyquist bounds."
+                        + "\(fundamentalHz) Hz or its second harmonic lies out of Nyquist bounds."
                 )
-                return 0.0
+                return nil
             }
+            let fundamentalBin = Int(nearestBin)
 
             // Find fundamental energy in a 5-bin window to handle spectral leakage
             let window = 2
@@ -105,13 +114,14 @@ public final class AcousticCalibration: Sendable {
             }
 
             guard fundamentalPower > 1e-9 else {
-                return 0.0
+                return nil
             }
 
             // THD % = sqrt(harmonicPower / fundamentalPower) * 100
-            return sqrt(harmonicPower / fundamentalPower) * 100.0
+            let percent = sqrt(harmonicPower / fundamentalPower) * 100.0
+            return percent.isFinite ? percent : nil
         #else
-            return 0.0
+            return nil
         #endif
     }
 
@@ -167,10 +177,7 @@ public final class AcousticCalibration: Sendable {
     ///
     /// `loopbackSamples` maps a gain to what was recorded at it. Only the gains 0.12, 0.20, 0.35,
     /// 0.50 and 0.70 are looked up, in that order, stopping at the first with 5% or more; a gain
-    /// with no recording is skipped. Returns 0.12 when none qualifies.
-    ///
-    /// Check the recordings first: `calculateTHD` returns 0 for one it cannot measure, and 0 passes
-    /// here as if it were clean.
+    /// whose recording is missing or cannot be measured is skipped. Returns 0.12 when none qualifies.
     public static func calibrateOptimalTxGain(
         loopbackSamples: [Float: [Float]],
         sampleRate: Double,
@@ -184,7 +191,13 @@ public final class AcousticCalibration: Sendable {
 
         for g in gains {
             if let samples = loopbackSamples[g] {
-                let thd = calculateTHD(samples: samples, sampleRate: sampleRate, fundamentalHz: fundamentalHz)
+                guard
+                    let thd = measuredTHD(
+                        samples: samples, sampleRate: sampleRate, fundamentalHz: fundamentalHz)
+                else {
+                    print("[AcousticCalibration] Test Gain: \(g) | not measured, left out")
+                    continue
+                }
                 let formattedTHD = String(format: "%.2f", thd)
                 print(
                     "[AcousticCalibration] Test Gain: \(g) | Local Loopback THD: "
@@ -206,9 +219,10 @@ public final class AcousticCalibration: Sendable {
         print("[AcousticCalibration] Resolved optimal safe linear Tx Gain cap: \(optimalGain)")
         return optimalGain
     }
+}
 
-    #if os(macOS)
-
+#if os(macOS)
+    extension AcousticCalibration {
         /// Sets the default macOS input device's hardware volume scalar (0.0 to 1.0).
         public static func setSystemInputVolumeScalar(_ volume: Float) throws {
             let deviceID = try getDefaultDevice(selector: kAudioHardwarePropertyDefaultInputDevice)
@@ -328,6 +342,5 @@ public final class AcousticCalibration: Sendable {
             }
             return volume
         }
-
-    #endif
-}
+    }
+#endif

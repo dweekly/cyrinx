@@ -87,7 +87,7 @@ branches.
 
 Every tool version is pinned in `scripts/ci/toolchain.sh`, which checks each downloaded archive
 against a SHA-256 before unpacking it. Each job unpacks its tools into a fresh directory; the
-downloaded archives are kept between runs with `actions/cache` only to save time, and a cached
+Swift archives are kept between runs with `actions/cache` only to save time, and a cached
 archive is checked against its pin on every run like a fresh download. Android SDK packages are
 installed by `sdkmanager` on every run and their revisions checked.
 
@@ -111,8 +111,8 @@ Each CI step and its local equivalent, from the repository root:
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 | chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
 | core-tests | The tests of the C core with every seed, on arm64 | `./scripts/test-package.sh` (needs the locales below; arm64 needs only `toolchain.sh shell swift`) |
-| core-sanitizers | The tests of the C core under the address sanitizer, with leak checks | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |
-| core-sanitizers | Those that use threads, under the thread sanitizer | `./scripts/test-sanitizers.sh thread --threaded-only` |
+| core-sanitizers | The tests of the C core under the address sanitizer, with leak checks (arm64 on pull requests, x86_64 on `main`) | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |
+| core-sanitizers | On pull requests: those that use threads, under the thread sanitizer | `./scripts/test-sanitizers.sh thread --threaded-only` |
 | core-sanitizers | On `main` only: all of them under the thread sanitizer | `./scripts/test-sanitizers.sh thread` |
 
 On Linux x86_64, to reproduce CI exactly:
