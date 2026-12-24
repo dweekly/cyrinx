@@ -1216,6 +1216,16 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
                 finite = 0;
                 break;
             }
+            int n_here = n_lags - lag0 < block_lags ? n_lags - lag0 : block_lags;
+            if (energy == 0.0) { /* silence, or samples whose squares underflow */
+                int silent = 1;
+                for (int j = 0; j < take && silent; ++j)
+                    silent = tbuf[j] == 0.0;
+                if (silent) {
+                    memset(est + lag0, 0, (size_t)n_here * sizeof(double));
+                    continue;
+                }
+            }
             if (energy > max_block_energy)
                 max_block_energy = energy;
             cyrinx_rfft(fwd, tbuf, x_re, x_im);
@@ -1226,7 +1236,6 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
                 x_im[b] = im;
             }
             cyrinx_irfft(inv, x_re, x_im, tbuf);
-            int n_here = n_lags - lag0 < block_lags ? n_lags - lag0 : block_lags;
             for (int j = 0; j < n_here; ++j)
                 est[lag0 + j] = fabs(tbuf[j]);
         }
@@ -2205,15 +2214,20 @@ static double *cyrinx_clock_filters_create(void) {
     return table;
 }
 
-static long cyrinx_clock_resample_with(const double *table, const float *in, size_t in_len, double ppm,
-                                       float *out, size_t out_cap) {
+/* Writes out[from .. to), clipped to the input's length. */
+static long cyrinx_clock_resample_range(const double *table, const float *in, size_t in_len, double ppm,
+                                        float *out, size_t out_cap, long from, long to) {
     if (table == NULL || in == NULL || out == NULL || out_cap < in_len || in_len > (size_t)INT_MAX ||
         !isfinite(ppm) || fabs(ppm) > 1e5)
         return -1;
     enum { taps = CYRINX_CLOCK_TAPS, half = taps / 2, phases = CYRINX_CLOCK_PHASES, lanes = 8 };
     double scale = 1.0 + ppm * 1e-6;
     long n = (long)in_len;
-    for (long i = 0; i < n; ++i) {
+    if (from < 0)
+        from = 0;
+    if (to > n)
+        to = n;
+    for (long i = from; i < to; ++i) {
         double t = (double)i * scale;
         long base = (long)t; /* t >= 0, so this is its floor */
         double pos = (t - (double)base) * (double)phases;
@@ -2248,6 +2262,11 @@ static long cyrinx_clock_resample_with(const double *table, const float *in, siz
         out[i] = (float)((1.0 - a) * acc0 + a * acc1);
     }
     return n;
+}
+
+static long cyrinx_clock_resample_with(const double *table, const float *in, size_t in_len, double ppm,
+                                       float *out, size_t out_cap) {
+    return cyrinx_clock_resample_range(table, in, in_len, ppm, out, out_cap, 0, LONG_MAX);
 }
 
 long cyrinx_internal_clock_resample(const float *in, size_t in_len, double ppm, float *out, size_t out_cap) {
@@ -2317,8 +2336,9 @@ static double cyrinx_clock_slide_score(const double *cr, const double *ci, int n
     return sqrt(sr * sr + si * si);
 }
 
-int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
-                                          double max_abs_ppm, double *ppm_out, double *coherence_out) {
+/* cyrinx_internal_estimate_clock_offset, which also gives the frame's first training symbol. */
+static int cyrinx_clock_estimate(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                                 double max_abs_ppm, double *ppm_out, double *coherence_out, int *base_out) {
     cyrinx_bulk_geometry g;
     if (ppm_out == NULL || rx == NULL || !(max_abs_ppm > 0.0) || max_abs_ppm > 1000.0 ||
         cyrinx_bulk_compute_geometry(cfg, &g) != 0 || rx_len < (size_t)g.frame_samples || rx_len > INT_MAX)
@@ -2394,6 +2414,7 @@ int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const f
     *ppm_out = best_t / (double)sym * 1e6;
     if (coherence_out != NULL)
         *coherence_out = best / total;
+    *base_out = base;
     result = 0;
 done:
     if (fplan != NULL)
@@ -2408,6 +2429,12 @@ done:
     free(Yr);
     free(Yi);
     return result;
+}
+
+int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
+                                          double max_abs_ppm, double *ppm_out, double *coherence_out) {
+    int base = 0;
+    return cyrinx_clock_estimate(cfg, rx, rx_len, max_abs_ppm, ppm_out, coherence_out, &base);
 }
 
 /* The last estimate of a correction: its size, and the fraction of training energy it explained. */
@@ -2427,11 +2454,14 @@ static int cyrinx_clock_correct_with(double **table, const cyrinx_bulk_config *c
         return -1;
     const float *current = rx;
     double total_ppm = 0.0;
+    long from = 0, to = LONG_MAX; /* the part of `work` that is filled in */
     for (int pass = 0; pass < passes; ++pass) {
         double step_ppm = 0.0;
-        if (cyrinx_internal_estimate_clock_offset(cfg, current, rx_len, max_abs_ppm, &step_ppm,
-                                                  &fit->coherence) != 0)
+        int base = 0;
+        if (cyrinx_clock_estimate(cfg, current, rx_len, max_abs_ppm, &step_ppm, &fit->coherence, &base) != 0)
             break;
+        /* where that frame is in rx */
+        double at = (double)base * (current == rx ? 1.0 : 1.0 + total_ppm * 1e-6);
         fit->step_ppm = step_ppm;
         total_ppm += step_ppm;
         if (fabs(total_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM) {
@@ -2441,12 +2471,28 @@ static int cyrinx_clock_correct_with(double **table, const cyrinx_bulk_config *c
         /* always resample from the original, so filter error does not compound */
         if (*table == NULL)
             *table = cyrinx_clock_filters_create();
-        if (cyrinx_clock_resample_with(*table, rx, rx_len, total_ppm, work, rx_len) < 0)
+        int last = pass + 1 == passes || fabs(step_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM;
+        from = 0;
+        to = LONG_MAX;
+        if (!last) {
+            /* The next estimate looks at the chirp, the cyclic prefix before it that an earlier
+             * arrival is looked for in, and the two training symbols. The rest reads as silence. */
+            const long margin = 2048;
+            long here = (long)(at / (1.0 + total_ppm * 1e-6));
+            from = here - CYRINX_BULK_CHIRP_LEN - CYRINX_BULK_GUARD - cfg->cp - margin;
+            to = here + 2L * (cfg->nfft + cfg->cp) + margin;
+            memset(work, 0, rx_len * sizeof(float));
+        }
+        if (cyrinx_clock_resample_range(*table, rx, rx_len, total_ppm, work, rx_len, from, to) < 0)
             return -1;
         current = work;
-        if (fabs(step_ppm) < CYRINX_CLOCK_MIN_APPLY_PPM)
+        if (last)
             break;
     }
+    /* A pass that found no frame ends the loop with only that part filled in. */
+    if (current == work && (from > 0 || to < (long)rx_len) &&
+        cyrinx_clock_resample_with(*table, rx, rx_len, total_ppm, work, rx_len) < 0)
+        return -1;
     if (current == rx)
         return 0;
     *ppm_out = total_ppm;
