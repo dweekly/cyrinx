@@ -19,19 +19,7 @@ import Testing
         }
     }
 
-    /// The echo of a short frame must not keep the receiver waiting as long as the longest one lasts.
-    @Test func theEchoOfAShortFrameIsGivenUpSoonAfterIt() throws {
-        let profiles = try Self.family()
-        let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
-        let delay = 5_200
-        let heard = try Self.listen(profiles, Self.echo(clean, delay: delay, gain: 0.35))
-        #expect(heard.frames.map(\.payload) == sent.map(\.payload))
-        #expect(heard.snapshot.suppressed_candidates + heard.snapshot.suppressed_duplicates > 0)
-        let last = try #require(heard.awaiting.last)
-        #expect(last <= sent[0].end + delay + Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
-    }
-
-    /// Nor may it delay the frames that follow.
+    /// An echo does not delay the frames that follow.
     @Test(arguments: [1, 3], [1_200, 3_600, 4_800, 7_200])
     func anEchoDoesNotDelayTheNextShortFrame(index: Int, delay: Int) throws {
         let profiles = try Self.family()
@@ -153,6 +141,41 @@ import Testing
         #expect(try Self.listen(profiles, air).frames.map(\.profile) == [11, 12])
     }
 
+    /// A short frame whose echo moves, too much for its own receiver, is read by following the echo once the
+    /// sound has ended. The start of a longer frame is not mistaken for one, and a gap ends the wait early.
+    @Test func aShortFrameWithAMovingEchoIsReadWhenEchoesAreFollowed() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1, 0], silence: 9_600)
+        let end = sent[0].end + 4_800
+        var air = clean
+        let moved = DeskChannel.addMovingEcho(
+            Array(clean[sent[0].start..<end]), metresPerSecond: 0.1, seed: 21)
+        for (i, sample) in moved.dropFirst(DeskChannel.leadIn).prefix(end - sent[0].start).enumerated() {
+            air[sent[0].start + i] = sample
+        }
+        let without = try Self.listen(profiles, air).frames
+        #expect(without.first?.payload != sent[0].payload, "the echo is meant to be too much")
+        let frames = try Self.listen(profiles, air, follow: 0b10).frames
+        #expect(frames.map(\.payload) == sent.map(\.payload))
+        #expect(frames.map(\.profile) == sent.map(\.profile))
+        #expect(try #require(frames.first).at - sent[0].end <= 24_576 + 960)
+        #expect(
+            try Self.listen(profiles, air, chunk: air.count, follow: 0b10).frames.map(\.start)
+                == frames.map(\.start))
+        let cut = try Self.listen(profiles, air, gapAt: sent[0].end + 600, follow: 0b10).frames
+        #expect(cut.map(\.payload) == sent.map(\.payload))
+    }
+
+    /// The echoes of a short frame that arrived whole are not tried at all, so they cost no decoding.
+    @Test func echoesInsideAWholeFrameAreLeftAlone() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
+        let heard = try Self.listen(profiles, Self.echo(clean, delay: 5_200, gain: 0.35))
+        #expect(heard.frames.map(\.payload) == sent.map(\.payload))
+        #expect(heard.snapshot.suppressed_candidates + heard.snapshot.suppressed_duplicates == 0)
+        #expect(try #require(heard.awaiting.last) <= sent[0].end + 960)
+    }
+
     /// Two guards a few samples apart could be read as each other, and so could two profiles that differ
     /// only in how loud they are.
     @Test func profilesThatCouldBeMistakenForEachOtherAreRefused() throws {
@@ -168,7 +191,7 @@ import Testing
             var config = SRX.config(channels: 1)
             var handle: OpaquePointer?
             #expect(
-                cyrinx_test_stream_rx_create_shapes([short, other], 2, &config, &handle)
+                cyrinx_test_stream_rx_create_shapes([short, other], 2, 0, &config, &handle)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         }
     }
@@ -199,7 +222,8 @@ import Testing
         var handle: OpaquePointer?
         for profiles in [[], [desk, other], [cyrinx_profile_v2_t](repeating: desk, count: 5)] {
             #expect(
-                cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
+                cyrinx_test_stream_rx_create_shapes(
+                    profiles, UInt32(profiles.count), 0, &config, &handle)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
             #expect(handle == nil)
         }
@@ -255,12 +279,14 @@ extension CyrinxStreamRXShapesTests {
     /// Pushes `air` `chunk` samples at a time and collects frames, and the sample counts at which one was
     /// awaited.
     static func listen(
-        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil, chunk: Int = 480
+        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil, chunk: Int = 480,
+        follow: UInt32 = 0
     ) throws -> Listened {
         var config = SRX.config(channels: 1)
         config.ingress_capacity_frames = UInt64(max(chunk, 96_000))
         var handle: OpaquePointer?
-        let status = cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
+        let status = cyrinx_test_stream_rx_create_shapes(
+            profiles, UInt32(profiles.count), follow, &config, &handle)
         #expect(status == CYRINX_STATUS_OK)
         let rx = try #require(handle)
         defer { cyrinx_stream_rx_destroy(rx) }

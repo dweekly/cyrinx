@@ -31,9 +31,13 @@
  * (ERR_INVALID_ARGUMENT otherwise). A frame with a valid block is reported as soon as its own length is in
  * and that decode has run, and the event's profile_id says which profile it was. A frame of which no block
  * could be read is reported as the longest one, once that length is in, unless a readable frame has begun
- * inside it. The caller's buffers for drain must fit the largest profile. */
+ * inside it. The caller's buffers for drain must fit the largest profile. Bit i of `follow`: when
+ * profiles[i]'s own receiver leaves a frame of it unfinished, decode it again following echoes
+ * (CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL), which takes most of a second of processor time or more. A
+ * frame of which nothing was read may be the start of a longer one; then this waits until the sound has
+ * ended. */
 cyrinx_abi_status_t cyrinx_internal_stream_rx_create_shapes(const cyrinx_profile_v2_t *const *profiles,
-                                                            uint32_t count,
+                                                            uint32_t count, uint32_t follow,
                                                             const cyrinx_stream_rx_config_t *config,
                                                             const cyrinx_stream_rx_allocator_t *allocator,
                                                             cyrinx_stream_rx_t **out_rx);

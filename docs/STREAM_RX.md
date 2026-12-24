@@ -168,6 +168,22 @@ the search is held back to a fixed distance from it. Pushing the same audio in
 pieces of any size therefore gives the same events in the same order, as long
 as nothing overflows.
 
+An echo costs computing too, so the receiver leaves alone what can only be one.
+When every block of a frame is valid, at least as many coded bits arrived as
+there are data bits, so the sender cannot have broken it off before that point
+(profile 17: 0.9 of its 1.4 seconds). A chirp before it is not tried.
+
+The caller can mark profiles whose frames are to be decoded again with the
+echo-following receiver (`docs/DESK_PROFILES.md`) when their own leaves blocks
+missing. If some blocks were read, that happens at once. If none was, the
+audio may as well be the start of a longer frame, and trying would waste a
+second or more of processor time on every one of those. So the receiver first
+listens whether the sound goes on: whether, where a longer profile would have
+its next guard interval, the audio repeats itself with at least 0.4 of the
+power of the frame's first guard. It tries only if not. A wrong guess costs
+computing or a later report, never a frame that would have been read
+otherwise. Nothing marks a profile yet; it is meant for profile 17.
+
 One valid block names the profile, so the profiles must be ones that cannot be
 read as each other: guard intervals at least 1,024 samples apart, or equal ones
 with a different modulation, code rate or number of symbols. The receiver
