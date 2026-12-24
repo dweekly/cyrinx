@@ -53,6 +53,12 @@ experimental.
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
 | `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink (it may still be playing: see "Playout against enqueue time") |
 
+For a responder's frame inside a granted turn, `TX_CONTROL` and `TX_BULK` carry
+the last tick at which the frame may start and still end inside the lease
+(`deadline`; 0 means any time). A host that waits for a quiet channel must not
+send it later than that: it reports `TX_DONE` with a failure status, and the
+engine plans again in its next turn.
+
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
 
@@ -337,7 +343,9 @@ zero). Connection ids are unique within an epoch.
 - **Close.** `DISCONNECT` on an `establishing` connection commits `closing`
   and `closed` together and sends nothing. On an `active` one it commits
   `closing`, sends `CLOSE` in this endpoint's turn and commits `closed` at
-  its `TX_DONE`; if no turn comes within one lease plus latency plus two
+  its `TX_DONE`; a responder whose `CLOSE` was not sent (its `TX_DONE` has an
+  error status, for example because the lease ran out first) sends it in its
+  next turn; if no turn comes within one lease plus latency plus two
   control airtimes, it commits `closed` without telling the peer. A receipt
   owed goes first and `CLOSE` waits until it can have been decoded, with a
   longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt

@@ -290,7 +290,10 @@ typedef enum {
     /* Transmit control[0..length) on the control bearer, in its message class
      * control_class (a CYRINX_CONTROL_CLASS_* value). Report TX_DONE with this
      * epoch and token once the last sample is handed to the sink, or with a
-     * failure status. The engine requests at most one transmission at a time. */
+     * failure status. The engine requests at most one transmission at a time.
+     * A nonzero `deadline` is the last tick at which it may start and still end
+     * inside a responder's turn: a host that had to wait longer for the channel
+     * must not send it, and reports a failure status instead. */
     CYRINX_SESSION_EFFECT_TX_CONTROL = 5,
     /* Transmit one bulk frame of registered profile profile_id: block_count
      * blocks of block_bytes each (length bytes in all). Read the bytes with
@@ -304,7 +307,7 @@ typedef struct cyrinx_session_effect {
     uint32_t flags; /* CYRINX_SESSION_EFFECT_FLAG_* */
     uint64_t epoch;
     uint64_t token;
-    uint64_t deadline;      /* ARM_TIMER */
+    uint64_t deadline;      /* ARM_TIMER; TX_*: last tick it may start, 0 for any */
     uint32_t length;        /* TX_CONTROL: bytes of control[] to send */
     uint32_t control_class; /* TX_CONTROL: control bearer message class */
     uint8_t control[CYRINX_SESSION_CONTROL_MAX];
