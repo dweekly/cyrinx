@@ -112,7 +112,7 @@ def main():
     parser.add_argument("--seconds", type=int, default=240, help="how long each end runs at most")
     parser.add_argument("--speakers", choices=["both", "left", "right"], default="both")
     parser.add_argument("--channels", type=int, choices=[1, 2], default=2, help="phone capture channels")
-    parser.add_argument("--bearer", choices=["frame", "mfsk"], default="frame")
+    parser.add_argument("--bearer", choices=["frame", "mfsk"], default="mfsk")
     parser.add_argument("--mac-text", default=None)
     parser.add_argument("--mac-file", default=None, help="send this file (up to 32768 bytes) from the Mac")
     parser.add_argument("--phone-text", default=None)

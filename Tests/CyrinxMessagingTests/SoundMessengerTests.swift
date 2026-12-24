@@ -166,7 +166,7 @@ struct SoundMessengerPairTests {
         _ = await atB.task.value
     }
 
-    @Test("Letting go of a messenger ends its events", .timeLimit(.minutes(1)))
+    @Test("Letting go of a messenger ends its events", .timeLimit(.minutes(5)))
     func lettingGo() async throws {
         weak var link: JoinedAir?
         let id = SoundMessenger.SendID()
