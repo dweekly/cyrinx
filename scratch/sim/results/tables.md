@@ -243,3 +243,12 @@ The streaming receiver delivered more than one frame for the one sent in 230 of 
 | 14 | hand 3 mm/s | 96 | 100 | 0 | 100 |
 | 14 | hand 10 mm/s | 79 | 100 | 0 | 100 |
 | 14 | hand 30 mm/s | 42 | 77 | 0 | 100 |
+
+### Whole frames in 100 random rooms, still and held as at a viewfinder (SIMULATED)
+
+| Profile | Still | Held | Still, two microphones | Held, two microphones |
+| --- | --- | --- | --- | --- |
+| 11 | 93 | 42 | 100 | 68 |
+| 12 | 68 | 23 | 95 | 41 |
+| 13 | 78 | 25 | 98 | 39 |
+| 14 | 96 | 46 | 100 | 74 |
