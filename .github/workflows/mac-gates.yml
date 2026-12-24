@@ -18,6 +18,7 @@ on:
       - "Package.swift"
       - "scratch/**"
       - "scripts/**"
+      - "!scripts/ci/toolchain.sh" # the Linux jobs' tools
       - ".github/workflows/mac-gates.yml"
   pull_request:
     paths: *inputs
@@ -52,10 +53,14 @@ jobs:
           sysctl -n hw.ncpu hw.memsize
       - name: Create the Python environment
         run: python3 -m venv .venv
+      - name: Build the tests
+        # Only the test product: the research job, which has time to spare, builds the example programs.
+        run: scripts/ci/step.sh swift-build swift build --product cyrinxPackageTests $OPTIMIZED
       - name: swift test
         run: >-
           mkdir -p artifacts/ci-logs/xunit &&
-          scripts/ci/step.sh swift-test swift test $OPTIMIZED --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
+          scripts/ci/step.sh swift-test swift test --skip-build $OPTIMIZED
+          --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
       - name: No skipped or missing tests
         run: |
           ls -l artifacts/ci-logs/xunit/
@@ -112,7 +117,7 @@ jobs:
           retention-days: 14
 
   research:
-    # Two short, unrelated checks in one job: at most five macOS jobs run at once for the account.
+    # Three short, unrelated checks in one job: at most five macOS jobs run at once for the account.
     name: Research suites (scratch/) and the Accelerate FFT
     runs-on: macos-15
     timeout-minutes: 90
@@ -132,6 +137,10 @@ jobs:
         # Only the C core is optimized here: these few suites spend their time in it, and compiling
         # the test files with optimization takes longer than running them.
         run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh -Xcc -O2
+      - name: Build the example programs
+        if: always()
+        # As a user of the package would, with no special flags.
+        run: scripts/ci/step.sh examples swift build
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

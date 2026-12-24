@@ -8,7 +8,8 @@ and hear rather than from what kind of device it is. And measuring how long a
 room keeps echoing — refusing to give a number when the recording cannot support
 one, which turns out to matter more than the measurement itself.
 
-Only `selfcal.py` talks to hardware; everything else is analysis.
+Several scripts play sound, record or drive a phone, among them `selfcal.py`, `ladder.py`, `link_smoke.py`
+and anything else that imports `harness`. Read a script before you run it.
 
 ## What is here
 

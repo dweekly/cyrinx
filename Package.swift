@@ -3,6 +3,8 @@ import PackageDescription
 
 // The tests that need Apple frameworks or the Cyrinx Swift library, which does.
 let appleOnlyTests = [
+    "AppleAudioCallbackTests.swift",
+    "AudioSessionPolicyTests.swift",
     "BatchPHYConcurrencyTests.swift",
     "BatchPHYScrambledTests.swift",
     "BatchPHYTests.swift",
@@ -23,9 +25,11 @@ let appleOnlyTests = [
     "CyrinxVDSPPHYTests.swift",
     "LiveLinkTextTests.swift",
     "ReleasedWaveformTests.swift",
+    "SessionAudioDeviceTests.swift",
     "StreamAudioAdapterTests.swift",
     "StreamAudioLinkTests.swift",
-    "StreamAudioTestSupport.swift"
+    "StreamAudioTestSupport.swift",
+    "StreamAudioTimingTests.swift"
 ]
 
 // The tests that scripts/test-accelerate.sh runs again with Apple's FFT.
@@ -48,6 +52,7 @@ let sharedTestSupport = [
     "ControlRxSupport.swift",
     "ControlTestSupport.swift",
     "GoldenVectors.swift",
+    "SanitizerRunSupport.swift",
     "StreamRXSupport.swift",
     "StreamTXTestSupport.swift"
 ]
@@ -87,6 +92,7 @@ let package = Package(
         .executable(name: "cyrinx-example-large-payload", targets: ["ExampleLargePayload"]),
         .executable(name: "cyrinx-example-android-hil", targets: ["ExampleAndroidHIL"]),
         .executable(name: "cyrinx-example-adaptive-bulk", targets: ["ExampleAdaptiveBulk"]),
+        .executable(name: "cyrinx-example-add-to-your-app", targets: ["ExampleAddToYourApp"]),
         .executable(name: "cyrinx-sim-bench", targets: ["SimulationBench"]),
         .executable(name: "cyrinx-stream-rx-bench", targets: ["StreamRxBench"]),
         .executable(name: "cyrinx-stream-tx-bench", targets: ["StreamTxBench"]),
@@ -149,6 +155,11 @@ let package = Package(
             name: "ExampleAdaptiveBulk",
             dependencies: ["Cyrinx"],
             path: "Examples/AdaptiveBulk"
+        ),
+        .executableTarget(
+            name: "ExampleAddToYourApp",
+            dependencies: ["CCyrinx", .target(name: "Cyrinx", condition: .when(platforms: [.macOS]))],
+            path: "Examples/AddToYourApp"
         ),
         .executableTarget(
             name: "SimulationBench",
@@ -220,6 +231,12 @@ let package = Package(
                 .headerSearchPath(".")
             ]
         ),
+        // Test-support C target: the simulated air between two live links. Not a product.
+        .target(
+            name: "CLinkChannel",
+            path: "Tests/CLinkChannel",
+            publicHeadersPath: "include"
+        ),
         // Test-support C target: counts allocator calls made by one thread inside a marked
         // window, to prove the streaming transmitter's render path does not allocate. Not a
         // product.
@@ -244,7 +261,7 @@ let package = Package(
             name: "CyrinxTests",
             dependencies: testedLibraries + [
                 "CGoldenVectors", "CV1HeaderConsumer", "CScramblerDiagnostics", "CRealtimeProbe",
-                "CStreamRxDiagnostics"
+                "CStreamRxDiagnostics", "CLinkChannel"
             ],
             path: "Tests/CyrinxTests",
             exclude: excludedTests,

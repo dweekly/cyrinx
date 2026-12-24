@@ -7,6 +7,8 @@ package com.dweekly.cyrinx.chat
 enum class ChatEnvelopeKind(val wireByte: Int, val wireName: String, val maxBodyLength: Int) {
     TEXT(0x01, "text", ChatEnvelopeCodec.MAX_BODY_LEN),
     CONTACT(0x02, "contact", ChatContact.MAX_ENCODED_LENGTH),
+    PICTURE_PART(0x03, "picturePart", ChatPicturePart.HEADER_LENGTH + ChatPicturePart.MAX_DATA_LENGTH),
+    PICTURE_STATUS(0x04, "pictureStatus", ChatPictureStatus.ENCODED_LENGTH),
     ;
 
     companion object {

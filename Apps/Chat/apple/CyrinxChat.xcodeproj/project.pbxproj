@@ -20,11 +20,13 @@
 		4968531F73E3F583E4C7D4DC /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6EA0516CBFF470984131665 /* ConversationView.swift */; };
 		4BA856C361B66353AF32B662 /* ChatAppOnlyLaunchArgs.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7CBEFFF4AE98526FA8AABC3 /* ChatAppOnlyLaunchArgs.swift */; };
 		4D0EBF6AC7AA73473EFB50D4 /* MessageGapNoticeRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF146CA181FADC8E09561BB /* MessageGapNoticeRowView.swift */; };
+		5538679A33ED060C1323A30E /* PictureViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20ACC4CAC04673AC9BEFEB5B /* PictureViews.swift */; };
 		55896D63856E6BC68DA727C3 /* ChatAppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1AB45DA867C96862E3770A /* ChatAppSession.swift */; };
 		56A05A75B43834B29EE0DB60 /* MessageRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 667BD281F68D219D1AB70179 /* MessageRowView.swift */; };
 		61C2041171C1D214E7491535 /* LinkBudgetBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBABE9BA5C3277909E0EAE36 /* LinkBudgetBadgeView.swift */; };
 		6757E2B069A744DB9B031B4B /* PeerBrowserPageObject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40C94925FCB641CDC8462A4B /* PeerBrowserPageObject.swift */; };
 		675DB536BE661482E61BABF0 /* UnauthenticatedNoticeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 309CFA06653737546A44A674 /* UnauthenticatedNoticeView.swift */; };
+		69305977CA759FBDF60E99E1 /* PictureViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20ACC4CAC04673AC9BEFEB5B /* PictureViews.swift */; };
 		70946C0A8C467600DE12CA2C /* ConnectionBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FEB43FD760981854B9F366B /* ConnectionBannerView.swift */; };
 		70DAA4E7AD4D42D78C91A7E0 /* ChatLiveSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 524D02710D92F1CCFF890EE2 /* ChatLiveSupport.swift */; };
 		75D0814C27F54CCA0C7BF627 /* CyrinxChatMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 798085580D69EF96615AD474 /* CyrinxChatMacApp.swift */; };
@@ -74,6 +76,7 @@
 
 /* Begin PBXFileReference section */
 		109311C5FA031364F727515A /* CyrinxChat-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "CyrinxChat-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		20ACC4CAC04673AC9BEFEB5B /* PictureViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureViews.swift; sourceTree = "<group>"; };
 		21FC169877693D324DA4EDCF /* CyrinxChatUITests-macOS.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "CyrinxChatUITests-macOS.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		280BFA0E306E37F000CC9CEC /* CyrinxChatApp */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CyrinxChatApp; path = CyrinxChatApp; sourceTree = SOURCE_ROOT; };
 		2F70C366A98C2A210E50818D /* DiscoveryConnectSendReceiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryConnectSendReceiveTests.swift; sourceTree = "<group>"; };
@@ -161,6 +164,7 @@
 				FAF146CA181FADC8E09561BB /* MessageGapNoticeRowView.swift */,
 				667BD281F68D219D1AB70179 /* MessageRowView.swift */,
 				45B5F478775CCA87FCF9C988 /* PeerBrowserView.swift */,
+				20ACC4CAC04673AC9BEFEB5B /* PictureViews.swift */,
 				CDDA11DBC71EE14961F4A1E1 /* PreviewSupport.swift */,
 				309CFA06653737546A44A674 /* UnauthenticatedNoticeView.swift */,
 			);
@@ -409,6 +413,7 @@
 				D6CD71BBCCBA1E88D588C1BB /* MessageGapNoticeRowView.swift in Sources */,
 				8F3A66178E29D3578D465A0E /* MessageRowView.swift in Sources */,
 				1699EAFB3F590A648D9283FF /* PeerBrowserView.swift in Sources */,
+				69305977CA759FBDF60E99E1 /* PictureViews.swift in Sources */,
 				A6A073FBC22D5CD43A336228 /* PreviewSupport.swift in Sources */,
 				675DB536BE661482E61BABF0 /* UnauthenticatedNoticeView.swift in Sources */,
 			);
@@ -440,6 +445,7 @@
 				4D0EBF6AC7AA73473EFB50D4 /* MessageGapNoticeRowView.swift in Sources */,
 				56A05A75B43834B29EE0DB60 /* MessageRowView.swift in Sources */,
 				4955F7F34CE31057FC2B395D /* PeerBrowserView.swift in Sources */,
+				5538679A33ED060C1323A30E /* PictureViews.swift in Sources */,
 				F79B34BCCDBB1090EB93B0C9 /* PreviewSupport.swift in Sources */,
 				3BF85875E271A5A7713C036B /* UnauthenticatedNoticeView.swift in Sources */,
 			);

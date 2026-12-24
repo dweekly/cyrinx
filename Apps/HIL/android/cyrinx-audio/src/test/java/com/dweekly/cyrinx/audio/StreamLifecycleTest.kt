@@ -342,19 +342,23 @@ class StreamLifecycleTest {
         override fun destroy() {}
     }
 
+    /** Counts one underrun as soon as it plays, before anything was written. */
     private class ShortRender(val shortEvery: Int) : PcmRender {
         override val sampleRate = 48000
         override val encoding = PcmEncoding.FLOAT
         override val bufferFrames = 0
         private var writes = 0
-        override fun start() {}
+        private var underruns = 0
+        override fun start() {
+            underruns = 1
+        }
         override fun write(buffer: ByteBuffer, frames: Int): Int {
             writes += 1
             Thread.sleep(1)
             return if (writes % shortEvery == 0) frames / 2 else frames
         }
         override fun framePosition() = -1L
-        override fun underrunCount() = -1
+        override fun underrunCount() = underruns
         override fun consumeRouteChange() = false
         override fun stop() {}
         override fun release() {}
@@ -382,6 +386,7 @@ class StreamLifecycleTest {
         Thread.sleep(50)
         stream.stop()
         stream.close()
+        assertEquals(1L, (stream.report()["output_underruns"] as Number).toLong())
         assertEquals(setOf("cyrinx-tx-control"), engine.threads["enqueue"])
         assertEquals(setOf("cyrinx-tx-control"), engine.threads["prepare"])
         assertEquals(setOf("cyrinx-tx-control"), engine.threads["poll"])

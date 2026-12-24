@@ -49,6 +49,8 @@ interface PcmCapture {
 interface PcmRender {
     val sampleRate: Int
     val encoding: PcmEncoding
+
+    /** Most frames the platform holds between a write and the speaker; 0 when not applicable. */
     val bufferFrames: Int
 
     fun start()

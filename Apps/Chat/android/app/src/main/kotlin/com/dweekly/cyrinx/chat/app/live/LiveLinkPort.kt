@@ -85,8 +85,8 @@ class LiveLinkPort(
         const val RX_PROFILE = 12
         const val SECOND_RX_PROFILE = 14
 
-        /** Twice the largest chat envelope (2,126 bytes). */
-        const val CHAT_MAX_MESSAGE_BYTES = 4096
+        /** Room for the largest chat envelope, a picture part of 32,139 bytes. */
+        const val CHAT_MAX_MESSAGE_BYTES = 32_768
 
         fun chatConfig(
             channels: Int,

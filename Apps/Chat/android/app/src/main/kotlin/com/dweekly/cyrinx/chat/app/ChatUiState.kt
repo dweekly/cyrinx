@@ -4,6 +4,7 @@ import com.dweekly.cyrinx.chat.ChatConnectionState
 import com.dweekly.cyrinx.chat.ChatLinkBudget
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatPeer
+import com.dweekly.cyrinx.chat.ChatPictureExchange
 import com.dweekly.cyrinx.chat.LinkBudgetClass
 
 /**
@@ -126,4 +127,7 @@ data class ChatUiState(
     val budgetObserved: Boolean = false,
     /** Live mode (`chat.simulated false`): the live link, not the simulated pair. */
     val liveTransport: Boolean = false,
+    /** Pictures of this conversation, sent and received, in the order they appeared; not part of
+     * [messages] because one picture is many messages. See [ChatPictures]. */
+    val pictureRows: List<ChatPictureExchange.Row> = emptyList(),
 )

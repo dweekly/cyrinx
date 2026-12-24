@@ -14,8 +14,8 @@ import java.io.File
 private fun failTest(message: String): Nothing = throw AssertionError(message)
 
 /**
- * Every golden vector in ../fixtures/chat-envelope-golden.json (40 vectors: 10
- * `expect: "decode"`, 30 `expect: "error"`), checked against [ChatEnvelopeCodec] per
+ * Every golden vector in ../fixtures/chat-envelope-golden.json (63 vectors: 15
+ * `expect: "decode"`, 48 `expect: "error"`), checked against [ChatEnvelopeCodec] per
  * ../../../ENVELOPE.md section 8's schema. For each `decode` vector: decoded
  * field values match (including `sequence`, compared via [JsonAccess.uLong] so
  * `sequence_max_u64_accepted`'s `18446744073709551615` round-trips exactly rather
@@ -43,12 +43,29 @@ class ChatEnvelopeCodecGoldenTest {
         )
     }
 
+    private fun partOrNull(json: Any?): ChatPicturePart? {
+        val fields = JsonAccess.obj(json ?: return null)
+        return ChatPicturePart(
+            ChatPictureId(JsonAccess.str(fields["pictureIdHex"])), JsonAccess.str(fields["digestHex"]).hexToByteArray(),
+            JsonAccess.int(fields["totalLength"]), JsonAccess.int(fields["offset"]), JsonAccess.int(fields["width"]),
+            JsonAccess.int(fields["height"]), JsonAccess.str(fields["dataHex"]).hexToByteArray(),
+        )
+    }
+
+    private fun statusOrNull(json: Any?): ChatPictureStatus? {
+        val fields = JsonAccess.obj(json ?: return null)
+        return ChatPictureStatus(
+            ChatPictureId(JsonAccess.str(fields["pictureIdHex"])),
+            ChatPictureStatus.State.valueOf(JsonAccess.str(fields["state"]).uppercase()), JsonAccess.int(fields["held"]),
+        )
+    }
+
     @Test
-    fun goldenVectorCountIs40() {
+    fun goldenVectorCountIs63() {
         val vectors = loadVectors()
-        assertEquals(40, vectors.size)
-        assertEquals(10, vectors.count { it["expect"] == "decode" })
-        assertEquals(30, vectors.count { it["expect"] == "error" })
+        assertEquals(63, vectors.size)
+        assertEquals(15, vectors.count { it["expect"] == "decode" })
+        assertEquals(48, vectors.count { it["expect"] == "error" })
     }
 
     @Test
@@ -84,6 +101,12 @@ class ChatEnvelopeCodecGoldenTest {
             assertEquals("[$name] body", JsonAccess.str(decodedJson["body"]), envelope.body)
 
             assertEquals("[$name] contact", contactOrNull(decodedJson["contact"]), (envelope.content as? ChatContent.Contact)?.contact)
+
+            assertEquals("[$name] part", partOrNull(decodedJson["picturePart"]), (envelope.content as? ChatContent.PicturePart)?.part)
+            assertEquals(
+                "[$name] status", statusOrNull(decodedJson["pictureStatus"]),
+                (envelope.content as? ChatContent.PictureStatus)?.status,
+            )
 
             // ENVELOPE.md section 3: canonical encoding round-trip.
             val reencoded = ChatEnvelopeCodec.encode(envelope)
