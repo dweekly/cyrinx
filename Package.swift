@@ -8,6 +8,7 @@ let appleOnlyTests = [
     "BatchPHYConcurrencyTests.swift",
     "BatchPHYScrambledTests.swift",
     "BatchPHYTests.swift",
+    "CyrinxAcousticCalibrationTests.swift",
     "CyrinxAcousticPHYTests.swift",
     "CyrinxAudioResamplerTests.swift",
     "CyrinxAudioStubTests.swift",
