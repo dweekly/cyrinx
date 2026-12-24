@@ -457,6 +457,14 @@ a file of up to 32,768 bytes from the Mac. The phone's `send_size` and
 `best_effort` options have been built and unit-tested but not run on a phone,
 since they need audio.
 
+To time replies on a connection that stays open, give both phones
+`--ei exchange N --ei think_ms T` beside `send_text`, and one of them
+`--ez exchange_first true`. After the opening messages, N texts of 40 bytes
+follow in turn, each sent T milliseconds after the one before arrived. The event
+file marks each with an `exchange-send` line; its receipt is the `transfer` line
+that follows. If a text never arrives the conversation stops there, and the run
+ends at its time limit.
+
 ## What has and has not been shown
 
 Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`):
