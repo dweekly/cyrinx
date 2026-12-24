@@ -59,6 +59,12 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define DEFAULT_EVENTS 64u
 #define DEFAULT_COMMANDS 16u
 #define DEFAULT_CONNECT_ATTEMPTS 8u
+/* The pace of the compact control sound, chosen in simulation (docs/LIVE_LINK.md). */
+#define COMPACT_BEACON_INTERVAL 2000u
+#define COMPACT_BEACON_JITTER 6000u
+#define COMPACT_CONNECT_TIMEOUT 4000u
+#define COMPACT_TURN_GUARD 150u
+#define COMPACT_RESPONDER_HOLDOFF 20000u /* only a check that the peer is there: it speaks up by itself */
 #define DEFAULT_BEACON_INTERVAL 10000u
 #define DEFAULT_BEACON_JITTER 10000u
 #define DEFAULT_PEER_EXPIRY 90000u
@@ -1084,10 +1090,13 @@ static void commit_transfer(cyrinx_link_t *link, const cyrinx_session_change_t *
          * handed to the sink is not cut): what had been rendered so far. */
         uint64_t rendered = atomic_load_explicit(&link->rendered, memory_order_acquire);
         uint64_t first = atomic_load_explicit(&link->ctl_first_pub, memory_order_acquire);
-        if (x->sample_first == 0 && x->id == link->ctl_transfer && first != 0) {
+        bool waiting = x->sample_first == 0 && x->id == link->ctl_transfer;
+        if (waiting && first != 0) {
             x->sample_first = first - 1u; /* a short text's own first sample */
         }
-        x->sample_end = rendered > x->sample_first ? rendered : x->sample_first + 1u;
+        if (!waiting || first != 0) { /* else not one sample of it had played */
+            x->sample_end = rendered > x->sample_first ? rendered : x->sample_first + 1u;
+        }
         x->on_air = 0;
     }
     x->state = CYRINX_LINK_TRANSFER_TERMINAL;
@@ -1257,6 +1266,9 @@ static inflight_t *inflight_free_entry(cyrinx_link_t *link) {
 }
 
 static uint64_t message_transfer(const cyrinx_link_t *link, uint32_t message_id) {
+    if (message_id == 0) {
+        return 0;
+    }
     for (uint32_t i = 0; i < MAX_XFERS; i++) {
         const xfer_t *x = &link->xfers[i];
         if (x->used && x->direction == CYRINX_LINK_DIRECTION_OUTBOUND && x->message_id == message_id) {
@@ -1273,6 +1285,19 @@ static uint64_t frame_transfer(const cyrinx_link_t *link, const uint8_t *frame) 
     return session_block_decode(frame, &header) == SESSION_WIRE_DATA
                ? message_transfer(link, header.message_id)
                : 0;
+}
+
+/* The message id of the short text a control frame carries, alone or in a
+ * bundle; 0 when it carries none. */
+static uint32_t text_message(const uint8_t *bytes, uint32_t length) {
+    session_part_t parts[SESSION_BUNDLE_PARTS] = {{bytes, length}};
+    uint32_t bundled = session_bundle_decode(bytes, length, parts);
+    for (uint32_t i = 0; i < (bundled == 0 ? 1u : bundled); i++) {
+        if ((parts[i].data[0] & 0x0Fu) == SESSION_WIRE_TEXT && parts[i].length > SESSION_WIRE_TEXT_OVERHEAD) {
+            return get16(parts[i].data + 4);
+        }
+    }
+    return 0;
 }
 
 /* Hand one engine transmission to the bearer. */
@@ -1313,7 +1338,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
                                                                             : link->cfg.tail_samples;
         memset(link->ctl_pcm + total, 0, (size_t)tail * sizeof(float));
         link->ctl_item = *item;
-        link->ctl_transfer = text ? message_transfer(link, get16(body + 4)) : 0;
+        link->ctl_transfer = message_transfer(link, text_message(bytes, item->length));
         xfer_t *owner = xfer_by_id(link, link->ctl_transfer);
         if (owner != NULL) {
             owner->on_air = 1;
@@ -2557,19 +2582,36 @@ void cyrinx_link_config_init(cyrinx_link_config_t *config) {
     config->event_capacity = DEFAULT_EVENTS;
     config->command_capacity = DEFAULT_COMMANDS;
     config->connect_attempts = DEFAULT_CONNECT_ATTEMPTS;
-    config->beacon_interval_ticks = DEFAULT_BEACON_INTERVAL;
-    config->beacon_jitter_ticks = DEFAULT_BEACON_JITTER;
     config->peer_expiry_ticks = DEFAULT_PEER_EXPIRY;
-    config->connect_timeout_ticks = DEFAULT_CONNECT_TIMEOUT;
     config->establish_timeout_ticks = DEFAULT_ESTABLISH_TIMEOUT;
     config->receipt_timeout_ticks = DEFAULT_RECEIPT_TIMEOUT;
     config->reassembly_timeout_ticks = DEFAULT_REASSEMBLY_TIMEOUT;
-    config->turn_guard_ticks = DEFAULT_TURN_GUARD;
-    config->responder_holdoff_ticks = DEFAULT_RESPONDER_HOLDOFF;
     config->self_gate_margin_samples = DEFAULT_SELF_GATE_MARGIN;
     config->lead_in_samples = DEFAULT_LEAD_IN;
     config->gap_samples = DEFAULT_GAP;
     config->tail_samples = DEFAULT_TAIL;
+}
+
+/* A pace left at 0 follows the control sound: greetings, retries and pauses
+ * that suit a 4-second frame are far too slow for one of 0.64 s. */
+static void set_pace(cyrinx_link_config_t *c) {
+    const bool compact =
+        c->bearer == CYRINX_LINK_BEARER_MFSK && c->control_geometry == CYRINX_CONTROL_GEOMETRY_COMPACT;
+    if (c->beacon_interval_ticks == 0) {
+        c->beacon_interval_ticks = compact ? COMPACT_BEACON_INTERVAL : DEFAULT_BEACON_INTERVAL;
+    }
+    if (c->beacon_jitter_ticks == 0) {
+        c->beacon_jitter_ticks = compact ? COMPACT_BEACON_JITTER : DEFAULT_BEACON_JITTER;
+    }
+    if (c->connect_timeout_ticks == 0) {
+        c->connect_timeout_ticks = compact ? COMPACT_CONNECT_TIMEOUT : DEFAULT_CONNECT_TIMEOUT;
+    }
+    if (c->turn_guard_ticks == 0) {
+        c->turn_guard_ticks = compact ? COMPACT_TURN_GUARD : DEFAULT_TURN_GUARD;
+    }
+    if (c->responder_holdoff_ticks == 0) {
+        c->responder_holdoff_ticks = compact ? COMPACT_RESPONDER_HOLDOFF : DEFAULT_RESPONDER_HOLDOFF;
+    }
 }
 
 static bool in_range(uint64_t v, uint64_t lo, uint64_t hi) {
@@ -2577,9 +2619,6 @@ static bool in_range(uint64_t v, uint64_t lo, uint64_t hi) {
 }
 
 static bool config_valid(const cyrinx_link_config_t *c) {
-    if (!cyrinx_abi_accepts(c, CYRINX_LINK_CONFIG_V1_SIZE, CYRINX_LINK_CONFIG_ABI_VERSION)) {
-        return false;
-    }
     if (c->reserved0 != 0 || c->reserved1 != 0 || c->random_seed == 0 ||
         (c->second_rx_profile_id != 0 && c->second_rx_profile_id == c->rx_profile_id)) {
         return false;
@@ -2670,8 +2709,15 @@ void cyrinx_link_destroy(cyrinx_link_t *link) {
     link_free(link, link);
 }
 
-cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrinx_link_t **out_link) {
-    if (out_link == NULL || !config_valid(config)) {
+cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cyrinx_link_t **out_link) {
+    if (out_link == NULL ||
+        !cyrinx_abi_accepts(requested, CYRINX_LINK_CONFIG_V1_SIZE, CYRINX_LINK_CONFIG_ABI_VERSION)) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
+    cyrinx_link_config_t paced = *requested;
+    set_pace(&paced);
+    const cyrinx_link_config_t *config = &paced;
+    if (!config_valid(config)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     if (config->allocator != NULL &&
@@ -2834,6 +2880,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *config, cyrin
         uint64_t text_air = samples_to_ticks(text_samples) + 1u + pad_ticks;
         sc.text_max_bytes = CYRINX_SESSION_TEXT_MAX;
         sc.text_airtime_ticks = text_air < bulk_air ? text_air : bulk_air;
+        sc.association_flags |= CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE;
     }
     if (has_alloc) {
         link->session_alloc.allocate = alloc.allocate;

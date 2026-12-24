@@ -28,6 +28,7 @@ typedef struct session_peer {
 #define SESSION_TX_BEACON 1u
 #define SESSION_TX_CONNECTION 2u
 #define SESSION_TX_TRANSFER 3u /* an announcement or a bulk frame (C3-19) */
+#define SESSION_TX_BUNDLE 4u   /* messages of both kinds in one frame */
 
 /* Segment bitmaps: one bit per segment of a message (SESSION_MAX_SEGMENTS). */
 #define SESSION_SEGMENT_WORDS 16u
@@ -95,6 +96,7 @@ typedef struct session_messages {
     /* The transmission in flight. */
     uint64_t tx_transfer;
     uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE, _DATA, _TEXT or _ACK */
+    bool tx_receipt;    /* a bundle in flight: an acknowledgement is in it, beside tx_message */
     uint32_t tx_frame_length;
     /* Inbound: the announced message being reassembled. */
     bool rx_valid;
@@ -175,6 +177,10 @@ typedef struct session_connection {
     bool refusal_stated;        /* responder: the acceptance states SESSION_WIRE_TIMING_REFUSED */
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
+    uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
+    bool spoke_up;              /* responder: this turn was taken that way */
+    uint8_t speak_ups;          /* responder: times it did since it last heard the peer */
+    bool returned_idle;         /* responder: the last return said nothing is waiting */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
 } session_connection_t;
 
@@ -426,9 +432,32 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session);
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
 /* The head's rounds are spent and its peer is owed one more turn for a late
  * receipt: the initiator lends it in full. */
+/* The part of a bundle that belongs to messages, chosen without side effects:
+ * an acknowledgement, a short text, or both. `ends` says that the turn has
+ * nothing more to carry after them, so its hand-over may go in the same frame.
+ * All false when nothing here can be bundled. */
+typedef struct session_bundle {
+    bool ack;
+    bool text;
+    bool ends;
+} session_bundle_t;
+session_bundle_t session_transfer_bundle(cyrinx_session_engine_t *session, uint64_t budget);
+/* Writes what it chose, each message behind its length byte; returns the size. */
+uint32_t session_transfer_bundle_write(cyrinx_session_engine_t *session, const session_bundle_t *bundle,
+                                       uint8_t *out);
+/* Hands the frame, `length` bytes in frame storage, to the host. */
+void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t length);
+uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
+/* The responder's wait for an answer to a frame that has just ended. */
+uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
+/* Send the planned short text and nothing else; false when there is none. */
+bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
+/* Whether the oldest message waiting to be sent goes as a short text, with a
+ * round left over for a turn the peer lends. */
+bool session_transfer_text_first(const cyrinx_session_engine_t *session);
 /* Whether that is one short text, which a short lease has room for. */
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);

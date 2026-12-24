@@ -266,7 +266,7 @@ uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
     return out->association != 0 && out->message_id != 0 ? SESSION_WIRE_DATA : 0;
 }
 
-/* Short text, 11 to 248 bytes, text or long-text class: a message whole, in
+/* Short text, 11 to 248 bytes, capability, text or long-text class: a message whole, in
  * place of an announcement and its one data frame:
  *   0  version | type 11
  *   1  association id, u24 (never 0)
@@ -306,6 +306,53 @@ bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, s
     cyrinx_sha256(data + SESSION_WIRE_TEXT_HEADER, announce->length, digest);
     memcpy(announce->digest, digest, 4);
     return announce->association != 0 && (announce->message_id & 0x7FFFu) != 0;
+}
+
+/* Bundle, 30 to 248 bytes, capability, text or long-text class: messages that
+ * would otherwise follow one another in this turn, each unchanged:
+ *   0  version | type 12
+ *   1  length of the first message, u8, then its bytes; the others likewise
+ * Every message has its own CRC, so the bundle has none. */
+static uint32_t bundle_rank(const uint8_t *part) {
+    if (part[0] >> 4 != SESSION_WIRE_VERSION) {
+        return 0;
+    }
+    switch (part[0] & 0x0Fu) {
+    case SESSION_WIRE_ACK:
+        return 1;
+    case SESSION_WIRE_TEXT:
+        return 2;
+    case SESSION_WIRE_GRANT:
+    case SESSION_WIRE_RETURN:
+        return 3;
+    default:
+        return 0;
+    }
+}
+
+uint32_t session_bundle_decode(const uint8_t *data, size_t length,
+                               session_part_t parts[SESSION_BUNDLE_PARTS]) {
+    if (data == NULL || length == 0 || data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_BUNDLE)) {
+        return 0;
+    }
+    uint32_t count = 0;
+    uint32_t last = 0;
+    for (size_t at = 1; at < length;) {
+        size_t size = data[at];
+        if (size == 0 || size > length - at - 1u) {
+            return 0;
+        }
+        uint32_t rank = bundle_rank(data + at + 1u);
+        if (rank <= last) {
+            return 0; /* nothing twice, so never more than three */
+        }
+        last = rank;
+        parts[count].data = data + at + 1u;
+        parts[count].length = size;
+        count++;
+        at += 1u + size;
+    }
+    return count >= 2u ? count : 0;
 }
 
 /* Acknowledgement fragment, 13 to 64 bytes (C3-22):
