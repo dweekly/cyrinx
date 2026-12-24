@@ -301,7 +301,8 @@ final class VirtualAir {
 
     private func sense(_ index: Int, _ node: Int) {
         let frame = frames[index]
-        guard now < frame.end, !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
+        guard now < frame.end,
+            !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
         else { return }
         let epoch = nodes[node].snapshot().epoch
         execute(node, nodes[node].receive([], airtime: frame.end - now, epoch: epoch))
