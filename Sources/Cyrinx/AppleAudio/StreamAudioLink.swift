@@ -213,11 +213,16 @@
             if state == .running { return route! }
             if state == .interrupted, let pump {
                 // The caller may always try: the system does not promise to say that an
-                // interruption ended. When it fails the link still hears of the end.
-                _ = pump.takeNotices()
+                // interruption ended. When it fails the link still hears of the end, or has
+                // failed if there is none to wait for.
+                count(pump.takeNotices())
                 device.forgetInterruption()
                 do throws(StreamAudioError) { return try startAgain(pump: pump) } catch {
                     device.yield()
+                    if device.interruption == .none {
+                        transition(.failed("device start: \(error)"))
+                        device.relinquish()
+                    }
                     throw error
                 }
             }
@@ -425,24 +430,28 @@
             device.relinquish()
         }
 
-        private func handleNotices(_ bits: UInt32, pump: StreamAudioPump) {
-            guard bits != 0 else { return }
+        private func count(_ bits: UInt32) {
             if bits & CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD != 0 {
                 overloads += 1
                 emit(.overload)
             }
+            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
+            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
+            if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
+        }
+
+        private func handleNotices(_ bits: UInt32, pump: StreamAudioPump) {
+            guard bits != 0 else { return }
+            count(bits)
             let interruption = bits & CYRINX_AUDIO_BRIDGE_NOTICE_INTERRUPTION != 0
             let handled = interruption ? handleInterruption(pump: pump) : false
             let routeBits =
                 CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE | CYRINX_AUDIO_BRIDGE_NOTICE_RATE
                 | CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD
-            if bits & routeBits != 0 {
-                if bits & CYRINX_AUDIO_BRIDGE_NOTICE_ROUTE != 0 { routeChanges += 1 }
-                if bits & CYRINX_AUDIO_BRIDGE_NOTICE_RATE != 0 { rateChanges += 1 }
-                if bits & CYRINX_AUDIO_BRIDGE_NOTICE_DEVICE_DEAD != 0 { deviceLosses += 1 }
-                // An interruption handled in this pass has already stopped IO, or restarted it on
-                // the current route: a second restart would only break the audio again.
-                if state == .running, !handled, device.needsRestart { restart(pump: pump) }
+            // An interruption handled in this pass has already stopped IO, or restarted it on the
+            // current route: a second restart would only break the audio again.
+            if bits & routeBits != 0, state == .running, !handled, device.needsRestart {
+                restart(pump: pump)
             }
         }
 
@@ -480,7 +489,10 @@
                     _ = try startAgain(pump: pump)
                     return
                 } catch {
-                    if device.interruption != .none { return transition(.interrupted) }
+                    if device.interruption != .none {
+                        interruptions += 1
+                        return transition(.interrupted)
+                    }
                     if last {
                         transition(.failed("route: \(error)"))
                         device.relinquish()

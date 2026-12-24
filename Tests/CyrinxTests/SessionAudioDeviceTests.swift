@@ -169,6 +169,9 @@
             await a.service()
             #expect(first.running && second.running)
             #expect(rig.session.current.inputs[0].selectedDataSourceID == 1)
+            for link in [a, b] {
+                #expect(await link.report().session?.inputs[0].selectedDataSourceID == 1)
+            }
             await a.close()
             #expect(rig.session.isActive && second.running)
             await b.close()
@@ -243,6 +246,19 @@
             #expect(LiveLinkAudioIO.same(planned, planned) && !LiveLinkAudioIO.same(other, planned))
         }
 
+        /// The system names a selected data source that its own list does not contain.
+        @Test func liveLinkComparesAnUnlistedMicrophone() throws {
+            func description(_ id: Int) throws -> AudioDeviceDescription {
+                var state = FakeAudioSession().state()
+                state.inputs = [FakeAudioSession().state().availableInputs[0]]
+                state.inputs[0].dataSources = []
+                state.inputs[0].selectedDataSourceID = id
+                return try #require(AudioSessionPolicy.inputDescription(state))
+            }
+            #expect(try LiveLinkAudioIO.same(description(8), description(8)))
+            #expect(try !LiveLinkAudioIO.same(description(8), description(9)))
+        }
+
         /// A link told to wait for its caller is not resumed by an interruption of another link.
         @Test func anotherLinksInterruptionDoesNotResume() async throws {
             let rig = SessionRig()
@@ -261,6 +277,71 @@
             #expect(waitingUnit.running)
             await waiting.close()
             await other.close()
+        }
+
+        /// A link loses its claim while it looks at a changed route, and another link takes the
+        /// session over. The first may join it, but no longer repairs it under the other.
+        @Test func lostClaimDoesNotRepairTheRoute() throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let (first, second) = (rig.device(unit), rig.device())
+            let route = try StreamAudioRoute.plan(
+                input: first.defaultInput(), output: nil, preferences: .init())
+            let pump = try StreamAudioTimingTests.pump()
+            try first.start(bridge: pump.bridge, route: route, input: true, output: false)
+            rig.moveMicrophone(to: 2)
+            var calls: [String] = []
+            rig.session.onStep = {
+                rig.session.onStep = {}
+                rig.interrupt()
+                rig.endInterruption(resume: true)
+                _ = try? second.defaultInput()
+                rig.moveMicrophone(to: 2)
+                calls = rig.session.calls
+            }
+            _ = try? first.defaultInput()
+            #expect(!calls.isEmpty && rig.session.calls == calls)
+            first.relinquish()
+            second.relinquish()
+            #expect(!rig.session.isActive)
+        }
+
+        /// The app hears of a session change on the thread that makes it, and asks for a probe
+        /// there. The probe is refused, not deadlocked, and the outer start goes on.
+        @Test(.timeLimit(.minutes(1))) func probeFromInsideASessionCallIsRefused() async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try rig.link(unit)
+            var refused = false
+            rig.session.onCall = { call in
+                guard call == "active=true" else { return }
+                rig.session.onCall = { _ in }
+                let probe = rig.device()
+                refused = (try? probe.defaultInput()) == nil
+                probe.relinquish()
+            }
+            try await link.start()
+            #expect(refused && unit.running && rig.session.isActive)
+            await link.close()
+            #expect(!rig.session.isActive)
+        }
+
+        /// The app stops the only other running device from inside a session call, which then
+        /// fails: nobody is left, and the session does not stay active.
+        @Test(.timeLimit(.minutes(1))) func stopFromInsideASessionCallDeactivates() throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let (repairing, other) = (rig.device(unit), rig.device())
+            let route = try StreamAudioRoute.plan(
+                input: repairing.defaultInput(), output: nil, preferences: .init())
+            let pump = try StreamAudioTimingTests.pump()
+            try repairing.start(bridge: pump.bridge, route: route, input: true, output: false)
+            _ = try other.defaultInput()
+            rig.moveMicrophone(to: 2)
+            rig.session.failing = ["category"]
+            rig.session.onCall = { call in
+                if call == "category" { other.relinquish() }
+            }
+            #expect(throws: StreamAudioError.self) { try repairing.defaultInput() }
+            #expect(!rig.session.isActive)
+            repairing.relinquish()
         }
 
         /// One link stops while another starts: the stop's deactivation never lands after the
@@ -493,6 +574,7 @@
             rig.session.failing = []
             if !endsAtOnce { rig.endInterruption(resume: true) }
             await Self.expectRunning(link, unit, starts: 2)
+            #expect(await link.report().interruptions == 1)
             await link.close()
         }
 
@@ -517,6 +599,7 @@
             rig.owner.deliver(.mediaServicesReset)
             try await link.start()
             await Self.expectRunning(link, unit, starts: 2)
+            #expect(await link.report().deviceLosses == 1)
             await link.close()
         }
 
@@ -532,6 +615,85 @@
             #expect(rig.session.calls == calls)
             rig.owner.deliver(.mediaServicesReset)
             await Self.expectRunning(link, unit, starts: 2)
+            await link.close()
+        }
+
+        /// Media services coming back does not overrule an interruption that ended without the
+        /// hint to resume, in whichever order the two arrive.
+        @Test(arguments: [true, false]) func mediaResetDoesNotOverruleNoResume(endFirst: Bool) async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try await Self.interrupted(rig, unit)
+            rig.owner.deliver(.mediaServicesLost)
+            if endFirst { rig.endInterruption(resume: false) }
+            rig.owner.deliver(.mediaServicesReset)
+            if !endFirst { rig.endInterruption(resume: false) }
+            await link.service()
+            await link.service()
+            #expect(await link.report().state == .interrupted)
+            #expect(unit.starts == 1 && !unit.running && !rig.session.isActive)
+            try await link.start()
+            await Self.expectRunning(link, unit, starts: 2)
+            await link.close()
+        }
+
+        /// A restart's first attempt fails, and an interruption that ends without the hint to
+        /// resume comes while it gives the session back: there is no second attempt.
+        @Test func noResumeBetweenTwoAttempts() async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try rig.link(unit)
+            try await link.start()
+            rig.session.failing = ["input=Built-In Microphone"]
+            rig.session.onCall = { call in
+                guard call == "active=false" else { return }
+                rig.session.onCall = { _ in }
+                rig.session.failing = []
+                rig.interrupt()
+                rig.endInterruption(resume: false)
+            }
+            rig.moveMicrophone(to: 2)
+            await link.service()
+            await link.service()
+            #expect(await link.report().state == .interrupted)
+            #expect(unit.starts == 1 && !unit.running && !rig.session.isActive)
+            await link.close()
+        }
+
+        /// A caller's restart fails for the interruption's sake, and the end comes during it: the
+        /// link resumes.
+        @Test func endDuringAFailedStartResumes() async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try await Self.interrupted(rig, unit)
+            rig.session.failing = ["active=true"]
+            rig.session.onCall = { call in
+                guard call == "active=true" else { return }
+                rig.session.onCall = { _ in }
+                rig.endInterruption(resume: true)
+            }
+            await #expect(throws: StreamAudioError.self) { try await link.start() }
+            rig.session.failing = []
+            await Self.expectRunning(link, unit, starts: 2)
+            await link.close()
+        }
+
+        /// A caller's restart after a finished interruption or reset fails for its own reasons:
+        /// nothing would ever resume the link, so it has failed.
+        @Test(arguments: [true, false]) func failedStartWithNothingToWaitFor(reset: Bool) async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try rig.link(unit)
+            try await link.start()
+            rig.interrupt()
+            if reset { rig.owner.deliver(.mediaServicesReset) }
+            rig.endInterruption(resume: true)
+            unit.fails = true
+            await #expect(throws: StreamAudioError.self) { try await link.start() }
+            guard case .failed = await link.report().state else {
+                Issue.record("still waits for something")
+                return
+            }
+            #expect(!rig.session.isActive)
+            unit.fails = false
+            try await link.start()
+            await Self.expectRunning(link, unit, starts: 3)
             await link.close()
         }
 
@@ -552,12 +714,44 @@
                 }
                 await link.service()
                 rig.session.onStep = {}
+                let interrupted = countdown < 0
+                #expect(unit.starts == (interrupted ? 1 : 2), "step \(step)")
+                #expect(await link.report().state == (interrupted ? .interrupted : .running), "step \(step)")
                 await link.service()
                 let state = await link.report().state
-                #expect(state == (countdown < 0 ? .interrupted : .running), "step \(step)")
+                #expect(state == (interrupted ? .interrupted : .running), "step \(step)")
                 #expect(unit.running == rig.session.isActive && unit.running == (state == .running))
                 await link.close()
             }
+        }
+
+        /// The same as the unit starts: the restart does not count as one.
+        @Test func noResumeWhileTheUnitRestarts() async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try rig.link(unit)
+            try await link.start()
+            unit.onStart = {
+                rig.interrupt()
+                rig.endInterruption(resume: false)
+            }
+            rig.moveMicrophone(to: 2)
+            await link.service()
+            let report = await link.report()
+            #expect(report.state == .interrupted && !unit.running && !rig.session.isActive)
+            #expect(report.lifecycle.filter { $0 == .running }.count == 1)
+            await link.close()
+        }
+
+        /// Interrupted while it is being configured, a session is not activated any more.
+        @Test func interruptedConfigurationDoesNotActivate() throws {
+            let rig = SessionRig()
+            let device = rig.device()
+            rig.session.onCall = { call in
+                if call == "category" { rig.interrupt() }
+            }
+            #expect(throws: StreamAudioError.self) { try device.defaultInput() }
+            #expect(!rig.session.calls.contains("active=true"))
+            device.relinquish()
         }
 
         /// A notice about a route that has been repaired since does not restart IO.

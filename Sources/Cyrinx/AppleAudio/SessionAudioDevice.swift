@@ -161,16 +161,19 @@
             // again.
             watch.attach(bridge: bridge, route: signature)
             do throws(StreamAudioError) {
-                guard owner.holds(claim), SessionRouteSignature(owner.control.state()) == signature else {
+                // The claim is looked at last: it may be lost while the route is read.
+                guard SessionRouteSignature(owner.control.state()) == signature, owner.holds(claim) else {
                     throw .layoutUnavailable("the audio route changed or was interrupted while starting")
                 }
                 try unit.start(bridge: bridge, state: state, input: input, output: output)
+                guard owner.confirmRunning(claim) else {
+                    throw .audioSession(call: "start the audio unit", message: "interrupted")
+                }
             } catch {
                 stop()
                 throw error
             }
             hasRun = true
-            owner.confirmRunning(claim)
         }
 
         func stop() { unit.stop() }
