@@ -340,7 +340,7 @@ struct CyrinxLinkExchangeTests {
 
     /// The longest control frame (9.2 s) needs a turn too long for the default silence limit, so
     /// the link shortens the turn instead of refusing its own defaults (#246).
-    @Test("The longest MFSK control geometry works with every other setting at its default")
+    @Test("The longest MFSK control geometry works with the default timeouts")
     func mfskLongestGeometry() throws {
         let mfsk: (inout cyrinx_link_config_t) -> Void = {
             $0.bearer = CYRINX_LINK_BEARER_MFSK

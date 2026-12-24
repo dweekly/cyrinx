@@ -100,6 +100,12 @@ struct CyrinxLinkContractTests {
                     $0.control_geometry = geometry
                 } == CYRINX_STATUS_OK, "geometry \(geometry)")
         }
+        // A guard so long that a full turn exceeds the longest lease: usable only one way, but accepted.
+        #expect(
+            createStatus {
+                $0.turn_guard_ticks = 12_000
+                $0.establish_timeout_ticks = 240_000
+            } == CYRINX_STATUS_OK)
         // Too little silence for even a one-frame turn is still refused.
         #expect(createStatus { $0.establish_timeout_ticks = 60_000 } == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }

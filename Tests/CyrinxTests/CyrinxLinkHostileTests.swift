@@ -165,3 +165,51 @@ struct CyrinxLinkHostileTests {
     }
     // swiftlint:enable function_body_length
 }
+
+extension CyrinxLinkHostileTests {
+    // A connection can end while one of its frames waits for a busy channel. Played minutes later,
+    // the frame could be taken for part of a new connection that drew the same id (#263).
+    @Test("A frame still waiting for the channel when its connection ends is never played")
+    func heldFrameDiesWithItsConnection() throws {
+        // Near the shortest link timeout these profiles allow, to spend less audio on waiting.
+        let pair = try makeLinkPair(
+            seed: 81, configureA: { $0.establish_timeout_ticks = 90_000 },
+            configureB: { $0.establish_timeout_ticks = 90_000 })
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 120) { pair.a.isConnected && pair.b.isConnected })
+        try #require(pair.b.connection(CYRINX_LINK_CONNECTION_ACTIVE)?.role == CYRINX_LINK_ROLE_INITIATOR)
+        // From here B hears nothing of A, only a third station sending frame after frame. B holds
+        // the turn, so it has a frame waiting the whole time.
+        pair.lostSpansFromA = [pair.position..<Int.max]
+        let frame = foreignFrame(profile: 12, gain: 0.5)
+        pair.injectIntoB = Array(repeatElement(frame, count: 28).joined())
+        try #require(pair.run(seconds: 110) { pair.b.connection(CYRINX_LINK_CONNECTION_FAILED) != nil })
+        #expect(pair.b.snapshot().carrier_deferrals > 0)
+        let ended = pair.position
+        #expect(pair.injectionPending, "the channel was busy until the connection ended")
+        #expect(pair.b.rendered.suffix(48_000 * 60).allSatisfy { $0 == 0 }, "B held its frame back")
+
+        pair.injectIntoB = []
+        let size = linkProfileSizes(14).frameSamples
+        var first: Int?
+        pair.run(seconds: 60) {
+            if first == nil { first = pair.b.rendered[ended...].firstIndex { $0 != 0 } }
+            return first.map { pair.b.rendered.count > $0 + size + 4_800 } ?? false
+        }
+        let start = try #require(first)
+        let profile = try #require(CyrinxDeskProfileTests.deskProfile(14))
+        let window = Array(pair.b.rendered[max(0, start - 2_400)..<(start + size + 4_800)])
+        let decision = try #require(SRX.batch(profile, primary: window, secondary: nil))
+        try #require(decision.mask.first == 1)
+        // The envelope is 4 bytes; the engine's message type is the low half of the next byte.
+        #expect(decision.payload[4] & 0x0F == 1, "the first frame after the connection must be a beacon")
+    }
+
+    /// A frame of a third station, without silence around it.
+    private func foreignFrame(profile id: UInt32, gain: Float) -> [Float] {
+        let payload = linkTestPayload(linkProfileSizes(id).payloadBytes, seed: 99)
+        guard let profile = CyrinxDeskProfileTests.deskProfile(id) else { return [] }
+        return C3V2.encode(profile, payload: payload)?.map { $0 * gain } ?? []
+    }
+}

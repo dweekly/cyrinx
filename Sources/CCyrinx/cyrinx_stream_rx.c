@@ -1042,8 +1042,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     }
     *out_settled = 1;
     /* A frame recovered from audio that was cut short ends where the audio does. */
-    uint64_t nominal_end = rx->peak + rx->frame_samples;
-    uint64_t frame_end = nominal_end < end ? nominal_end : end;
+    uint64_t frame_end = cut_short ? end : rx->peak + rx->frame_samples;
     srx_resume_after(rx, rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
     if (rx->frames_delivered > 0 && rx->peak >= rx->last_frame_start &&
         rx->peak + SRX_LEAD < rx->last_frame_end) {
