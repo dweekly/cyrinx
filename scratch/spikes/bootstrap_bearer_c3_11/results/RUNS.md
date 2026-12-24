@@ -216,3 +216,41 @@ resume option and are not retained; neither reached a decision.
 - None in the hypothesis, candidates, channels, cells, metrics, thresholds,
   decision rule, seeds or stop condition. The room-tone, interferer, clock and
   ladder fixes bring the harness to what the preregistration states.
+
+### Harness defect found after run 4 (2026-12-24)
+
+The measured channels were cut 5 ms before their strongest arrival
+(`acquire.PRE_TAP_MS`). In three of the five Mac-to-phone channels an arrival 8.6
+to 9.1 ms earlier, 0.78 to 1.3 times as strong, was therefore missing from every
+run logged above. None of the four phone-to-Mac channels showed one. The harness
+now keeps 50 ms (`acquire.CHANNEL_PRE_TAP_MS`), so a rerun will not reproduce run
+4's measured Mac-to-phone rows. Comparison 2 used the same channels for development; its
+scoring channels are estimated separately, with about 21 ms kept before the main
+tap.
+
+**Rerun, `run-20261224T075353Z`** (commit `6a06b6c`, 12 workers, Apple M4 Mac,
+296 s): **the decision does not change.** MFSK is selected at step 4 again and
+every E1 to E5 outcome is the same.
+One retained value was edited by hand after the run: `host` in `manifest.json`
+reads `mac-m4` in place of the machine's network name. The post hoc exploration
+was not run, so there is no `post_hoc_exploration.json`.
+
+No required cell went from pass to fail. One went from fail to pass: MFSK in
+`measured-rotated-run1-m2p-att0`, where the 99% beacon time went from 6.15 to
+4.92 s against a limit of 5 s, so it only just passes. MFSK passes 9 of 30
+required cells against 8. Its beacons over all required cells went from 1305 to
+1284 of 3000, with changes in both directions: at 2.5 ft, run 2 at 20 dB
+attenuation went from 2 to 50 of 100, while run 1 at 0 dB went from 69 to 52. No
+D-CSS trial changed, no synthetic cell changed, and false acquisitions stayed at
+zero.
+
+The changes have two causes, separated afterwards on the same Mac. Rerunning the
+old 5 ms window there matched all 5,060 of run 4's MFSK trials in the measured
+cells, so none of this is a platform effect. The longer window also starts each
+frame 2,160 samples (45 ms) later against the same noise and chunk boundaries.
+Padding the old channels with 45 ms of silence reproduces the changes at
+`rotated-run1` (77 to 81 and 64 to 53) and in the phone-to-Mac cell, so **the
+one cell that went from fail to pass owes it to that shift, not to recovered
+sound**. It does not reproduce the 2.5 ft changes (69 to 67 and 2 to 1 with
+silence; 52 and 50 with the restored sound), which do come from the arrivals the
+crop had removed.
