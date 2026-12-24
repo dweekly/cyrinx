@@ -25,28 +25,36 @@ it: in some simulated rooms they fitted within 2% while the tones between them w
 strength. The error is instead estimated by making up a channel, receiving it the same way, and seeing how far off the
 answer is.
 
+A start at the wrong speed can settle on a wrong answer. A frame still unfinished after that is started again from two
+other speeds, keeping the blocks already checked.
+
 ## Simulated rooms
 
-Rooms where the whole frame decoded, of 24 not used in development (seeds 36 to 59 of `scratch/sim/study.py`),
-with a microphone that wanders as if held in a hand:
+Rooms where the whole frame decoded, of 24 (seeds 36 to 59 of `scratch/sim/study.py`), with a microphone that wanders
+as if held in a hand:
 
 | RMS speed | Profile 14 (QPSK): shipped | this | Profile 12 (16-QAM): shipped | this |
 |---:|---:|---:|---:|---:|
-| still | 22 | 24 | 12 | 20 |
-| 1 cm/s | 19 | 24 | 6 | 13 |
-| 3 cm/s | 8 | 19 | 2 | 5 |
+| still | 22 | 24 | 12 | 22 |
+| 1 cm/s | 19 | 24 | 6 | 19 |
+| 3 cm/s | 8 | 23 | 2 | 5 |
+| 10 cm/s | 1 | 10 | 0 | 0 |
 
-No block passed its check with wrong contents. The receiver runs only on frames the shipped one did not finish. A frame
-took up to about 13 seconds in Python, on one core of a busy machine.
+The method was settled on other rooms. Restarting from other speeds was then added after looking at failures in these
+24, so they are not a clean test of that step.
 
-At 10 cm/s most frames still fail. In four rooms checked with the true channel given, 16-QAM failed there even so,
+No block passed its check with wrong contents. The receiver ran only on frames the shipped one did not finish. A frame
+took 2.7 s on average and 8.9 s at most in C, on one core of a busy 2.1 GHz server; the frame itself lasts 3 to 4 s.
+
+At 10 cm/s most frames still fail as a whole. In four rooms checked with the true channel given, 16-QAM failed there even so,
 because tones leak into each other within a symbol. That needs shorter symbols or a receiver that undoes the leakage.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `receiver.py` | The receiver. `decode(config(14), capture)` |
+| `receiver.py` | The receiver, in Python: `decode(config(14), capture)`. The easier one to read |
+| `moving.c` | The receiver in C, called by `receiver.decode_in_c`. It adds the restarts, and made the table above |
 | `core_entry.c` | The parts of the C decoder it reuses, and a decoder that reports how sure it is of each bit |
 | `rooms_eval.py` | The table above: `rooms_eval.py OUT.jsonl 36 60 14,12 0,.01,.03` (needs `scratch/sim`) |
 | `real.py` | The same comparison on retained recordings whose payloads are known |
