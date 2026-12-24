@@ -109,7 +109,7 @@ Each CI step and its local equivalent, from the repository root:
 | android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 | chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
-| core-sanitizers | Tests of the C core under AddressSanitizer (with leak checks) and ThreadSanitizer | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread` (the `de_DE`, `ar_EG` and `fr_FR` UTF-8 locales must be installed) |
+| core-sanitizers | Tests of the C core under AddressSanitizer (with leak checks) and ThreadSanitizer | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread` (the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales must be installed) |
 | core-sanitizers | The tests that use threads, with every memory access tracked | `./scripts/test-sanitizers.sh thread --threaded-only` |
 
 On Linux x86_64, to reproduce CI exactly:

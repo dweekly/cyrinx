@@ -277,7 +277,7 @@ jobs:
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift
       - name: Install the locales the JSON export tests switch to
-        run: sudo locale-gen de_DE.UTF-8 ar_EG.UTF-8 fr_FR.UTF-8
+        run: sudo locale-gen de_DE.UTF-8 ps_AF.UTF-8 fr_FR.UTF-8
       - name: Report tool versions
         run: |
           uname -srm
