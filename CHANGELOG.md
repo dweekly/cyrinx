@@ -22,6 +22,10 @@ Experimental. The over-the-air results are from one desk in one room.
 - **The live link** (PRs #156 to #161, #181), which joins listening, sending
   and the conversation rules, with a Mac command-line tool and Android commands
   ([docs/LIVE_LINK.md](docs/LIVE_LINK.md)).
+- **Each frame-level session answers its own peer.** A session made with
+  `cyrinx_open` answers a peer's handshake at most once a second. That limit was
+  shared by every session in the process, so one session's answer kept the
+  others silent for a second.
 - **Streaming audio in** (PRs #135, #136, #217) and adapters for macOS (PR
   #140) and Android (PRs #142, #199 to #201)
   ([receiver](docs/STREAM_RX.md), [macOS](docs/APPLE_AUDIO.md),
