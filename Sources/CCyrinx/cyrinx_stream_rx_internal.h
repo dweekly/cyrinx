@@ -26,7 +26,8 @@
 #define CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES 4u
 
 /* cyrinx_stream_rx_create for a receiver that listens for any of `count` profiles, which must have the
- * same sample rate and preamble chirp (ERR_INVALID_ARGUMENT otherwise). A frame is reported as soon as
+ * same sample rate and preamble chirp, and guard intervals that are equal or at least a quarter apart
+ * (ERR_INVALID_ARGUMENT otherwise). A frame is reported as soon as
  * its own length is in, and an event's profile_id says which profile it was. A frame of which no block
  * could be read is reported as the longest one, once that length is in. The caller's buffers for drain
  * must fit the largest profile. */

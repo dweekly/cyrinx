@@ -37,6 +37,18 @@ import Testing
         #expect(dense >= 2 && dense <= rounds / 4, "asked for the dense signal \(dense) times of \(rounds)")
     }
 
+    /// However good the path looks, dense frames that bring nothing lead back to the sturdy signal.
+    @Test func noMeasurementHoldsOutAgainstLostFrames() {
+        let asked = Self.asked([Double](repeating: 28, count: 3), share: [0, 0, 0])
+        #expect(asked == [Self.dense, Self.dense, Self.sturdy])
+    }
+
+    @Test func aMeasurementHoveringAtTheThresholdDoesNotFlap() {
+        // Dense frames of which half arrives teach nothing, so only the measurement speaks.
+        let asked = Self.asked([15.1, 14.9, 15.1, 14.9, 13], share: [0.6, 0.6, 0.6, 0.6, 0.6])
+        #expect(asked == [Self.dense, Self.dense, Self.dense, Self.dense, Self.sturdy])
+    }
+
     /// More than half a dense frame is worth more than a whole sturdy one.
     @Test func aPartlyReadDenseFrameIsNoReasonToStepDown() {
         #expect(Self.asked([16, 16, 16], share: [0.6, 0.6, 0.6]) == [Self.dense, Self.dense, Self.dense])

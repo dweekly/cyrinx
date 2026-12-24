@@ -236,7 +236,10 @@ typedef struct cyrinx_control_rx_config {
 #define CYRINX_CONTROL_RX_PATH_COMBINED 3u
 
 #define CYRINX_CONTROL_RX_EVENT_ABI_VERSION 1u
-#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 376u
+/* The event ends with effective_snr_db, added later: a caller built before then passes the smaller size
+ * as struct_size and gets everything up to it. */
+#define CYRINX_CONTROL_RX_EVENT_V1_SIZE 368u
+#define CYRINX_CONTROL_RX_EVENT_SIZE 376u
 
 typedef struct cyrinx_control_rx_event {
     uint32_t struct_size;

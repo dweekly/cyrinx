@@ -55,6 +55,8 @@ typedef struct compact_work {
     double noise[COMPACT_CARRIERS];
     double first_re[COMPACT_CARRIERS]; /* the first training symbol's channel estimate */
     double first_im[COMPACT_CARRIERS];
+    double change_re[COMPACT_CARRIERS]; /* channel 0's change between the training symbols, 0 if unread */
+    double change_im[COMPACT_CARRIERS];
     float resampled[COMPACT_MAX_BODY];
     double llr[CYRINX_CONTROL_RX_MAX_CHANNELS][COMPACT_MAX_LLR];
     double combined[COMPACT_MAX_LLR];
@@ -67,9 +69,10 @@ typedef struct compact_work {
 void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
                        double *llr);
 
-/* Add the signal-to-noise ratio of each of the COMPACT_CARRIERS carriers, for the channel
- * compact_soft_bits read last. Combining microphones adds up their ratios, so both go into one sum. */
-void compact_add_snr(compact_work_t *work, double *snr);
+/* Add the signal-to-noise ratio of each of the COMPACT_CARRIERS carriers, for `channel`, the one
+ * compact_soft_bits read last. Combining microphones adds up their ratios, so both go into one sum: 0
+ * first, if it is usable. Channel 1 adds nothing when it repeats channel 0, at whatever level. */
+void compact_add_snr(compact_work_t *work, uint32_t channel, double *snr);
 
 /* The event's effective_snr_db, from those sums. */
 double compact_effective_snr_db(const double *snr);

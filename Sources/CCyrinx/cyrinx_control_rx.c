@@ -41,7 +41,9 @@ _Static_assert(sizeof(cyrinx_control_rx_config_t) == CYRINX_CONTROL_RX_CONFIG_V1
 _Static_assert(offsetof(cyrinx_control_rx_config_t, ingress_capacity_frames) == 24, "config v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_config_t, detection_threshold) == 32, "config v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_config_t, reserved1) == 44, "config v1 layout");
-_Static_assert(sizeof(cyrinx_control_rx_event_t) == CYRINX_CONTROL_RX_EVENT_V1_SIZE, "event v1 size");
+_Static_assert(offsetof(cyrinx_control_rx_event_t, effective_snr_db) == CYRINX_CONTROL_RX_EVENT_V1_SIZE,
+               "event v1 size");
+_Static_assert(sizeof(cyrinx_control_rx_event_t) == CYRINX_CONTROL_RX_EVENT_SIZE, "event size");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, sequence) == 48, "event v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, channel_start_sample) == 80, "event v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, detection_peak) == 112, "event v1 layout");
@@ -861,7 +863,8 @@ static bool decode_energies(const double *energy, const layout_t *l, uint32_t sl
 
 /* The compact geometry's counterpart of the energy path below: channel 0, channel 1, then the sum of
  * their soft bits. Returns the path that decoded, or 0. The path's measure counts every usable channel,
- * because the bulk receiver combines them, but a second channel that only repeats the first counts once. */
+ * because the bulk receiver combines them, but a second channel that only repeats the first, at whatever
+ * level, counts once. */
 static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t usable,
                                decode_result_t *out) {
     memset(out, 0, sizeof *out);
@@ -871,21 +874,19 @@ static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t 
         frame[c] = rx->history[c] + (rx->start[c] - rx->hist_base);
     }
     double snr[COMPACT_CARRIERS] = {0};
+    memset(w->change_re, 0, sizeof w->change_re);
+    memset(w->change_im, 0, sizeof w->change_im);
     const bool both = rx->channels == 2 && usable == 3u;
-    const bool repeated =
-        both && memcmp(frame[0], frame[1], COMPACT_TRAINING * COMPACT_SYMBOL * sizeof(float)) == 0;
     for (uint32_t c = 0; c < rx->channels; ++c) {
         if ((usable & (1u << c)) == 0) {
             continue;
         }
         compact_soft_bits(w, rx->compact_rfft, frame[c], slot, w->llr[c]);
-        if (c == 0 || !repeated) {
-            compact_add_snr(w, snr);
-        }
+        compact_add_snr(w, c, snr);
         if (compact_decide(w->llr[c], slot, out->payload, &out->payload_len)) {
-            if (c == 0 && both && !repeated) {
+            if (c == 0 && both) {
                 compact_soft_bits(w, rx->compact_rfft, frame[1], slot, NULL);
-                compact_add_snr(w, snr);
+                compact_add_snr(w, 1, snr);
             }
             out->effective_snr_db = compact_effective_snr_db(snr);
             return c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
@@ -907,7 +908,7 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
     cyrinx_control_rx_event_t *e = &rx->events[(rx->event_head + rx->event_count) % rx->max_events];
     rx->event_count++;
     memset(e, 0, sizeof *e);
-    e->struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE;
+    e->struct_size = CYRINX_CONTROL_RX_EVENT_SIZE;
     e->abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION;
     e->kind = kind;
     e->generation = rx->generation;
@@ -1170,7 +1171,11 @@ cyrinx_abi_status_t cyrinx_control_rx_drain(cyrinx_control_rx_t *rx, cyrinx_cont
     if (rx->event_count == 0) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
     }
-    memcpy(out_event, &rx->events[rx->event_head], sizeof *out_event);
+    const uint32_t size = out_event->struct_size < CYRINX_CONTROL_RX_EVENT_SIZE
+                              ? CYRINX_CONTROL_RX_EVENT_V1_SIZE
+                              : CYRINX_CONTROL_RX_EVENT_SIZE;
+    memcpy(out_event, &rx->events[rx->event_head], size);
+    out_event->struct_size = size;
     rx->event_head = (rx->event_head + 1u) % rx->max_events;
     rx->event_count--;
     return CYRINX_STATUS_OK;

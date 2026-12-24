@@ -153,10 +153,23 @@ in. If no block passes its CRC, it is decoded as the next longer one when that
 much is in, and so on, so each frame is reported at its own length and the
 event's `profile_id` says which profile it was. A frame of which nothing could
 be read is reported once, as the longest one, and only then: until that length
-is in, the receiver cannot know that nothing longer was coming. A chirp inside
-a delivered frame, most likely its echo, is given no longer than that frame
-had. The buffers are sized for the longest frame and the largest payload; the
-extra cost is one failed decode for each shorter profile.
+is in, the receiver cannot know that nothing longer was coming. Until then it
+looks for nothing else, so a readable frame that begins behind an unreadable
+one is reported late: with profiles 14, 16, 17 and 18 up to three seconds. If
+audio is lost during that wait, the receiver first looks through what it has.
+
+A chirp inside a delivered frame is most likely its echo. It is tried at that
+frame's length, and at a longer one only if the sound goes on: if, where the
+longer profile would have its next guard interval, the audio repeats itself
+with at least 0.4 of the power of the delivered frame's first guard. So a
+sender may cut a short frame off and start a long one. This takes 0.26 to 0.43
+seconds after the shorter frame's end with those four profiles.
+
+The profiles' guard intervals must be equal or differ by at least a quarter:
+one block that passes its check names the profile, and with guards 2 samples
+apart a frame was read as the other profile. The buffers are sized for the
+longest frame and the largest payload; the extra cost is one failed decode for
+each shorter profile.
 
 **Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
 Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic

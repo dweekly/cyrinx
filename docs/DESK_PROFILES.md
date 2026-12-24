@@ -42,8 +42,8 @@ lost none. Nothing uses it unless a caller asks for it by
 its number.
 
 Profiles 17 and 18 are the same kind of sound made short, for small messages and for sending a few
-lost pieces again. Profile 17 is as sturdy as profile 14 in simulated rooms and carries 3 blocks (744 bytes)
-in 1.4 seconds. Profile 18 is profile 16 with 4 symbols instead of 15: 12 blocks (2,976 bytes) in 1.7
+lost pieces again. Profile 17 is about as sturdy as profile 14 in simulated rooms (table below) and
+carries 3 blocks (744 bytes) in 1.4 seconds. Profile 18 is profile 16 with 4 symbols instead of 15: 12 blocks (2,976 bytes) in 1.7
 seconds. Nothing uses them yet either.
 
 ## The profiles
@@ -329,8 +329,22 @@ microphones at a time, profile 17 still read 60 of 60, profile 18 189 of 240 and
 Which two to register was decided by simulated time until the last block had arrived, repairs and 1.7
 seconds of turn-taking a round included (SIMULATED, 147 rooms with the phones 1 cm to a few metres
 apart, some moving): 3 blocks took 3.6 seconds with profile 17 and 6.0 with profile 14; 12 blocks took 8.0
-with profile 18 where the path measured 15 dB or more, and 12.3 with profile 14 alone. The recordings
-are in `~/dev/cyrinx-artifacts/garage/short-rungs-20261224/`.
+with profile 18 where the path measured 15 dB or more, and 12.3 with profile 14 alone. That was an
+exploratory comparison; its script and results are not in this repository, so take it as the reason
+for the choice and not as evidence. The recordings are in
+`~/dev/cyrinx-artifacts/garage/short-rungs-20261224/`.
+
+Afterwards the four were compared in 100 simulated rooms that had not been used for choosing them
+(SIMULATED, seeds 52000 to 52099 of `scratch/sim`, one microphone / two microphones). Whole frames of 100:
+
+| Profile | Still | Held in a hand | Moving at 3 cm/s |
+|---|---:|---:|---:|
+| 14 | 99 / 100 | 56 / 80 | 43 / 76 |
+| 16 | 58 / 76 | 22 / 32 | 8 / 18 |
+| 17 | 96 / 100 | 78 / 96 | 47 / 72 |
+| 18 | 61 / 79 | 30 / 52 | 10 / 21 |
+
+So 18 needs a good path, as 16 does. No block was wrong in these 2,400 frames.
 
 ### The screen
 

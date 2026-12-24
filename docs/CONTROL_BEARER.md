@@ -142,9 +142,13 @@ classes through the same calls, and two text classes of its own.
   `cyrinx_bulk_choice` (internal, nothing calls it yet) uses it to choose
   between a sturdy signal (desk profiles 14 and 17) and a dense one (16 and 18)
   for the next bulk frame, and corrects itself from how many blocks arrive; the
-  sender then picks the short or the long one from what it has left. In 400 simulated rooms that cut the average time
-  to send 44 blocks from 23.9 to 17.9 s with profiles 14 and 16 alone, and to 20.9 s with a measurement 5 dB
-  too high. The measure has been compared with only a few real recordings.
+  sender then picks the short or the long one from what it has left. Two
+  dense frames that mostly fail lead back to the sturdy signal, however good
+  the measurement. A second channel that only repeats the first, at any level,
+  adds nothing. The thresholds come from an exploratory simulation (SIMULATED,
+  400 rooms, whose script and results are not in this repository): 44 blocks took 17.9 s
+  on average with profiles 14 and 16 to choose from, and 23.9 s with 14 alone.
+  The measure has been compared with only a few real recordings.
 
 **Where it comes from.** A comparison of short control signals on recorded
 rooms selected it (`scratch/spikes/control_frame_c2`); the C code is a port of
