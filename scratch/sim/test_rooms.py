@@ -9,7 +9,7 @@ import channel
 from channel import LEAD, SPEED, SR
 from core import core
 from rooms import (DEVICES, HELD_MEASURED, HELD_SPEED, NOISES, PHONE, SOUNDINGS, Response, Room, _images,
-                   band_power, device_filter, direct_to_reverberant_db, noise, render, track)
+                   band_power, device_filter, direct_to_reverberant_db, noise, render, speaker_error, track)
 from study import MOTIONS, room_for
 
 ROOM = Room((5.0, 4.0, 2.6), 0.35, (1.2, 1.5, 0.8), (2.0, 1.9, 0.8), seed=3)
@@ -131,6 +131,20 @@ def test_devices_change_the_signal_and_not_the_noise():
     share = [np.sum(np.abs(np.fft.rfft(x))[int(16000 * len(x) / SR):] ** 2) / np.sum(np.abs(np.fft.rfft(x)) ** 2)
              for x in (flat, coloured)]
     assert share[1] < 0.2 * share[0]
+
+
+def test_speaker_error_follows_the_signal_and_leaves_everything_else_alone():
+    wave = np.concatenate([np.zeros(SR // 10), core().encode(14, 1)[0][:SR].astype(float)])
+    error = speaker_error(wave, 20.0, np.random.default_rng(1))
+    assert 10 * np.log10(np.sum(wave ** 2) / np.sum(error ** 2)) == pytest.approx(20, abs=0.01)
+    alike = [np.corrcoef(wave, speaker_error(wave, 20.0, np.random.default_rng(i)))[0, 1] for i in range(100)]
+    assert abs(np.mean(alike)) < 0.01  # unrelated: one draw is up to 0.09 either way, and they average out
+    assert np.sum(error[:SR // 10 - SR // 100] ** 2) < 1e-9 * np.sum(error ** 2)  # nothing before the sound
+    above = [np.sum(np.abs(np.fft.rfft(x))[int(18000 * len(x) / SR):] ** 2) for x in (wave, error)]
+    assert 10 * np.log10(above[0] / above[1]) < 25  # profile 14 stops at 17 kHz, and so does its error
+    short = wave[:SR // 2]
+    plain, spoiled = (render(short, replace(ROOM, snr_db=60.0, speaker_error_db=e)).astype(float) for e in (None, 20.0))
+    assert band_error_db(plain, spoiled) == pytest.approx(-20, abs=1.5)
 
 
 @pytest.mark.parametrize("motion, speed", [("still", 0.0), ("hand", 0.03)])

@@ -164,7 +164,9 @@ struct CyrinxLinkShippedPairTests {
     ]
     // swiftlint:enable trailing_comma
 
-    @Test("Each pair, started together, exchanges a message both ways", arguments: pairs, [1, 2, 3])
+    @Test(
+        "Each pair, started together, exchanges a message both ways",
+        arguments: pairs, testCases([1, 2, 3] as [UInt64]) { $0 == 1 })
     func exchanges(endpoints: (ShippedLinkEndpoint, ShippedLinkEndpoint), seed: UInt64) throws {
         let channel = try pair(try endpoints.0.profiles(), try endpoints.1.profiles(), seed: seed)
         try expectExchange(channel)

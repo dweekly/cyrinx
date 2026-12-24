@@ -143,6 +143,7 @@ they do not stop spoofing.
 | Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails by silence, which takes at least the reply window of a request, or `link_timeout_ticks`, or the limit on unanswered turns | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
+| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Beacon wire format
@@ -283,7 +284,13 @@ zero). Connection ids are unique within an epoch.
   timeout. With nothing to send, the
   first grant waits `lbt_guard_ticks` (or `idle_poll_ticks` if that is
   shorter), so that an application told of the connection just now can send
-  first. A responder that refused the timing takes
+  first. For the same reason a responder that bundles
+  ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Bundles") waits as long before
+  its first transmission after the connection became active, unless it already
+  has a message, is in the middle of receiving a longer one, or its lease has no
+  room to spare. In simulation, with both
+  applications sending at once on being connected, that took the mean time from
+  start to both receipts from 14.9 to 11.3 seconds. A responder that refused the timing takes
   no grant. An idle grant lends just enough for a return (the next whole lease
   unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
@@ -298,8 +305,8 @@ zero). Connection ids are unique within an epoch.
   texts, governs what this endpoint does; nothing is negotiated, so set it on
   both. After a return that said nothing is waiting, a
   responder that is then given a message does not wait for the next grant. From
-  half a `turn_latency_ticks` after that return has ended, if nothing else was
-  heard, it sends the short text at once, and nothing with it, not even an
+  half a `turn_latency_ticks` after that return has ended, if nothing was
+  heard since it began, it sends the short text at once, and nothing with it, not even an
   acknowledgement it owes. For anything else, and for a text with only one
   round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
@@ -372,6 +379,26 @@ zero). Connection ids are unique within an epoch.
   one held or of a message that ended here. A stale receipt, a refused
   announcement or a block no announcement covers does not postpone the
   timeout, and a refused announcement does not prove the responder active.
+- **A connected peer that restarted.** A device that dies without a `CLOSE`
+  comes back under a new wire id, and waiting for the old one until
+  `link_timeout_ticks` keeps it out. So the connection fails sooner, with the
+  same reason (`LINK_TIMEOUT`), on the beacon of another peer when all of this
+  holds: that peer accepts connections and shares our version and security; it
+  was first heard after the connected peer was last heard (the last 8 devices
+  to leave the peer table are remembered for this); and the connected
+  peer has been silent for two of the longest beacon intervals and for one
+  `turn_lease_ticks`, two `turn_latency_ticks`, one `control_airtime_ticks` (or
+  `text_airtime_ticks`, when longer) and one idle poll together. The idle poll is an initiator's own
+  `idle_poll_ticks`; a responder is not told its peer's and allows for the
+  longest, 30,000. An initiator must also have reclaimed two turns since the
+  last return, and hold the turn: a device heard while the peer may still be
+  answering is acted on when that turn is reclaimed. The same commit reports the new peer
+  (`PEER_UPDATED`), so the host can turn to it. This is a rule of thumb, not a
+  proof: a peer whose control messages last longer than ours, or one that waits
+  for a busy channel, can be silent for longer. Nothing says that it is the
+  same device: a stranger that arrives while the peer cannot be heard for that
+  long ends the connection too. For a responder one lost grant can be enough,
+  if a stranger appears just then.
 - **Turn numbers (the rule since #220).** They run from 1 to 255 and then
   repeat, and a responder tells newer from older over half of them, 127. Two
   rules keep an old frame from passing for a current turn. An initiator that
@@ -654,7 +681,8 @@ no globals and starts no threads.
     it), and a request from an unheard sender becomes that peer's
     observation. A failure at the generation reserve gives the connection
     the lifecycle's reason, not `transportFatal` (section 3). A request never
-    replaces an `active` connection, which must time out first.
+    replaces an `active` connection, which must time out first, or be given up
+    for a new peer (see "Connections and turns").
 12. **Incompatible timing.** Section 5's `establishing --> failed` edge is
     taken with `TIMING_INCOMPATIBLE` when the initiator's longest lease cannot
     cover the responder's return time, and a responder attempt abandoned for

@@ -42,12 +42,20 @@ class TransmitStream(
     var state: State = State.NEW
         private set
 
+    private val closing = Any()
+
     @Volatile
     var failure: String? = null
         private set
 
     private val events = ArrayBlockingQueue<TxEvent>(options.eventQueueCapacity)
-    private val commands = ArrayBlockingQueue<Runnable>(options.commandQueueCapacity)
+    /**
+     * Work for the control thread, the only one that may call the C transmitter. A command that comes too
+     * late for that thread is refused instead, which any thread may do.
+     */
+    private class Command(val run: () -> Unit, val refuse: () -> Unit)
+
+    private val commands = ArrayBlockingQueue<Command>(options.commandQueueCapacity)
     private val ring = DiscontinuityRing(options.discontinuityCapacity)
     private val buffer: ByteBuffer =
         ByteBuffer.allocateDirect(options.writeFrames * render.encoding.bytesPerSample).order(ByteOrder.nativeOrder())
@@ -105,7 +113,8 @@ class TransmitStream(
     /**
      * Queue one payload for [profileId] on the control thread and wait for the C answer, not for
      * the sound. Returns the message handle, which [poll]'s events carry; throws
-     * [CyrinxException] with BUSY when the command queue or the C queue is full. A
+     * [CyrinxException] with BUSY when the command queue or the C queue is full, and
+     * [IllegalStateException] once [stop] has begun. A
      * [java.util.concurrent.TimeoutException] means only that no answer came in time: the message
      * may still be sent, so leave [payload] unchanged, since it is copied on the control thread.
      * [timeoutMillis] applies to each of the two waits, for the command queue and for the answer.
@@ -115,16 +124,22 @@ class TransmitStream(
         check(state == State.RUNNING) { "send in $state" }
         check(Thread.currentThread() !== controlThread) { "send from the control thread would deadlock" }
         val result = CompletableFuture<Long>()
-        val command = Runnable {
-            try {
-                result.complete(engine.enqueue(profileId, payload.copyOf()))
-            } catch (t: Throwable) {
-                result.completeExceptionally(t)
-            }
-        }
+        val command = Command(
+            run = {
+                try {
+                    check(running.get()) { "send after stop" } // the writer has ended: it would never play
+                    result.complete(engine.enqueue(profileId, payload.copyOf()))
+                } catch (t: Throwable) {
+                    result.completeExceptionally(t)
+                }
+            },
+            refuse = { result.completeExceptionally(IllegalStateException("send after stop")) },
+        )
         if (!commands.offer(command, timeoutMillis, TimeUnit.MILLISECONDS)) {
             throw CyrinxException(CyrinxStatus.BUSY, "transmit command queue full")
         }
+        // Once the control thread is done nobody else answers the command.
+        if (controlDone.count == 0L) refuseLeftCommands()
         try {
             return result.get(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (e: ExecutionException) {
@@ -134,10 +149,10 @@ class TransmitStream(
 
     /**
      * Request cancellation of every unfinished message (cyrinx_stream_tx_flush), without waiting.
-     * The request is lost if the command queue is full.
+     * The request is lost if the command queue is full, or if the stream stops before it is reached.
      */
     fun flush() {
-        commands.offer(Runnable { engine.flush() })
+        commands.offer(Command(run = { engine.flush() }, refuse = {}))
     }
 
     /** Next event, waiting up to [timeoutMillis]; null on timeout. Once the control
@@ -178,14 +193,16 @@ class TransmitStream(
         val stuck = writerThread?.isAlive == true || controlThread?.isAlive == true
         if (!stuck) engine.destroy()
         render.release()
-        state = State.CLOSED
+        synchronized(closing) { state = State.CLOSED }
     }
 
     fun discontinuities(): List<Discontinuity> = synchronized(discontinuityLog) { discontinuityLog.toList() }
 
     private fun fail(reason: String) {
         if (failure == null) failure = reason
-        state = State.FAILED
+        // A thread that outlived close() changes nothing. Not this object's own lock: stop() holds it while
+        // it waits for the thread that may be failing.
+        synchronized(closing) { if (state != State.CLOSED) state = State.FAILED }
         running.set(false)
     }
 
@@ -255,7 +272,7 @@ class TransmitStream(
             while (true) {
                 val writerRunning = writerThread?.isAlive == true || running.get()
                 val command = commands.poll(options.controlIdleMillis, TimeUnit.MILLISECONDS)
-                command?.run()
+                command?.run?.invoke()
                 while (true) {
                     engine.prepare() ?: break
                     prepared += 1
@@ -275,19 +292,18 @@ class TransmitStream(
                 }
                 if (!writerRunning) break
             }
-            // Commands that arrived while stopping still run, so that send() gets an answer. One
-            // that arrives after this loop waits out its timeout. The writer has ended, so a
-            // message queued here never plays.
-            while (true) {
-                val command = commands.poll() ?: break
-                command.run()
-            }
         } catch (t: Throwable) {
             fail("control thread: ${t.javaClass.simpleName}: ${t.message}")
         } finally {
             controlCpuNanos = cpu() - cpuStart
             controlDone.countDown()
+            refuseLeftCommands() // one queued before the count changed; send() sees to any later one
         }
+    }
+
+    /** Sends that arrived after stop are refused at once, not left waiting. */
+    private fun refuseLeftCommands() {
+        while (true) (commands.poll() ?: break).refuse()
     }
 
     fun report(): Map<String, Any?> = linkedMapOf(

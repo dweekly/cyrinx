@@ -30,7 +30,10 @@ permissions:
 concurrency:
   # On main a run that has started finishes, and only the newest merge waits behind it. Cancelling
   # there meant that merges close together left main without a finished run.
-  group: mac-gates-${{ github.event.pull_request.number || github.ref }}
+  # A rerun or a run started by hand gets a group of its own, so it cannot take that merge's place.
+  group: >-
+    mac-gates-${{ github.event.pull_request.number
+    || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

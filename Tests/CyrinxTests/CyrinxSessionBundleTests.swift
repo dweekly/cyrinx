@@ -45,6 +45,103 @@ func bundleParts(_ bytes: [UInt8]) -> [[UInt8]] {
         #expect(link.air.frames[before].bytes == bundle(sent) && sent[1].count == 16)
     }
 
+    /// A connection whose opener sends `text` on being told of it; with `disturb`, an outdated callback
+    /// reaches the other side just as its first moment ends. Returns how long its receipt took.
+    private func firstReceipt(disturb: Bool) throws -> UInt64 {
+        let link = try flaggedLink(seed: 28, flags: CYRINX_SESSION_BUNDLE)
+        let air = link.air
+        var began: [UInt64] = [0, 0]
+        air.afterEvent = { [unowned link] node in
+            let snapshot = link.nodes[node].snapshot()
+            guard snapshot.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue, began[node] == 0
+            else { return }
+            began[node] = link.air.now
+            link.connection[node] = snapshot.connection.id
+            if node == 0 { link.send(node, [1, 2], reliable: true) }
+            guard node == 1, disturb else { return }
+            var outdated = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
+            outdated.epoch = snapshot.epoch
+            outdated.token = 9999
+            link.air.schedule(at: link.air.now + 300, node: node, event: .input(outdated), first: true)
+        }
+        defer { air.afterEvent = { _ in } }
+        try #require(link.establish())
+        link.run(until: air.now + 60_000) { link.settled }
+        #expect((link.nodes[1].snapshot().stale_results > 0) == disturb)
+        let receipt = try #require(air.frames.first { bundleParts($0.bytes).map(wireType) == [8, 6] })
+        return receipt.start - began[1]
+    }
+
+    @Test("An outdated callback as the first moment ends does not lose the receipt's wake-up")
+    func outdatedCallback() throws {
+        #expect(try firstReceipt(disturb: false) == 300)
+        #expect(try firstReceipt(disturb: true) <= 301)
+    }
+
+    @Test("A long message half received does not wait for the first moment to pass")
+    func longMessageFirst() throws {
+        let link = try MessageLink(seed: 29) { _, config in
+            withTexts(&config)
+            config.association_flags |= CYRINX_SESSION_BUNDLE
+            config.lbt_guard_ticks = 20_000
+            config.idle_poll_ticks = 20_000
+            config.turn_lease_ticks = 40_960
+            config.link_timeout_ticks = 200_000
+            config.reassembly_timeout_ticks = 10_000
+            config.frames_per_turn = 1
+        }
+        let message = (0..<30_000).map { UInt8(truncatingIfNeeded: $0) }
+        var (began, sent): (Bool, UInt64) = (false, 0)
+        link.air.afterEvent = { [unowned link] node in
+            let connection = link.nodes[node].snapshot().connection
+            guard node == 0, !began, connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue else {
+                return
+            }
+            began = true
+            link.connection[node] = connection.id
+            sent = link.send(node, message, reliable: true).handle
+        }
+        defer { link.air.afterEvent = { _ in } }
+        try #require(link.establish())
+        link.run(until: link.air.now + 400_000) { link.settled }
+        #expect(link.transfer(0, sent)?.outcome == confirmed && link.claimed[1] == [message])
+    }
+
+    @Test("What each application sends on being told of the connection goes in its first transmission")
+    func firstReplyCarriesTheText() throws {
+        for answers in [true, false] {
+            let link = try flaggedLink(seed: 28, flags: CYRINX_SESSION_BUNDLE)
+            let (air, texts) = (link.air, [[UInt8]([1, 2]), [3]])
+            var (began, sent): ([UInt64], [UInt64]) = ([0, 0], [0, 0])
+            air.afterEvent = { [unowned link] node in
+                let connection = link.nodes[node].snapshot().connection
+                guard connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue, began[node] == 0 else {
+                    return
+                }
+                began[node] = link.air.now
+                link.connection[node] = connection.id
+                if node == 0 || answers { sent[node] = link.send(node, texts[node], reliable: true).handle }
+            }
+            defer { air.afterEvent = { _ in } }
+            try #require(link.establish())
+            link.run(until: air.now + 60_000) { link.settled }
+            let first = try #require(
+                air.frames.firstIndex { bundleParts($0.bytes).map(wireType).contains(11) })
+            let frames = air.frames[first...].prefix(3)
+            #expect(link.transfer(0, sent[0])?.outcome == confirmed)
+            if answers {
+                #expect(
+                    link.transfer(1, sent[1])?.outcome == confirmed && link.claimed == [[[3]], [[1, 2]]])
+                #expect(types(link, after: first).prefix(3) == [[11, 4], [8, 11, 6], [8, 4]])
+            } else {
+                // With nothing to say the receipt goes after the moment kept for it.
+                #expect(types(link, after: first).prefix(2) == [[11, 4], [8, 6]])
+                let wait = try #require(frames.dropFirst().first).start - began[1]
+                #expect(wait == 300)
+            }
+        }
+    }
+
     @Test("What does not fit beside a text goes in a frame of its own; the longest bundle is 248 bytes")
     func theLongestBundle() throws {
         // 1 + 17 for the turn + 11 around the text leaves 219 bytes.

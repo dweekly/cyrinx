@@ -26,9 +26,10 @@
 #
 # Each sanitizer builds into its own directory under .build, leaving the normal build alone.
 #
-# Optimized build. The C core is compiled at -O1 and the Swift code at -O, with assertions kept.
+# Optimized build. The C core is compiled at -O2 and the Swift code at -O, with assertions kept.
 # A debug build spends most of its time in unoptimized signal-processing loops: on 2026-12-24 one
-# clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 in this one.
+# clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 at -O1. Going
+# from -O1 to -O2 saved another quarter of the address sanitizer's test time.
 #
 # Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SanitizerRunSupport.swift) run
 # hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
@@ -57,6 +58,8 @@ if [ "$apple_only" -eq 1 ] && [ "$threaded_only" -eq 1 ]; then
     echo "$0: give --apple-only or --threaded-only, not both" >&2
     exit 2
 fi
+
+c_level=-O2 # for the C core and for the known defects that must be caught
 
 export CYRINX_TEST_SEED_LIMIT="${CYRINX_TEST_SEED_LIMIT:-100}"
 echo "many-seed tests run their first $CYRINX_TEST_SEED_LIMIT seeds under the sanitizers (CYRINX_TEST_SEED_LIMIT)"
@@ -120,7 +123,7 @@ fi
 # must_catch <sanitizer> <source> <banner>
 must_catch() {
     local sanitizer="$1" source="$2" banner="$3"
-    clang -std=c11 -g -O1 "-fsanitize=$sanitizer" "$source" -o "$work/control-$sanitizer" \
+    clang -std=c11 -g "$c_level" "-fsanitize=$sanitizer" "$source" -o "$work/control-$sanitizer" \
         ${control_libraries[@]+"${control_libraries[@]}"}
     # The shell prints an "Abort trap" notice here: that is the sanitizer stopping the program.
     local log="$work/control-$sanitizer.log" status=0
@@ -150,6 +153,7 @@ if [ "$apple_only" -eq 1 ]; then
 else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
+    files+=$'\n'../CyrinxMessagingTests/SoundMessengerTests.swift # the messaging library's own target
 fi
 if [ "$threaded_only" -eq 1 ]; then
     files="$(cd Tests/CyrinxTests && echo "$files" |
@@ -168,7 +172,7 @@ if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
         fi
         for suite in $found; do suites="${suites:+$suites|}$suite"; done
     done
-    filter=(--filter "CyrinxTests\\.($suites)/")
+    filter=(--filter "Cyrinx(Messaging)?Tests\\.($suites)/")
     echo "suites: $suites"
 fi
 
@@ -177,7 +181,7 @@ fi
 counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
 read -r expected expected_xctest <<<"$counts"
 
-optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
+optimized=(-Xcc "$c_level" -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
     build=".build/sanitize-$sanitizer"
@@ -199,8 +203,10 @@ for sanitizer in "${sanitizers[@]}"; do
         exit 1
     fi
     grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
-    if ! grep -q "Test run with $expected tests" "$log"; then
-        echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
+    # One line for each test target, or one for all.
+    ran="$(sed -nE 's/.*Test run with ([0-9]+) tests.*/\1/p' "$log" | awk '{ sum += $1 } END { print sum + 0 }')"
+    if [ "$ran" -ne "$expected" ]; then
+        echo "expected $expected Swift Testing tests to run (@Test in Tests), found $ran" >&2
         exit 1
     fi
     # Swift Testing counts a skipped test as run.

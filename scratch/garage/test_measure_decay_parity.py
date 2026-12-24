@@ -132,6 +132,18 @@ def test_malformed_responses_are_refused_like_python(lib):
 GUARDS = [240, 768, 2048, 4096, 8192]
 
 
+def test_a_very_quiet_echo_is_not_lost_to_rounding(lib):
+    """The review case of issue #195: 178 dB between the best window and the rest."""
+    tail = np.exp(-np.arange(24_000) / 400.0)
+    energy = tail ** 2
+    truth = 10 * np.log10(energy[:8192].sum() / energy[8192:].sum())
+    assert truth == pytest.approx(177.89, abs=0.01)
+    assert B.guard_ratio_db(tail, 0.0, 8192.5 / 48.0, F.SR) == pytest.approx(truth, abs=1e-6)
+    (measured,) = M.guard_energy(tail, 0.0, [8192])
+    assert measured.ser_validity == M.VALID
+    assert measured.signal_to_echo_db == pytest.approx(truth, abs=1e-6)
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_signal_to_echo_matches_band_spread(lib, name):
     acq, noise = acquired(name)
