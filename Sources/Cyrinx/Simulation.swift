@@ -1,9 +1,15 @@
 import Foundation
 
-/// Deterministic channel behavior presets for simulation runs.
+/// Made-up signal-quality readings for exercising the original session's speed changes.
+///
+/// No sound is simulated: there is no waveform, echo or movement, and the readings are invented, not
+/// measured. A result says how the session's rules react, not how a link would perform.
 public enum SimulationProfile: String, CaseIterable, Sendable {
+    /// Good readings throughout.
     case quietDesktop = "quiet"
+    /// Middling readings, with every tenth message poor.
     case officeBurst = "office-burst"
+    /// Fair readings with a frequency offset that swings up and down, as movement would cause.
     case movingPhone = "moving-phone"
 
     fileprivate func makeReport(packetIndex: Int, rng: inout SplitMix64) -> ChannelSnapshot {
@@ -53,9 +59,11 @@ public enum SimulationProfile: String, CaseIterable, Sendable {
 /// Inputs that control a simulation run.
 public struct SimulationOptions: Sendable {
     public var packetCount: Int
+    /// Bytes in each message, 1 to 4096.
     public var payloadBytes: Int
     public var streamID: UInt16
     public var priority: StreamPriority
+    /// Real time to wait between messages, in milliseconds.
     public var interPacketIntervalMS: UInt32
     public var seed: UInt64
 
@@ -84,14 +92,18 @@ public struct SimulationResult: Codable, Sendable {
     public let payloadBytes: Int
     public let packetsDelivered: Int
     public let packetsFailed: Int
+    /// Real time the run took, in milliseconds.
     public let durationMS: UInt64
     public let txFrames: UInt32
     public let txRetries: UInt32
     public let rxFrames: UInt32
+    /// Checksum failures reported by the invented readings and by real frames, at both ends.
     public let crcFailures: UInt32
     public let linkResets: UInt32
     public let finalGear: String
+    /// How many messages ended with the session at each speed setting.
     public let gearHistogram: [String: Int]
+    /// The session's own smoothed estimate, not a measurement of a link.
     public let goodputBps: Float
 }
 
@@ -127,9 +139,11 @@ private struct SplitMix64 {
     }
 }
 
-/// Deterministic in-memory simulation harness for ARC and transport behavior.
+/// Sends messages between two ``CyrinxSession`` objects in memory while feeding the sender invented
+/// signal-quality readings.
 public enum SimulationRunner {
-    /// Runs a deterministic in-memory transport simulation and returns machine-readable metrics.
+    /// Runs one simulation. The readings repeat exactly for a given seed. It really waits
+    /// `interPacketIntervalMS` between messages, so `durationMS` and `goodputBps` vary between runs.
     public static func run(profile: SimulationProfile, options: SimulationOptions) throws -> SimulationResult
     {
         validate(options: options)

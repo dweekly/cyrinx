@@ -98,7 +98,7 @@ with no sound.
 | [`Loopback`](Loopback/main.swift) | One message between two sessions, and the labels that arrive with it | `swift run cyrinx-example-loopback` |
 | [`Multiplex`](Multiplex/main.swift) | Messages on several streams between the same two sessions | `swift run cyrinx-example-multiplex` |
 | [`LargePayload`](LargePayload/main.swift) | A 4,096-byte message, the largest allowed, split up and put back together | `swift run cyrinx-example-large-payload` |
-| [`SimulationBench`](SimulationBench/main.swift) | A repeatable simulated channel, with results as JSON | `swift run cyrinx-sim-bench --profile quiet --out artifacts/bench/sim-quiet.json` |
+| [`SimulationBench`](SimulationBench/main.swift) | How the session changes speed when fed invented signal readings, with results as JSON. No sound is simulated | `swift run cyrinx-sim-bench --profile quiet --out artifacts/bench/sim-quiet.json` |
 
 [`AndroidHIL`](AndroidHIL/main.swift) is the Mac side of a test with the Android bench app. **It plays
 and records sound.**
