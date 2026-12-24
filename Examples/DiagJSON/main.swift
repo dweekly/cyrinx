@@ -10,7 +10,7 @@ import Foundation
 // and for an opt-in raw section only its length and SHA-256.
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
-    FileHandle.standardError.write(Data((message + "\n").utf8))
+    try? FileHandle.standardError.write(contentsOf: Data((message + "\n").utf8))
     exit(code)
 }
 
@@ -47,10 +47,14 @@ guard query == CYRINX_STATUS_ERR_BUFFER_TOO_SMALL else {
     default: fail("not a readable bundle: status \(query)")
     }
 }
-var json = [UInt8](repeating: 0, count: needed)
+var json = Data(count: needed)
 var written = 0
 let status = data.withUnsafeBytes { raw in
-    cyrinx_diag_bundle_to_json(raw.bindMemory(to: UInt8.self).baseAddress, raw.count, &json, json.count, &written)
+    json.withUnsafeMutableBytes { out in
+        cyrinx_diag_bundle_to_json(
+            raw.bindMemory(to: UInt8.self).baseAddress, raw.count,
+            out.bindMemory(to: UInt8.self).baseAddress, out.count, &written)
+    }
 }
-guard status == CYRINX_STATUS_OK else { fail("export failed: status \(status)") }
-FileHandle.standardOutput.write(Data(json[0..<written]))
+guard status == CYRINX_STATUS_OK, written == json.count else { fail("export failed: status \(status)") }
+do { try FileHandle.standardOutput.write(contentsOf: json) } catch { fail("cannot write the export: \(error)") }

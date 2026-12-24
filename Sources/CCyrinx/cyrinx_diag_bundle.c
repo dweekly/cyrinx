@@ -109,14 +109,6 @@ static bool has_source(const cyrinx_diag_bundle_manifest_t *m, uint32_t source_i
 
 /* ---------------- Parsing ---------------- */
 
-typedef struct {
-    cyrinx_diag_bundle_manifest_t manifest;
-    uint64_t records_offset[CYRINX_DIAG_BUNDLE_MAX_SOURCES]; /* first record */
-    uint64_t records_length[CYRINX_DIAG_BUNDLE_MAX_SOURCES];
-    cyrinx_diag_raw_info_t raw[CYRINX_DIAG_BUNDLE_MAX_RAW_SECTIONS];
-    cyrinx_diag_bundle_info_t info;
-} parsed_bundle;
-
 /* Walk whole records in data[offset, offset + length): count them, check each
  * belongs to `source_id`, and record the first and last sequence numbers,
  * which must increase. */
@@ -151,7 +143,8 @@ static bool walk_records(const uint8_t *data, uint64_t length, uint32_t source_i
 
 /* Validate the structure of a bundle and, when verify_hashes is set, every
  * hash. Fills `out`. Returns OK, UNSUPPORTED or ERR_DECODE. */
-static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify_hashes, parsed_bundle *out) {
+static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify_hashes,
+                                 diag_parsed_bundle *out) {
     memset(out, 0, sizeof(*out));
     const uint64_t total = length;
     if (total < (uint64_t)CYRINX_DIAG_BUNDLE_HEADER_BYTES + CYRINX_DIAG_BUNDLE_TRAILER_BYTES ||
@@ -241,7 +234,7 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
                               source->source_id, &count, &first, &last) ||
                 count != cyrinx_diag_get_u32(body + 4) || count != source->records_in_bundle ||
                 first != source->first_sequence || last != source->last_sequence ||
-                (count != 0u && last >= source->next_sequence)) {
+                count > source->records_drained || (count != 0u && last >= source->next_sequence)) {
                 return CYRINX_STATUS_ERR_DECODE;
             }
             out->records_offset[records_seen] = body_at + RECORDS_BODY_PREFIX;
@@ -315,8 +308,8 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
     return CYRINX_STATUS_OK;
 }
 
-static cyrinx_abi_status_t parse_checked(const uint8_t *data, size_t length, bool verify_hashes,
-                                         parsed_bundle *out) {
+cyrinx_abi_status_t cyrinx_diag_internal_bundle_parse(const uint8_t *data, size_t length, bool verify_hashes,
+                                                      diag_parsed_bundle *out) {
     if (data == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -328,8 +321,8 @@ cyrinx_abi_status_t cyrinx_diag_bundle_open(const uint8_t *data, size_t length,
     if (!cyrinx_abi_accepts(out_info, CYRINX_DIAG_BUNDLE_INFO_V1_SIZE, CYRINX_DIAG_BUNDLE_INFO_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    parsed_bundle parsed;
-    cyrinx_abi_status_t status = parse_checked(data, length, true, &parsed);
+    diag_parsed_bundle parsed;
+    cyrinx_abi_status_t status = cyrinx_diag_internal_bundle_parse(data, length, true, &parsed);
     if (status == CYRINX_STATUS_OK) {
         memcpy((uint8_t *)out_info + CYRINX_ABI_HEADER_SIZE,
                (const uint8_t *)&parsed.info + CYRINX_ABI_HEADER_SIZE,
@@ -344,8 +337,8 @@ cyrinx_abi_status_t cyrinx_diag_bundle_manifest(const uint8_t *data, size_t leng
                             CYRINX_DIAG_BUNDLE_MANIFEST_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    parsed_bundle parsed;
-    cyrinx_abi_status_t status = parse_checked(data, length, false, &parsed);
+    diag_parsed_bundle parsed;
+    cyrinx_abi_status_t status = cyrinx_diag_internal_bundle_parse(data, length, false, &parsed);
     if (status == CYRINX_STATUS_OK) {
         memcpy((uint8_t *)out_manifest + CYRINX_ABI_HEADER_SIZE,
                (const uint8_t *)&parsed.manifest + CYRINX_ABI_HEADER_SIZE,
@@ -359,8 +352,8 @@ cyrinx_abi_status_t cyrinx_diag_bundle_records(const uint8_t *data, size_t lengt
     if (out_offset == NULL || out_length == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    parsed_bundle parsed;
-    cyrinx_abi_status_t status = parse_checked(data, length, false, &parsed);
+    diag_parsed_bundle parsed;
+    cyrinx_abi_status_t status = cyrinx_diag_internal_bundle_parse(data, length, false, &parsed);
     if (status != CYRINX_STATUS_OK) {
         return status;
     }
@@ -377,8 +370,8 @@ cyrinx_abi_status_t cyrinx_diag_bundle_raw(const uint8_t *data, size_t length, u
     if (!cyrinx_abi_accepts(out_info, CYRINX_DIAG_RAW_INFO_V1_SIZE, CYRINX_DIAG_RAW_INFO_ABI_VERSION)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    parsed_bundle parsed;
-    cyrinx_abi_status_t status = parse_checked(data, length, false, &parsed);
+    diag_parsed_bundle parsed;
+    cyrinx_abi_status_t status = cyrinx_diag_internal_bundle_parse(data, length, false, &parsed);
     if (status != CYRINX_STATUS_OK) {
         return status;
     }
@@ -447,6 +440,9 @@ static bool check_source(const cyrinx_diag_bundle_source_t *source,
         }
         out->records_in_bundle += 1u;
         previous = view.sequence;
+    }
+    if (out->records_in_bundle > c->records_drained) {
+        return false; /* counters read before the drain */
     }
     out->last_sequence = previous;
     out->source_id = c->source_id;

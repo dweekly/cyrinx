@@ -95,6 +95,83 @@ import Testing
         #expect(recorder.snapshot().next_sequence == 1)
     }
 
+    /// A session step with one effect: what the input carries and what the effect says it sends.
+    private struct Step {
+        static let message = (0...Int(CYRINX_SESSION_MAX_MESSAGE)).map {
+            UInt8(truncatingIfNeeded: $0 &* 41 &+ 7)
+        }
+        let input: cyrinx_session_input_kind_t
+        let bytes: Int
+        let effect: cyrinx_session_effect_kind_t
+        let length: UInt32
+
+        func record(_ recorder: OpaquePointer) -> cyrinx_abi_status_t {
+            var input = DiagFixture.sessionInput()
+            input.kind = self.input.rawValue
+            input.data_len = UInt64(bytes)
+            var result = DiagFixture.sessionResult()
+            result.effect_count = 1
+            result.effects.0.kind = effect.rawValue
+            result.effects.0.length = length
+            return Self.message.withUnsafeBytes {
+                input.data = $0.baseAddress
+                return cyrinx_diag_record_session_step(recorder, CYRINX_DIAG_TIME_NONE, 0, &input, &result)
+            }
+        }
+    }
+
+    private static let send = CYRINX_SESSION_INPUT_SEND
+    private static let received = CYRINX_SESSION_INPUT_CONTROL_RECEIVED
+    private static let txControl = CYRINX_SESSION_EFFECT_TX_CONTROL
+    private static let txBulk = CYRINX_SESSION_EFFECT_TX_BULK
+
+    /// Steps that carry a message or a bulk frame are recorded up to the session's own limit, as lengths
+    /// and digests.
+    @Test func stepsThatMoveMessagesAreRecorded() throws {
+        let recorder = try Diag.Recorder()
+        let limit = CYRINX_SESSION_MAX_MESSAGE
+        // swiftlint:disable trailing_comma
+        let steps = [
+            Step(input: Self.send, bytes: Int(limit), effect: Self.txBulk, length: limit),
+            Step(input: CYRINX_SESSION_INPUT_BULK_RECEIVED, bytes: 6732, effect: Self.txControl, length: 64),
+            Step(input: Self.received, bytes: 64, effect: Self.txBulk, length: 0),
+        ]
+        // swiftlint:enable trailing_comma
+        for step in steps { #expect(step.record(recorder.pointer) == CYRINX_STATUS_OK, "\(step)") }
+        let bytes = try recorder.drainAll()
+        let records = try Diag.records(bytes)
+        try #require(records.count == steps.count)
+        for (record, step) in zip(records, steps) {
+            var decoded = Diag.prefixed(
+                cyrinx_diag_session_step_record_t(), size: CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE,
+                version: CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION)
+            try #require(Diag.decode(bytes, record, into: &decoded) == CYRINX_STATUS_OK)
+            #expect(decoded.input_data_bytes == UInt64(step.bytes) && decoded.input_data_hashed == 1)
+            #expect(Diag.bytes(decoded.input_data_sha256) == Diag.sha256(Array(Step.message[0..<step.bytes])))
+            #expect(decoded.effects.0.kind == step.effect.rawValue && decoded.effects.0.length == step.length)
+            let hashed = Diag.bytes(decoded.effects.0.control_sha256).contains { $0 != 0 }
+            #expect(hashed == (step.effect == Self.txControl), "a bulk frame's bytes are not in the effect")
+        }
+    }
+
+    /// Every other input and effect keeps the control message limit.
+    @Test func stepsOverTheirLimitRecordNothing() throws {
+        let recorder = try Diag.Recorder()
+        let limit = CYRINX_SESSION_MAX_MESSAGE
+        // swiftlint:disable trailing_comma
+        let steps = [
+            Step(input: Self.send, bytes: Int(limit) + 1, effect: Self.txBulk, length: 1),
+            Step(input: Self.received, bytes: 65, effect: Self.txBulk, length: 1),
+            Step(input: Self.send, bytes: 1, effect: Self.txBulk, length: limit + 1),
+            Step(input: Self.send, bytes: 1, effect: Self.txControl, length: 65),
+        ]
+        // swiftlint:enable trailing_comma
+        for step in steps {
+            #expect(step.record(recorder.pointer) == CYRINX_STATUS_ERR_INVALID_ARGUMENT, "\(step)")
+        }
+        #expect(recorder.snapshot().next_sequence == 1)
+    }
+
     /// The session's rejected version-2 prefixes are shorter than the layouts the effects are read with.
     @Test func shortSessionPrefixesRecordNothing() throws {
         let recorder = try Diag.Recorder()

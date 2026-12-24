@@ -76,7 +76,8 @@ extern "C" {
 /* ---------------- Writing ---------------- */
 
 /* The records drained from one recorder and that recorder's counters, read
- * after the drain. No ABI prefix: it is an element of the array given to the
+ * after the drain: counters that report fewer records drained than are given
+ * here are refused. No ABI prefix: it is an element of the array given to the
  * writer, like cyrinx_diag_route_pair_t. */
 typedef struct cyrinx_diag_bundle_source {
     const uint8_t *records; /* whole records, as cyrinx_diag_recorder_drain wrote them; NULL only with 0 */
