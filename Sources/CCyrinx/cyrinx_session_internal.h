@@ -74,6 +74,7 @@ typedef struct session_messages {
     uint64_t acked[SESSION_SEGMENT_WORDS];  /* reliable: segments the receiver acknowledged */
     uint64_t owed[SESSION_SEGMENT_WORDS];   /* reliable: known repairs no frame has carried since */
     uint32_t repair_next;                   /* repairs are chosen from here on, in turn */
+    uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool acked_since_data;                  /* reliable: an acknowledgement arrived after the last frame */
     bool planned;                           /* the head's plan for this turn is made */

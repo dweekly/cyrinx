@@ -326,8 +326,8 @@ Reliable delivery (C3-22):
   longer of its own and the initiator's) plus three latencies, three control
   airtimes and two ticks.
   Limits: a receipt the sink refuses while closing is not sent again, and a
-  peer that holds the turn past the deadline is not told of the close (it
-  ends by its link timeout). `STOP` stays an immediate close and sends
+  peer that holds the turn past the deadline, or past this endpoint's own
+  link timeout, is not told of the close (it ends by its link timeout). `STOP` stays an immediate close and sends
   nothing: its peer reports unconfirmed.
 - **Checks on every acknowledgement**, before any of it is applied: the live
   association; a message id whose direction bit is ours; the head message,

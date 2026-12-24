@@ -468,6 +468,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             }
         }
         bool fresh = !plan_empty(msg);
+        msg->repair_from = msg->repair_next;
         if (reliable && msg->ack_seen) {
             plan_informed(msg, transfer->segments, &room);
         } else if (reliable) {
@@ -891,6 +892,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
         msg->announce_only = false;
         uint64_t room = slots * transfer->blocks_per_frame;
         memset(msg->plan, 0, sizeof(msg->plan));
+        msg->repair_next = msg->repair_from;
         plan_informed(msg, transfer->segments, &room);
         /* Used up: repairs that did not fit stay owed for the next round
          * (#248 review), which does not ask for the others again. */

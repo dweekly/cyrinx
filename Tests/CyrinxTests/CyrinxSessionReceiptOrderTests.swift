@@ -186,7 +186,7 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
     /// exactly one segment and the order of repairs shows on the air.
     private func oneSegmentRounds(
         _ rounds: UInt32, segments count: Int = 2, dropData: Set<Int>, dropAcks: Set<Int>,
-        slowAck: Int? = nil, slowData: Int? = nil
+        slowAcks: Set<Int> = [], slowData: Int? = nil
     ) throws -> (outcome: UInt32?, segments: [Int]) {
         let link = try MessageLink(seed: 180) { _, config in
             config.frames_per_turn = 1
@@ -198,7 +198,7 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
             frame.sender == 1 && frame.bulk == nil && wireType(frame.bytes) == ackType
         }
         air.deliveryOverride = { index, _ in
-            let slow = isAck(air.frames[index]) && air.frames[...index].filter(isAck).count == slowAck
+            let slow = isAck(air.frames[index]) && slowAcks.contains(air.frames[...index].filter(isAck).count)
             let late =
                 air.frames[index].bulk != nil
                 && air.frames[...index].filter { $0.bulk != nil }.count == slowData
@@ -249,7 +249,7 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
     /// sends segment 0. The next round sends the one that did not fit, not
     /// segment 0 again.
     @Test func aRepairThatDidNotFitGoesNext() throws {
-        let run = try oneSegmentRounds(4, dropData: [1, 2], dropAcks: [1, 3], slowAck: 2)
+        let run = try oneSegmentRounds(4, dropData: [1, 2], dropAcks: [1, 3], slowAcks: [2])
         #expect(run.segments == [0, 1, 0, 1])
         #expect(run.outcome == confirmed)
     }
@@ -257,7 +257,7 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
     /// One acknowledgement asks for each repair once. Segment 0 is sent again
     /// only if a newer one still misses it, so round 5 only asks.
     @Test func anOldAcknowledgementDoesNotAskTwice() throws {
-        let run = try oneSegmentRounds(5, dropData: [1, 2], dropAcks: [1, 3, 4], slowAck: 2)
+        let run = try oneSegmentRounds(5, dropData: [1, 2], dropAcks: [1, 3, 4], slowAcks: [2])
         #expect(run.segments == [0, 1, 0, 1])
         #expect(run.outcome == confirmed)
     }
@@ -267,7 +267,7 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
     /// during round 3's announcement: the last round sends segment 1, not
     /// the repair it had planned.
     @Test func aLateAcknowledgementReplacesTheRepairItConfirms() throws {
-        let run = try oneSegmentRounds(3, dropData: [2], dropAcks: [], slowAck: 2, slowData: 1)
+        let run = try oneSegmentRounds(3, dropData: [2], dropAcks: [], slowAcks: [2], slowData: 1)
         #expect(run.segments == [0, 1, 1])
         #expect(run.outcome == confirmed)
     }
@@ -280,12 +280,20 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
         #expect(run.outcome == confirmed)
     }
 
+    /// The same when every acknowledgement arrives during the next round's
+    /// announcement: the plan it replaces does not use up a turn.
+    @Test func aReplacedPlanDoesNotSkipARepair() throws {
+        let run = try oneSegmentRounds(
+            8, segments: 4, dropData: Set(1...7), dropAcks: [1, 2, 3], slowAcks: Set(4...8))
+        #expect(run.segments == [0, 1, 2, 3, 0, 1, 2, 3])
+    }
+
     /// Must keep working: an acknowledgement for round 1 arrives while round
     /// 2 is under way, and round 2's segment and acknowledgement are lost.
     /// Nothing is listed as displaced, yet round 3 sends the segment that
     /// was never acknowledged.
     @Test func anUnacknowledgedSegmentIsStillSentWhenNothingWasDisplaced() throws {
-        let run = try oneSegmentRounds(3, dropData: [2], dropAcks: [2], slowAck: 1)
+        let run = try oneSegmentRounds(3, dropData: [2], dropAcks: [2], slowAcks: [1])
         #expect(run.segments == [0, 1, 1])
         #expect(run.outcome == confirmed)
     }
