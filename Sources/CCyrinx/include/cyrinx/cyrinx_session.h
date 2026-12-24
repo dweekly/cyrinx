@@ -100,8 +100,12 @@ typedef enum {
     CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
     CYRINX_SESSION_REASON_BLOCK_CONFLICT = 45,     /* inbound: a held block arrived again with other bytes */
     /* Connections (C3-18): */
-    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46 /* the leader's longest lease is shorter than the
-                                                      follower's return time */
+    CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46, /* the leader's longest lease is shorter than the
+                                                       follower's return time */
+    /* A per-step ceiling (CYRINX_SESSION_MAX_EFFECTS or _CHANGES) was reached:
+     * the run failed rather than drop an effect or a change (never expected;
+     * the host status is CYRINX_STATUS_ERR_INTERNAL). */
+    CYRINX_SESSION_REASON_INTERNAL_LIMIT = 47
 } cyrinx_session_reason_t;
 
 /* ---------------- Configuration ---------------- */
@@ -158,7 +162,7 @@ typedef struct cyrinx_session_config {
     /* ---- Version 3: connections, turns and messages (docs/SESSION_ENGINE.md).
      * Durations are ticks, each 1 to CYRINX_SESSION_MAX_DURATION_TICKS. */
     uint64_t turn_lease_ticks;         /* a granted turn's length: a multiple of 256, at most 65280 */
-    uint64_t turn_latency_ticks;       /* bound on frame end to delivery, added before reclaiming */
+    uint64_t turn_latency_ticks;       /* bound on TX_DONE to the peer's decode, sink buffering included */
     uint64_t idle_poll_ticks;          /* initiator: an idle turn is offered this often */
     uint64_t link_timeout_ticks;       /* nothing valid from the peer this long fails the connection */
     uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter */
@@ -177,6 +181,12 @@ typedef struct cyrinx_session_config {
 } cyrinx_session_config_t;
 
 #define CYRINX_SESSION_MAX_DURATION_TICKS (1ull << 40)
+
+/* The longest idle poll any initiator uses (a protocol bound, the same on
+ * every endpoint): a responder refuses a pairing whose link timeout cannot
+ * outlast it (docs/SESSION_ENGINE.md, "Timing"), and create refuses a larger
+ * idle_poll_ticks. */
+#define CYRINX_SESSION_MAX_IDLE_POLL_TICKS 30000u
 
 /* Fill a version-3 configuration with the documented defaults
  * (docs/SESSION_ENGINE.md), including the ABI prefix; random_seed is left 0
@@ -414,6 +424,13 @@ typedef enum {
 #define CYRINX_SESSION_OUTCOME_PARTIAL 4u
 #define CYRINX_SESSION_OUTCOME_FAILED 5u
 #define CYRINX_SESSION_OUTCOME_CANCELLED 6u
+/* Outbound, reliable: the message was sent whole and ended (rounds spent, the
+ * connection ended, or a local DISCONNECT or STOP) with no receipt, no refusal
+ * and no proof of loss. It may or may not have been delivered; the reason says
+ * why it ended. FAILED and PARTIAL need that proof for such a message: an
+ * acknowledgement that names a missing segment and that the receiver composed
+ * after it can have decoded every frame (#220, docs/SESSION_MESSAGES.md). */
+#define CYRINX_SESSION_OUTCOME_UNCONFIRMED 7u
 
 #define CYRINX_SESSION_PEER_SECURITY_CHANGED 1u /* the advertised security mechanism changed */
 #define CYRINX_SESSION_PEER_LIVENESS 2u         /* nothing advertised changed; heard again */
@@ -595,6 +612,14 @@ CYRINX_API cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engi
  * (overflow reached) or is no longer valid. */
 CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_engine_t *session,
                                                          uint64_t cursor, cyrinx_session_event_t *out_event);
+
+/* Test hook: lower the per-step ceilings on effects (1 to
+ * CYRINX_SESSION_MAX_EFFECTS) and changes per commit (1 to
+ * CYRINX_SESSION_MAX_CHANGES), 0 restoring each, so a test can reach the
+ * INTERNAL_LIMIT failure the full ceilings are designed never to reach.
+ * Applications never call it. Reaching a ceiling restores both. */
+CYRINX_API cyrinx_abi_status_t cyrinx_session_set_output_limits(cyrinx_session_engine_t *session,
+                                                                uint32_t max_effects, uint32_t max_changes);
 
 /* Copy the bytes of the bulk frame in flight, the TX_BULK effect with this
  * epoch and token, into out[0..capacity); *out_length receives the effect's

@@ -36,6 +36,7 @@ struct JoinedLinkChatTests {
         #expect(LinkConstants.outcomePartial == CYRINX_LINK_OUTCOME_PARTIAL)
         #expect(LinkConstants.outcomeFailed == CYRINX_LINK_OUTCOME_FAILED)
         #expect(LinkConstants.outcomeCancelled == CYRINX_LINK_OUTCOME_CANCELLED)
+        #expect(LinkConstants.outcomeUnconfirmed == CYRINX_LINK_OUTCOME_UNCONFIRMED)
         #expect(LinkConstants.lifecycleStopped == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue)
         #expect(LinkConstants.lifecycleFailed == CYRINX_SESSION_LIFECYCLE_FAILED.rawValue)
         #expect(LinkConstants.reasonName(CYRINX_LINK_REASON_TIMEOUT) == "timeout")

@@ -37,8 +37,10 @@ class LinkCodesTest {
             "CYRINX_LINK_OUTCOME_PARTIAL" to LinkCodes.OUTCOME_PARTIAL,
             "CYRINX_LINK_OUTCOME_FAILED" to LinkCodes.OUTCOME_FAILED,
             "CYRINX_LINK_OUTCOME_CANCELLED" to LinkCodes.OUTCOME_CANCELLED,
+            "CYRINX_LINK_OUTCOME_UNCONFIRMED" to LinkCodes.OUTCOME_UNCONFIRMED,
         )
         for ((name, value) in mirrored) assertEquals(name, header[name], value)
+        assertEquals("unconfirmed", LinkCodes.outcomeName(LinkCodes.OUTCOME_UNCONFIRMED))
         assertEquals(header["CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED"], LinkCodes.OUTCOME_RECEIPT_CONFIRMED)
         assertEquals("timeout", LinkCodes.reasonName(header.getValue("CYRINX_LINK_REASON_TIMEOUT")))
         assertEquals("queueFull", LinkCodes.reasonName(header.getValue("CYRINX_LINK_REASON_QUEUE_FULL")))

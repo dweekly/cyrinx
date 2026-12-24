@@ -124,6 +124,9 @@ final class FakeWire: Sendable {
         var starts = 0
         var stops = 0
         var relinquishes = 0
+        /// Notice bits the device posts from inside `stop()`, as a session observer might while
+        /// the link shuts down.
+        var postOnStop: UInt32 = 0
         var lastRoute: StreamAudioRoute?
         var latency: StreamAudioLatency?
     }
@@ -180,10 +183,12 @@ final class FakeAudioDevice: StreamAudioDevice {
     }
 
     func stop() {
-        wire.state.withLock {
-            $0.stops += 1
-            $0.bridgeAddress = nil
+        let bits = wire.state.withLock { state -> UInt32 in
+            state.stops += 1
+            state.bridgeAddress = nil
+            return state.postOnStop
         }
+        if bits != 0 { wire.post(bits) }
     }
 }
 

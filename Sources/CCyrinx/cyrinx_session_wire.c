@@ -142,8 +142,9 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
     out->target = get32(data + 6);
     out->association = get24(data + 10);
     out->timing = data[13];
-    return out->timing != 0 && out->sender != 0 && out->target != 0 && out->sender != out->target &&
-           out->association != 0;
+    /* Timing 0 is valid only in an acceptance, where it refuses the pairing. */
+    return (out->timing != 0 || type == SESSION_WIRE_ASSOC_ACCEPT) && out->sender != 0 && out->target != 0 &&
+           out->sender != out->target && out->association != 0;
 }
 
 /* Turn grant, turn return or close, 16 bytes, beacon class:

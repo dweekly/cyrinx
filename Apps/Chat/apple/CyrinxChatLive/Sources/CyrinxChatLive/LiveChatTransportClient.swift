@@ -472,6 +472,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         switch e.outcome {
         case LinkConstants.outcomePartial: return "partial"
         case LinkConstants.outcomeCancelled: return "cancelled"
+        case LinkConstants.outcomeUnconfirmed: return "unconfirmed"
         case LinkConstants.outcomeBestEffortComplete: return "noAcknowledgment"
         default:
             // No receipt in time, or none after every retransmission round the link allows.
@@ -487,6 +488,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         case 4: return "partial"
         case 5: return "failed"
         case 6: return "cancelled"
+        case 7: return "unconfirmed"
         default: return "outcome\(outcome)"
         }
     }
