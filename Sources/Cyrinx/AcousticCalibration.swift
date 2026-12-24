@@ -195,7 +195,7 @@ public final class AcousticCalibration: Sendable {
                     let thd = measuredTHD(
                         samples: samples, sampleRate: sampleRate, fundamentalHz: fundamentalHz)
                 else {
-                    print("[AcousticCalibration] Test Gain: \(g) | not measured, skipped")
+                    print("[AcousticCalibration] Test Gain: \(g) | not measured, left out")
                     continue
                 }
                 let formattedTHD = String(format: "%.2f", thd)
