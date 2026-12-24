@@ -159,8 +159,8 @@
       connected, and today a short text takes nearly as long. There are two reasons:
     </p>
     <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and with today’s default settings every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but in simulation takes 30 to 45 to be confirmed. A faster setting, off by default so far, was <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">tried on 24 December</a> between two phones lying still in a quiet garage. From a cold start, a 40-byte text each way was confirmed after about 13 seconds, against 58 with the default (medians of 6 starts each). In a conversation under way, a text was confirmed about 3 seconds after sending.</li>
-      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, that leaves at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and with today’s default settings every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but in simulation takes 30 to 45 to be confirmed. A faster setting, off by default so far, was <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">tried on 24 December</a> between two phones lying still in a quiet garage. A 40-byte text each way was confirmed about 12 seconds after the second phone started, against 58 with the default (medians of 6 starts each, at half volume). In a conversation with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.</li>
+      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
     </ul>
     <p>
       The picture and contact card times come from a simulation without echo or noise, so expect
@@ -193,7 +193,7 @@
   </div>
 
   <figure class="signal-figure">
-    <svg class="signal-wide" viewBox="-2 0 1124 284" role="img" aria-label="Data is cut into blocks and spread across many tones of equal strength. A laptop speaker plays them. The phone hears the direct sound and an echo from a wall a little later. Together they make some tones weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
+    <svg class="signal-wide" viewBox="-2 0 1124 284" role="img" aria-label="Data is cut into blocks and spread across many tones, drawn here as equally strong. A laptop speaker plays them. Each phone microphone hears the direct sound and, a little later, an echo from a wall. The two add up for some tones and cancel for others, so some arrive weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
       <defs>
       <marker id="fw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0L8 4L0 8z" fill="var(--ink)"/>
@@ -202,7 +202,7 @@
       <path d="M0 0L8 4L0 8z" fill="var(--violet)"/>
       </marker>
       <marker id="fwa" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0L8 4L0 8z" fill="var(--amber)"/>
+      <path d="M0 0L8 4L0 8z" fill="var(--ink-soft)"/>
       </marker>
       </defs>
       <text x="0" y="24" text-anchor="start" class="h">Your data, cut into blocks</text>
@@ -262,11 +262,11 @@
       <path d="M415.8 211.0A14 14 0 0 1 415.8 229.0" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M423.5 204.6A24 24 0 0 1 423.5 235.4" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M431.2 198.2A34 34 0 0 1 431.2 241.8" fill="none" stroke="var(--violet)" stroke-width="2"/>
-      <path d="M449 218L754 206" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fwv)"/>
-      <path d="M439 186L601.5 45L754 174" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fwa)"/>
-      <text x="601.5" y="232" text-anchor="middle">direct sound</text>
-      <text x="601.5" y="114" text-anchor="middle">an echo</text>
-      <text x="601.5" y="131" text-anchor="middle" class="s">arrives a little later</text>
+      <path d="M449 218L756 180" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fwv)"/>
+      <path d="M439 186L602.5 45L756 170" fill="none" stroke="var(--ink-soft)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fwa)"/>
+      <text x="602.5" y="232" text-anchor="middle">direct sound</text>
+      <text x="602.5" y="114" text-anchor="middle">an echo</text>
+      <text x="602.5" y="131" text-anchor="middle" class="s">arrives a little later</text>
       <text x="296" y="32" text-anchor="start" class="s">a wall or ceiling</text>
       <text x="358" y="266" text-anchor="middle">laptop speaker</text>
       <text x="824" y="266" text-anchor="end">phone microphones</text>
@@ -318,7 +318,7 @@
       <path d="M1096.8 55.2l4 5l8-9" fill="none" stroke="var(--green)" stroke-width="2"/>
       <text x="886" y="90.3333" text-anchor="start" class="s">a block that fails is reported as lost</text>
       </svg>
-    <svg class="signal-narrow" viewBox="-2 0 344 876" role="img" aria-label="Data is cut into blocks and spread across many tones of equal strength. A laptop speaker plays them. The phone hears the direct sound and an echo from a wall a little later. Together they make some tones weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
+    <svg class="signal-narrow" viewBox="-2 0 344 876" role="img" aria-label="Data is cut into blocks and spread across many tones, drawn here as equally strong. A laptop speaker plays them. Each phone microphone hears the direct sound and, a little later, an echo from a wall. The two add up for some tones and cancel for others, so some arrive weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
       <defs>
       <marker id="fn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0L8 4L0 8z" fill="var(--ink)"/>
@@ -327,7 +327,7 @@
       <path d="M0 0L8 4L0 8z" fill="var(--violet)"/>
       </marker>
       <marker id="fna" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0L8 4L0 8z" fill="var(--amber)"/>
+      <path d="M0 0L8 4L0 8z" fill="var(--ink-soft)"/>
       </marker>
       </defs>
       <text x="0" y="16" text-anchor="start" class="h">Your data, cut into blocks</text>
@@ -387,9 +387,9 @@
       <path d="M119.8 495.0A14 14 0 0 1 119.8 513.0" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M127.5 488.6A24 24 0 0 1 127.5 519.4" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M135.2 482.2A34 34 0 0 1 135.2 525.8" fill="none" stroke="var(--violet)" stroke-width="2"/>
-      <path d="M153 502L270 490" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fnv)"/>
-      <path d="M143 470L211.5 329L270 458" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fna)"/>
-      <text x="211.5" y="516" text-anchor="middle">direct sound</text>
+      <path d="M153 502L272 464" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fnv)"/>
+      <path d="M143 470L212.5 329L272 454" fill="none" stroke="var(--ink-soft)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fna)"/>
+      <text x="212.5" y="516" text-anchor="middle">direct sound</text>
       <text x="0" y="360" text-anchor="start">an echo</text>
       <text x="0" y="377" text-anchor="start" class="s">arrives a little later</text>
       <text x="0" y="316" text-anchor="start" class="s">a wall or ceiling</text>
@@ -606,16 +606,16 @@
 let messenger = SoundMessenger()
 try await messenger.start()
 
-var cardSent = false
+var partner: SoundMessenger.Connection?
 for await event in messenger.events {
     switch event {
-    case .connected(let connection):
-        if !cardSent {
-            cardSent = true
-            try await messenger.send(
-                myCard, on: connection)
-        }
-    case .received(let message, _):
+    case .connected(let connection)
+        where partner == nil:
+        try await messenger.send(
+            myCard, on: connection)
+        partner = connection
+    case .received(let message, let from)
+        where from == partner:
         show(message)
     case .sent(_, let outcome):
         // delivered, notDelivered,
@@ -627,8 +627,8 @@ for await event in messenger.events {
       <p class="code-note">
         The library opens the microphone and speaker, finds the other device and
         connects. The same calls exist in Kotlin for Android. <code>show</code>
-        and <code>tell</code> are yours to write. The guide adds permissions and
-        how to stop.
+        and <code>tell</code> are yours to write. The guide adds permissions,
+        errors and how to stop.
       </p>
     </article>
 
@@ -650,7 +650,7 @@ for await event in messenger.events {
       <h3>Know before you ship</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
-        <li>It connects to any device nearby that runs Cyrinx, and nothing proves whose it is, so ask before you save anything</li>
+        <li>It connects to any device nearby that uses Cyrinx with the same settings, and nothing proves whose it is, so ask before you save anything</li>
         <li>It is on the main branch, not in a release, and can change</li>
         <li>On Android you build it from source: there is no package to download</li>
       </ul>

@@ -102,6 +102,22 @@ come before `send` has returned to you.
 `notDelivered` with the reason `refused` can mean that the other device has too many unread messages, or that
 it gave up on putting this one together. The link cannot tell the two apart yet.
 
+### When a call is refused
+
+`start` and `send` throw. A refused message was not sent and gets no `sent` event.
+
+| Swift | Kotlin | What to do |
+|---|---|---|
+| `SendError.notConnected` | `NOT_CONNECTED` | That connection has ended, or you are stopping. Wait for the next `connected` |
+| `SendError.empty`, `tooLong` | `EMPTY`, `TOO_LONG` | Send 1 to `maxMessageBytes` bytes (32,768 unless you change it on both devices, at most 65,536) |
+| `SendError.tooManyWaiting` | `TOO_MANY_WAITING` | Wait for a `sent` event |
+| `SendError.duplicateID` | `DUPLICATE_ID` | Make a new `SendID` for each message |
+| `StartError.microphoneRefused` | `MICROPHONE_REFUSED` | Ask the person to allow the microphone |
+| `StartError.soundUnavailable` | `SOUND_UNAVAILABLE` | The microphone or speaker can't be opened as needed; the message says why |
+| `StartError.alreadyStarted` | `ALREADY_STARTED` | Make a new messenger |
+| `StartError.notSupportedHere` | `NOT_SUPPORTED_HERE` | An iPhone, or Android 8 or older |
+| `StartError.invalidConfiguration` | `INVALID_CONFIGURATION` | `maxMessageBytes` is out of range |
+
 ### Stopping
 
 `stop()` first tries to say goodbye, and to deliver a confirmation that the other device may still be waiting
@@ -128,8 +144,9 @@ cancelled, the stopping still goes on.
 ## On a Mac
 
 - macOS 13 or newer, and a microphone and speaker that run at 48,000 samples a second.
-- `NSMicrophoneUsageDescription` in `Info.plist`. A sandboxed app also needs the
-  `com.apple.security.device.audio-input` entitlement.
+- `NSMicrophoneUsageDescription` in `Info.plist`, and Xcode's Audio Input box: under App Sandbox it is the
+  `com.apple.security.device.microphone` entitlement, under Hardened Runtime
+  `com.apple.security.device.audio-input`.
 - Call `start()` after the person chose to use sound: it asks for the microphone if the app has not yet.
 
 On an iPhone the library compiles, and `start` throws `notSupportedHere`, because live sound there is not
