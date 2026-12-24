@@ -15,7 +15,7 @@
     ///
     /// Keys: CYRINX_TX_PROFILE (14, what phones send); CYRINX_RX_PROFILE (12, what Macs send) and
     /// CYRINX_SECOND_RX_PROFILE (14), both listened for. Naming the first alone means that one
-    /// only. CYRINX_BEARER (frame, or mfsk for a control bearer of its own) and CYRINX_GEOMETRY
+    /// only. CYRINX_BEARER (default, frame, or mfsk for a control bearer of its own) and CYRINX_GEOMETRY
     /// (its number in cyrinx_control.h, 4 for the compact one; 0, the default, keeps the link's
     /// own); both ends need the same. CYRINX_SEED, CYRINX_SPEAKERS, CYRINX_CAPTURE, CYRINX_MIC, CYRINX_PATTERN,
     /// CYRINX_LINGER (6 s after the message each way ended), CYRINX_OUT. Outputs in Documents:
@@ -90,9 +90,10 @@
             let secondRx: UInt32 = try StreamCommands.integer(
                 env, "CYRINX_SECOND_RX_PROFILE", default: env["CYRINX_RX_PROFILE"] == nil ? 14 : 0)
             let geometry: UInt32 = try StreamCommands.integer(env, "CYRINX_GEOMETRY", default: 0)
-            let bearer = env["CYRINX_BEARER"] ?? "frame"
-            guard ["frame", "mfsk"].contains(bearer), geometry == 0 || bearer == "mfsk" else {
-                throw StreamCommands.Failure("CYRINX_BEARER frame|mfsk; CYRINX_GEOMETRY needs mfsk")
+            let bearer = env["CYRINX_BEARER"] ?? "default"  // what the library selects
+            guard ["default", "frame", "mfsk"].contains(bearer), geometry == 0 || bearer == "mfsk" else {
+                throw StreamCommands.Failure(
+                    "CYRINX_BEARER default|frame|mfsk; CYRINX_GEOMETRY needs mfsk")
             }
             var seed: UInt64 = try StreamCommands.integer(env, "CYRINX_SEED", default: 0)
             if seed == 0 {
@@ -108,6 +109,7 @@
             var configuration = config(
                 tx: tx, rx: rx, secondRx: secondRx, channels: route.captureChannels.count, seed: seed)
             if bearer == "mfsk" { configuration.bearer = CYRINX_LINK_BEARER_MFSK }
+            if bearer == "frame" { configuration.bearer = CYRINX_LINK_BEARER_FRAME }
             if geometry != 0 { configuration.control_geometry = geometry }
             let flags = env["CYRINX_BEST_EFFORT"] == "1" ? CYRINX_LINK_SEND_BEST_EFFORT : 0
             let endpoint = try LinkEndpoint(
