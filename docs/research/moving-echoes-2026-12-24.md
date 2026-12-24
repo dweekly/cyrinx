@@ -16,8 +16,9 @@ does to the modem, using made-up echoes on a computer.
   10 cm/s when the direct sound and echo moved alike, and failed at 30 cm/s, a slow walk.
 - **Small swaying was fine.** An echo swaying by about 1.6 mm each way, once a second, cost
   the desk profiles nothing. At about 5 mm, all but the narrow QPSK profile lost some frames.
-- **The timing rule merged in PR 231 held up.** It decoded nearly every frame that the best
-  possible timing did. Lowering its threshold further gained almost nothing here.
+- **The timing rule merged in PR 231 held up.** It decoded all but two of the 1,060 frames that
+  decoded when the receiver was told which arrival to use. Lowering its threshold further gained
+  almost nothing here.
 - **The streaming receiver can report an empty frame before the real one**, when a faint
   sound arrives more than about 11 ms before the main one. The real frame still followed.
 - **A separate defect was found and fixed in our analysis scripts.** They cut the direct sound
@@ -59,10 +60,8 @@ Whole frames out of 15 (five echo strengths, three seeds) when only the echo len
 The loss is set mostly by the echo's strength, and hardly by its speed from 3 mm/s to
 300 mm/s. At 3 mm/s an echo's length changes by about 12 mm over a four-second frame: about a
 third of a wavelength at 10 kHz and two thirds at 20 kHz, taking sound as 343 m/s.
-That fits this explanation, **which is an inference and was not isolated**: the receiver
-estimates the channel once and holds it through the frame, so an echo that has since changed
-phase becomes interference at its own strength. If so, a receiver that tracks the channel
-within the frame, or shorter frames, should help. Neither was tried.
+The cause is that **the receiver measures the channel once and holds it through the frame**. The
+next section tests that directly.
 
 Every failure was attributed to movement: 718 of 2,100 conditions lost data, and each
 decoded once its movement was removed. All conditions without movement decoded.
@@ -82,10 +81,24 @@ Profile 2 uses the released receiver, so its row shows a possible gain. This is 
 switching it: these conditions are not a sample of real rooms, and profile 2 is registered
 with that receiver.
 
+## Why: one measurement of the channel per frame
+
+[`step_change.py`](../../scratch/sim/step_change.py) moves the echo once, in a single 10 ms step,
+and changes only when that happens. Blocks decoded for profile 12 with the echo at 0.6 of the
+direct sound, clock-corrected receiver (SIMULATED):
+
+@STEPS@
+
+The echo ends up in the same place in every row. Moving before the training symbols costs nothing;
+moving just after them breaks the frame. The pilots inside the frame are used for one phase and one
+phase slope per symbol, which cannot follow an echo that moves relative to the direct sound.
+
 ## Timing rules
 
 Each rule picks a frame start by accepting an earlier arrival that is at least some fraction
-of the strongest. "Best timing" is told the answer. At 10 dB no rule decoded a whole 16-QAM
+of the strongest. "Best arrival" is told where both arrivals are and keeps the better decode. It is
+not an upper limit: a review tried about 25 starts on each of the 284 conditions it did not fully
+decode, and 17 more decoded. At 10 dB no rule decoded a whole 16-QAM
 frame (profile 12), and a first pass at 0 dB decoded nothing on any profile, so 0 dB was
 dropped (SIMULATED):
 
@@ -97,12 +110,12 @@ dropped (SIMULATED):
 | 0.25 | 387 | 54.3% | 672 | 100.0% |
 | 0.15 | 387 | 56.1% | 672 | 100.0% |
 | two-candidate | 388 | 56.2% | 672 | 100.0% |
-| best timing | 388 | 56.9% | 672 | 100.0% |
+| best arrival | 388 | 56.9% | 672 | 100.0% |
 | streaming 0.35 | 387 | 52.5% | 671 | 100.0% |
 
 - Always taking the strongest arrival lost frames that every rule with an earlier-arrival
   search kept. This supports PR 231's change.
-- 0.35 lost two whole frames that "best timing" kept. Lowering the threshold to 0.15 lost no
+- 0.35 lost two whole frames that "best arrival" kept. Lowering the threshold to 0.15 lost no
   whole frame that 0.35 kept, and cost blocks in 7 of 1,344 conditions. But this channel has
   no reverberant build-up or impulsive noise ahead of the direct sound, which is where a low
   threshold would be expected to fail. These rows are therefore not a reason to lower it.
@@ -156,7 +169,7 @@ rerun.
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 ```
 
-The smallest failures and their surviving neighbours are tests, in
+Small failures and their surviving neighbours are tests, in
 [`cases.json`](../../scratch/sim/cases.json). Each row file's first line holds a hash of the C
 core and tester that wrote it.
 

@@ -244,8 +244,13 @@ attenuation went from 2 to 50 of 100, while run 1 at 0 dB went from 69 to 52. No
 D-CSS trial changed, no synthetic cell changed, and false acquisitions stayed at
 zero.
 
-Trial records in three phone-to-Mac cells also changed, with one more beacon
-delivered. Why, and why the 2.5 ft run 1 cells got worse, was not investigated.
-The rerun used macOS and Python 3.15.2 where run 4 used Linux and Python 3.12.3,
-and the old code was not rerun beside it, so a platform effect is not fully
-excluded.
+The changes have two causes, separated afterwards on the same Mac. Rerunning the
+old 5 ms window there matched all 5,060 of run 4's MFSK trials in the measured
+cells, so none of this is a platform effect. The longer window also starts each
+frame 2,160 samples (45 ms) later against the same noise and chunk boundaries.
+Padding the old channels with 45 ms of silence reproduces the changes at
+`rotated-run1` (77 to 81 and 64 to 53) and in the phone-to-Mac cell, so **the
+one cell that went from fail to pass owes it to that shift, not to recovered
+sound**. It does not reproduce the 2.5 ft changes (69 to 67 and 2 to 1 with
+silence; 52 and 50 with the restored sound), which do come from the arrivals the
+crop had removed.
