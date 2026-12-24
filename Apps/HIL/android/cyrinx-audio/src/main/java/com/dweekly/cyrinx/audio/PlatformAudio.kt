@@ -208,7 +208,7 @@ data class RenderRequest(
 ) {
     init {
         require(bufferMultiple >= 1) { "bufferMultiple must be at least 1" }
-        require(maxBufferMultiple >= bufferMultiple) { "maxBufferMultiple must be at least bufferMultiple" }
+        require(maxBufferMultiple in bufferMultiple..64) { "maxBufferMultiple must be bufferMultiple to 64" }
     }
 }
 

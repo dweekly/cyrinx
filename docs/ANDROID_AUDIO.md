@@ -135,14 +135,15 @@ are recorded.
 Sound handed to `AudioTrack` waits behind what is already queued, so the queue's length is
 delay in every exchange. `RenderRequest.bufferMultiple` sets it in units of
 `AudioTrack.getMinBufferSize`; `maxBufferMultiple` sets the space allocated. The queue starts
-at 2 times the minimum. When `underrunCount` has risen since the last write, the limit goes up
-by one minimum (`PlaybackQueue`), up to 4 times, and the adapter never lowers it again on the
-same track. Android itself may lengthen it on a new route. Writes are 480 frames (10 ms).
+at 2 times the minimum. When `underrunCount` has risen since the last write, the adapter asks
+for one minimum more (`PlaybackQueue`), up to 4 times, and it never asks for less on the same
+track. Android may grant another size or refuse, and may lengthen the queue itself on a new
+route. Writes are 480 frames (10 ms) by default.
 
-The track asks for `PERFORMANCE_MODE_LOW_LATENCY`. Without a request, Android puts a media track
-with a long buffer on its power-saving output, which adds delay of its own. The request is a
-hint: on some routes or devices it is not granted, and `performance_mode` in `describe()` says
-what was.
+The track asks for `PERFORMANCE_MODE_LOW_LATENCY`. Without a request, Android can put a media
+track with a long buffer on a power-saving output, which adds delay of its own; both test phones
+did. The request is a hint: on some routes or devices it is not granted, and `performance_mode`
+in `describe()` says what was.
 
 `describe()` reports the minimum, the limit at the start and now, the allocated space, how often
 the limit was raised, the underruns and the performance mode. `link` writes this under `render`
@@ -171,6 +172,8 @@ it plays, passed with 0 underruns and an unchanged queue over about 110 to 120 s
 The delay in them was 285 ms on the Pixel and 209 ms on the Moto (medians of 3), against 437 and
 483 ms with the old queue. From finding each other to the second receipt took 55.3 to 55.5 s,
 against 56.3 to 56.5 s in five exchanges with the old queue and the same signals.
+In each, the Pixel also counted one damaged frame. The one examined was the Moto's last
+transmission, cut off when its run ended, after both receipts.
 
 One time the minimum also played without a gap in these runs, and would save about 80 ms more.
 It is not the default, because it has one run per phone and none with the phone decoding too.

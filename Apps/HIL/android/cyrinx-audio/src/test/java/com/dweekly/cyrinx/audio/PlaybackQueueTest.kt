@@ -117,5 +117,6 @@ class PlaybackQueueTest {
         assertEquals(4, request.maxBufferMultiple)
         assertEquals("AudioTrack.PERFORMANCE_MODE_LOW_LATENCY", 1, request.performanceMode)
         assertThrows(IllegalArgumentException::class.java) { request.copy(maxBufferMultiple = 1) }
+        assertThrows(IllegalArgumentException::class.java) { request.copy(maxBufferMultiple = 65) }
     }
 }
