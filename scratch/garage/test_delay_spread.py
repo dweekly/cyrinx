@@ -13,6 +13,7 @@ import sys
 
 import numpy as np
 import pytest
+from scipy.signal import fftconvolve
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(
@@ -114,6 +115,24 @@ def test_a_recording_that_ended_early_says_so():
     acq = acquire.deconvolve(captured, inv, SR, horizon_ms=250.0)
     assert acq.support == acquire.SUPPORT_RECORDING_ENDED_EARLY
     assert not acq.covers_requested_horizon
+
+
+def test_a_channel_keeps_a_direct_arrival_ahead_of_a_louder_echo():
+    """The Mac-to-Pixel case: the direct sound 10 ms before an echo that is louder.
+
+    The default crop starts 5 ms before the echo and loses it; a decay reading, which starts at
+    the strongest tap, is the same either way.
+    """
+    x, inv = F.make_ess(dur=0.5)
+    taps = channel([(20.0, 0.7), (30.0, 1.0)])
+    captured = np.concatenate([fftconvolve(x, taps)[: len(x) + SR // 2], np.zeros(SR // 10)])
+    short = acquire.deconvolve(captured, inv, SR, horizon_ms=250.0)
+    kept = acquire.deconvolve(captured, inv, SR, horizon_ms=250.0, pre_tap_ms=acquire.CHANNEL_PRE_TAP_MS)
+    lead = int(0.010 * SR)
+    assert short.peak_idx < lead, "the default crop is expected to drop it"
+    direct, echo = kept.ir[kept.peak_idx - lead], kept.ir[kept.peak_idx]
+    assert direct / echo == pytest.approx(0.7, abs=0.01)
+    assert np.array_equal(kept.tail, short.tail)
 
 
 # --- 4, 5: the diffuse case the method exists for ---------------------------

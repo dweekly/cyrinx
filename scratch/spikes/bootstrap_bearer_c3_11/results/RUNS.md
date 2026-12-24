@@ -216,3 +216,15 @@ resume option and are not retained; neither reached a decision.
 - None in the hypothesis, candidates, channels, cells, metrics, thresholds,
   decision rule, seeds or stop condition. The room-tone, interferer, clock and
   ladder fixes bring the harness to what the preregistration states.
+
+### Harness defect found after run 4 (2026-12-24)
+
+The measured channels were cut 5 ms before their strongest arrival
+(`acquire.PRE_TAP_MS`). In three of the five Mac-to-phone channels an arrival 8.6
+to 9.1 ms earlier, 0.78 to 1.3 times as strong, was therefore missing from every
+run logged above. None of the four phone-to-Mac channels showed one. The harness
+now keeps 50 ms (`acquire.CHANNEL_PRE_TAP_MS`), so a rerun will not reproduce run
+4's measured Mac-to-phone rows. It has not been rerun, and whether the decision
+would change is unknown. Comparison 2 used the same channels for development; its
+scoring channels are estimated separately, with about 21 ms kept before the main
+tap.

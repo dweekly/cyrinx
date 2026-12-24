@@ -96,4 +96,6 @@ fi
 run_suite scratch/spikes/bootstrap_bearer_c3_11
 # Comparison 2 (control frame) builds the C core from this checkout itself; synthetic channels only.
 CYRINX_C2_CORE_PATH='' run_suite scratch/spikes/control_frame_c2
+# The synthetic-channel tester builds an instrumented copy of the C core itself.
+CYRINX_SIM_CORE_PATH='' run_suite scratch/sim
 echo "Research suites passed with no test skipped."

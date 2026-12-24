@@ -42,7 +42,7 @@ PPM_SET = (-60, -30, -8, 0, 8, 30, 60)
 MASTER_SEED = 2026113011
 ARTIFACTS = os.environ.get("CYRINX_GARAGE_ARTIFACTS", os.path.expanduser("~/dev/cyrinx-artifacts/garage"))
 RESULTS = os.path.join(HERE, "results")
-CACHE = os.environ.get("CYRINX_C3_11_CACHE", os.path.join("/tmp", "cyrinx-c3-11-channels.npz"))
+CACHE = os.environ.get("CYRINX_C3_11_CACHE", os.path.join("/tmp", "cyrinx-c3-11-channels-pre50.npz"))
 IR_HORIZON_MS = 500.0
 
 CONFIGS = ("dcss-legacy-band", "dcss-in-band", "mfsk")
@@ -153,7 +153,8 @@ def build_channel_cache(path=None):
             cap = np.asarray(cap, float)
             if not np.any(cap):
                 continue
-            acq = acquire.deconvolve(cap, inv, SR, horizon_ms=IR_HORIZON_MS)
+            acq = acquire.deconvolve(cap, inv, SR, horizon_ms=IR_HORIZON_MS,
+                                     pre_tap_ms=acquire.CHANNEL_PRE_TAP_MS)
             key = f"{short}-{link}"
             arrays[f"ir:{key}"] = acq.ir
             arrays[f"tone:{key}"] = np.asarray(tone, float)

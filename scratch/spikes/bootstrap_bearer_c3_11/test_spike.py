@@ -1,5 +1,6 @@
 """Deterministic tests for the C3-11 bootstrap bearer harness. No artifacts or hardware needed."""
 
+import functools
 import json
 import math
 import os
@@ -375,3 +376,26 @@ def test_coverage_counts_the_frozen_links_not_the_scheduled_ones(monkeypatch):
     for name in spike.CONFIGS:
         e = d["per_config"][name]
         assert e["E3"] == e["E5"] == e["E1"] == "untested" and e["E4"] is True, name
+
+
+def test_a_measured_channel_keeps_sound_that_arrives_before_the_loudest_echo(tmp_path, monkeypatch):
+    """Until 2026-12-24 the cache kept 5 ms before the strongest arrival, which cut the direct sound
+    from three of the five Mac-to-phone channels (results/RUNS.md)."""
+    import freqresp
+    from scipy.signal import fftconvolve
+    short_sweep = functools.partial(freqresp.make_ess, dur=0.5)   # the retained captures use 6 s
+    monkeypatch.setattr(freqresp, "make_ess", short_sweep)
+    sweep, _ = short_sweep(amp=freqresp.AMP)
+    lead = int(0.010 * spike.SR)
+    taps = np.zeros(spike.SR)
+    taps[2000], taps[2000 + lead] = 0.7, 1.0
+    heard = np.concatenate([fftconvolve(sweep, taps), np.zeros(1000)])
+    np.savez(tmp_path / "cc.npz", mac_to_phone_capture_all_mics=np.stack([heard, heard], axis=1),
+             phone_to_mac_capture=np.zeros(10), mac_to_phone_tone_all_mics=np.ones((10, 2)),
+             phone_to_mac_tone=np.ones(10))
+    monkeypatch.setattr(spike, "ARTIFACTS", str(tmp_path))
+    monkeypatch.setattr(spike, "CROSSCAL", ["cc"])
+    cached = np.load(spike.build_channel_cache(str(tmp_path / "ch.npz")))
+    (link, meta), = json.loads(str(cached["meta"])).items()
+    ir, tap = cached[f"ir:{link}"], meta["main_tap"]
+    assert abs(ir[tap - lead] / ir[tap] - 0.7) < 0.01
