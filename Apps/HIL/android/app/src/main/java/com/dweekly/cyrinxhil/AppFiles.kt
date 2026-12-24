@@ -19,6 +19,20 @@ object AppFiles {
     }
 
     /**
+     * The name of a link run whose files (`<name>.events.jsonl`, `<name>.summary.json`,
+     * `<name>.received-<n>.bin`) do not exist yet. A name used before is refused: a message or summary
+     * the earlier run left would read as this one's.
+     */
+    fun unusedRun(base: File, name: String): String {
+        val run = resolve(base, name)
+        val used = Regex(Regex.escape(run.name) + """\.(events\.jsonl|summary\.json|received-\d+\.bin)""")
+        val files = requireNotNull(run.parentFile?.list()) { "cannot list the directory of $name" }
+        val left = files.firstOrNull { used.matches(it) }
+        require(left == null) { "out_name $name was used by an earlier run ($left exists); give each run a new one" }
+        return name
+    }
+
+    /**
      * An input file for an automation command: a name inside [base], an absolute path inside
      * [base], or a file under [staging], where `adb push` leaves files. Ordinary apps cannot
      * write to `/data/local/tmp`, so a file there came from the bench computer. Links are

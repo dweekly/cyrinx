@@ -97,7 +97,7 @@ versions.
   `failed(partial)` when a loss is proven and some segments were acknowledged, and otherwise
   `failed(noAcknowledgment)`. A receiver acknowledges in its next turn, so an
   end that stops sooner makes its peer report a delivered message as
-  unconfirmed (issue #205); the bench lingers 45 s for this.
+  unconfirmed (issue #205); the bench lingers for this: 45 s on a Mac, 90 s on Android.
 - `peerLost` does not end the connection: the link has no liveness check.
 - `disconnect()` stops the link (the contract's terminal disconnect); the link
   sends nothing on stop, so the peer's connection stays up until its own
@@ -178,7 +178,11 @@ once both show connected.
 App-only launch arguments (not in `CONTRACT.md` 5's registry):
 `chat.speakers` (Mac), and for the bench `chat.live.sendText`,
 `chat.live.result` (Mac: a path; Android: a file name in the app's files
-directory) and `chat.live.seconds`.
+directory) and `chat.live.seconds`. On Android the bench can also send
+`chat.live.sendCard` (`1`: a made-up contact card) and
+`chat.live.sendPicture` (a picture's file name in the same directory), one
+after the other, and waits for `chat.live.expect` things to arrive (default
+1). Its result then lists when each was asked for, seen and ended.
 
 ## What should change elsewhere
 

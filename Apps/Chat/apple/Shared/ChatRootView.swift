@@ -47,7 +47,16 @@ struct ChatRootView: View {
                     ConnectionBannerView(text: banner)
                 }
                 Group {
-                    if isConversationActive(session) {
+                    if session.isLive && session.model.hasFailed {
+                        // The banner says why. No device can be connected to any more.
+                        ContentUnavailableView {
+                            Label("This session has ended", systemImage: "waveform.slash")
+                        } actions: {
+                            Button("Start again") { startAgain(session) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(session.isBench)
+                        }
+                    } else if isConversationActive(session) {
                         ConversationView(model: session.model, composerText: $composerText, isLive: session.isLive)
                     } else {
                         PeerBrowserView(model: session.model)
@@ -121,6 +130,15 @@ struct ChatRootView: View {
         }
     #endif
 
+    /// Live mode: ends this session; the placeholder's task then creates a new one.
+    private func startAgain(_ session: ChatAppSession) {
+        guard !session.isBench else { return }
+        Task {
+            await session.stop()
+            if self.session === session { self.session = nil }  // not a newer one, after a second press
+        }
+    }
+
     /// An invisible button carrying the Cmd-N keyboard shortcut so it
     /// fires regardless of which control currently has focus -- SwiftUI
     /// only routes a `.keyboardShortcut` to a button that is part of the
@@ -130,11 +148,7 @@ struct ChatRootView: View {
         Button("Reconnect") {
             if session.isLive {
                 // A live disconnect ends the link for good: start a fresh session instead.
-                guard !session.isBench else { return }
-                Task {
-                    await session.stop()
-                    self.session = nil
-                }
+                startAgain(session)
             } else {
                 Task { await session.model.disconnect() }
             }

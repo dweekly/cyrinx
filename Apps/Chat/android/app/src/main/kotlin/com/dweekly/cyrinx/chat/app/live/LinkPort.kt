@@ -18,8 +18,8 @@ interface LinkPort {
 
     fun stop(): Boolean
 
-    /** Queue a message with a receipt requested. */
-    fun send(payload: ByteArray): LinkSendResult
+    /** Queue a message with a receipt requested, to be sent only over [connection]. */
+    fun send(payload: ByteArray, connection: Long): LinkSendResult
 
     /** False when the link's command queue was full (try again later). */
     fun cancel(transfer: Long): Boolean

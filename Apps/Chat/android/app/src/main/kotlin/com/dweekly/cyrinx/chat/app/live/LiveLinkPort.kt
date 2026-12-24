@@ -31,9 +31,9 @@ class LiveLinkPort(
 
     override fun stop(): Boolean = link.stop() == LinkCodes.STATUS_OK
 
-    override fun send(payload: ByteArray): LinkSendResult =
+    override fun send(payload: ByteArray, connection: Long): LinkSendResult =
         try {
-            LinkSendResult.Accepted(link.send(payload))
+            LinkSendResult.Accepted(link.send(payload, connection = connection))
         } catch (e: CyrinxException) {
             if (e.status == CyrinxStatus.BUSY) LinkSendResult.Busy else LinkSendResult.Refused(e.status)
         }

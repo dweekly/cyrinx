@@ -153,6 +153,7 @@ if [ "$apple_only" -eq 1 ]; then
 else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
+    files+=$'\n'../CyrinxMessagingTests/SoundMessengerTests.swift # the messaging library's own target
 fi
 if [ "$threaded_only" -eq 1 ]; then
     files="$(cd Tests/CyrinxTests && echo "$files" |
@@ -171,7 +172,7 @@ if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
         fi
         for suite in $found; do suites="${suites:+$suites|}$suite"; done
     done
-    filter=(--filter "CyrinxTests\\.($suites)/")
+    filter=(--filter "Cyrinx(Messaging)?Tests\\.($suites)/")
     echo "suites: $suites"
 fi
 
@@ -202,8 +203,10 @@ for sanitizer in "${sanitizers[@]}"; do
         exit 1
     fi
     grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
-    if ! grep -q "Test run with $expected tests" "$log"; then
-        echo "expected $expected Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
+    # One line for each test target, or one for all.
+    ran="$(sed -nE 's/.*Test run with ([0-9]+) tests.*/\1/p' "$log" | awk '{ sum += $1 } END { print sum + 0 }')"
+    if [ "$ran" -ne "$expected" ]; then
+        echo "expected $expected Swift Testing tests to run (@Test in Tests), found $ran" >&2
         exit 1
     fi
     # Swift Testing counts a skipped test as run.

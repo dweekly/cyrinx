@@ -24,7 +24,7 @@ flags=(-Xcc -DCYRINX_FFT_ACCELERATE -Xlinker -framework -Xlinker Accelerate
   --build-path .build/accelerate "$@")
 # Building only the test product leaves out the example programs.
 swift build --product cyrinxPackageTests "${flags[@]}"
-swift test --skip-build "${flags[@]}" 2>&1 | tee "$log"
+swift test --skip-build "${flags[@]}" --filter 'CyrinxTests\.' 2>&1 | tee "$log"
 if ! grep -q "Test run with $expected tests" "$log" ||
   ! grep -q "Executed $expected_xctest tests, with 0 failures" "$log"; then
   echo "expected $expected Swift Testing and $expected_xctest XCTest tests to run and pass" >&2

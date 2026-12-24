@@ -1,5 +1,16 @@
 import Foundation
 
+/// Switches one tone on and off (on-off keying). Every bit is a tone in one half of its time and
+/// silence in the other: tone first is 0, silence first is 1. The tone is the first band edge in the
+/// configuration, raised to 700 Hz if lower, but never above the second. Older test tools use it; the live link
+/// does not.
+///
+/// A frame is a tone of eight half bits, a gap of four, 24 alternating bits and the byte 0x7E, then the
+/// length, the payload (up to 255 bytes) and a check byte, which is only the exclusive-or of the bytes
+/// before it.
+///
+/// `ingest` keeps a limited amount of sound while it waits, enough for a frame of about 6 payload
+/// bytes. A longer message can be lost when it arrives in small pieces, but not when it is in one call.
 struct OOKToneCodec {
     private let sampleRateHz: Int
     private let bitSamples: Int
