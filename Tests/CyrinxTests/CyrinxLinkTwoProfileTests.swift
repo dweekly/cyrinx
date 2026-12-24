@@ -275,10 +275,15 @@ private struct Heard: Equatable, CustomStringConvertible {
     var frames: UInt64 = 0
     var damaged: UInt64 = 0
     var unparsed: UInt64 = 0
+    var ignored: UInt64 = 0
+    var control: UInt64 = 0
     /// Per bulk frame handed on: its block count and how many were valid.
     var bulk: [[Int]] = []
 
-    var description: String { "frames \(frames) damaged \(damaged) unparsed \(unparsed) bulk \(bulk)" }
+    var description: String {
+        "frames \(frames) damaged \(damaged) unparsed \(unparsed) ignored \(ignored) "
+            + "control \(control) bulk \(bulk)"
+    }
 }
 
 private final class BulkTally {
@@ -302,15 +307,21 @@ private func frame(_ profile: UInt32, seed: UInt64) -> [Float] {
     return pcm.map { $0 * 0.5 }
 }
 
-/// Feed `audio` (then silence, so every frame completes) to a running link that never transmits.
+/// Feed `audio` (then silence, so every frame completes) to a running link that never transmits. With a
+/// `geometry` it also has a control receiver.
 private func listen(
-    rx: UInt32, second: UInt32, to audio: [Float], chunk: Int = 960, pushes: [Int] = [], gapAt: Int? = nil
+    rx: UInt32, second: UInt32, to audio: [Float], chunk: Int = 960, pushes: [Int] = [], gapAt: Int? = nil,
+    geometry: UInt32? = nil
 ) throws -> Heard {
     let end = try LinkEndpoint(name: "listener") {
         $0.random_seed = 3
         $0.tx_profile_id = 12
         $0.rx_profile_id = rx
         $0.second_rx_profile_id = second
+        if let geometry {
+            $0.bearer = CYRINX_LINK_BEARER_MFSK
+            $0.control_geometry = geometry
+        }
         $0.beacon_interval_ticks = 3_600_000
         $0.beacon_jitter_ticks = 3_600_000
         $0.peer_expiry_ticks = 14_400_000
@@ -346,7 +357,8 @@ private func listen(
     try #require(s.transmissions == 0 && s.self_frames_gated == 0 && s.receiver_overflows == 0)
     #expect(s.carrier_deferrals == 0)
     return Heard(
-        frames: s.frames_received, damaged: s.fragments_damaged, unparsed: s.frames_unparsed, bulk: tally.bulk
+        frames: s.frames_received, damaged: s.fragments_damaged, unparsed: s.frames_unparsed,
+        ignored: s.frames_ignored, control: s.control_received, bulk: tally.bulk
     )
 }
 
@@ -459,6 +471,30 @@ struct CyrinxLinkTwoProfileListenerTests {
         let one = try listen(rx: 12, second: 14, to: audio, chunk: 48000)
         #expect(try listen(rx: 14, second: 12, to: audio, chunk: 48000) == one)
         #expect(one.bulk.contains([42, 42]), "\(one)")
+    }
+
+    /// A bulk frame that broke off, then a control frame inside the time it would have taken. One receiver
+    /// alone takes the failed decode for the control frame; so must two, also when the failure waits for
+    /// the other receiver while the control frame ends.
+    @Test(
+        "A broken-off frame with a control frame behind it is counted as by one receiver",
+        arguments: [960, 9600, 48000])
+    func controlBehindBrokenFrame(chunk: Int) throws {
+        var random = Control.Random(state: 0xB0F)
+        for start in stride(from: 70_000, through: 180_000, by: 10_000) {
+            let geometry = CYRINX_CONTROL_GEOMETRY_S120_K45
+            let control = try #require(
+                Control.encode(geometry, CYRINX_CONTROL_CLASS_BEACON, random.bytes(16)))
+            var audio = pause + frame(12, seed: 1) + pause
+            let broken = audio.count
+            audio += frame(12, seed: 2)[..<60_000]
+            audio += [Float](repeating: 0, count: start - 60_000) + control
+            #expect(audio.count == broken + start + control.count)
+            let alone = try listen(rx: 12, second: 0, to: audio, chunk: chunk, geometry: geometry)
+            #expect(alone.control == 1, "\(alone)")
+            let both = try listen(rx: 12, second: 14, to: audio, chunk: chunk, geometry: geometry)
+            #expect(both == alone, "control \(start) samples after the chirp")
+        }
     }
 
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")

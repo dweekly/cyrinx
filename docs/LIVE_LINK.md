@@ -206,7 +206,9 @@ worker thread:
   the engine and does not count as activity on the channel. If neither reads
   it, only the result of the receiver that last read a frame of the peer's
   counts (the one for `rx_profile_id` until then), as if it had been alone. A
-  frame a gap cut short is therefore no frame, as with one receiver.
+  frame a gap cut short is therefore no frame, as with one receiver. It is reported when the wait
+  ends, up to a quarter of a second later, so a control frame that ended in the
+  meantime can be reported before it.
 - A receiver treats an undecodable chirp inside a frame it delivered as that
   frame's echo. The link applies the same rule when the other receiver
   delivered the frame.
