@@ -4,7 +4,7 @@
 
 The C core can now encode and decode a live stream of audio: the streaming transmitter turns queued messages into samples, and the streaming receiver finds and decodes frames in samples handed to it a few milliseconds at a time. This adapter connects those two C pieces to a Mac's speakers and microphone, and, since 2026-12-02, to an iPhone's built-in microphone and speaker. The operating system's audio threads only copy samples in and out through a small C bridge; a separate worker does all the decoding and encoding. The adapter reports which devices, sample rates and channels it used, and every lost or out-of-order stretch of input, instead of quietly working around them.
 
-It is experimental. Everything below was tested with fake audio devices on generated audio, on a Mac and on an iOS simulator, with no speaker or microphone in use. Nothing here has been measured over the air, and no part of the iOS path has run on a physical iPhone: the two bench iPhones were not reachable from the Mac when it was built (see "iOS", below). Two command-line tools, `cyrinx-air-send` and `cyrinx-air-receive`, and the iOS HIL app's stream commands (docs/IOS_HIL.md) exist so that it can be.
+It is experimental. Everything below was tested with fake audio devices on generated audio, on a Mac and on an iOS simulator, with no speaker or microphone in use, except that `cyrinx-air-send` has played one frame through a MacBook Pro's speakers (2026-12-24, profile 12: every sample was asked for and supplied, no overloads or route changes; nothing recorded the sound). Nothing here has been measured over the air, and no part of the iOS path has run on a physical iPhone: the two bench iPhones were not reachable from the Mac when it was built (see "iOS", below). Two command-line tools, `cyrinx-air-send` and `cyrinx-air-receive`, and the iOS HIL app's stream commands (docs/IOS_HIL.md) exist so that it can be.
 
 The adapter also reports when each audio callback ran and the latencies the system claims, so the live link's guard against hearing its own transmissions can be set from a measurement rather than a fixed margin ("Playout timing", below).
 
@@ -45,9 +45,9 @@ Device IO is stopped (`AudioOutputUnitStop`, synchronous) before any configurati
 ## What the application must do
 
 - Own the audio session. On macOS the link uses the system default input and output devices as they are; it never changes the default device, its sample rate, or the volume. On iOS the link configures the shared `AVAudioSession` itself (next section) and deactivates it when the caller stops or closes the link; an app that uses audio elsewhere must not reconfigure the session while the link runs. That includes the older `configureAudioSession` in `AudioScaffold.swift`, which activates the same session without a claim. Neither platform changes the volume. The terminal or app running it needs microphone permission (System Settings, Privacy and Security, Microphone) for capture.
-- Choose the speakers. `SpeakerRouting` is `.left`, `.right` or `.both`; the default is `.both`. On 2026-11-30 one phone at the acoustic bench decoded cleanly from a Mac's right speaker alone and failed from its left speaker alone, so a caller who knows the geometry should choose. Non-selected channels get silence.
+- Choose the speakers. `SpeakerRouting` is `.left`, `.right` or `.both`; the default is `.both`, and a choice made with `setSpeakers` lasts through restarts. On 2026-11-30 one phone at the acoustic bench decoded cleanly from a Mac's right speaker alone and failed from its left speaker alone, so a caller who knows the geometry should choose. Non-selected channels get silence.
 - Choose the capture layout. `CaptureLayout.automatic` (default) uses the device's preferred stereo pair, primary first, when the device has two or more input channels, otherwise its one channel; `.mono` uses one channel; `.stereo` refuses a one-channel device. The realized channels are in the route.
-- Read `events`. It buffers at most `eventBufferLimit` (default 256) events and then drops the newest, counting them in `report().eventsDropped`; the worker never blocks on a slow reader. A reader that goes away is recorded as `consumerGone`; the link keeps running.
+- Read `events`. It buffers at most `eventBufferLimit` (default 256) events and then drops the newest, counting them in `report().eventsDropped`; the worker never blocks on a slow reader. A reader that goes away is recorded as `consumerGone`; the link keeps running. `stop()` keeps messages not yet sent for the next `start()`; `close()` cancels them, each with its event if the buffer has room, and refuses new ones.
 - Keep the queue fed and read outcomes. `send` returns a message handle when the C transmitter accepted it; `.transmit` events then say when its first and last samples were handed to the output and whether it completed or was cancelled. Completion means the samples went to the device, not that anyone received them.
 
 ## iOS
@@ -108,7 +108,7 @@ Session events become the bridge's notice bits through `AudioSessionWatch`, and 
 
 A start compares the route with the one that was planned, sends events to the bridge, and then looks at the claim and the route once more before it starts the unit. Events before that look are seen by it, and later ones post a notice. An automatic restart that fails is tried once more on iOS, because the route may change again while IO is stopped. A restart that an interruption prevented leaves the link `interrupted`, not `failed`.
 
-The last row matters: the adapter's own configuration and override cause route changes, and posting them would restart IO in a loop. The deprecated `AVAudioSessionInterruptionNotification` is the one observed; the iOS 27 SDK deprecates it in favour of `AVAudioSessionDidBecomeInactiveNotification` and `AVAudioSessionResumptionRecommendationNotification`, which the adapter does not observe yet. `stop()` drains modem events without handling notices, so a notice pending at shutdown cannot restart IO (issue #219, item 1).
+The last row matters: the adapter's own configuration and override cause route changes, and posting them would restart IO in a loop. The deprecated `AVAudioSessionInterruptionNotification` is the one observed; the iOS 27 SDK deprecates it in favour of `AVAudioSessionDidBecomeInactiveNotification` and `AVAudioSessionResumptionRecommendationNotification`, which the adapter does not observe yet. `stop()` still decodes a frame whose end was captured, and drains modem events without handling notices, so a notice pending at shutdown cannot restart IO (issue #219, item 1).
 
 ### What the iOS simulator granted
 
@@ -139,7 +139,7 @@ Every registered profile runs at 48 kHz, and 48 kHz native is the only qualified
 
 ## Discontinuities
 
-The bridge tracks the device time of each input callback. A forward jump is declared to the receiver as that many missing frames; a backward step or overlap is a zero-length break; frames delivered while the bridge is disarmed are declared when it is re-armed. The receiver turns each into a GAP event with an exact range and never delivers a frame spanning it. A route change, rate change, device loss or interruption end restarts IO on the newly planned route with a requested break; a route the existing receiver cannot use (another rate, fewer channels than it was built for) stops the link with `failed` and a reason rather than adapting.
+The bridge tracks the device time of each input callback. A forward jump is declared to the receiver as that many missing frames, unless the input device changed, when the two clocks cannot be compared and only a break is declared; a backward step or overlap is a zero-length break; frames delivered while the bridge is disarmed are declared when it is re-armed. The receiver turns each into a GAP event with an exact range and never delivers a frame spanning it. A route change, rate change, device loss or interruption end restarts IO on the newly planned route with a requested break; a route the existing receiver cannot use (another rate, fewer channels than it was built for) stops the link with `failed` and a reason rather than adapting.
 
 ## Tests
 
@@ -167,15 +167,15 @@ swift run cyrinx-air-receive --profile 12 --out /tmp/air-rx --dry-run /tmp/air-s
 
 # Acoustic bench only: these play and record.
 swift run -c release cyrinx-air-send --profile 8 --speakers right --bytes 27392 --frames 5
-swift run -c release cyrinx-air-receive --profile 8 --seconds 60 --out /tmp/air-rx
+swift run -c release cyrinx-air-receive --profile 8 --seconds 60 --out /tmp/air-rx-live
 ```
 
-Both print the profile, the realized devices, rates, channel layouts and resampling, refuse a device not at the profile rate (exit 2), and print one line per frame. `cyrinx-air-send` prints each frame's SHA-256 over the whole zero-filled frame payload; `cyrinx-air-receive` writes `frame-NNNNNN.bin` (payload), `.mask` (one `1`/`0` per block) and `summary.txt`, prints the same SHA-256, and exits 1 when no frame decoded a valid block. Without `--profile`, send uses profile 12 and receive profile 14 when the registry has them, otherwise profile 8, and says which.
+Both print the profile, the realized devices, rates, channel layouts and resampling, refuse a device not at the profile rate (exit 2), and print one line per frame. `cyrinx-air-send` prints each frame's SHA-256 over the whole zero-filled frame payload; `cyrinx-air-receive` writes `frame-NNNNNN.bin` (payload), `.mask` (one `1`/`0` per block) and `summary.txt`, prints the same SHA-256, and exits 1 when no frame decoded a valid block. It refuses a directory that already holds a run, and exits 1 as soon as the link fails, keeping what it had received. A dry-run file is stereo, left then right, whatever channels the Mac's own output uses. Without `--profile`, send uses profile 12 and receive profile 14 when the registry has them, otherwise profile 8, and says which.
 
 ## Not done
 
 - Session handling not covered: an app's own notification observer that calls `probe` or `plan` from inside a session call Cyrinx is making would wait forever; a duplicated "interruption began" would be taken for a new one; whether two RemoteIO units can capture at once is not known; errors from deactivating the session are ignored.
-- Any over-the-air run: the tools have been run only as far as device discovery and file dry runs.
+- Any over-the-air run: `cyrinx-air-send` has played one frame through a Mac's speakers with nothing listening, and `cyrinx-air-receive` has only discovered devices and read files.
 - Any run of the iOS path on a physical iPhone: no granted parameters, latencies, data sources or speaker channel order have been read from a phone, no frame has been played or recorded through it, and RemoteIO start, interruption, route-change and media-services handling have run only against fakes. On 2026-12-02 neither bench iPhone (D15P, D17P) enumerated on USB; `xcrun devicectl` listed both as `unavailable` and refused with CoreDeviceError 4016 ("The device is not able to fulfill the requested usage assertion requirements"). docs/IOS_HIL.md lists what to run once one is reachable.
 - The iOS 27 replacements for the interruption notification (above), and permission requested by the adapter itself (the HIL app requests it at launch).
 - Any measurement of the echo offset (`predictedEchoOffsetSamples`) against frames heard on a device.

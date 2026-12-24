@@ -7,6 +7,7 @@ import org.junit.Test
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -19,7 +20,8 @@ class StreamLifecycleTest {
     private val cpu: () -> Long = { System.nanoTime() }
 
     /** Records calls; one FRAME event per [framesPerEvent] pushed frames. */
-    private class FakeRxEngine(override val channels: Int = 1, val framesPerEvent: Long = 960) : RxEngine {
+    private class FakeRxEngine(override val channels: Int = 1, val framesPerEvent: Long = 960, val tail: Long = 0) :
+        RxEngine {
         val calls = ConcurrentLinkedQueue<String>()
         val threads = Collections.synchronizedMap(HashMap<String, MutableSet<String>>())
         val pushed = AtomicLong(0)
@@ -32,6 +34,10 @@ class StreamLifecycleTest {
         var bound = false
         var destroyed = false
 
+        /** With one event slot, process() hands out one event at a time and takes no gap while it is taken. */
+        var oneSlot = false
+        private var heldBack: Pair<Long, Long>? = null // a gap declared while the one record was in use
+
         private fun note(name: String) {
             calls += name
             threads.getOrPut(name) { Collections.synchronizedSet(HashSet()) }.add(Thread.currentThread().name)
@@ -43,6 +49,7 @@ class StreamLifecycleTest {
 
         override fun push(frames: Int): Int {
             note("push")
+            if (frames == 0 && !publishHeldBack()) return CyrinxStatus.BUSY
             pushed.addAndGet(frames.toLong())
             producer.addAndGet(frames.toLong())
             return CyrinxStatus.OK
@@ -54,22 +61,50 @@ class StreamLifecycleTest {
             gaps.incrementAndGet()
             val start = producer.get()
             producer.addAndGet(missingFrames)
-            pendingGaps += start to producer.get()
-            return CyrinxStatus.OK
+            val gap = start to producer.get()
+            heldBack = heldBack?.copy(second = gap.second) ?: gap
+            return if (publishHeldBack()) CyrinxStatus.OK else CyrinxStatus.BUSY
+        }
+
+        private fun publishHeldBack(): Boolean {
+            val gap = heldBack ?: return true
+            if (oneSlot && pendingGaps.isNotEmpty()) return false
+            pendingGaps += gap
+            heldBack = null
+            return true
         }
 
         private val pendingGaps = Collections.synchronizedList(ArrayList<Pair<Long, Long>>())
 
         override fun process(): Int {
             note("process")
+            if (oneSlot) return processOne()
             synchronized(pendingGaps) {
+                val end = pendingGaps.firstOrNull()?.first ?: Long.MIN_VALUE
+                while (tail > 0 && consumer + framesPerEvent <= end) {
+                    consumer += framesPerEvent
+                    pending += frame(consumer)
+                }
                 pendingGaps.forEach { (s, e) -> pending += gap(s, e) }
                 pendingGaps.clear()
             }
             val target = producer.get()
-            while (consumer + framesPerEvent <= target) {
+            while (consumer + framesPerEvent + tail <= target) {
                 consumer += framesPerEvent
                 pending += frame(consumer)
+            }
+            return CyrinxStatus.OK
+        }
+
+        private fun processOne(): Int {
+            if (pending.isNotEmpty()) return CyrinxStatus.BUSY
+            val end = pendingGaps.firstOrNull()?.first
+            if (consumer + framesPerEvent + (if (end == null) tail else 0) <= (end ?: producer.get())) {
+                consumer += framesPerEvent
+                pending += frame(consumer)
+            } else if (end != null) {
+                val (s, e) = pendingGaps.removeAt(0)
+                pending += gap(s, e)
             }
             return CyrinxStatus.OK
         }
@@ -206,8 +241,9 @@ class StreamLifecycleTest {
         stream.close()
         assertEquals(2L, stream.shortReads)
         // The short read of 200 is followed by samples: one zero-length break at 680. The final
-        // short read of 100 ends the input and declares nothing.
-        assertEquals(1, engine.gaps.get())
+        // short read of 100 ends the input: the mark for the receiver is not reported as a gap.
+        assertEquals(1L, stream.declaredGaps)
+        assertEquals(2, engine.gaps.get())
         val gaps = events.filterIsInstance<RxEvent.Gap>()
         assertEquals(1, gaps.size)
         assertEquals(680L, gaps[0].startSample)
@@ -226,7 +262,7 @@ class StreamLifecycleTest {
         assertEquals(ReceiveStream.State.FAILED, stream.state)
         assertTrue(stream.failure!!.contains("-6"))
         assertEquals(2L, stream.readErrors)
-        assertEquals(2, engine.gaps.get())
+        assertEquals(2L, stream.declaredGaps)
         stream.close()
         assertEquals(ReceiveStream.State.CLOSED, stream.state)
     }
@@ -271,6 +307,41 @@ class StreamLifecycleTest {
         assertTrue(first.isNotEmpty() && first.all { it.generation == 0 })
         assertTrue(second.isNotEmpty() && second.all { it.generation == 1 })
         assertEquals(0L, second.first().sequence)
+    }
+
+    @Test
+    fun aFrameThatEndsWithTheInputIsDecoded() {
+        for (stopped in listOf(false, true)) {
+            // The receiver holds a frame until 512 samples of tail, or a break, follow it.
+            val engine = FakeRxEngine(tail = 512)
+            val stream = ReceiveStream(engine, ScriptedCapture(List(4) { 480 }, tailBlocking = stopped), options())
+            stream.start()
+            if (stopped) {
+                Thread.sleep(100)
+                stream.stop()
+            }
+            val events = collect(stream)
+            stream.close()
+            assertEquals(listOf(960L, 1920L), events.map { (it as RxEvent.Frame).frameEndSample })
+            assertEquals(0L, stream.gapsDelivered)
+        }
+    }
+
+    @Test
+    fun theEndMarkWaitsForAFreeRecordAndIsGivenOnce() {
+        // The reader fell behind, so the receiver's one gap record is in use when the input ends: by the short
+        // read at 2,400, declared when samples followed it.
+        val engine = FakeRxEngine(framesPerEvent = 480, tail = 512).also { it.oneSlot = true }
+        val stream = ReceiveStream(
+            engine, ScriptedCapture(List(4) { 480 } + listOf(240, 480, 240, 480)), options(queue = 1),
+        )
+        stream.start()
+        Thread.sleep(200)
+        val events = collect(stream)
+        stream.close()
+        assertEquals(2, stream.gapsDelivered.toInt())
+        assertEquals(3, engine.gaps.get()) // two short reads and the end
+        assertEquals(7, events.filterIsInstance<RxEvent.Frame>().size)
     }
 
     @Test
@@ -327,7 +398,10 @@ class StreamLifecycleTest {
         }
 
         override fun cancel(message: Long) = CyrinxStatus.OK
-        override fun flush() = CyrinxStatus.OK
+        override fun flush(): Int {
+            note("flush")
+            return CyrinxStatus.OK
+        }
         override fun pollEvent(): TxEvent? {
             note("poll")
             return events.removeFirstOrNull()
@@ -394,6 +468,58 @@ class StreamLifecycleTest {
         assertTrue(stream.shortWrites > 0)
         assertEquals(stream.framesRendered, engine.rendered.get())
         assertTrue(stream.discontinuities().any { it.kind == DiscontinuityKind.SHORT_WRITE && it.missingFrames == 240L })
+    }
+
+    @Test
+    fun aSendThatMeetsStopIsRefusedAtOnce() {
+        // stop() waits for the writer, which is inside a write that takes a while; the state is still
+        // RUNNING then, so send() lets the message through to the control thread.
+        val engine = FakeTxEngine(capacity = 100)
+        val writing = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val render = object : PcmRender by ShortRender(shortEvery = 1000) {
+            override fun write(buffer: ByteBuffer, frames: Int): Int {
+                writing.countDown()
+                goOn.await()
+                return frames
+            }
+        }
+        val stream = TransmitStream(
+            engine, render,
+            TransmitOptions(renderThreadPriority = null, threadCpuNanos = cpu, controlIdleMillis = 1),
+        )
+        stream.start()
+        writing.await()
+        assertEquals(1L, stream.send(8, ByteArray(4)))
+        val stopping = Thread { stream.stop() }.also { it.start() }
+        while (stopping.state != Thread.State.TIMED_WAITING) Thread.sleep(1)
+        assertEquals(TransmitStream.State.RUNNING, stream.state)
+        expectIllegalState { stream.send(8, ByteArray(4)) }
+        goOn.countDown()
+        stopping.join()
+        expectIllegalState { stream.send(8, ByteArray(4)) }
+        stream.close()
+    }
+
+    @Test
+    fun aSendAfterStopRunsNothingOfTheTransmitter() {
+        // The flush reaches the queue after the control thread's last look; a late send then clears the queue.
+        val engine = FakeTxEngine()
+        val stream = TransmitStream(
+            engine, ShortRender(shortEvery = 1000),
+            TransmitOptions(renderThreadPriority = null, threadCpuNanos = cpu, controlIdleMillis = 1),
+        )
+        stream.start()
+        stream.flush()
+        Thread.sleep(50)
+        stream.stop()
+        stream.flush()
+        // send() refuses a stopped stream before it gets that far: put it back to the moment before.
+        TransmitStream::class.java.getDeclaredField("state").also { it.isAccessible = true }
+            .set(stream, TransmitStream.State.RUNNING)
+        expectIllegalState { stream.send(8, ByteArray(4)) }
+        assertEquals(setOf("cyrinx-tx-control"), engine.threads["flush"])
+        stream.close()
     }
 
     private fun expectIllegalState(block: () -> Unit) {

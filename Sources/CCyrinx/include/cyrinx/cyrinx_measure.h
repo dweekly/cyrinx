@@ -506,7 +506,10 @@ CYRINX_API cyrinx_abi_status_t cyrinx_measure_chirp_v1_render(uint32_t shape, fl
 /* Detection constants of rangefind.py arrivals(): a peak counts when the
  * matched-filter envelope reaches 8 times its median; the arrival is the first
  * local maximum, within 30 ms before the strongest peak, that reaches half of
- * it (the direct sound can be weaker than a reflection that follows it); a
+ * it (the direct sound can be weaker than a reflection that follows it, but
+ * below half it is missed, in every chirp alike, so a range can then come out
+ * late with a tiny spread; rangefind.py looks for it down to a quarter,
+ * this does not); a
  * found chirp blanks 0.4 of the period either side; a loud chirp of the other
  * shape blanks 55 ms either side of it, and no arrival is reported in there. A
  * peak within two samples of the recording's start, or on its last sample,
