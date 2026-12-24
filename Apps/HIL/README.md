@@ -8,7 +8,7 @@ This folder contains a paired macOS + iOS SwiftUI test harness for live MacBook 
 ./scripts/hil-generate.sh
 ```
 
-This creates `/Users/dew/dev/cyrinx/Apps/HIL/CyrinxHIL.xcodeproj` from `project.yml`.
+This creates `Apps/HIL/CyrinxHIL.xcodeproj` from `project.yml`.
 
 ## Run workflow
 
