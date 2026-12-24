@@ -145,7 +145,7 @@ enum Reliable {
         #expect(lost.sender?.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
         // Every frame loses its first block: the rest is acknowledged, so the outcome is partial.
         let stuck = try Reliable.run(seed: 64, size: 3000, maxRounds: 4) { air in
-            air.blockFaults = { _, count in [false] + Array(repeating: true, count: count - 1) }
+            air.tamper = BlockLoss.firstAndItsCopies
         }
         #expect(stuck.sender?.outcome == CYRINX_SESSION_OUTCOME_PARTIAL)
         #expect(stuck.sender?.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
@@ -269,7 +269,7 @@ enum Reliable {
     @Test func aForgedReceiptIsCaughtByTheInvariant() throws {
         let link = try MessageLink(seed: 81)
         #expect(link.establish())
-        link.air.blockFaults = { _, count in [false] + Array(repeating: true, count: count - 1) }
+        link.air.tamper = BlockLoss.firstAndItsCopies
         link.air.dropFrame = { _, bytes, bulk in !bulk && wireType(bytes) == 8 }
         let bytes = messageBytes(2000, seed: 81)
         let accepted = link.send(0, bytes, reliable: true)
@@ -399,7 +399,7 @@ enum Reliable {
         #expect(link.transfer(0, genuine.handle)?.outcome == confirmed && link.claimed[1] == [bytes])
         // The same bytes again; this time the receiver never completes it and
         // a third party forges the receipt.
-        link.air.blockFaults = { _, count in [false] + Array(repeating: true, count: count - 1) }
+        link.air.tamper = BlockLoss.firstAndItsCopies
         link.air.dropFrame = { _, frame, bulk in !bulk && wireType(frame) == 8 }
         let forged = link.send(0, bytes, reliable: true)
         link.run(until: link.air.now + 100_000) {
