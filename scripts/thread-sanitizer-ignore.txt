@@ -18,3 +18,9 @@ fun:cyrinx_matched_filter
 fun:cyrinx_earliest_arrival
 fun:cyrinx_correlation_estimates
 fun:cyrinx_internal_clock_resample
+fun:cyrinx_clock_resample_with
+fun:cyrinx_clock_filters_create
+fun:cyrinx_phase_ramp
+fun:cyrinx_rotate_by_ramp
+fun:cyrinx_sum_with_ramp
+fun:cyrinx_coherent_fit_score
