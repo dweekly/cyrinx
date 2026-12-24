@@ -112,14 +112,20 @@ static bool has_source(const cyrinx_diag_bundle_manifest_t *m, uint32_t source_i
 /* Walk whole records in data[offset, offset + length): count them, check each
  * belongs to `source_id`, and record the first and last sequence numbers,
  * which must increase. */
-/* Whether a source's counters can have been read after the drain that gave its records: every sequence number
- * up to the last one had by then been drained, discarded or dropped, and drops only count from the first. */
-static bool counters_cover(const cyrinx_diag_bundle_source_summary_t *source, uint64_t count, uint64_t last) {
+/* Whether a source's counters can have been read after the drain that gave its `count` records, numbered
+ * `first` to `last`: every sequence number up to the last had by then been drained, discarded or dropped.
+ * Only a number from the first dropped one on, and not among these records, can have been dropped. */
+static bool counters_cover(const cyrinx_diag_bundle_source_summary_t *source, uint64_t count, uint64_t first,
+                           uint64_t last) {
     uint64_t gone = source->records_drained;
     uint64_t dropped = 0;
     if (source->records_dropped > 0 && source->first_dropped_sequence <= last) {
-        const uint64_t room = last - source->first_dropped_sequence;
-        dropped = source->records_dropped > room ? room + 1u : source->records_dropped;
+        const uint64_t from = source->first_dropped_sequence;
+        /* At least so many of the records are numbered from there on, the last one among them. */
+        const uint64_t before = from > first ? from - first : 0u;
+        const uint64_t held = count > before ? count - before : 1u;
+        const uint64_t room = last - from + 1u - held;
+        dropped = source->records_dropped > room ? room : source->records_dropped;
     }
     const uint64_t others[2] = {source->records_discarded, dropped};
     for (int i = 0; i < 2; ++i) {
@@ -250,7 +256,7 @@ static cyrinx_abi_status_t parse(const uint8_t *data, size_t length, bool verify
                               source->source_id, &count, &first, &last) ||
                 count != cyrinx_diag_get_u32(body + 4) || count != source->records_in_bundle ||
                 first != source->first_sequence || last != source->last_sequence ||
-                !counters_cover(source, count, last)) {
+                !counters_cover(source, count, first, last)) {
                 return CYRINX_STATUS_ERR_DECODE;
             }
             out->records_offset[records_seen] = body_at + RECORDS_BODY_PREFIX;
@@ -469,7 +475,7 @@ static bool check_source(const cyrinx_diag_bundle_source_t *source,
     out->first_dropped_sequence = c->first_dropped_sequence;
     out->last_dropped_sequence = c->last_dropped_sequence;
     out->ring_high_water_bytes = c->ring_high_water_bytes;
-    return counters_cover(out, out->records_in_bundle, previous);
+    return counters_cover(out, out->records_in_bundle, out->first_sequence, previous);
 }
 
 static bool raw_ok(const cyrinx_diag_raw_section_t *raw, const cyrinx_diag_bundle_manifest_t *manifest) {

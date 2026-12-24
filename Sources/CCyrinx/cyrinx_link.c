@@ -325,6 +325,7 @@ struct cyrinx_link {
 
     connection_t conn;
     uint64_t candidate_handle; /* a peer to CONNECT to, 0 when none */
+    bool candidate_usable;     /* its beacon said that it would accept */
     uint32_t connect_due;      /* a peer was found or refreshed with no live connection */
     uint32_t auto_connect;     /* CONNECT to reported peers: set by start, cleared by disconnect */
     cyrinx_link_rx_filter_t rx_filter;
@@ -768,6 +769,13 @@ static void execute_effects(cyrinx_link_t *link, const cyrinx_session_step_resul
 
 /* ---------------- Engine commits to link events ---------------- */
 
+/* Whether a peer observation says that a CONNECT to it can succeed: it accepts, without security, our
+ * version. */
+static bool peer_usable(const cyrinx_session_change_t *c) {
+    return (c->detail & SESSION_BEACON_FLAG_ACCEPTING) != 0 && ((c->detail >> 8) & 0xFFu) == 0 &&
+           (c->state >> 4) <= SESSION_WIRE_VERSION && (c->state & 0xFu) >= SESSION_WIRE_VERSION;
+}
+
 static bool conn_live(const cyrinx_link_t *link) {
     return link->conn.state == CYRINX_LINK_CONNECTION_ESTABLISHING ||
            link->conn.state == CYRINX_LINK_CONNECTION_ACTIVE;
@@ -1055,10 +1063,11 @@ static void handle_commit(cyrinx_link_t *link, const cyrinx_session_event_t *ev)
                 e->peer_wire_id = (uint32_t)c->value;
                 e->value = (c->value >> 32) & 0xFFFFu;
             }
-            if (!conn_live(link) && !link->connect_due) {
-                /* CONNECT once this step is over. The first of several is kept: it may be the one whose
-                 * beacon ended an attempt to reach a silent peer. */
+            if (!conn_live(link) && (!link->connect_due || (!link->candidate_usable && peer_usable(c)))) {
+                /* CONNECT once this step is over. Of several the first usable one is kept: it may be the one
+                 * whose beacon ended an attempt to reach a silent peer. */
                 link->candidate_handle = c->handle;
+                link->candidate_usable = peer_usable(c);
                 link->connect_due = 1;
             }
             break;

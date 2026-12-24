@@ -76,11 +76,15 @@ import Testing
             try Diag.bundle([Diag.Source(records: later.records, counters: between)]).get()
         }
         #expect(Diag.open(try Diag.bundle([later]).get()).0 == CYRINX_STATUS_OK)
-        // Nor when records dropped since would make up the numbers.
-        var dropping = between
-        (dropping.records_dropped, dropping.first_dropped_sequence, dropping.next_sequence) = (10, 31, 41)
-        #expect(throws: Diag.Failure.self) {
-            try Diag.bundle([Diag.Source(records: later.records, counters: dropping)]).get()
+        // Nor when records dropped since would make up the numbers, though one was dropped before.
+        for first in [UInt64(31), 21] {
+            var dropping = between
+            (dropping.records_dropped, dropping.first_dropped_sequence, dropping.next_sequence) = (
+                10, first, 41
+            )
+            #expect(throws: Diag.Failure.self) {
+                try Diag.bundle([Diag.Source(records: later.records, counters: dropping)]).get()
+            }
         }
     }
 
