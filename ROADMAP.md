@@ -1183,7 +1183,8 @@ control, because no retained recording has a moving device.
 
 ## Maintenance and external work
 
-- Keep `CHANGELOG.md`, `docs/NEGATIVE_FINDINGS.md`, the experiment ledger, and
+- Keep the changelog (`changelog.d/`, collected into `CHANGELOG.md` at a
+  release), `docs/NEGATIVE_FINDINGS.md`, the experiment ledger, and
   `scratch/hw20k/NOTES.md` current as spikes land or stop.
 - Extend golden vectors whenever a candidate is promoted; do not make a bench
   artifact a release dependency.
