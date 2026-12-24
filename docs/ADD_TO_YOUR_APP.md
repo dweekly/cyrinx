@@ -32,6 +32,9 @@ turns and confirmation:
 | Up to 2,700 bytes: a contact card, a link, a paragraph | 4 seconds | 4 seconds |
 | 32 KB: a small, heavily compressed picture | about 17 seconds | about 55 seconds |
 
+The files you copy below limit a message to 4,096 bytes. For pictures, raise `max_message_bytes` on both
+devices.
+
 ## Before you ship it
 
 - **Anyone in earshot can receive what you send, and nothing proves who sent it.** Messages are not
@@ -129,34 +132,71 @@ uses the Mac's real speaker and microphone.
 ## Android
 
 There is no downloadable package yet, so your build compiles the library from this repository. You need
-the Android NDK and CMake.
+Android SDK platform 37, NDK 27.2.12479018 and CMake 4.1.2, which Android Studio's SDK Manager can install.
+A new app made with these steps built on 2026-12-24 with Gradle 9.4.1; that app was not run on a phone.
 
 **1. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`, and include its
-audio library:
+audio library. Add the lines below to the blocks your files already have:
 
 ```kotlin
 // settings.gradle.kts
 include(":cyrinx-audio")
 project(":cyrinx-audio").projectDir = file("third_party/cyrinx/Apps/HIL/android/cyrinx-audio")
 
-// build.gradle.kts at the top of your project; use the Android plugin version your app uses
-id("com.android.library") version "9.2.1" apply false
+// build.gradle.kts at the top of your project
+plugins {
+    id("com.android.library") version "9.2.1" apply false // the version your app plugin uses
+}
 
-// your app's build.gradle.kts
-implementation(project(":cyrinx-audio"))
+// your app's build.gradle.kts, with minSdk 28 or higher
+dependencies {
+    implementation(project(":cyrinx-audio"))
+}
 ```
 
-9.2.1 is the plugin version this repository is tested with. The library sets the NDK and CMake versions
-it needs in its own [`build.gradle.kts`](../Apps/HIL/android/cyrinx-audio/build.gradle.kts).
+This repository is tested with Android plugin 9.2.1.
 
-**2. Ask for the microphone** at run time. The library declares `RECORD_AUDIO`; your app must request it.
+**2. Ask for the microphone** at run time. The library adds `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to
+your app's permissions; the person must still allow the microphone.
 
-**3. Start from [`LiveLinkPort.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveLinkPort.kt)**
-in the sample chat app. Its `open` function opens the microphone and speaker, creates the link and starts
-the sound; it sends format 14 and listens for 12, to match a Mac. Then, on one background thread, call
-`start`, and call `service` and `pollEvent` over and over, as the Mac steps do. Stop in the same order as
-on a Mac. What each field of an event means is in
-[`LiveLink.kt`](../Apps/HIL/android/cyrinx-audio/src/main/java/com/dweekly/cyrinx/audio/LiveLink.kt).
+**3. Copy two files from the sample chat app:**
+[`LiveLinkPort.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveLinkPort.kt) and
+[`LinkPort.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LinkPort.kt).
+Keep their package name, or change it in both. `open` starts the microphone and speaker; it sends format
+14 and listens for 12, to match a Mac.
+
+**4. Run the link on one background thread:**
+
+```kotlin
+import com.dweekly.cyrinx.chat.app.live.LinkCodes
+import com.dweekly.cyrinx.chat.app.live.LiveLinkPort
+
+val link = LiveLinkPort.open(context)
+link.start()
+while (running) {
+    link.service()
+    while (true) {
+        val event = link.pollEvent() ?: break
+        val ended = event.kind == LinkCodes.EVENT_TRANSFER && event.state == LinkCodes.TRANSFER_TERMINAL
+        when {
+            event.kind == LinkCodes.EVENT_CONNECTION && event.state == LinkCodes.CONNECTION_ACTIVE ->
+                link.send(myCard)
+            ended && event.outcome == LinkCodes.OUTCOME_RECEIVED ->
+                link.claim(event.transfer)?.let { askWhetherToSave(it) }
+            ended && event.outcome == LinkCodes.OUTCOME_RECEIPT_CONFIRMED -> showTick()
+            ended && event.direction == LinkCodes.DIRECTION_OUTBOUND ->
+                offerToRetry(mayHaveArrived = event.outcome == LinkCodes.OUTCOME_UNCONFIRMED)
+        }
+    }
+    Thread.sleep(10)
+}
+```
+
+`running`, `myCard` and the last three functions are yours to write. `send` can also answer that the link is
+busy or refuses the message, so check what it returns.
+
+**5. Stop on the same thread:** call `link.stop()`, keep calling `service` until `link.lifecycle()` is
+`LinkCodes.LIFECYCLE_STOPPED` (give up after about 10 seconds), then call `link.shutdown()`.
 
 Keep the app on screen while it runs: in one test, Android stopped the sample app when the phone locked.
 
