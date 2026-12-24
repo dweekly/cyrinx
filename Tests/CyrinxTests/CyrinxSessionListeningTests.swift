@@ -24,6 +24,7 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         let seen = offers().count
         link.run(until: link.air.now + 60_000) { offers().count >= seen + 3 }
         let last = Array(offers().suffix(2))
+        try #require(last.count == 2)
         return Quiet(link: link, opener: opener, offer: last[1] + (last[1] - last[0]))
     }
 
@@ -67,6 +68,46 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         link.run(until: at + 60_000) { link.settled }
         let first = try #require(link.air.frames.first { $0.start >= at })
         #expect(first.sender == opener && (at + 1_100...at + 1_102).contains(first.start))
+        #expect(link.transfer(opener, text.handle)?.outcome == confirmed)
+    }
+
+    /// A message that cannot be sent yet spends no round, and one cancelled meanwhile no message id.
+    @Test func nothingIsPlannedWhileListening() throws {
+        let quiet = try quietLink()
+        let (link, opener) = (quiet.link, quiet.opener)
+        let first = link.send(opener, [1], reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        let id = try #require(link.transfer(opener, first.handle)).message_id
+        noise(link, opener, at: link.air.now + 10, 3_000)
+        link.run(until: link.air.now + 250) { false }
+        let cancelled = link.send(opener, [2], reliable: true)
+        #expect(link.transfer(opener, cancelled.handle)?.rounds == 0)
+        link.air.command(opener, CYRINX_SESSION_INPUT_CANCEL) { $0.handle = cancelled.handle }
+        let unsent = link.transfer(opener, cancelled.handle)?.reason
+        #expect(unsent == CYRINX_SESSION_REASON_CANCEL_BEFORE_RENDER.rawValue)
+        let kept = link.send(opener, [3], reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        let sent = try #require(link.transfer(opener, kept.handle))
+        #expect(sent.outcome == confirmed && sent.rounds == 1 && sent.message_id == id + 1)
+        #expect(link.claimed[1 - opener] == [[1], [3]])
+    }
+
+    /// An outdated callback just as the sound ends: the wake-up stays, with nothing else to bring one about.
+    @Test func anOutdatedCallbackKeepsTheWakeUp() throws {
+        let quiet = try quietLink()
+        let (link, opener) = (quiet.link, quiet.opener)
+        link.run(until: quiet.offer - 8_000) { false }
+        let at = link.air.now
+        noise(link, opener, at: at + 10, 640)
+        var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
+        input.epoch = link.nodes[opener].snapshot().epoch
+        input.token = 9999
+        link.air.schedule(at: at + 650, node: opener, event: .input(input), first: true)
+        link.run(until: at + 250) { false }
+        let text = link.send(opener, [8], reliable: true)
+        link.run(until: at + 60_000) { link.settled }
+        let first = try #require(link.air.frames.first { $0.start >= at })
+        #expect(first.sender == opener && (at + 650...at + 652).contains(first.start))
         #expect(link.transfer(opener, text.handle)?.outcome == confirmed)
     }
 

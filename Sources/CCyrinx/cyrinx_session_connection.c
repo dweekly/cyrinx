@@ -1229,16 +1229,10 @@ static void pump_responder(cyrinx_session_engine_t *session) {
 
 /* The peer is being heard but not read yet. What we send now would wait for the
  * channel anyway, and could not answer what is just coming in: decide after it.
+ * Nothing is planned meanwhile either, since a plan spends a round and a wire id.
  * Whether or not it is ever read, the timer looks again when it ends. */
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime) {
     session->sensed_until = speaks_up(session) && airtime > 0 ? session_add_ticks(session->now, airtime) : 0;
-}
-
-static bool listening(cyrinx_session_engine_t *session) {
-    if (session->now >= session->sensed_until) {
-        session->sensed_until = 0;
-    }
-    return session->sensed_until != 0;
 }
 
 void session_connection_pump(cyrinx_session_engine_t *session) {
@@ -1249,8 +1243,8 @@ void session_connection_pump(cyrinx_session_engine_t *session) {
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING) {
         pump_establishing(session);
-    } else if (listening(session)) {
-        return;
+    } else if (session->sensed_until != 0) {
+        return; /* listening: also at that very tick, until the timer has planned */
     } else if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
         pump_initiator(session);
     } else if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {

@@ -1659,7 +1659,8 @@ static void engine_message(cyrinx_link_t *link, const uint8_t *body, size_t len,
         link->stats.self_frames_by_id++;
         return;
     }
-    engine_control_received(link, body, len, airtime_ticks);
+    /* An empty message would read as sound still to come. */
+    engine_control_received(link, body, len, len > 0 ? airtime_ticks : 0);
 }
 
 /* A frame that carries nothing for this link: still channel activity, and over. */

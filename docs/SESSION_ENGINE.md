@@ -322,9 +322,12 @@ zero). Connection ids are unique within an epoch.
   the host gives with it. The frame would have to wait for a quiet channel anyway,
   and one put together before the peer's text has been read leaves out the receipt,
   which then costs another turn. Whether or not a frame comes of it, the timer looks
-  again when that airtime is over, so a false alarm holds a message back no longer
-  than the sound. Sound reported again and again keeps the endpoint silent, until
-  the link timeout at the latest.
+  again when that airtime is over, so in its own turn a false alarm holds a message back no longer
+  than the sound, though a short turn may then have no room left for it. Nothing is
+  planned meanwhile, so no round is spent and no message id given out. Any frame that
+  is read ends the wait, even one that has nothing to do with the sound reported; the
+  receipt may then go a turn later. Sound reported again and again keeps the
+  endpoint silent as long as it lasts; the link timeout still applies.
 - **A lost grant or return.** Where this endpoint speaks up, an initiator also
   notices sooner that a turn it lent will not come back. A responder answers as
   soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the
