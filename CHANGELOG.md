@@ -53,15 +53,10 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Small pictures in the chat apps**, with progress, stop and going on after a
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
-- **Sends tied to a connection** (`cyrinx_link_send_on`): the link refuses a
-  message whose connection has ended, instead of moving it to the connection
-  that took its place. `cyrinx_link_mailbox_peek_entry` says on which connection
-  a received message arrived, and what its device called itself. Neither proves
-  who is there. Both are available on Android too.
 - **An Android chat app to install and start by hand**, built by CI and
-  unpublished. It chats with a Mac in live mode; two Android phones can't chat
-  yet. Nothing listens or plays before the person taps "Chat by sound"
-  ([how](Apps/Chat/LIVE.md)).
+  unpublished. It chats with a Mac in live mode or, untried with this app so far,
+  with another Android phone. Nothing listens or plays before the person taps
+  "Chat by sound" ([how](Apps/Chat/LIVE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal

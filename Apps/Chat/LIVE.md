@@ -134,9 +134,6 @@ They count from the connection to the receipt. No picture has crossed the air ye
 | 32,400 bytes, three parts of 10,800 | 116 s | 87 s |
 | 32,400 bytes, one part | 108 s | 43 s |
 
-Phone to phone also needs a receiver that listens for the format phones send, which
-this app does not have yet.
-
 ## Running it
 
 Tests without sound:
@@ -160,9 +157,9 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
-To try the Android app, you need an Android phone and a Mac running Cyrinx Chat in live mode, built from
-this repository (below). **Two Android phones can't chat with each other yet**: neither listens for the
-format the other sends. To install the phone's app without a computer: open the latest successful
+To try the Android app, you need an Android phone and a second device: another Android phone with the same
+version of the app, or a Mac running Cyrinx Chat in live mode, built from this repository (below). Two phones
+have connected and exchanged texts with the project's test app, but not yet with this one. To install the phone's app without a computer: open the latest successful
 `linux-gates` run on `main` in this repository's Actions tab, sign in to GitHub, download
 `cyrinx-chat-android-preview`, unpack it, open the APK on an Android phone (9 or newer) and allow the
 installation. Tap "Chat by sound" and allow the microphone. Nothing listens or plays before that tap.
