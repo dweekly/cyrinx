@@ -211,7 +211,7 @@ change and a caller built earlier selects no second profile.
 |---|---|---|
 | Mac chat, `cyrinx-air-link` | 12 | 14 and 12 |
 | Android chat, the Android `link` command | 14 | 12 and 14 |
-| the iOS `link` command (not on `main` yet) | 14 | 12; the second is a follow-up |
+| the iOS `link` command | 14 | 12 and 14 |
 
 Nothing on the air says which profile a frame uses, and nothing about the
 frames changed. Profiles 11 to 15 start with the same chirp, so both receivers
