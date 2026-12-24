@@ -120,6 +120,11 @@ typedef struct session_messages {
 
 /* The connection of this epoch (C3-18): at most one at a time, kept after it
  * becomes terminal until a new one replaces it. cyrinx_session_connection.c. */
+/* How much later than at once a repeated acceptance may start; its requester
+ * holds off that much longer. A busy channel and the time between two calls
+ * of the engine come out of it. */
+#define SESSION_ACCEPT_ROOM_TICKS 512u
+
 typedef struct session_connection {
     uint64_t id; /* 0 when none this epoch */
     uint32_t state;

@@ -186,19 +186,20 @@ final class HandPair {
         #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
         let send = pair.send([1, 2, 3])
         #expect(send.status == CYRINX_STATUS_OK && sentControl(send) == nil)
-        // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units).
-        #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256)
+        // Delivery of a duplicate, then an acceptance as long as the stated return time (13 units)
+        // that started 512 ticks late.
+        #expect(pair.engine.timerDeadline == requestDone + 2000 + 13 * 256 + 512)
         #expect(sentControl(pair.fire())?.first == 0x27, "then the message goes first")
     }
 
     @Test("A first message that no longer fits the link timeout once the hold-off ends waits for a turn")
     func theHoldOffCountsAgainstTheFirstTurn() throws {
-        // A grant's answer needs 7,691 ticks and the message 5,630. The hold-off leaves too few of 15,000.
+        // A grant's answer needs 7,691 ticks and the message 5,630. The hold-off leaves too few of 15,400.
         let pair = try HandPair {
             $0.control_airtime_ticks = 1130
             $0.turn_lease_ticks = 2560
             $0.idle_poll_ticks = 4000
-            $0.link_timeout_ticks = 15_000
+            $0.link_timeout_ticks = 15_400
         }
         _ = pair.connect()
         pair.done()
@@ -244,12 +245,35 @@ final class HandPair {
         // The first may wait for as long as the channel is busy: nobody else may speak yet.
         #expect(try acceptance(pair.hear(request(1))).deadline == 0)
         pair.done()
-        // The initiator holds off for one of 13 units (3328 ticks), and it takes up to 3200.
-        #expect(try acceptance(pair.hear(request(2))).deadline == pair.engine.now + 128)
+        // The initiator is silent for 2000 + 3328 + 512 ticks after its request, which took up to 2000
+        // to arrive; an acceptance takes up to 3200. So 640 ticks are left to start in.
+        #expect(try acceptance(pair.hear(request(2))).deadline == pair.engine.now + 640)
         // Dropped for lack of room, it is not tried again: a later request is answered.
         let dropped = pair.done(status: CYRINX_STATUS_ERR_STATE)
         #expect(sentControl(dropped) == nil && sentControl(pair.hear(request(2))) == nil)
-        #expect(try acceptance(pair.hear(request(3))).deadline == pair.engine.now + 128)
+        #expect(try acceptance(pair.hear(request(3))).deadline == pair.engine.now + 640)
+        // One heard while that waits is still answered, from its own time, if that is dropped.
+        pair.engine.now += 600
+        #expect(sentControl(pair.hear(request(4))) == nil)
+        let heard = pair.engine.now
+        pair.engine.now += 100
+        #expect(try acceptance(pair.done(status: CYRINX_STATUS_ERR_STATE)).deadline == heard + 640)
+    }
+
+    @Test("A message waiting through the hold-off goes as it ends, even if the first grant is due later")
+    func aWaitingMessageWakesTheEngineWhenTheHoldOffEnds() throws {
+        let pair = try HandPair { $0.lbt_guard_ticks = 7000 }
+        _ = pair.connect()
+        pair.done()
+        while sentControl(pair.fire())?.first != 0x22 {}
+        let requestDone = pair.engine.now + 1130
+        pair.done(at: requestDone)
+        pair.engine.now += 400
+        pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
+        #expect(pair.engine.timerDeadline == requestDone + 400 + 7000, "nothing to send: the first grant")
+        pair.send([1, 2, 3])
+        #expect(pair.engine.timerDeadline == requestDone + 5840)
+        #expect(sentControl(pair.fire())?.first == 0x27)
     }
 
     @Test("A request heard while an acceptance waits is answered even if that one is never played")
