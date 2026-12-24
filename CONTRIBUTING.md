@@ -100,6 +100,7 @@ Each CI step and its local equivalent, from the repository root:
 | static | SwiftLint baseline, ShellCheck | `./scripts/lint.sh` |
 | static | API inventory checker | `./scripts/check-api-inventory.sh --test && ./scripts/check-api-inventory.sh --structural-only` |
 | static | Skipped-test detector | `.venv/bin/python scripts/ci/check-test-results.py --self-test` |
+| static | No writable global or `static` variable in the C core | `./scripts/check-shared-state.sh` (Linux) |
 | c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
 | c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
 | c-core | C layout on four Android ABIs (NDK 27.2) | `.venv/bin/python scripts/check-abi-layout.py` |
@@ -110,7 +111,8 @@ Each CI step and its local equivalent, from the repository root:
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 | chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
 | core-sanitizers | The tests of the C core under the address sanitizer, with leak checks | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |
-| core-sanitizers | The same tests under the thread sanitizer, in two jobs | `./scripts/test-sanitizers.sh thread --link-only`, `./scripts/test-sanitizers.sh thread --except-link` |
+| core-sanitizers | Those that use threads, under the thread sanitizer | `./scripts/test-sanitizers.sh thread --threaded-only` |
+| core-sanitizers | On `main` only: all of them under the thread sanitizer | `./scripts/test-sanitizers.sh thread` |
 
 On Linux x86_64, to reproduce CI exactly:
 

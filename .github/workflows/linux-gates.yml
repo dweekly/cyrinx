@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  # On main every merge keeps its own run.
+  # On main every merge keeps its own run: the whole race check happens only there.
   group: linux-gates-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
@@ -69,6 +69,8 @@ jobs:
         run: scripts/ci/step.sh claims ./scripts/check-claims.sh
       - name: Format and vendored-source integrity
         run: PATH="$PWD/.venv/bin:$PATH" scripts/ci/step.sh format ./scripts/format-check.sh
+      - name: No memory shared by every caller of the C core
+        run: scripts/ci/step.sh shared-state ./scripts/check-shared-state.sh
       - name: SwiftLint baseline and ShellCheck
         run: scripts/ci/step.sh lint ./scripts/lint.sh
       - name: API inventory checker tests and structure
@@ -255,15 +257,17 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The thread
-    # sanitizer is slow enough to share its tests between two machines.
+    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The whole
+    # race check takes a quarter of an hour, so a pull request runs it over the tests that use
+    # threads; scripts/check-shared-state.sh covers the rest. After a merge it runs in full.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: C core tests under the address sanitizer, id: address, arguments: address}
-          - {name: Live-link tests under the thread sanitizer, id: thread-link, arguments: thread --link-only}
-          - {name: Other C core tests under the thread sanitizer, id: thread-other, arguments: thread --except-link}
+        include: ${{ fromJSON(format('[
+          {{"name":"C core tests under the address sanitizer","id":"address","arguments":"address"}},
+          {{"name":"C core tests that use threads under the thread sanitizer","id":"thread-threaded",
+          "arguments":"thread --threaded-only"}}{0}]', github.event_name != 'pull_request' && ',
+          {"name":"C core tests under the thread sanitizer","id":"thread","arguments":"thread"}' || '')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

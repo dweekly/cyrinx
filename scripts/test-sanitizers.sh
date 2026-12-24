@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the whole Swift and C test suite under AddressSanitizer and ThreadSanitizer.
 #
-#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --link-only | --except-link]
+#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --threaded-only]
 #
 # With no sanitizer named both run, one after the other. Set CYRINX_SANITIZER_LOGS to a directory
 # to keep each run's full log there.
@@ -10,8 +10,10 @@
 # --apple-only, on macOS, runs the rest: the suites in the files Package.swift lists as Apple
 # only. A pull request's checks do both.
 #
-# --link-only runs the live-link suites (the files named CyrinxLink*), which are about half the
-# work under the thread sanitizer, and --except-link runs all the others. Two CI jobs do one each.
+# --threaded-only runs just the tests that start threads or tasks: minutes instead of a quarter of
+# an hour under the thread sanitizer. The others use the C core from one thread at a time, so they
+# can race only through memory that all callers share, and scripts/check-shared-state.sh fails if
+# the core gains any. A pull request runs those two; the whole suite runs after a merge.
 #
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
@@ -27,31 +29,31 @@
 # A debug build spends most of its time in unoptimized signal-processing loops: on 2026-12-24 one
 # clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 in this one.
 #
-# Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SessionConnectionSupport.swift) run
+# Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SanitizerRunSupport.swift) run
 # hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
 # hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 100, override by
 # setting it). A few tests that repeat one long computation for inputs taking the same path
-# (`testCases` in SessionEngineSupport.swift) run one or two of them. The full seed counts,
+# (`testCases` in the same file) run one or two of them. The full seed counts,
 # and the convergence bounds measured over them, run in `swift test` and ./scripts/check.sh.
 # Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
 
 sanitizers=(address thread)
 apple_only=0
-part=
+threaded_only=0
 for arg in "$@"; do
     case "$arg" in
     address | thread) sanitizers=("$arg") ;;
     --apple-only) apple_only=1 ;;
-    --link-only | --except-link) part="$arg" ;;
+    --threaded-only) threaded_only=1 ;;
     *)
-        echo "usage: $0 [address|thread] [--apple-only | --link-only | --except-link]" >&2
+        echo "usage: $0 [address|thread] [--apple-only | --threaded-only]" >&2
         exit 2
         ;;
     esac
 done
-if [ "$apple_only" -eq 1 ] && [ -n "$part" ]; then
-    echo "$0: --apple-only cannot be combined with $part" >&2
+if [ "$apple_only" -eq 1 ] && [ "$threaded_only" -eq 1 ]; then
+    echo "$0: give --apple-only or --threaded-only, not both" >&2
     exit 2
 fi
 
@@ -135,18 +137,18 @@ else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
 fi
-case "$part" in
---link-only) files="$(echo "$files" | grep '^CyrinxLink')" ;;
---except-link) files="$(echo "$files" | grep -v '^CyrinxLink')" ;;
-esac
+if [ "$threaded_only" -eq 1 ]; then
+    files="$(cd Tests/CyrinxTests && echo "$files" |
+        xargs grep -lE '\bThread( \{|\()|DispatchQueue|pthread_create|withTaskGroup|withThrowingTaskGroup|async let|Task( \{|\.detached)')"
+fi
 
 # Their suites, as one --filter when this is not the whole target.
 filter=()
-if [ "$apple_only" -eq 1 ] || [ -n "$part" ]; then
+if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
     suites=""
     for file in $files; do
         found="$(sed -nE 's/^ *(@Suite.* |final )?(struct|class) ([A-Za-z0-9_]+Tests)([ :{].*)?$/\3/p' "Tests/CyrinxTests/$file")"
-        if [ -z "$found" ] && grep -Eq '@Test|func test' "Tests/CyrinxTests/$file"; then
+        if [ -z "$found" ] && grep -Eq '@Test|: XCTestCase' "Tests/CyrinxTests/$file"; then
             echo "no suite name found in $file, so its tests would not run" >&2
             exit 1
         fi

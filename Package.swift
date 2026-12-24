@@ -48,6 +48,7 @@ let sharedTestSupport = [
     "ControlRxSupport.swift",
     "ControlTestSupport.swift",
     "GoldenVectors.swift",
+    "SanitizerRunSupport.swift",
     "StreamRXSupport.swift",
     "StreamTXTestSupport.swift"
 ]
