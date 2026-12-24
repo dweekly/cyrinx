@@ -43,7 +43,8 @@ cache and security headers.
 
 The repository, v2.0.0 release, and site are public. Merging a change under
 `site/` does not publish it: someone signed in to Cloudflare must run the deploy
-command above. On 2026-12-24 the live page was still the version from 2026-07-17.
+command above. The site was last published on
+2026-12-24, from commit 97da24d.
 
 ## Before changing a claim
 
