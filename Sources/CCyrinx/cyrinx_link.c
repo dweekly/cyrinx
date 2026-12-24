@@ -110,7 +110,7 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  *   4+len  CRC-32 (zlib) of bytes 0..4+len
  * A frame whose first byte is not 0xC7 is an engine bulk frame: every block
  * of one starts with the engine's data-block header, whose first byte is
- * 0x19 or 0x1A (docs/SESSION_MESSAGES.md), so the two cannot be confused. */
+ * 0x29 or 0x2A (docs/SESSION_MESSAGES.md), so the two cannot be confused. */
 #define ENVELOPE_MAGIC 0xC7u
 #define KIND_ENGINE 1u
 #define BLOCK_BYTES CYRINX_LINK_BLOCK_BYTES
