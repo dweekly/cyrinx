@@ -149,6 +149,9 @@ the `Cyrinx` module because this checker extracts only that module; ADR 0004
 places the adapter in `CyrinxAppleAudio`, a move for when the checker covers a
 second module. See [APPLE_AUDIO.md](APPLE_AUDIO.md).
 
+For the same reason the experimental `CyrinxMessaging` library
+([MESSAGING.md](MESSAGING.md)) is not in this inventory.
+
 ### Replace
 
 - `Event`, `ReceivedMessage`, `QoS`, and `Metrics`;

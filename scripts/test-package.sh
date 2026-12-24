@@ -43,12 +43,11 @@ else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple")"
 fi
+# The messaging library's own test target runs everywhere, whatever Package.swift's lists hold.
+files+=$'\n'../CyrinxMessagingTests/SoundMessengerTests.swift
 # shellcheck disable=SC2086 # one word per file
 counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
 read -r swift_testing xctest <<<"$counts"
-# The messaging library's own test target runs everywhere, whatever the list above holds.
-messaging="$(cat Tests/CyrinxMessagingTests/*.swift | grep -c '@Test')"
-swift_testing=$((swift_testing + messaging))
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/cyrinx-tests.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
