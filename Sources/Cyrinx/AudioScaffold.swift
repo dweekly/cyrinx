@@ -43,11 +43,12 @@ public struct AudioBackendDiagnostics: Sendable {
     public let outputCallbackCount: UInt64
     /// Number of queued output samples that have not been fully rendered yet.
     public let pendingOutputSampleCount: UInt64
-    /// Samples per second the modem works at.
+    /// Samples per second asked for in `Config`.
     public let configuredSampleRateHz: UInt32
-    /// Samples per second of the microphone as the system reports it. On macOS, 0 before the start.
+    /// Samples per second of the microphone as the system reports it. On macOS, 0 before the start;
+    /// on iOS, the one rate of the audio session.
     public let observedInputSampleRateHz: UInt32
-    /// The same for the speaker.
+    /// The same for the speaker. On iOS it is always equal to the input rate.
     public let observedOutputSampleRateHz: UInt32
 }
 

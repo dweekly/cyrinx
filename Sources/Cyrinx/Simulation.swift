@@ -58,17 +58,17 @@ public enum SimulationProfile: String, CaseIterable, Sendable {
 
 /// Inputs that control a simulation run.
 public struct SimulationOptions: Sendable {
-    /// Messages to send, at least 1. A value out of range here or below stops the program.
+    /// Messages to send, at least 1. Less than 1 stops the program.
     public var packetCount: Int
-    /// Bytes in each message, 1 to 4096.
+    /// Bytes in each message, 1 to 4096. Anything else stops the program.
     public var payloadBytes: Int
-    /// Stream number given to every message.
+    /// Stream number given to every message, 1 to 4095. With any other, sending fails.
     public var streamID: UInt16
     /// Priority given to every message.
     public var priority: StreamPriority
     /// Real time to wait after each message, the last included, in milliseconds.
     public var interPacketIntervalMS: UInt32
-    /// Start value for the invented readings. The same seed gives the same readings.
+    /// Start value for the invented readings. The same seed and profile give the same readings.
     public var seed: UInt64
 
     public init(
@@ -96,13 +96,15 @@ public struct SimulationResult: Codable, Sendable {
     public let payloadBytes: Int
     /// Messages that came out of the other session with the right bytes and stream number.
     public let packetsDelivered: Int
-    /// All the others.
+    /// Messages that could not be sent, did not arrive in time, or arrived with other bytes or another
+    /// stream number.
     public let packetsFailed: Int
     /// Real time the run took, in milliseconds.
     public let durationMS: UInt64
     /// Frames sent by the sending session.
     public let txFrames: UInt32
-    /// Frames the sending session sent again.
+    /// Times the sending session waited in vain for an acknowledgement, the last time before it gave up
+    /// included.
     public let txRetries: UInt32
     /// Frames received by the receiving session.
     public let rxFrames: UInt32

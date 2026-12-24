@@ -371,7 +371,7 @@ public final class StreamReceiver {
         /// The samples handed to the decoder. They include some around the frame when those were
         /// available.
         public let windowStartSample: UInt64
-        /// One past the last of them.
+        /// One past the last sample handed to the decoder.
         public let windowEndSample: UInt64
         /// The whole frame's bytes, damaged blocks included: use only the blocks whose `blockValidity`
         /// is 1. Empty when decoding failed.
@@ -389,7 +389,7 @@ public final class StreamReceiver {
         /// alone. It is infinite when they
         /// were not compared, as with one microphone.
         public let primaryHoldoutPilotRMS: Double
-        /// The same with both microphones combined.
+        /// Error on the same pilot tones with both microphones combined; also infinite when not compared.
         public let mrcHoldoutPilotRMS: Double
         /// SHA-256 digest of the settings of the profile used, 32 bytes.
         public let profileIdentitySHA256: [UInt8]
@@ -435,11 +435,11 @@ public final class StreamReceiver {
         public let overflowEvents: UInt64
         /// Sample frames those pushes lost.
         public let overflowDroppedSamples: UInt64
-        /// Calls to `declareGap` that were counted.
+        /// Calls to `declareGap` since the last reset, those with 0 missing frames included.
         public let declaredGaps: UInt64
         /// Sample frames those calls declared missing.
         public let declaredGapSamples: UInt64
-        /// Frame events queued, including frames that failed to decode.
+        /// Frame events queued since the last reset, including frames that failed to decode.
         public let framesDelivered: UInt64
         /// Possible frames given up before they could be decoded, usually because of a gap.
         public let framesAbandoned: UInt64
@@ -447,9 +447,9 @@ public final class StreamReceiver {
         /// Most sample frames ever waiting for `process`.
         public let ingressHighWaterFrames: UInt64
         public let historyCapacityFrames: UInt64
-        /// Most sample frames ever kept for finding and decoding a frame.
+        /// Most sample frames kept at once since the last reset, for finding and decoding a frame.
         public let historyHighWaterFrames: UInt64
-        /// Most events ever waiting for `drain`.
+        /// Most events waiting for `drain` at once since the last reset.
         public let eventQueueHighWater: UInt64
         /// Memory allocated when the receiver was created.
         public let contextBytes: UInt64
@@ -497,7 +497,7 @@ public final class StreamReceiver {
 
     /// What `process()` did.
     public enum ProcessOutcome: Sendable, Equatable {
-        /// All pushed samples were taken in.
+        /// Everything available was processed. Samples that earlier pushes lost are reported as gaps.
         case consumedAll
         /// `CYRINX_STATUS_ERR_BUSY`: the event queue is full; drain, then process again.
         case eventQueueFull

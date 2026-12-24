@@ -76,8 +76,9 @@ final class AcousticPHYLink {
     private var rxSearchStart: Int = 0
 
     // MIMO 2x2 tracking properties:
-    /// How closely each microphone (first digit) matched each speaker's opening signal (second digit) in
-    /// the latest frame, from -1 to 1. With one channel only `lastH11` is measured and the rest are 0.
+    /// How closely each microphone (first digit) matched each speaker's opening signal (second digit)
+    /// in the latest frame start found, from -1 to 1, even if decoding then failed. With one channel
+    /// only `lastH11` is measured and the rest are 0.
     public private(set) var lastH11: Float = 0
     public private(set) var lastH12: Float = 0
     public private(set) var lastH21: Float = 0
@@ -86,10 +87,10 @@ final class AcousticPHYLink {
     /// `lastH11` and the second 0.
     public private(set) var lastSigma1: Float = 0
     public private(set) var lastSigma2: Float = 0
-    /// The ratio of the two in decibels. Lower means the two paths are easier to tell apart; 99 means
-    /// there is no usable second path.
+    /// The ratio of the two in decibels. Lower means the two paths are easier to tell apart; 99 stands
+    /// for one channel, or a second value too small to divide by.
     public private(set) var lastKappaDb: Float = 0
-    /// 1 when that ratio is under 6 dB, otherwise 0.
+    /// 1 when that ratio is under 6 dB, otherwise 0, also before the first measurement.
     public private(set) var lastSpatialMode: Int = 0
 
     // MIMO 2x2 preambles:

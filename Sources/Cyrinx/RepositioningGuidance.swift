@@ -86,7 +86,7 @@ public struct RepositioningAdvice: Sendable {
     public let hint: RepositioningHint
     /// 0 none, 1 advisory, 2 strong.
     public let severity: Int
-    /// The value that triggered the hint, in the unit of its metric.
+    /// The measurement that triggered the hint, in its own unit, or 0 when the hint is `.ok`.
     public let evidence: Double
 }
 
