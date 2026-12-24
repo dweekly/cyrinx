@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import rangefind as R
-from test_rangefind import _recordings
+from test_rangefind import AT_THE_EDGE, BLANKED, _recordings
 
 M = pytest.importorskip("measure_c")
 
@@ -84,6 +84,16 @@ def test_the_c_chain_matches_rangefind(lib, distance, variant):
     assert got.distance_m == pytest.approx(want, abs=1e-12)
     assert got.spread_m == pytest.approx(detail["spread_m"], abs=1e-4)
     assert got.distance_m == pytest.approx(distance, abs=0.02 if variant == "stronger reflection" else 0.01)
+
+
+def test_blanked_stretches_and_edges_match_rangefind(lib):
+    rx, mask = BLANKED
+    for recording, count, around in ((rx, 1, mask), (rx, 1, []), (AT_THE_EDGE, 4, [])):
+        recording = np.asarray(recording, np.float32).astype(np.float64)
+        got, _ = M.chirp_arrivals(recording, True, count, A_PERIOD, mask=np.array(around))
+        want = R.arrivals(recording, True, count, mask_around=around)
+        assert len(got) == len(want) > 0
+        assert np.max(np.abs(got - want)) < 1e-6
 
 
 def test_silence_gives_no_range(lib):

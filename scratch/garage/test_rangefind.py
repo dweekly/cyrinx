@@ -62,3 +62,28 @@ def test_silence_gives_no_estimate():
     quiet = np.random.default_rng(1).normal(size=10 * R.SR) * 1e-4
     estimate, detail = R.estimate(quiet, quiet, 20.0)
     assert estimate is None
+
+
+def chirps_at(places, total=96_000, seed=2):
+    """Rising chirps of the given amplitudes at the given samples, in faint noise."""
+    rx = np.random.default_rng(seed).normal(size=total) * 1e-4
+    wave = R.chirp(True)
+    for start, amp in places:
+        rx[start:start + len(wave)] += amp * wave
+    return rx
+
+
+BLANKED = (chirps_at([(50_000, 0.15), (51_000, 0.2)]), [48_000.0])
+"""A chirp and a stronger copy, and an arrival of the other shape whose blank ends between them."""
+
+AT_THE_EDGE = chirps_at([(0, 0.25), (17_760, 0.15), (35_520, 0.15), (53_280, 0.15)])
+
+
+def test_no_arrival_falls_inside_a_blanked_stretch():
+    rx, mask = BLANKED
+    assert R.arrivals(rx, True, 1) == pytest.approx([50_000], abs=0.5)
+    assert R.arrivals(rx, True, 1, mask_around=mask) == pytest.approx([51_000], abs=0.5)
+
+
+def test_a_chirp_at_the_edge_does_not_hide_the_others():
+    assert R.arrivals(AT_THE_EDGE, True, 4) == pytest.approx([17_760, 35_520, 53_280], abs=0.5)
