@@ -50,7 +50,7 @@ internal fun doAll(steps: List<() -> Any?>) {
 /**
  * Stops the audio threads with [stop], which says whether they ended in the given milliseconds, and only then
  * takes the steps of [release], since a thread may be using its device. One that is stuck is waited for in the
- * background.
+ * background, and both devices stay taken until it ends.
  */
 internal fun closeSound(stop: (Long) -> Boolean, release: List<() -> Any?>) {
     var trouble: Throwable? = null

@@ -296,16 +296,18 @@ public class SoundMessenger internal constructor(
             val link = opened.getOrThrow()
             this.link = link
             if (abandoned) return finish(null)
-            val started = try {
-                link.start()
-            } catch (_: Exception) {
-                false
+            val refused = try {
+                if (link.start()) null else StartException(StartException.Reason.SOUND_UNAVAILABLE, "The link is busy.")
+            } catch (e: Exception) {
+                StartException(StartException.Reason.SOUND_UNAVAILABLE, "The link can't start: ${e.message}")
+            } catch (e: Error) {
+                e
             }
-            if (!started) {
+            if (refused != null) {
                 this.link = null
                 phase = Phase.Idle
-                empty(link)
-                throw StartException(StartException.Reason.SOUND_UNAVAILABLE, "The link is busy.")
+                empty(link)?.let(refused::addSuppressed)
+                throw refused
             }
             phase = Phase.Running
             lastClockChange = nanoTime()
@@ -461,6 +463,7 @@ public class SoundMessenger internal constructor(
 
     /** The messenger ends whatever goes wrong here, so nothing is thrown. Returns why closing failed. */
     private fun empty(link: MessengerLink): Throwable? {
+        var trouble: Throwable? = null
         try {
             takeMessages(link, all = true)
             // Brings the ones that waited for room in the link's store, and perhaps a last receipt.
@@ -468,13 +471,15 @@ public class SoundMessenger internal constructor(
             while (true) handle(link.nextEvent() ?: break, link)
             takeMessages(link, all = true)
         } catch (_: Exception) {
+        } catch (e: Error) {
+            trouble = e // still close the link
         }
-        return try {
+        try {
             link.close()
-            null
         } catch (t: Throwable) {
-            t
+            trouble = trouble ?: t
         }
+        return trouble
     }
 
     private fun made(id: Long, peer: Long) = Connection(id, Peer(peer), owner)

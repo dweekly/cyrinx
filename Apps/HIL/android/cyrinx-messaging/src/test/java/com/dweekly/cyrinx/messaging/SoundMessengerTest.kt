@@ -34,7 +34,7 @@ class SoundMessengerTest {
         /** Messages the session engine holds until the store above is empty. */
         val held = ArrayDeque<ReceivedMessage>()
         var closing: Exception? = null
-        var starting: Exception? = null
+        var starting: Throwable? = null
         var onService = {}
         var cancelRefusals = 0
         val calls = ArrayList<String>()
@@ -427,6 +427,25 @@ class SoundMessengerTest {
         link.event(LinkCodes.EVENT_EVENTS_LOST)
         assertFalse(messenger.update())
         assertTrue(messenger.events.toList().contains(Event.Sent(id, Outcome.Unconfirmed)))
+    }
+
+    @Test
+    fun aFailedStartAlsoReportsThatClosingFailed() = runBlocking {
+        val release = IllegalStateException("release failed")
+        link.starting = IllegalStateException("start failed")
+        link.closing = release
+        val why = runCatching { messenger.start() }.exceptionOrNull() as StartException
+        assertEquals(StartException.Reason.SOUND_UNAVAILABLE, why.reason)
+        assertEquals(listOf<Throwable>(release), why.suppressed.toList())
+    }
+
+    @Test
+    fun aMissingNativeFunctionLeavesNothingBehind() = runBlocking {
+        link.starting = UnsatisfiedLinkError("no such function")
+        assertTrue(runCatching { messenger.start() }.exceptionOrNull() is UnsatisfiedLinkError)
+        assertEquals(listOf("close"), link.calls)
+        messenger.stop()
+        assertEquals(listOf<Event>(Event.Stopped), messenger.events.toList())
     }
 
     @Test
