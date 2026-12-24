@@ -214,6 +214,17 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   would widen it, and what is out of scope; nothing built (fresh as of
   2026-11-11; revisit when the first replay check is run, or when captures at
   another phone orientation or position exist).
+- [docs/research/moving-echoes-2026-12-24.md](docs/research/moving-echoes-2026-12-24.md)
+  — what movement, echo timing and noise do to the desk profiles in a synthetic
+  channel (tester in `scratch/sim/`), and a defect that cut the direct sound out
+  of measured channels; simulated numbers only (fresh as of 2026-12-24; revisit
+  when a moving phone is recorded, or when the receiver tracks the channel
+  within a frame).
+- [docs/research/simulated-rooms-2026-12-24.md](docs/research/simulated-rooms-2026-12-24.md)
+  — replaying one measured garage session and comparing it with what really
+  decoded, and what noise and movement do in 100 made-up rooms (fresh as of
+  2026-12-24; revisit when a moving device is recorded, a second room is
+  replayed, or the receiver tracks the channel within a frame).
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Cold starts and a device-pair matrix, 2026-12-02](docs/research/cold-start-matrix-2026-12-02.md): the method, fixed in advance, and every scored attempt of two idle bench devices (a Mac and two Android phones, in pairs) finding each other over sound and exchanging a short text each way with receipts by a deadline, with the stage of each failure; per-pair ranging, sweeps and known-frame recordings. One room. (updated 2026-12-02; update when: the attempts are repeated on a later `main`, in another room, or with an iPhone)

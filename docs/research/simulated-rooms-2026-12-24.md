@@ -1,0 +1,174 @@
+# Simulated rooms: a replay checked against real recordings, and random rooms with movement, 2026-12-24
+
+**Unless a column says "real", every modem number here is SIMULATED.** Replay rows are
+`simulated:measured-channel` and random-room rows are `simulated:synthetic`.
+
+## In plain English
+
+This adds two ways to test the modem without playing any sound.
+
+- **Replaying a room we measured.** In one garage session on 2026-12-02, each device played a test
+  sweep and a set of modem frames to the others. From the sweep and the room's background noise
+  alone, the replay predicts which frames should get through, and the real frames say whether it
+  was right. It agreed on 59 of the 60 cases that carry information (57 when a review cropped both
+  kinds of recording alike). It is good at "does this work here", and poor at "how much gets
+  through" when a link is on the edge.
+- **Rooms made up at random.** A hundred rooms of different sizes and echo, with five kinds of
+  noise and a microphone that sits still or moves. Nothing has checked these against a real room.
+  With everything still, the sturdiest desk setting got its whole four-second frame through in 96
+  of the 100. With the microphone drifting as if held, that fell to 79 at 1 cm/s, 42 at 3 cm/s and
+  6 at 10 cm/s. The faster settings fell further.
+
+Neither says how a real phone in a real hand behaves. No retained recording has a moving device.
+
+## The replay
+
+[`scratch/sim/replay.py`](../../scratch/sim/replay.py) reads a recording made by
+`scratch/garage/pair_matrix.py` (#229). For each direction it
+takes:
+
+- the impulse response, from the sweep played on both outputs, the arrangement the frames used;
+- the background noise, from the quiet minute before the first frame;
+- the difference between the two clocks, from the spacing of the frames' chirps.
+
+It passes each transmitted frame through those and decodes the result with this checkout's C core,
+with four different stretches of the noise. It then decodes the real frame the same way. Nothing is
+adjusted to match the decode results. The rule was written before the first run on a real recording:
+a frame "works" when at least 90% of its blocks arrive, and the replay passes if 7 of 8 verdicts
+agree.
+
+### Result
+
+Recording `matrix-20261202/m1-20261202-210531`: a MacBook Pro M4, a Pixel 7a and a Moto G on a
+garage desk, Mac volume 94%, Pixel 25 of 25, Moto 15 of 15. The Mac and Moto were 20 cm apart by
+two-way ranging and the Pixel and Moto about 40 cm; the ranging between the Mac and Pixel failed.
+
+**125 of 126 verdicts agree, so the check passes. That count flatters it.** Profiles 1, 2 and 7
+never work between devices here, and the Moto's two channels carry the same signal. Without those
+rows, 59 of 60 agree. Always guessing each profile's usual result would get 48. Predicting each
+direction from another direction's measurements drops agreement from 34 of 36 to between 24 and 27
+(one microphone, profiles 11 to 15), so the measured path does carry the information.
+
+Simulated / real share of blocks, two microphones where the receiver has two different ones:
+
+| From | To | 11 | 12 | 13 | 14 | 15 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Mac | Pixel | 100 / 100% | 100 / 100% | 100 / 100% | 100 / 100% | 100 / 100% |
+| Mac | Moto | 100 / 100% | 100 / 100% | 100 / 100% | 100 / 100% | 100 / 100% |
+| Pixel | Mac | 0 / 0% | 0 / 0% | 0 / 0% | 98 / 100% | 68 / 83% |
+| Pixel | Moto | 62 / 14% | 4 / 38% | 16 / 0% | 100 / 100% | 100 / 100% |
+| Moto | Mac | 100 / 95% | 52 / 29% | 78 / 0% | 100 / 100% | 100 / 100% |
+| Moto | Pixel | 100 / 100% | 99 / 100% | 100 / 100% | 100 / 100% | 100 / 100% |
+
+The one wrong verdict is Mac to Pixel on the first microphone alone, profile 13: 88% simulated,
+100% real. The clock offsets agree with each other: the two directions of each pair cancel to
+within 0.4 ppm, and Moto to Pixel is 21.27 ppm where the other two pairs imply 21.43.
+
+### What a review found
+
+An outside review (Astra 6.3) and follow-up runs on the same recording found:
+
+- **Simulated frames were given more silence around them than real ones** (14,400 samples before the
+  frame against 3,072). With the same crop, 57 of 60 distinct rows agree, not 59, and the average
+  error in blocks is unchanged (6.2 against 6.3 points). The committed code still has the longer
+  lead-in, so that it reproduces the table above.
+- **Chance explains much of the error on marginal links.** Real frames were decoded again with added
+  noise 30 dB below the room's own, six times each. Pixel to Moto on profile 11 gave 17, 3, 0, 12,
+  19 and 0 blocks of 21; the untouched recording gave 3. One count on a weak link means little.
+- **Chance does not explain all of it.** Pixel to Moto on profile 12 stayed at 15 to 19 of 42 where
+  the simulation gives 0 to 4, and Moto to Mac on profile 13 still looks too hopeful in simulation.
+- **The response is cut above 21.5 kHz, but profiles 11 to 13 reach 23 kHz.** About 14% of the power
+  received from Mac to Moto is up there. Removing it from the Mac's real frames changed no verdict.
+
+### What it can and cannot be used for
+
+- **Can:** ask whether a change to the receiver or the signal would work on these six paths, with
+  the devices still.
+- **Cannot:** predict a success rate. The marginal links are up to 78 points out, and there is one
+  real frame per case (two for profile 14), so the size of the error is itself uncertain. Some
+  marginal frames decode differently depending only on where the recording is cropped.
+- **Cannot:** say anything about movement, another placement or another room. The speaker's
+  distortion is left out, because the sweep separates it from the response.
+
+### The earlier-arrival rule on real recordings
+
+Decoding the same real frames under the old rule (start from the loudest arrival) and the one
+merged in #231 (start from an earlier one at least 0.35 as strong) differs in 9 of 84 cases. The
+new rule recovers more blocks in 8, for example 0 to 14 of 42 and 16 to 28 of 32, and fewer in one
+(21 to 19 of 21). This is a real result on one session's recordings, decoded offline.
+
+## Random rooms
+
+[`scratch/sim/rooms.py`](../../scratch/sim/rooms.py) builds a box-shaped room. Reflections in the
+first 25 ms come from mirror images of the speaker. Later ones are random arrivals with the energy
+and decay of a diffuse sound field in a room of that size. Each follows the microphone at its own
+rate, so movement changes every echo separately. `study.room_for(seed)` draws the rooms:
+
+| Quantity | Range |
+| --- | --- |
+| Size | 3 to 9 by 2.5 to 6 by 2.3 to 3.5 m |
+| Echo decay (RT60) | 0.15 to 0.8 s, the same at every frequency |
+| Distance | 0.2 to 3 m |
+| Speaker directivity | reflections 0 to 10 dB weaker than from a speaker radiating equally |
+| Direct sound blocked by 10 dB | one room in five |
+| Noise | white, pink, speech-like, clicks or fan, 10 to 40 dB below the signal at 2 to 20 kHz |
+| Clock offset | up to 60 ppm either way |
+
+These ranges are choices, not a survey of real rooms, so the totals below are not success rates
+anyone should expect. Comparisons within them, still against moving and one profile against another,
+use the same rooms. "Hand" is smooth random wandering at up to 3 Hz with that root-mean-square
+speed, and "arc" is steady motion around a 30 cm circle. Neither was fitted to real hand movement.
+
+Whole frames, in the same 100 rooms each time (SIMULATED):
+
+| Profile | Still | Hand 3 mm/s | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s | Arc 30 cm/s |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 8 | 8 | 7 | 5 | 0 | 0 |
+| 11 (QPSK) | 93 | 89 | 58 | 31 | 1 | 0 |
+| 12 (16-QAM) | 68 | 58 | 33 | 8 | 0 | 0 |
+| 13 (16-QAM, long guard) | 78 | 70 | 37 | 10 | 0 | 0 |
+| 14 (QPSK, narrow band) | 96 | 96 | 79 | 42 | 6 | 1 |
+
+What decides it is how strong the direct sound is compared with all the echoes together. Rooms where
+profile 14 works when still, by that ratio, and how many still work when moving (SIMULATED):
+
+| Direct over reverberant sound | Rooms | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s |
+| --- | --- | --- | --- | --- |
+| under 0 dB | 31 | 18 | 1 | 0 |
+| 0 to 5 dB | 30 | 25 | 7 | 0 |
+| 5 to 10 dB | 12 | 12 | 12 | 1 |
+| over 10 dB | 23 | 23 | 22 | 5 |
+
+This fits the [moving-echo result](moving-echoes-2026-12-24.md): the receiver measures the channel
+once and holds it for the frame, so what matters is how much of the sound is echo and how far the
+microphone goes before the frame ends. Holding a phone closer, or pointing the speaker at it, should
+therefore help in these rooms; that is an inference, and no recording has tested it.
+
+## Mistakes worth recording
+
+- The first version applied the clock offset by straight-line interpolation. At 40 ppm that adds an
+  error only 5 dB below a 20 kHz tone, so nearly every random room carried false noise. Another
+  session found it. The numbers here are from after the fix, and the direct-sound test now covers
+  clock offsets.
+- The 30 cm/s movement was first a straight line, which left the room before the frame ended in 16
+  to 21 of 100 rooms, and early echoes kept their strength as their distance changed. At
+  hand speeds nothing left the room and that strength was at most 1.9 dB out. A test now checks
+  that every movement stays inside.
+- The replay's guard against over-trust is the comparison above with a constant guess. The raw 125
+  of 126 would have been easy to over-read.
+
+## Reproducing
+
+```sh
+.venv/bin/python -m pytest -q scratch/sim
+.venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
+.venv/bin/python scratch/sim/study.py report /tmp/sim
+.venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
+```
+
+The random-room rows and tables are in `scratch/sim/results/`. The recording and the replay's rows
+are kept outside the repository. The committed random-room, motion and timing rows were made at
+`cad6aa6`; a sample of 180 conditions decoded the same after the faster decoder of #271.
+
+(Fresh as of 2026-12-24; revisit when a moving device is recorded, when a second room is replayed,
+or when the receiver tracks the channel within a frame.)
