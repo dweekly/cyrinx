@@ -369,8 +369,8 @@ public struct ARCPolicy {
     public var qpskToG2SNR: Float
     /// Least time between a change of gear and the next step up, in milliseconds.
     public var minDwellMS: UInt32
-    /// Resends of one fragment before a reliable send fails. Use 254 or less: with 255, a send that
-    /// is never acknowledged does not return.
+    /// Resends of one fragment before a reliable send fails. The send then throws a
+    /// ``CyrinxError`` whose `statusName` is `CYRINX_ERR_TIMEOUT`.
     public var maxRetransmissions: UInt8
 
     /// Creates a policy for simulation and tuning.
