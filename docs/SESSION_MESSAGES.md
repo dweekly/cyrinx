@@ -128,9 +128,12 @@ to 2.5 for the responder.
   short text, and the grant or return. Each keeps the form it has alone, with
   its own checksum. The receiver takes them one after the other as if they had
   come alone, so every rule for receipts, repeats and turns stays as it is.
+  If one of them is refused, those after it are not looked at.
 - The turn goes along only when nothing else is left to send in it. An
-  acknowledgement of several fragments, an announcement and a best-effort text
-  with another message waiting do not end the turn in a bundle.
+  acknowledgement of several fragments, an announcement, a repair already due
+  and a best-effort text with another message waiting do not end the turn in a
+  bundle.
+- An acknowledgement with a 51-byte bitmap goes in a frame of its own.
 - A text fits beside a change of turn up to 219 bytes, and beside an
   acknowledgement too up to 202. A longer one goes in frames of its own.
 - A bundle that arrives is always taken. The flag governs sending, and nothing
