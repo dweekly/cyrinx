@@ -1632,7 +1632,7 @@ class SimulatedChatTransportClient internal constructor(
      * [commandInFlight]. */
     private class SendAdmission(val messageIdHex: String, val job: Job)
 
-    override suspend fun send(body: String): String {
+    override suspend fun send(content: ChatContent): String {
         // ../../../CONTRACT.md section 2's round-6-pinned "Command ownership
         // (pinned)" bullet: rejected deterministically, before touching any
         // state (including the message-ID stream) -- see [commandInFlight]'s
@@ -1648,7 +1648,7 @@ class SimulatedChatTransportClient internal constructor(
             throw ChatTransportError.concurrentCommand("send()")
         }
         try {
-            val admission = sendOwningCommandSpan(body)
+            val admission = sendOwningCommandSpan(content)
             admission.job.start()
             return admission.messageIdHex
         } finally {
@@ -1656,7 +1656,7 @@ class SimulatedChatTransportClient internal constructor(
         }
     }
 
-    private suspend fun sendOwningCommandSpan(body: String): SendAdmission {
+    private suspend fun sendOwningCommandSpan(content: ChatContent): SendAdmission {
         val other = requirePeer("send()")
         val otherGenerationAtSend = other.currentGeneration()
         val admission =
@@ -1681,6 +1681,8 @@ class SimulatedChatTransportClient internal constructor(
                 }
                 testOnlyInsideSendAdmissionCriticalSection?.invoke()
 
+                // Refused before a message ID or a sequence is used up.
+                content.encodedBody()
                 val messageId = generateMessageId()
                 val messageIdHex = messageId.toHexString()
                 // "The sequence draw is a command-span mutation and executes
@@ -1692,12 +1694,11 @@ class SimulatedChatTransportClient internal constructor(
                 val envelope =
                     ChatEnvelope(
                         ChatEnvelopeCodec.VERSION,
-                        ChatEnvelopeKind.TEXT,
                         messageId,
                         null,
                         idBytes,
                         sequence,
-                        body,
+                        content,
                     )
                 val encoded = ChatEnvelopeCodec.encode(envelope)
 
@@ -2011,7 +2012,7 @@ class SimulatedChatTransportClient internal constructor(
                 id = envelope.messageId,
                 sequence = envelope.sequence,
                 direction = ChatMessage.Direction.INCOMING,
-                body = envelope.body,
+                content = envelope.content,
                 senderPeerIdHex = envelope.senderId.toHexString(),
                 sentAtWallClockMs = timeSource.nowMs(),
                 status = ChatMessageDisplayStatus.Delivered,

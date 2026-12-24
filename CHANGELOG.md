@@ -33,6 +33,9 @@ Experimental. The over-the-air results are from one desk in one room.
   reliable ones with receipts.
 - **Chat apps on the live link** (PRs #169, #175 to #179, #242) for macOS and
   Android ([Apps/Chat/LIVE.md](Apps/Chat/LIVE.md)).
+- **Contact cards in the chat apps**, on macOS, iOS and Android, checked by
+  shared test files and in simulation. Not yet sent over the air
+  ([format](Apps/Chat/ENVELOPE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal
@@ -52,6 +55,11 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Decoding takes a half to a third of the processor time** (PR #271),
   measured on Linux with simulated frames. The speeds quoted above are from
   before this.
+- **A control frame no longer hides the frame behind it** (PR #275): with tones
+  for control messages, the receiver could take the end of one for the start of
+  a bulk frame, wait a whole frame for it, and miss a real one. A 40-byte message
+  each way with 240 ms tones takes 52 s in simulation instead of 77 s.
+  Simulation only ([link](docs/LIVE_LINK.md)).
 - **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
 ## Unreleased — landing, 2026-12-01 to 2026-12-02

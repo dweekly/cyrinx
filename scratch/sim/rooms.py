@@ -1,0 +1,218 @@
+"""Random box-shaped rooms with a receiver that may move, and noise that is not only white.
+
+Early reflections come from the image-source method: mirror copies of the speaker, each with its
+own changing distance to the microphone. Later ones are too many to track, so they are random
+arrivals with the energy and decay that a diffuse sound field has in a room of that size, each
+from its own random direction. Both follow the microphone, so movement changes every echo at its
+own rate, as it would in a room.
+
+SIMULATED, and not a model of any particular room: walls absorb all frequencies equally, the
+speaker has one directivity figure for the whole band, and nothing distorts.
+"""
+from dataclasses import asdict, dataclass, replace
+
+import numpy as np
+
+from channel import LEAD, SPEED, SR, TAIL, resample
+
+EARLY = 0.025          # seconds of reflections taken from the image sources
+TAIL_RATE = 4000       # later arrivals per second
+STEP = 0.0004          # metres the microphone may move between impulse responses
+ARC = 0.3              # metres: radius of the `arc` movement
+TAPS, PHASES = 48, 512
+BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
+NOISES = ("white", "pink", "babble", "clicks", "fan")
+
+
+@dataclass(frozen=True)
+class Room:
+    size: tuple            # metres
+    rt60: float            # seconds
+    source: tuple
+    mic: tuple             # where the microphone is as the frame starts
+    motion: str = "still"  # still, line, arc (steady speed on a 30 cm circle) or hand (smooth wandering)
+    speed: float = 0.0     # m/s; for `hand`, root mean square
+    directivity_db: float = 0.0  # how much weaker the speaker drives the reflections than the direct sound
+    blocked_db: float = 0.0      # loss on the direct sound from something in the way
+    noise: str = "white"
+    snr_db: float = 30.0
+    ppm: float = 0.0
+    seed: int = 0
+
+    def still(self):
+        return replace(self, motion="still", speed=0.0)
+
+    def describe(self):
+        return asdict(self)
+
+
+def _rng(room, purpose):
+    return np.random.default_rng([purpose, room.seed])
+
+
+def track(room, t):
+    """Microphone displacement from its start, metres, shape (len(t), 3)."""
+    t = np.asarray(t, float)
+    rng = _rng(room, 31)
+    if room.motion == "still" or room.speed == 0:
+        return np.zeros((len(t), 3))
+    if room.motion == "line":
+        way = rng.normal(size=3)
+        return room.speed * np.outer(np.maximum(t, 0.0), way / np.linalg.norm(way))
+    if room.motion == "arc":  # starts by turning around a point 30 cm towards the middle, so stays inside
+        inward = np.array(room.size[:2]) / 2 - np.array(room.mic[:2])
+        begin = np.arctan2(*(-inward)[::-1])
+        turn = begin + rng.choice((-1.0, 1.0)) * room.speed / ARC * np.maximum(t, 0.0)
+        return ARC * np.stack([np.cos(turn) - np.cos(begin), np.sin(turn) - np.sin(begin), 0 * t], axis=1)
+    if room.motion != "hand":
+        raise ValueError(room.motion)
+    hz = rng.uniform(0.2, 3.0, (8, 3))  # smooth wandering, slower than about three cycles a second
+    phase = rng.uniform(0, 2 * np.pi, (8, 3))
+    weight = room.speed * np.sqrt(2.0 / (8 * 3))  # each sinusoid's peak speed
+    w = 2 * np.pi * hz
+    swing = np.sin(w * np.maximum(t, 0.0)[:, None, None] + phase) - np.sin(phase)
+    return np.sum(weight / w * swing, axis=1)
+
+
+def _images(room):
+    """Positions and gains of the image sources whose sound arrives within EARLY of the direct."""
+    size, src, mic = (np.array(v, float) for v in (room.size, room.source, room.mic))
+    volume, area = np.prod(size), 2 * (size[0] * size[1] + size[1] * size[2] + size[0] * size[2])
+    keep = np.exp(-24 * np.log(10) * volume / (SPEED * area * room.rt60))  # Eyring: energy kept per bounce
+    direct = np.linalg.norm(src - mic)
+    reach = direct + EARLY * SPEED
+    span = [np.arange(-n, n + 1) for n in np.ceil(reach / (2 * size)).astype(int) + 1]
+    grid = np.stack(np.meshgrid(*span, indexing="ij"), -1).reshape(-1, 3)
+    spots, gains = [], []
+    for flip in np.ndindex(2, 2, 2):
+        flip = np.array(flip)
+        where = 2 * grid * size + np.where(flip, -src, src)
+        bounces = np.abs(2 * grid - flip).sum(axis=1)
+        distance = np.linalg.norm(where - mic, axis=1)
+        near = distance < reach
+        gain = keep ** (bounces[near] / 2) / distance[near]
+        first = bounces[near] == 0
+        gain[first] *= 10 ** (-room.blocked_db / 20)
+        gain[~first] *= 10 ** (-room.directivity_db / 20)
+        spots.append(where[near])
+        gains.append(gain)
+    return np.concatenate(spots), np.concatenate(gains), reach
+
+
+def _late(room, reach):
+    """Delays (seconds), directions and gains of the arrivals after the image sources end."""
+    rng = _rng(room, 32)
+    start, stop = reach / SPEED, reach / SPEED + 0.75 * room.rt60  # down 45 dB
+    count = max(1, int(TAIL_RATE * (stop - start)))
+    delay = rng.uniform(start, stop, count)
+    energy = 4 * np.pi * SPEED / np.prod(room.size) * np.exp(-6 * np.log(10) * delay / room.rt60)
+    gain = rng.choice((-1.0, 1.0), count) * np.sqrt(energy / TAIL_RATE) * 10 ** (-room.directivity_db / 20)
+    way = rng.normal(size=(count, 3))
+    return delay, way / np.linalg.norm(way, axis=1)[:, None], gain
+
+
+def _fractional():
+    shift = np.arange(PHASES + 1)[:, None] / PHASES
+    x = np.arange(TAPS)[None, :] - (TAPS // 2 - 1) - shift
+    return np.sinc(x) * np.i0(9.0 * np.sqrt(np.maximum(0, 1 - (x / (TAPS / 2)) ** 2))) / np.i0(9.0)
+
+
+_TABLE = _fractional()
+
+
+class Response:
+    """The room's impulse response with the microphone displaced by any small amount."""
+
+    def __init__(self, room):
+        self.room = room
+        self.spots, self.gains, reach = _images(room)
+        self.reach = np.linalg.norm(self.spots - np.array(room.mic), axis=1)
+        self.late, self.ways, self.late_gains = _late(room, reach)
+        self.length = int(np.ceil((self.late.max() + 0.02) * SR)) + 2 * TAPS
+
+    def arrivals(self, offset):
+        distance = np.linalg.norm(self.spots - (np.array(self.room.mic) + offset), axis=1)
+        delay = np.concatenate([distance / SPEED, self.late - self.ways @ offset / SPEED])
+        return delay * SR, np.concatenate([self.gains * self.reach / distance, self.late_gains])
+
+    def at(self, offset):
+        delay, gain = self.arrivals(offset)
+        whole = np.floor(delay).astype(int)
+        phase = np.rint((delay - whole) * PHASES).astype(int)
+        where = whole[:, None] + np.arange(TAPS)[None, :]  # TAPS // 2 - 1 samples late; render() allows for it
+        return np.bincount(where.ravel(), (gain[:, None] * _TABLE[phase]).ravel(), minlength=self.length)[:self.length]
+
+
+def noise(kind, n, rng):
+    """Noise with unit power in BAND."""
+    if kind == "clicks":  # short decaying bursts, about six a second, over a quiet white floor
+        x = 0.05 * rng.normal(size=n)
+        for at in rng.integers(0, n, rng.poisson(6 * n / SR)):
+            m = min(n - at, 480)
+            x[at:at + m] += rng.exponential() * rng.normal(size=m) * np.exp(-np.arange(m) / 96)
+    else:
+        spectrum = np.fft.rfft(rng.normal(size=n))
+        f = np.maximum(np.fft.rfftfreq(n, 1 / SR), 20.0)
+        shape = {"white": np.ones_like(f), "pink": f ** -0.5, "babble": 1 / (1 + (f / 1000) ** 2),
+                 "fan": f ** -1.0}[kind]
+        x = np.fft.irfft(spectrum * shape, n)
+        if kind == "babble":  # speech-like: loudness changing a few times a second
+            knots = np.arange(0, n + SR // 4, SR // 4)
+            slow = np.interp(np.arange(n), knots, np.exp(0.8 * rng.normal(size=len(knots))))
+            x = x * slow
+    return x / np.sqrt(band_power(x))
+
+
+def band_power(x):
+    spectrum = np.abs(np.fft.rfft(x)) ** 2
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    return 2 * spectrum[(f >= BAND[0]) & (f <= BAND[1])].sum() / len(x) ** 2
+
+
+def render(wave, room, response=None):
+    """The capture. Transmission starts at sample LEAD; the direct sound follows by its flight time."""
+    response = response or Response(room)
+    longest, early = response.length, TAPS // 2 - 1
+    n = LEAD + len(wave) + longest + TAIL
+    padded = np.concatenate([np.zeros(longest + LEAD), np.asarray(wave, float), np.zeros(longest + TAIL + TAPS)])
+    dry = np.zeros(n)
+    # Knots close enough together that the microphone moves under STEP between them.
+    fine = track(room, (np.arange(0, n + 1, 48) - LEAD) / SR)
+    moved = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))])
+    knots = max(1, int(np.ceil(moved[-1] / STEP)))
+    if moved[-1] == 0:
+        dry = _filter(padded, response.at(np.zeros(3)), longest + early, n)
+    else:
+        edges = np.unique(np.rint(np.interp(np.linspace(0, moved[-1], knots + 1), moved,
+                                            np.arange(len(moved)) * 48.0)).astype(int))
+        edges[0], edges[-1] = 0, n
+        spots = track(room, (edges - LEAD) / SR)
+        for j, (at, spot) in enumerate(zip(edges, spots, strict=True)):  # crossfade from each knot to the next
+            a = edges[j - 1] if j else at
+            b = edges[j + 1] if j + 1 < len(edges) else at
+            fade = np.concatenate([(np.arange(a, at) - a) / max(at - a, 1), 1 - (np.arange(at, b) - at) / max(b - at, 1)])
+            if b > a:
+                dry[a:b] += fade * _filter(padded, response.at(spot), longest + early + a, b - a)
+    if room.ppm:
+        dry = resample(dry, room.ppm)
+    first = LEAD + int(response.arrivals(np.zeros(3))[0].min())
+    level = np.sqrt(band_power(dry[first:first + len(wave)])) * 10 ** (-room.snr_db / 20)
+    out = dry + level * noise(room.noise, n, _rng(room, 33))
+    return (out * (0.5 / np.max(np.abs(out)))).astype(np.float32)
+
+
+def _filter(x, h, start, count):
+    """Samples start .. start + count of x convolved with h."""
+    piece = x[start - len(h) + 1:start + count]
+    if count < 64:
+        return np.convolve(piece, h, mode="valid")
+    size = 1 << int(np.ceil(np.log2(len(piece))))
+    return np.fft.irfft(np.fft.rfft(piece, size) * np.fft.rfft(h, size), size)[len(h) - 1:len(h) - 1 + count]
+
+
+def direct_to_reverberant_db(room, response=None):
+    """Direct sound's energy over everything else's."""
+    response = response or Response(room)
+    delay, gain = response.arrivals(np.zeros(3))
+    first = np.argmin(delay)
+    return 10 * np.log10(gain[first] ** 2 / (np.sum(gain ** 2) - gain[first] ** 2))

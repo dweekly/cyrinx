@@ -50,7 +50,20 @@ PRE_TAP_MS = 5.0
 """Samples retained before the main tap, matching `freqresp.deconvolve_ir`.
 
 These are the band-limited response's own sidelobes, not noise. Nothing in this
-module estimates a noise floor from them."""
+module estimates a noise floor from them.
+
+Enough for a decay reading, which starts at the main tap. Not enough for a channel
+to play a signal through: the main tap is the *strongest* arrival, and the direct
+sound can come before it. In three of the five retained Mac-to-Pixel desk sweeps an
+arrival 8.6 to 9.1 ms earlier was 0.78 to 1.3 times as strong, and this crop drops
+it. Use CHANNEL_PRE_TAP_MS there."""
+
+CHANNEL_PRE_TAP_MS = 50.0
+"""Samples retained before the main tap when the response will be used as a channel.
+
+50 ms is 17 m of extra path. The sweep's own distortion products also land before
+the main tap, but far earlier: a second harmonic leads by dur * ln 2 / ln(f1 / f0),
+about 700 ms for `freqresp.make_ess`'s default sweep."""
 
 MAC_SPEAKERS = "MacBook Pro Speakers"
 MAC_MICROPHONE = "MacBook Pro Microphone"
@@ -64,7 +77,7 @@ SUPPORT_HORIZON_TRUNCATED = "horizon-truncated"
 class Acquisition:
     """One deconvolved response plus what is known about its support.
 
-    `ir` starts PRE_TAP_MS before the main tap. `peak_idx` indexes the main tap
+    `ir` starts `pre_tap_ms` (PRE_TAP_MS unless asked) before the main tap. `peak_idx` indexes the main tap
     within it. `horizon_ms` is how far past the main tap the response actually
     extends, which is at most the requested horizon and may be less when the
     recording ran out.
