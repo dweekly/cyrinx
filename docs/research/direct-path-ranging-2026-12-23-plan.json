@@ -1,0 +1,806 @@
+{
+ "seed": 20261223,
+ "repeats": 10,
+ "runs": [
+  {
+   "index": 0,
+   "repeat": 0,
+   "volume": "lower",
+   "tx_order": [
+    "mac",
+    "pixel",
+    "moto"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 1,
+   "repeat": 0,
+   "volume": "found",
+   "tx_order": [
+    "mac",
+    "pixel",
+    "moto"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 2,
+   "repeat": 1,
+   "volume": "lower",
+   "tx_order": [
+    "mac",
+    "moto",
+    "pixel"
+   ],
+   "cell_order": [
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 3,
+   "repeat": 1,
+   "volume": "found",
+   "tx_order": [
+    "mac",
+    "moto",
+    "pixel"
+   ],
+   "cell_order": [
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 4,
+   "repeat": 2,
+   "volume": "lower",
+   "tx_order": [
+    "moto",
+    "pixel",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 5,
+   "repeat": 2,
+   "volume": "found",
+   "tx_order": [
+    "moto",
+    "pixel",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 6,
+   "repeat": 3,
+   "volume": "found",
+   "tx_order": [
+    "pixel",
+    "moto",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 7,
+   "repeat": 3,
+   "volume": "lower",
+   "tx_order": [
+    "pixel",
+    "moto",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 8,
+   "repeat": 4,
+   "volume": "lower",
+   "tx_order": [
+    "pixel",
+    "mac",
+    "moto"
+   ],
+   "cell_order": [
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 9,
+   "repeat": 4,
+   "volume": "found",
+   "tx_order": [
+    "pixel",
+    "mac",
+    "moto"
+   ],
+   "cell_order": [
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 10,
+   "repeat": 5,
+   "volume": "lower",
+   "tx_order": [
+    "moto",
+    "mac",
+    "pixel"
+   ],
+   "cell_order": [
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 11,
+   "repeat": 5,
+   "volume": "found",
+   "tx_order": [
+    "moto",
+    "mac",
+    "pixel"
+   ],
+   "cell_order": [
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 12,
+   "repeat": 6,
+   "volume": "lower",
+   "tx_order": [
+    "mac",
+    "pixel",
+    "moto"
+   ],
+   "cell_order": [
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 13,
+   "repeat": 6,
+   "volume": "found",
+   "tx_order": [
+    "mac",
+    "pixel",
+    "moto"
+   ],
+   "cell_order": [
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 14,
+   "repeat": 7,
+   "volume": "found",
+   "tx_order": [
+    "mac",
+    "moto",
+    "pixel"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 15,
+   "repeat": 7,
+   "volume": "lower",
+   "tx_order": [
+    "mac",
+    "moto",
+    "pixel"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ]
+   ]
+  },
+  {
+   "index": 16,
+   "repeat": 8,
+   "volume": "lower",
+   "tx_order": [
+    "moto",
+    "pixel",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 17,
+   "repeat": 8,
+   "volume": "found",
+   "tx_order": [
+    "moto",
+    "pixel",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ],
+    [
+     "frame",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 18,
+   "repeat": 9,
+   "volume": "lower",
+   "tx_order": [
+    "pixel",
+    "moto",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ]
+   ]
+  },
+  {
+   "index": 19,
+   "repeat": 9,
+   "volume": "found",
+   "tx_order": [
+    "pixel",
+    "moto",
+    "mac"
+   ],
+   "cell_order": [
+    [
+     "frame",
+     16384
+    ],
+    [
+     "low",
+     4096
+    ],
+    [
+     "frame",
+     4096
+    ],
+    [
+     "wide",
+     4096
+    ],
+    [
+     "low",
+     16384
+    ],
+    [
+     "down",
+     4096
+    ],
+    [
+     "wide",
+     16384
+    ]
+   ]
+  }
+ ]
+}
