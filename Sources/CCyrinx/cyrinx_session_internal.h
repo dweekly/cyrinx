@@ -348,12 +348,13 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 /* A received control message that is not a beacon: true when it was a
  * well-formed connection message (acted on or counted), false otherwise. */
 bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
-void session_connection_tx_done(cyrinx_session_engine_t *session);
+void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status);
 void session_connection_timer(cyrinx_session_engine_t *session);
 void session_connection_pump(cyrinx_session_engine_t *session);
 uint64_t session_connection_deadline(const cyrinx_session_engine_t *session);
 /* A connection exists and is not terminal (identity renewal waits). */
 bool session_connection_live(const cyrinx_session_engine_t *session);
+uint64_t session_start_by(const cyrinx_session_engine_t *session, uint64_t airtime);
 /* Discovery beacons pause while a connection is live: requests already tell
  * the target this endpoint exists, and a beacon could cover an acceptance. */
 bool session_connection_quiet(const cyrinx_session_engine_t *session);

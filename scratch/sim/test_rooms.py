@@ -1,4 +1,5 @@
 """Checks on the random rooms: physics that can be worked out another way, not modem results."""
+import json
 from dataclasses import replace
 
 import numpy as np
@@ -7,7 +8,8 @@ import pytest
 import channel
 from channel import LEAD, SPEED, SR
 from core import core
-from rooms import NOISES, Response, Room, _images, band_power, direct_to_reverberant_db, noise, render, track
+from rooms import (DEVICES, NOISES, PHONE, SOUNDINGS, Response, Room, _images, band_power, device_filter,
+                   direct_to_reverberant_db, noise, render, track)
 from study import MOTIONS, room_for
 
 ROOM = Room((5.0, 4.0, 2.6), 0.35, (1.2, 1.5, 0.8), (2.0, 1.9, 0.8), seed=3)
@@ -104,3 +106,50 @@ def test_an_arc_keeps_its_speed():
     t = np.arange(0, 5, 0.001)
     path = track(replace(ROOM, motion="arc", speed=0.3), t)
     assert np.linalg.norm(np.diff(path, axis=0), axis=1) / 0.001 == pytest.approx(0.3, rel=1e-3)
+
+
+@pytest.mark.parametrize("name", DEVICES)
+def test_the_device_filter_has_the_measured_strength(name):
+    sounding = json.loads((SOUNDINGS / DEVICES[name]).read_text())
+    f, power = np.array(sounding["freqs_hz"]), 10 ** (np.array(sounding["H_mag_db"]) / 10)
+    h = device_filter(name)
+    got = np.abs(np.fft.rfft(h, 16384)) ** 2
+    bins = np.fft.rfftfreq(16384, 1 / SR)
+    for middle in range(2000, 15000, 1000):  # above this the phone's speaker is too weak to have been measured well
+        want = power[(f >= middle - 500) & (f < middle + 500)].mean()
+        assert 10 * np.log10(got[np.argmin(abs(bins - middle))] / want) == pytest.approx(0, abs=0.5), middle
+    assert np.sum(h[:48] ** 2) > 0.9 * np.sum(h ** 2)  # no lead-in: the timing belongs to the room
+
+
+def test_devices_change_the_signal_and_not_the_noise():
+    wave = core().encode(12, 1)[0][:SR]
+    room = replace(ROOM, snr_db=20.0)
+    flat, coloured = (render(wave, replace(room, devices=d)).astype(float) for d in ("flat", "pixel2mac"))
+    # Before the direct sound there is only noise, at the same strength below each one's signal.
+    ratios = [band_power(x[:LEAD]) / band_power(x[LEAD + 400:LEAD + SR]) for x in (flat, coloured)]
+    assert 10 * np.log10(ratios[0] / ratios[1]) == pytest.approx(0, abs=0.5)
+    share = [np.sum(np.abs(np.fft.rfft(x))[int(16000 * len(x) / SR):] ** 2) / np.sum(np.abs(np.fft.rfft(x)) ** 2)
+             for x in (flat, coloured)]
+    assert share[1] < 0.2 * share[0]
+
+
+@pytest.mark.parametrize("motion, speed", [("still", 0.0), ("hand", 0.03)])
+def test_a_second_microphone_leaves_the_first_alone(motion, speed):
+    wave = core().encode(12, 1)[0][:SR // 2]
+    room = replace(ROOM, motion=motion, speed=speed, ppm=20.0)
+    one, two = render(wave, room).astype(float), render(wave, replace(room, mics=2)).astype(float)
+    assert two.shape == (len(one), 2)
+    assert np.corrcoef(one, two[:, 0])[0, 1] > 1 - 1e-9
+    assert abs(np.corrcoef(two[:LEAD].T)[0, 1]) < 0.05  # separate noise
+    loud = band_power(two[LEAD:, 1]) / band_power(two[LEAD:, 0])
+    assert 0.2 < loud < 5  # and the same frame, about as loud
+    assert band_power(two[LEAD:, 1]) > 20 * band_power(two[:LEAD, 1])
+
+
+def test_the_second_microphone_is_a_phone_length_away():
+    room = replace(ROOM, mics=2, snr_db=300.0)
+    click = np.zeros(4800)
+    click[0] = 1.0
+    heard = np.abs(render(click, room, DirectOnly(room)))
+    apart = abs(int(np.argmax(heard[:, 0])) - int(np.argmax(heard[:, 1]))) / SR * SPEED
+    assert 0 < apart <= PHONE + SPEED / SR

@@ -17,7 +17,8 @@ This adds two ways to test the modem without playing any sound.
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
   With everything still, the sturdiest desk setting got its whole four-second frame through in 96
   of the 100. With the microphone drifting as if held, that fell to 79 at 1 cm/s, 42 at 3 cm/s and
-  6 at 10 cm/s. The faster settings fell further.
+  6 at 10 cm/s. The faster settings fell further. A good second microphone recovered every room at
+  1 cm/s for that setting, and 77 of 100 at 3 cm/s.
 
 Neither says how a real phone in a real hand behaves. No retained recording has a moving device.
 
@@ -47,7 +48,7 @@ two-way ranging and the Pixel and Moto about 40 cm; the ranging between the Mac 
 never work between devices here, and the Moto's two channels carry the same signal. Without those
 rows, 59 of 60 agree. Always guessing each profile's usual result would get 48. Predicting each
 direction from another direction's measurements drops agreement from 34 of 36 to between 24 and 27
-(one microphone, profiles 11 to 15), so the measured path does carry the information.
+(one microphone, profiles 11 to 15, two noise samples a frame where the main run has four), so the measured path does carry the information.
 
 Simulated / real share of blocks, two microphones where the receiver has two different ones:
 
@@ -69,14 +70,16 @@ within 0.4 ppm, and Moto to Pixel is 21.27 ppm where the other two pairs imply 2
 An outside review (Astra 6.3) and follow-up runs on the same recording found:
 
 - **Simulated frames were given more silence around them than real ones** (14,400 samples before the
-  frame against 3,072). With the same crop, 57 of 60 distinct rows agree, not 59, and the average
-  error in blocks is unchanged (6.2 against 6.3 points). The committed code still has the longer
-  lead-in, so that it reproduces the table above.
-- **Chance explains much of the error on marginal links.** Real frames were decoded again with added
-  noise 30 dB below the room's own, six times each. Pixel to Moto on profile 11 gave 17, 3, 0, 12,
-  19 and 0 blocks of 21; the untouched recording gave 3. One count on a weak link means little.
-- **Chance does not explain all of it.** Pixel to Moto on profile 12 stayed at 15 to 19 of 42 where
-  the simulation gives 0 to 4, and Moto to Mac on profile 13 still looks too hopeful in simulation.
+  frame against 3,072). The code now crops both alike, and was run again at
+  `e35008d`: 123 of 126 verdicts agree, and 57 of 60 distinct rows, against the single real decode and
+  against the repeated ones described next. The average error in blocks is about the same (6.2 against
+  6.3 points). The table above came from the code at `d89c4c0`.
+- **On weak links the decoder is touchy.** Real frames were decoded again with a trace of the same
+  room's noise added, 30 dB down, six times each. Pixel to Moto on profile 11 gave 5, 5, 12, 0, 17 and
+  12 blocks of 21; the untouched recording gave 3. One count on such a link means little. This is not
+  a measure of what a second transmission would have done, because the original noise is still there.
+- **Something is missing from the model for Moto to Mac, profile 13.** The replay expects 12 to 32
+  blocks of 32. The real frame gives none, and 0 to 2 with the trace added. The cause is not known.
 - **The response is cut above 21.5 kHz, but profiles 11 to 13 reach 23 kHz.** About 14% of the power
   received from Mac to Moto is up there. Removing it from the Mac's real frames changed no verdict.
 
@@ -129,7 +132,7 @@ Whole frames, in the same 100 rooms each time (SIMULATED):
 | 13 (16-QAM, long guard) | 78 | 70 | 37 | 10 | 0 | 0 |
 | 14 (QPSK, narrow band) | 96 | 96 | 79 | 42 | 6 | 1 |
 
-What decides it is how strong the direct sound is compared with all the echoes together. Rooms where
+It goes with how strong the direct sound is compared with all the echoes together. Rooms where
 profile 14 works when still, by that ratio, and how many still work when moving (SIMULATED):
 
 | Direct over reverberant sound | Rooms | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s |
@@ -144,14 +147,63 @@ once and holds it for the frame, so what matters is how much of the sound is ech
 microphone goes before the frame ends. Holding a phone closer, or pointing the speaker at it, should
 therefore help in these rooms; that is an inference, and no recording has tested it.
 
+### With a measured speaker and microphone
+
+The rooms above treat all pitches alike. Real devices do not, so 1,600 of the frames were run again
+through the strength against frequency of a real pair, from sweeps made on 2026-06-11 with the
+Pixel resting on the Mac (`scratch/hw20k/data/freqresp/*_palmrest_stand_fan.json`), averaged over
+1 kHz. The noise stays as it was, and its level is set against the total signal between 2 and 20 kHz.
+Whole frames of 100 (SIMULATED):
+
+| Profile | Movement | All pitches alike | Mac to Pixel | Pixel to Mac |
+| --- | --- | --- | --- | --- |
+| 11 | still | 93 | 89 | 7 |
+| 11 | hand 1 cm/s | 58 | 57 | 2 |
+| 12 | still | 68 | 60 | 0 |
+| 12 | hand 1 cm/s | 33 | 30 | 0 |
+| 13 | still | 78 | 68 | 0 |
+| 13 | hand 1 cm/s | 37 | 33 | 0 |
+| 14 | still | 96 | 93 | 87 |
+| 14 | hand 1 cm/s | 79 | 70 | 65 |
+
+From the Pixel to the Mac, sound at 16 kHz arrives about 12 dB below the sweep's median strength and
+at 18 kHz about 34 dB below, so the wide profiles 11 to 13 lose their upper tones. Profile 14 stops at
+17 kHz. That fall is the main cause but not the only one. In the first 40 rooms, still, profile 11
+got 38 whole frames with all pitches alike, 4 with the measured response, 28 with the measured response
+made level above 15 kHz, and 12 with only the fall above 15 kHz; profile 13 got 33, 0, 25 and 4. The real frames recorded on 2026-12-02 show the same split in that
+direction: no block on 11, 12 or 13, and every block on 14. That is one placement, from sweeps six
+months older, but nothing was adjusted to make them agree.
+
+The sweeps contain some of the desk as well as the devices. Above about 20 kHz the Pixel to Mac
+sweep's own signal-to-noise estimate stops falling with frequency, so the strength there is doubtful.
+
+### With a second microphone
+
+A phone often has two microphones, and the desk decoder combines them. The same rooms were run with
+another one 14 cm away in a random direction, equally good and with its own separate noise. Whole
+frames of 100, with one microphone and with two (SIMULATED):
+
+| Profile | Still | Hand 3 mm/s | Hand 1 cm/s | Hand 3 cm/s |
+| --- | --- | --- | --- | --- |
+| 11 | 93 to 100 | 89 to 100 | 58 to 99 | 31 to 58 |
+| 12 | 68 to 95 | 58 to 94 | 33 to 67 | 8 to 17 |
+| 13 | 78 to 98 | 70 to 97 | 37 to 72 | 10 to 20 |
+| 14 | 96 to 100 | 96 to 100 | 79 to 100 | 42 to 77 |
+
+No frame that arrived whole with one microphone was lost by adding the second. Clicks and speech would
+really reach both microphones. With those shared, 51 of the 53 affected frames that the second
+microphone recovered on profiles 11 and 14 at 1 and 3 cm/s still arrived. This is close to a best
+case. A real second microphone may be weaker, muffled by a case or hand, or no second microphone at all:
+the Moto G's two channels carry the same signal, and the Mac's recording has one.
+
 ## Mistakes worth recording
 
 - The first version applied the clock offset by straight-line interpolation. At 40 ppm that adds an
   error only 5 dB below a 20 kHz tone, so nearly every random room carried false noise. Another
   session found it. The numbers here are from after the fix, and the direct-sound test now covers
   clock offsets.
-- The 30 cm/s movement was first a straight line, which left the room before the frame ended in 16
-  to 21 of 100 rooms, and early echoes kept their strength as their distance changed. At
+- The 30 cm/s movement was first a straight line, which left the room before a desk frame ended in
+  16 to 21 of 100 rooms, and early echoes kept their strength as their distance changed. At
   hand speeds nothing left the room and that strength was at most 1.9 dB out. A test now checks
   that every movement stays inside.
 - The replay's guard against over-trust is the comparison above with a constant guess. The raw 125
@@ -162,13 +214,16 @@ therefore help in these rooms; that is an inference, and no recording has tested
 ```sh
 .venv/bin/python -m pytest -q scratch/sim
 .venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
+.venv/bin/python scratch/sim/study.py devices /tmp/sim/devices.jsonl
+.venv/bin/python scratch/sim/study.py mics /tmp/sim/mics.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
 ```
 
-The random-room rows and tables are in `scratch/sim/results/`. The recording and the replay's rows
-are kept outside the repository. The committed random-room, motion and timing rows were made at
-`cad6aa6`; a sample of 180 conditions decoded the same after the faster decoder of #271.
+The rows and tables are in `scratch/sim/results/`; the recording and the replay's rows are kept outside
+the repository. The room rows were made before the faster decoder of #271 and the wider clock search
+of #278. Samples decoded again after each (90 room frames, then 160 moving ones) gave the same block
+counts.
 
 (Fresh as of 2026-12-24; revisit when a moving device is recorded, when a second room is replayed,
 or when the receiver tracks the channel within a frame.)

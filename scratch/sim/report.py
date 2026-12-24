@@ -121,8 +121,42 @@ def rooms(rows):
               ["dB", "Rooms", *list(names.values())[1:]], out)
 
 
+def devices(rows, flat):
+    """The `rooms` rows are the same rooms with a speaker and microphone that treat all frequencies alike."""
+    cells = defaultdict(dict)
+    for r in rows + flat:
+        c = r["cell"]
+        cells[c["profile"], c["motion"], c["speed"], c.get("devices", "flat")][c["seed"]] = r["ok"] == r["blocks"]
+    out = []
+    for p, motion, speed in sorted({k[:3] for k in cells if k[3] != "flat"}, key=lambda k: (k[0], k[2])):
+        pairs = [cells[p, motion, speed, d] for d in ("flat", "mac2pixel", "pixel2mac")]
+        out.append([p, "still" if motion == "still" else f"{motion} {speed_name(speed)}",
+                    *(f"{sum(c.values())}/{len(c)}" for c in pairs)])
+    table("Whole frames in the random rooms, by speaker and microphone",
+          ["Profile", "Movement", "Flat", "Mac to Pixel", "Pixel to Mac"], out)
+
+
+def mics(rows, one):
+    """The `rooms` rows are the same frames heard by the first microphone alone."""
+    whole = lambda some: {(r["cell"]["profile"], r["cell"]["motion"], r["cell"]["speed"], r["cell"]["seed"]):
+                          r["ok"] == r["blocks"] for r in some}
+    single, double = whole(one), whole(rows)
+    out = []
+    for p, motion, speed in sorted({k[:3] for k in double}, key=lambda k: (k[0], k[2])):
+        keys = [k for k in double if k[:3] == (p, motion, speed)]
+        out.append([p, "still" if motion == "still" else f"{motion} {speed_name(speed)}",
+                    sum(single[k] for k in keys), sum(double[k] for k in keys),
+                    sum(single[k] and not double[k] for k in keys), len(keys)])
+    table("Whole frames in the random rooms, with one microphone and with two",
+          ["Profile", "Movement", "One", "Two", "Lost by adding the second", "Of"], out)
+
+
 def main(folder):
     for name, show in (("motion", motion), ("timing", timing), ("rooms", rooms)):
         rows = load(folder / f"{name}.jsonl")
         if rows:
             show(rows)
+    if rows := load(folder / "devices.jsonl"):
+        devices(rows, load(folder / "rooms.jsonl"))
+    if rows := load(folder / "mics.jsonl"):
+        mics(rows, load(folder / "rooms.jsonl"))

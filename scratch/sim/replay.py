@@ -31,6 +31,8 @@ SWEEP = dict(f0=40.0, f1=22000.0, seconds=3.0, amp=0.4)
 CHIRP = 4096
 BEFORE, AFTER = int(0.050 * SR), int(0.500 * SR)  # response kept around its strongest arrival
 LEAD, TAIL = 12000, 24000
+CROP = 3072, 8000    # samples kept before and after a frame, real or predicted
+REPEATS, TRACE = 6, 10 ** (-30 / 20)  # decodes of a real frame, with this much of its own room tone added again
 DRAWS = 4            # stretches of room tone tried per frame
 WORKS = 0.9          # a cell "works" when at least this share of its blocks arrive
 AGREE = 7 / 8        # share of cells whose verdict must match for the replay to be trusted
@@ -172,7 +174,14 @@ def predict(link, wave, draw):
     room = link["tone"]
     at = int(np.random.default_rng([71, draw]).integers(0, max(1, len(room) - len(dry))))
     out = dry + np.resize(room[at:], dry.shape)
-    return np.clip(out, -1, 1).astype(np.float32)
+    begin = LEAD + BEFORE - CROP[0]
+    return np.clip(out, -1, 1).astype(np.float32)[begin:begin + CROP[0] + len(wave) + CROP[1]]
+
+
+def again(real, tone, draw):
+    """The recorded frame with a trace more of the room's noise. A count that swings between draws is luck."""
+    at = int(np.random.default_rng([72, draw]).integers(0, max(1, len(tone) - len(real))))
+    return (real + TRACE * np.resize(tone[at:], real.shape)).astype(np.float32)
 
 
 def check(folder, out):
@@ -183,13 +192,16 @@ def check(folder, out):
             mics = link["heard"].shape[1]
             for frame, use in itertools.product(link["frames"], [[m] for m in range(mics)] + [[0, 1]] * (mics > 1)):
                 pid, start = frame["profile"], frame["start"]
-                real = link["heard"][max(0, start - 3072):start + len(frame["wave"]) + 8000, use]
+                real = link["heard"][max(0, start - CROP[0]):start + len(frame["wave"]) + CROP[1], use]
                 got = core().batch(pid, real, frame["payload"])
                 guesses = [core().batch(pid, predict(link, frame["wave"], d)[:, use], frame["payload"])
                            for d in range(DRAWS)]
+                repeats = [core().batch(pid, again(real, link["tone"][:, use], d), frame["payload"]).ok
+                           for d in range(REPEATS)]
                 row = dict(evidence_class=EVIDENCE, tx=link["tx"], rx=link["rx"], mic="+".join(map(str, use)), profile=pid,
                            ppm=round(link["ppm"], 2), clock_known=link["clock_known"],
                            found=round(frame["quality"], 1), blocks=got.blocks, real=got.ok, real_evm=got.evm,
+                           real_repeats=repeats,
                            simulated=[g.ok for g in guesses], simulated_evm=[g.evm for g in guesses])
                 f.write(json.dumps(row) + "\n")
                 f.flush()
@@ -198,18 +210,23 @@ def check(folder, out):
 def report(path):
     head, *rows = (json.loads(line) for line in File(path).read_text().splitlines())
     print(f"## Replay of {head['recording']} against its own real frames\n")
-    print("Simulated: mean over the room-tone draws. Real: the one frame recorded.\n")
-    print("| From | To | Microphone | Profile | Simulated | Real | Same verdict |")
-    print("| --- | --- | --- | --- | --- | --- | --- |")
-    same = []
+    print("Simulated: mean over the room-tone draws. Real: the one frame recorded. Repeated: mean over decodes\n"
+          "of that frame with a trace of its own room tone added.\n")
+    print("| From | To | Microphone | Profile | Simulated | Real | Repeated | Same verdict |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    same, steady, gap = [], [], []
     for r in rows:
-        guess, real = np.mean(r["simulated"]) / r["blocks"], r["real"] / r["blocks"]
+        guess, real, repeated = (np.mean(r[k]) / r["blocks"] for k in ("simulated", "real", "real_repeats"))
+        steady.append((guess >= WORKS) == (repeated >= WORKS))
+        gap.append(abs(guess - repeated))
         same.append((guess >= WORKS) == (real >= WORKS))
-        print(f"| {r['tx']} | {r['rx']} | {r['mic']} | {r['profile']} | {guess:.0%} | {real:.0%} | "
+        print(f"| {r['tx']} | {r['rx']} | {r['mic']} | {r['profile']} | {guess:.0%} | {real:.0%} | {repeated:.0%} | "
               f"{'yes' if same[-1] else '**no**'} |")
     over = sum(np.mean(r["simulated"]) / r["blocks"] >= WORKS > r["real"] / r["blocks"] for r in rows)
     print(f"\n{sum(same)} of {len(same)} verdicts agree; {over} of the misses are too hopeful. "
-          f"The check, set before the first run, is {AGREE:.1%}: {'met' if np.mean(same) >= AGREE else 'NOT met'}.")
+          f"The check, set before the first run, is {AGREE:.1%}: {'met' if np.mean(same) >= AGREE else 'NOT met'}.\n"
+          f"Against the repeated decodes, {sum(steady)} agree, and the average gap is {np.mean(gap):.1%} of a "
+          f"frame's blocks.")
 
 
 def main():
