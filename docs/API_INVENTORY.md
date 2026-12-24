@@ -36,7 +36,7 @@ used to make the checked-in file appear complete.
 ## Inventory totals
 
 <!-- inventory:generated:begin totals -->
-The 2917 classified identities comprise the complete surface emitted by the
+The 2918 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
@@ -327,7 +327,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current stable IDs are unique across all 2917 entries.
+Current stable IDs are unique across all 2918 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow
