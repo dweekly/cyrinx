@@ -2705,9 +2705,9 @@ void cyrinx_link_config_init(cyrinx_link_config_t *config) {
     memset(config, 0, sizeof(*config));
     config->struct_size = CYRINX_LINK_CONFIG_V1_SIZE;
     config->abi_version = CYRINX_LINK_CONFIG_ABI_VERSION;
-    config->bearer = CYRINX_LINK_BEARER_FRAME;
+    config->bearer = CYRINX_LINK_BEARER_MFSK;
     config->channel_count = 1;
-    config->control_geometry = CYRINX_CONTROL_GEOMETRY_S240_K165;
+    config->control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT;
     config->max_message_bytes = DEFAULT_MAX_MESSAGE_BYTES;
     config->outbound_capacity = DEFAULT_OUTBOUND;
     config->mailbox_capacity = DEFAULT_MAILBOX;

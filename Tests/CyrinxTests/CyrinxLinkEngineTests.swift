@@ -70,11 +70,15 @@ extension LinkEndpoint {
 
 @Suite("Live link over the session engine: loss and reliable delivery")
 struct CyrinxLinkEngineTests {
-    @Test("With one block damaged in every frame, reliable delivery is hash-correct both ways")
-    func reliableSurvivesOneBlockPerFrame() throws {
-        let pair = try makeLinkPair(
-            seed: 21, configureA: { $0.max_message_bytes = 65536 },
-            configureB: { $0.max_message_bytes = 65536 })
+    @Test(
+        "With one block damaged in every frame, reliable delivery is hash-correct both ways",
+        arguments: ControlSound.allCases)
+    func reliableSurvivesOneBlockPerFrame(sound: ControlSound) throws {
+        let configure: (inout cyrinx_link_config_t) -> Void = {
+            sound.apply(&$0)
+            $0.max_message_bytes = 65536
+        }
+        let pair = try makeLinkPair(seed: 21, configureA: configure, configureB: configure)
         let damageA = BlockDamage()
         let damageB = BlockDamage()
         damageA.attach(to: pair.a)

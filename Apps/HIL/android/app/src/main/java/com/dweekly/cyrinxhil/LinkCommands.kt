@@ -237,7 +237,12 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
             ),
             channels = channels,
             seed = seed,
-            bearerMfsk = intent.getStringExtra("bearer") == "mfsk",
+            bearerMfsk = when (val bearer = intent.getStringExtra("bearer")) {
+                null -> null
+                "mfsk" -> true
+                "frame" -> false
+                else -> throw IllegalArgumentException("bearer must be frame or mfsk, not $bearer")
+            },
             geometry = intent.getIntExtra("geometry", 0),
         )
         val capture = try {
@@ -282,7 +287,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         val audio = LiveLinkAudio(link, capture, render)
         log(
             "link begin: request=$requestId tx=${config.txProfile} rx=${config.rxProfile},${config.secondRxProfile} channels=${config.channels} " +
-                "bearer=${if (config.bearerMfsk) "mfsk" else "frame"} seed=${config.seed} seconds=$seconds out=$outName " +
+                "bearer=${when (config.bearerMfsk) { null -> "default"; true -> "mfsk"; false -> "frame" }} geometry=${config.geometry} seed=${config.seed} seconds=$seconds out=$outName " +
                 "capture=${capture.describe()} render=${render.describe()}",
         )
         val started = System.nanoTime()

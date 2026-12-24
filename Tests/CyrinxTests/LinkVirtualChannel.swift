@@ -273,15 +273,33 @@ final class LinkVirtualChannel {
 
 /// Configuration shared by the live-link tests: profile 12 from A (the Mac's
 /// default) and 14 from B (the phone's), with discovery timings shortened so a
-/// test spends less audio on beacons.
+/// test spends less audio on beacons. Control messages go in whole frames, which most of these tests
+/// were written for; the default, the compact control frame, has tests of its own.
 func liveLinkConfig(
     _ config: inout cyrinx_link_config_t, seed: UInt64, txProfile: UInt32, rxProfile: UInt32
 ) {
+    config.bearer = CYRINX_LINK_BEARER_FRAME
+    config.control_geometry = CYRINX_CONTROL_GEOMETRY_S240_K165
     config.random_seed = seed
     config.tx_profile_id = txProfile
     config.rx_profile_id = rxProfile
     config.beacon_interval_ticks = 5000
     config.beacon_jitter_ticks = 5000
+}
+
+/// How control messages travel: in whole frames, or as the library does by default.
+enum ControlSound: CaseIterable, Sendable {
+    case wholeFrame, byDefault
+
+    func apply(_ config: inout cyrinx_link_config_t) {
+        guard self == .byDefault else { return }
+        var fresh = cyrinx_link_config_t()
+        cyrinx_link_config_init(&fresh)
+        config.bearer = fresh.bearer
+        config.control_geometry = fresh.control_geometry
+        config.beacon_interval_ticks = fresh.beacon_interval_ticks
+        config.beacon_jitter_ticks = fresh.beacon_jitter_ticks
+    }
 }
 
 func makeLinkPair(

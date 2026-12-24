@@ -35,8 +35,9 @@ slow: the median receipt took about 70 seconds. The Mac with the Pixel at about
 half volume passed only 1 of 5, and the two phones needed a setting chosen by
 hand to reach each other, because a device then listened for one format only
 ([cold-start study](research/cold-start-matrix-2026-12-02.md)). On 2026-12-24,
-listening for both formats, the two phones passed 7 of 8 attempts on their
-default settings.
+listening for both formats, the two phones passed 7 of 8 attempts on the default
+settings of that day, and 12 of 12 with the short control sound that is the
+default now. With it a short text was confirmed in about 5 seconds, against 26.
 
 Recovery from losses is shown in simulation only. With two links joined by a
 simulated acoustic channel, the message still arrived whole when the test marked
@@ -148,25 +149,25 @@ keeps that behavior.
 
 ## Bearer mapping and airtime
 
-Chosen at create (`config.bearer`). The default is the frame bearer, because
-desk OFDM frames are what has crossed 20 cm and 63 cm of air in both directions
-(docs/research/desk-distance-2026-11-30.md), while the MFSK control bearer did
-not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
-(docs/CONTROL_BEARER.md).
+Chosen at create (`config.bearer`, `config.control_geometry`), the same on both
+ends: a link on one does not hear the control messages of the other. The default
+is the compact control frame, `CYRINX_LINK_BEARER_MFSK` with
+`CYRINX_CONTROL_GEOMETRY_COMPACT`, which also turns short texts on. Until
+December 2026 it was the frame bearer, about five times slower for a short text
+between two phones (see "What has and has not been shown").
 
 | Bearer | What carries a control message | Airtime per control message | Receiver |
 |---|---|---|---|
-| `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receivers |
+| `CYRINX_LINK_BEARER_FRAME` | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receivers |
 | `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receivers, both classes |
-| the same, with `control_geometry` `COMPACT` | one compact control frame (CONTROL_BEARER.md); a message of up to 238 bytes also goes whole in one | beacon 0.64 s, capability 0.81 s, text 1.15 s, plus the same padding | the same |
+| the same, with `control_geometry` `COMPACT` (default) | one compact control frame (CONTROL_BEARER.md); a message of up to 238 bytes also goes whole in one | beacon 0.64 s, capability 0.81 s, text 1.15 s, plus the same padding | the same |
 
 **What the compact frame saves.** Most of a short exchange on the frame bearer
 is 4-second control frames. With two simulated links (profiles 12 and 14, a
 40-byte message each way with receipts, light noise and echo), starting cold to
 both receipts took 69.4 s on the frame bearer (mean of 6 of 6) and 28.4 s with
 the compact frame (mean of 20 of 20, worst 34.5 s). 4,000-byte messages took
-72.8 s (2 of 2) and 30.7 s (4 of 4). The frame bearer stays the default until
-the compact frame has been tried over the air.
+72.8 s (2 of 2) and 30.7 s (4 of 4).
 
 **Short texts.** With the compact frame the link also sends a message of up to
 238 bytes whole in one 1.15-second control frame instead of an announcement and
@@ -209,7 +210,7 @@ at create from the actual profiles and bearer, in ticks:
   at 65,280: 36,352 ticks (36.4 s) for profiles 12 and 14 on the frame bearer.
   If the configured link timeout is too short for that, the lease is shortened
   in 256-tick steps until it fits, down to a turn that carries one bulk frame.
-  With the default 150-second timeout only the longest MFSK geometry (360 ms
+  With the default 150-second timeout only the longest tone geometry (360 ms
   tones, about 10 seconds for one control frame) needs this. A shorter turn
   carries fewer frames; it changes nothing on the air. When even one frame per
   turn does not fit, the session engine checks the full lease as it is and
@@ -268,8 +269,9 @@ not allocate, lock, wait or decode. A receiver that is waiting still empties its
 ring. A gap is declared to both receivers. Each counts what its own ring could
 not take.
 
-An older endpoint that listens for one profile still works with the profile it
-listens for: an updated Mac with an older phone, or an updated phone with an
+An older endpoint sends its control messages in whole frames, so an updated one
+needs `CYRINX_LINK_BEARER_FRAME` to talk to it. One that listens for a single
+profile then works with the profile it listens for: an updated Mac with an older phone, or an updated phone with an
 older Mac. Two Macs, or two phones, need the update on both ends.
 
 #### What it costs
@@ -303,21 +305,21 @@ for 14 is due, so that one only looks for chirps.
   both; frames of 14 took 40.3% and 45.8%. The cost for one format is not new.
 - No run lost a sample.
 
-With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
-the price of using the signal that is known to work.
+With the frame bearer a 13-byte receipt costs a whole 4-second frame; with the
+compact control frame, 0.64 s.
 
 ### Engine configuration
 
 | Engine field | Value |
 |---|---|
 | `random_seed` | `config.random_seed` (must be nonzero and distinct per endpoint) |
-| `beacon_interval_ticks`, `beacon_jitter_ticks`, `peer_expiry_ticks` | passed through (defaults 10,000, 10,000, 90,000; with the compact frame 2,000, 6,000, 90,000) |
-| `lbt_guard_ticks` | `turn_guard_ticks` (500; compact 150) |
+| `beacon_interval_ticks`, `beacon_jitter_ticks`, `peer_expiry_ticks` | passed through (defaults 2,000, 6,000, 90,000; with any other control sound 10,000, 10,000, 90,000) |
+| `lbt_guard_ticks` | `turn_guard_ticks` (150; other control sounds 500) |
 | `turn_lease_ticks`, `control_airtime_ticks`, `bulk_airtime_ticks` | computed as above |
 | `turn_latency_ticks` | 3,000 |
-| `idle_poll_ticks` | `responder_holdoff_ticks` (8,000; compact 20,000, since there the responder need not wait for a turn) |
+| `idle_poll_ticks` | `responder_holdoff_ticks` (20,000, since the responder need not wait for a turn; other control sounds 8,000) |
 | `link_timeout_ticks` | `establish_timeout_ticks` (default now 150,000: the engine refuses a link timeout that does not exceed three turn leases plus latency and a control airtime, 123,231 ticks for profiles 12 and 14 on the frame bearer) |
-| `establish_retry_ticks` | `connect_timeout_ticks` (16,000; compact 4,000) |
+| `establish_retry_ticks` | `connect_timeout_ticks` (4,000; other control sounds 16,000) |
 | `establish_attempts` | `connect_attempts` (default now 8) |
 | `reassembly_timeout_ticks` | passed through (default now 60,000) |
 | `max_message_bytes` | passed through |
@@ -462,8 +464,10 @@ swift run cyrinx-air-link --dry-run --send-file /tmp/msg20k.bin --seconds 400 --
 
 # Acoustic bench only: plays and records.
 swift run -c release cyrinx-air-link --send-text "hello from the Mac" --speakers right --seconds 240 --out /tmp/link
-# The MFSK control bearer at a chosen geometry (s120, s240, s360 or compact; the link's default is s240).
-swift run -c release cyrinx-air-link --send-text "hello" --bearer mfsk --geometry s360 --out /tmp/link-mfsk
+# Control messages in whole four-second frames, the default until December 2026, or in slower tones
+# (s120, s240, s360) instead of the compact control frame. Both ends need the same.
+swift run -c release cyrinx-air-link --send-text "hello" --bearer frame --out /tmp/link-frame
+swift run -c release cyrinx-air-link --send-text "hello" --geometry s360 --out /tmp/link-s360
 
 # Android, debug build: no audio, two links on the phone.
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link_selftest --es request_id selftest-1 \
@@ -473,6 +477,7 @@ adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link_selftest
 # Android, acoustic bench only: plays and records.
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id link-1 \
     --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2
+# --es bearer frame there is the Mac tool's --bearer frame.
 
 # The bench exchange: takes the audio lock, starts both ends, prints a pass/fail table.
 .venv/bin/python scratch/garage/link_smoke.py --serial 38291JEHN00306 --speakers both
@@ -528,7 +533,7 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   start. The order and the start differences (0 to 10 seconds) were fixed
   beforehand, nothing was changed between attempts, and every attempt passed:
 
-  | Median (range), seconds after the second phone started | Compact, 12 starts | Defaults, 6 starts |
+  | Median (range), seconds after the second phone started | Compact (the default now), 12 starts | Whole frames (the default then), 6 starts |
   |---|---:|---:|
   | Both connected | 12.7 (6.2 to 44.7) | 21.5 (19.3 to 29.6) |
   | First receipt | 15.2 (8.5 to 47.1) | 36.0 (33.7 to 44.3) |
@@ -542,6 +547,24 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   the responder's in 13.8, because a responder waits to be offered a turn.
   One placement, a quiet garage, still phones; the two conversations were one
   run each.
+
+- The same comparison at about half volume, later that day, with a build in which
+  each turn is one sound (PR #304): 12 of 12 passed, no text or request was sent
+  twice, and decoding both phones' recordings afterwards found every sound (79
+  compact, 117 whole frames).
+
+  | Median (range), seconds after the second phone started | Compact, 6 starts | Whole frames, 6 starts |
+  |---|---:|---:|
+  | Both connected | 7.0 (5.5 to 10.4) | 23.9 (19.7 to 30.5) |
+  | First receipt | 8.5 (7.1 to 11.9) | 38.4 (34.1 to 45.1) |
+  | Both receipts | 12.4 (10.9 to 15.7) | 57.8 (53.2 to 64.3) |
+  | Send to receipt, the phone that opened | 3.2 (3.0 to 3.4) | 19.0 (18.8 to 19.4) |
+  | Send to receipt, the other phone | 5.3 (5.3 to 5.5) | 33.4 (33.1 to 33.6) |
+
+  The sound still arrived about 30 dB above the noise, so this does not show where
+  either begins to fail. The first two starts were both whole frames, because a
+  fault in the script stopped the first compact ones before any sound; from the
+  third pair on the two alternated. Same placement, still phones.
 
 Tried over the air without success, on the evening of 2026-12-02:
 

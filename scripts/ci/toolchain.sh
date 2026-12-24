@@ -221,6 +221,20 @@ install_static() {
     seal "$bin" "$(static_pin)"
 }
 
+# sdk_packages <sdk> <name>...: install SDK packages. A download from Google now and then arrives
+# damaged; sdkmanager then fails without trying again, but keeps the packages that did install.
+sdk_packages() {
+    local sdk="$1" try
+    shift
+    for try in 1 2 3; do
+        JAVA_HOME="$(jdk_home)" "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "$@" >&2 &&
+            return 0
+        echo "warning: sdkmanager failed (try $try of 3)" >&2
+        rm -rf "$sdk/.temp"
+    done
+    fail "sdkmanager could not install $*"
+}
+
 install_android() {
     local sdk spec package revision installed
     local names=()
@@ -238,7 +252,7 @@ install_android() {
     # Accept the SDK licenses, as the hosted runner images do, then install.
     (yes || true) | JAVA_HOME="$(jdk_home)" "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" \
         --licenses >/dev/null
-    JAVA_HOME="$(jdk_home)" "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "${names[@]}" >&2
+    sdk_packages "$sdk" "${names[@]}"
     for spec in "${ANDROID_PACKAGES[@]}"; do
         package="${spec%=*}"
         revision="${spec##*=}"
