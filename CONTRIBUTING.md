@@ -110,6 +110,7 @@ Each CI step and its local equivalent, from the repository root:
 | android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
 | chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
+| core-tests | The tests of the C core with every seed, on arm64 | `./scripts/test-package.sh` (needs the locales below; arm64 needs only `toolchain.sh shell swift`) |
 | core-sanitizers | The tests of the C core under the address sanitizer, with leak checks | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |
 | core-sanitizers | Those that use threads, under the thread sanitizer | `./scripts/test-sanitizers.sh thread --threaded-only` |
 | core-sanitizers | On `main` only: all of them under the thread sanitizer | `./scripts/test-sanitizers.sh thread` |
@@ -139,7 +140,8 @@ macOS jobs run at once for the account, so work that can run on Linux belongs th
 
 | CI job | Local command | When |
 | --- | --- | --- |
-| swift-test | `swift test` | pull requests, `main` |
+| swift-test | `./scripts/test-package.sh --mac-only` | pull requests |
+| swift-test | `./scripts/test-package.sh` | `main`, or by hand |
 | sanitizers | `./scripts/test-sanitizers.sh --apple-only` | pull requests |
 | sanitizers | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread --apple-only` | `main`, or by hand |
 | research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | pull requests, `main` |
@@ -147,8 +149,10 @@ macOS jobs run at once for the account, so work that can run on Linux belongs th
 The Swift library imports CryptoKit and Accelerate, which do not exist on Linux, so there the
 package's test target leaves out the files `Package.swift` lists in `appleOnlyTests`. Add a new
 test file to that list only if it needs an Apple framework or the `Cyrinx` module. Compiling every
-test file takes minutes, so `--apple-only` and `test-accelerate.sh` compile only the files
-`Package.swift` lists for them; a helper one of them newly needs goes in `sharedTestSupport`.
+test file takes minutes, so `--apple-only`, `--mac-only` and `test-accelerate.sh` compile only the files
+`Package.swift` lists for them; a helper one of them newly needs goes in `sharedTestSupport`. A
+test of the C core that depends on the platform itself, such as its number formatting, allocator or
+threads, also goes in `macCoreTests`, so that a pull request runs it on a Mac as well.
 
 **Not run by any CI; run these locally before merging a change they cover:**
 

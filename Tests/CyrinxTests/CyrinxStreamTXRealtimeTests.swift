@@ -16,7 +16,7 @@ import Testing
     /// Without it, a zero count from render could mean the probe saw nothing.
     @Test func probeCatchesADeliberateAllocation() {
         let mechanism = String(cString: cyrinx_rt_probe_mechanism())
-        #expect(["malloc_logger", "sanitizer_hooks"].contains(mechanism))
+        #expect(["malloc_logger", "malloc_replaced", "sanitizer_hooks"].contains(mechanism))
         var allocations: UInt64 = 0
         var deallocations: UInt64 = 0
         let began = cyrinx_rt_probe_begin()
