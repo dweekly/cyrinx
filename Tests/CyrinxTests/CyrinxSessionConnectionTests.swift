@@ -51,13 +51,14 @@ final class HandPair {
 
     /// Finish the transmission in flight at `at` (default now).
     @discardableResult
-    func done(at tick: UInt64? = nil) -> SessionStep {
+    func done(at tick: UInt64? = nil, status: cyrinx_abi_status_t = CYRINX_STATUS_OK) -> SessionStep {
         if let tick { engine.now = tick }
         let effect = inFlight!
         inFlight = nil
         let step = engine.step(CYRINX_SESSION_INPUT_TX_DONE) {
             $0.epoch = effect.epoch
             $0.token = effect.token
+            $0.status = status
         }
         note(step)
         return step
@@ -190,6 +191,31 @@ final class HandPair {
         #expect(sentControl(pair.fire())?.first == 0x27, "then the message goes first")
     }
 
+    @Test("A first message that no longer fits the link timeout once the hold-off ends waits for a turn")
+    func theHoldOffCountsAgainstTheFirstTurn() throws {
+        // A grant's answer needs 7,691 ticks and the message 5,630. The hold-off leaves too few of 15,000.
+        let pair = try HandPair {
+            $0.control_airtime_ticks = 1130
+            $0.turn_lease_ticks = 2560
+            $0.idle_poll_ticks = 4000
+            $0.link_timeout_ticks = 15_000
+        }
+        _ = pair.connect()
+        pair.done()
+        pair.fire()
+        pair.done(at: pair.engine.now + 1130)
+        pair.engine.now += 400
+        pair.hear(
+            makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag, timing: 5)
+        )
+        let send = pair.send([1, 2, 3])
+        #expect(send.status == CYRINX_STATUS_OK && sentControl(send) == nil)
+        #expect(sentControl(pair.fire())?.first == 0x24, "the peer is heard from first")
+        pair.done(at: pair.engine.now + 1130)
+        pair.hear(pair.turnIn(1, lease: 1).returned())
+        #expect(pair.inFlight.map { $0.control.0 } == 0x27, "then the message has the whole timeout")
+    }
+
     @Test("An acceptance that answers the last request is the last one: the initiator may speak at once")
     func anAnswerToTheLastRequestNeedsNoHoldOff() throws {
         let pair = try HandPair()
@@ -201,6 +227,45 @@ final class HandPair {
             makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag, number: 2)
         )
         #expect(sentControl(pair.send([1, 2, 3]))?.first == 0x27)
+    }
+
+    @Test("A repeated acceptance held up by a busy channel cannot start once the initiator may speak")
+    func aRepeatedAcceptanceHasALatestStart() throws {
+        let pair = try HandPair(heard: false)
+        func request(_ number: UInt8) -> [UInt8] {
+            makeAssociation(
+                request: true, sender: pair.peerId, target: pair.local, tag: 0x5A_5A5A, number: number)
+        }
+        func acceptance(_ step: SessionStep) throws -> cyrinx_session_effect_t {
+            let effect = try #require(step.effects(CYRINX_SESSION_EFFECT_TX_CONTROL).first)
+            #expect(sentControl(step)?.first == 0x23)
+            return effect
+        }
+        // The first may wait for as long as the channel is busy: nobody else may speak yet.
+        #expect(try acceptance(pair.hear(request(1))).deadline == 0)
+        pair.done()
+        // The initiator holds off for one of 13 units (3328 ticks), and it takes up to 3200.
+        #expect(try acceptance(pair.hear(request(2))).deadline == pair.engine.now + 128)
+        // Dropped for lack of room, it is not tried again: a later request is answered.
+        let dropped = pair.done(status: CYRINX_STATUS_ERR_STATE)
+        #expect(sentControl(dropped) == nil && sentControl(pair.hear(request(2))) == nil)
+        #expect(try acceptance(pair.hear(request(3))).deadline == pair.engine.now + 128)
+    }
+
+    @Test("A request heard while an acceptance waits is answered even if that one is never played")
+    func aFailedAcceptanceStillAnswersTheNewerRequest() throws {
+        let pair = try HandPair(heard: false)
+        func request(_ number: UInt8) -> [UInt8] {
+            makeAssociation(
+                request: true, sender: pair.peerId, target: pair.local, tag: 0x5A_5A5A, number: number)
+        }
+        #expect(sentControl(pair.hear(request(1))) != nil)
+        #expect(sentControl(pair.hear(request(2))) == nil, "one is on its way")
+        let again = pair.done(status: CYRINX_STATUS_ERR_STATE)
+        let answer = makeAssociation(
+            request: false, sender: pair.local, target: pair.peerId, tag: 0x5A_5A5A, number: 2)
+        #expect(sentControl(again) == answer)
+        #expect(sentControl(pair.done(status: CYRINX_STATUS_ERR_STATE)) == nil, "each is answered once")
     }
 
     /// Ticks from CONNECT, right after a 5,000-tick frame, to the first request.
