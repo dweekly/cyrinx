@@ -602,9 +602,11 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session) {
     return false;
 }
 
-/* A reliable message of the peer's is half received. */
-bool session_transfer_receiving(const cyrinx_session_engine_t *session) {
-    return session->msg.rx_valid && session->msg.rx.reliable;
+/* Whether the turn lent is one that something hangs on: the list of what is missing of
+ * the peer's message is still owed, or the peer has this turn only to send its receipt. */
+bool session_transfer_waits(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    return (msg->rx_valid && msg->rx.reliable && msg->ack_due) || session_transfer_grace(session);
 }
 
 bool session_transfer_queued(const cyrinx_session_engine_t *session) {

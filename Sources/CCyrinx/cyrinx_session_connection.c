@@ -685,6 +685,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         conn->peer_pending = true;
         conn->peer_short = false;
         conn->next_poll_at = session->now;
+        conn->partial_from = 0; /* it is done with the turn we took back */
         return;
     }
     if (conn->turn != CYRINX_SESSION_TURN_REMOTE) {
@@ -996,7 +997,7 @@ static uint8_t lend_turn(cyrinx_session_engine_t *session) {
                 (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
     uint64_t lease = full ? session->turn_lease_ticks : short_lease(session);
     /* The peer may still be using an unanswered turn: never cut that one short. */
-    bool longer = conn->unanswered == 0 || lease > conn->granted_lease;
+    bool longer = !speaks_up(session) || conn->unanswered == 0 || lease > conn->granted_lease;
     conn->granted_lease = longer ? lease : conn->granted_lease;
     conn->data_turn = false;
     return (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT);
@@ -1366,9 +1367,10 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
         return NULL;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
-        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_receiving(session)) {
-        /* Not early while a message is half received: its sender needs the list of
-         * what is missing, and after an early take-back that must wait (partial_from). */
+        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_waits(session)) {
+        /* Not early while a list of what is missing is owed, which after an early
+         * take-back would have to wait (partial_from); nor when the peer has this
+         * turn for its receipt, after which the message is given up. */
         conn->reclaim_at = conn->reclaim_by;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&

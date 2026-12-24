@@ -490,6 +490,56 @@ extension CyrinxSessionLossProofTests {
         #expect(ending.received && ending.outcome == confirmed)
     }
 
+    /// The same, but the responder's return gets through before the initiator speaks: nothing more of
+    /// that turn can follow, so the list of what is missing goes out at once, not a turn later.
+    @Test func aLateReturnReleasesTheList() throws {
+        var (held, own, blocks): (Bool, UInt64?, Int) = (false, nil, 0)
+        var types: [UInt8] = []
+        let ending = try send(from: 1, segments: 2, rounds: 2, speaking: true) { link in
+            let before = link.nodes[0].snapshot().turns_reclaimed
+            link.air.afterEvent = { [unowned link] _ in
+                guard own == nil, held else { return }
+                own = 0
+                own = link.send(0, messageBytes(900, seed: 5), geometry: oneBlock, reliable: true).handle
+            }
+            link.air.dropFrame = { from, _, bulk in
+                if from == 1, bulk { blocks += 1 }
+                return from == 1 && bulk && blocks == 2
+            }
+            link.air.holdBack = { from, bytes, bulk in
+                if from == 0, held, link.nodes[0].snapshot().turns_reclaimed > before {
+                    types.append(bulk ? 0 : wireType(bytes))
+                    return types.count == 1 ? 16_000 : 0
+                }
+                guard from == 1, !bulk, wireType(bytes) != returnType, !held else { return 0 }
+                held = true
+                return 4_500
+            }
+        }
+        #expect(types.prefix(2) == [7, ackType], "\(types.prefix(8))")
+        #expect(ending.received && ending.outcome == confirmed)
+    }
+
+    /// The rounds are spent, and the responder has one more turn for its
+    /// receipt, which waits for a quiet channel. It is not taken back early:
+    /// the message would be given up although its receipt comes.
+    @Test func theTurnForAReceiptIsNotCutShort() throws {
+        var answers = 0
+        let ending = try send(from: 0, rounds: 1, speaking: true) { link in
+            let air = link.air
+            // Read only after the responder has handed back its first turn.
+            air.deliveryOverride = { index, _ in
+                (air.frames[index].end + (air.frames[index].bulk != nil ? 3_000 : 0), false)
+            }
+            air.holdBack = { from, bytes, bulk in
+                guard from == 1, !bulk, wireType(bytes) == ackType else { return 0 }
+                answers += 1
+                return answers == 2 ? 7_000 : 0
+            }
+        }
+        #expect(answers > 1 && ending.received && ending.outcome == confirmed)
+    }
+
     /// The responder's announcement waits for a quiet channel. Hearing
     /// nothing, the initiator takes the turn back and lends it again. The
     /// message still goes out in the only round it has.
