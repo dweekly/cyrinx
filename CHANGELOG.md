@@ -12,6 +12,13 @@ commands or content hashes.
 Pull requests from the launch push that merged afterwards. All of it is
 experimental; none of this C code has been sent over the air from `main`.
 
+- **A control frame no longer hides the frame behind it** (live link, MFSK
+  bearer): the bulk receiver could take the end of a control frame for a bulk
+  frame, wait a whole frame for it, and miss a real one. It now drops the false
+  start and searches on. In simulation a 40-byte message each way with 240 ms
+  tones takes 52 s instead of 77 s. Simulation only
+  ([link](docs/LIVE_LINK.md)).
+
 - **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
   that was sent whole and got no receipt ends `unconfirmed` unless an
   acknowledgement composed after every frame can have been decoded names a
