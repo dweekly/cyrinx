@@ -721,12 +721,33 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     }
 }
 
+/* Whether the connected peer may have restarted as `other`: it went silent before `other` was first heard,
+ * and has been silent for two of the longest beacon intervals and for longer than a turn, its answer and the
+ * poll after it take. An initiator must also have had two turns go unanswered, so that its own long turn is
+ * not taken for the peer's silence. */
+static bool peer_restarted(const cyrinx_session_engine_t *session, const session_peer_t *other) {
+    const session_connection_t *conn = &session->conn;
+    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+    uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks +
+                    session->control_airtime_ticks + session->idle_poll_ticks;
+    silence = turn > silence ? turn : silence;
+    return other->first_heard > conn->last_heard &&
+           session->now >= session_add_ticks(conn->last_heard, silence) &&
+           (conn->role != CYRINX_SESSION_ROLE_INITIATOR || conn->unanswered >= 2);
+}
+
 bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
     const session_connection_t *conn = &session->conn;
-    if (!session_connection_live(session) || !conn->requesting || session->tx_token != 0 ||
-        conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || other->wire_id == conn->peer_wire_id ||
+    if (!session_connection_live(session) || session->tx_token != 0 || other->wire_id == conn->peer_wire_id ||
         (other->flags & SESSION_BEACON_FLAG_ACCEPTING) == 0 || other->security != 0 ||
         !version_compatible(other)) {
+        return false;
+    }
+    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && peer_restarted(session, other)) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+        return true;
+    }
+    if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting) {
         return false;
     }
     /* Time for one control message the target already had on the air, then its acceptance, each decoded a

@@ -19,6 +19,8 @@ typedef struct session_peer {
     uint32_t beacons;             /* beacons heard, saturating */
     uint64_t observed_at;         /* tick of the last published observation */
     uint64_t observed_generation; /* generation of that publication */
+    uint64_t first_heard;         /* tick it entered the table: later than a peer's last sign of life when it
+                                   * may be that peer, restarted */
     uint64_t last_heard;          /* tick of the last beacon: liveness, not published */
     bool report_due;              /* publish its next beacon: a connection failed since its last report */
 } session_peer_t;
@@ -382,10 +384,11 @@ void session_connection_end(cyrinx_session_engine_t *session, uint32_t state, ui
 void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
                               uint8_t version_min, uint8_t version_max);
 /* A beacon was heard from `other`, observed just now. Ends an attempt to connect to a peer that seems to be
- * gone (two requests unanswered, and silent for two of the longest beacon intervals), so that the host can
- * turn to the one that is there: a device that restarts comes back under a new wire id, and requests to the
- * old one would otherwise go on for the association lifetime. Returns whether it did; the caller then
- * reports `other` again, so that the host knows which peer to turn to. */
+ * gone (two requests unanswered, and silent for two of the longest beacon intervals), or a connection whose
+ * peer went silent before `other` was first heard and has stayed so for longer than a turn, so that the host
+ * can turn to the one that is there: a device that restarts comes back under a new wire id, and the old one
+ * would otherwise be waited for until the association lifetime or link timeout ends. Returns whether it did;
+ * the caller then reports `other` again, so that the host knows which peer to turn to. */
 bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other);
 /* The live cursor's lease has run out at the current input's `now`. */
 bool session_cursor_expired(const cyrinx_session_engine_t *session);

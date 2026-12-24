@@ -423,6 +423,7 @@ session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const sessi
         (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
     peer->flags = beacon->flags;
     peer->beacons = 1;
+    peer->first_heard = session->now;
     peer->last_heard = session->now;
     publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_FOUND, 0);
     return peer;
