@@ -61,6 +61,12 @@ Experimental. The over-the-air results are from one desk in one room.
   a bulk frame, wait a whole frame for it, and miss a real one. A 40-byte message
   each way with 240 ms tones takes 52 s in simulation instead of 77 s.
   Simulation only ([link](docs/LIVE_LINK.md)).
+- **An experimental receiver that follows changing echoes**, off unless a
+  program asks for it. It takes over when the usual one leaves a frame
+  unfinished. On 584 recorded frames, with no device moved on purpose, a
+  research version read 446 whole where the usual receiver read 314. It takes
+  seconds of processor time per frame
+  ([how and how well](scratch/moving/README.md)).
 - **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
 ## Unreleased — landing, 2026-12-01 to 2026-12-02
