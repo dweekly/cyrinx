@@ -50,13 +50,14 @@ public enum RepositioningHint: Sendable, Equatable {
 public struct ChannelMetrics: Sendable {
     /// Median signal-to-noise ratio across tones, in dB.
     public var medianSNRdB: Double
-    /// Largest sample magnitude in the recording; near 1 means clipping.
+    /// Largest sample magnitude in the recording. 0.98 or more counts as clipping.
     public var rxPeak: Double
-    /// How long echoes last before falling 15 dB, in milliseconds.
+    /// Time for the remaining echo energy to fall by 15 dB, in milliseconds.
     public var delaySpreadMs: Double
     /// Guard between symbols in use, in milliseconds.
     public var cyclicPrefixMs: Double
-    /// Signal-to-noise ratio of the high band minus the low band, in dB. Negative: highs are lost.
+    /// Signal-to-noise ratio of the high band minus the low band, in dB. Negative means the high
+    /// band is weaker.
     public var highFreqRolloffDB: Double
     /// Phase coherence from 0 to 1, where 1 is fully coherent.
     public var coherence: Double

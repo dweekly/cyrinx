@@ -12,8 +12,8 @@
     }
 
     /// Plays and records single frames with one of the simple tone codes in ``RawAcousticCodec``. Used by
-    /// the Mac test programs to check that sound gets through at all. It is slow, sends nothing twice and
-    /// has no connection to the fast codec or the live link.
+    /// the Mac test programs to check that sound gets through at all. It is slow, has no
+    /// acknowledgements or automatic resends, and is not part of the fast codec or the live link.
     public final class RawAcousticMacLink: @unchecked Sendable {
         private let config: Config
         private let codecKind: RawAcousticCodec

@@ -37,7 +37,7 @@ public struct MCSRecommendation: Sendable {
     /// Guard between symbols, in samples.
     public let cyclicPrefix: Int
     public let fftSize: Int
-    /// The same guard in milliseconds.
+    /// The guard in milliseconds, before it was cut to a whole number of samples.
     public let cyclicPrefixMs: Double
     /// Advisory only: the link still transmits, but a better physical spot would help.
     public let adviseReposition: Bool

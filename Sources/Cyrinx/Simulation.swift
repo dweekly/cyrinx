@@ -7,7 +7,7 @@ import Foundation
 public enum SimulationProfile: String, CaseIterable, Sendable {
     /// Good readings throughout.
     case quietDesktop = "quiet"
-    /// Middling readings, with every tenth message poor.
+    /// Middling readings, with the first message and every tenth after it poor.
     case officeBurst = "office-burst"
     /// Fair readings with a frequency offset that swings up and down, as movement would cause.
     case movingPhone = "moving-phone"
@@ -63,7 +63,7 @@ public struct SimulationOptions: Sendable {
     public var payloadBytes: Int
     public var streamID: UInt16
     public var priority: StreamPriority
-    /// Real time to wait between messages, in milliseconds.
+    /// Real time to wait after each message, the last included, in milliseconds.
     public var interPacketIntervalMS: UInt32
     public var seed: UInt64
 
@@ -142,8 +142,9 @@ private struct SplitMix64 {
 /// Sends messages between two ``CyrinxSession`` objects in memory while feeding the sender invented
 /// signal-quality readings.
 public enum SimulationRunner {
-    /// Runs one simulation. The readings repeat exactly for a given seed. It really waits
-    /// `interPacketIntervalMS` between messages, so `durationMS` and `goodputBps` vary between runs.
+    /// Runs one simulation. The readings repeat exactly for a given profile and seed. It really waits
+    /// `interPacketIntervalMS` after each message, so `durationMS` and `goodputBps` can vary between
+    /// runs.
     public static func run(profile: SimulationProfile, options: SimulationOptions) throws -> SimulationResult
     {
         validate(options: options)

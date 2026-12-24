@@ -40,6 +40,7 @@
 extern "C" {
 #endif
 
+/* Data bits one tone carries in one symbol: 1, 2, 4, 6 and 8, in this order. */
 typedef enum {
     CYRINX_MODULATION_BPSK = 0,
     CYRINX_MODULATION_QPSK = 1,
@@ -48,6 +49,8 @@ typedef enum {
     CYRINX_MODULATION_256QAM = 4
 } cyrinx_modulation_t;
 
+/* Error-correction rate: 1_2 sends two bits for each bit of data, 5_6 sends six
+ * for every five. */
 typedef enum {
     CYRINX_CODE_RATE_1_2 = 0,
     CYRINX_CODE_RATE_2_3 = 1,

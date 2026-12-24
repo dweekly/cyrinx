@@ -12,8 +12,9 @@ repository root on a Mac with Swift installed. Most use no sound. The ones that 
 | Read a diagnostic file | [5](#5-print-a-diagnostic-file) |
 | Use the original session interface | [6](#6-the-original-session-interface) |
 
-The terms used here are in the [glossary](../docs/GLOSSARY.md). A *profile* is a numbered signal
-format; both ends must use the same one for a frame to be read.
+The terms used here are in the [glossary](../docs/GLOSSARY.md). A *profile* is a numbered set of
+signal and decoder settings. A frame can be read only with the profile it was sent with. A two-way link
+may use a different profile in each direction.
 
 ## 1. Encode and decode in memory
 
@@ -27,12 +28,17 @@ swift run cyrinx-example-adaptive-bulk
 ## 2. Play and receive frames
 
 [`AirSend`](AirSend) plays frames on the Mac's default output. [`AirReceive`](AirReceive) listens on
-the default input and writes one file for each frame it decodes. Both need the audio device to run at
-48 kHz and stop with an explanation when it does not. Details are in
+the default input. For each frame it finds, it writes the bytes to a `.bin` file and, to a `.mask`
+file, a 1 or a 0 for each block: use only the blocks marked 1. A frame that could not be decoded gives
+an empty `.bin`. `summary.txt` holds the totals, and the exit code is 0 when at least one frame had a
+good block.
+
+Both expect the audio device to run at 48 kHz and stop with an explanation when it does not. AirSend
+can convert to the device's rate instead, with `--allow-resample`; AirReceive cannot. Details are in
 [docs/APPLE_AUDIO.md](../docs/APPLE_AUDIO.md).
 
-With `--dry-run` they write and read a WAV file instead, with no sound. **Without it they play and
-record.**
+With `--dry-run` they write and read a WAV file instead, with no sound. **Without it AirSend plays
+sound and AirReceive records from the microphone.**
 
 ```bash
 swift run cyrinx-air-send --profile 12 --speakers both --bytes 1000 --frames 3 --dry-run /tmp/air-send.wav
@@ -46,14 +52,17 @@ reports whether a receipt came back. It is experimental: see
 [what has and has not been shown](../docs/LIVE_LINK.md#what-has-and-has-not-been-shown).
 
 `--dry-run` joins two links inside one process over simulated sound. **Without it this plays and
-records**, and the other device must be running it, or the Android app's `link` command, too.
+records**, and the other device must be running a matching program at the same time: AirLink on
+another Mac, or the `link` command of the [Android test app](../Apps/HIL/android/README.md).
 
 ```bash
 swift run -c release cyrinx-air-link --dry-run --send-text "hello"
 ```
 
-It exits with 0 when a message was delivered, 1 when none was, 2 when an argument or the audio device
-was refused, and 3 when an output file could not be written.
+It exits with 0 when it received a message or got a receipt for one it sent, so 0 alone does not prove
+that yours arrived: read the transfer lines it prints. It exits with 1 when neither happened or the
+link failed, 2 when an argument, input file or audio device was refused, and 3 when it could not write
+its output.
 
 By default the Mac sends profile 12 and listens for profile 14, which matches an Android phone's
 defaults. Two Macs on these defaults cannot read each other's frames, and no exchange between two Macs is on
@@ -79,12 +88,16 @@ swift run -c release cyrinx-stream-tx-bench --profile 12 --messages 100 --buffer
 
 ## 5. Print a diagnostic file
 
-[`DiagJSON`](DiagJSON/main.swift) checks a support bundle and prints it as JSON. The output never
-includes message contents. The format is in [docs/DIAGNOSTICS.md](../docs/DIAGNOSTICS.md).
+[`DiagJSON`](DiagJSON/main.swift) checks a support bundle and prints it as JSON. The format is in
+[docs/DIAGNOSTICS.md](../docs/DIAGNOSTICS.md).
 
 ```bash
 swift run cyrinx-diag-json path/to/bundle.cxdiag > bundle.json
 ```
+
+**Read the output before you share it.** Messages appear only as a length and a hash, and a short or
+guessable message can be confirmed from its hash. Notes and audio device descriptions are free text,
+printed as the app wrote them, so they can hold anything the app put there.
 
 ## 6. The original session interface
 
@@ -100,12 +113,13 @@ with no sound.
 | [`LargePayload`](LargePayload/main.swift) | A 4,096-byte message, the largest allowed, split up and put back together | `swift run cyrinx-example-large-payload` |
 | [`SimulationBench`](SimulationBench/main.swift) | How the session changes speed when fed invented signal readings, with results as JSON. No sound is simulated | `swift run cyrinx-sim-bench --profile quiet --out artifacts/bench/sim-quiet.json` |
 
-[`AndroidHIL`](AndroidHIL/main.swift) is the Mac side of a test with the Android bench app. **It plays
-and records sound.**
+[`AndroidHIL`](AndroidHIL/main.swift) is the Mac side of a test with the
+[Android test app](../Apps/HIL/android/README.md). **Without `--fixture-wave` it plays and records
+sound**, and it can change the audio devices' sample rate while it runs.
 
 ```bash
 swift run cyrinx-example-android-hil --role master --duration 30 --send-interval-ms 700 --reliable-every 4
-# settings that can help when frames are missed:
+# other settings to try when frames are missed (use the same symbol length at both ends):
 swift run cyrinx-example-android-hil --role master --duration 30 --dcss-symbol-samples 1024 --sync-threshold 0.30
 # write the sound to a file for the Android app's decode_file command, with no sound played:
 swift run cyrinx-example-android-hil --fixture-wave /tmp/cyrinx_wave_f32le.bin --fixture-payload-text "fixture-mac-to-android"

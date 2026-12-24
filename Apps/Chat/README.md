@@ -4,14 +4,14 @@ A small text chat for macOS, iOS and Android, built to show what using Cyrinx fr
 like: messages wait, play, arrive or fail, and the app says which. It runs in two modes:
 
 - **Simulated (the default).** Two pretend devices inside one app, with no microphone or speaker.
-  Every platform supports it, and nearly all the tests use it.
+  Every platform supports it, and most of the tests use it.
 - **Live, on macOS and Android only.** Real sound, through the experimental
   [live link](../../docs/LIVE_LINK.md). What has and has not been tried is in [`LIVE.md`](LIVE.md).
 
-The two platforms share a written specification, so they behave the same:
-[`ENVELOPE.md`](ENVELOPE.md) defines the bytes of one message, [`CONTRACT.md`](CONTRACT.md) defines
-the events, states and test scenarios, and the files under `fixtures/` are examples that both
-implementations must match exactly.
+The two platforms share a written specification: [`ENVELOPE.md`](ENVELOPE.md) defines the bytes of
+one message, [`CONTRACT.md`](CONTRACT.md) defines the events, states and test scenarios, and the files
+under `fixtures/` are examples that both implementations must match exactly. Where the live version
+differs from the specification, [`LIVE.md`](LIVE.md) says how.
 
 Labels such as C3-28 in the code and specifications are step numbers in the
 [3.0 plan](../../docs/CYRINX_3_PLAN.md): C3-28 is the shared specification, C3-29 the Apple app,
@@ -64,7 +64,8 @@ Neither `CyrinxChatKit` (Swift) nor the Kotlin `chatkit` module depends on the
 Cyrinx library, and `chatkit` depends on no Android interface. Both test
 against `SimulatedChatTransportClient` (`CONTRACT.md` §2): two clients in one
 process exchanging real message bytes, driven by a pretend clock and a seeded
-random generator, so every run repeats exactly. Six scripted scenarios in
+random generator, so the same seed, actions and clock steps give the same
+events every time. Six scripted scenarios in
 `CONTRACT.md` §3 (`happyPair`, `peerLoss`, `degradedThenRecovered`,
 `sendFailure`, `duplicateIncoming`, `slowLink`) cover the behavior from end to
 end without any audio hardware. The live version sits behind the same
@@ -92,13 +93,13 @@ end without any audio hardware. The live version sits behind the same
 
 ## Test commands
 
-From the repository root. `gradlew check` also compiles a small consumer of the
-Kotlin module under Java 17:
+Run these from the repository root. `gradlew check` also compiles a small consumer of the Kotlin
+module under Java 17:
 
 ```console
 swift test --package-path Apps/Chat/CyrinxChatKit
 swift test --package-path Apps/Chat/apple/CyrinxChatApp
-cd Apps/Chat/android && ./gradlew check
+(cd Apps/Chat/android && ./gradlew check)
 ```
 
 The golden-fixture generator's self-test (the third, Python, codec
@@ -109,9 +110,9 @@ python3 -m venv .venv
 .venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test
 ```
 
-In CI, the Swift suites run on changes under `Apps/Chat/`
-(`chat-c3-28.yml`). The Kotlin suite and the generator's self-test run on every
-pull request (`linux-gates.yml`).
+In CI, the Swift suites run on a Mac when files under `Apps/Chat/` change
+(`chat-c3-28.yml`). The `CyrinxChatKit` suite also runs on Linux, with the Kotlin
+suite and the generator's self-test, on every pull request (`linux-gates.yml`).
 
 See `ENVELOPE.md` §9 for the full regeneration policy (regeneration is
 permitted only alongside a spec change, and the resulting JSON is
@@ -129,20 +130,23 @@ the `happyPair` and `peerLoss` scenarios. Swift's `chat-model-trace-gen` writes
 them and the Android tests must produce identical bytes. Regenerate them only
 with a change to the specification, as for the other fixtures.
 
-The apps behave the same but look native, so some things differ on purpose:
+The apps follow the same specification but look native, so some things differ:
 
 | | Apple | Android |
 |---|---|---|
 | "Unauthenticated acoustic link" notice | at the bottom | in a strip at the top |
-| Keyboard shortcuts | on macOS, Return sends and Cmd-N reconnects | none |
-| Icons | SF Symbols, always with text | Material Icons, always with text |
+| Keyboard shortcuts | on macOS, Return sends; Cmd-N disconnects a simulated session or restarts a live one | none |
+| Icons | SF Symbols | Material Icons |
 | Diagnostics | a modal sheet | a bottom sheet |
-| While disconnected | shows a different screen | keeps the message box visible but disabled, so a draft survives |
 
-The Apple app also has launch arguments of its own (`chat.attachTo`, a scripted
-sender, and real-time pacing) that make a simulated scenario watchable. They are
-not part of `CONTRACT.md`.
+On both, some buttons show only an icon, with a label for screen readers. While
+disconnected, both show the list of nearby devices and keep an unsent draft.
 
-The tests that click through the screens need a logged-in Mac session or an
-Android emulator, so CI does not run them. It runs the tests of the logic behind
-the screens.
+The Apple app also takes a launch argument of its own, `-chat.attachTo a` or
+`-chat.attachTo b`, which picks the simulated device it shows. Its simulated
+session types and sends messages by script and runs in real time, so that a
+scenario can be watched. None of this is part of `CONTRACT.md`.
+
+The tests that click through the screens need a Mac or iOS test destination, or
+an Android emulator or device, so CI does not run them. It runs the tests of the
+logic behind the screens.

@@ -46,10 +46,12 @@ CYRINX_API float cyrinx_estimate_cfo_hz(const cyrinx_complex_f32_t *first_peak,
                                         const cyrinx_complex_f32_t *second_peak, uint16_t zc_length,
                                         uint32_t sample_rate_hz);
 
-/* Choose a guard interval, in samples, long enough for a measured echo spread:
- * the spread plus 25 percent, kept between ofdm_cp_samples_min and
- * ofdm_cp_samples_default. With enable_sfbc_static_mode set and phone_static
- * nonzero it is cut by a fifth. Returns the default when enable_dynamic_cp is 0. */
+/* Choose a guard interval, in samples, from a measured echo spread: the spread
+ * plus 25 percent, then cut by a fifth when enable_sfbc_static_mode is set and
+ * phone_static is nonzero. The result is then kept between ofdm_cp_samples_min
+ * and ofdm_cp_samples_default (0 means 10 and 96), so it can be SHORTER than the
+ * measured spread: 3 ms at 48 kHz is 144 samples, and the usual default is 96.
+ * Returns the default when enable_dynamic_cp is 0. */
 CYRINX_API uint16_t cyrinx_select_cp_samples(const cyrinx_config_t *config, float measured_delay_spread_ms,
                                              uint8_t phone_static);
 

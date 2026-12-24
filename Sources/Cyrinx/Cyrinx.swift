@@ -157,42 +157,53 @@ public enum Event: UInt8 {
 /// Configuration of a ``CyrinxSession``, the original near-inaudible transport. The faster audible
 /// codec is configured separately; see ``BulkPHY`` and ``BatchPHY``.
 public struct Config {
-    /// Which side starts. The two ends must differ.
+    /// A label for each end. Some tone codecs choose their signal by it, so give the two ends
+    /// different roles; nothing checks that they differ.
     public var role: Role
     /// In-memory (no sound) or this device's audio hardware.
     public var transportBackend: TransportBackend
     public var sampleRateHz: UInt32
-    /// Lowest frequency used, in hertz. Must be below `bandEndHz`.
+    /// Lower edge of the requested band, in hertz. Must be below `bandEndHz`. Some of the raw tone
+    /// codecs use frequencies of their own instead, and the audible test beacon always does.
     public var bandStartHz: UInt32
-    /// Highest frequency used, in hertz.
+    /// Upper edge of the requested band, in hertz.
     public var bandEndHz: UInt32
-    /// Upper limit on output amplitude, from 0 to 1. Applied by the audio backends, not the C core.
+    /// Requested output amplitude, from 0 to 1. Each audio backend applies limits of its own: the
+    /// session's backend goes no higher than 0.70, or 0.12 for a band that starts below 9 kHz.
+    /// **Zero does not guarantee silence:** some raw tone codecs never go below 0.01.
     public var txGainCap: Float
     /// Recorded in the C configuration; nothing enforces it.
     public var spectralLeakageLimitDbfs: Float
-    /// Guard interval between symbols, in samples, that absorbs echoes.
+    /// Guard interval between symbols, in samples, that absorbs echoes. The audio encoder uses the
+    /// larger of this and `ofdmCPSamplesMin`, and does not change it while running.
     public var ofdmCPSamplesDefault: UInt16
-    /// Shortest guard interval allowed, in samples.
+    /// Shortest guard interval `cyrinx_select_cp_samples` may choose, in samples.
     public var ofdmCPSamplesMin: UInt16
     /// Recorded in the C configuration; nothing acts on it.
     public var sensorAssistedARC: Bool
-    /// Lets the C helper `cyrinx_select_cp_samples` shorten the guard below the default.
+    /// Lets the C helper `cyrinx_select_cp_samples` choose a guard below the default. The audio
+    /// encoder does not call that helper.
     public var dynamicCP: Bool
     /// Lets that helper shorten the guard further for a phone that is not moving.
     public var sfbcStaticMode: Bool
-    /// Number of microphones and of speakers told to the peer.
+    /// Number of microphones, and of speakers, told to the peer; at most 255. Two also selects
+    /// stereo processing where the audio backend has it.
     public var channels: UInt32
     /// Device type told to the peer: `CYRINX_DEVICE_*` in `cyrinx.h`.
     public var deviceSignature: UInt8
-    /// Largest receive buffer, in bytes, told to the peer.
+    /// Receive buffer size, in bytes, told to the peer. Nothing enforces it.
     public var maxBufferCapacity: UInt32
-    /// 14 bytes told to the peer marking which subcarriers are usable (a set bit is usable).
+    /// 14 bytes told to the peer marking which subcarriers are usable (a set bit is usable). Extra
+    /// bytes are ignored and missing ones count as all usable.
     public var notchMask: [UInt8]
-    /// Turns on an experimental encryption wrapper. **Do not rely on it:** an active attacker can
-    /// take over the key exchange, the cipher is not a reviewed standard, and replayed frames are
-    /// not refused. See docs/CRYPTO_TRADEOFF.md.
+    /// Makes a key pair for an experimental encryption wrapper when `localPublicKey` is nil. The
+    /// audio encoder encrypts once it holds this device's private key and the peer's public key,
+    /// whatever this flag says; in-memory sessions never encrypt. **Do not rely on it:** an active
+    /// attacker can take over the key exchange, the cipher is not a reviewed standard, and replayed
+    /// frames are not refused. See docs/CRYPTO_TRADEOFF.md.
     public var enableCrypto: Bool
-    /// X25519 public key for `enableCrypto`; a new pair is made when this is nil.
+    /// X25519 public key told to the peer. When it is nil and `enableCrypto` is true, the
+    /// initializer makes a new pair, which also replaces any private key passed in.
     public var localPublicKey: Data?
     /// X25519 private key matching `localPublicKey`.
     public var localPrivateKey: Data?
@@ -358,7 +369,8 @@ public struct ARCPolicy {
     public var qpskToG2SNR: Float
     /// Least time between a change of gear and the next step up, in milliseconds.
     public var minDwellMS: UInt32
-    /// Resends of one fragment before a reliable send fails.
+    /// Resends of one fragment before a reliable send fails. Use 254 or less: with 255, a send that
+    /// is never acknowledged does not return.
     public var maxRetransmissions: UInt8
 
     /// Creates a policy for simulation and tuning.
@@ -391,8 +403,8 @@ public struct ARCPolicy {
     }
 }
 
-/// Counters and the latest channel report. The `peer` values are what the other side said about
-/// itself, and nothing verifies them.
+/// Counters and the latest channel report, which may be measured here, estimated, or reported back
+/// by the peer. The `peer` values are what the other side said about itself. Nothing verifies them.
 public struct Metrics {
     public var gear: Gear
     /// Signal-to-noise ratio, in dB.
@@ -401,9 +413,10 @@ public struct Metrics {
     public var evmPct: Float
     /// Carrier frequency offset, in hertz.
     public var cfoHz: Float
-    /// Packet error rate, from 0 to 1.
+    /// Packet error rate, normally from 0 to 1.
     public var per2s: Float
-    /// A smoothed estimate, capped at a fixed figure for each gear. Not a measurement of delivered data.
+    /// A smoothed estimate of traffic in bits per second, acknowledgements and resends included. It
+    /// is not a measurement of delivered data.
     public var goodputBps: Float
     public var txRetries: UInt32
     public var txFrames: UInt32
@@ -558,7 +571,11 @@ public final class CyrinxSession {
     /// Sends a payload of 1 to 4096 bytes on a specific logical stream.
     ///
     /// A reliable send blocks the calling thread until every fragment is acknowledged or its
-    /// resends run out: up to 1.2 seconds an attempt.
+    /// resends run out. Each attempt allows 1.2 seconds for the acknowledgement, and can take
+    /// longer when handing the frame to the audio backend does.
+    ///
+    /// The receiver joins whatever fragments arrive, without checking that none is missing or
+    /// repeated. Put a length and a checksum in the payload when a message must arrive whole.
     ///
     /// - Parameters:
     ///   - data: User payload bytes.
