@@ -621,8 +621,10 @@ def validate_case(case, profile_count, registered=()):
         raise ValueError(f"{name}: member applies to an .npz archive, not a .pcm recording")
     research = case.get("research")
     if research is not None and (profile != RESEARCH_PROFILE or not isinstance(research, dict)
-                                 or research.keys() != {"mask", "valid_payload_sha256"}):
-        raise ValueError(f"{name}: a research expectation needs profile {RESEARCH_PROFILE}, a mask and a hash")
+                                 or research.keys() != {"mask", "valid_payload_sha256"}
+                                 or "channels" in case or "secondary_path" in case):
+        raise ValueError(f"{name}: a research expectation needs profile {RESEARCH_PROFILE}, "
+                         "one channel, a mask and a hash")
 
 
 def research_outcome(case, mask, payload):

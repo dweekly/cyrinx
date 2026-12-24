@@ -94,15 +94,18 @@ class Phone:
             args += [flag, key, str(value).lower() if isinstance(value, bool) else str(value)]
         self.adb(*args)
 
-    def wait(self, pattern, timeout):
+    def wait(self, command, request, timeout):
+        """The line that reports `command` done. A line that reports it failed or refused raises at
+        once, with the phone's reason."""
         start = time.time()
         while time.time() - start < timeout:
-            log = self.adb("logcat", "-d", "-s", stream.TAG)
-            for line in log.splitlines():
-                if pattern in line:
+            for line in self.adb("logcat", "-d", "-s", stream.TAG).splitlines():
+                if f"{command} done: request={request} " in line:
                     return line
+                if any(f"{command} {end}: request={request} " in line for end in ("failed", "refused")):
+                    raise RuntimeError(f"{self.serial}: {line[line.index(command):]}")
             time.sleep(1.0)
-        raise TimeoutError(f"{self.serial}: no '{pattern}' within {timeout}s")
+        raise TimeoutError(f"{self.serial}: no '{command} done' for {request} within {timeout}s")
 
     def request_lines(self, request):
         return [line for line in self.adb("logcat", "-d", "-s", stream.TAG).splitlines() if f"request={request} " in line]
@@ -153,7 +156,7 @@ def run_file(phone, case, workdir, chunk=480, pace=0.0, timeout=900):
     try:
         phone.command("stream_file", request, path=f"{request}.f32", profile=case["profile"],
                       channels=case["channels"], chunk_frames=chunk, pace=float(pace), out_name=request)
-        done = phone.wait(f"stream_file done: request={request} ", timeout)
+        done = phone.wait("stream_file", request, timeout)
         events = [json.loads(line) for line in phone.pull(f"{request}.events.jsonl").decode().splitlines() if line]
         payloads = phone.pull(f"{request}.payloads.bin")
         summary = json.loads(phone.pull(f"{request}.summary.json"))
@@ -163,6 +166,16 @@ def run_file(phone, case, workdir, chunk=480, pace=0.0, timeout=900):
         if event["kind"] == "frame":
             event["payload"] = payloads[event["payload_offset"]:event["payload_offset"] + event["payload_bytes"]]
     return request, done, events, summary
+
+
+def stream_failures(summary):
+    """Why a file stream did not end cleanly, whatever it delivered before that."""
+    report, failures = summary["report"], []
+    if report["state"] != "STOPPED" or report.get("failure") is not None:
+        failures.append(f"stream ended {report['state']}: {report.get('failure')}")
+    if summary["finished"] is not True:
+        failures.append("stream did not finish the file in time")
+    return failures
 
 
 def compare_case(codec, case, events):
@@ -236,6 +249,7 @@ def part_parity(codec, phones, args, workdir, report):
         for case in cases:
             request, done, events, summary = run_file(phone, case, workdir)
             failures, worst = compare_case(codec, case, events)
+            failures += stream_failures(summary)
             frames = [e for e in events if e["kind"] == "frame"]
             rows.append({"serial": phone.serial, "model": phone.model, "case": case["name"], "request": request,
                          "frames": len(frames), "blocks": [f"{f['blocks_ok']}/{f['blocks_total']}" for f in frames],
@@ -257,7 +271,7 @@ def part_bench(codec, phones, args, workdir, report):
                 case = generated_case(codec, f"bench-p{profile_id}-{channels}ch", profile_id, args.bench_frames,
                                       channels, 200 + profile_id)
                 request, done, events, summary = run_file(phone, case, workdir)
-                failures, _ = compare_case(codec, case, events)
+                failures = compare_case(codec, case, events)[0] + stream_failures(summary)
                 row = {"serial": phone.serial, "model": phone.model, "profile": profile_id, "channels": channels,
                        "frames": sum(e["kind"] == "frame" for e in events), "audio_s": summary["audio_s"],
                        "worker_cpu_s": summary["worker_cpu_s"], "rtf_worker_cpu": summary["rtf_worker_cpu"],
@@ -281,7 +295,7 @@ def part_selftest(codec, phones, args, workdir, report):
         phone.push_input(local, f"{request}.f32")
         try:
             phone.command("stream_selftest", request, path=f"{request}.f32", profile=args.profile, expect_frames=2)
-            done = phone.wait(f"stream_selftest done: request={request} ", 900)
+            done = phone.wait("stream_selftest", request, 900)
         finally:
             phone.remove(f"{request}.f32")
         lines = [line.split("stream_selftest case: ", 1)[1] for line in phone.request_lines(request)
@@ -307,7 +321,7 @@ def part_txfile(codec, phones, args, workdir, report):
         phone.command("stream_tx", request, profile=args.profile, frames=count, payload_bytes=capacity, seed=seed,
                       sink="file", out_name=request, pace=8.0)
         try:
-            done = phone.wait(f"stream_tx done: request={request} ", 600)
+            done = phone.wait("stream_tx", request, 600)
             rendered = np.frombuffer(phone.pull(f"{request}.f32"), dtype="<f4")
             events = [json.loads(line) for line in phone.pull(f"{request}.tx.jsonl").decode().splitlines() if line]
         finally:
@@ -527,11 +541,20 @@ def alloc_probe_since(phone, since, context):
 
 
 def thread_allocations(probe, prefix):
+    """None when the counts were not read, so a report never shows them as zero."""
+    if not probe["available"]:
+        return None
     return sum(r["allocations"] for r in probe["threads"] if r["thread"].startswith(prefix))
 
 
+def shown(count):
+    return "not read" if count is None else f"{count:.0f}"
+
+
 def thread_allocator_calls(probe, prefix):
-    """Allocations plus frees: the real-time paths may do neither."""
+    """Allocations plus frees: the real-time paths may do neither. None when not read."""
+    if not probe["available"]:
+        return None
     return sum(r["allocations"] + r["frees"] for r in probe["threads"] if r["thread"].startswith(prefix))
 
 
@@ -558,7 +581,7 @@ def run_file_measured(phone, case, request_name, timeout=1800, chunk=480):
     with Sampler(phone) as sampler:
         phone.command("stream_file", request, path=case["remote"], profile=case["profile"],
                       channels=case["channels"], chunk_frames=chunk, pace=0.0, out_name=request, timeout_s=timeout)
-        done = phone.wait(f"stream_file done: request={request} ", timeout)
+        done = phone.wait("stream_file", request, timeout)
     after = thermal(phone)
     probe = alloc_probe_since(phone, probe_before, "rx_destroy")
     try:
@@ -584,7 +607,7 @@ def push_case(phone, case, workdir):
 
 
 def part_gatebench(codec, phones, args, workdir, report):
-    rows, ok = [], True
+    rows, ok = report.setdefault("gatebench", []), True
     for profile_id in args.bench_profile:
         for channels in (1, 2):
             case = generated_case(codec, f"p{profile_id}-{channels}ch", profile_id, args.bench_frames, channels,
@@ -596,10 +619,14 @@ def part_gatebench(codec, phones, args, workdir, report):
                         request, done, events, summary, trace = run_file_measured(phone, case, f"gb-{case['name']}")
                         check = delivery_check(events, case["payloads"])
                         failures = compare_case(codec, case, events)[0] if run == 0 else []
+                        unclean = stream_failures(summary)
                         probe = trace["alloc_probe"]
                         capture_allocations = thread_allocator_calls(probe, "cyrinx-rx-captu")
                         worker_allocations = thread_allocations(probe, "cyrinx-rx-worke")
-                        passed = (not failures and check["duplicates"] == check["missing"] == check["reordered"]
+                        per_frame = (None if worker_allocations is None
+                                     else worker_allocations / max(1, check["delivered"]))
+                        passed = (not failures and not unclean
+                                  and check["duplicates"] == check["missing"] == check["reordered"]
                                   == check["unknown"] == check["gaps"] == 0 and probe["available"]
                                   and capture_allocations == 0 and summary["rtf_worker_cpu"] >= args.min_rtf)
                         ok &= passed
@@ -608,22 +635,22 @@ def part_gatebench(codec, phones, args, workdir, report):
                                "worker_cpu_s": summary["worker_cpu_s"], "rtf_worker_cpu": summary["rtf_worker_cpu"],
                                "wall_s": summary["wall_s"], "rtf_wall": summary["rtf_wall"],
                                "process_cpu_ns": summary["report"].get("process_cpu_ns"),
-                               "delivery": check, "parity_failures": failures, "passed": passed,
+                               "delivery": check, "parity_failures": failures, "stream_failures": unclean,
+                               "passed": passed,
                                "capture_allocations": capture_allocations,
-                               "worker_allocations_per_frame": worker_allocations / max(1, check["delivered"]),
+                               "worker_allocations_per_frame": per_frame,
                                **trace}
                         rows.append(row)
                         busy = [b["name"] for b in trace["before"]["load"]["busy_over_10_percent"]]
                         print(f"gate   {phone.model:16} p{profile_id} {channels}ch run {run} "
                               f"rtf_cpu={row['rtf_worker_cpu']:.1f}x rtf_wall={row['rtf_wall']:.1f}x "
                               f"hwm={trace['process']['vm_hwm_bytes'] / 2**20:.0f}MiB "
-                              f"alloc capture={capture_allocations} worker/frame={row['worker_allocations_per_frame']:.0f} "
+                              f"alloc capture={shown(capture_allocations)} worker/frame={shown(per_frame)} "
                               f"thermal={trace['before']['thermal']['status']}->{trace['thermal_after']['status']} "
-                              f"busy={busy} {'ok' if passed else 'FAIL ' + str(check) + str(failures[:3])}",
+                              f"busy={busy} {'ok' if passed else 'FAIL ' + str(check) + str((failures + unclean)[:3])}",
                               flush=True)
                 finally:
                     phone.remove(case["remote"])
-    report["gatebench"] = rows
     return ok
 
 
@@ -636,7 +663,7 @@ def part_soak(codec, phones, args, workdir, report):
             "pcm": wave.astype(np.float32), "payloads": payloads, "starts": starts}
     print(f"soak input: {args.soak_frames} frames, {len(wave) / profile.sample_rate:.0f} s of audio, "
           f"{len(wave) * 4 / 2**20:.0f} MiB", flush=True)
-    rows, ok = [], True
+    rows, ok = report.setdefault("soak", []), True
     for phone in phones:
         push_case(phone, case, workdir)
         try:
@@ -652,7 +679,8 @@ def part_soak(codec, phones, args, workdir, report):
         middle = rss[third:2 * third] or rss
         growth = sum(rss[-third:]) / third - sum(middle) / len(middle)
         probe = trace["alloc_probe"]
-        passed = (check["duplicates"] == check["missing"] == check["reordered"] == check["unknown"]
+        unclean = stream_failures(summary)
+        passed = (not unclean and check["duplicates"] == check["missing"] == check["reordered"] == check["unknown"]
                   == check["gaps"] == 0 and incomplete == 0 and misplaced == 0 and probe["available"]
                   and thread_allocator_calls(probe, "cyrinx-rx-captu") == 0)
         ok &= passed
@@ -660,21 +688,28 @@ def part_soak(codec, phones, args, workdir, report):
                      "frames_sent": len(payloads), "request": request, "audio_s": summary["audio_s"],
                      "worker_cpu_s": summary["worker_cpu_s"], "rtf_worker_cpu": summary["rtf_worker_cpu"],
                      "wall_s": summary["wall_s"], "delivery": check, "incomplete_frames": incomplete,
-                     "frame_start_mismatches": misplaced, "rss_last_third_minus_middle_third_bytes": growth,
+                     "frame_start_mismatches": misplaced, "stream_failures": unclean,
+                     "rss_last_third_minus_middle_third_bytes": growth,
                      "snapshot": summary["report"].get("snapshot"), "passed": passed, **trace})
         print(f"soak   {phone.model:16} delivered={check['delivered']} dup={check['duplicates']} "
               f"missing={check['missing']} reordered={check['reordered']} gaps={check['gaps']} "
               f"incomplete={incomplete} rtf_cpu={summary['rtf_worker_cpu']:.1f}x "
               f"rss {min(rss) / 2**20:.0f}..{max(rss) / 2**20:.0f} MiB "
-              f"growth(last-middle third)={growth / 2**20:.1f} MiB {'PASS' if passed else 'FAIL'}", flush=True)
-    report["soak"] = rows
+              f"growth(last-middle third)={growth / 2**20:.1f} MiB "
+              f"{'PASS' if passed else 'FAIL ' + '; '.join(unclean)}", flush=True)
     return ok
+
+
+def sustained_render(summary, frame_samples, sample_rate):
+    """Seconds of message frames completed per second elapsed, preparing them included. Gaps and
+    the silence played while no frame is ready do not count, so falling behind shows here."""
+    return summary["completed"] * frame_samples / sample_rate / summary["wall_s"]
 
 
 def part_render(codec, phones, args, workdir, report):
     profile = codec.profile(args.render_profile)
-    _, capacity = codec.sizes(profile)
-    rows, ok = [], True
+    frame_samples, capacity = codec.sizes(profile)
+    rows, ok = report.setdefault("render", []), True
     for phone in phones:
         request = f"rn-{secrets.token_hex(4)}"
         before = {"thermal": thermal(phone), "load": foreground_load(phone)}
@@ -683,7 +718,7 @@ def part_render(codec, phones, args, workdir, report):
             phone.command("stream_tx", request, profile=args.render_profile, frames=args.render_messages,
                           payload_bytes=capacity, seed=700, sink="null", out_name=request,
                           pace=float(args.render_pace), timeout_s=3600)
-            done = phone.wait(f"stream_tx done: request={request} ", 3600)
+            done = phone.wait("stream_tx", request, 3600)
         after = thermal(phone)
         probe = alloc_probe_since(phone, probe_before, "tx_destroy")
         try:
@@ -694,24 +729,41 @@ def part_render(codec, phones, args, workdir, report):
         snapshot = summary["report"].get("snapshot") or {}
         writer_allocations = thread_allocator_calls(probe, "cyrinx-tx-write")
         # The deadline applies to every buffer, silent ones included; signal-only figures are
-        # diagnostics. Every pass must have been recorded.
+        # diagnostics. Every pass must have been recorded, the first included.
+        sustained = sustained_render(summary, frame_samples, profile.sample_rate)
+        unread = timing.get("samples_written", 0) // timing["write_frames"] - timing["all"]["calls"]
         passed = (summary["completed"] == args.render_messages and summary["cancelled"] == 0
-                  and timing["intervals_dropped"] == 0 and timing["signal"]["calls"] > 0
+                  and summary["report"]["state"] == "STOPPED" and summary["report"].get("failure") is None
+                  and sustained >= args.min_render_rate
+                  and timing["intervals_dropped"] == 0 and unread == 0 and timing["signal"]["calls"] > 0
                   and timing["all"]["max_over_deadline"] < 1.0 and probe["available"] and writer_allocations == 0)
         ok &= passed
         rows.append({"serial": phone.serial, "model": phone.model, "profile": args.render_profile,
                      "messages": args.render_messages, "request": request, "done": done, "summary": summary,
                      "before": before, "thermal_after": after, "process": sampler.summary(), "alloc_probe": probe,
-                     "writer_allocations": writer_allocations, "passed": passed})
+                     "writer_allocations": writer_allocations, "sustained_rate": sustained,
+                     "passes_not_timed": unread, "passed": passed})
         sig = timing["signal"]
         print(f"render {phone.model:16} completed={summary['completed']} write_frames={timing['write_frames']} "
               f"deadline={timing['deadline_ns'] / 1e6:.2f}ms signal calls={sig['calls']} "
               f"median={sig['median_ns'] / 1e3:.1f}us p95={sig['p95_ns'] / 1e3:.1f}us max={sig['max_ns'] / 1e3:.1f}us "
               f"all-calls max={timing['all']['max_ns'] / 1e3:.1f}us "
-              f"underrun_samples={snapshot.get('underrunSamples')} writer_allocations={writer_allocations} "
+              f"underrun_samples={snapshot.get('underrunSamples')} writer_allocations={shown(writer_allocations)} "
+              f"sustained={sustained:.1f}x "
               f"{'PASS' if passed else 'FAIL'}", flush=True)
-    report["render"] = rows
     return ok
+
+
+# What each part's numbers are evidence of; one report can hold several kinds.
+EVIDENCE_CLASS = {
+    "parity": "replay (file-fed, no audio)",
+    "bench": "replay (file-fed, no audio)",
+    "selftest": "replay (file-fed, no audio)",
+    "txfile": "digital render to a file (no audio)",
+    "gatebench": "replay (file-fed, no audio)",
+    "soak": "replay (file-fed, no audio)",
+    "render": "digital render to a null sink (no audio hardware, not a live callback)",
+}
 
 
 def main():
@@ -731,6 +783,8 @@ def main():
     parser.add_argument("--render-pace", type=float, default=20.0)
     parser.add_argument("--min-rtf", type=float, default=4.0,
                         help="gatebench: worker real-time factor every run must reach (the plan's 4x)")
+    parser.add_argument("--min-render-rate", type=float, default=1.0,
+                        help="render: seconds of frames completed per second elapsed (below 1 cannot keep up)")
     args = parser.parse_args()
     for name in ("gate_runs", "bench_frames", "soak_frames"):
         if getattr(args, name) < 1:
@@ -743,12 +797,12 @@ def main():
         raise SystemExit("name each phone's --serial once")
     args.bench_profile = args.bench_profile or [args.profile]
     parts = [p.strip() for p in args.parts.split(",") if p.strip()]
-    unknown = set(parts) - {"parity", "bench", "selftest", "txfile", "gatebench", "soak", "render"}
+    unknown = set(parts) - EVIDENCE_CLASS.keys()
     if unknown:
         raise SystemExit(f"unknown parts: {sorted(unknown)}")
     revision = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     report = {"revision": revision, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "parts": parts,
-              "evidence_class": "replay (file-fed, no audio)"}
+              "evidence_class": {part: EVIDENCE_CLASS[part] for part in parts}}
     results = {}
     with tempfile.TemporaryDirectory(prefix="cyrinx-android-stream-") as workdir:
         codec = stream.Codec(workdir)
@@ -773,7 +827,13 @@ def main():
             table = {"parity": part_parity, "bench": part_bench, "selftest": part_selftest, "txfile": part_txfile,
                      "gatebench": part_gatebench, "soak": part_soak, "render": part_render}
             for part in parts:
-                results[part] = table[part](codec, phones, args, workdir, report)
+                try:
+                    results[part] = table[part](codec, phones, args, workdir, report)
+                except (RuntimeError, TimeoutError) as error:
+                    # Keep what the other parts measured; this one fails with the phone's reason.
+                    print(f"{part} stopped: {error}", flush=True)
+                    report.setdefault("errors", {})[part] = str(error)
+                    results[part] = False
         finally:
             lock.__exit__(None, None, None)
     report["results"] = results

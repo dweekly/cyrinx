@@ -65,7 +65,9 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         // The activity is exported, so any app can send these intents. They record the
         // microphone and play sound, so they are a bench tool of debuggable builds only.
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
-            log("$cmd refused: stream automation is available only in debuggable builds")
+            // Another app chose the text of request_id, so only a well-formed one is repeated.
+            val id = intent.getStringExtra("request_id")?.takeIf { it.matches(REQUEST_ID) } ?: "invalid"
+            log("$cmd refused: request=$id stream automation is available only in debuggable builds")
             return true
         }
         when (cmd) {
@@ -88,7 +90,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
 
     private fun requestId(intent: Intent): String {
         val id = intent.getStringExtra("request_id")?.takeIf { it.isNotBlank() } ?: "stream-${System.nanoTime()}"
-        require(id.matches(Regex("[A-Za-z0-9._-]+"))) { "request_id must be letters, digits, dot, underscore, hyphen" }
+        require(id.matches(REQUEST_ID)) { "request_id must be letters, digits, dot, underscore, hyphen" }
         return id
     }
 
@@ -461,6 +463,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         )
 
     companion object {
+        private val REQUEST_ID = Regex("[A-Za-z0-9._-]+")
         val COMMANDS = setOf("stream_rx", "stream_tx", "stream_file", "stream_selftest", "stream_profiles")
 
         /** The default profile until a desk profile (11 to 15) is chosen as the default. */

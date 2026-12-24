@@ -44,6 +44,7 @@ def main():
             "pixel-desk-frame-2", research=cases["pixel-behind-monitor-control"]["research"]),
         "research on a checkout file": changed(
             "digital-qpsk", research=cases["pixel-behind-monitor-control"]["research"]),
+        "research on two channels": changed("pixel-behind-monitor-control", archive="x.pcm", channels=2),
         "unknown field": changed("digital-qpsk", loudness=2),
         "gain on two channels": changed("two-mic-recovery", gain=2),
         "truncation on a recording": changed("pixel-desk-frame-2", truncate=100),

@@ -9,7 +9,10 @@
 // counted with the test-only CRealtimeProbe (libmalloc's malloc_logger hook) and must be zero.
 //
 //   swift run -c release cyrinx-stream-tx-bench [--profile 12] [--messages 1000] [--buffer 256]
-//       [--json PATH]
+//       [--json PATH] [--gate on]
+//
+// --gate on also fails the run when a render call missed its deadline or when frames were not
+// completed, preparation included, at least as fast as they play.
 import CCyrinx
 import CRealtimeProbe
 import Foundation
@@ -19,17 +22,31 @@ struct Options {
     var messages = 1_000
     var buffer = 256
     var json: String?
+    var gate = false
 
     init(_ arguments: [String]) {
         var index = 1
-        while index + 1 < arguments.count {
+        while index < arguments.count {
+            let flag = arguments[index]
+            guard index + 1 < arguments.count else { fail("missing value for \(flag)") }
             let value = arguments[index + 1]
-            switch arguments[index] {
-            case "--profile": profile = UInt32(value) ?? profile
-            case "--messages": messages = Int(value) ?? messages
-            case "--buffer": buffer = Int(value) ?? buffer
+            func positive() -> Int {
+                guard let parsed = Int(value), parsed > 0 else {
+                    fail("\(flag) needs a positive integer, got \(value)")
+                }
+                return parsed
+            }
+            switch flag {
+            case "--profile":
+                guard let parsed = UInt32(value) else { fail("--profile needs a profile ID, got \(value)") }
+                profile = parsed
+            case "--messages": messages = positive()
+            case "--buffer": buffer = positive()
             case "--json": json = value
-            default: break
+            case "--gate":
+                guard value == "on" || value == "off" else { fail("--gate is on or off, got \(value)") }
+                gate = value == "on"
+            default: fail("unknown option \(flag)")
             }
             index += 2
         }
@@ -149,6 +166,10 @@ print(
     String(
         format: "max / deadline %.5f; audio %.1f s rendered in %.3f s of render time (%.0fx real time)",
         Double(maximum) / deadlineNanos, audioSeconds, Double(total) * 1e-9, audioSeconds / (Double(total) * 1e-9)))
+/// Seconds of message frames completed per second elapsed, preparing them included.
+let sustained =
+    Double(completed) * Double(sizing.logical_frame_samples) / Double(profile.sample_rate) / wall
+print(String(format: "sustained: %.0f s of frames per second elapsed", sustained))
 print("render allocator calls: \(renderAllocatorCalls); underrun samples: \(snapshot.underrun_samples)")
 print(
     String(
@@ -163,6 +184,7 @@ if let path = options.json {
         "render_ns_median": median, "render_ns_p95": p95, "render_ns_p999": p999, "render_ns_max": maximum,
         "render_ns_total": total, "max_over_deadline": Double(maximum) / deadlineNanos,
         "p95_over_deadline": Double(p95) / deadlineNanos, "audio_s": audioSeconds, "wall_s": wall,
+        "sustained_rate": sustained,
         "render_allocator_calls": renderAllocatorCalls, "allocation_probe": String(cString: cyrinx_rt_probe_mechanism()),
         "probe_negative_control_allocations": controlAllocations, "messages_completed": completed,
         "underrun_samples": snapshot.underrun_samples, "context_bytes": snapshot.context_bytes,
@@ -175,3 +197,7 @@ if let path = options.json {
 }
 // The render path must not touch the allocator; the measurements are kept either way.
 if renderAllocatorCalls != 0 { fail("render path made \(renderAllocatorCalls) allocator calls") }
+if options.gate {
+    if Double(maximum) >= deadlineNanos { fail("a render call took \(maximum) ns, over its deadline") }
+    if sustained < 1 { fail("frames were completed slower than they play (\(sustained) of real time)") }
+}
