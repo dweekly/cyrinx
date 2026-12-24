@@ -454,9 +454,10 @@ class ChatViewModel(
 
             override suspend fun picture(file: String): String? {
                 val recipient = pictures.peer ?: return null
-                val before = uiState.value.pictureRows.map { it.id }.toSet()
-                sendPicture(liveBenchPicture(file) ?: return null, recipient)
-                return uiState.value.pictureRows.firstOrNull { it.direction == ChatMessage.Direction.OUTGOING && it.id !in before }?.id
+                val picture = liveBenchPicture(file) ?: return null
+                sendPicture(picture, recipient)
+                return uiState.value.pictureRows
+                    .firstOrNull { it.direction == ChatMessage.Direction.OUTGOING && it.id.endsWith(picture.id.hex) }?.id
             }
         }
 

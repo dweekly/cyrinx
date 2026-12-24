@@ -97,7 +97,7 @@ versions.
   `failed(partial)` when a loss is proven and some segments were acknowledged, and otherwise
   `failed(noAcknowledgment)`. A receiver acknowledges in its next turn, so an
   end that stops sooner makes its peer report a delivered message as
-  unconfirmed (issue #205); the bench lingers 45 s for this.
+  unconfirmed (issue #205); the bench lingers for this: 45 s on a Mac, 90 s on Android.
 - `peerLost` does not end the connection: the link has no liveness check.
 - `disconnect()` stops the link (the contract's terminal disconnect); the link
   sends nothing on stop, so the peer's connection stays up until its own

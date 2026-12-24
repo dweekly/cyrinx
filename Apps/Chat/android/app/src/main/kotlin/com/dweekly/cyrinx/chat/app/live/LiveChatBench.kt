@@ -29,8 +29,9 @@ class LiveChatBench(
     val sendText: String?,
     val resultName: String?,
     val seconds: Int,
-    /** Kept running past one turn so this end acknowledges the peer's message before it stops (#205). */
-    private val lingerMs: Long = 45_000,
+    /** Kept running so this end acknowledges the peer's message before it stops (#205), and answers when
+     * the sender of a picture asks again, which it does after 60 s. */
+    private val lingerMs: Long = 90_000,
     /** A result name was given but refused (not a plain file name): the run cannot pass. */
     val resultRejected: Boolean = false,
     private val sendCard: Boolean = false,
@@ -104,7 +105,7 @@ class LiveChatBench(
             listOfNotNull(
                 sendText?.let { "text" to suspend { send.text(it) } },
                 if (sendCard) "card" to suspend { send.card(CARD) } else null,
-                sendPicture?.let { "picture" to suspend { send.picture(it) } },
+                sendPicture?.let { "picture" to suspend { if (plainName(it)) send.picture(it) else null } },
             )
         val items = LinkedHashMap<String, Item>()
         val sentIds = ArrayList<String?>()
@@ -145,11 +146,11 @@ class LiveChatBench(
             delay(100)
         }
         val lastHealth = client.diagnostics()
+        observe(state.value, items, elapsed()) // before ending, which changes the state of what is unfinished
         end()
         // After the session ended: the transport's terminal records, not a frozen UI row.
         val diagnostics = client.diagnostics()
         val finalState = state.value
-        observe(finalState, items, elapsed())
         val succeeded = failure == null && sentIds.size == steps.size && arrived(items) >= expect &&
             sentIds.all { id -> items[id]?.state == "confirmed" || diagnostics.outbound.any { it.messageIdHex == id && it.status == "delivered" } }
         val messages = JSONArray()
@@ -166,7 +167,7 @@ class LiveChatBench(
                 .put("local_wire_id", diagnostics.localWireIdHex ?: JSONObject.NULL)
                 .put("connection_peer", peer ?: JSONObject.NULL)
                 .put("messages", messages)
-                .put("timeline", JSONArray(items.values.map { it.json() }))
+                .put("timeline", JSONArray(items.map { (id, item) -> item.json().put("id", id) }))
                 .put("message_gaps", finalState.messageGaps)
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
@@ -259,19 +260,20 @@ class LiveChatBench(
             ChatContact("Test Card", listOf("+1 555 0100"), listOf("test@example.com"), "Example Company", listOf("https://example.com"))
         private val SAFE_NAME = Regex("[A-Za-z0-9._-]{1,96}")
 
+        private fun plainName(name: String) = SAFE_NAME.matches(name) && name != "." && name != ".."
+
         /** From intent extras; null when neither text nor result is given. A result name must be a
          * plain file name (it is written in the app's files directory). */
         fun fromExtras(get: (String) -> String?): LiveChatBench? {
             val text = get(SEND_TEXT)
             val requested = get(RESULT)
-            fun plain(name: String) = SAFE_NAME.matches(name) && name != "." && name != ".."
-            val result = requested?.takeIf(::plain)
+            val result = requested?.takeIf(::plainName)
             if (text == null && requested == null) return null
             val seconds = get(SECONDS)?.toIntOrNull()?.coerceIn(10, 3600) ?: 150
             // Unchanged: the envelope encoder enforces the 2,048-byte body limit.
             return LiveChatBench(
                 text, result, seconds, resultRejected = requested != null && result == null,
-                sendCard = get(SEND_CARD) == "1", sendPicture = get(SEND_PICTURE)?.takeIf(::plain),
+                sendCard = get(SEND_CARD) == "1", sendPicture = get(SEND_PICTURE),
                 expect = get(EXPECT)?.toIntOrNull()?.coerceIn(0, 100) ?: 1,
             )
         }
