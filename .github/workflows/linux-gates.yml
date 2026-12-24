@@ -25,7 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-gates-${{ github.event.pull_request.number || github.ref }}
+  # On main every merge keeps its own run: the full race check happens only there.
+  group: linux-gates-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -244,5 +245,52 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chatkit-swift-logs
+          path: artifacts/ci-logs/
+          retention-days: 14
+
+  core-sanitizers:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The race
+    # check over all of them leaves out pure arithmetic (scripts/thread-sanitizer-ignore.txt), so
+    # the tests that use threads also run with everything tracked, and after a merge all of them do.
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(format('[
+          {{"name":"C core tests under the address sanitizer","id":"address","arguments":"address"}},
+          {{"name":"C core tests under the thread sanitizer","id":"thread","arguments":"thread"}},
+          {{"name":"C core tests that use threads, every access tracked","id":"thread-threaded",
+          "arguments":"thread --threaded-only"}}{0}]', github.event_name != 'pull_request' && ',
+          {"name":"C core tests under the thread sanitizer, every access tracked",
+          "id":"thread-everything","arguments":"thread --track-everything"}' || '')) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore downloaded tool archives (each is checked against its pin before use)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-tools-chatkit-swift-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift
+      - name: Install the locales the JSON export tests switch to
+        run: sudo locale-gen de_DE.UTF-8 ps_AF.UTF-8 fr_FR.UTF-8
+      - name: Report tool versions
+        run: |
+          uname -srm
+          nproc
+          scripts/ci/toolchain.sh versions swift
+      - name: Run the suite
+        env:
+          CYRINX_SANITIZER_LOGS: ${{ github.workspace }}/artifacts/ci-logs
+        run: scripts/ci/step.sh "sanitizers-${{ matrix.id }}" ./scripts/test-sanitizers.sh ${{ matrix.arguments }}
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-sanitizer-${{ matrix.id }}-logs
           path: artifacts/ci-logs/
           retention-days: 14

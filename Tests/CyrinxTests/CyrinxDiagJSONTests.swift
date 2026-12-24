@@ -214,11 +214,16 @@ import Testing
     }
 
     /// The export is byte-identical whatever the calling thread's numeric locale, including one
-    /// whose decimal point is several bytes (U+066B in ar_EG).
+    /// whose decimal point is several bytes (U+066B in ar_EG on macOS and in ps_AF on Linux).
     @Test func exportIsTheSameInEveryLocale() throws {
         let bundle = try Self.fixtureBundle()
         let (_, reference) = Self.json(bundle)
-        for name in ["de_DE.UTF-8", "ar_EG.UTF-8", "fr_FR.UTF-8"] {
+        #if os(Linux)
+            let multibyte = "ps_AF.UTF-8"
+        #else
+            let multibyte = "ar_EG.UTF-8"
+        #endif
+        for name in ["de_DE.UTF-8", multibyte, "fr_FR.UTF-8"] {
             let locale = try #require(
                 newlocale(LC_NUMERIC_MASK, name, nil), "locale \(name) is not installed")
             let previous = uselocale(locale)
