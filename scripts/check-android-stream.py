@@ -168,11 +168,16 @@ def run_file(phone, case, workdir, chunk=480, pace=0.0, timeout=900):
     return request, done, events, summary
 
 
+def end_failures(report):
+    """Why a stream did not end cleanly, from the report taken after it was stopped."""
+    if report["state"] != "STOPPED" or report.get("failure") is not None:
+        return [f"stream ended {report['state']}: {report.get('failure')}"]
+    return []
+
+
 def stream_failures(summary):
     """Why a file stream did not end cleanly, whatever it delivered before that."""
-    report, failures = summary["report"], []
-    if report["state"] != "STOPPED" or report.get("failure") is not None:
-        failures.append(f"stream ended {report['state']}: {report.get('failure')}")
+    failures = end_failures(summary["report"])
     if summary["finished"] is not True:
         failures.append("stream did not finish the file in time")
     return failures
@@ -324,9 +329,10 @@ def part_txfile(codec, phones, args, workdir, report):
             done = phone.wait("stream_tx", request, 600)
             rendered = np.frombuffer(phone.pull(f"{request}.f32"), dtype="<f4")
             events = [json.loads(line) for line in phone.pull(f"{request}.tx.jsonl").decode().splitlines() if line]
+            summary = json.loads(phone.pull(f"{request}.tx.summary.json"))
         finally:
             phone.remove(f"{request}.f32", f"{request}.tx.jsonl", f"{request}.tx.summary.json")
-        failures = []
+        failures = end_failures(summary["report"])
         completed = [e for e in events if e["kind"] == "COMPLETED"]
         if len(completed) != count:
             failures.append(f"{len(completed)} of {count} messages completed")
@@ -733,7 +739,7 @@ def part_render(codec, phones, args, workdir, report):
         sustained = sustained_render(summary, frame_samples, profile.sample_rate)
         unread = timing.get("samples_written", 0) // timing["write_frames"] - timing["all"]["calls"]
         passed = (summary["completed"] == args.render_messages and summary["cancelled"] == 0
-                  and summary["report"]["state"] == "STOPPED" and summary["report"].get("failure") is None
+                  and not end_failures(summary["report"])
                   and sustained >= args.min_render_rate
                   and timing["intervals_dropped"] == 0 and unread == 0 and timing["signal"]["calls"] > 0
                   and timing["all"]["max_over_deadline"] < 1.0 and probe["available"] and writer_allocations == 0)

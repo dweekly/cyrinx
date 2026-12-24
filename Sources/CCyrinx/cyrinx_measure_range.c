@@ -236,7 +236,9 @@ cyrinx_abi_status_t cyrinx_measure_chirp_arrivals(const cyrinx_measure_arrivals_
             }
         }
         const double a = mf[first - 1], b = mf[first], cc = mf[first + 1];
-        const double denom = a - 2.0 * b + cc;
+        /* Beside a blank there is no neighbor to place the peak by, and the estimate could fall inside. */
+        const double denom =
+            is_blanked(input, n, first - 1) || is_blanked(input, n, first + 1) ? 0.0 : a - 2.0 * b + cc;
         out_arrivals[found++] = (double)first + (denom < 0.0 ? 0.5 * (a - cc) / denom : 0.0);
         for (uint64_t i = blo; i < bhi; ++i)
             work[i] = 0.0;

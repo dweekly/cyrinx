@@ -48,7 +48,7 @@ struct CyrinxSessionGonePeerTests {
             let alone = try Self.attempt(seed: seed, targetStops: true, otherStarts: false)
             #expect(alone.ended - alone.asked > 90_000, "seed \(seed): nobody else to turn to")
             let ended = try Self.attempt(seed: seed, targetStops: true)
-            #expect(ended.ended - ended.asked < 75_000, "seed \(seed): \(ended.ended - ended.asked)")
+            #expect(ended.ended - ended.asked < 90_000, "seed \(seed): \(ended.ended - ended.asked)")
         }
     }
 
@@ -70,35 +70,98 @@ struct CyrinxSessionGonePeerTests {
         }
     }
 
-    @Test("A request from the device being called counts as hearing it")
+    /// Fire timers until a request of ours goes out, and finish it.
+    private static func request(_ pair: HandPair) {
+        while pair.inFlight == nil {
+            pair.engine.now = max(pair.engine.now, pair.engine.timerDeadline)
+            pair.fire()
+        }
+        pair.done(at: pair.engine.now + 3200)
+    }
+
+    /// Calling a peer whose request is never answered (our id is the larger). Two requests have gone out,
+    /// the last just now.
+    private static func calling(
+        silentFor silence: UInt64 = 0, configure: @escaping (inout cyrinx_session_config_t) -> Void = { _ in }
+    ) throws -> HandPair {
+        let pair = try HandPair(peerId: 1, configure: configure)
+        pair.engine.now += silence
+        _ = pair.connect()
+        for _ in 0..<2 { request(pair) }
+        return pair
+    }
+
+    /// The connection's state once another device's beacon has been heard, `ticks` from now.
+    private static func other(_ pair: HandPair, after ticks: UInt64) -> UInt32 {
+        pair.engine.now += ticks
+        pair.note(pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1)))
+        return pair.connection.state
+    }
+
+    private static let waiting = CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue
+    private static let failed = CYRINX_SESSION_CONNECTION_FAILED.rawValue
+
+    @Test("A beacon or a request from the device being called counts as hearing it")
     func aRequestShowsThatTheDeviceIsThere() throws {
-        for calledAlso in [true, false] {
-            let pair = try HandPair(peerId: 1)  // our id is the larger: we never answer
-            _ = pair.connect()
-            var requests = 0
-            while requests < 3 {
-                if let effect = pair.inFlight {
-                    requests += withUnsafeBytes(of: effect.control) { $0[0] } == 0x12 ? 1 : 0
-                    pair.done(at: pair.engine.now + 3200)
-                } else {
-                    pair.engine.now = max(pair.engine.now, pair.engine.timerDeadline)
-                    pair.fire()
-                }
+        // Silent for two of the longest beacon intervals (24,000 ticks), it is given up ...
+        #expect(Self.other(try Self.calling(), after: 24_000) == Self.failed)
+        // ... unless it was heard meanwhile, even if it is no longer in the peer table.
+        for expiry in [UInt64(5000), 45_000] {
+            for request in [false, true] {
+                let pair = try Self.calling { $0.peer_expiry_ticks = expiry }
+                pair.engine.now += 5000
+                pair.hear(
+                    request
+                        ? makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690)
+                        : makeBeacon(sender: pair.peerId, nonce: 7))
+                if pair.inFlight != nil { pair.done(at: pair.engine.now + 3200) }
+                Self.request(pair)
+                #expect(Self.other(pair, after: 10_500) == Self.waiting, "expiry \(expiry), \(request)")
             }
-            if calledAlso {
-                pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690))
-                while pair.inFlight == nil {
-                    pair.engine.now = max(pair.engine.now, pair.engine.timerDeadline)
-                    pair.fire()
-                }
-                pair.done(at: pair.engine.now + 3200)
-            }
-            pair.engine.now += 3_100  // the default establish_retry_ticks is 3,000
-            pair.note(pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1)))
+        }
+    }
+
+    @Test("An acceptance sent at once is still taken, a later one is ignored")
+    func theAnswerHasTimeToArrive() throws {
+        // Latency 2,000 and airtime 3,200: a message the peer had on the air, then its acceptance.
+        for (wait, taken) in [(UInt64(10_400), true), (10_401, false)] {
+            let pair = try Self.calling(silentFor: 24_000) { $0.establish_attempts = 2 }
+            let tag = pair.tag
+            #expect(Self.other(pair, after: wait) == (taken ? Self.waiting : Self.failed))
+            pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: tag))
             let state = pair.connection.state
-            let expected =
-                calledAlso ? CYRINX_SESSION_CONNECTION_ESTABLISHING : CYRINX_SESSION_CONNECTION_FAILED
-            #expect(state == expected.rawValue, "called also: \(calledAlso)")
+            #expect(state == (taken ? CYRINX_SESSION_CONNECTION_ACTIVE.rawValue : Self.failed))
+        }
+    }
+
+    @Test("The device that was heard is reported after the attempt's end, so the host can turn to it")
+    func theOtherDeviceIsReportedLast() throws {
+        let pair = try Self.calling()
+        pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1))
+        pair.engine.now += 10_000
+        pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1))
+        #expect(pair.connection.state == Self.waiting)
+        let cursor = pair.engine.subscribe().0.handle
+        func changes() -> [(kind: UInt32, wire: UInt64)] {
+            var changes: [cyrinx_session_change_t] = []
+            while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+                changes += commit.changes
+                pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+            }
+            return changes.map { ($0.kind, $0.value & 0xFFFF_FFFF) }
+        }
+        #expect(Self.other(pair, after: 14_000) == Self.failed)
+        let last = changes().suffix(2)
+        let updated = CYRINX_SESSION_CHANGE_PEER_UPDATED.rawValue
+        #expect(last.map(\.kind) == [CYRINX_SESSION_CHANGE_CONNECTION.rawValue, updated])
+        #expect(last.last?.wire == 0x55)
+        // The third is reported when next heard, once, though its last liveness report is recent.
+        for expected in [1, 0] {
+            pair.engine.now += 100
+            pair.engine.receive(makeBeacon(sender: 0x77, nonce: 1))
+            pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1))
+            let reports = changes().filter { $0.kind == updated }
+            #expect(reports.map(\.wire) == [UInt64](repeating: 0x77, count: expected))
         }
     }
 }

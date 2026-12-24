@@ -76,6 +76,9 @@ def chirps_at(places, total=96_000, seed=2):
 BLANKED = (chirps_at([(50_000, 0.15), (51_000, 0.2)]), [48_000.0])
 """A chirp and a stronger copy, and an arrival of the other shape whose blank ends between them."""
 
+BESIDE_A_BLANK = (chirps_at([(49_999, 0.08), (50_000, 0.12)]), [47_360.0])
+"""An arrival at 49,999.6 whose highest sample is the first after a blank."""
+
 AT_THE_EDGE = chirps_at([(0, 0.25), (17_760, 0.15), (35_520, 0.15), (53_280, 0.15)])
 
 
@@ -83,6 +86,12 @@ def test_no_arrival_falls_inside_a_blanked_stretch():
     rx, mask = BLANKED
     assert R.arrivals(rx, True, 1) == pytest.approx([50_000], abs=0.5)
     assert R.arrivals(rx, True, 1, mask_around=mask) == pytest.approx([51_000], abs=0.5)
+
+
+def test_an_arrival_beside_a_blank_is_not_placed_inside_it():
+    rx, mask = BESIDE_A_BLANK
+    assert R.arrivals(rx, True, 1)[0] < 49_999.9
+    assert R.arrivals(rx, True, 1, mask_around=mask) == [50_000]
 
 
 def test_a_chirp_at_the_edge_does_not_hide_the_others():

@@ -502,7 +502,7 @@ class MainActivity : ComponentActivity() {
         // The activity is exported, so any app on the phone can send these intents. They record
         // the microphone, play sound and read files: a bench tool of debuggable builds only.
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
-            appendLog("$cmd refused: automation is available only in debuggable builds")
+            appendLog(StreamCommands.refusal(cmd, intent))
             return
         }
         val role = when (intent.getStringExtra("role")?.trim()?.lowercase(Locale.US)) {

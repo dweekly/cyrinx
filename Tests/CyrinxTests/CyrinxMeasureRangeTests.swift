@@ -119,6 +119,20 @@ import Testing
         #expect(masked.arrivals.count == 1 && abs(masked.arrivals[0] - 51_000) < 0.5)
     }
 
+    /// Nor is an arrival whose highest sample is the first after a blank placed inside it.
+    @Test func anArrivalBesideABlankIsNotPlacedInsideIt() {
+        var recording = [Float](repeating: 0, count: 96_000)
+        for (index, sample) in Self.chirp(CYRINX_MEASURE_CHIRP_RISING).enumerated() {
+            recording[49_999 + index] += 0.08 * sample
+            recording[50_000 + index] += 0.12 * sample
+        }
+        let shape = CYRINX_MEASURE_CHIRP_RISING
+        let plain = Self.arrivals(recording, shape: shape, maxCount: 1, period: 17760)
+        #expect(plain.arrivals.count == 1 && plain.arrivals[0] < 49_999.9)
+        let masked = Self.arrivals(recording, shape: shape, maxCount: 1, period: 17760, mask: [47_360])
+        #expect(masked.arrivals == [50_000])
+    }
+
     /// The strongest chirp starting on the first sample used to end the search (#196).
     @Test func aChirpAtTheEdgeDoesNotHideTheOthers() {
         var noise = Measure.Noise(seed: 55)

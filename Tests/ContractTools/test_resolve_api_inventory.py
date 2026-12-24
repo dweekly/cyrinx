@@ -549,6 +549,24 @@ class MergeDriverTests(SyntheticHistory):
         self.assertTrue(repository.check())
         self.assertIn("The 5 classified", repository.read("docs/API_INVENTORY.md"))
 
+    def test_driver_stops_when_the_merge_base_is_ambiguous(self):
+        # The sides merged each other's history, and each then adds one function to a.h: the documents
+        # read the same, so git calls the driver for the JSON only.
+        self.configure()
+        repository = self.repository
+        both = [SWIFT, KEEP, DROP, ADD_X, ADD_Y]
+        for branch, ours, theirs in (("left", "add-x", "add-y"), ("right", "add-y", "add-x")):
+            repository.git("checkout", "-q", "-b", branch, ours)
+            repository.git("merge", "--no-commit", theirs, check=False)
+            repository.commit_state(f"merge {branch}", both)
+            repository.commit_state(branch, [*both, c_symbol(f"cyrinx_{branch}", "a.h")])
+        repository.git(
+            "config", "merge.api-inventory.driver", f"{DRIVER} --merge-driver %O %A %B %P"
+        )
+        merge = repository.git("merge", "-m", "merge", "left", check=False)
+        self.assertNotEqual(merge.returncode, 0)
+        self.assertIn("2 merge bases", merge.stderr)
+
     def test_resolver_accepts_what_the_driver_wrote(self):
         # The merge stops on another file; the inventory files are the driver's.
         self.configure()

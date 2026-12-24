@@ -133,6 +133,9 @@ static void set_state(cyrinx_session_engine_t *session, uint32_t state, uint32_t
         if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
             retire(session, conn->peer_wire_id, conn->association);
         }
+        for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && state == CYRINX_SESSION_CONNECTION_FAILED; i++) {
+            session->peers[i].report_due = true;
+        }
     }
     session_add_change(session, CYRINX_SESSION_CHANGE_CONNECTION, state, reason, conn->role, conn->id,
                        conn->peer_handle);
@@ -168,6 +171,7 @@ static session_connection_t *open_connection(cyrinx_session_engine_t *session, c
     conn->peer_wire_id = peer->wire_id;
     conn->association = association;
     conn->last_heard = session->now;
+    conn->target_heard = peer->last_heard;
     conn->reclaim_at = UINT64_MAX;
     conn->turn_began = UINT64_MAX;
     conn->answers_after = UINT64_MAX;
@@ -453,6 +457,9 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
         }
     }
     peer->last_heard = session->now; /* it has stopped beaconing, but it is there */
+    if (request->sender == conn->peer_wire_id) {
+        conn->target_heard = session->now;
+    }
     if (session_connection_live(session)) {
         bool establishing = conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING;
         if (conn->peer_wire_id != request->sender || !establishing) {
@@ -664,6 +671,7 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     if (!session_connection_live(session) || wire_id != session->conn.peer_wire_id) {
         return;
     }
+    session->conn.target_heard = session->now;
     /* Checked on every beacon from the connection's peer: a security offer
      * (contract section 10) or a version range without ours fails the
      * connection rather than let it continue. */
@@ -674,22 +682,25 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     }
 }
 
-void session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
+bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
     const session_connection_t *conn = &session->conn;
     if (!session_connection_live(session) || !conn->requesting || session->tx_token != 0 ||
         conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || other->wire_id == conn->peer_wire_id ||
         other->security != 0 || !version_compatible(other)) {
-        return;
+        return false;
     }
-    if (conn->attempts < 2 ||
-        session->now < session_add_ticks(conn->last_request_done, session->establish_retry_ticks)) {
-        return; /* one request may just have been lost, or its answer is still to come */
-    }
-    const session_peer_t *target = session_find_peer(session, conn->peer_wire_id);
+    /* Time for one control message the target already had on the air, then its acceptance, each decoded a
+     * latency bound later. The full reply window (reply_by) also allows for a slower peer, but it is as
+     * long as several requests take: waiting for that is what a restarted device would be kept waiting by. */
+    uint64_t answer = 2u * (session->turn_latency_ticks + session->control_airtime_ticks);
+    answer = answer > session->establish_retry_ticks ? answer : session->establish_retry_ticks;
     uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
-    if (target == NULL || session->now >= session_add_ticks(target->last_heard, silence)) {
-        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+    if (conn->attempts < 2 || session->now <= session_add_ticks(conn->last_request_done, answer) ||
+        session->now < session_add_ticks(conn->target_heard, silence)) {
+        return false; /* a request may just have been lost, or its answer is still to come */
     }
+    set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+    return true;
 }
 
 /* ---------------- Transmissions ---------------- */

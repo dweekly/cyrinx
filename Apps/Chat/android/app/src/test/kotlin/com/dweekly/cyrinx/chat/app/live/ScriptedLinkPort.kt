@@ -108,10 +108,10 @@ object Script {
             direction = LinkCodes.DIRECTION_OUTBOUND, command = command, transfer = transfer, sha256 = sha256,
         )
 
-    fun received(transfer: Long) =
+    fun received(transfer: Long, id: Long = 1) =
         event(
             LinkCodes.EVENT_TRANSFER, state = LinkCodes.TRANSFER_TERMINAL, outcome = LinkCodes.OUTCOME_RECEIVED,
-            direction = LinkCodes.DIRECTION_INBOUND, transfer = transfer,
+            direction = LinkCodes.DIRECTION_INBOUND, transfer = transfer, connection = id, peer = PEER,
         )
 
     fun rejected(command: Long, reason: Int) = event(LinkCodes.EVENT_COMMAND_REJECTED, command = command, reason = reason)

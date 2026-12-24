@@ -269,6 +269,34 @@ import Testing
 }
 
 extension CyrinxDiagKindsTests {
+    /// Earlier versions put the digest of the effect's empty control bytes in a short bulk effect.
+    @Test func shortBulkStepsOfEarlierVersionsAreStillRead() throws {
+        func drained(_ effect: cyrinx_session_effect_kind_t) throws -> [UInt8] {
+            let recorder = try Diag.Recorder()
+            let step = Step(input: Self.send, bytes: 1, effect: effect, length: 32)
+            #expect(step.record(recorder.pointer) == CYRINX_STATUS_OK)
+            return try recorder.drainAll()
+        }
+        // Where a control step has its digest, a bulk step has zeros.
+        let (control, bulk) = (try drained(Self.txControl), try drained(Self.txBulk))
+        let at = try #require(
+            (0...(control.count - 32)).last {
+                control[$0] != 0 && control[$0 + 31] != 0 && bulk[$0..<($0 + 32)].allSatisfy { $0 == 0 }
+            })
+        let empty = Diag.sha256([UInt8](repeating: 0, count: 32))
+        for (digest, status) in [(empty, CYRINX_STATUS_OK), (Diag.sha256([1]), CYRINX_STATUS_ERR_DECODE)] {
+            var bytes = bulk
+            bytes.replaceSubrange(at..<(at + 32), with: digest)
+            let record = try #require(try Diag.records(bytes).first)
+            var decoded = Diag.prefixed(
+                cyrinx_diag_session_step_record_t(), size: CYRINX_DIAG_SESSION_STEP_RECORD_V1_SIZE,
+                version: CYRINX_DIAG_SESSION_STEP_RECORD_ABI_VERSION)
+            #expect(Diag.decode(bytes, record, into: &decoded) == status)
+        }
+    }
+}
+
+extension CyrinxDiagKindsTests {
     /// The batch, control and session records were given payload and message bytes. No 8-byte
     /// run of any of them appears in the drained records; their SHA-256 digests do (the positive
     /// control that the search finds what is there).

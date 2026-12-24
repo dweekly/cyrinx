@@ -59,7 +59,17 @@ class WaitTests(unittest.TestCase):
     def test_the_app_logs_failures_in_the_form_the_wait_reads(self):
         source = (ROOT / "Apps/HIL/android/app/src/main/java/com/dweekly/cyrinxhil/StreamCommands.kt").read_text()
         self.assertIn('log("$command failed: request=$requestId ', source)
-        self.assertIn('log("$cmd refused: request=$id ', source)
+        self.assertIn('return "$cmd refused: request=$id ', source)
+        activity = (ROOT / "Apps/HIL/android/app/src/main/java/com/dweekly/cyrinxhil/MainActivity.kt").read_text()
+        self.assertIn("appendLog(StreamCommands.refusal(cmd, intent))", activity)
+
+    def test_the_transmit_report_is_taken_before_the_stream_is_closed(self):
+        # close() always leaves the state CLOSED, so a report taken after it never says STOPPED.
+        source = (ROOT / "Apps/HIL/android/app/src/main/java/com/dweekly/cyrinxhil/StreamCommands.kt").read_text()
+        body = source[source.index("private fun streamTx("):]
+        self.assertLess(body.index("stream.stop()"), body.index("report = stream.report()"))
+        self.assertLess(body.index("report = stream.report()"), body.index("stream.close()"))
+        self.assertEqual(body.count("stream.report()"), 1)
 
 
 class StreamEndTests(unittest.TestCase):

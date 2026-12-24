@@ -133,7 +133,8 @@ def arrivals(rx, rising, max_count, mask_around=None):
                 first = i
                 break
         a, b, c = mf[first - 1], mf[first], mf[first + 1]
-        denom = a - 2 * b + c
+        # Beside a blank there is no neighbor to place the peak by, and the estimate could fall inside.
+        denom = 0.0 if blanked[first - 1] or blanked[first + 1] else a - 2 * b + c
         found.append(first + (0.5 * (a - c) / denom if denom < 0 else 0.0))
         work[max(0, peak - guard):peak + guard] = 0.0
     return np.sort(np.array(found))

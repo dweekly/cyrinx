@@ -244,6 +244,21 @@ static bool effect_hashed(uint32_t effect_kind, uint32_t length) {
     return effect_kind != CYRINX_SESSION_EFFECT_TX_BULK && length != 0u;
 }
 
+/* A bulk effect's bytes are not in the effect, so it has no digest. Versions before #182 was fixed hashed
+ * the effect's empty control bytes instead when the length allowed; such records are still read. */
+static bool bulk_digest_ok(const cyrinx_diag_session_effect_t *effect) {
+    if (all_zero(effect->control_sha256, 32)) {
+        return true;
+    }
+    uint8_t empty[CYRINX_SESSION_CONTROL_MAX] = {0};
+    uint8_t digest[32];
+    if (effect->length == 0u || effect->length > sizeof(empty)) {
+        return false;
+    }
+    cyrinx_sha256(empty, effect->length, digest);
+    return memcmp(digest, effect->control_sha256, sizeof(digest)) == 0;
+}
+
 static bool finish_step(void *decoded) {
     const cyrinx_diag_session_step_record_t *record = decoded;
     if (record->input_data_bytes > step_data_max(record->input_kind) ||
@@ -253,7 +268,7 @@ static bool finish_step(void *decoded) {
     for (uint32_t i = 0; i < record->effect_count; ++i) {
         const cyrinx_diag_session_effect_t *effect = &record->effects[i];
         if (effect->length > effect_length_max(effect->kind) ||
-            (!effect_hashed(effect->kind, effect->length) && !all_zero(effect->control_sha256, 32))) {
+            (!effect_hashed(effect->kind, effect->length) && !bulk_digest_ok(effect))) {
             return false;
         }
     }

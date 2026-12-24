@@ -436,6 +436,10 @@ def default_refs(ours: str | None, theirs: str | None) -> tuple[str, str]:
     return ours or "HEAD", theirs or "MERGE_HEAD"
 
 
+class AmbiguousBase(CHECKER.InventoryError):
+    """Several merge bases that differ: what both sides started from is unknown."""
+
+
 def single_base(ours_ref: str, theirs_ref: str) -> str:
     """The merge base of two refs, refused when there is more than one.
 
@@ -450,7 +454,7 @@ def single_base(ours_ref: str, theirs_ref: str) -> str:
         )
     contents = {(show(base, JSON_PATH), show(base, DOC_PATH)) for base in bases}
     if len(contents) > 1:
-        raise CHECKER.InventoryError(
+        raise AmbiguousBase(
             f"{ours_ref} and {theirs_ref} have {len(bases)} merge bases with different "
             "inventories (" + ", ".join(base[:12] for base in bases) + "); pass --base REF, "
             "the commit that holds what both sides started from"
@@ -683,6 +687,8 @@ def document_left_stale(merged: dict[str, Any]) -> bool:
     try:
         theirs_ref = merging_ref()
         base = show(single_base("HEAD", theirs_ref), DOC_PATH)
+    except AmbiguousBase:
+        raise  # git may not call the document's driver, so nothing else would report it
     except CHECKER.InventoryError:
         return False  # not a plain merge: the document's own driver call decides
     ours, theirs = show("HEAD", DOC_PATH), show(theirs_ref, DOC_PATH)

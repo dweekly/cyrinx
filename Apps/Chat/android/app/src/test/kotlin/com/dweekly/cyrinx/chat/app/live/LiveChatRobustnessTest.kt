@@ -4,6 +4,7 @@ import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
 import com.dweekly.cyrinx.chat.hexToByteArray
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -96,14 +97,22 @@ class LiveChatRobustnessTest {
 
     @Test
     fun aMessageReceivedBeforeItsConnectionEndedIsShown() = runTest {
+        // The link reports the end first when it handled the message and the close in one service, and
+        // a message that waited for room in its mailbox after the next connection began.
+        for (eventsBeforeReport in 0..2) shownWhenReportedAfter(eventsBeforeReport)
+    }
+
+    private suspend fun TestScope.shownWhenReportedAfter(eventsBeforeReport: Int) {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
         // One service after a stall can report all of this at once.
         port.mailbox += listOf(1L to Script.envelope(1, "last", id = 1), 2L to Script.envelope(1, "first", id = 2))
-        port.events += listOf(
-            Script.received(1), Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 22),
-            Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2), Script.received(2),
+        val events = mutableListOf(
+            Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 22),
+            Script.connection(LinkCodes.CONNECTION_ACTIVE, id = 2), Script.received(2, id = 2),
         )
+        events.add(eventsBeforeReport, Script.received(1))
+        port.events += events
         client.pumpOnce()
         assertEquals(emptyMap<String, Int>(), client.diagnostics().droppedEnvelopes)
         client.stop()

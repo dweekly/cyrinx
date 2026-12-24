@@ -67,6 +67,15 @@ import Testing
             try Diag.bundle([Diag.Source(records: source.records, counters: before)]).get()
         }
         #expect(Diag.open(try Diag.bundle([source]).get()).0 == CYRINX_STATUS_OK)
+        // Nor do counters read after an earlier drain, though they count more records than these.
+        for _ in 0..<10 { _ = cyrinx_diag_record_gap(recorder.pointer, CYRINX_DIAG_TIME_NONE, 0, 1, 2, 3) }
+        let between = recorder.snapshot()
+        let later = try Diag.source(recorder)
+        #expect(between.records_drained == 20 && between.next_sequence == 31)
+        #expect(throws: Diag.Failure.self) {
+            try Diag.bundle([Diag.Source(records: later.records, counters: between)]).get()
+        }
+        #expect(Diag.open(try Diag.bundle([later]).get()).0 == CYRINX_STATUS_OK)
     }
 
     static func withRaw(_ source: Diag.Source, sourceId: UInt32, channels: UInt32 = 2) throws -> [UInt8]? {

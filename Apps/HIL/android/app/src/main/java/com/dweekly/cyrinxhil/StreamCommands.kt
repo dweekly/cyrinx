@@ -65,9 +65,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         // The activity is exported, so any app can send these intents. They record the
         // microphone and play sound, so they are a bench tool of debuggable builds only.
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
-            // Another app chose the text of request_id, so only a well-formed one is repeated.
-            val id = intent.getStringExtra("request_id")?.takeIf { it.matches(REQUEST_ID) } ?: "invalid"
-            log("$cmd refused: request=$id stream automation is available only in debuggable builds")
+            log(refusal(cmd, intent))
             return true
         }
         when (cmd) {
@@ -330,6 +328,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         var completed = 0
         var cancelled = 0
         val wallStart = System.nanoTime()
+        lateinit var report: Map<String, Any?>
         try {
             if (sinkName == "speaker") {
                 if (volumeIndex >= 0) {
@@ -383,6 +382,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
                 // Let the tail drain to the output before stopping the writer.
                 Thread.sleep(((limits.tailSamples * 1000L) / profile.sampleRate).coerceAtMost(2000))
                 stream.stop()
+                report = stream.report() // before close(), after which the state is always CLOSED
                 while (true) {
                     val event = stream.poll(0) ?: break
                     writer.write(txEventJson(event, handles[event.message] ?: -1).toString())
@@ -396,7 +396,6 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
                 log("stream_tx volume: request=$requestId restored=$restored confirmed=true")
             }
         }
-        val report = stream.report()
         val wall = (System.nanoTime() - wallStart) / 1e9
         val summary = JSONObject()
             .put("request_id", requestId)
@@ -463,6 +462,13 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         )
 
     companion object {
+        /** The log line for a command refused in a release build, in the form the bench waits for. Another
+         * app chose the text of request_id, so only a well-formed one is repeated. */
+        fun refusal(cmd: String, intent: Intent): String {
+            val id = intent.getStringExtra("request_id")?.takeIf { it.matches(REQUEST_ID) } ?: "invalid"
+            return "$cmd refused: request=$id automation is available only in debuggable builds"
+        }
+
         private val REQUEST_ID = Regex("[A-Za-z0-9._-]+")
         val COMMANDS = setOf("stream_rx", "stream_tx", "stream_file", "stream_selftest", "stream_profiles")
 

@@ -108,7 +108,9 @@ asks for at most one transmission at a time.
   adds a peer (`PEER_FOUND`). Later beacons refresh its liveness silently and
   publish `PEER_UPDATED` only when an advertised field (nonce, capability
   hash, version range, security, flags) changed, or, if nothing changed, as
-  a liveness refresh at most once per half `peer_expiry_ticks`. Each change
+  a liveness refresh at most once per half `peer_expiry_ticks`, plus the first
+  beacon after a failed connection, so a host that lost one peer hears at once
+  of another that is there. Each change
   carries the whole observation (see the header), and the snapshot gives the
   tick and generation of each peer's last publication. A peer not heard for
   `peer_expiry_ticks` is removed (`PEER_LOST`, `PEER_EXPIRED`), checked before
@@ -136,9 +138,9 @@ they do not stop spoofing.
 |---|---|---|
 | Filling the peer table with invented ids | At most four new peers admitted per beacon interval (the rest counted in `peers_ignored`); when the table of eight is full a newcomer evicts the peer silent longest, preferring one heard only once (`PEER_LOST`, `PEER_EVICTED`, counted in `peers_evicted`) | A sustained flood still churns the table at four peers per interval and can evict a real peer that has been silent longer than the invented ones |
 | Forcing identity renewal with our wire id | Renewal only after two collision reports within `peer_expiry_ticks` (so a genuine twin, heard once per transmit cycle, still triggers it), and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
-| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
+| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
-| Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
+| Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Control-message wire format, version 1
@@ -186,10 +188,15 @@ zero). Connection ids are unique within an epoch.
   within the association lifetime (300,000 ticks from `CONNECT`, the same on
   every endpoint). It fails sooner, with the same reason, when the peer seems
   to be gone and another is there: on another peer's beacon, once two requests
-  have gone unanswered (the last for `establish_retry_ticks`) and the peer asked
-  has been silent for two of the longest beacon intervals. A device that
-  restarts comes back under a new wire id, so this is how the other side stops
-  calling the old one. The endpoint that accepts a request becomes the
+  have gone unanswered and the peer asked has been silent for two of the
+  longest beacon intervals. The same commit then reports the peer heard
+  (`PEER_UPDATED`), so the host can turn to it. A device that restarts comes
+  back under a new wire id, so this is how the other side stops calling the
+  old one. The last request must be older than `establish_retry_ticks` and
+  than two control messages with their latency, which covers an acceptance
+  sent at once. This is an exception to the full reply window below: a peer that takes
+  longer to answer, after that much silence, finds its acceptance ignored and
+  ends its side at its link timeout. The endpoint that accepts a request becomes the
   *responder*; the requester whose request was accepted becomes the
   *initiator*. The acceptance repeats the request's association id, so the roles are
   complementary by construction. When both endpoints request at once, only
@@ -572,7 +579,8 @@ no globals and starts no threads.
    any nearby sender flood the event queue, so an unchanged beacon refreshes
    liveness without a commit and the snapshot exposes only published
    observations; a liveness `PEER_UPDATED` is published at most once per half
-   expiry (decided by the session coordinator after a security review).
+   expiry (decided by the session coordinator after a security review), plus
+   once per peer after a connection fails.
 7. **Observations in `failed`.** Discovery is meaningful only while running
    (section 4), so a failed run neither beacons nor expires peers; its peers
    stay in the snapshot until stopping removes them with `RUN_ENDED`.

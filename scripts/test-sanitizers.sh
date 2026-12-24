@@ -82,6 +82,7 @@ EOF
 cat >"$work/race.c" <<'EOF'
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
 static volatile int shared; /* volatile: every pass of the loop is a write the sanitizer sees */
 static atomic_int ready;
 static void *bump(void *unused) {
@@ -96,8 +97,10 @@ static void *bump(void *unused) {
 }
 int main(void) {
     pthread_t first, second;
-    pthread_create(&first, NULL, bump, NULL);
-    pthread_create(&second, NULL, bump, NULL);
+    if (pthread_create(&first, NULL, bump, NULL) != 0 || pthread_create(&second, NULL, bump, NULL) != 0) {
+        fprintf(stderr, "cannot start the control's threads\n");
+        return 2; /* ends the first thread, which would wait for the second for ever */
+    }
     pthread_join(first, NULL);
     pthread_join(second, NULL);
     return 0;
