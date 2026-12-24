@@ -1,5 +1,16 @@
 # Cyrinx physical-measurement campaign (to round out the whitepaper)
 
+## In plain English
+
+This is the lab notebook for the measurements of June and July 2026: a laptop and a phone, mostly
+touching, with sound played and recorded for real. The first half gives results, newest first. From
+[Shared methodology](#shared-methodology-applies-to-every-test) on, it is the original plan of what
+to test and why, including tests that were never run.
+
+For the results without the detail, read [RESULTS.md](RESULTS.md). For devices apart on a desk, read
+the [cold-start study](research/cold-start-matrix-2026-12-02.md), which came later. Terms are in the
+[glossary](GLOSSARY.md).
+
 Fresh as of 2026-07-17.
 
 ## Measured findings — Cyrinx 2.0 Pixel goodput campaign (2026-07-17)

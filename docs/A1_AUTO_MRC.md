@@ -1,5 +1,13 @@
 # A1 — Auto-MRC + decode-based mic selection in the live adaptive loop
 
+## In plain English
+
+A phone has two microphones, and combining them can rescue data that neither hears well enough alone.
+This is the plan, finished in July 2026, that added that rescue to the Python test bench. It is kept
+as a record of how the work was done. The C library has since gained its own version; see
+[ACOUSTIC_BULK_PHY.md](ACOUSTIC_BULK_PHY.md) for how that one decides. "MRC", maximal-ratio combining,
+is the standard name for the method. "A1" was its label in the roadmap of the time.
+
 Fresh as of 2026-07-17. Executed plan for **Track A1** of
 [../ROADMAP.md](../ROADMAP.md). **Status: complete.** Steps 1–3 and 5 executed
 2026-07-01; the OTA step completed 2026-07-08 with a 46.915 kbps post-sounding

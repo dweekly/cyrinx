@@ -1,6 +1,21 @@
 <!-- Negative results / dead ends: docs/NEGATIVE_FINDINGS.md -->
 # Cyrinx 2.0 Wideband Acoustic Bulk PHY: Measured 65.9 kbps Mac → Pixel 7a
 
+## In plain English
+
+How fast can a laptop send data to a phone lying on it, using only the laptop's speaker and the
+phone's microphones? This document records the measurements behind the answer: 65.9 kbps, about 8
+kilobytes a second, from a MacBook Pro to a Pixel 7a. It also covers the first version (36.6 kbps to
+the phone and 27.3 kbps back), what the sound path between the two is like, the four faults that kept
+early versions from working, and how each was found.
+
+Two cautions. The devices were touching, so none of this describes devices apart on a desk; for that
+see the [cold-start study](research/cold-start-matrix-2026-12-02.md). And the faster version lost
+more data than the slower one: 1.5% of blocks against 0.03%.
+
+"PHY" is the part of a modem that turns bits into a signal and back. Other terms are in the
+[glossary](GLOSSARY.md).
+
 Fresh as of 2026-07-17. Status: the original ≥20 kbps goal remains verified in
 both directions, and Cyrinx 2.0 raises the measured Mac→Pixel result in the
 accepted five-frame/250 ms-gap schedule class from 36.571 to 65.875 kbps. The
