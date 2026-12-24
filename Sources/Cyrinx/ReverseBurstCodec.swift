@@ -1,5 +1,11 @@
 import Foundation
 
+/// Uses two tones, the edges of the configured band, for one bit each. Every frame has room for exactly
+/// 5 payload bytes and a longer payload is cut. After two marker bytes every byte is sent five times, and
+/// the receiver takes the majority of each bit. `RawAcousticCodec.auto` picks it for the end whose role
+/// is `.slave`, unless the band is a single frequency. Older test tools use it; the live link does not.
+///
+/// The check byte is only the exclusive-or of the payload and its length.
 struct ReverseBurstCodec {
     private let sampleRateHz: Int
     private let lowHz: Int

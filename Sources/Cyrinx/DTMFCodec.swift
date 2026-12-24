@@ -1,5 +1,14 @@
 import Foundation
 
+/// Sends each half byte as one of the 16 telephone keypad tone pairs (dual-tone multi-frequency). All but
+/// the sync symbols go out three times, and the receiver takes the majority. The frequencies are fixed:
+/// the configured band is ignored. Older test tools use it; the live link does not.
+///
+/// A frame is six leader symbols, two silent ones, eight sync symbols, then the length, the payload (up
+/// to 255 bytes) and a check byte, which is only the exclusive-or of the bytes before it.
+///
+/// `ingest` keeps a limited amount of sound while it waits, enough for a frame of about 4 payload
+/// bytes. A longer message can be lost when it arrives in small pieces, but not when it is in one call.
 struct DTMFCodec {
     private let sampleRateHz: Int
     private let symbolSamples: Int
@@ -231,7 +240,7 @@ struct DTMFCodec {
             if windowRms(start: windowStart) < minLeaderRms {
                 return Int.min
             }
-            guard let nibble = decodeNibbleAtSample(windowStart) else {
+            guard let nibble = decodeNibbleAtSample(windowStart)?.nibble else {
                 return Int.min
             }
             if nibble == 0 {
@@ -250,13 +259,14 @@ struct DTMFCodec {
         let from = max(0, nominalStart - searchRadius)
         let to = min(maxStart, nominalStart + searchRadius)
         var bestStart = -1
-        var bestScore = Int.min
+        // Many starts read the sync symbols correctly. Prefer the one that hears its tones most strongly.
+        var best = (score: Int.min, strength: -Float.greatestFiniteMagnitude)
         let coarseStep = max(4, symbolSamples / 24)
         var candidate = from
         while candidate <= to {
-            let score = scoreSync(at: candidate)
-            if score > bestScore {
-                bestScore = score
+            let scored = scoreSync(at: candidate)
+            if scored > best {
+                best = scored
                 bestStart = candidate
             }
             candidate += coarseStep
@@ -265,31 +275,34 @@ struct DTMFCodec {
             let fineFrom = max(from, bestStart - coarseStep)
             let fineTo = min(to, bestStart + coarseStep)
             for candidate in fineFrom...fineTo {
-                let score = scoreSync(at: candidate)
-                if score > bestScore {
-                    bestScore = score
+                let scored = scoreSync(at: candidate)
+                if scored > best {
+                    best = scored
                     bestStart = candidate
                 }
             }
         }
-        return bestScore >= syncNibbles.count - 1 ? bestStart : nil
+        return best.score >= syncNibbles.count - 1 ? bestStart : nil
     }
 
-    private func scoreSync(at start: Int) -> Int {
+    /// How many sync symbols read correctly from `start`, and how strongly all of them are heard.
+    private func scoreSync(at start: Int) -> (score: Int, strength: Float) {
         var score = 0
+        var strength: Float = 0
         for (index, expected) in syncNibbles.enumerated() {
-            guard let nibble = decodeNibble(at: start, nibbleIndex: index) else {
-                return Int.min
+            guard let decoded = decodeNibbleAtSample(start + (index * symbolSamples)) else {
+                return (Int.min, 0)
             }
-            if nibble == expected {
+            if decoded.nibble == expected {
                 score += 1
             }
+            strength += decoded.strength
         }
-        return score
+        return (score, strength)
     }
 
     private func decodeNibble(at start: Int, nibbleIndex: Int) -> UInt8? {
-        decodeNibbleAtSample(start + (nibbleIndex * symbolSamples))
+        decodeNibbleAtSample(start + (nibbleIndex * symbolSamples))?.nibble
     }
 
     private func decodeRepeatedNibble(at start: Int, nibbleIndex: Int) -> UInt8? {
@@ -304,7 +317,7 @@ struct DTMFCodec {
         return Self.majorityNibble(values)
     }
 
-    private func decodeNibbleAtSample(_ windowStart: Int) -> UInt8? {
+    private func decodeNibbleAtSample(_ windowStart: Int) -> (nibble: UInt8, strength: Float)? {
         let windowEnd = windowStart + symbolSamples
         if windowStart < 0 || windowEnd > rxBuffer.count {
             return nil
@@ -333,7 +346,7 @@ struct DTMFCodec {
         else {
             return nil
         }
-        return UInt8(((row << 2) | col) & 0xF)
+        return (UInt8(((row << 2) | col) & 0xF), rowMagnitudes[row] + colMagnitudes[col])
     }
 
     private mutating func dropFront(_ count: Int) {
