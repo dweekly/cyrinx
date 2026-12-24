@@ -20,7 +20,7 @@ CASES = ((12, 0.4), (12, 0.6), (11, 0.6), (14, 0.6))  # profile, echo relative t
 
 
 def moments(frame):
-    return {"before the training": CHIRP_TO_TRAINING // 3, "just after it": 30000, "half way": frame // 2,
+    return {"before the training": CHIRP_TO_TRAINING // 3, "just after it": 40000, "half way": frame // 2,
             "in the last tenth": int(0.9 * frame)}
 
 

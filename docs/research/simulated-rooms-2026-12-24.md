@@ -97,7 +97,7 @@ rate, so movement changes every echo separately. `study.room_for(seed)` draws th
 These ranges are choices, not a survey of real rooms, so the totals below are not success rates
 anyone should expect. Comparisons within them, still against moving and one profile against another,
 use the same rooms. "Hand" is smooth random wandering at up to 3 Hz with that root-mean-square
-speed, and "line" is steady motion. Neither was fitted to real hand movement.
+speed, and "arc" is steady motion around a 30 cm circle. Neither was fitted to real hand movement.
 
 @ROOMS@
 

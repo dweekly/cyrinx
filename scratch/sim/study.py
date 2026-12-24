@@ -51,7 +51,7 @@ def motion_cells():
         yield dict(study="motion", profile=profile, kind=kind, gain=gain, speed=speed, seed=seed)
 
 
-MOTIONS = (("still", 0.0), ("hand", 0.003), ("hand", 0.01), ("hand", 0.03), ("hand", 0.1), ("line", 0.3))
+MOTIONS = (("still", 0.0), ("hand", 0.003), ("hand", 0.01), ("hand", 0.03), ("hand", 0.1), ("arc", 0.3))
 ROOMS = 100
 
 

@@ -18,6 +18,7 @@ from channel import LEAD, SPEED, SR, TAIL, resample
 EARLY = 0.025          # seconds of reflections taken from the image sources
 TAIL_RATE = 4000       # later arrivals per second
 STEP = 0.0004          # metres the microphone may move between impulse responses
+ARC = 0.3              # metres: radius of the `arc` movement
 TAPS, PHASES = 48, 512
 BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
 NOISES = ("white", "pink", "babble", "clicks", "fan")
@@ -29,7 +30,7 @@ class Room:
     rt60: float            # seconds
     source: tuple
     mic: tuple             # where the microphone is as the frame starts
-    motion: str = "still"  # still, line (constant velocity) or hand (smooth random wandering)
+    motion: str = "still"  # still, line, arc (steady speed on a 30 cm circle) or hand (smooth wandering)
     speed: float = 0.0     # m/s; for `hand`, root mean square
     directivity_db: float = 0.0  # how much weaker the speaker drives the reflections than the direct sound
     blocked_db: float = 0.0      # loss on the direct sound from something in the way
@@ -58,6 +59,11 @@ def track(room, t):
     if room.motion == "line":
         way = rng.normal(size=3)
         return room.speed * np.outer(np.maximum(t, 0.0), way / np.linalg.norm(way))
+    if room.motion == "arc":  # starts by turning around a point 30 cm towards the middle, so stays inside
+        inward = np.array(room.size[:2]) / 2 - np.array(room.mic[:2])
+        begin = np.arctan2(*(-inward)[::-1])
+        turn = begin + rng.choice((-1.0, 1.0)) * room.speed / ARC * np.maximum(t, 0.0)
+        return ARC * np.stack([np.cos(turn) - np.cos(begin), np.sin(turn) - np.sin(begin), 0 * t], axis=1)
     if room.motion != "hand":
         raise ValueError(room.motion)
     hz = rng.uniform(0.2, 3.0, (8, 3))  # smooth wandering, slower than about three cycles a second
@@ -120,13 +126,14 @@ class Response:
     def __init__(self, room):
         self.room = room
         self.spots, self.gains, reach = _images(room)
+        self.reach = np.linalg.norm(self.spots - np.array(room.mic), axis=1)
         self.late, self.ways, self.late_gains = _late(room, reach)
         self.length = int(np.ceil((self.late.max() + 0.02) * SR)) + 2 * TAPS
 
     def arrivals(self, offset):
         distance = np.linalg.norm(self.spots - (np.array(self.room.mic) + offset), axis=1)
         delay = np.concatenate([distance / SPEED, self.late - self.ways @ offset / SPEED])
-        return delay * SR, np.concatenate([self.gains, self.late_gains])
+        return delay * SR, np.concatenate([self.gains * self.reach / distance, self.late_gains])
 
     def at(self, offset):
         delay, gain = self.arrivals(offset)

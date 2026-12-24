@@ -8,6 +8,7 @@ import channel
 from channel import LEAD, SPEED, SR
 from core import core
 from rooms import NOISES, Response, Room, _images, band_power, direct_to_reverberant_db, noise, render, track
+from study import MOTIONS, room_for
 
 ROOM = Room((5.0, 4.0, 2.6), 0.35, (1.2, 1.5, 0.8), (2.0, 1.9, 0.8), seed=3)
 START = np.zeros(3)
@@ -22,6 +23,7 @@ class DirectOnly(Response):
     def __init__(self, room):
         self.room, self.length = room, 2000
         self.spots, self.gains = np.array([room.source]), np.ones(1)
+        self.reach = np.linalg.norm(self.spots - np.array(room.mic), axis=1)
         self.late, self.ways, self.late_gains = np.array([0.01]), np.zeros((1, 3)), np.zeros(1)
 
 
@@ -35,7 +37,7 @@ def test_the_direct_sound_matches_the_two_path_channel(motion, speed, ppm):
     sent = np.arange(len(got)) / (1 + ppm * 1e-6) - LEAD
     t = sent / SR
     flight = np.linalg.norm(np.array(room.source) - np.array(room.mic) - track(room, t), axis=1) / SPEED * SR
-    want = channel.sample_at(channel.oversampled(wave), sent - flight)
+    want = channel.sample_at(channel.oversampled(wave), sent - flight) / flight
     assert band_error_db(got, want) < -45
 
 
@@ -87,3 +89,18 @@ def test_a_room_renders_the_same_twice_and_differs_by_seed():
     moving = replace(ROOM, motion="hand", speed=0.03)
     assert np.array_equal(render(wave, moving), render(wave, moving))
     assert not np.array_equal(render(wave, moving), render(wave, replace(moving, seed=4)))
+
+
+def test_every_movement_studied_stays_in_the_room():
+    t = np.arange(0, 7, 0.01)
+    for seed in range(100):
+        for motion, speed in MOTIONS:
+            room = replace(room_for(seed), motion=motion, speed=speed)
+            where = np.array(room.mic) + track(room, t)
+            assert np.all((where > 0) & (where < np.array(room.size))), (seed, motion, speed)
+
+
+def test_an_arc_keeps_its_speed():
+    t = np.arange(0, 5, 0.001)
+    path = track(replace(ROOM, motion="arc", speed=0.3), t)
+    assert np.linalg.norm(np.diff(path, axis=0), axis=1) / 0.001 == pytest.approx(0.3, rel=1e-3)
