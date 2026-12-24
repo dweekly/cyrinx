@@ -24,6 +24,10 @@ experimental; none of this C code has been sent over the air from `main`.
   takes steady movement from about 10 cm/s to about 70 cm/s, and frames that
   settled before decode exactly as they did. No wire change. Simulation only
   ([table](docs/DESK_PROFILES.md)).
+- **An infinite sample no longer hides a good frame** (#94, 2026-12-24): the
+  search for a frame's start skips positions that touch a NaN or infinite
+  sample. NaN was already skipped, by a search that took far longer; both now
+  take the fast one.
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
   false-detection suites. Simulation only.

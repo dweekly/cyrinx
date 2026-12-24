@@ -613,18 +613,22 @@ final class CyrinxBulkPHYSyncTests: XCTestCase {
         }
     }
 
-    /// A NaN sample in the padding must not hide an intact frame: only the
-    /// search positions that overlap it are unusable. (An infinite sample does
-    /// hide the frame, on the direct search too; that is tracked separately.)
-    func testNaNSampleInPaddingDoesNotHideTheFrame() throws {
+    /// A NaN or infinite sample in the padding must not hide an intact frame: only the
+    /// search positions that overlap it are unusable. The long padding takes the search
+    /// through its FFT path and the short one through the direct loop.
+    func testNonFiniteSampleInPaddingDoesNotHideTheFrame() throws {
         let phy = BulkPHY(configuration: .init(bitsPerBin: 4, rate: "3/4", symbolCount: 1))
         let geo = try XCTUnwrap(phy.geometry())
         let payload = Data((0..<geo.payloadBytes).map { UInt8($0 % 256) })
         let wave = try XCTUnwrap(phy.encode(payload))
-        var rx = [Float](repeating: 0, count: 1000) + wave + [Float](repeating: 0, count: 100)
-        rx[100] = .nan
-        let decoded = try XCTUnwrap(phy.decode(rx))
-        XCTAssertTrue(decoded.isComplete, "\(decoded.blocksOK)/\(decoded.blockCount)")
-        XCTAssertEqual(decoded.payload, payload)
+        for bad: Float in [.nan, .infinity, -.infinity] {
+            for lead in [1000, 60_000] {
+                var rx = [Float](repeating: 0, count: lead) + wave + [Float](repeating: 0, count: 100)
+                rx[100] = bad
+                let decoded = try XCTUnwrap(phy.decode(rx), "\(bad), lead \(lead)")
+                XCTAssertTrue(decoded.isComplete, "\(bad), lead \(lead): \(decoded.blocksOK)/\(decoded.blockCount)")
+                XCTAssertEqual(decoded.payload, payload)
+            }
+        }
     }
 }

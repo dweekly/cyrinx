@@ -1140,7 +1140,7 @@ static int cyrinx_matched_filter_direct(const double *sig, int sig_len, const do
         for (int k = 0; k < ref_len; ++k)
             acc += sig[i + k] * ref[k];
         double a = fabs(acc);
-        if (a > best) {
+        if (a > best && isfinite(a)) {
             best = a;
             best_i = i;
         }
@@ -1200,7 +1200,7 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
         cyrinx_rfft(fwd, tbuf, ref_re, ref_im);
 
         double max_block_energy = 0.0;
-        int finite = 1; /* a NaN or Inf sample poisons a whole FFT block */
+        int finite = 1; /* a NaN or infinite sample poisons a whole FFT block */
         for (int lag0 = 0; lag0 < n_lags; lag0 += block_lags) {
             int avail = sig_len - (start + lag0);
             int take = avail < nfft ? avail : nfft;
@@ -1249,19 +1249,42 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
  * cross-correlation: the FFT finds the few lags that could be the maximum and
  * those are then evaluated exactly, so the returned lag is the direct loop's.
  * Cost per second of audio drops from ref_len multiply-adds per sample to a
- * few transforms. */
+ * few transforms. NaN and infinite samples are read as zero and the lags that
+ * touch one are skipped, so a frame elsewhere in the capture is still found. */
 static int cyrinx_matched_filter(const double *sig, int sig_len, const double *ref, int ref_len, int start) {
     int n_lags = sig_len - ref_len - start + 1;
     if (n_lags <= 1 || ref_len <= 0 || (double)n_lags * (double)ref_len <= CYRINX_MF_DIRECT_MAX_WORK)
         return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
     double *est = (double *)malloc((size_t)n_lags * sizeof(double));
+    double *zeroed = NULL; /* sig with zeros for its non-finite samples, when it has any */
+    const double *clean = sig;
     double tol = 0.0;
-    int result = -1;
-    int status =
-        est == NULL ? -1 : cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, start, n_lags, est, &tol);
+    int result = -1, status = -1;
+    for (int i = start; i < sig_len && zeroed == NULL; ++i) {
+        if (isfinite(sig[i]))
+            continue;
+        zeroed = (double *)malloc((size_t)sig_len * sizeof(double));
+        if (zeroed == NULL)
+            goto done;
+        for (int j = 0; j < sig_len; ++j)
+            zeroed[j] = isfinite(sig[j]) ? sig[j] : 0.0;
+        clean = zeroed;
+    }
+    if (est != NULL)
+        status = cyrinx_correlation_estimates(clean, sig_len, ref, ref_len, start, n_lags, est, &tol);
     if (status == 1) {
         result = start; /* all-zero input: every lag ties at 0, earliest wins */
     } else if (status == 0) {
+        if (zeroed != NULL) {
+            int usable_from = start; /* the first lag past the last bad sample seen */
+            for (int i = start; i < sig_len; ++i) {
+                if (!isfinite(sig[i]))
+                    usable_from = i + 1;
+                int lag = i - ref_len + 1;
+                if (lag >= start && lag < usable_from)
+                    est[lag - start] = -INFINITY;
+            }
+        }
         double best_est = -1.0;
         for (int i = 0; i < n_lags; ++i)
             if (est[i] > best_est)
@@ -1272,12 +1295,14 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
             if (est[i] >= floor_est)
                 ++n_candidates;
         }
-        if (n_candidates <= CYRINX_MF_MAX_CANDIDATES) {
+        if (n_candidates == 0) {
+            result = start; /* every lag touches a bad sample */
+        } else if (n_candidates <= CYRINX_MF_MAX_CANDIDATES) {
             double best = -1.0;
             for (int i = 0; i < n_lags; ++i) {
                 if (est[i] < floor_est)
                     continue;
-                double a = cyrinx_correlation_at(sig, ref, ref_len, start + i);
+                double a = cyrinx_correlation_at(clean, ref, ref_len, start + i);
                 if (a > best) {
                     best = a;
                     result = start + i;
@@ -1285,10 +1310,10 @@ static int cyrinx_matched_filter(const double *sig, int sig_len, const double *r
             }
         }
     }
-    /* A non-finite sample: the direct loop skips only the lags that touch the
-     * bad sample, so it still finds a frame elsewhere in the capture. */
+done:
     free(est);
-    if (result < 0) /* allocation failure, non-finite or degenerate input */
+    free(zeroed);
+    if (result < 0) /* allocation failure or degenerate input */
         return cyrinx_matched_filter_direct(sig, sig_len, ref, ref_len, start);
     return result;
 }
