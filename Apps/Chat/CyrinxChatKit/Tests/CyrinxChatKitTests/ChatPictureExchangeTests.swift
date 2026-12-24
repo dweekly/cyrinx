@@ -263,6 +263,49 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
         a.exchange.disconnected()
     }
 
+    @Test func anIdUsedTwiceDoesNotTakeOverARow() {
+        var (a, b) = Self.pair()
+        func arrives(_ id: UInt8, padding: Int) {
+            let picture = Self.picture(id, padding: padding)
+            let part = ChatPicturePart(
+                pictureId: picture.id, digest: picture.digest, totalLength: picture.data.count, offset: 0, width: 16,
+                height: 12, data: picture.data)
+            b.exchange.received(.picturePart(part), from: a.id, at: .init(messages: 0))
+            if let whole = b.exchange.nextUndecoded() { b.exchange.decoded(whole, shown: true) }
+        }
+        arrives(1, padding: 0)
+        // Enough others for the receiver to forget the first.
+        for id in 2..<UInt8(3 + ChatPictureReceiver.maxFinished) { arrives(id, padding: 0) }
+        while b.exchange.nextMessage(personWaiting: false, nowMs: 0) != nil {
+            _ = b.exchange.accepted(messageIdHex: "x")
+            _ = b.exchange.ended(messageIdHex: "x", delivered: true)
+        }
+        let rows = b.exchange.rows
+        arrives(1, padding: 10)
+        #expect(b.exchange.rows == rows)
+        #expect(!b.exchange.isActive)
+        // The same picture again is confirmed again, without a second row.
+        arrives(1, padding: 0)
+        #expect(b.exchange.rows == rows)
+        #expect(b.exchange.isActive)
+        a.exchange.disconnected()
+    }
+
+    @Test func anotherDeviceGetsAFreshCountOfRefusals() {
+        var (a, b) = Self.pair()
+        expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
+        for _ in 1..<ChatPictureExchange.maxRefusals {
+            expect(a.exchange.nextMessage(personWaiting: false, nowMs: 0) != nil)
+            a.exchange.turnedAway()
+        }
+        a.exchange.connected(to: "cccccccc")
+        a.exchange.sendToCurrentPeer(a.exchange.rows[0].id)
+        expect(a.exchange.nextMessage(personWaiting: false, nowMs: 0)?.peerIdHex == "cccccccc")
+        a.exchange.turnedAway()
+        #expect(a.exchange.rows[0].state == .sending(.sending))
+        b.exchange.disconnected()
+    }
+
     @Test func metadataIsStrippedBeforeSending() {
         let plain = padded(to: 646)
         let extra = Data([0xFF, 0xE1, 0x00, 0x05, 1, 2, 3, 0xFF, 0xFE, 0x00, 0x03, 9])

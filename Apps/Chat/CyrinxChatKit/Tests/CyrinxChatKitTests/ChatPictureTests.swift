@@ -131,6 +131,8 @@ struct ChatJPEGTests {
         #expect(ChatJPEG.check(with(0xDB, [])) == nil)
         #expect(ChatJPEG.check(with(0xDB, bytes([3], values(63)))) == nil)
         // A table number over 3, and a 16-bit table.
+        // A zero in the table.
+        #expect(ChatJPEG.check(with(0xDB, bytes([3], values(63), [0]))) == nil)
         #expect(ChatJPEG.check(with(0xDB, bytes([4], values(64)))) == nil)
         #expect(ChatJPEG.check(with(0xDB, bytes([0x10], values(128)))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts, [5]))) != nil)
@@ -138,6 +140,8 @@ struct ChatJPEGTests {
         #expect(ChatJPEG.check(with(0xC4, [])) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11], counts, [5, 6]))) == nil)
+        // Three codes of one bit.
+        #expect(ChatJPEG.check(with(0xC4, bytes([0x11, 3], [UInt8](repeating: 0, count: 15), [1, 2, 3]))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x21], counts, [5]))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x02], counts, [5]))) == nil)
         #expect(ChatJPEG.check(with(0xC4, bytes([0x11], [UInt8](repeating: 0, count: 16)))) == nil)

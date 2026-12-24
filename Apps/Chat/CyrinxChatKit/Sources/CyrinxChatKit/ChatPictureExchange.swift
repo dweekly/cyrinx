@@ -32,6 +32,12 @@ public struct ChatPictureExchange: Sendable {
         /// The picture itself, once it may be shown. Nil again when it is no longer kept.
         public internal(set) var picture: ChatPicture?
         public let place: Place
+        /// Tells it from another picture that its sender gives the same id.
+        let digest: Data
+
+        fileprivate func isSamePicture(as part: ChatPicturePart) -> Bool {
+            digest == part.digest && totalLength == part.totalLength && width == part.width && height == part.height
+        }
     }
 
     /// What the conversation held when a row appeared, for the row's place in the list.
@@ -145,7 +151,7 @@ public struct ChatPictureExchange: Sendable {
             Row(
                 id: id, direction: .outgoing, width: picture.width, height: picture.height,
                 totalLength: picture.data.count, state: .sending(.disconnected), picture: picture,
-                place: place))
+                place: place, digest: picture.digest))
         if let peer { change(id) { $0.connected(to: peer) } }
         return true
     }
@@ -165,6 +171,7 @@ public struct ChatPictureExchange: Sendable {
 
     /// Starts over with the device that is connected now.
     public mutating func sendToCurrentPeer(_ id: String) {
+        refusals[id] = nil
         change(id) { $0.sendToCurrentPeer() }
     }
 
@@ -255,6 +262,11 @@ public struct ChatPictureExchange: Sendable {
             change("picture-out-\(status.pictureId.hexString)") { $0.received(status, from: senderIdHex) }
         case .picturePart(let part):
             let key = ChatPictureReceiver.Key(senderIdHex: senderIdHex, pictureId: part.pictureId)
+            // Another picture under the id of one in the list, after the receiver forgot that one, would
+            // take over its row. No honest sender uses an id twice.
+            let id = Self.rowId(key)
+            let known = rows.first { $0.id == id }
+            guard known?.isSamePicture(as: part) ?? true else { return }
             let result = receiver.receive(part, from: senderIdHex)
             if let answer = result.answer { owe(answer, to: senderIdHex) }
             for evicted in result.evicted {
@@ -263,12 +275,11 @@ public struct ChatPictureExchange: Sendable {
             }
             let refused = result.answer?.state == .refused
             guard result.held != nil || result.assembled != nil || refused else { return }
-            let id = Self.rowId(key)
-            if !rows.contains(where: { $0.id == id }) {
+            if known == nil {
                 rows.append(
                     Row(
                         id: id, direction: .incoming, width: part.width, height: part.height,
-                        totalLength: part.totalLength, state: .receiving, place: place))
+                        totalLength: part.totalLength, state: .receiving, place: place, digest: part.digest))
             }
             update(key) {
                 // A repeat of a picture already shown, after its id was forgotten, changes nothing.
@@ -294,7 +305,8 @@ public struct ChatPictureExchange: Sendable {
         guard let answer = receiver.finish(assembled, shown: shown) else { return }
         owe(answer, to: assembled.key.senderIdHex)
         update(assembled.key) {
-            guard $0.state != .received else { return }
+            guard shown || $0.state != .received else { return }
+            if !shown { $0.length = 0 }
             $0.state = shown ? .received : .refused
             $0.picture = shown ? assembled.picture : nil
         }

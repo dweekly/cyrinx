@@ -205,21 +205,27 @@ object ChatJpeg {
         val size = Size(width = (s[3] shl 8) or s[4], height = (s[1] shl 8) or s[2])
         if (size.width !in 1..ChatPicture.MAX_SIDE || size.height !in 1..ChatPicture.MAX_SIDE) return null
         val ids = List(s[5]) { s[6 + 3 * it] }
-        val samplingIsPlain = (0 until s[5]).all { (s[7 + 3 * it] shr 4) in 1..2 && (s[7 + 3 * it] and 0x0F) in 1..2 }
+        val samplingIsPlain = (0 until s[5]).all { (s[7 + 3 * it] shr 4) in 1..2 && (s[7 + 3 * it] and 0x0F) in 1..2 && s[8 + 3 * it] <= 3 }
         return if (samplingIsPlain && ids.toSet().size == ids.size) Frame(size, ids) else null
     }
 
     /** One or more 8-bit tables of 64 values, each after its number. */
     private fun areQuantizationTables(s: IntArray): Boolean =
-        s.isNotEmpty() && s.size % 65 == 0 && (s.indices step 65).all { s[it] <= 3 }
+        s.isNotEmpty() && s.size % 65 == 0 && (s.indices step 65).all { start -> s[start] <= 3 && (start + 1..start + 64).none { s[it] == 0 } }
 
     /** One or more baseline tables: class and number, how many codes there are of each length, and a value
-     * for each code. */
+     * for each code. No length may have more codes than the shorter ones leave room for. */
     private fun areHuffmanTables(s: IntArray): Boolean {
         var position = 0
         do {
             if (s.size - position < 17 || s[position] shr 4 > 1 || s[position] and 0x0F > 1) return false
-            val codes = (position + 1..position + 16).sumOf { s[it] }
+            var codes = 0
+            var room = 1
+            for (index in position + 1..position + 16) {
+                codes += s[index]
+                room = 2 * room - s[index]
+                if (room < 0) return false
+            }
             position += 17 + codes
             if (codes !in 1..256 || position > s.size) return false
         } while (position < s.size)
@@ -229,7 +235,7 @@ object ChatJpeg {
     /** One scan with every component of the frame, in order, over the full baseline spectrum. */
     private fun isWholeScan(s: IntArray, components: List<Int>): Boolean {
         val count = components.size
-        return s.size == 4 + 2 * count && s[0] == count && components.indices.all { s[1 + 2 * it] == components[it] } &&
+        return s.size == 4 + 2 * count && s[0] == count && components.indices.all { s[1 + 2 * it] == components[it] && s[2 + 2 * it] and 0xEE == 0 } &&
             s[1 + 2 * count] == 0 && s[2 + 2 * count] == 63 && s[3 + 2 * count] == 0
     }
 

@@ -206,7 +206,7 @@ public enum ChatJPEG {
         let ids = (0..<Int(s[5])).map { s[6 + 3 * $0] }
         let samplingIsPlain = (0..<Int(s[5])).allSatisfy { index in
             let sampling = s[7 + 3 * index]
-            return (1...2).contains(sampling >> 4) && (1...2).contains(sampling & 0x0F)
+            return (1...2).contains(sampling >> 4) && (1...2).contains(sampling & 0x0F) && s[8 + 3 * index] <= 3
         }
         guard samplingIsPlain, Set(ids).count == ids.count else { return nil }
         return (width, height, ids)
@@ -214,16 +214,24 @@ public enum ChatJPEG {
 
     /// One or more 8-bit tables of 64 values, each after its number.
     private static func areQuantizationTables(_ s: [UInt8]) -> Bool {
-        !s.isEmpty && s.count % 65 == 0 && stride(from: 0, to: s.count, by: 65).allSatisfy { s[$0] <= 3 }
+        !s.isEmpty && s.count % 65 == 0 && stride(from: 0, to: s.count, by: 65).allSatisfy {
+                s[$0] <= 3 && !s[($0 + 1)...($0 + 64)].contains(0)
+            }
     }
 
     /// One or more baseline tables: class and number, how many codes there are of each length, and a
-    /// value for each code.
+    /// value for each code. No length may have more codes than the shorter ones leave room for.
     private static func areHuffmanTables(_ s: [UInt8]) -> Bool {
         var position = 0
         repeat {
             guard s.count - position >= 17, s[position] >> 4 <= 1, s[position] & 0x0F <= 1 else { return false }
-            let codes = s[(position + 1)...(position + 16)].reduce(0) { $0 + Int($1) }
+            let counts = s[(position + 1)...(position + 16)].map(Int.init)
+            let codes = counts.reduce(0, +)
+            var room = 1
+            for count in counts {
+                room = 2 * room - count
+                if room < 0 { return false }
+            }
             position += 17 + codes
             guard (1...256).contains(codes), position <= s.count else { return false }
         } while position < s.count
@@ -234,7 +242,7 @@ public enum ChatJPEG {
     private static func isWholeScan(_ s: [UInt8], of components: [UInt8]) -> Bool {
         let count = components.count
         guard count > 0, s.count == 4 + 2 * count, Int(s[0]) == count else { return false }
-        return (0..<count).allSatisfy { s[1 + 2 * $0] == components[$0] }
+        return (0..<count).allSatisfy { s[1 + 2 * $0] == components[$0] && s[2 + 2 * $0] & 0xEE == 0 }
             && s[1 + 2 * count] == 0 && s[2 + 2 * count] == 63 && s[3 + 2 * count] == 0
     }
 

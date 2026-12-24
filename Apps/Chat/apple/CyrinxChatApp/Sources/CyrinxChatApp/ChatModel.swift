@@ -194,6 +194,13 @@ public final class ChatModel {
     /// Ids of the messages that carry pictures, so that a late status is not taken for a stray one.
     var pictureMessageIds: [String] = []
     var pictureTurns: Task<Void, Never>?
+    /// How often some of the transport's events were lost.
+    private(set) var eventGaps = 0
+    private var handledEventGaps = 0
+    /// The person's messages that were unfinished when events were lost. Their ends may never come, so no
+    /// picture waits for them.
+    var maybeFinished: Set<Data> = []
+    private(set) var isTornDown = false
     let canDecodePicture: @Sendable (ChatPicture) -> Bool
 
     /// Test/tooling-only observability hook: total events `apply(_:)` has
@@ -268,6 +275,7 @@ public final class ChatModel {
     public func teardown() async {
         consumeTask?.cancel()
         consumeTask = nil
+        isTornDown = true
         pictureTurns?.cancel()
         await command { await transport.stop() }
     }
@@ -402,10 +410,12 @@ public final class ChatModel {
             let gap = Int64(event.eventSeq) - Int64(lastEventSeq) - 1
             if gap > 0 {
                 eventSeqGapDetected = true
-                pictures.eventsLost()
+                eventGaps += 1
             }
         }
         lastEventSeq = event.eventSeq
+        let gapsBefore = handledEventGaps
+        handledEventGaps = eventGaps
 
         switch event.kind {
         case .peerFound(let peer):
@@ -480,6 +490,8 @@ public final class ChatModel {
         }
 
         updatePictureConnection()
+        // Only now: this event may be the very end that a picture's message waits for.
+        if eventGaps > gapsBefore { reconcileAfterLostEvents() }
         takePictureTurns()
         recomputeBanner()
         recordTraceLineIfNeeded(eventSeq: event.eventSeq)

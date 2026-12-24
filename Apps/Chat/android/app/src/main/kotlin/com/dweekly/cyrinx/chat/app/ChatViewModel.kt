@@ -19,6 +19,7 @@ import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
 import com.dweekly.cyrinx.chat.toHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
@@ -167,7 +169,7 @@ class ChatViewModel(
             // path, but nothing depends on it actually doing anything.
             transportClient = transportClientOverride
             localPeerIdHex = overrideLocalPeerIdHex
-            ownedScope.launch { transportClientOverride.start() }
+            ownedScope.launch { pictures.command.withLock { transportClientOverride.start() } }
             ownedScope.launch { transportClientOverride.events.collect(::applyEvent) }
         } else if (config.simulated) {
             val pair = SimulatedChatPair.create(config.scenario, config.seed, ownedScope, timeSourceRef)
@@ -179,7 +181,7 @@ class ChatViewModel(
             // B represents "the other simulated device" and is never otherwise
             // exposed outside this class -- the design brief's product scope is
             // a single local device's view of one conversation.
-            ownedScope.launch { pair.clientA.start() }
+            ownedScope.launch { pictures.command.withLock { pair.clientA.start() } }
             ownedScope.launch { pair.clientB.start() }
             ownedScope.launch { pair.clientA.events.collect(::applyEvent) }
         } else if (liveTransportFactory != null) {
@@ -427,7 +429,7 @@ class ChatViewModel(
             transportClient = client
             launch { client.events.collect(::applyEvent) }
             try {
-                client.start()
+                pictures.command.withLock { client.start() }
             } catch (e: ChatTransportError) {
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
@@ -459,7 +461,8 @@ class ChatViewModel(
                     kotlinx.coroutines.delay(graceMs)
                     val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient } ?: return@launch
                     liveLog("chat live ended: in the background for ${graceMs / 1000} s")
-                    pictures.command.withLock { client.disconnect() }
+                    // Decided: coming back to the foreground no longer stops it.
+                    withContext(NonCancellable) { pictures.command.withLock { client.disconnect() } }
                 }
         }
     }

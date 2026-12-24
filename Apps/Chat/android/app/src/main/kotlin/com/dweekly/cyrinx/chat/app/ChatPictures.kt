@@ -11,6 +11,7 @@ import com.dweekly.cyrinx.chat.ChatPictureExchange
 import com.dweekly.cyrinx.chat.ChatPictureSender
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
+import com.dweekly.cyrinx.chat.toHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,7 +51,15 @@ internal class ChatPictures(
     private var lastEventSeq: Long? = null
 
     /** While a message is being accepted: how others ended, in case one of them is it. */
-    private var early: HashMap<String, Boolean>? = null
+    private var early: HashMap<String, Boolean?>? = null
+
+    /** How often some of the transport's events were lost. */
+    private var eventGaps = 0
+
+    /** The person's messages that were unfinished when events were lost. Their ends may never come, so no
+     * picture waits for them. */
+    private var maybeFinished = emptySet<String>()
+    private var hasFailed = false
 
     /** The connection as the last event told it. */
     private var connection: ChatConnectionState? = null
@@ -61,18 +70,28 @@ internal class ChatPictures(
     /** Takes what concerns pictures from [event]. True when the event is about nothing else. */
     fun handle(event: ChatEvent): Boolean {
         change {
-            if (lastEventSeq?.let { event.eventSeq > it + 1 } == true) exchange.eventsLost()
-            lastEventSeq = event.eventSeq
             if (event is ChatEvent.ConnectionChanged) connection = event.state
-            if (event is ChatEvent.ClientFailed) connection = null
+            if (event is ChatEvent.ClientFailed) hasFailed = true
             updateConnection()
         }
-        return handleMessage(event)
+        val isOnlyAboutAPicture = handleMessage(event)
+        change {
+            val someWereLost = lastEventSeq?.let { event.eventSeq > it + 1 } == true
+            lastEventSeq = event.eventSeq
+            // Only now: this event may be the very end that a picture's message waits for.
+            if (someWereLost) {
+                eventGaps += 1
+                maybeFinished = unfinishedMessages()
+                exchange.eventsLost()
+            }
+        }
+        return isOnlyAboutAPicture
     }
 
     /** Also when one connection has replaced another and the event that said so was lost. */
     private fun updateConnection() {
-        if (connection == ChatConnectionState.Connected || connection is ChatConnectionState.Degraded) {
+        val isUp = connection == ChatConnectionState.Connected || connection is ChatConnectionState.Degraded
+        if (isUp && !hasFailed) {
             (transport()?.connectedPeerIdHex ?: uiState.value.connectedPeerIdHex)?.let(exchange::connected)
         } else if (exchange.peer != null) {
             exchange.disconnected()
@@ -89,13 +108,13 @@ internal class ChatPictures(
                         is ChatMessageDisplayStatus.Failed -> false
                     }
                 change {
-                    // While a message of the exchange's is being accepted none of the person's is unfinished,
-                    // so a status under a new id is about it.
-                    val isEarly = early != null && event.messageIdHex !in ownIds
-                    if (delivered != null && !exchange.ended(event.messageIdHex, delivered) && isEarly) {
-                        early?.put(event.messageIdHex, delivered)
-                    }
-                    isEarly || event.messageIdHex in ownIds
+                    val id = event.messageIdHex
+                    if (delivered != null) exchange.ended(id, delivered)
+                    // A status under an unknown id is perhaps about the message now being accepted.
+                    val isEarly =
+                        early != null && id !in ownIds && uiState.value.messages.none { it.id.toHexString() == id }
+                    if (isEarly) early?.put(id, delivered ?: early?.get(id))
+                    isEarly || id in ownIds
                 }
             }
             is ChatEvent.MessageReceived ->
@@ -135,6 +154,13 @@ internal class ChatPictures(
         scope.launch { command.withLock { transport()?.cancelSend(message) } }
     }
 
+    private fun unfinishedMessages(): Set<String> =
+        uiState.value.messages
+            .filter {
+                it.direction == ChatMessage.Direction.OUTGOING &&
+                    (it.status == ChatMessageDisplayStatus.Queued || it.status == ChatMessageDisplayStatus.Transmitting)
+            }.mapTo(HashSet()) { it.id.toHexString() }
+
     private fun place() = uiState.value.let { ChatPictureExchange.Place(it.messages.size, it.messageGapNotices.size) }
 
     /** Changes the exchange, shows the result, and makes sure that its messages get their turns. */
@@ -162,13 +188,13 @@ internal class ChatPictures(
 
     private suspend fun sendNext() {
         val client = transport() ?: return
-        val personWaiting =
-            uiState.value.messages.any {
-                it.direction == ChatMessage.Direction.OUTGOING &&
-                    (it.status == ChatMessageDisplayStatus.Queued || it.status == ChatMessageDisplayStatus.Transmitting)
-            }
+        var gapsBefore = 0
         val next =
-            change { exchange.nextMessage(personWaiting, nowMs())?.also { early = HashMap() } } ?: return
+            change {
+                gapsBefore = eventGaps
+                val personWaiting = (unfinishedMessages() - maybeFinished).isNotEmpty()
+                exchange.nextMessage(personWaiting, nowMs())?.also { early = HashMap() }
+            } ?: return
         val id =
             try {
                 client.send(next.content, onlyTo = next.peerIdHex)
@@ -181,6 +207,8 @@ internal class ChatPictures(
             change {
                 val overtaken = early.orEmpty()
                 early = null
+                val strays = overtaken.keys.count { it != id }
+                if (strays > 0) uiState.update { it.copy(droppedStatusUpdates = it.droppedStatusUpdates + strays) }
                 if (id == null) {
                     exchange.turnedAway()
                     updateConnection()
@@ -190,6 +218,8 @@ internal class ChatPictures(
                     if (ownIds.size > MAX_OWN_IDS) ownIds.remove(ownIds.first())
                     val cancel = exchange.accepted(id)
                     overtaken[id]?.let { exchange.ended(id, it) }
+                    // The message's end may be among the lost events: without effect when it was not.
+                    if (eventGaps > gapsBefore) exchange.eventsLost()
                     cancel
                 }
             }

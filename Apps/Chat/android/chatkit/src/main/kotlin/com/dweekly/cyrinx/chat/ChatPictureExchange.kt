@@ -25,7 +25,13 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         /** The picture itself, once it may be shown. Null again when it is no longer kept. */
         val picture: ChatPicture? = null,
         val place: Place,
+        /** Tells it from another picture that its sender gives the same id. */
+        internal val digestHex: String = "",
     ) {
+        internal fun isSamePicture(part: ChatPicturePart) =
+            digestHex == part.digest.toHexString() && totalLength == part.totalLength &&
+                width == part.width && height == part.height
+
         sealed class State {
             data class Sending(val state: ChatPictureSender.State) : State()
 
@@ -150,7 +156,10 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
     }
 
     /** Starts over with the device that is connected now. */
-    fun sendToCurrentPeer(id: String) = change(id) { it.sendToCurrentPeer() }
+    fun sendToCurrentPeer(id: String) {
+        refusals.remove(id)
+        change(id) { it.sendToCurrentPeer() }
+    }
 
     /** The next message for the link, or null. Each one returned must be answered with [accepted] or
      * [turnedAway]. [personWaiting] is true while a message of the person's is unfinished. */
@@ -232,6 +241,11 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
             is ChatContent.PicturePart -> {
                 val part = content.part
                 val key = ChatPictureReceiver.Key(senderIdHex, part.pictureId)
+                // Another picture under the id of one in the list, after the receiver forgot that one,
+                // would take over its row. No honest sender uses an id twice.
+                val id = incomingRowId(key)
+                val known = rows.firstOrNull { it.id == id }
+                if (known != null && !known.isSamePicture(part)) return
                 val result = receiver.receive(part, senderIdHex)
                 result.answer?.let { owe(it, senderIdHex) }
                 result.evicted.forEach { evicted ->
@@ -241,12 +255,11 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
                 val refused = result.answer?.state == ChatPictureStatus.State.REFUSED
                 val assembled = result.assembled
                 if (result.held == null && assembled == null && !refused) return
-                val id = incomingRowId(key)
-                if (rows.none { it.id == id }) {
+                if (known == null) {
                     rows = rows +
                         Row(
                             id, ChatMessage.Direction.INCOMING, part.width, part.height, part.totalLength,
-                            state = Row.State.Receiving, place = place,
+                            state = Row.State.Receiving, place = place, digestHex = part.digest.toHexString(),
                         )
                 }
                 update(key) {
@@ -278,8 +291,8 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         owe(answer, assembled.key.senderIdHex)
         update(assembled.key) {
             when {
-                it.state == Row.State.Received -> it
                 shown -> it.copy(state = Row.State.Received, picture = assembled.picture)
+                it.state == Row.State.Received -> it
                 else -> it.copy(length = 0, state = Row.State.Refused)
             }
         }

@@ -16,6 +16,7 @@ import com.dweekly.cyrinx.chat.ChatScenario
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import com.dweekly.cyrinx.chat.ChatTransportError
 import com.dweekly.cyrinx.chat.hexToByteArray
+import com.dweekly.cyrinx.chat.toHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -54,6 +55,20 @@ class ChatPicturesTest {
         var overlaps = 0
         private var isBusy = false
 
+        /** Runs while a message is being taken, before its id is known. */
+        var whileTaking: (suspend () -> Unit)? = null
+
+        /** True when nothing more is said of messages after they are taken. */
+        var isSilent = false
+
+        /** Loses the next event. */
+        fun loseEvent() {
+            seq += 1
+        }
+
+        fun status(messageId: String, status: ChatMessageDisplayStatus) =
+            emit(ChatEvent.MessageStatusChanged(seq++, messageId, status))
+
         /** Takes a moment, as a real command can. */
         private suspend fun <T> command(body: suspend () -> T): T {
             if (isBusy) overlaps += 1
@@ -91,6 +106,10 @@ class ChatPicturesTest {
 
         override suspend fun send(content: ChatContent, onlyTo: String): String {
             if (connectedPeerIdHex != onlyTo) throw ChatTransportError("A different device is connected now.")
+            whileTaking?.let {
+                whileTaking = null
+                it()
+            }
             return send(content)
         }
 
@@ -99,7 +118,7 @@ class ChatPicturesTest {
             counter += 1
             val messageId = id + "%024x".format(counter)
             emit(ChatEvent.MessageStatusChanged(seq++, messageId, ChatMessageDisplayStatus.Queued))
-            queue.send(messageId to content)
+            if (!isSilent) queue.send(messageId to content)
             return messageId
         }
 
@@ -242,6 +261,65 @@ class ChatPicturesTest {
         val messages = pair.a.uiState.value.messages
         assertEquals(listOf("one", "two"), messages.map { it.body })
         assertEquals(listOf(2L, 3L), messages.map { it.sequence })
+    }
+
+    @Test
+    fun aTextThatEndsWhileAnAnswerIsBeingTakenIsStillDelivered() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        pair.transportB.isSilent = true
+        pair.b.sendMessage("hello")
+        advanceTimeBy(10)
+        pair.transportB.isSilent = false
+        val text = pair.b.uiState.value.messages.single()
+        // The next message is the answer to the picture: it does not wait for the text.
+        pair.transportB.whileTaking = {
+            pair.transportB.status(text.id.toHexString(), ChatMessageDisplayStatus.Delivered)
+            delay(10)
+        }
+        pair.a.sendPicture(picture(), "bbbbbbbb")
+        advanceTimeBy(10_000)
+        assertTrue(pair.transportB.sent.last() is ChatContent.PictureStatus)
+        assertEquals(ChatMessageDisplayStatus.Delivered, pair.b.uiState.value.messages.single().status)
+        assertEquals(0, pair.b.uiState.value.droppedStatusUpdates)
+        assertEquals(Row.State.Sending(ChatPictureSender.State.CONFIRMED), row(pair.a).state)
+    }
+
+    @Test
+    fun aTextWhoseEndWasLostDoesNotHoldUpPictures() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        pair.transportA.isSilent = true
+        pair.a.sendMessage("hello")
+        advanceTimeBy(10)
+        pair.transportA.isSilent = false
+        pair.a.sendPicture(picture(), "bbbbbbbb")
+        advanceTimeBy(5_000)
+        // The text may still be on its way, so the picture waits.
+        assertEquals(1, pair.transportA.sent.size)
+        pair.transportA.loseEvent()
+        pair.transportA.connection(ChatConnectionState.Connected)
+        advanceTimeBy(10_000)
+        assertEquals(Row.State.Sending(ChatPictureSender.State.CONFIRMED), row(pair.a).state)
+    }
+
+    @Test
+    fun eventsLostWhileAPartIsBeingTakenStopThePictureInsteadOfBlockingIt() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        pair.transportA.isSilent = true
+        pair.transportA.whileTaking = {
+            pair.transportA.loseEvent()
+            pair.transportA.connection(ChatConnectionState.Connected)
+            delay(10)
+        }
+        pair.a.sendPicture(picture(), "bbbbbbbb")
+        advanceTimeBy(1_000)
+        assertEquals(Row.State.Sending(ChatPictureSender.State.STALLED), row(pair.a).state)
+        pair.transportA.isSilent = false
+        pair.a.resumePicture(row(pair.a).id)
+        advanceTimeBy(10_000)
+        assertEquals(Row.State.Sending(ChatPictureSender.State.CONFIRMED), row(pair.a).state)
     }
 
     @Test

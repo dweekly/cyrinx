@@ -113,6 +113,8 @@ class ChatPictureTest {
         assertTrue(passes(0xDB, 3, *ones(64)))
         assertFalse(passes(0xDB))
         assertFalse(passes(0xDB, 3, *ones(63)))
+        // A zero in the table.
+        assertFalse(passes(0xDB, 3, *ones(63), 0))
         // A table number over 3, and a 16-bit table.
         assertFalse(passes(0xDB, 4, *ones(64)))
         assertFalse(passes(0xDB, 0x10, *ones(128)))
@@ -121,6 +123,8 @@ class ChatPictureTest {
         assertFalse(passes(0xC4))
         assertFalse(passes(0xC4, 0x11, *counts))
         assertFalse(passes(0xC4, 0x11, *counts, 5, 6))
+        // Three codes of one bit.
+        assertFalse(passes(0xC4, 0x11, 3, *IntArray(15), 1, 2, 3))
         assertFalse(passes(0xC4, 0x21, *counts, 5))
         assertFalse(passes(0xC4, 0x02, *counts, 5))
         assertFalse(passes(0xC4, 0x11, *IntArray(16)))

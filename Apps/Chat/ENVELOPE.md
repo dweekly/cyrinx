@@ -463,7 +463,8 @@ three parts and 283 as twelve. Half a turn from a phone, two of its frames, hold
 
 - appends a part only if its `offset` is the number of bytes it holds, and drops
   every other part, answering how many it holds (§13);
-- drops a part whose digest, total, width or height differs from the first one's;
+- drops a part whose digest, total, width or height differs from the first one's, or
+  from those of a picture in the conversation under the same sender and id;
 - keeps at most 4 unfinished pictures and 256 KiB of them, and throws away the one
   that has waited longest;
 - remembers the last 64 finished pictures, so that a repeated part gets the same
@@ -471,7 +472,8 @@ three parts and 283 as twelve. Half a turn from a phone, two of its frames, hold
 
 **The plain JPEG form.** When the last byte is there, the receiver checks the
 digest, then walks the file itself before any system decoder sees it. It accepts a
-start marker; well-formed 8-bit quantization tables and baseline Huffman tables, a
+start marker; 8-bit quantization tables without zeros and baseline Huffman tables
+whose code lengths are possible, a
 restart interval, and exactly one
 baseline frame (8 bits, 1 or 3 components, sampling factors 1 or 2) of the stated
 size; one scan with every component; and an end marker as the last two bytes. It
@@ -506,8 +508,9 @@ what its link has taken, and `complete` only with the picture's own length.
 - With no answer 60 seconds after the last part, the sender sends that part again,
   which makes the receiver answer. After two of those it shows "Sent, not
   confirmed". A small picture sent to an app from before this kind existed ends that
-  way. A part of over 4,096 bytes may not get even a receipt there, because the live
-  link of those apps took no longer message; the picture then says "Interrupted".
+  way. A part with more than 4,001 bytes of data may not get even a receipt there: the
+  live link of those apps took no message over 4,096 bytes, and the picture then says
+  "Interrupted".
 - A picture is for the device that was connected when the person began to choose it.
 - After a lost connection, the same device goes on where it stopped. A different
   device gets nothing until the person agrees, and then the whole picture.

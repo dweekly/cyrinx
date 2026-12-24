@@ -258,6 +258,46 @@ class ChatPictureExchangeTest {
     }
 
     @Test
+    fun anIdUsedTwiceDoesNotTakeOverARow() {
+        fun arrives(id: Int, padding: Int) {
+            val whole = picture(id, padding)
+            val part = ChatPicturePart(whole.id, whole.digest, whole.data.size, 0, 16, 12, whole.data)
+            b.exchange.received(ChatContent.PicturePart(part), a.id, ChatPictureExchange.Place(0))
+            b.exchange.nextUndecoded()?.let { b.exchange.decoded(it, true) }
+        }
+        arrives(1, 0)
+        // Enough others for the receiver to forget the first.
+        for (id in 2..ChatPictureReceiver.MAX_FINISHED + 2) arrives(id, 0)
+        while (b.exchange.nextMessage(false, 0) != null) {
+            b.exchange.accepted("x")
+            b.exchange.ended("x", true)
+        }
+        fun rows() = b.exchange.rows.map { it.copy(picture = null) }
+        val before = rows()
+        arrives(1, 10)
+        assertEquals(before, rows())
+        assertFalse(b.exchange.isActive)
+        // The same picture again is confirmed again, without a second row.
+        arrives(1, 0)
+        assertEquals(before, rows())
+        assertTrue(b.exchange.isActive)
+    }
+
+    @Test
+    fun anotherDeviceGetsAFreshCountOfRefusals() {
+        assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
+        repeat(ChatPictureExchange.MAX_REFUSALS - 1) {
+            assertNotNull(a.exchange.nextMessage(false, 0))
+            a.exchange.turnedAway()
+        }
+        a.exchange.connected("cccccccc")
+        a.exchange.sendToCurrentPeer(a.exchange.rows[0].id)
+        assertEquals("cccccccc", a.exchange.nextMessage(false, 0)?.peerIdHex)
+        a.exchange.turnedAway()
+        assertEquals(sending(ChatPictureSender.State.SENDING), a.state())
+    }
+
+    @Test
     fun metadataIsStrippedBeforeSending() {
         fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
         val plain = picture(padding = 0).data

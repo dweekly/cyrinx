@@ -43,6 +43,10 @@ struct ChatModelPictureTests {
         /// Commands that began while another was running, which no transport allows.
         private(set) var overlaps = 0
         private var isBusy = false
+        /// Runs while a message is being taken, before its id is known.
+        var whileTaking: (() async -> Void)?
+        /// What happens to messages: nothing more after they are taken, when true.
+        var isSilent = false
 
         init(id: String, peer: String) {
             self.id = id
@@ -63,8 +67,12 @@ struct ChatModelPictureTests {
         func send(content: ChatContent) async throws -> String { await command { accept(content) } }
         func send(content: ChatContent, onlyTo peerIdHex: String) async throws -> String {
             guard connectedPeerIdHex == peerIdHex else { throw ChatSimulatedTransportError.notConnected }
+            await whileTaking?()
             return await command { accept(content) }
         }
+
+        /// Loses the next event.
+        func loseEvent() { seq += 1 }
 
         /// The connection is now with `peer`, although no event has said so yet.
         func becomeConnected(to peer: String) { self.peer.value = peer }
@@ -82,6 +90,7 @@ struct ChatModelPictureTests {
             sent.append(content)
             let messageId = id + String(format: "%024x", sent.count)
             emit(.messageStatusChanged(messageIdHex: messageId, status: .queued))
+            if isSilent { return messageId }
             let previous = line
             line = Task {
                 await previous?.value
@@ -225,6 +234,57 @@ struct ChatModelPictureTests {
         #expect(two.transportA.cancelled.count == 1)
         #expect(Set(two.a.messages.map(\.body)) == ["one", "two"])
         #expect(two.a.messages.map(\.sequence) == [2, 3])
+    }
+
+    @Test("a text whose end was lost does not hold up pictures")
+    func textEndLost() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        two.transportA.isSilent = true
+        await two.a.send("hello")
+        two.transportA.isSilent = false
+        two.a.sendPicture(picture(), to: two.transportB.id)
+        try await Task.sleep(for: .milliseconds(300))
+        // The text may still be on its way, so the picture waits.
+        #expect(two.transportA.sent.count == 1)
+        two.transportA.loseEvent()
+        two.transportA.emit(.connectionChanged(.connected))
+        await wait { two.a.pictures.rows[0].state == .sending(.confirmed) }
+        #expect(two.a.pictures.rows[0].state == .sending(.confirmed))
+    }
+
+    @Test("events lost while a part is being taken stop the picture instead of blocking it")
+    func partEndLost() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        two.transportA.isSilent = true
+        two.transportA.whileTaking = { [weak transport = two.transportA, weak model = two.a] in
+            transport?.whileTaking = nil
+            transport?.loseEvent()
+            transport?.emit(.connectionChanged(.connected))
+            while model?.eventGaps == 0 { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        two.a.sendPicture(picture(), to: two.transportB.id)
+        await wait { two.a.pictures.rows[0].state == .sending(.stalled) }
+        #expect(two.a.pictures.rows[0].state == .sending(.stalled))
+        two.transportA.isSilent = false
+        two.a.resumePicture(two.a.pictures.rows[0].id)
+        await wait { two.a.pictures.rows[0].state == .sending(.confirmed) }
+        #expect(two.a.pictures.rows[0].state == .sending(.confirmed))
+    }
+
+    @Test("a model that is torn down sends nothing more, also when a part waits for its turn")
+    func tornDown() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        async let slow: Void = two.a.command { try? await Task.sleep(for: .milliseconds(300)) }
+        try await Task.sleep(for: .milliseconds(20))
+        two.a.sendPicture(picture(), to: two.transportB.id)
+        try await Task.sleep(for: .milliseconds(50))
+        await two.a.teardown()
+        _ = await slow
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(two.transportA.sent.isEmpty)
     }
 
     @Test("a caption and a picture at one position keep the order they came in")

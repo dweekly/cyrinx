@@ -63,6 +63,7 @@ extension ChatModel {
         case .text, .contact: return false
         case .picturePart, .pictureStatus: break
         }
+        updatePictureConnection()
         pictures.received(message.content, from: message.senderPeerIdHex, at: picturePlace)
         decodeNextPicture()
         return true
@@ -97,7 +98,7 @@ extension ChatModel {
 
     /// Offers the exchange's messages to the link for as long as there may be one.
     func takePictureTurns() {
-        guard pictureTurns == nil, pictures.isActive else { return }
+        guard !isTornDown, pictureTurns == nil, pictures.isActive else { return }
         pictureTurns = Task { [weak self] in
             while !Task.isCancelled, let self, self.pictures.isActive {
                 await self.sendNextPictureMessage()
@@ -113,10 +114,21 @@ extension ChatModel {
         await command { await offerNextPictureMessage() }
     }
 
+    private var unfinishedMessages: [ChatMessage] {
+        messages.filter { $0.direction == .outgoing && ($0.status == .queued || $0.status == .transmitting) }
+    }
+
+    /// Some of the transport's events are gone, perhaps the end of a message that something waits for.
+    func reconcileAfterLostEvents() {
+        maybeFinished = Set(unfinishedMessages.map(\.id))
+        pictures.eventsLost()
+    }
+
     private func offerNextPictureMessage() async {
-        let personWaiting = messages.contains {
-            $0.direction == .outgoing && ($0.status == .queued || $0.status == .transmitting)
-        }
+        // The model may have been torn down while this waited for its turn.
+        guard !Task.isCancelled else { return }
+        let personWaiting = unfinishedMessages.contains { !maybeFinished.contains($0.id) }
+        let gapsBefore = eventGaps
         let nowMs = Int64(ProcessInfo.processInfo.systemUptime * 1_000)
         guard let next = pictures.nextMessage(personWaiting: personWaiting, nowMs: nowMs) else { return }
         beginSend()
@@ -131,6 +143,8 @@ extension ChatModel {
         if pictureMessageIds.count > 64 { pictureMessageIds.removeFirst() }
         let isUnwanted = pictures.accepted(messageIdHex: id)
         if let status = earlyStatuses.removeValue(forKey: id) { _ = updatePictureMessage(id, status) }
+        // The message's end may be among the lost events: without effect when it was not.
+        if eventGaps > gapsBefore { pictures.eventsLost() }
         if isUnwanted { await transport.cancelSend(messageIdHex: id) }
     }
 }
