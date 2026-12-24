@@ -1,12 +1,21 @@
 import CCyrinx
 
-/// One complete PCM frame encoded or decoded by the versioned C batch PHY.
+/// Turns one frame of bytes into sound samples, and a finished recording of one frame back into bytes.
+///
+/// Choose a ``Profile``, the same one at both ends, then call `encode(_:profile:)` or
+/// `decode(primary:secondary:profile:)`. Playing, recording and retrying are the caller's work. To
+/// decode while recording, use ``StreamReceiver``. The signal processing is in C (`cyrinx_batch.h`).
 public enum BatchPHY {
     public enum Failure: Error {
+        /// A payload of the wrong length, or a channel description or profile the C code refused.
         case invalidArgument
+        /// No registered profile has that ID.
         case profileNotFound
         case bufferTooSmall
+        /// The recording could not be decoded at all. The metrics hold what was learned. A recording
+        /// that decodes with damaged blocks does not throw; check `Decoded.blockValidity`.
         case decodeFailed(Metrics)
+        /// Another C status, unchanged.
         case status(Int32)
     }
 
@@ -18,7 +27,9 @@ public enum BatchPHY {
     /// clock-corrected receiver; see docs/DESK_PROFILES.md.
     public struct Profile: Sendable {
         let raw: cyrinx_profile_v2_t
+        /// Length of one frame in samples.
         public let frameSampleCount: Int
+        /// Data bytes in one frame.
         public let payloadByteCount: Int
         /// Bytes in one payload block. Block `i` occupies `i * blockByteCount` onward in a payload.
         public static let blockByteCount = Int(CYRINX_BULK_CRC_BLOCK)
@@ -98,17 +109,28 @@ public enum BatchPHY {
         }
 
         public var id: UInt32 { raw.id }
+        /// A fingerprint of the profile's settings. Two devices whose fingerprints match use the same
+        /// signal format.
         public var identitySHA256: [UInt8] { withUnsafeBytes(of: raw.identity_sha256) { Array($0) } }
+        /// How far the profile has been tested: 0 kept for compatibility, 1 qualified, 2 experimental,
+        /// 3 used only in tests (`CYRINX_CLASSIFICATION_*`). It is not part of the fingerprint.
         public var classification: UInt32 { raw.classification }
+        /// Codes 0 to 4 mean that each data tone carries 1, 2, 4, 6 or 8 bits per symbol
+        /// (`CYRINX_MODULATION_*`).
         public var modulation: UInt32 { raw.modulation }
+        /// Error-correction rate: codes 0 to 3 mean 1/2, 2/3, 3/4 and 5/6 (`CYRINX_CODE_RATE_*`).
         public var codeRate: UInt32 { raw.code_rate }
         public var lowFrequencyHz: Double { raw.low_frequency_hz }
         public var highFrequencyHz: Double { raw.high_frequency_hz }
         public var fftSize: UInt32 { raw.fft_size }
+        /// Guard before each symbol, in samples. It reduces interference from echoes of the symbol
+        /// before.
         public var cyclicPrefix: UInt32 { raw.cyclic_prefix }
         public var sampleRate: UInt32 { raw.sample_rate }
+        /// One tone in this many is a pilot, a known pattern used to measure the room.
         public var pilotEvery: UInt32 { raw.pilot_every }
         public var symbolCount: UInt32 { raw.symbol_count }
+        /// Blocks in one frame, each with its own checksum.
         public var blockCount: UInt32 { raw.block_count }
         public var amplitude: Double { raw.amplitude }
         public var clipSigma: Double { raw.clip_sigma }
@@ -126,10 +148,13 @@ public enum BatchPHY {
         }
     }
 
-    /// A logical microphone channel in owned planar or interleaved PCM.
+    /// One microphone's samples. For interleaved stereo pass the same array twice, with `stride` 2 and
+    /// `firstSample` 0 and 1.
     public struct Channel: Sendable {
         public let samples: [Float]
+        /// Index in `samples` of this channel's first sample.
         public let firstSample: UInt64
+        /// Distance in `samples` between this channel's consecutive samples; at least 1.
         public let stride: UInt32
 
         public init(_ samples: [Float], firstSample: UInt64 = 0, stride: UInt32 = 1) {
@@ -161,9 +186,15 @@ public enum BatchPHY {
         public var profileIdentitySHA256: [UInt8] {
             withUnsafeBytes(of: raw.profile_identity_sha256) { Array($0) }
         }
+        /// Which microphones decoding used: 0 the first alone, 1 both combined
+        /// (`CYRINX_BULK_DIVERSITY_*`).
         public var selectedReceiver: UInt32 { raw.selected_receiver }
+        /// Why, for example that combining did not improve the pilot tones enough
+        /// (`CYRINX_BULK_AUTO_REASON_*`).
         public var selectionReason: UInt32 { raw.selection_reason }
         public var blocksTotal: UInt32 { raw.blocks_total }
+        /// After decoding, the blocks whose checksum matched. After encoding, simply the number of
+        /// blocks made: it says nothing about reception.
         public var blocksOK: UInt32 { raw.blocks_ok }
         public var blockValidityRequired: UInt32 { raw.block_validity_required }
         public var payloadBytesRequired: UInt64 { raw.payload_bytes_required }
@@ -171,8 +202,13 @@ public enum BatchPHY {
         public var logicalSamplesDecoded: UInt64 { raw.logical_samples_decoded }
         public var payloadBytesProduced: UInt64 { raw.payload_bytes_produced }
         public var samplesProduced: UInt64 { raw.samples_produced }
+        /// Input samples at or above 0.999 in magnitude, over all channels. Any at all suggests the
+        /// microphone was overloaded.
         public var clippingEvidence: UInt32 { raw.clipping_evidence }
+        /// Samples that were not finite numbers.
         public var nonfiniteEvidence: UInt32 { raw.nonfinite_evidence }
+        /// Error vector magnitude as a fraction: how far the received pilot tones, whose values are
+        /// known, landed from where they should.
         public var evmRMS: Double { raw.evm_rms }
         public var primaryHoldoutPilotRMS: Double { raw.primary_holdout_pilot_rms }
         public var mrcHoldoutPilotRMS: Double { raw.mrc_holdout_pilot_rms }
@@ -215,6 +251,18 @@ public enum BatchPHY {
         return Encoded(samples: samples, metrics: Metrics(result))
     }
 
+    /// Decodes one frame from a finished recording.
+    ///
+    /// Damaged blocks do not throw. Use only the blocks of `payload` whose entry in `blockValidity`
+    /// is 1. A wrong profile can show as no valid block or as an error; nothing says that the profile
+    /// was the cause.
+    ///
+    /// - Parameters:
+    ///   - primary: The microphone used to find the frame.
+    ///   - secondary: A second microphone of the same recording, sample for sample. The receiver uses
+    ///     the length both have, and combines the two only when that lowers the error on the pilot
+    ///     tones by more than 5 percent.
+    ///   - profile: The profile the frame was sent with.
     public static func decode(primary: Channel, secondary: Channel? = nil, profile: Profile) throws -> Decoded
     {
         var raw = profile.raw
