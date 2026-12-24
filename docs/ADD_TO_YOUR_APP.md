@@ -46,9 +46,24 @@ be slower. Times with real sound have not been measured for a picture. Try a siz
 
 Much of the wait is not the message: a contact card needs only 8 seconds of sound. The devices take turns, and
 today every "your turn" and "got it" is a
-sound of about 4 seconds, however little it says. A [0.6-second version](https://github.com/dweekly/cyrinx/pull/272)
-is being tested. The desk formats also carry less than the benchmark one, partly because they have long guard
-times for echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
+sound of about 4 seconds, however little it says. The desk formats also carry less than the benchmark
+one, partly because they have long guard times for echoes: at most about 21 kbps from the Mac and 5 kbps from
+a phone.
+
+A faster way to send short texts is in the library, but **off by default**, so the example does not use it.
+"Your turn" and "got it" shrink to under a second, and a text of up to 238 bytes travels in one 1.15-second
+sound. This was measured with real sound on 2026-12-24, between two phones lying still in one quiet garage:
+
+| Median (range), in seconds | Default settings, 6 starts | Faster setting, 12 starts |
+|---|---|---|
+| One 40-byte text, from sending to confirmed | 26 (19 to 38) | 5.3 (4.4 to 6.3) |
+| From starting the second phone until a text each way is confirmed | 58 (53 to 64) | 19 (12 to 51) |
+
+Every start in that trial passed. It has not been tried with a Mac, in another room or with moving devices.
+Longer messages and pictures still travel in the longer sounds; only the answers around them get shorter, and
+that has been simulated but not measured with real sound. Both devices must use the same setting, because
+nothing is negotiated. [Live link](LIVE_LINK.md#bearer-mapping-and-airtime) explains it, under
+`bearer` and `control_geometry` (`bearerMfsk` and `geometry` on Android).
 
 `SoundLink.swift` accepts messages of up to 4,096 bytes. For a picture, raise `maxMessageBytes` on both
 devices, to at most 65,536.
