@@ -363,4 +363,58 @@ extension CyrinxSessionTextTests {
         let after = link.air.frames.filter { $0.start >= sent.at }.map { wireType($0.bytes) }
         #expect(after.prefix(4) == [11, 11, 4, 11] || after.prefix(4) == [11, 4, 11, 6])
     }
+
+    @Test("A receipt it owes neither goes out with the text nor holds the text back")
+    func speaksUpOwingAReceipt() throws {
+        let link = try speakingLink(seed: 16)
+        let air = link.air
+        let node = try quietThenSend(link, [1]).node
+        link.run(until: air.now + 60_000) { link.settled }
+        // The peer's text is slow to decode: it arrives while the return to the turn after it plays.
+        air.deliveryOverride = { index, _ in
+            let frame = air.frames[index]
+            guard frame.sender != node, wireType(frame.bytes) == 11 else { return nil }
+            return (frame.end + 1_700, false)
+        }
+        defer { air.deliveryOverride = { _, _ in nil } }
+        let returns = frames(link, type: 6).count
+        link.send(1 - node, [2], reliable: true)
+        var owing = false
+        link.run(until: air.now + 60_000) {
+            guard frames(link, type: 6).count > returns, let back = frames(link, type: 6).last,
+                back.start < air.now, air.now < back.end
+            else { return false }
+            owing = link.nodes[node].transfers().contains { $0.outcome == CYRINX_SESSION_OUTCOME_RECEIVED }
+            return owing
+        }
+        // Nor does it hear the peer again until it has spoken.
+        let at = air.now
+        air.dropFrame = { from, _, _ in
+            from != node && !air.frames.contains { $0.sender == node && $0.start >= at }
+        }
+        let sent = link.send(node, [3], reliable: true).handle
+        link.run(until: at + 60_000) { link.settled }
+        let after = air.frames.filter { $0.sender == node && $0.start >= at }.map { wireType($0.bytes) }
+        #expect(owing && link.transfer(node, sent)?.outcome == confirmed)
+        #expect(after.first == 11 && link.claimed[1 - node] == [[1], [3]] && link.claimed[node] == [[2]])
+    }
+
+    @Test("Sound that does not decode, heard while it speaks up, puts the second try off")
+    func hearsSoundWhileSpeakingUp() throws {
+        let link = try speakingLink(seed: 14)
+        let sent = try quietThenSend(link, [5])
+        link.air.dropFrame = { _, _, _ in true }  // so no grant gives it a turn
+        link.run(until: sent.at + 100) { false }
+        let first = try #require(link.air.frames.last)
+        let airtime: UInt64 = 8_000
+        let epoch = link.nodes[sent.node].snapshot().epoch
+        link.air.command(sent.node, CYRINX_SESSION_INPUT_CONTROL_RECEIVED) {
+            $0.epoch = epoch
+            $0.arg0 = UInt32(airtime)
+        }
+        let until = link.air.now + airtime
+        link.run(until: until + 30_000) { self.frames(link, type: 11).count > 1 }
+        let second = try #require(frames(link, type: 11).last)
+        #expect(wireType(first.bytes) == 11 && second.start > until)
+    }
 }

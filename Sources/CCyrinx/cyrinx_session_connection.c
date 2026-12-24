@@ -935,6 +935,16 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
            session_transfer_pending(session);
 }
 
+/* `wait` from now, or later when sound is still being heard: as channel_heard
+ * puts it off, by one answer after that sound. */
+static uint64_t floor_after(const cyrinx_session_engine_t *session, uint64_t wait) {
+    uint64_t from = session_add_ticks(session->now, wait);
+    uint64_t quiet = session->busy_until > session->now
+                         ? session_add_ticks(session->busy_until, session_answer_ticks(session))
+                         : 0u;
+    return quiet > from ? quiet : from;
+}
+
 /* A turn nobody lent, for one text and nothing else. Begins in the timer, whose
  * commit carries the message's change of state. */
 static void take_floor(cyrinx_session_engine_t *session) {
@@ -975,7 +985,7 @@ static void pump_floor(cyrinx_session_engine_t *session) {
     /* Once more if no answer comes. A peer heard meanwhile (speak_ups is 0)
      * has the turn, and closed this until the next idle return. */
     bool again = conn->speak_ups > 0 && conn->speak_ups < MAX_SPEAK_UPS;
-    conn->floor_from = again ? session_add_ticks(session->now, session_answer_ticks(session)) : 0;
+    conn->floor_from = again ? floor_after(session, session_answer_ticks(session)) : 0;
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
@@ -1108,7 +1118,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
                     (conn->returned_idle || conn->speak_ups > 0) && conn->speak_ups < MAX_SPEAK_UPS;
         uint64_t wait =
             conn->speak_ups > 0 ? session_answer_ticks(session) : session->turn_latency_ticks / 2u;
-        conn->floor_from = open ? session_add_ticks(session->now, wait) : 0;
+        conn->floor_from = open ? floor_after(session, wait) : 0;
     } else if (message == SESSION_WIRE_GRANT && conn->turn == CYRINX_SESSION_TURN_REMOTE) {
         /* The responder's lease began when it decoded the grant (by now +
          * latency) and its return ends inside the lease; the return is

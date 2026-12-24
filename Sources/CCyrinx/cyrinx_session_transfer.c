@@ -369,7 +369,8 @@ static uint32_t ack_fragments(const session_messages_t *msg);
 static uint64_t plan_budget(const cyrinx_session_engine_t *session) {
     const session_messages_t *msg = &session->msg;
     uint64_t budget = turn_budget(session);
-    bool owes = msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
+    /* A turn nobody lent sends no acknowledgement (pump_floor). */
+    bool owes = !session->conn.spoke_up && msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
     uint64_t owed = owes ? (uint64_t)ack_fragments(msg) * session->control_airtime_ticks : 0u;
     return budget > owed ? budget - owed : 0u;
 }
@@ -406,6 +407,9 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         /* A frame still on the air (a cancelled message's, say) uses the
          * turn until its TX_DONE, which plans again with what is left. */
         return;
+    }
+    if (session->conn.spoke_up && msg->turn_frames > 0) {
+        return; /* a turn nobody lent is over after one text, even a cancelled one's */
     }
     uint64_t budget = plan_budget(session);
     for (;;) {
