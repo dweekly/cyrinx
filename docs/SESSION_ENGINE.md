@@ -316,6 +316,24 @@ zero). Connection ids are unique within an epoch.
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.
+- **A lost grant or return.** Where this endpoint speaks up, an initiator also
+  notices sooner that a turn it lent will not come back. A responder answers as
+  soon as it has read the grant, so after `turn_latency_ticks` without a sound the
+  initiator takes the turn back, not after the whole lease. It waits one answer
+  time (`control_airtime_ticks` more) when that happens twice in a row, so that a
+  slow device is not talked over each time, and after bulk frames, which take
+  longer to decode. Each sound it hears, read or not, puts the moment off to one
+  answer time after that sound, never past the lease's own limit above. So the
+  host must report sound as soon as it senses it, as the live link does.
+  The two may now speak at once here too: a responder can have been held up. The
+  usual repeats then apply, but a best-effort message may be lost. Until the
+  lease's own limit has passed or a return has come, the initiator sends no
+  acknowledgement that lists missing parts, because the responder may still be
+  sending them; and a responder lent a turn it is still using goes on with its
+  plan. In simulation with one sound in ten lost and both sides sending 40-byte
+  texts at random times, the mean time from send to receipt fell from 9.1 to 5.6
+  seconds and the slowest tenth from 16.4 to 13.0 (216 texts); for 2,000 bytes the
+  mean fell from 24.5 to 16.1 seconds (144 messages).
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
   expired connection. A responder keeps the association it adopted until it

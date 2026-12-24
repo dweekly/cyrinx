@@ -96,10 +96,10 @@ typedef enum {
     CYRINX_SESSION_REASON_INTEGRITY = 39,          /* inbound: every block arrived, digest wrong */
     CYRINX_SESSION_REASON_CONNECTION_ENDED = 40,   /* the connection closed or failed first */
     CYRINX_SESSION_REASON_RETRIES_EXHAUSTED = 41,  /* reliable: max_rounds without a receipt */
-    CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,     /* reliable: the peer's mailbox was full */
-    CYRINX_SESSION_REASON_PROFILE_INVALID = 43,    /* block size or frame capacity out of range */
-    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44,   /* CLAIM: the output cannot hold the message */
-    CYRINX_SESSION_REASON_BLOCK_CONFLICT = 45,     /* inbound: a held block arrived again with other bytes */
+    CYRINX_SESSION_REASON_REMOTE_REFUSED = 42,   /* reliable: the peer gave it up: full mailbox, or stalled */
+    CYRINX_SESSION_REASON_PROFILE_INVALID = 43,  /* block size or frame capacity out of range */
+    CYRINX_SESSION_REASON_BUFFER_TOO_SMALL = 44, /* CLAIM: the output cannot hold the message */
+    CYRINX_SESSION_REASON_BLOCK_CONFLICT = 45,   /* inbound: a held block arrived again with other bytes */
     /* Connections (C3-18): */
     CYRINX_SESSION_REASON_TIMING_INCOMPATIBLE = 46, /* the leader's longest lease is shorter than the
                                                        follower's return time */
@@ -128,7 +128,9 @@ typedef struct cyrinx_session_allocator {
 #define CYRINX_SESSION_ACCEPT_INBOUND 1u /* answer association requests from discovered peers */
 /* Set it on both endpoints, with short texts only: once the connection is
  * quiet, the responder sends without waiting for a grant. Quicker, but the two
- * can now and then speak at once; the frames lost that way are sent again
+ * can now and then speak at once; the frames lost that way are sent again. The
+ * initiator also takes back a turn that nobody uses, so a host must report
+ * sound it senses but cannot read yet, as an empty CONTROL_RECEIVED
  * (docs/SESSION_ENGINE.md, "Speaking up"). */
 #define CYRINX_SESSION_SPEAK_UP 2u
 /* Send a receipt, a short text and the change of turn in one control frame

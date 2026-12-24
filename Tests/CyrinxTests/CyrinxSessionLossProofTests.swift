@@ -40,11 +40,15 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
     /// One message, by default of one-block frames, from `sender`, run until it ends.
     private func send(
         from sender: Int, segments: Int = 1, geometry: BulkGeometry = oneBlock, rounds: UInt32,
-        receiverTimeout: UInt64 = 90_000, seed: UInt64 = 190,
+        receiverTimeout: UInt64 = 90_000, seed: UInt64 = 190, speaking: Bool = false,
         _ setUp: (MessageLink) -> Void
     ) throws -> Ending {
         let link = try MessageLink(seed: seed) { node, config in
             config.max_rounds = rounds
+            if speaking {
+                withTexts(&config)
+                config.association_flags |= CYRINX_SESSION_SPEAK_UP
+            }
             if node != sender {
                 config.link_timeout_ticks = receiverTimeout
                 config.reassembly_timeout_ticks = receiverTimeout
@@ -193,6 +197,67 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
         }
         #expect(held && reclaimed > 0 && ending.received)
         #expect(ending.outcome == unconfirmed)
+    }
+
+    /// The initiator hears nothing while the responder's second frame is on
+    /// the air and takes the turn back early. A list of what it holds could
+    /// name parts that are on their way, and seem to answer a later handover
+    /// if it was held up. It lends the turn again instead.
+    @Test func anEarlyTakeBackListsNothingMissing() throws {
+        var after: [UInt8]?
+        let ending = try send(from: 1, segments: 2, rounds: 3, speaking: true) { link in
+            let air = link.air
+            let before = link.nodes[0].snapshot().turns_reclaimed
+            air.soundSensedAfter = nil  // it misses the start of each frame
+            air.deliveryOverride = { index, _ in
+                (air.frames[index].end + (air.frames[index].bulk != nil ? latency : 0), false)
+            }
+            air.holdBack = { from, bytes, bulk in
+                if from == 1 { return bulk ? 1_000 : 0 }
+                if !bulk, after == nil, link.nodes[0].snapshot().turns_reclaimed > before {
+                    after = bytes
+                    return 15_000
+                }
+                return 0
+            }
+        }
+        #expect(after.map { wireType($0) } == grantType)
+        #expect(ending.received && ending.outcome == confirmed)
+    }
+
+    /// The responder's announcement waits for a quiet channel. Hearing
+    /// nothing, the initiator takes the turn back and lends it again. The
+    /// message still goes out in the only round it has.
+    @Test func aTurnLentAgainKeepsItsPlan() throws {
+        var (held, grants): (Bool, Int) = (false, 0)
+        let ending = try send(from: 1, segments: 2, rounds: 1, speaking: true) { link in
+            link.air.holdBack = { from, bytes, bulk in
+                if from == 0, !bulk, wireType(bytes) == grantType, held { grants += 1 }
+                guard from == 1, !bulk, wireType(bytes) != returnType, !held else { return 0 }
+                held = true
+                return 6_500
+            }
+        }
+        #expect(held && grants > 0 && ending.received)
+        #expect(ending.outcome == confirmed)
+    }
+
+    /// Nothing but announcements gets through for longer than the receiver waits for a new block. They
+    /// show that the sender is still trying, so the message is not given up.
+    @Test func repeatedAnnouncementsKeepAMessageAlive() throws {
+        let link = try MessageLink(seed: 191) { _, config in
+            config.reassembly_timeout_ticks = 30_000
+        }
+        #expect(link.establish())
+        let until = link.air.now + 50_000
+        link.air.dropFrame = { from, bytes, bulk in
+            link.air.now < until && (bulk || (from == 1 && wireType(bytes) == ackType))
+        }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        let sent = link.send(0, messageBytes(200, seed: 3), geometry: oneBlock, reliable: true)
+        link.run(until: link.air.now + 300_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.air.now > until && received(link, 1))
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
     }
 
     /// The connection times out while the only frame, held back by the

@@ -535,6 +535,27 @@ struct CyrinxLinkTwoProfileListenerTests {
         #expect(disturbed < clean + 0.5)
     }
 
+    @Test("A text whose sound is lost goes again after three seconds without any sound of an answer")
+    func aLostTextGoesAgainSoon() throws {
+        func receiptSeconds(lost: Bool) throws -> Double {
+            let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
+            try #require(exchange(pair, fromA: [1], fromB: [2]))
+            pair.run(seconds: 2.8)
+            let start = pair.position
+            let before = pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
+            if lost { pair.lostSpansFromA = [start..<start + 48_000] }  // its first sound
+            pair.a.send([3])
+            #expect(
+                pair.run(seconds: 30) {
+                    pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
+                })
+            return Double(pair.position - start) / 48_000
+        }
+        let (clean, repeated) = (try receiptSeconds(lost: false), try receiptSeconds(lost: true))
+        print("lost text: receipt after \(repeated) s, \(clean) s without the loss")
+        #expect(repeated > clean + 3 && repeated < clean + 4.5)
+    }
+
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")
     func validation() {
         func status(_ edit: (inout cyrinx_link_config_t) -> Void) -> Int32 {

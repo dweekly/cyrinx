@@ -653,6 +653,9 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             return;
         }
         session_connection_heard(session);
+        /* The initiator missed that this turn was in use, and lends it anew: go on where we are. */
+        bool going_on = speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
+                        session->now < conn->lease_end;
         conn->turn_sequence = turn->sequence;
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
         conn->spoke_up = false;
@@ -662,7 +665,11 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         conn->lease_end = session_add_ticks(
             session->now, lease < session->turn_lease_ticks ? lease : session->turn_lease_ticks);
         session_connection_confirm(session); /* the initiator heard our acceptance */
-        session_transfer_turn_started(session);
+        if (going_on) {
+            session_transfer_turn_renewed(session);
+        } else {
+            session_transfer_turn_started(session);
+        }
         return;
     }
     /* Initiator: only a return of the grant in force counts. */
@@ -688,6 +695,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     conn->turn_began = session->now;
     conn->unanswered = 0;
     conn->reclaim_at = UINT64_MAX;
+    conn->partial_from = 0;
     conn->peer_pending = (turn->arg & SESSION_RETURN_PENDING) != 0;
     conn->peer_short = (turn->arg & SESSION_RETURN_SHORT) != 0;
     /* A peer with more to send gets the turn back as soon as ours is done. */
@@ -1072,6 +1080,21 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     }
 }
 
+/* Sound was heard, read or not. It may be the peer's: leave room for the rest of
+ * its turn. For a responder, the peer's own frame, once read, then closes the
+ * channel until the next return. */
+void session_connection_sound(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
+    if (conn->floor_from != 0 && quiet > conn->floor_from) {
+        conn->floor_from = quiet;
+    }
+    if (speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_REMOTE && conn->reclaim_at != UINT64_MAX &&
+        quiet > conn->reclaim_at) {
+        conn->reclaim_at = quiet < conn->reclaim_by ? quiet : conn->reclaim_by;
+    }
+}
+
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session) {
     return session->turn_latency_ticks + session->control_airtime_ticks;
 }
@@ -1289,8 +1312,20 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
          * latency) and its return ends inside the lease; the return is
          * decoded here by one more latency bound. Reclaiming earlier would
          * supersede a return still on its way. */
-        conn->reclaim_at = session_add_ticks(
+        conn->reclaim_by = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
+        conn->reclaim_at = conn->reclaim_by;
+        if (speaks_up(session)) {
+            /* A responder begins to answer as soon as it has read the grant, so
+             * silence until then means that the grant or the answer was lost
+             * (session_connection_sound). Twice in a row, or after bulk frames,
+             * which take long to decode, wait until the answer would have been
+             * read: a slow peer must not be talked over each time. */
+            bool brief = conn->unanswered == 0 && !session->msg.turn_bulk;
+            uint64_t silent =
+                floor_after(session, brief ? session->turn_latency_ticks : session_answer_ticks(session));
+            conn->reclaim_at = silent < conn->reclaim_by ? silent : conn->reclaim_by;
+        }
     } else if (message == SESSION_WIRE_CLOSE) {
         if (status != CYRINX_STATUS_OK && conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
             /* Not sent, for one because the lease ran out while the channel
@@ -1328,11 +1363,12 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
         now >= conn->reclaim_at) {
-        /* Lease plus latency are over: the responder is silent by its own
-         * rule, so the turn is ours again. */
+        /* Lease plus latency are over, so the responder is silent by its own
+         * rule; or it never began to answer (session_connection_sound). */
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
         conn->turn_began = UINT64_MAX;
         conn->reclaim_at = UINT64_MAX;
+        conn->partial_from = conn->reclaim_by;
         conn->next_poll_at = now;
         session->turns_reclaimed++;
         if (++conn->unanswered >= MAX_UNANSWERED_TURNS) {

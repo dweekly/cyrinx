@@ -217,7 +217,7 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 #define CYRINX_LINK_REASON_TIMEOUT 1u           /* association, link silence or reassembly timeout */
 #define CYRINX_LINK_REASON_NOT_CONNECTED 2u     /* no active connection, or the one asked for has ended */
 #define CYRINX_LINK_REASON_REMOTE_INCOMPLETE 3u /* not produced since the engine carries messages */
-#define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* the peer's mailbox was full */
+#define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* the peer gave it up: full mailbox, or stalled */
 #define CYRINX_LINK_REASON_STOPPED 5u           /* the transport stopped */
 #define CYRINX_LINK_REASON_TRANSPORT_FAILED 6u  /* the transport failed */
 #define CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER 7u

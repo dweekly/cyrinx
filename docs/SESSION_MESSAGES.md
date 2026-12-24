@@ -310,8 +310,10 @@ Receiving:
   copy (`failed`, `MAILBOX_FULL` if none); only then is the transfer
   `received`. The reassembly buffer is zeroed when a message starts and when
   it ends, and a mailbox slot is zeroed before use and after its claim.
-- No new block for `reassembly_timeout_ticks` ends the message `partial` or
-  `failed` with `REASSEMBLY_TIMEOUT`. The connection ending ends every
+- No new block, and no repeat of its announcement, for
+  `reassembly_timeout_ticks` ends the message `partial` or `failed` with
+  `REASSEMBLY_TIMEOUT`. (A repeat shows that the sender still has rounds left
+  for it.) The connection ending ends every
   nonterminal transfer with `CONNECTION_ENDED`.
 
 Reliable delivery (C3-22):
