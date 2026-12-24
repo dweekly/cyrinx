@@ -1,0 +1,100 @@
+import CCyrinx
+import Testing
+
+private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
+
+/// An endpoint that speaks up decides what to send once the sound it hears is over.
+@Suite struct CyrinxSessionListeningTests {
+    private func parts(_ frame: VirtualAir.Frame) -> [UInt8] { bundleParts(frame.bytes).map(wireType) }
+
+    /// A quiet connection, both ends idle.
+    private struct Quiet {
+        let link: MessageLink
+        let opener: Int
+        /// When the opener will next offer a turn, with nothing to say.
+        let offer: UInt64
+    }
+
+    private func quietLink() throws -> Quiet {
+        let link = try flaggedLink(seed: 20, flags: CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+        let opener = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        let offers = { link.air.frames.filter { wireType($0.bytes) == 4 }.map(\.start) }
+        let seen = offers().count
+        link.run(until: link.air.now + 60_000) { offers().count >= seen + 3 }
+        let last = Array(offers().suffix(2))
+        return Quiet(link: link, opener: opener, offer: last[1] + (last[1] - last[0]))
+    }
+
+    /// Sound that `node` hears from now on for `airtime`, and that never turns into a frame.
+    private func noise(_ link: MessageLink, _ node: Int, at tick: UInt64, _ airtime: UInt64) {
+        let epoch = link.nodes[node].snapshot().epoch
+        link.air.schedule(at: tick, node: node, event: .deliver([], epoch: epoch, airtime: airtime))
+    }
+
+    /// The responder speaks up; before its text can be read, the opener gets a message of its own or is
+    /// due to offer a turn. It listens to the end, so that what it sends then carries the receipt.
+    @Test(arguments: [true, false])
+    func theReceiptGoesAlong(message: Bool) throws {
+        let quiet = try quietLink()
+        let (link, opener) = (quiet.link, quiet.opener)
+        link.run(until: quiet.offer - (message ? 4_000 : 500)) { false }
+        let at = link.air.now
+        let text = link.send(1 - opener, [7], reliable: true)
+        link.run(until: at + 500) { false }
+        let own = message ? link.send(opener, [8], reliable: true) : nil
+        link.run(until: at + 60_000) { link.settled }
+        let after = link.air.frames.filter { $0.start >= at }
+        try #require(after.count > 1)
+        #expect(after[0].sender != opener && parts(after[0]) == [11])
+        #expect(after[1].sender == opener && after[1].start >= after[0].end)
+        #expect(parts(after[1]) == (message ? [8, 11, 4] : [8, 4]))
+        #expect(link.transfer(1 - opener, text.handle)?.outcome == confirmed)
+        if let own { #expect(link.transfer(opener, own.handle)?.outcome == confirmed) }
+    }
+
+    /// What was heard is never read. The message goes when it is over, not at the next idle offer.
+    @Test func aFalseAlarmDelaysNoMessage() throws {
+        let quiet = try quietLink()
+        let (link, opener) = (quiet.link, quiet.opener)
+        link.run(until: quiet.offer - 8_000) { false }
+        let at = link.air.now
+        noise(link, opener, at: at + 10, 640)
+        link.run(until: at + 250) { false }
+        let text = link.send(opener, [8], reliable: true)
+        noise(link, opener, at: at + 600, 500)
+        link.run(until: at + 60_000) { link.settled }
+        let first = try #require(link.air.frames.first { $0.start >= at })
+        #expect(first.sender == opener && (at + 1_100...at + 1_102).contains(first.start))
+        #expect(link.transfer(opener, text.handle)?.outcome == confirmed)
+    }
+
+    /// Sound in the moment the responder keeps for its application's first message. The timer waits for the
+    /// end of the sound, and an outdated callback at that very tick does not take the wake-up away.
+    @Test(arguments: [false, true])
+    func theFirstMomentPassesWhileListening(outdated: Bool) throws {
+        let link = try flaggedLink(seed: 28, flags: CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)
+        let air = link.air
+        var began: UInt64 = 0
+        air.afterEvent = { [unowned link] node in
+            let snapshot = link.nodes[node].snapshot()
+            let active = snapshot.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
+            guard active, node == 1, began == 0 else { return }
+            began = link.air.now
+            link.air.schedule(
+                at: began + 100, node: node, event: .deliver([], epoch: snapshot.epoch, airtime: 640))
+            guard outdated else { return }
+            var input = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
+            input.epoch = snapshot.epoch
+            input.token = 9999
+            link.air.schedule(at: began + 740, node: node, event: .input(input), first: true)
+        }
+        defer { air.afterEvent = { _ in } }
+        try #require(link.establish())
+        link.run(until: air.now + 10_000) { false }
+        let reply = try #require(air.frames.first { $0.sender == 1 && $0.start >= began && began > 0 })
+        #expect((began + 740...began + 742).contains(reply.start))
+        #expect((link.nodes[1].snapshot().stale_results > 0) == outdated)
+    }
+}

@@ -479,6 +479,8 @@ bool session_transfer_pending(const cyrinx_session_engine_t *session);
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
 /* Something was heard on the channel, read or not (channel_heard). */
 void session_connection_sound(cyrinx_session_engine_t *session);
+/* `airtime` of sound still coming in that cannot be read yet, or 0: a frame was read. */
+void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime);
 /* Send the planned short text and nothing else; false when there is none. */
 bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
 /* Whether the oldest message waiting to be sent goes as a short text, with a
