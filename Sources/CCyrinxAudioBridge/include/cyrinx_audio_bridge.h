@@ -198,6 +198,11 @@ int cyrinx_audio_bridge_render_timed(cyrinx_audio_bridge_t *_Nonnull bridge,
 int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *_Nonnull bridge,
                                cyrinx_audio_bridge_timing_t *_Nonnull out);
 
+/* Exclusive: no capture or render call in progress and none can start. Forgets
+ * both anchors, so a device that starts again never has an anchor of its new
+ * run paired with one of the last. Sample positions are kept. */
+void cyrinx_audio_bridge_reset_timing(cyrinx_audio_bridge_t *_Nonnull bridge);
+
 /* Capture thread: count one device read error. The caller then passes the
  * lost call to cyrinx_audio_bridge_capture with NULL channels, which declares
  * its frames missing. */

@@ -337,6 +337,11 @@ int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *bridge, cyrinx_audio
     return 0;
 }
 
+void cyrinx_audio_bridge_reset_timing(cyrinx_audio_bridge_t *bridge) {
+    anchor_reset(&bridge->capture_anchor);
+    anchor_reset(&bridge->render_anchor);
+}
+
 uint32_t cyrinx_audio_bridge_active_calls(const cyrinx_audio_bridge_t *bridge) {
     return atomic_load_explicit(&((cyrinx_audio_bridge_t *)bridge)->active_calls, memory_order_acquire);
 }
@@ -445,9 +450,14 @@ int cyrinx_audio_bridge_capture_timed(cyrinx_audio_bridge_t *bridge, const float
         bridge->missing_frames = 0;
         bridge->capture_position += missing;
     } else {
-        /* Index 0 of the receiver is the first armed sample; a break requested
-         * before then has nothing to break. */
-        atomic_store_explicit(&bridge->break_requested, 0u, memory_order_relaxed);
+        /* Index 0 of a fresh receiver is the first armed sample; a break
+         * requested before then has nothing to break. A receiver attached with
+         * samples behind it does have something to break. */
+        int requested = atomic_exchange_explicit(&bridge->break_requested, 0u, memory_order_acq_rel) != 0;
+        if (requested && bridge->capture_position > 0) {
+            bump(bridge, C_CAPTURE_BREAKS, 1);
+            (void)sink_declare_gap(bridge, rx, 0);
+        }
         bridge->capture_started = 1;
     }
 

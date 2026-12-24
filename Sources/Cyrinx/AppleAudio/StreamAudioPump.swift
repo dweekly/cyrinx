@@ -209,6 +209,10 @@ public final class StreamAudioPump {
     /// The next capture call declares a zero-length break before its samples.
     public func requestBreak() { cyrinx_audio_bridge_request_break(bridge) }
 
+    /// Forgets the timing anchors, so timing never pairs anchors from two runs of a device. Only
+    /// while no capture or render call can run; the sample positions are kept.
+    func resetTiming() { cyrinx_audio_bridge_reset_timing(bridge) }
+
     /// Real-time capture entry: `channels` holds one buffer of `frameCount` samples per device
     /// channel. `sampleTime` is the device time of the first frame when the source has one; a
     /// forward jump is declared as missing frames. Returns false when samples were lost.
