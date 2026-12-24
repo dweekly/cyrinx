@@ -357,14 +357,19 @@ zero). Connection ids are unique within an epoch.
   `link_timeout_ticks` keeps it out. So the connection fails sooner, with the
   same reason (`LINK_TIMEOUT`), on the beacon of another peer when all of this
   holds: that peer accepts connections and shares our version and security; it
-  was first heard after the connected peer was last heard; and the connected
+  was first heard after the connected peer was last heard (the last 8 devices
+  to leave the peer table are remembered for this); and the connected
   peer has been silent for two of the longest beacon intervals and for one
   `turn_lease_ticks`, two `turn_latency_ticks`, one `control_airtime_ticks` and
-  one `idle_poll_ticks` together. An initiator must also have reclaimed two
-  turns since the last return. The same commit reports the new peer
+  one idle poll together. The idle poll is an initiator's own
+  `idle_poll_ticks`; a responder is not told its peer's and allows for the
+  longest, 30,000. An initiator must also have reclaimed two turns since the
+  last return, and hold the turn: a device heard while the peer may still be
+  answering is acted on when that turn is reclaimed. The same commit reports the new peer
   (`PEER_UPDATED`), so the host can turn to it. Nothing says that it is the
   same device: a stranger that arrives while the peer cannot be heard for that
-  long ends the connection too.
+  long ends the connection too. For a responder one lost grant can be enough,
+  if a stranger appears just then.
 - **Turn numbers (the rule since #220).** They run from 1 to 255 and then
   repeat, and a responder tells newer from older over half of them, 127. Two
   rules keep an old frame from passing for a current turn. An initiator that

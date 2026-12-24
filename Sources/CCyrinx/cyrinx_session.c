@@ -335,7 +335,28 @@ static void generate_identity(cyrinx_session_engine_t *session) {
                        session->local_nonce, 0, session->local_wire_id);
 }
 
+/* The tick a device that is not in the table was first heard: earlier than now when it left the table lately.
+ */
+static uint64_t first_heard(const cyrinx_session_engine_t *session, uint32_t wire_id) {
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
+        if (session->lost_peers[i].wire_id == wire_id) {
+            return session->lost_peers[i].first_heard;
+        }
+    }
+    return session->now;
+}
+
 static void lose_peer(cyrinx_session_engine_t *session, session_peer_t *peer, uint32_t reason) {
+    uint32_t slot = 0;
+    while (slot < CYRINX_SESSION_MAX_PEERS && session->lost_peers[slot].wire_id != peer->wire_id) {
+        slot++;
+    }
+    if (slot == CYRINX_SESSION_MAX_PEERS) {
+        slot = session->next_lost_peer;
+        session->next_lost_peer = (slot + 1u) % CYRINX_SESSION_MAX_PEERS;
+    }
+    session->lost_peers[slot].wire_id = peer->wire_id;
+    session->lost_peers[slot].first_heard = peer->first_heard;
     session_add_change(session, CYRINX_SESSION_CHANGE_PEER_LOST, 0, reason, 0, peer->handle, peer->wire_id);
     peer->used = false;
 }
@@ -410,6 +431,7 @@ session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const sessi
         return NULL;
     }
     session->admissions++;
+    uint64_t heard_first = first_heard(session, beacon->sender); /* asked before the eviction is noted */
     session_peer_t *peer = slot_for_newcomer(session);
     memset(peer, 0, sizeof(*peer));
     peer->used = true;
@@ -423,7 +445,7 @@ session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const sessi
         (uint8_t)((beacon->flags & SESSION_BEACON_SECURITY_MASK) >> SESSION_BEACON_SECURITY_SHIFT);
     peer->flags = beacon->flags;
     peer->beacons = 1;
-    peer->first_heard = session->now;
+    peer->first_heard = heard_first;
     peer->last_heard = session->now;
     publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_FOUND, 0);
     return peer;
@@ -520,6 +542,14 @@ static bool is_own_identity(const cyrinx_session_engine_t *session, uint32_t wir
     return false;
 }
 
+/* The connection's timeouts. A peer that ended it is reported again, so the host can turn to it. */
+static void run_connection_timer(cyrinx_session_engine_t *session) {
+    session_peer_t *peer = session_connection_timer(session);
+    if (peer != NULL) {
+        publish_peer(session, peer, CYRINX_SESSION_CHANGE_PEER_UPDATED, CYRINX_SESSION_PEER_LIVENESS);
+    }
+}
+
 /* A frame the bearer decoded shows the channel was in use, ours or not.
  * Overdue timeouts apply before the frame is looked at. */
 static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
@@ -529,9 +559,9 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
     session->greeted_by = 0;
-    expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
-    session_connection_timer(session); /* so is an overdue connection */
-    session_transfer_expire(session);  /* and an overdue reassembly; completion waits for the timer */
+    expire_peers(session);            /* an overdue peer is lost before it can be refreshed */
+    run_connection_timer(session);    /* so is an overdue connection */
+    session_transfer_expire(session); /* and an overdue reassembly; completion waits for the timer */
 }
 
 static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *session,
@@ -950,6 +980,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             set_lifecycle(session, CYRINX_SESSION_LIFECYCLE_RUNNING, CYRINX_SESSION_REASON_NONE,
                           CYRINX_STATUS_OK);
             memset(session->peers, 0, sizeof(session->peers));
+            memset(session->lost_peers, 0, sizeof(session->lost_peers));
             memset(&session->conn, 0, sizeof(session->conn));
             memset(session->retired_peer, 0, sizeof(session->retired_peer));
             memset(session->retired_association, 0, sizeof(session->retired_association));
@@ -1011,7 +1042,7 @@ static cyrinx_abi_status_t handle_timer(cyrinx_session_engine_t *session,
     }
     if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
         expire_peers(session);
-        session_connection_timer(session);
+        run_connection_timer(session);
         session_transfer_timer(session);
     }
     if (session->pending.change_count == 0) {

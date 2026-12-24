@@ -19,10 +19,10 @@ typedef struct session_peer {
     uint32_t beacons;             /* beacons heard, saturating */
     uint64_t observed_at;         /* tick of the last published observation */
     uint64_t observed_generation; /* generation of that publication */
-    uint64_t first_heard;         /* tick it entered the table: later than a peer's last sign of life when it
-                                   * may be that peer, restarted */
-    uint64_t last_heard;          /* tick of the last beacon: liveness, not published */
-    bool report_due;              /* publish its next beacon: a connection failed since its last report */
+    uint64_t first_heard; /* tick it first entered the table, kept when it leaves and comes back: later
+                           * than a peer's last sign of life when it may be that peer, restarted */
+    uint64_t last_heard;  /* tick of the last beacon: liveness, not published */
+    bool report_due;      /* publish its next beacon: a connection failed since its last report */
 } session_peer_t;
 
 /* What the single transmission in flight carries. */
@@ -252,6 +252,11 @@ struct cyrinx_session_engine {
     uint32_t admissions;          /* new peers admitted in the current window */
     uint64_t admission_window_end;
     session_peer_t peers[CYRINX_SESSION_MAX_PEERS];
+    struct {
+        uint32_t wire_id; /* 0 for none */
+        uint64_t first_heard;
+    } lost_peers[CYRINX_SESSION_MAX_PEERS]; /* the devices that left the table last */
+    uint32_t next_lost_peer;
     uint64_t control_rejected;
     uint64_t identity_collisions;
     uint64_t peers_ignored;
@@ -367,7 +372,8 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
  * well-formed connection message (acted on or counted), false otherwise. */
 bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
 void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status);
-void session_connection_timer(cyrinx_session_engine_t *session);
+/* Returns the peer whose arrival ended the connection, or NULL. */
+session_peer_t *session_connection_timer(cyrinx_session_engine_t *session);
 void session_connection_pump(cyrinx_session_engine_t *session);
 uint64_t session_connection_deadline(const cyrinx_session_engine_t *session);
 /* A connection exists and is not terminal (identity renewal waits). */
