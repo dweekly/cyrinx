@@ -5,7 +5,8 @@
   sound has ended, so the slow decoder does not run on the start of longer sounds:
   in ten rooms those were read as before, in the same processor time. The worst
   case took 5 s of it. Internal, and nothing asks for it yet
-  ([docs/STREAM_RX.md](/docs/STREAM_RX.md)).
+  ([docs/STREAM_RX.md](/docs/STREAM_RX.md),
+  [PR 331](https://github.com/dweekly/cyrinx/pull/331)).
 - **Echoes of a short frame cost no more decoding.** A chirp inside a frame that
   arrived whole is recognised as an echo when the sender cannot have stopped
   before it.
