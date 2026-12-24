@@ -9,7 +9,7 @@ import Testing
 struct ChatContactTests {
     static let full = ChatContact(
         name: "Zoë 山田", phones: ["+1 555 0100"], emails: ["zoe@example.com"], organization: "Example; Co",
-        webAddresses: ["https://example.com/a,b"], note: "Back\\slash")
+        webAddresses: ["https://example.com/a,b;c"], note: "Back\\slash")
 
     @Test("the encoder refuses what the decoder would refuse")
     func encoderBounds() {
@@ -48,8 +48,8 @@ struct ChatContactTests {
         #expect(
             Self.full.vCard == [
                 "BEGIN:VCARD", "VERSION:3.0", "N:;Zoë 山田;;;", "FN:Zoë 山田", "TEL:+1 555 0100",
-                "EMAIL:zoe@example.com", "ORG:Example\\; Co", "URL:https://example.com/a\\,b", "NOTE:Back\\\\slash",
-                "END:VCARD", ""
+                "EMAIL:zoe@example.com", "ORG:Example\\; Co", "URL:https://example.com/a,b;c",
+                "NOTE:Back\\\\slash", "END:VCARD", ""
             ].joined(separator: "\r\n"))
     }
 

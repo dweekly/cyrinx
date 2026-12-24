@@ -41,11 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.dweekly.cyrinx.chat.ChatContact
 import com.dweekly.cyrinx.chat.ChatTestTags
 import com.dweekly.cyrinx.chat.app.ChatContactDraft
-import com.dweekly.cyrinx.chat.app.visible
-
-/** Every value of an already [visible] card after its name, in display order. */
-internal fun ChatContact.detailLines(): List<String> =
-    listOfNotNull(organization) + phones + emails + webAddresses + listOfNotNull(note)
+import com.dweekly.cyrinx.chat.app.labeledLines
 
 /**
  * A contact card in the message list. Every value is plain text: nothing here dials, opens a link or
@@ -60,21 +56,22 @@ internal fun ContactCard(shown: ChatContact, isIncoming: Boolean, color: Color, 
             Icon(Icons.Filled.Person, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
             Text(shown.name, color = color, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp))
         }
-        for (line in shown.detailLines()) Text(line, color = color, style = MaterialTheme.typography.bodyMedium)
+        for ((label, value) in shown.labeledLines()) {
+            Text(label, color = color, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+            Text(value, color = color, style = MaterialTheme.typography.bodyMedium)
+        }
         if (isIncoming) {
             TextButton(
-                onClick = {
-                    onOpeningContacts()
-                    context.openNewContactScreen(shown)
-                },
+                onClick = { if (context.openNewContactScreen(shown)) onOpeningContacts() },
                 modifier = Modifier.testTag(ChatTestTags.CONTACT_SAVE_BUTTON),
             ) { Text("Add to contacts") }
         }
     }
 }
 
-/** Needs no permission: the contacts app does the saving, after the person confirms. */
-private fun Context.openNewContactScreen(shown: ChatContact) {
+/** Needs no permission: the contacts app does the saving, after the person confirms. False when the
+ * device has none. */
+private fun Context.openNewContactScreen(shown: ChatContact): Boolean {
     val intent =
         Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE).apply {
             putExtra(ContactsContract.Intents.Insert.NAME, shown.name)
@@ -91,10 +88,12 @@ private fun Context.openNewContactScreen(shown: ChatContact) {
                 }
             putParcelableArrayListExtra(ContactsContract.Intents.Insert.DATA, ArrayList(websites))
         }
-    try {
+    return try {
         startActivity(intent)
+        true
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No contacts app on this device", Toast.LENGTH_SHORT).show()
+        false
     }
 }
 
@@ -111,34 +110,29 @@ private val EMAIL_EXTRAS =
         ContactsContract.Intents.Insert.TERTIARY_EMAIL,
     )
 
-/** "Your contact card": filled in once, kept on this device, sent when the person taps Send. */
+/** "Your contact card": sent, and remembered for next time, when the person taps Send. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactFormSheet(canSend: Boolean, onSend: (ChatContact) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var draft by remember { mutableStateOf(context.loadContactDraft()) }
 
-    fun change(next: ChatContactDraft) {
-        draft = next
-        context.saveContactDraft(next)
-    }
-
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState()).imePadding()) {
             Text("Your contact card", style = MaterialTheme.typography.titleLarge)
-            CardField("Name", draft.name, Modifier.testTag(ChatTestTags.CONTACT_NAME_FIELD)) { change(draft.copy(name = it)) }
-            CardField("Phone", draft.phone, type = KeyboardType.Phone) { change(draft.copy(phone = it)) }
-            CardField("Email", draft.email, type = KeyboardType.Email) { change(draft.copy(email = it)) }
-            CardField("Organization", draft.organization) { change(draft.copy(organization = it)) }
-            CardField("Web address", draft.webAddress, type = KeyboardType.Uri) { change(draft.copy(webAddress = it)) }
-            CardField("Note", draft.note) { change(draft.copy(note = it)) }
+            CardField("Name", draft.name, Modifier.testTag(ChatTestTags.CONTACT_NAME_FIELD)) { draft = draft.copy(name = it) }
+            CardField("Phone", draft.phone, type = KeyboardType.Phone) { draft = draft.copy(phone = it) }
+            CardField("Email", draft.email, type = KeyboardType.Email) { draft = draft.copy(email = it) }
+            CardField("Organization", draft.organization) { draft = draft.copy(organization = it) }
+            CardField("Web address", draft.webAddress, type = KeyboardType.Uri) { draft = draft.copy(webAddress = it) }
+            CardField("Note", draft.note) { draft = draft.copy(note = it) }
             Text(
                 text =
                     if (draft.isTooLong) {
                         "This card is too long to send. Shorten a line."
                     } else {
                         "The card is sent as sound without encryption: any device in earshot can receive it. " +
-                            "Leave out anything you would not say aloud. It is kept on this device."
+                            "Leave out anything you would not say aloud. This app remembers the card after you send it."
                     },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (draft.isTooLong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -148,6 +142,7 @@ fun ContactFormSheet(canSend: Boolean, onSend: (ChatContact) -> Unit, onDismiss:
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Button(
                     onClick = {
+                        context.saveContactDraft(draft)
                         draft.contact?.let(onSend)
                         onDismiss()
                     },

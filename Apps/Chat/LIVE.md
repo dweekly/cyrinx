@@ -109,8 +109,9 @@ versions.
   counter; the Android rows take the wire sequence).
 - Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
   whose events were lost to a full link event queue stays in the mailbox.
-- Android: leaving the app (not rotating) ends the live session; relaunch to
-  start a new one.
+- Android: leaving the app (not rotating) for 10 seconds ends the live session,
+  or for 120 seconds when a card's "Add to contacts" opened the contacts app;
+  relaunch to start a new one.
 
 ## Running it
 

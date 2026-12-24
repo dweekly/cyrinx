@@ -81,4 +81,16 @@ struct LiveChatRobustnessTests {
             await allEvents(client).contains(
                 .messageStatusChanged(messageIdHex: id, status: .failed(reason: "linkEventsLost"))))
     }
+
+    @Test("a received message with the id of one of our own is dropped")
+    func idCollision() async throws {
+        let port = ScriptedLinkPort()
+        let client = try await connected(port)
+        _ = try await client.send(body: "mine")
+        let ours = try ChatEnvelopeCodec.decode(Data(try #require(port.sent.first).payload)).messageId
+        port.mailbox.append((1, Script.envelope(sequence: 1, content: .text("x"), id: ours)))
+        client.pumpOnce()
+        #expect(client.diagnostics().droppedEnvelopes == ["idCollision": 1])
+        await client.stop()
+    }
 }

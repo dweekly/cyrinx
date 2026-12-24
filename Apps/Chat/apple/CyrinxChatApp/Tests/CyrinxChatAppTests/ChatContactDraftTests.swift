@@ -1,4 +1,5 @@
 import CyrinxChatKit
+import Foundation
 import Testing
 
 @testable import CyrinxChatApp
@@ -14,6 +15,29 @@ struct ChatContactDraftTests {
         draft.email = "ada@example.com"
         draft.note = "  "
         #expect(draft.contact == ChatContact(name: "Ada Lovelace", emails: ["ada@example.com"]))
+    }
+
+    @Test("spaces of every kind are trimmed; a zero-width space is not a space, as in Kotlin")
+    func trimming() {
+        var draft = ChatContactDraft()
+        draft.name = "\u{00A0}Ada\u{3000}"
+        #expect(draft.contact?.name == "Ada")
+        draft.name = "\u{200B}"
+        #expect(draft.contact?.name == "\u{200B}")
+    }
+
+    @Test("a sent card is remembered, and each line says what it is")
+    func savedAndLabeled() throws {
+        let defaults = try #require(UserDefaults(suiteName: "ChatContactDraftTests"))
+        defaults.removePersistentDomain(forName: "ChatContactDraftTests")
+        #expect(ChatContactDraft.saved(in: defaults) == ChatContactDraft())
+        var draft = ChatContactDraft()
+        draft.name = "Ada"
+        draft.note = "1234"
+        draft.save(in: defaults)
+        #expect(ChatContactDraft.saved(in: defaults) == draft)
+        #expect(draft.contact?.labeledLines.map(\.label) == ["Note"])
+        defaults.removePersistentDomain(forName: "ChatContactDraftTests")
     }
 
     @Test("a value over the limit is reported, not cut")

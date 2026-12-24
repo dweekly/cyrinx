@@ -56,14 +56,19 @@ sealed class ChatContent {
  * bounded, single-line text; it says nothing about who sent it. The app shows it as plain text and
  * never dials, opens or saves anything by itself.
  */
-data class ChatContact(
+class ChatContact(
     val name: String,
-    val phones: List<String> = emptyList(),
-    val emails: List<String> = emptyList(),
+    phones: List<String> = emptyList(),
+    emails: List<String> = emptyList(),
     val organization: String? = null,
-    val webAddresses: List<String> = emptyList(),
+    webAddresses: List<String> = emptyList(),
     val note: String? = null,
 ) {
+    // Copies: a card in a message must not change with the caller's lists.
+    val phones: List<String> = phones.toList()
+    val emails: List<String> = emails.toList()
+    val webAddresses: List<String> = webAddresses.toList()
+
     /** The fields in wire order. */
     private enum class Field(val tag: Int, val maxCount: Int) {
         NAME(1, 1),
@@ -101,6 +106,10 @@ data class ChatContact(
         if (out.size() > MAX_ENCODED_LENGTH) throw ChatEnvelopeError.OversizeBody(out.size())
         return out.toByteArray()
     }
+
+    override fun equals(other: Any?): Boolean = other is ChatContact && fields() == other.fields()
+
+    override fun hashCode(): Int = fields().hashCode()
 
     /** Peer text stays out of logs. */
     override fun toString(): String = "ChatContact"

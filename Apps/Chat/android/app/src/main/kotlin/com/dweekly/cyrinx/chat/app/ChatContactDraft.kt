@@ -58,3 +58,9 @@ fun ChatContact.visible(): ChatContact =
         webAddresses = webAddresses.map(ChatDisplayText::visible),
         note = note?.let(ChatDisplayText::visible),
     )
+
+/** Every value but the name, with what it is, in display order. The label matters: nothing checks that
+ * a "phone" looks like one, and saving puts each value in the field named here. */
+fun ChatContact.labeledLines(): List<Pair<String, String>> =
+    listOfNotNull(organization?.let { "Organization" to it }) + phones.map { "Phone" to it } +
+        emails.map { "Email" to it } + webAddresses.map { "Web address" to it } + listOfNotNull(note?.let { "Note" to it })

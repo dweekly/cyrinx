@@ -386,7 +386,7 @@ interface ChatTransportClient {
 ```
 
 Content that breaks a limit of `ENVELOPE.md` is refused by `send` with an
-error, before a message ID or a sequence is used. The trace formats of §4 are
+error, before a sequence is used or an event is emitted. The trace formats of §4 are
 unchanged and carry `body` only.
 
 **DECISION (not pinned by the brief):** the Kotlin `connect` parameter name

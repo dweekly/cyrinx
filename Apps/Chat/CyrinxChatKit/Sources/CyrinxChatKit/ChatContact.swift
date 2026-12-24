@@ -63,7 +63,8 @@ public struct ChatContact: Equatable, Sendable {
         for (field, value) in fields {
             counts[field, default: 0] += 1
             let bytes = Data(value.utf8)
-            guard counts[field, default: 0] <= field.maxCount, (1...Self.maxValueLength).contains(bytes.count),
+            guard counts[field, default: 0] <= field.maxCount,
+                (1...Self.maxValueLength).contains(bytes.count),
                 Self.isSingleLine(value)
             else { throw ChatEnvelopeError.malformed }
             out.append(field.rawValue)
@@ -129,7 +130,8 @@ public struct ChatContact: Equatable, Sendable {
         lines += phones.map { "TEL:\(escape($0))" }
         lines += emails.map { "EMAIL:\(escape($0))" }
         if let organization { lines.append("ORG:\(escape(organization))") }
-        lines += webAddresses.map { "URL:\(escape($0))" }
+        // A URI value, not text: a comma or a semicolon in it is part of the address.
+        lines += webAddresses.map { "URL:\($0)" }
         if let note { lines.append("NOTE:\(escape(note))") }
         lines.append("END:VCARD")
         return lines.map { $0 + "\r\n" }.joined()

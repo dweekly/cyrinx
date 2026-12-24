@@ -20,6 +20,18 @@ class ChatContactDraftTest {
     }
 
     @Test
+    fun spacesOfEveryKindAreTrimmedAndAZeroWidthSpaceIsNotASpace() {
+        assertEquals("Ada", ChatContactDraft(name = "\u00A0Ada\u3000").contact?.name)
+        assertEquals("\u200B", ChatContactDraft(name = "\u200B").contact?.name)
+    }
+
+    @Test
+    fun eachLineSaysWhatItIs() {
+        val contact = ChatContact("Ada", phones = listOf("1"), organization = "2", note = "3")
+        assertEquals(listOf("Organization" to "2", "Phone" to "1", "Note" to "3"), contact.labeledLines())
+    }
+
+    @Test
     fun aValueOverTheLimitIsReportedNotCut() {
         val draft = ChatContactDraft(name = "Ada", note = "é".repeat(128))
         assertNull(draft.contact)

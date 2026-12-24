@@ -413,8 +413,8 @@ class ChatViewModel(
         }
     }
 
-    /** The person is about to visit a system screen from this app, such as the new-contact screen,
-     * and then come back: the next stop gets [SYSTEM_SCREEN_GRACE_MS]. */
+    /** A system screen, such as the new-contact screen, is opening from this app and the person will
+     * come back: the next stop gets [SYSTEM_SCREEN_GRACE_MS]. */
     fun onOpeningSystemScreen() {
         synchronized(this) { returnExpected = true }
     }

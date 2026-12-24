@@ -50,6 +50,14 @@ class ChatContactTest {
     }
 
     @Test
+    fun aCardDoesNotChangeWithTheListItWasMadeFrom() {
+        val phones = mutableListOf("1")
+        val contact = ChatContact("a", phones = phones)
+        phones += "2"
+        assertEquals(ChatContact("a", phones = listOf("1")), contact)
+    }
+
+    @Test
     fun peerTextStaysOutOfLogs() {
         assertFalse(ChatContent.Contact(full).toString().contains("555"))
         assertFalse(full.toString().contains("555"))

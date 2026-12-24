@@ -291,6 +291,29 @@
       "comment": "A card of exactly 1,024 bytes."
     },
     {
+      "name": "contact_leading_bom",
+      "expect": "decode",
+      "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef000000000000000900080106efbbbf416461",
+      "decoded": {
+        "version": 1,
+        "kind": "contact",
+        "messageIdHex": "0102030405060708090a0b0c0d0e0f10",
+        "replyToIdHex": null,
+        "senderIdHex": "deadbeef",
+        "sequence": 9,
+        "body": "",
+        "contact": {
+          "name": "﻿Ada",
+          "phones": [],
+          "emails": [],
+          "organization": null,
+          "webAddresses": [],
+          "note": null
+        }
+      },
+      "comment": "A name that starts with U+FEFF keeps it: some UTF-8 decoders drop a leading one."
+    },
+    {
       "name": "reject_contact_oversize_1025",
       "expect": "error",
       "bytes_hex": "0102000102030405060708090a0b0c0d0e0f1004deadbeef01020304050607080401",

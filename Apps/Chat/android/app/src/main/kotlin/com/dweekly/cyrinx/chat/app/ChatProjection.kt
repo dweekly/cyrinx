@@ -154,7 +154,7 @@ object ChatProjection {
  * is carried through unchanged -- CONTRACT.md section 1.6: the envelope's
  * `sequence` never changes after a message is created. */
 fun ChatMessage.withStatus(newStatus: ChatMessageDisplayStatus): ChatMessage =
-    ChatMessage(id, sequence, direction, body, senderPeerIdHex, sentAtWallClockMs, newStatus)
+    ChatMessage(id, sequence, direction, content, senderPeerIdHex, sentAtWallClockMs, newStatus)
 
 /**
  * Inserts a new OUTGOING [ChatMessage] with [ChatMessageDisplayStatus.Queued]

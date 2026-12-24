@@ -29,6 +29,7 @@ import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatTestTags
 import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import com.dweekly.cyrinx.chat.app.ChatMessageGapNotice
+import com.dweekly.cyrinx.chat.app.labeledLines
 import com.dweekly.cyrinx.chat.app.visible
 import com.dweekly.cyrinx.chat.toHexString
 
@@ -160,7 +161,7 @@ private fun MessageRow(message: ChatMessage, onOpeningContacts: () -> Unit) {
         when (content) {
             is ChatContent.Text -> ChatDisplayText.visible(content.text)
             is ChatContent.Contact ->
-                content.contact.visible().let { "contact card. " + (listOf(it.name) + it.detailLines()).joinToString(", ") }
+                content.contact.visible().let { "contact card. " + (listOf(it.name) + it.labeledLines().map { (label, value) -> "$label $value" }).joinToString(", ") }
         }
     val rowDescription = (if (isOutgoing) "You: " else "Peer: ") + description
 

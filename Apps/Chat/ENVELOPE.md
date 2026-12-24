@@ -347,7 +347,7 @@ design brief left to the writer of this document).
 | Truncated mid-sequence | `truncated_mid_sequence` |
 | `bodyLen` larger than remaining bytes → `truncated` | `reject_body_len_exceeds_remaining` |
 | Single trailing byte → `malformed` | `reject_single_trailing_byte` |
-| Contact card: name only; every field at its maximum count; exactly 1024 bytes | `contact_name_only`, `contact_every_field`, `contact_max_1024` |
+| Contact card: name only; every field at its maximum count; exactly 1024 bytes; a name with a leading U+FEFF, which must survive | `contact_name_only`, `contact_every_field`, `contact_max_1024`, `contact_leading_bom` |
 | Contact card of 1025 bytes → `oversizeBody` | `reject_contact_oversize_1025` |
 | Contact card empty, without a name, with two names, or with a fourth phone → `malformed` | `reject_contact_empty`, `reject_contact_without_name`, `reject_contact_two_names`, `reject_contact_fourth_phone` |
 | Contact fields out of order, of an unknown tag, or empty → `malformed` | `reject_contact_order`, `reject_contact_unknown_tag`, `reject_contact_empty_value` |
@@ -355,7 +355,7 @@ design brief left to the writer of this document).
 | Contact field cut short → `truncated` | `reject_contact_missing_length`, `reject_contact_value_cut_short` |
 | Contact value that is not UTF-8 → `invalidUtf8` | `reject_contact_invalid_utf8` |
 
-**39 vectors total** (9 `expect: "decode"`, 30 `expect: "error"`).
+**40 vectors total** (10 `expect: "decode"`, 30 `expect: "error"`).
 
 Duplicate-ID handling is intentionally absent from this table — per §5 it is
 app-layer behavior, exercised by the `duplicateIncoming` scenario in

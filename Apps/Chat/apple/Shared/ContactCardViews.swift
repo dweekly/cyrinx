@@ -21,14 +21,17 @@ struct ContactCardView: View {
                 } icon: {
                     Image(systemName: "person.crop.circle").accessibilityHidden(true)
                 }
-                ForEach(Array(Self.lines(shown).enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: line).font(.callout)
+                ForEach(Array(shown.labeledLines.enumerated()), id: \.offset) { _, line in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(line.label).font(.caption2).foregroundStyle(.secondary)
+                        Text(verbatim: line.value).font(.callout)
+                    }
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 (isIncoming ? "Peer" : "You") + ": contact card. "
-                    + ([shown.name] + Self.lines(shown)).joined(separator: ", ")
+                    + ([shown.name] + shown.labeledLines.map { "\($0.label) \($0.value)" }).joined(separator: ", ")
             )
             .accessibilityIdentifier(ChatAccessibilityID.contactCard)
             if isIncoming {
@@ -42,11 +45,6 @@ struct ContactCardView: View {
             }
         }
     }
-
-    private static func lines(_ contact: ChatContact) -> [String] {
-        [contact.organization].compactMap { $0 } + contact.phones + contact.emails + contact.webAddresses
-            + [contact.note].compactMap { $0 }
-    }
 }
 
 /// The card as a `.vcf` for the share sheet.
@@ -59,46 +57,31 @@ private struct VCardFile: Transferable {
     }
 }
 
-/// "Your contact card": filled in once, kept on this device, sent when the person taps Send.
+/// "Your contact card": sent, and remembered for next time, when the person taps Send.
 struct ContactFormView: View {
     let canSend: Bool
     let onSend: (ChatContact) -> Void
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("card.name") private var name = ""
-    @AppStorage("card.phone") private var phone = ""
-    @AppStorage("card.email") private var email = ""
-    @AppStorage("card.organization") private var organization = ""
-    @AppStorage("card.webAddress") private var webAddress = ""
-    @AppStorage("card.note") private var note = ""
-
-    private var draft: ChatContactDraft {
-        var draft = ChatContactDraft()
-        draft.name = name
-        draft.phone = phone
-        draft.email = email
-        draft.organization = organization
-        draft.webAddress = webAddress
-        draft.note = note
-        return draft
-    }
+    @State private var draft = ChatContactDraft.saved()
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $draft.name)
                         .accessibilityIdentifier(ChatAccessibilityID.contactNameField)
-                    TextField("Phone", text: $phone)
-                    TextField("Email", text: $email)
-                    TextField("Organization", text: $organization)
-                    TextField("Web address", text: $webAddress)
-                    TextField("Note", text: $note)
+                    TextField("Phone", text: $draft.phone)
+                    TextField("Email", text: $draft.email)
+                    TextField("Organization", text: $draft.organization)
+                    TextField("Web address", text: $draft.webAddress)
+                    TextField("Note", text: $draft.note)
                 } footer: {
                     Text(
                         draft.isTooLong
                             ? "This card is too long to send. Shorten a line."
-                            : "The card is sent as sound without encryption: any device in earshot can receive it. "
-                                + "Leave out anything you would not say aloud. It is kept on this device."
+                            : "The card is sent as sound without encryption: any device in earshot "
+                                + "can receive it. "
+                                + "Leave out anything you would not say aloud. This app remembers the card after you send it."
                     )
                     .foregroundStyle(draft.isTooLong ? Color.red : Color.secondary)
                 }
@@ -112,6 +95,7 @@ struct ContactFormView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") {
                         guard let contact = draft.contact else { return }
+                        draft.save()
                         onSend(contact)
                         dismiss()
                     }

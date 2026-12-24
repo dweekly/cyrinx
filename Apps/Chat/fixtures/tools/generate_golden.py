@@ -239,6 +239,8 @@ def _is_single_line(value: str) -> bool:
 
 def decode_contact(body: bytes) -> dict:
     """Decode a complete contact body; the first violation raises."""
+    if len(body) > MAX_CONTACT_LEN:
+        raise OversizeBodyError(f"contact of {len(body)} bytes")
     values: dict = {}
     last = 0
     pos = 0
@@ -278,7 +280,12 @@ def encode_contact(contact: dict) -> bytes:
     for tag, (name, limit) in CONTACT_FIELDS.items():
         value = contact[name]
         for item in value if limit > 1 else [value] if value is not None else []:
-            raw = item.encode("utf-8")
+            try:
+                raw = item.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise InvalidUtf8Error(str(exc)) from exc
+            if len(raw) > 255:
+                raise MalformedError(f"contact {name} of {len(raw)} bytes")
             out += bytes([tag, len(raw)]) + raw
     return bytes(out)
 
@@ -1035,6 +1042,12 @@ def _contact_vectors() -> list:
             7,
         ),
         accept("contact_max_1024", "A card of exactly 1,024 bytes.", full_size, 8),
+        accept(
+            "contact_leading_bom",
+            "A name that starts with U+FEFF keeps it: some UTF-8 decoders drop a leading one.",
+            card(name="\ufeffAda"),
+            9,
+        ),
         reject(
             "reject_contact_oversize_1025",
             "bodyLen 1025, within a text's limit but over a card's, with no body bytes.",

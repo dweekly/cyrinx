@@ -4,8 +4,8 @@ import Testing
 @testable import CyrinxChatKit
 
 /// Golden-vector conformance for the envelope v1 codec, parameterized over
-/// every vector in Apps/Chat/fixtures/chat-envelope-golden.json (39
-/// vectors: 9 decode, 30 error -- ENVELOPE.md §10's traceability table). Checks:
+/// every vector in Apps/Chat/fixtures/chat-envelope-golden.json (40
+/// vectors: 10 decode, 30 error -- ENVELOPE.md §10's traceability table). Checks:
 /// decode-field equality, canonical re-encode byte-identity (ENVELOPE.md
 /// §3), and exact error case per vector (ENVELOPE.md §5).
 @Suite("Chat envelope golden vectors")
@@ -14,10 +14,10 @@ struct ChatEnvelopeGoldenTests {
     static let decodeVectors = allVectors.filter { $0.expect == "decode" }
     static let errorVectors = allVectors.filter { $0.expect == "error" }
 
-    @Test("fixture has the documented vector counts (39 total: 9 decode, 30 error)")
+    @Test("fixture has the documented vector counts (40 total: 10 decode, 30 error)")
     func fixtureShape() {
-        #expect(Self.allVectors.count == 39)
-        #expect(Self.decodeVectors.count == 9)
+        #expect(Self.allVectors.count == 40)
+        #expect(Self.decodeVectors.count == 10)
         #expect(Self.errorVectors.count == 30)
     }
 

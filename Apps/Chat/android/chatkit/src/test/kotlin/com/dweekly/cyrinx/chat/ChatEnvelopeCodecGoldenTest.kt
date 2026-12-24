@@ -14,7 +14,7 @@ import java.io.File
 private fun failTest(message: String): Nothing = throw AssertionError(message)
 
 /**
- * Every golden vector in ../fixtures/chat-envelope-golden.json (39 vectors: 9
+ * Every golden vector in ../fixtures/chat-envelope-golden.json (40 vectors: 10
  * `expect: "decode"`, 30 `expect: "error"`), checked against [ChatEnvelopeCodec] per
  * ../../../ENVELOPE.md section 8's schema. For each `decode` vector: decoded
  * field values match (including `sequence`, compared via [JsonAccess.uLong] so
@@ -44,10 +44,10 @@ class ChatEnvelopeCodecGoldenTest {
     }
 
     @Test
-    fun goldenVectorCountIs39() {
+    fun goldenVectorCountIs40() {
         val vectors = loadVectors()
-        assertEquals(39, vectors.size)
-        assertEquals(9, vectors.count { it["expect"] == "decode" })
+        assertEquals(40, vectors.size)
+        assertEquals(10, vectors.count { it["expect"] == "decode" })
         assertEquals(30, vectors.count { it["expect"] == "error" })
     }
 

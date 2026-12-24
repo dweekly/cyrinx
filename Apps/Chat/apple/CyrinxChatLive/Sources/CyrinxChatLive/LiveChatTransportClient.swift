@@ -518,6 +518,9 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             return drop("senderMismatch")
         }
         guard !seenMessageIdSet.contains(envelope.messageId) else { return drop("duplicate") }
+        // An id already used by one of our own messages would make two rows with one key.
+        let idHex = Self.hex(envelope.messageId)
+        guard !outgoing.contains(where: { $0.idHex == idHex }) else { return drop("idCollision") }
         remember(envelope.messageId)
         let last = lastDeliveredSequence[envelope.senderId] ?? 0
         guard envelope.sequence > last else { return drop("staleSequence") }
