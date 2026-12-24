@@ -50,7 +50,8 @@ final class SoundLink {
 
     /// - Parameters:
     ///   - sendProfile: The numbered signal format this device sends.
-    ///   - receiveProfile: The format it listens for. It must be what the other device sends.
+    ///   - receiveProfile: The format another kind of device sends. The link listens for this one and
+    ///     for `sendProfile`, so it also hears a device like itself.
     ///   - microphones: 1, or 2 when the sound code supplies two microphones.
     ///   - maxMessageBytes: The largest message to send or accept, at most 65,536. A message must fit
     ///     the limits of both devices.
@@ -64,6 +65,7 @@ final class SoundLink {
         cyrinx_link_config_init(&config)
         config.tx_profile_id = sendProfile
         config.rx_profile_id = receiveProfile
+        if receiveProfile != sendProfile { config.second_rx_profile_id = sendProfile }
         config.channel_count = UInt32(microphones)
         config.random_seed = UInt64.random(in: 1...UInt64.max)  // each device needs its own
         config.max_message_bytes = maxMessageBytes
