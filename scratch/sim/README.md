@@ -30,6 +30,7 @@ What it found on 2026-12-24 is in the write-ups on
 | `compare.py` | Decodes the same simulated sound with two versions of the receiver, with and without a loud burst |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
+| `test_second_microphone.py` | Running out of memory while two microphones are decoded is a failure, not an empty frame |
 | `test_rooms.py`, `test_replay.py`, `test_compare.py` | Checks on the rooms, on the replay with a made-up recording, and on the comparison |
 | `results/` | The rows and tables behind the write-up |
 

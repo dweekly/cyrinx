@@ -46,7 +46,9 @@ the way in:
 | Retained two-microphone frames | 0 | 696 of 3,016 | 5 of 72 |
 | Moto to Pixel, 2026-12-24 | 0 | 774 of 1,608 | 18 of 42 |
 
-No wrong blocks where the sent bytes are known. An unfinished frame took about 1.6 to 1.8 times the processor
+No wrong blocks where the sent bytes are known. The two starts were at most 449 samples apart. Five weaker or
+shorter noises were added to 126 of the frames as well, 1,260 decodes: the rule that blocks have to agree
+refused blocks in 10 of them, at most 36 blocks against 2,214 gained at the same noise level. An unfinished frame took about 1.6 to 1.9 times the processor
 time, on an M4: 82 to 146 ms for the retained frames. A false detection costs the same extra, 133 to 240 ms,
 and a listening phone meets those more often than real frames.
 
@@ -63,7 +65,7 @@ Profiles 1 to 10 are unchanged.
 
 Every block carries its own CRC, so a block from another sender's frame passes as well as the right one. The
 first version of this change could therefore fill up one frame from another and report it whole. Two rules
-prevent that:
+prevent that, unless the two frames share identical blocks:
 
 - the frame has to start within 1,024 samples (21 ms) of where the first decode found it. On real frames
   where the second microphone added blocks, the two starts were at most 449 samples apart;
@@ -73,6 +75,13 @@ prevent that:
 An outside review (Astra 6.3) found the fault, and comparing blocks came out of it. In 216 simulated captures
 with two overlapping senders, 11 were mixed without the rules, and none with either rule or both. When the
 first decode reads nothing, a frame from another sender that starts within 21 ms can be returned, unmixed.
+
+A second review built the exception: with 9 of 11 blocks the same in both frames, 6 of 72 simulated captures were
+still mixed, 4 of them marked whole. A message block starts with a header that names its connection and message,
+so two senders' blocks should differ there. A program that sends its own bytes through the batch decoder has no
+such protection. The review also found one capture in which the experimental echo-following receiver added a
+block of the other sender's to a frame; it did not happen in 264 similar ones. In the review's 108 original
+two-sender captures, none is mixed now; the first version mixed 37.
 
 ## Something that was tried and not kept
 
@@ -86,6 +95,9 @@ every group. It was left alone.
 ## Limits
 
 - How often a real microphone turns noisy in the middle of a frame is not known.
+- When the first microphone hears only noise, its false start decides whether the second is used. In a recording
+  just longer than the frame the second was read in all 60 tries; with 3 seconds of silence after the frame, 18 of
+  60 were lost, because the false start was too far away. Without the change all 60 are lost.
 - The streaming receiver decodes frames with the same function, but first has to notice them.
 - The first microphone alone is not tried when both combined were chosen and turned out worse.
 - Two microphones that are both hurt for part of the frame are helped only where a block survives on one.

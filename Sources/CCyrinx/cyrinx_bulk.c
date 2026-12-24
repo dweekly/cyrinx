@@ -2614,7 +2614,8 @@ static long cyrinx_bulk_demod_clock_corrected_once(const cyrinx_bulk_config *cfg
  * otherwise be lost however clean the second is. Alone, the second may find another sender's frame, whose
  * blocks would pass their CRC too. So it has to start where the first did, to within the limit above, and
  * to agree on the blocks that both read. A block that was already good is never replaced. The error and the
- * diagnostics stay those of the choice above. */
+ * diagnostics stay those of the choice above. Running out of memory in either decode fails the whole call,
+ * with CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE, so that a caller can try again rather than lose blocks. */
 static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
                                               const float *rx, size_t rx_len, const float *rx2,
                                               size_t rx2_len, uint8_t *out_payload, size_t out_cap,
@@ -2622,12 +2623,20 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
                                               uint8_t *block_valid_out, size_t block_valid_cap,
                                               cyrinx_bulk_diversity_diagnostics *diagnostics) {
     cyrinx_bulk_geometry g;
-    int two = rx != NULL && rx2 != NULL && rx2_len > 0 && cyrinx_bulk_compute_geometry(cfg, &g) == 0 &&
-              rx_len <= INT_MAX && rx2_len <= INT_MAX &&
-              (rx_len != rx2_len || memcmp(rx, rx2, rx_len * sizeof(float)) != 0);
+    cyrinx_bulk_diversity_diagnostics own, alone;
+    if (diagnostics == NULL)
+        diagnostics = &own;
+    cyrinx_init_diversity_diagnostics(diagnostics);
+    int two = rx != NULL && rx2 != NULL && cyrinx_bulk_compute_geometry(cfg, &g) == 0 &&
+              rx_len >= (size_t)g.frame_samples && rx2_len >= (size_t)g.frame_samples && rx_len <= INT_MAX &&
+              rx2_len <= INT_MAX && (rx_len != rx2_len || memcmp(rx, rx2, rx_len * sizeof(float)) != 0);
     /* Three rows: the first decode's mask, the second's, and the second's payload. */
     size_t blocks = two ? (size_t)g.n_blocks : 0, bytes = two ? (size_t)g.payload_bytes : 0;
     uint8_t *room = two ? (uint8_t *)malloc(2 * blocks + bytes) : NULL;
+    if (two && room == NULL) {
+        diagnostics->selection_reason = CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE;
+        return -1;
+    }
     uint8_t *valid = block_valid_out;
     if (room != NULL && valid == NULL && block_valid_cap == 0) {
         valid = room;
@@ -2637,16 +2646,17 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
     long n = cyrinx_bulk_demod_clock_corrected_once(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
                                                     out_payload, out_cap, &ok, blocks_total, evm_rms, valid,
                                                     block_valid_cap, diagnostics, &base);
-    if (n < 0 && two)
+    cyrinx_init_diversity_diagnostics(&alone);
+    if (n < 0 && two && diagnostics->selection_reason != CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE)
         /* No whole frame where the first channel put its start: the second may still hold one. */
         n = cyrinx_bulk_demod_clock_corrected_once(cfg, payload_scrambler, rx2, rx2_len, NULL, 0, out_payload,
                                                    out_cap, &ok, blocks_total, evm_rms, valid,
-                                                   block_valid_cap, NULL, NULL);
+                                                   block_valid_cap, &alone, NULL);
     else if (n >= 0 && room != NULL && valid != NULL && ok < (int)blocks) {
         uint8_t *valid2 = room + blocks, *payload2 = valid2 + blocks;
         int ok2 = 0, base2 = 0;
         if (cyrinx_bulk_demod_clock_corrected_once(cfg, payload_scrambler, rx2, rx2_len, NULL, 0, payload2,
-                                                   bytes, &ok2, NULL, NULL, valid2, blocks, NULL,
+                                                   bytes, &ok2, NULL, NULL, valid2, blocks, &alone,
                                                    &base2) >= 0 &&
             abs(base2 - base) <= CYRINX_SECOND_CHANNEL_START_LIMIT) {
             /* Whose frame is it? Blocks that both decodes read have to be the same, and if the first read
@@ -2671,6 +2681,12 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
                 ++ok;
             }
         }
+    }
+    if (alone.selection_reason == CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE) {
+        diagnostics->selection_reason = CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE;
+        if (valid != NULL && block_valid_cap >= blocks)
+            memset(valid, 0, blocks);
+        n = -1;
     }
     free(room);
     if (n >= 0 && blocks_ok != NULL)

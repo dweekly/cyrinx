@@ -11,6 +11,7 @@ double sim_fraction = 0.35;
 int sim_force = -1;
 int sim_log[SIM_LOG_ROWS][4];
 int sim_log_count = 0;
+int sim_reason = 0; /* the last batch decode's selection_reason */
 
 /* One synchronizer decision: stage (0 chirp, 1 training symbol, 2 streaming window), the strongest
  * lag, the lag chosen, and 1 when the choice was forced. */
@@ -93,6 +94,7 @@ int sim_batch(uint32_t id, int receiver, double fraction, int force, const float
     status = cyrinx_batch_decode_v2(&p, &in, payload, payload_cap, mask, mask_cap, &r);
     sim_force = -1;
     *evm = r.evm_rms;
+    sim_reason = (int)r.selection_reason;
     return status;
 }
 
