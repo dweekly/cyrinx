@@ -217,7 +217,7 @@ jobs:
       - name: Save what Gradle downloaded and compiled for later runs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # Only main saves: a pull request reads main's cache and cannot change it.
-        if: (github.event_name != 'pull_request' || github.event.number == 311) && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: *gradle-cache-paths
           key: *gradle-cache-key
