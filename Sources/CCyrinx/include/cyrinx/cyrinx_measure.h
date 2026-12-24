@@ -508,7 +508,9 @@ CYRINX_API cyrinx_abi_status_t cyrinx_measure_chirp_v1_render(uint32_t shape, fl
  * local maximum, within 30 ms before the strongest peak, that reaches half of
  * it (the direct sound can be weaker than a reflection that follows it); a
  * found chirp blanks 0.4 of the period either side; a loud chirp of the other
- * shape blanks 55 ms either side of it. */
+ * shape blanks 55 ms either side of it, and no arrival is reported in there. A
+ * peak within two samples of the recording's start, or on its last sample,
+ * cannot be placed between samples: that chirp is passed over. */
 #define CYRINX_MEASURE_CHIRP_FLOOR_RATIO 8.0
 #define CYRINX_MEASURE_CHIRP_FIRST_ARRIVAL_FRACTION 0.5
 #define CYRINX_MEASURE_CHIRP_LOOKBACK_SAMPLES 1440u

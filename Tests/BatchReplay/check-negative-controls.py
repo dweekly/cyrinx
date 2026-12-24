@@ -2,10 +2,14 @@
 
 The probes are built and run once. Each control then changes one field of one stored record and
 judges that record again, as the run would have, so a control costs a comparison, not a build.
+The --mutate option is then run through the command line's own path on the first run's recorded
+command output, which needs no second build either.
 """
 import importlib.util
 import json
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 
@@ -90,6 +94,50 @@ def self_test():
           "none with no backend")
 
 
+class RecordedCommands:
+    """Stands in for the runner's subprocess module and answers a repeated command from memory.
+
+    A command is known by its arguments, with the run's temporary directory taken out of them.
+    Once `replaying`, a command that was not recorded is an error, so nothing is built again.
+    """
+
+    def __init__(self):
+        self.recorded = {}
+        self.replaying = False
+
+    def __getattr__(self, name):
+        return getattr(subprocess, name)
+
+    def run(self, command, **options):
+        key = tuple(re.sub(r"cyrinx-replay-[^/]+", "cyrinx-replay", argument) for argument in command)
+        if not self.replaying:
+            check = options.pop("check", False)
+            self.recorded[key] = subprocess.run(command, **options)
+            if check:
+                self.recorded[key].check_returncode()
+        elif key not in self.recorded:
+            raise AssertionError(f"not run before: {' '.join(key)}")
+        return self.recorded[key]
+
+
+def check_mutate_option(replay, report_path, backends):
+    """--mutate through the command line's path: refused when it names no record, applied when it does."""
+    unmatched = [f"{label}:{field}" for label, field in UNMATCHED]
+    matched, field = select_controls(CONTROLS[2:3], backends)[0]
+    for mutate, needle in [(value, "no record matched") for value in unmatched] + \
+            [(f"{matched}:{field}", f"{matched}: {field}:")]:
+        try:
+            replay.run_replay(["--digital-only", "--report", str(report_path), "--mutate", mutate])
+        except ValueError as error:
+            if needle not in str(error):
+                raise
+        else:
+            raise RuntimeError(f"the replay check passed with --mutate {mutate}")
+        if json.loads(report_path.read_text())["status"] != "failed":
+            raise RuntimeError(f"--mutate {mutate} did not leave a failed report")
+        print(f"Confirmed that --mutate {mutate} fails with: {needle}")
+
+
 def load_replay():
     root = Path(__file__).resolve().parents[2]
     runner = root / "scripts/check-batch-replay.py"
@@ -107,6 +155,7 @@ def main():
     controls = select_controls(CONTROLS, replay.fft_backends())
     with tempfile.TemporaryDirectory(prefix="cyrinx-negative-controls-") as temp:
         report_path = Path(temp) / "result.json"
+        replay.subprocess = commands = RecordedCommands()
         report, outcomes = replay.run_replay(["--digital-only", "--report", str(report_path)],
                                              controls=controls + UNMATCHED)
         if report["status"] != "passed":
@@ -145,6 +194,8 @@ def main():
             print(f"Confirmed that a changed committed result fails: {str(error)[:100]}")
         else:
             raise RuntimeError("a corpus with a changed mask was reported as reproduced")
+        commands.replaying = True
+        check_mutate_option(replay, report_path, backends)
         # Arguments that change nothing, or that change a record while recording observations, are
         # refused before anything is built.
         for argv, needle in ((["--mutate", ""], "BACKEND/BINDING/FIXTURE:FIELD"),
