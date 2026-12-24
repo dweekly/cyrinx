@@ -622,6 +622,15 @@ fixes, and for every second-review fix).
 A facade rebuilt from `CONNECTION` changes matches the snapshot; a seed gives
 byte-identical traces.
 
+A wire fuzz test (`CyrinxSessionWireFuzzTests.swift`, modelled on the
+diagnostics reader's) feeds two connected engines, mid-transfer, 20 seeds of
+300 mutations each of real session traffic: control messages (half with a
+recomputed CRC, so they reach the decoders) and bulk frames with random
+block validity. Every input must be applied or refused by status, the
+bounded tables stay bounded, nothing is delivered that was not sent, and the
+mutations must reach every rejection counter. It runs under both sanitizers
+with the rest of the suite; no fuzzing engine or new build step is involved.
+
 Tests tagged `manySeeds` read `CYRINX_TEST_SEED_LIMIT`;
 `./scripts/test-sanitizers.sh` sets it to 100 (and says so), so the
 sanitizer pass runs their first 100 seeds while `swift test` and
