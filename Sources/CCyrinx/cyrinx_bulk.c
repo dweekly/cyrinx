@@ -1973,34 +1973,35 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
         *evm_rms = evm_acc / cfg->n_sym;
 
     /* ---- deinterleave: llr[i] = llr_stream[perm[i]] ---- */
+    int n_coded_full = (g.info_bits + 6) * 2;
+    int nstep = n_coded_full / 2;
     int64_t *perm = (int64_t *)malloc((size_t)cap * sizeof(int64_t));
-    cyrinx_detrng_permutation(0x1EAF, perm, (size_t)cap);
     double *llr = (double *)malloc((size_t)cap * sizeof(double));
+    double *llr_full = (double *)calloc((size_t)n_coded_full, sizeof(double));
+    double *l0 = (double *)malloc((size_t)nstep * sizeof(double));
+    double *l1 = (double *)malloc((size_t)nstep * sizeof(double));
+    uint8_t *info = (uint8_t *)malloc((size_t)g.info_bits);
+    if (perm == NULL || llr == NULL || llr_full == NULL || l0 == NULL || l1 == NULL || info == NULL)
+        goto decode_resource_failure;
+    cyrinx_detrng_permutation(0x1EAF, perm, (size_t)cap);
     for (int i = 0; i < cap; ++i)
         llr[i] = llr_stream[perm[i]];
 
     /* ---- depuncture into the full rate-1/2 stream ---- */
-    int n_coded_full = (g.info_bits + 6) * 2;
     const uint8_t *pat = NULL;
     size_t patlen = cyrinx_puncture_pattern(cfg->rate, &pat);
-    double *llr_full = (double *)calloc((size_t)n_coded_full, sizeof(double));
     int j = 0;
     for (int i = 0; i < n_coded_full; ++i) {
         if (pat[i % patlen])
             llr_full[i] = llr[j++];
     }
     /* split even/odd -> the two coded-bit LLR streams */
-    int nstep = n_coded_full / 2;
-    double *l0 = (double *)malloc((size_t)nstep * sizeof(double));
-    double *l1 = (double *)malloc((size_t)nstep * sizeof(double));
     for (int i = 0; i < nstep; ++i) {
         l0[i] = llr_full[2 * i];
         l1[i] = llr_full[2 * i + 1];
     }
-    uint8_t *info = (uint8_t *)malloc((size_t)g.info_bits);
-    int decoded = cyrinx_viterbi(l0, l1, nstep, g.info_bits, info);
-    if (decoded != 0)
-        memset(info, 0, (size_t)g.info_bits); /* out of memory: no block can pass its CRC */
+    if (cyrinx_viterbi(l0, l1, nstep, g.info_bits, info) != 0)
+        goto decode_resource_failure;
     cyrinx_scramble_framed_bits(payload_scrambler, info,
                                 (size_t)g.n_blocks * (CYRINX_BULK_CRC_BLOCK + 4) * 8);
 
@@ -2077,6 +2078,13 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     free(info);
     return g.payload_bytes;
 
+decode_resource_failure:
+    free(perm);
+    free(llr);
+    free(llr_full);
+    free(l0);
+    free(l1);
+    free(info);
 demap_resource_failure:
     free(llr_stream);
     free(Zr);
