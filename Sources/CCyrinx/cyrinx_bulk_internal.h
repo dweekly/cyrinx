@@ -54,6 +54,14 @@ long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
 /* Estimate passes: the second estimate is taken on the capture as corrected by
  * the first, where each symbol is less smeared, and the two are summed. */
 #define CYRINX_RECEIVER_CLOCK_PASSES 2
+/* That search has settled when its last step was small and explained most of the training energy.
+ * Otherwise the receiver searches again, wider and in more passes, for a device that is moving:
+ * 1000 ppm is 34 cm/s, and passes add up. The wide result must explain this much more. */
+#define CYRINX_RECEIVER_CLOCK_SETTLED_PPM 5.0
+#define CYRINX_RECEIVER_CLOCK_SETTLED_COHERENCE 0.7
+#define CYRINX_RECEIVER_CLOCK_WIDE_ABS_PPM 1000.0
+#define CYRINX_RECEIVER_CLOCK_WIDE_PASSES 6
+#define CYRINX_RECEIVER_CLOCK_WIDE_GAIN 0.05
 
 /* out[i] = in evaluated at time i * (1 + ppm * 1e-6), by Kaiser-windowed
  * (beta 5) sinc interpolation over 128 taps with a 1024-phase table. Samples

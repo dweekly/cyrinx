@@ -1,5 +1,16 @@
 # Cyrinx 3.0 semantic contract
 
+## In plain English
+
+This is the rulebook for how Cyrinx 3.0 must behave, whatever language or device it runs on: which
+part of the code may change which piece of state, what "connected", "failed" and "unconfirmed" mean
+exactly, in what order events arrive, and what an app may assume after an error. For example, a sender
+may say that a message was received only after the other device confirms that it holds all of it.
+
+It is written for people changing the library, and it describes the goal. Parts of it are not built;
+the [3.0 plan](CYRINX_3_PLAN.md) says which. To see how messages work today, start with
+[LIVE_LINK.md](LIVE_LINK.md).
+
 Status: accepted architecture contract for C3-01. This document specifies
 observable semantics and ownership. It does not add the production declarations
 or reducer implementation owned by later plan items.

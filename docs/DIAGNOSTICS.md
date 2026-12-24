@@ -62,7 +62,7 @@ Notes on particular fields:
 
 ### Receiver records
 
-`cyrinx_stream_rx.h` (the streaming receiver, C3-09) is not on `main` yet, so it has no record kinds. Kinds 12 and 13 are reserved for its event and snapshot. When it lands, they are added as `rx_event` and `rx_snapshot` with their own record functions, decoding into `cyrinx_stream_rx_event_t` and `cyrinx_stream_rx_snapshot_t` the way the transmitter kinds decode into the transmitter's structures; the event's payload is replaced by its length and SHA-256 and its validity mask packed as in `batch`. Its snapshot already carries the counters the 2026-11-30 desk investigation needed (overflow and declared-gap counts, suppressed echo and duplicate candidates, high-water marks). Readers built before then skip those kinds.
+The streaming receiver (`cyrinx_stream_rx.h`) merged after this module and has no record kinds yet. Kinds 12 and 13 are reserved for its event and snapshot. The plan is to add them as `rx_event` and `rx_snapshot` with their own record functions, decoding into `cyrinx_stream_rx_event_t` and `cyrinx_stream_rx_snapshot_t` the way the transmitter kinds decode into the transmitter's structures; the event's payload is replaced by its length and SHA-256 and its validity mask packed as in `batch`. Its snapshot already carries the counters the 2026-11-30 desk investigation needed (overflow and declared-gap counts, suppressed echo and duplicate candidates, high-water marks). Readers built before then skip those kinds.
 
 ## The recorder
 

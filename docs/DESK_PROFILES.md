@@ -1,10 +1,11 @@
 # Desk profiles and the clock-corrected receiver
 
 Status: built in the C core, Swift, the Kotlin probe and the replay; measured in digital
-loopback and by replaying retained recordings. Profiles 12 and 14 were also carried over the
-air on 2026-12-01 in a smoke test on an integration branch that is not `main` (below). The
-over-the-air screen below passed for profiles 11, 12 and 13 on 2026-12-01; it does not send
-profiles 14 and 15. Written 2026-11-30.
+loopback, by replaying retained recordings, and over the air on one desk. Profiles 11, 12 and 13
+passed the over-the-air screen below on 2026-12-01. Profiles 12 and 14 carried the messages of the
+[cold-start study](research/cold-start-matrix-2026-12-02.md) on 2026-12-02, from `main`. The
+same study sent single frames of all five in every direction (its device-pair table). Written 2026-11-30, status updated
+2026-12-24.
 
 ## In plain English
 
@@ -28,7 +29,7 @@ and their results are unchanged bit for bit. The new profiles are experimental. 
 measured in a simulated channel and by replaying that evening's recordings, which were sent
 unscrambled. On 2026-12-01 a smoke test on an integration branch carried profile 12 to both
 phones and profile 14 from both phones, three frames each way, every one whole; that branch
-held other unmerged work, so it is not evidence about `main`. Later that night the over-the-air
+held other work that had not merged. Later that night the over-the-air
 screen below passed for profiles 11, 12 and 13, Mac to both phones; profiles 14 and 15 are
 phone-to-Mac geometries, which the screen does not send.
 
@@ -65,14 +66,18 @@ The codec accepted every geometry as specified. Identity digests are in
      best explains it is found by search. The search bound is +/-150 ppm: consumer audio clocks
      are specified to about +/-50 ppm each, so two devices can differ by about 100, and 150 is
      the bound the research decoder used for the results this receiver was promoted on.
-  2. A second estimate is taken on the capture as corrected by the first and added to it.
+  2. A second estimate is taken on the capture as corrected by the first and added to it. If
+     that has not settled (a last step over 5 ppm, or under 0.7 of the training energy explained),
+     the device may be moving: carrying it at speed v stretches the frame by v / c, 2900 ppm per
+     m/s. The search then starts again at +/-1000 ppm for up to six passes, and its result is used
+     only if it explains at least 0.05 more of the training energy.
   3. Every channel is resampled by the total from its original samples (Kaiser-windowed sinc,
      128 taps, beta 5, 1024 phases). Below 0.05 ppm nothing is resampled.
   4. The released automatic two-input selection and demodulation run with a coherent pilot
      timing fit in place of the released fit: starting from the released estimate, it searches
      for the per-symbol timing slope at which all pilots add up in phase.
 
-  A capture with no frame to estimate from is demodulated as given. The estimate never leaves
+  A capture with no frame to estimate from is demodulated as given. No single estimate leaves
   its search bound, and the coherent search never moves more than pi / pilot_every from the
   released estimate, where slopes would agree on every pilot and differ between them (both
   found in review and fixed before merge, with regression tests in
@@ -122,6 +127,26 @@ in a half to a third of the CPU time on x86-64 Linux; see
   registry round trip covers all fifteen.
 
 ## Evidence
+
+### A device moving at a steady speed (simulated)
+
+The wider search was added on 2026-12-24. SIMULATED, with the random rooms of the synthetic channel
+(`scratch/sim`), still echoes and the whole frame stretched by a steady movement; profiles 12, 14 and
+15, 18 to 21 frames a row, streaming and batch receivers alike. Share of blocks verified:
+
+| Speed | Stretch | Before | With the wider search |
+|---:|---:|---:|---:|
+| 0, clocks up to 60 ppm apart | | 0.995 | 0.995, the same error measure on every frame |
+| 10 cm/s | 300 ppm | 0.99 | 0.99 |
+| 17 cm/s | 500 ppm | 0 | 0.99 |
+| 34 cm/s | 1000 ppm | 0 | 0.999 |
+| 69 cm/s | 2000 ppm | 0 | 0.89 |
+| 1.2 m/s | 3500 ppm | 0 | 0.16 |
+
+A capture that needs the wider search takes about twice as long to decode. This covers only
+movement that stretches the whole frame alike. Echoes that change length by different amounts, as they
+do around a hand-held device, are a separate problem that this does not solve. No moving device has
+been recorded yet.
 
 ### Digital loopback through a synthetic desk channel
 
@@ -195,8 +220,9 @@ recovers a usable frame, and it was not investigated further.
 On 2026-12-01, on the branch `integration/launch-push` (which merged this work with the
 unmerged streaming receiver and audio adapters), profile 12 went from the Mac to both phones and
 profile 14 from both phones to the Mac, three frames each way, each frame whole (docs/research/desk-distance-2026-11-30.md, "The first on-device transfers").
-That is a smoke test of that combination, not evidence about `main`, and it did not use the
-screen below.
+That was a smoke test of that combination, and it did not use the screen below. The streaming
+receiver and audio adapters have since merged, and the
+[cold-start study](research/cold-start-matrix-2026-12-02.md) repeated both profiles from `main`.
 
 On 2026-12-01, between about 01:50 and 02:38 PST, the screen below was run from this change's
 commit 61a05da for candidates 11, 12 and 13, with both phones where they lay (Moto G about
