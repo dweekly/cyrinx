@@ -105,6 +105,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         var connectedMs: Long? = null
         var role = "none"
         var stopped = false
+        var connectionLive = false // establishing or active
         val claimed = mutableListOf<String>() // SHA-256 of every payload claimed from the mailbox
 
         fun pump() {
@@ -112,6 +113,15 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
             while (true) {
                 val e = link.pollEvent() ?: break
                 record(e)
+            }
+        }
+
+        /** Service the link while [condition] holds, at most [millis]. */
+        fun serve(millis: Long, condition: () -> Boolean) {
+            val deadline = System.nanoTime() + millis * 1_000_000L
+            while (condition() && System.nanoTime() < deadline) {
+                pump()
+                Thread.sleep(10)
             }
         }
 
@@ -127,6 +137,8 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
                     if (e.kind == LinkEvent.PEER_FOUND && discoveredMs == null) discoveredMs = e.tick
                 }
                 LinkEvent.CONNECTION -> {
+                    connectionLive =
+                        e.state == LinkEvent.CONNECTION_ACTIVE || e.state == LinkEvent.CONNECTION_ESTABLISHING
                     role = LinkEvent.ROLES.getOrElse(e.role) { "${e.role}" }
                     json.put("state", LinkEvent.CONNECTIONS.getOrElse(e.state) { "${e.state}" }).put("role", role)
                         .put("peer", hex32(e.peerWireId)).put("local", hex32(e.localWireId)).put("reason", e.reason)
@@ -213,6 +225,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         val channels = intent.getIntExtra("channels", 2)
         val sourceName = intent.getStringExtra("source") ?: "unprocessed"
         val source = CaptureSource.parse(sourceName) ?: throw IllegalArgumentException("unknown source $sourceName")
+        val message = requestedMessage(intent.getStringExtra("send_text"), intent.getIntExtra("send_size", 0))
         val seed = seed(intent)
         val config = LinkConfig(
             txProfile = intent.getIntExtra("tx_profile", 14),
@@ -238,7 +251,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
             val render = AudioTrackRender.open(RenderRequest(48_000))
             try {
                 LiveLink(config).use { link ->
-                    runLiveLink(intent, requestId, outName, config, seconds, lingerMs, capture, render, link)
+                    runLiveLink(intent, message, requestId, outName, config, seconds, lingerMs, capture, render, link)
                 }
             } finally {
                 render.release()
@@ -250,6 +263,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
 
     private fun runLiveLink(
         intent: Intent,
+        message: ByteArray?,
         requestId: String,
         outName: String,
         config: LinkConfig,
@@ -269,13 +283,7 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         val started = System.nanoTime()
         AppFiles.resolve(context.filesDir, "$outName.events.jsonl").bufferedWriter().use { writer ->
             val recorder = Recorder("phone", requestId, link, writer, outBase, log)
-            val size = intent.getIntExtra("send_size", 0)
-            require(size in 0..MAX_GENERATED) { "send_size must be 0 to $MAX_GENERATED" }
-            recorder.message = if (size > 0) {
-                generatedMessage(size)
-            } else {
-                intent.getStringExtra("send_text")?.toByteArray(Charsets.UTF_8)
-            }
+            recorder.message = message
             recorder.bestEffort = intent.getBooleanExtra("best_effort", false)
             try {
                 audio.start()
@@ -286,25 +294,32 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
                     recorder.pump()
                     if (doneAt == 0L && recorder.finished()) doneAt = System.nanoTime()
                     if (doneAt != 0L && System.nanoTime() - doneAt >= lingerMs * 1_000_000L) break
+                    if (audio.failure != null) break
                     Thread.sleep(10)
+                }
+                // Disconnect before stopping. The peer may still wait for the receipt of its last
+                // message, which goes out in this end's next turn (at most about 36 s): a
+                // disconnect sends it first, a stop does not. Then let the speaker finish.
+                if (recorder.connectionLive && audio.failure == null) {
+                    link.disconnect()
+                    recorder.serve(45_000) { recorder.connectionLive && audio.failure == null }
+                    recorder.serve(500) { audio.failure == null }
                 }
                 link.stop() // with audio still running, so the transmitter drains and stop completes
-                val stopDeadline = System.nanoTime() + 10_000_000_000L
-                while (!recorder.stopped && System.nanoTime() < stopDeadline) {
-                    recorder.pump()
-                    Thread.sleep(10)
-                }
+                recorder.serve(10_000) { !recorder.stopped }
             } finally {
                 audio.stop() // before the link is closed by the caller's scope
             }
             val summary = recorder.summary().put("request", requestId).put("seed", config.seed)
                 .put("elapsed_s", (System.nanoTime() - started) / 1e9)
                 .put("frames_captured", audio.framesCaptured).put("frames_rendered", audio.framesRendered)
-                .put("capture_errors", audio.captureErrors)
+                .put("capture_errors", audio.captureErrors).put("render_errors", audio.renderErrors)
+                .put("frames_lost", audio.framesLost).put("audio_failure", audio.failure ?: JSONObject.NULL)
             AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
             log(
                 "link done: request=$requestId delivered=${recorder.delivered} role=${recorder.role} " +
-                    "outbound=${recorder.outbound ?: "none"} inbound=${recorder.inbound.length()} out=$outName",
+                    "outbound=${recorder.outbound ?: "none"} inbound=${recorder.inbound.length()} out=$outName" +
+                    (audio.failure?.let { " audio_failure=$it" } ?: ""),
             )
         }
     }
@@ -320,74 +335,79 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
         val outName = name(intent, "out_name") ?: requestId
         val seconds = intent.getIntExtra("seconds", 120).coerceIn(1, 600)
         val seed = intent.getStringExtra("seed")?.toLongOrNull()?.takeIf { it != 0L } ?: 7L
+        val message = requestedMessage(intent.getStringExtra("send_text") ?: "self-test from the phone end", 0)!!
+        val (phoneSeed, peerSeed) = selfTestSeeds(seed)
+        LiveLink(LinkConfig(14, 12, 1, phoneSeed)).use { phone ->
+            LiveLink(LinkConfig(12, 14, 1, peerSeed)).use { peer ->
+                AppFiles.resolve(context.filesDir, "$outName.events.jsonl").bufferedWriter().use { writer ->
+                    val a = Recorder("phone", requestId, phone, writer, null, log)
+                    val b = Recorder("peer", requestId, peer, writer, null, log)
+                    a.message = message
+                    b.message = "self-test reply".toByteArray()
+                    selfTest(a, b, seconds, seed, outName)
+                }
+            }
+        }
+    }
+
+    private fun selfTest(a: Recorder, b: Recorder, seconds: Int, seed: Long, outName: String) {
         val chunk = 960
-        val phone = LiveLink(LinkConfig(14, 12, 1, seed * 2 + 1))
-        val peer = LiveLink(LinkConfig(12, 14, 1, seed * 2 + 2))
-        val buffers = listOf(phone, peer).map { link ->
+        val buffers = listOf(a.link, b.link).map { link ->
             val cap = ByteBuffer.allocateDirect(chunk * 4).order(ByteOrder.nativeOrder())
             val ren = ByteBuffer.allocateDirect(chunk * 4).order(ByteOrder.nativeOrder())
             link.bindCapture(cap, PcmEncoding.FLOAT, chunk)
             link.bindRender(ren, PcmEncoding.FLOAT, chunk)
             cap to ren
         }
-        val writer = AppFiles.resolve(context.filesDir, "$outName.events.jsonl").bufferedWriter()
-        val a = Recorder("phone", requestId, phone, writer, null, log)
-        val b = Recorder("peer", requestId, peer, writer, null, log)
-        a.message = (intent.getStringExtra("send_text") ?: "self-test from the phone end").toByteArray()
-        b.message = "self-test reply".toByteArray()
         val total = seconds * 48_000
-        val renderedA = FloatArray(total + chunk)
-        val renderedB = FloatArray(total + chunk)
+        // Only the longest delay plus one chunk is ever read back; the size is a power of two.
+        val historyMask = 4096 - 1
+        val renderedA = FloatArray(historyMask + 1)
+        val renderedB = FloatArray(historyMask + 1)
         var noise = seed
         fun next(): Float {
             noise = noise * 6364136223846793005L + 1442695040888963407L
             return (noise shr 40).toFloat() / (1 shl 23).toFloat() * 0.002f
         }
-        fun hear(far: FloatArray, own: FloatArray, n: Int): Float {
-            var v = next()
-            if (n >= 480) v += 0.5f * far[n - 480]
-            if (n >= 1680) v += 0.15f * far[n - 1680]
-            if (n >= 96) v += 0.4f * own[n - 96]
-            return v
-        }
+        // Before the start the history is zero, so an early sample adds nothing.
+        fun hear(far: FloatArray, own: FloatArray, n: Int): Float =
+            next() + 0.5f * far[(n - 480) and historyMask] + 0.15f * far[(n - 1680) and historyMask] +
+                0.4f * own[(n - 96) and historyMask]
         val wall = System.nanoTime()
         var position = 0
         var doneAt = -1
         while (position + chunk <= total) {
-            phone.render(chunk)
-            peer.render(chunk)
+            a.link.render(chunk)
+            b.link.render(chunk)
             for (k in 0 until chunk) {
-                renderedA[position + k] = buffers[0].second.getFloat(k * 4)
-                renderedB[position + k] = buffers[1].second.getFloat(k * 4)
+                renderedA[(position + k) and historyMask] = buffers[0].second.getFloat(k * 4)
+                renderedB[(position + k) and historyMask] = buffers[1].second.getFloat(k * 4)
             }
             for (k in 0 until chunk) {
                 buffers[0].first.putFloat(k * 4, hear(renderedB, renderedA, position + k))
                 buffers[1].first.putFloat(k * 4, hear(renderedA, renderedB, position + k))
             }
-            phone.push(chunk)
-            peer.push(chunk)
+            a.link.push(chunk)
+            b.link.push(chunk)
             position += chunk
             a.pump()
             b.pump()
             if (doneAt < 0 && a.finished() && b.finished()) doneAt = position
             if (doneAt >= 0 && position >= doneAt + 6 * 48_000) break
             if (position == chunk) {
-                phone.start()
-                peer.start()
+                a.link.start()
+                b.link.start()
             }
         }
-        writer.close()
         val elapsed = (System.nanoTime() - wall) / 1e9
         val simulated = position / 48_000.0
-        val summary = JSONObject().put("request", requestId).put("seed", seed).put("simulated_s", simulated)
+        val summary = JSONObject().put("request", a.requestId).put("seed", seed).put("simulated_s", simulated)
             .put("elapsed_s", elapsed).put("ends", JSONArray().put(a.summary()).put(b.summary()))
-        phone.close()
-        peer.close()
         AppFiles.resolve(context.filesDir, "$outName.summary.json").writeText(summary.toString(1))
         val pass = a.outbound == "receipt-confirmed" && b.outbound == "receipt-confirmed" &&
             sha256Hex(b.message!!) in a.claimed && sha256Hex(a.message!!) in b.claimed
         log(
-            "link_selftest done: request=$requestId pass=$pass phone_delivered=${a.delivered} " +
+            "link_selftest done: request=${a.requestId} pass=$pass phone_delivered=${a.delivered} " +
                 "peer_delivered=${b.delivered} simulated_s=${String.format(Locale.ROOT, "%.1f", simulated)} " +
                 "elapsed_s=${String.format(Locale.ROOT, "%.1f", elapsed)} out=$outName",
         )
@@ -398,6 +418,24 @@ class LinkCommands(private val context: Context, private val log: (String) -> Un
 
         /** The largest `send_size`: the link's configured message limit. */
         const val MAX_GENERATED = 32768
+
+        /**
+         * The message a command asks for: `size` generated bytes, else the text, else null to
+         * send nothing. Checked before any device is opened.
+         */
+        fun requestedMessage(text: String?, size: Int): ByteArray? {
+            require(size in 0..MAX_GENERATED) { "send_size must be 0 to $MAX_GENERATED" }
+            if (size > 0) return generatedMessage(size)
+            val bytes = text?.toByteArray(Charsets.UTF_8) ?: return null
+            require(bytes.size in 1..MAX_GENERATED) { "send_text has ${bytes.size} bytes; it must have 1 to $MAX_GENERATED" }
+            return bytes
+        }
+
+        /** Two different link seeds from one; neither is 0, which the link refuses. */
+        fun selfTestSeeds(seed: Long): Pair<Long, Long> {
+            val first = seed * 2 + 1 // odd, so never 0
+            return first to if (first + 1 != 0L) first + 1 else 2L
+        }
 
         /**
          * `size` bytes from a fixed 64-bit LCG (state = state * 6364136223846793005 +

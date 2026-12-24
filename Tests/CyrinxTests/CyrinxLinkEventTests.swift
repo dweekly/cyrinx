@@ -183,4 +183,59 @@ struct CyrinxLinkEventTests {
         #expect(!responder.rendered[start...].contains { $0 != 0 })
         #expect(responder.snapshot().transmissions == sent)
     }
+
+    /// One end as the test tools run it: once its own message and the peer's are done it waits
+    /// `linger`, then disconnects, and stops once the connection has closed.
+    private final class Tool {
+        let end: LinkEndpoint
+        let linger: Int
+        private var sent = false
+        private var doneAt: Int?
+        private var closing = false
+        private(set) var stopped = false
+        init(_ end: LinkEndpoint, linger: Int) {
+            self.end = end
+            self.linger = linger
+        }
+
+        func step(_ position: Int) {
+            if !sent && end.isConnected {
+                end.send([UInt8(end.name.utf8.first ?? 0)])
+                sent = true
+            }
+            if doneAt == nil, !end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty,
+                !end.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).isEmpty
+            {
+                doneAt = position
+            }
+            guard let doneAt, position >= doneAt + linger, !stopped else { return }
+            if !closing {
+                _ = end.disconnectCommand()
+                closing = true
+            }
+            if end.connection(CYRINX_LINK_CONNECTION_CLOSED) != nil {
+                end.stop()
+                stopped = true
+            }
+        }
+    }
+
+    @Test(
+        "Disconnecting before stopping sends the receipt the peer still waits for",
+        arguments: [3, 4] as [UInt64])
+    func disconnectSendsTheLastReceipt(seed: UInt64) throws {
+        let pair = try makeLinkPair(seed: seed)
+        pair.a.start()
+        pair.b.start()
+        let tools = [Tool(pair.a, linger: 48_000), Tool(pair.b, linger: 48_000)]
+        let ended = pair.run(seconds: 240) {
+            for tool in tools { tool.step(pair.position) }
+            return tools.allSatisfy(\.stopped)
+        }
+        #expect(ended)
+        for end in [pair.a, pair.b] {
+            let out = end.terminal(direction: Self.outbound)
+            #expect(out.map(\.outcome) == [CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED], "\(end.name)")
+        }
+    }
 }

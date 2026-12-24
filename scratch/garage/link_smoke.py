@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -121,20 +122,22 @@ def main():
     if args.mac_text is not None and args.mac_file is not None:
         parser.error("give at most one of --mac-text and --mac-file")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    mac_text = args.mac_text or f"hello from the Mac {stamp}"
+    mac_text = args.mac_text if args.mac_text is not None else f"hello from the Mac {stamp}"
     mac_bytes = Path(args.mac_file).read_bytes() if args.mac_file else mac_text.encode("utf-8")
-    if len(mac_bytes) > 32768:
-        parser.error("--mac-file is over the 32768-byte message limit")
-    phone_text = args.phone_text or f"hello from the phone {stamp}"
+    phone_text = args.phone_text if args.phone_text is not None else f"hello from the phone {stamp}"
     if args.phone_size and args.phone_text is not None:
         parser.error("give at most one of --phone-text and --phone-size")
     if not 0 <= args.phone_size <= 32768:
         parser.error("--phone-size must be 0 to 32768")
     phone_bytes = generated_message(args.phone_size) if args.phone_size else phone_text.encode("utf-8")
+    for end, message in (("Mac", mac_bytes), ("phone", phone_bytes)):
+        if not 1 <= len(message) <= 32768:
+            parser.error(f"the {end}'s message has {len(message)} bytes; it must have 1 to 32768")
     base = Path(retain.session_dir(args.outdir))
     folder = base / f"link-smoke-{args.serial}-{stamp}-{os.getpid()}"
     folder.mkdir(parents=False, exist_ok=False)
-    request = f"link-smoke-{args.serial}-{time.time_ns()}"
+    # A phone on the network has a serial like 192.168.1.5:5555; the app refuses a colon in a name.
+    request = f"link-smoke-{re.sub('[^A-Za-z0-9._-]', '-', args.serial)}-{time.time_ns()}"
     mac_dir = unique(folder, "mac")
     tool = build_mac_tool()
     facts = {"request": request, "serial": args.serial, "seconds": args.seconds, "speakers": args.speakers,
@@ -160,9 +163,9 @@ def main():
                 [str(tool), *(["--send-file", args.mac_file] if args.mac_file else ["--send-text", mac_text]),
                  "--speakers", args.speakers, "--seconds", str(args.seconds),
                  "--bearer", args.bearer, "--tx-profile", "12", "--rx-profile", "14", "--out", str(mac_dir)],
-                stdout=log, stderr=subprocess.STDOUT, timeout=args.seconds + 60)
+                stdout=log, stderr=subprocess.STDOUT, timeout=args.seconds + 90)
         facts["mac_exit"] = mac.returncode
-        facts["phone_done"] = harness.logcat_wait(f"link done: request={request} ", args.seconds + 60)
+        facts["phone_done"] = harness.logcat_wait(f"link done: request={request} ", args.seconds + 90)
         for name in phone_files(request):
             pull(name, unique(folder, f"phone.{name[len(request) + 1:]}"))
         unique(folder, "phone.log.txt").write_text(harness.android_request_log(request))

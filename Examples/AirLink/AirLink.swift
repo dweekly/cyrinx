@@ -15,6 +15,10 @@
 // not be written (DIR must be new or empty). Without --dry-run this plays and records sound: run it only
 // at an acoustic bench you own. --dry-run joins two links in this process through a simulated
 // channel (a delay, an echo, noise) and plays nothing.
+//
+// Once both messages are done (or after --seconds) a live run waits --linger seconds and then
+// disconnects, which first sends the receipt the peer may still wait for. That can take up to one
+// turn, so a run can last about 45 s longer than --seconds.
 import CCyrinx
 import CryptoKit
 import Cyrinx
@@ -42,11 +46,21 @@ struct Options {
     var linger = 6.0
     var dryRun = false
 
+    // swiftlint:disable trailing_comma
+    private static let names: Set<String> = [
+        "--send-text", "--send-file", "--speakers", "--capture", "--seconds", "--out", "--bearer", "--geometry",
+        "--tx-profile", "--rx-profile", "--seed", "--best-effort", "--linger", "--dry-run", "--help", "-h",
+    ]
+    // swiftlint:enable trailing_comma
+
     init(_ arguments: [String]) throws {
         var index = 1
         func value() throws -> String {
             index += 1
-            guard index < arguments.count else { throw Usage("missing value for \(arguments[index - 1])") }
+            // An option's name is never taken as a value: `--send-text --dry-run` must not go on the air.
+            guard index < arguments.count, !Self.names.contains(arguments[index]) else {
+                throw Usage("missing value for \(arguments[index - 1])")
+            }
             return arguments[index]
         }
         while index < arguments.count {
@@ -94,6 +108,7 @@ struct Options {
         if let text, text.utf8.count > maxMessageBytes {
             throw Usage("--send-text is over the \(maxMessageBytes)-byte message limit")
         }
+        if let text, text.isEmpty { throw Usage("--send-text is empty; leave it out to send nothing") }
     }
 
     /// The message to send, checked against the limit before anything starts.
@@ -102,7 +117,11 @@ struct Options {
         if let file {
             guard let handle = FileHandle(forReadingAtPath: file) else { fail("cannot read \(file)", code: 2) }
             defer { try? handle.close() }
-            let data = (try? handle.read(upToCount: maxMessageBytes + 1)) ?? Data()
+            let data: Data
+            do { data = try handle.read(upToCount: maxMessageBytes + 1) ?? Data() } catch {
+                fail("cannot read \(file): \(error)", code: 2)
+            }
+            if data.isEmpty { fail("\(file) is empty; a message has at least one byte", code: 2) }
             if data.count > maxMessageBytes { fail("\(file) is over the \(maxMessageBytes)-byte message limit", code: 2) }
             return [UInt8](data)
         }
@@ -175,12 +194,16 @@ final class Endpoint {
     var discoveredAt: UInt64?
     var role: UInt32 = 0
     var stopped = false
+    /// The current connection is establishing or active.
+    var connectionLive = false
     var lastTick: UInt64 = 0
 
     init(label: String, config: inout cyrinx_link_config_t, directory: URL?, message: [UInt8]?, flags: UInt32) {
         var out: OpaquePointer?
         let status = cyrinx_link_create(&config, &out)
-        guard status == CYRINX_STATUS_OK, let out else { fail("cyrinx_link_create: status \(status)") }
+        guard status == CYRINX_STATUS_OK, let out else {
+            fail("the link settings were refused: status \(status)", code: 2)
+        }
         link = out
         self.label = label
         self.directory = directory
@@ -238,6 +261,8 @@ final class Endpoint {
             add("local", String(format: "%08x", e.local_wire_id))
             add("reason", e.reason)
             role = e.role
+            connectionLive =
+                e.state == CYRINX_LINK_CONNECTION_ACTIVE || e.state == CYRINX_LINK_CONNECTION_ESTABLISHING
             if e.state == CYRINX_LINK_CONNECTION_ACTIVE {
                 if connectedAt == nil { connectedAt = e.tick }
                 sendOnce()
@@ -505,13 +530,24 @@ func live(_ options: Options) -> Int32 {
         if let doneAt, Date().timeIntervalSince(doneAt) >= options.linger { break }
         Thread.sleep(forTimeInterval: 0.01)
     }
+    func serve(atMost seconds: Double, while condition: () -> Bool) {
+        let from = Date()
+        while condition() && Date().timeIntervalSince(from) < seconds {
+            endpoint.service()
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+    // Disconnect before stopping. The peer may still wait for the receipt of its last message, which
+    // goes out in this end's next turn: a disconnect sends it first, a stop does not. That takes at
+    // most about one turn (36 s with profiles 12 and 14). Then let the speaker finish.
+    if endpoint.connectionLive {
+        _ = cyrinx_link_disconnect(endpoint.link, nil)
+        serve(atMost: 45) { endpoint.connectionLive }
+        serve(atMost: 0.5) { true }
+    }
     // Stop the link while audio still runs, so the transmitter drains and stop completes.
     _ = cyrinx_link_stop(endpoint.link, nil)
-    let stopping = Date()
-    while !endpoint.stopped && Date().timeIntervalSince(stopping) < 10 {
-        endpoint.service()
-        Thread.sleep(forTimeInterval: 0.01)
-    }
+    serve(atMost: 10) { !endpoint.stopped }
     audio.stop()
     let counters = audio.counters()
     var summary = endpoint.summary(seed: seed)
