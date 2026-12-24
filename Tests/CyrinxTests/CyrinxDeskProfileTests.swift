@@ -301,6 +301,27 @@ import Testing
         }
     }
 
+    /// An echo that gets longer at 2 cm/s: the channel measured at the start of the frame is wrong
+    /// by its end, so the profile's own receiver loses blocks. The echo-following receiver, chosen
+    /// by restamping the profile, reads them all.
+    @Test func echoFollowingReceiverReadsAFrameWithAMovingEcho() throws {
+        let desk = try #require(Self.deskProfile(14))
+        var following = desk
+        following.receiver = CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL.rawValue
+        #expect(C3V2.restamp(&following) == CYRINX_STATUS_OK)
+        let sizes = try #require(C3V2.sizes(desk))
+        var rng = DeskChannel.SplitMix(21)
+        let payload = (0..<sizes.payloadBytes).map { _ in UInt8(truncatingIfNeeded: rng.next()) }
+        let wave = try #require(C3V2.encode(desk, payload: payload))
+        let rx = DeskChannel.addMovingEcho(wave, metresPerSecond: 0.02, seed: 21)
+        let held = Self.verifiedBlocks(try #require(C3V2.decode(desk, samples: rx)), payload)
+        let decoded = try #require(C3V2.decode(following, samples: rx))
+        let followed = Self.verifiedBlocks(decoded, payload)
+        #expect(held < decoded.mask.count, "the channel is meant to be too much for this receiver")
+        #expect(followed == decoded.mask.count, "\(followed) of \(decoded.mask.count), \(held) without")
+        #expect(decoded.result.blocks_ok == UInt32(followed))
+    }
+
     /// The batch replay's desk fixture, made by the Python reference modem through its own channel
     /// with a 45 ppm clock offset (scratch/hw20k/desk_replay_capture.py): the released receiver
     /// loses blocks of it and the profile's own receiver recovers the transmitted bytes.
@@ -414,6 +435,25 @@ enum DeskChannel {
         let power = wave.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(wave.count)
         let sigma = (power / pow(10, snrDB / 10)).squareRoot()
         return shifted.map { $0 + Float(sigma * rng.gaussian()) }
+    }
+
+    /// The direct sound, one echo 7 ms later at 0.6 of its strength whose path grows at this speed,
+    /// and white noise 30 dB down. Straight lines between samples are accurate enough for an echo.
+    static func addMovingEcho(_ wave: [Float], metresPerSecond: Double, seed: UInt64) -> [Float] {
+        var rng = SplitMix(seed &+ 0xEC40)
+        let x = [Float](repeating: 0, count: leadIn) + wave + [Float](repeating: 0, count: tail)
+        let power = wave.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(wave.count)
+        let sigma = (power / 1000).squareRoot()
+        return x.indices.map { index in
+            let at = Double(index) * (1 - metresPerSecond / 343) - 336
+            var sample = Double(x[index]) + sigma * rng.gaussian()
+            if at >= 0 {
+                let base = Int(at)
+                let part = at - Double(base)
+                sample += 0.6 * (Double(x[base]) * (1 - part) + Double(x[base + 1]) * part)
+            }
+            return Float(sample)
+        }
     }
 
     /// out[i] = x(i * (1 + ppm * 1e-6)), windowed-sinc interpolation over 64 taps. A capture made

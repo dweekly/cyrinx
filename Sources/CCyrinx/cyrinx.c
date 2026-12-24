@@ -112,6 +112,8 @@ struct cyrinx_session {
     uint32_t peer_max_buffer_capacity;
     uint8_t peer_notch_mask[CYRINX_NOTCH_MASK_BYTES];
     uint8_t peer_public_key[CYRINX_PUBLIC_KEY_BYTES];
+    /* When this session last answered a peer's handshake; 0 before the first answer. */
+    uint64_t last_handshake_reply_ms;
 
     struct cyrinx_session *linked_peer;
     uint64_t last_goodput_time_ms;
@@ -1065,11 +1067,13 @@ int cyrinx_ingest_frame(cyrinx_session_t *session, const uint8_t *frame, size_t 
                 memset(session->peer_public_key, 0, CYRINX_PUBLIC_KEY_BYTES);
             }
 
-            /* Respond with our own capacities if peer initiated. */
-            static uint64_t last_reply_ms = 0;
+            /*
+             * Respond with our own capacities if peer initiated, at most once a second: the peer
+             * answers an answer in the same way, so without the limit two sessions never stop.
+             */
             uint64_t now = cyrinx_now_ms();
-            if (now - last_reply_ms > 1000) {
-                last_reply_ms = now;
+            if (session->last_handshake_reply_ms == 0 || now - session->last_handshake_reply_ms > 1000) {
+                session->last_handshake_reply_ms = now;
                 uint8_t cap_payload[CYRINX_CAP_PAYLOAD_SECURE_BYTES];
                 cap_payload[0] = 0xE1;
                 cap_payload[1] = 1;
