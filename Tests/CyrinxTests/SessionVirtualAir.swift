@@ -82,6 +82,8 @@ final class VirtualAir {
     private(set) var connectionLog: [ConnectionRecord] = []
     /// Airtime of one bulk frame in ticks: a desk-profile frame is about 4 s.
     var bulkAirtime: UInt64 = 4000
+    /// Airtime of one short text (the compact control frame's text classes).
+    var textAirtime: UInt64 = 1152
     /// Which blocks of a delivered bulk frame pass their CRC (true) at one
     /// receiver, drawn from the air's seeded generator. Default: all.
     var blockFaults: (inout TestRandom, Int) -> [Bool] = { _, count in Array(repeating: true, count: count) }
@@ -259,8 +261,10 @@ final class VirtualAir {
     }
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
-        let bytes = withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
-        if sinkRefuses(node, false) {
+        let bytes = controlBytes(node, effect)
+        // As the live link does, drop what may no longer start.
+        let late = effect.deadline != 0 && clock(node).air(effect.deadline) < now
+        if late || sinkRefuses(node, false) {
             refuse(node, effect)
             return
         }
@@ -268,9 +272,7 @@ final class VirtualAir {
         let held = holdBack(node, bytes, false)
         let wait = held + outputLatency
         let listeners = wait == 0 ? runningListeners(except: node) : [:]
-        let airtime =
-            effect.control_class == CYRINX_CONTROL_CLASS_BEACON
-            ? faults.airtime : controlAirtimeTicks(effect.control_class)
+        let airtime = controlAirtime(effect.control_class)
         let start = now + wait
         frames.append(
             Frame(sender: node, start: start, end: start + airtime, bytes: bytes, listeners: listeners))
@@ -402,7 +404,21 @@ extension VirtualAir {
         schedule(at: now, node: node, event: .input(refused))
     }
 
-    fileprivate func transmitBulk(_ node: Int, _ effect: cyrinx_session_effect_t) {
+    /// The bytes of a control message: a short text's do not fit in the effect.
+    fileprivate func controlBytes(_ node: Int, _ effect: cyrinx_session_effect_t) -> [UInt8] {
+        effect.control_class >= CYRINX_CONTROL_CLASS_TEXT
+            ? readTX(node, effect)
+            : withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
+    }
+
+    fileprivate func controlAirtime(_ messageClass: UInt32) -> UInt64 {
+        if messageClass >= CYRINX_CONTROL_CLASS_TEXT { return textAirtime }
+        return messageClass == CYRINX_CONTROL_CLASS_BEACON
+            ? faults.airtime : controlAirtimeTicks(messageClass)
+    }
+
+    /// The bytes of the bulk frame or short text in flight.
+    fileprivate func readTX(_ node: Int, _ effect: cyrinx_session_effect_t) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: Int(effect.length))
         var length: UInt64 = 0
         let status = bytes.withUnsafeMutableBytes {
@@ -410,6 +426,11 @@ extension VirtualAir {
                 nodes[node].context, effect.epoch, effect.token, $0.baseAddress, UInt64($0.count), &length)
         }
         precondition(status == CYRINX_STATUS_OK && length == UInt64(effect.length), "read_tx failed")
+        return bytes
+    }
+
+    fileprivate func transmitBulk(_ node: Int, _ effect: cyrinx_session_effect_t) {
+        let bytes = readTX(node, effect)
         if sinkRefuses(node, true) {
             refuse(node, effect)
             return

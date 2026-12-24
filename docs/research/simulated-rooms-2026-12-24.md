@@ -13,13 +13,14 @@ This adds two ways to test the modem without playing any sound.
   was right. It agreed on 59 of the 60 cases that carry information (57 when a review cropped both
   kinds of recording alike). It is good at "does this work here", and poor at "how much gets
   through" when a link is on the edge.
+  Its worst miss led to a fault in the receiver, since fixed ([dead tones](dead-tones-2026-12-24.md)).
 - **Rooms made up at random.** A hundred rooms of different sizes and echo, with five kinds of
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
-  With everything still, the sturdiest desk setting got its whole four-second frame through in 96
-  of the 100. With the microphone drifting as if held, that fell to 79 at 1 cm/s, 42 at 3 cm/s and
-  6 at 10 cm/s. The faster settings fell further. A good second microphone recovered every room at
-  1 cm/s for that setting, and 77 of 100 at 3 cm/s. Moving as people were measured to when holding a
-  phone at a viewfinder, that setting got 46 of 100 through with one microphone and 74 with two.
+  With everything still, the sturdiest desk setting got its whole four-second frame through in 99
+  of the 100. With the microphone drifting as if held, that fell to 86 at 1 cm/s, 44 at 3 cm/s and
+  8 at 10 cm/s. The faster settings fell further. A good second microphone recovered every room at
+  1 cm/s for that setting, and 79 of 100 at 3 cm/s. Moving as people were measured to when holding a
+  phone at a viewfinder, that setting got 49 of 100 through with one microphone and 74 with two.
 
 Neither says how a real phone in a real hand behaves. No retained recording has a moving device.
 
@@ -79,8 +80,13 @@ An outside review (Astra 6.3) and follow-up runs on the same recording found:
   room's noise added, 30 dB down, six times each. Pixel to Moto on profile 11 gave 5, 5, 12, 0, 17 and
   12 blocks of 21; the untouched recording gave 3. One count on such a link means little. This is not
   a measure of what a second transmission would have done, because the original noise is still there.
-- **Something is missing from the model for Moto to Mac, profile 13.** The replay expects 12 to 32
-  blocks of 32. The real frame gives none, and 0 to 2 with the trace added. The cause is not known.
+- **The worst disagreement was a fault in the receiver, not in the replay.** For Moto to Mac on profile
+  13 the replay expected 12 to 32 blocks of 32, and the real frame gave none, or 0 to 2 with the trace added.
+  This page first said something was missing from the model. In fact one tone that the phone cannot play made
+  the receiver distrust everything else ([the cause and the fix](dead-tones-2026-12-24.md)). With the
+  fix both give 32. The average gap over all rows fell from 3.7% to 1.0% of a frame's blocks. The count of
+  informative cases that agree stays at 57 of 60, and a constant guess would now get 52, because more frames
+  arrive whole. The table above is from before the fix.
 - **The response is cut above 21.5 kHz, but profiles 11 to 13 reach 23 kHz.** About 14% of the power
   received from Mac to Moto is up there. Removing it from the Mac's real frames changed no verdict.
 
@@ -118,6 +124,10 @@ rate, so movement changes every echo separately. `study.room_for(seed)` draws th
 | Noise | white, pink, speech-like, clicks or fan, 10 to 40 dB below the signal at 2 to 20 kHz |
 | Clock offset | up to 60 ppm either way |
 
+All the room results on this page were run again after two changes to the receiver the same day
+([dead tones](dead-tones-2026-12-24.md) and [second microphone](second-microphone-2026-12-24.md)). Before them
+profile 14 gave 96, 79, 42 and 6 whole frames where it now gives 99, 86, 44 and 8.
+
 These ranges are choices, not a survey of real rooms, so the totals below are not success rates
 anyone should expect. Comparisons within them, still against moving and one profile against another,
 use the same rooms. "Hand" is smooth random wandering at up to 3 Hz with that root-mean-square
@@ -128,20 +138,20 @@ Whole frames, in the same 100 rooms each time (SIMULATED):
 | Profile | Still | Hand 3 mm/s | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s | Arc 30 cm/s |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2 | 8 | 8 | 7 | 5 | 0 | 0 |
-| 11 (QPSK) | 93 | 89 | 58 | 31 | 1 | 0 |
-| 12 (16-QAM) | 68 | 58 | 33 | 8 | 0 | 0 |
-| 13 (16-QAM, long guard) | 78 | 70 | 37 | 10 | 0 | 0 |
-| 14 (QPSK, narrow band) | 96 | 96 | 79 | 42 | 6 | 1 |
+| 11 (QPSK) | 94 | 91 | 67 | 31 | 1 | 0 |
+| 12 (16-QAM) | 76 | 63 | 35 | 9 | 0 | 0 |
+| 13 (16-QAM, long guard) | 84 | 73 | 39 | 10 | 0 | 0 |
+| 14 (QPSK, narrow band) | 99 | 97 | 86 | 44 | 8 | 1 |
 
 It goes with how strong the direct sound is compared with all the echoes together. Rooms where
 profile 14 works when still, by that ratio, and how many still work when moving (SIMULATED):
 
 | Direct over reverberant sound | Rooms | Hand 1 cm/s | Hand 3 cm/s | Hand 10 cm/s |
 | --- | --- | --- | --- | --- |
-| under 0 dB | 31 | 18 | 1 | 0 |
-| 0 to 5 dB | 30 | 25 | 7 | 0 |
+| under 0 dB | 33 | 23 | 2 | 0 |
+| 0 to 5 dB | 31 | 28 | 7 | 0 |
 | 5 to 10 dB | 12 | 12 | 12 | 1 |
-| over 10 dB | 23 | 23 | 22 | 5 |
+| over 10 dB | 23 | 23 | 23 | 7 |
 
 This fits the [moving-echo result](moving-echoes-2026-12-24.md): the receiver measures the channel
 once and holds it for the frame, so what matters is how much of the sound is echo and how far the
@@ -158,25 +168,51 @@ Whole frames of 100 (SIMULATED):
 
 | Profile | Movement | All pitches alike | Mac to Pixel | Pixel to Mac |
 | --- | --- | --- | --- | --- |
-| 11 | still | 93 | 89 | 7 |
-| 11 | hand 1 cm/s | 58 | 57 | 2 |
-| 12 | still | 68 | 60 | 0 |
-| 12 | hand 1 cm/s | 33 | 30 | 0 |
-| 13 | still | 78 | 68 | 0 |
-| 13 | hand 1 cm/s | 37 | 33 | 0 |
-| 14 | still | 96 | 93 | 87 |
-| 14 | hand 1 cm/s | 79 | 70 | 65 |
+| 11 | still | 94 | 89 | 31 |
+| 11 | hand 1 cm/s | 67 | 61 | 11 |
+| 12 | still | 76 | 66 | 13 |
+| 12 | hand 1 cm/s | 35 | 31 | 4 |
+| 13 | still | 84 | 73 | 17 |
+| 13 | hand 1 cm/s | 39 | 34 | 8 |
+| 14 | still | 99 | 93 | 88 |
+| 14 | hand 1 cm/s | 86 | 79 | 75 |
+
+Before the dead-tone change, Pixel to Mac on profiles 11, 12 and 13 gave 7, 0 and 0 whole frames when still.
 
 From the Pixel to the Mac, sound at 16 kHz arrives about 12 dB below the sweep's median strength and
 at 18 kHz about 34 dB below, so the wide profiles 11 to 13 lose their upper tones. Profile 14 stops at
-17 kHz. That fall is the main cause but not the only one. In the first 40 rooms, still, profile 11
+17 kHz. That fall is the main cause but not the only one. In the first 40 rooms, still, before the change, profile 11
 got 38 whole frames with all pitches alike, 4 with the measured response, 28 with the measured response
 made level above 15 kHz, and 12 with only the fall above 15 kHz; profile 13 got 33, 0, 25 and 4. The real frames recorded on 2026-12-02 show the same split in that
-direction: no block on 11, 12 or 13, and every block on 14. That is one placement, from sweeps six
+direction: no block on 11, 12 or 13 (with the change too), and every block on 14. That is one placement, from sweeps six
 months older, but nothing was adjusted to make them agree.
 
 The sweeps contain some of the desk as well as the devices. Above about 20 kHz the Pixel to Mac
 sweep's own signal-to-noise estimate stops falling with frequency, so the strength there is doubtful.
+
+### With a speaker that adds error of its own
+
+A real speaker also puts out sound that was not in the signal. In the 2026-12-02 recordings, after the still echo
+pattern that fits best is taken out, 20 to 26 dB between signal and error is left for the two phones' speakers
+over most of the band. The same rooms were run with a speaker that adds error that far below the signal, with the
+signal's strength in each 10 ms and at each frequency. Whole frames of 100 (SIMULATED):
+
+| Profile | Movement | None | 26 dB below | 20 dB below |
+| --- | --- | --- | --- | --- |
+| 11 | still | 94 | 93 | 95 |
+| 11 | hand 1 cm/s | 67 | 66 | 66 |
+| 12 | still | 76 | 74 | 68 |
+| 12 | hand 1 cm/s | 35 | 34 | 33 |
+| 13 | still | 84 | 84 | 80 |
+| 13 | hand 1 cm/s | 39 | 39 | 36 |
+| 14 | still | 99 | 98 | 99 |
+| 14 | hand 1 cm/s | 86 | 85 | 88 |
+
+It costs QPSK nothing that shows here, and 16-QAM a few rooms at the worse level. Differences of one or two rooms,
+up or down, are chance. So leaving this error out is not what makes these rooms kinder or harsher than real ones,
+for these profiles. Denser signals would feel it more; none was run. Some of the measured error may come from the
+microphone, the clocks or the fit, so 20 to 26 dB is more likely too harsh than too kind. The cause in a real
+phone is not known, and an error that depends on loudness is not covered.
 
 ### With a second microphone
 
@@ -186,13 +222,13 @@ frames of 100, with one microphone and with two (SIMULATED):
 
 | Profile | Still | Hand 3 mm/s | Hand 1 cm/s | Hand 3 cm/s |
 | --- | --- | --- | --- | --- |
-| 11 | 93 to 100 | 89 to 100 | 58 to 99 | 31 to 58 |
-| 12 | 68 to 95 | 58 to 94 | 33 to 67 | 8 to 17 |
-| 13 | 78 to 98 | 70 to 97 | 37 to 72 | 10 to 20 |
-| 14 | 96 to 100 | 96 to 100 | 79 to 100 | 42 to 77 |
+| 11 | 94 to 100 | 91 to 100 | 67 to 99 | 31 to 58 |
+| 12 | 76 to 95 | 63 to 94 | 35 to 69 | 9 to 19 |
+| 13 | 84 to 99 | 73 to 99 | 39 to 76 | 10 to 22 |
+| 14 | 99 to 100 | 97 to 100 | 86 to 100 | 44 to 79 |
 
 No frame that arrived whole with one microphone was lost by adding the second. Clicks and speech would
-really reach both microphones. With those shared, 51 of the 53 affected frames that the second
+really reach both microphones. With those shared, in a check made before the two changes, 51 of the 53 affected frames that the second
 microphone recovered on profiles 11 and 14 at 1 and 3 cm/s still arrived. This is close to a best
 case. A real second microphone may be weaker, muffled by a case or hand, or no second microphone at all:
 the Moto G's two channels carry the same signal, and the Mac's recording has one.
@@ -218,20 +254,67 @@ Whole frames in the same 100 rooms (SIMULATED):
 
 | Profile | Still | Held | Still, two microphones | Held, two microphones |
 | --- | --- | --- | --- | --- |
-| 11 | 93 | 42 | 100 | 68 |
-| 12 | 68 | 23 | 95 | 41 |
-| 13 | 78 | 25 | 98 | 39 |
-| 14 | 96 | 46 | 100 | 74 |
+| 11 | 94 | 42 | 100 | 68 |
+| 12 | 76 | 24 | 95 | 42 |
+| 13 | 84 | 26 | 99 | 39 |
+| 14 | 99 | 49 | 100 | 74 |
 
 **So, in these rooms, simply holding the phone costs the sturdiest profile about half its frames with one
 microphone, and a quarter with two.** An earlier version that gave everyone the same steadiness gave 45
-and 78 for that profile. With one microphone, profile 14 arrived whole in 4 of the 34 rooms where the
-echoes together are stronger than the direct sound, and in 33 of the 35 where the direct sound is over
+and 78 for that profile, with the receiver as it was then. With one microphone, profile 14 arrived whole in 5 of the 34 rooms where the
+echoes together are stronger than the direct sound, and in 34 of the 35 where the direct sound is over
 5 dB stronger.
 
 What this assumes: that two seconds of measurement extend to a frame of about four, that movement
 towards and away from the screen is like movement across it, and that framing a photo is like holding
 a phone to send data. Turning the phone is left out, and walking has not been tried.
+
+### Do shorter sounds help?
+
+A desk frame lasts about four seconds and the room is measured once, at its start. Profiles 14 and 15 were cut to
+fewer data symbols and sent in the same 100 rooms. The chirp and the two training symbols stay, so the shortest
+frame is still 1.15 s. Share of blocks that arrive (SIMULATED):
+
+| Profile | Length | Blocks | Still | Hand 1 cm/s | Held | Hand 3 cm/s | Hand 10 cm/s | Arc 30 cm/s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 14 | 1.15 s | 1 | 98% | 94% | 83% | 62% | 21% | 12% |
+| 14 | 1.83 s | 3 | 99% | 93% | 73% | 53% | 13% | 5% |
+| 14 | 2.52 s | 5 | 100% | 95% | 68% | 53% | 14% | 1% |
+| 14 | 4.22 s | 11 | 100% | 95% | 59% | 54% | 15% | 1% |
+| 15 | 1.15 s | 2 | 90% | 68% | 61% | 30% | 2% | 2% |
+| 15 | 1.83 s | 7 | 91% | 61% | 55% | 26% | 1% | 0% |
+| 15 | 2.52 s | 11 | 93% | 62% | 48% | 26% | 3% | 0% |
+| 15 | 4.22 s | 23 | 93% | 64% | 39% | 27% | 1% | 0% |
+
+- **For a held phone, shorter is safer, but not faster for a lot of data.** Whole frames on profile 14 go from 49 of
+  100 at full length to 71 with three blocks. Blocks that arrive per second of sound go the other way, 1.53 to
+  1.20, because every frame spends 0.8 s before its first data. A message that fits in three blocks gains twice: less
+  sound, and a better chance.
+- **Shorter does not rescue a phone that moves faster.** At 10 cm/s even the shortest frame arrives one time in five.
+  A receiver that follows the echoes, below, brought 24 of 48 whole there in an earlier test, against 1.
+- **"Hand" is the wrong movement for this question.** It wanders around one spot: half the simulated phones are
+  within 3.0 mm of where the frame began after 1.15 s, and still within 2.2 mm after 4.2 s, so a longer frame loses little.
+  "Held" keeps drifting, 4.8 mm and then 7.6 mm. It is fitted to measurements up to two seconds, and beyond
+  that it is an assumption.
+
+Blocks per second counts only the frame's own sound. Turn-taking and receipts add time to every frame, which
+favours longer ones.
+
+### With the receiver that follows echoes
+
+The [echo-following receiver](../../scratch/moving/README.md) is experimental and off by default. Profile 14 was
+sent in 100 rooms that had not been used before (seeds 52000 to 52099;
+[rows](../../scratch/sim/results/echo-following.jsonl.gz)). Whole frames of 100, with the usual
+receiver and with that one (SIMULATED):
+
+| Microphones | Still | Held | Hand 3 cm/s |
+| --- | --- | --- | --- |
+| One | 99 to 100 | 56 to 99 | 43 to 96 |
+| Two | 100 to 100 | 80 to 100 | 76 to 100 |
+
+No frame lost a block and no wrong block was accepted. In these rooms, following the echoes does far more for a
+moving phone than a shorter frame does. It costs seconds of processor time on a frame the usual receiver
+could not finish, and no recording of a deliberately moved phone has tested it.
 
 ## Mistakes worth recording
 

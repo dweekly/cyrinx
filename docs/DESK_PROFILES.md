@@ -4,8 +4,9 @@ Status: built in the C core, Swift, the Kotlin probe and the replay; measured in
 loopback, by replaying retained recordings, and over the air on one desk. Profiles 11, 12 and 13
 passed the over-the-air screen below on 2026-12-01. Profiles 12 and 14 carried the messages of the
 [cold-start study](research/cold-start-matrix-2026-12-02.md) on 2026-12-02, from `main`. The
-same study sent single frames of all five in every direction (its device-pair table). Written 2026-11-30, status updated
-2026-12-24.
+same study sent single frames of all five in every direction (its device-pair table). Profile 16 was
+added on 2026-12-24 and carried frames between two phones that day. Written 2026-11-30, status
+updated 2026-12-24.
 
 ## In plain English
 
@@ -33,11 +34,18 @@ held other work that had not merged. Later that night the over-the-air
 screen below passed for profiles 11, 12 and 13, Mac to both phones; profiles 14 and 15 are
 phone-to-Mac geometries, which the screen does not send.
 
+On 2026-12-24 profile 16 joined them: the band of profile 14, but four times as many bytes in a frame
+of about the same length. A 10.8 KB message, 44 blocks, fits in one frame of 4.5 seconds instead of
+four of 4.2. That is the sound alone, and a link takes messages over 4,096 bytes only when both ends
+raise their limit. It needs a better path: with one of two microphones it lost blocks where profile 14
+lost none. Nothing uses it unless a caller asks for it by
+its number.
+
 ## The profiles
 
-All five are scrambled (`CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1`), rate 1/2, 48 kHz, 8192-point
+All six are scrambled (`CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1`), rate 1/2 except profile 16 (2/3), 48 kHz, 8192-point
 FFT, a pilot every 8 bins, amplitude 0.5, clip 3.3 sigma, chirp 2000 to 16000 Hz, classification
-experimental, and name `CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`. Each takes the geometry,
+experimental, and name `CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`. Profiles 11 to 15 each take the geometry,
 amplitude, clip and chirp of one cell of `scratch/garage/ladder.py` as sent on 2026-11-30
 (`clib.make_cfg` defaults with `--amp 0.5`).
 
@@ -48,6 +56,7 @@ amplitude, clip and chirp of one cell of `scratch/garage/ladder.py` as sent on 2
 | 13 | Desk 16-QAM, long guard | 16-QAM | 300 to 23000 | 8192, 170.7 | 10 | 202752, 4.224 | 8192 | 32 | `16qam-full-g171` (downlink) |
 | 14 | Desk QPSK, narrow band | QPSK | 300 to 17000 | 8192, 170.7 | 10 | 202752, 4.224 | 2816 | 11 | `qpsk-full-g171` (uplink, `UP2`) |
 | 15 | Desk 16-QAM, narrow band | 16-QAM | 300 to 17000 | 8192, 170.7 | 10 | 202752, 4.224 | 5888 | 23 | `16qam-full-g171` (uplink, `UP2`) |
+| 16 | Desk 16-QAM, narrow band, fast | 16-QAM | 300 to 17000 | 4096, 85.3 | 15 | 215040, 4.480 | 12032 | 47 | none (seven signals, below) |
 
 The codec accepted every geometry as specified. Identity digests are in
 `Tests/Fixtures/profiles/cyrinx_profiles_v2.json`, computed outside the C library by
@@ -76,6 +85,20 @@ The codec accepted every geometry as specified. Identity digests are in
   4. The released automatic two-input selection and demodulation run with a coherent pilot
      timing fit in place of the released fit: starting from the released estimate, it searches
      for the per-symbol timing slope at which all pilots add up in phase.
+  5. Each symbol's mean pilot error, a quarter of what decides how far its tones are trusted, is
+     taken with outliers limited: one pilot adds at most 8 times the symbol's median error, or 1
+     if that is more. Phone speakers put out almost nothing near the top of profiles 11 to 13, and
+     a single dead tone there could otherwise make the whole symbol untrusted. The error of nearby
+     pilots, the other three quarters, is not limited. Added on 2026-12-24
+     ([results](research/dead-tones-2026-12-24.md)).
+  6. With two microphones, a frame still missing blocks is decoded again from the second one
+     alone, with its own timing and clock offset, and the missing blocks that pass their check
+     there are added if it is the same frame: it starts at the same place, to within 1,024
+     samples, and the blocks that both decodes read are identical, with at least one to compare
+     if the first decode read any. The automatic selection chooses between the first and both,
+     so a first microphone that turned noisy after the training symbols used to cost the whole
+     frame. The reported error and selection stay those of the first decode. Added on 2026-12-24
+     ([results](research/second-microphone-2026-12-24.md)).
 
   A capture with no frame to estimate from is demodulated as given. No single estimate leaves
   its search bound, and the coherent search never moves more than pi / pilot_every from the
@@ -122,18 +145,18 @@ in a half to a third of the CPU time on x86-64 Linux; see
 - Views: `cyrinx_profile_get_count` (5) and `cyrinx_profile_v2_get_count` (10) and their
   lookups return exactly what they did. A third view, `cyrinx_profile_v2_get_count_all`,
   `cyrinx_profile_v2_get_by_index_all` and `cyrinx_profile_v2_get_by_id_all`, holds all
-  fifteen, with the v2 view as its first ten. A consumer compiled against the header from
-  before this change still enumerates the ten it knew and does not find 11 to 15
+  sixteen, with the v2 view as its first ten. A consumer compiled against the header from
+  before this change still enumerates the ten it knew and does not find 11 to 16
   (`Tests/CV1HeaderConsumer/consumer_v2.c`).
 - `cyrinx_batch_decode_v2` decodes with the profile's receiver. Encoding does not depend on it.
   The streaming transmitter (`cyrinx_stream_tx`) accepts every profile in the whole registry.
 - The API inventory keeps `cyrinx_profile_v2.reserved0` as a reviewed removal: source that names
   it must name `receiver` instead; binaries are unaffected.
-- Swift: `BatchPHY.Profile.receiver`, `isClockCorrected`, and `allRegistered()` (fifteen);
+- Swift: `BatchPHY.Profile.receiver`, `isClockCorrected`, and `allRegistered()` (sixteen);
   `Profile(id:)` finds every registered profile; `registered()` and
   `registeredIncludingScrambled()` keep their five and ten.
-- Kotlin/JNI probe: `everyProfileID()` lists fifteen beside the earlier five and ten, and the
-  registry round trip covers all fifteen.
+- Kotlin/JNI probe: `everyProfileID()` lists sixteen beside the earlier five and ten, and the
+  registry round trip covers all sixteen.
 
 ## Evidence
 
@@ -180,6 +203,8 @@ with the released receiver, and its result is printed, not asserted. Verified bl
 | 14 | released | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 |
 | 15 | clock-corrected | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 | 23/23 |
 | 15 | released | 23/23 | 23/23 | 23/23 | 21/23 | 23/23 | 22/23 | 23/23 |
+| 16 | clock-corrected | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 |
+| 16 | released | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 34/47 | 31/47 |
 
 In this channel the released receiver lost blocks less often than expected: at 30 ppm only on
 profile 15 (2 blocks at +30), and at 60 ppm on the 16-QAM profiles. The QPSK profiles did not
@@ -253,6 +278,33 @@ those runs used is on `main` (#132, #137); the screen script is this change's. P
 was carried phone to Mac, in the streaming smoke runs recorded in
 [the desk-distance research](research/desk-distance-2026-11-30.md).
 
+### Seven signals between two phones, 2026-12-24
+
+One recording held seven signals, three times each in changing order, with a synchronization burst
+before every frame. It was played twice in each direction between the Pixel 7a and the Moto G in the
+garage: neither moved, both at full volume, their distance not measured. All seven use the band 300 to 17000 Hz,
+8192-point symbols and a pilot every 8 bins. Decoded afterwards on a computer with the clock-corrected
+receiver; blocks read of blocks sent, no wrong block anywhere. "Bytes a second" counts 248 bytes a
+block over the frame alone, without turns, waits or receipts.
+
+| Signal | Bytes a second | Pixel to Moto (one microphone) | Moto to Pixel (both microphones) |
+|---|---:|---:|---:|
+| QPSK 1/2, guard 171 ms (profile 14) | 646 | 66 of 66 | 66 of 66 |
+| 16-QAM 1/2, guard 171 ms (profile 15) | 1350 | 138 of 138 | 138 of 138 |
+| 16-QAM 1/2, guard 85 ms | 1937 | 186 of 186 | 186 of 186 |
+| 16-QAM 2/3, guard 85 ms, 15 symbols (profile 16) | 2602 | 282 of 282 | 282 of 282 |
+| 16-QAM 3/4, guard 85 ms | 2875 | 275 of 276 | 276 of 276 |
+| 64-QAM 1/2, guard 85 ms | 2875 | 276 of 276 | 276 of 276 |
+| 16-QAM 3/4, guard 43 ms | 3611 | 343 of 384 | 353 of 384 |
+
+One of the Pixel's microphones alone was not always enough. Blocks read, microphone 0 and microphone 1
+together: 132 of 132 for profile 14, 440 of 564 for profile 16 (242 and 198 of 282) and 217 of 552 for
+64-QAM 1/2. So 64-QAM is a tenth faster and also lost nothing with both, but is closer to its limit;
+that is why profile 16 was registered and not 64-QAM. This is one room, one placement and two
+phones. The recordings are in `~/dev/cyrinx-artifacts/garage/rungs-20261224/`.
+
+### The screen
+
 `scratch/garage/scrambler_air_screen.py` now screens a desk profile too. A desk profile has no
 unscrambled parent, so a run sends four frames on the candidate: a dense control, two 128-byte
 records, a dense control. Each phone's capture is cut at the schedule and decoded through
@@ -268,11 +320,12 @@ phones, every control in full, and both records in block 0:
 ## Limits and open items
 
 - The clock offset a decode estimated is not reported: the batch result has no field for it.
-- No desk profile is qualified; all five are experimental until the ROADMAP's qualification
+- No desk profile is qualified; all six are experimental until the ROADMAP's qualification
   criteria are met. Passing the screen above, once, at one desk, for profiles 11 to 13, is not
-  qualification, and profiles 14 and 15 have not been screened.
-- The on-device apps (Android and iOS hardware-in-the-loop) run their own demodulators and do
-  not decode profiles 11 to 15.
+  qualification, and profiles 14 to 16 have not been screened.
+- The Android and iOS test apps accept desk profiles in their streaming commands, which use the C
+  receiver. Their older one-shot commands have demodulators of their own and do not. Profile 16 has
+  been decoded only on a computer, from recordings.
 - The synthetic channel's echo stays inside the guard, so it does not measure what the long
   guard buys. On 2026-11-30 only profiles 2 and 7 were sent over the air; what longer guards buy
   over profiles 1 to 10 as a group has not been measured.

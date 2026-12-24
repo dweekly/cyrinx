@@ -171,27 +171,25 @@ struct AirSend {
         let configuration = StreamAudioLink.Configuration(
             transmit: true, speakers: options.speakers, sampleRate: Double(profile.sampleRate),
             allowOutputResampling: options.allowResample)
-        var route: StreamAudioRoute?
         do {
-            route = try StreamAudioLink.plannedRoute(configuration)
-            say("device: " + route!.summary)
+            say("device: " + (try StreamAudioLink.plannedRoute(configuration)).summary)
         } catch {
             guard options.dryRun != nil else { fail("device check refused: \(error)", code: 2) }
             say("device check: a live run would be refused: \(error)")
         }
 
         if let path = options.dryRun {
-            await dryRun(path: path, frames: frames, profile: profile, route: route, speakers: options.speakers)
+            await dryRun(path: path, frames: frames, profile: profile, speakers: options.speakers)
         } else {
             await live(configuration: configuration, frames: frames, profile: profile)
         }
     }
 
-    /// Renders through the real-time bridge into a WAV file; no device IO.
-    static func dryRun(path: String, frames: [[UInt8]], profile: BatchPHY.Profile, route: StreamAudioRoute?,
-                       speakers: SpeakerRouting) async {
-        let outputs = route?.output?.channelCount ?? 2
-        let mask = route?.outputChannelMask ?? (speakers == .left ? 1 : speakers == .right ? 2 : 3)
+    /// Renders through the real-time bridge into a WAV file; no device IO. The file is stereo, left then
+    /// right, whatever channels the Mac's own output uses.
+    static func dryRun(path: String, frames: [[UInt8]], profile: BatchPHY.Profile, speakers: SpeakerRouting) async {
+        let outputs = 2
+        let mask: UInt32 = speakers == .left ? 1 : speakers == .right ? 2 : 3
         do {
             let pump = try StreamAudioPump(receiver: nil, transmitter: StreamTransmitter())
             pump.outputChannelMask = mask
@@ -274,7 +272,9 @@ struct AirSend {
                     finished += 1
                     await fill()
                 }
-            case .state(let state): say("state=\(state)")
+            case .state(let state):
+                say("state=\(state)")
+                if case .failed = state { await link.close() }  // nothing more will play
             case .routeChanged(let route): say("route-changed: " + route.summary)
             case .overload: say("overload")
             default: break
@@ -293,7 +293,9 @@ struct AirSend {
                 + "completed=\(tx.messagesCompleted) cancelled=\(tx.messagesCancelled)")
         }
         say("lifecycle=\(report.lifecycle) routeChanges=\(report.routeChanges) overloads=\(report.overloads)")
-        exit(completed == frames.count ? 0 : 1)
+        // From the report too: the event of a failure is lost when the event buffer is full.
+        let failed = report.lifecycle.contains { if case .failed = $0 { true } else { false } }
+        exit(completed == frames.count && !failed ? 0 : 1)
     }
 }
 #else

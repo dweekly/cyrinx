@@ -143,10 +143,19 @@ final class FrameWriter {
     var decoded = 0
     var frames = 0
     var gaps = 0
+    /// Why the link stopped before its time, if it did.
+    var failure: String?
 
+    /// Refuses a directory that already holds another run's frames, which this run would mix with its own.
     init(_ path: String) {
         directory = URL(fileURLWithPath: path)
-        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) } catch {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let present = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            if present.contains(where: { $0 == "summary.txt" || $0.hasPrefix("frame-") }) {
+                fail("\(path) already holds a run; choose a new or empty directory", code: 2)
+            }
+        } catch {
             fail("cannot create \(path): \(error)")
         }
     }
@@ -173,7 +182,9 @@ final class FrameWriter {
         case .gap(let gap):
             gaps += 1
             say("gap seq=\(gap.sequence) start=\(gap.startSample) end=\(gap.endSample) causes=\(gap.causes)")
-        case .state(let state): say("state=\(state)")
+        case .state(let state):
+            say("state=\(state)")
+            if case .failed(let reason) = state { failure = reason }
         case .routeChanged(let route): say("route-changed: " + route.summary)
         case .overload: say("overload")
         case .transmit: break
@@ -247,6 +258,7 @@ struct AirReceive {
         } else {
             await live(configuration: configuration, seconds: options.seconds, writer: writer)
         }
+        if let failure = writer.failure { fail("the capture ended early: \(failure)") }
         exit(writer.decoded > 0 ? 0 : 1)
     }
 
@@ -282,6 +294,13 @@ struct AirReceive {
                 if call % 64 == 0 { for event in try pump.service() { writer.handle(event) } }
             }
             for event in try pump.service() { writer.handle(event) }
+            // Say that the file has ended, or a frame at its very end waits for samples after it.
+            let end = try receiver.snapshot().producerPosition
+            _ = try receiver.declareGap(missingFrames: 0)
+            for event in try pump.service() {
+                if case .gap(let gap) = event, gap.startSample == end, gap.endSample == end { continue }
+                writer.handle(event)
+            }
             writer.summary(
                 route: route, counters: pump.counters(), receiver: try pump.receiverSnapshot(),
                 extra: "dry-run file=\(path) frames=\(frames)")
@@ -313,9 +332,15 @@ struct AirReceive {
             try? await Task.sleep(for: .seconds(seconds))
             await link.close()
         }
-        for await event in link.events { writer.handle(event) }
+        for await event in link.events {
+            writer.handle(event)
+            // A failed link records nothing more: do not wait out the rest of the time.
+            if writer.failure != nil { await link.close() }
+        }
         watchdog.cancel()
         let report = await link.report()
+        // From the report too: the event of a failure is lost when the event buffer is full.
+        for case .failed(let reason) in report.lifecycle { writer.failure = writer.failure ?? reason }
         writer.summary(
             route: report.route, counters: report.counters, receiver: report.receiver,
             extra: "lifecycle=\(report.lifecycle) routeChanges=\(report.routeChanges) overloads=\(report.overloads) "

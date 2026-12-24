@@ -30,8 +30,8 @@ the same on every pilot. For the same reason, pilots kept out of the estimate ar
 fitted within 2% while the tones between them were off by half their strength. The error is instead estimated by making up a
 channel, receiving it the same way, and seeing how far off the answer is.
 
-A poor start can settle on a wrong answer, so a frame still unfinished is started again, four times in all: with and without
-step 1, and from other speeds. With two microphones each has its own channel, and they share the bits.
+A poor start can settle on a wrong answer, so a frame still unfinished is started again, up to four times in all: with and
+without step 1, and from other speeds. A frame that shows no sign of being read is given up sooner. With two microphones each has its own channel, and they share the bits.
 
 ## Real recordings
 
@@ -127,6 +127,7 @@ QPSK, not to improve this receiver's start.
 |---|---|
 | `receiver.py` | Builds the library's receiver and calls it: `decode(config(14), capture)` |
 | `rooms_eval.py` | The tables above: `rooms_eval.py OUT.jsonl 36 60 14,12 0,.01,.03`, `--motion arc` for the second kind (needs `scratch/sim`) |
+| `held_back.py` | The table for rooms held back from development: `held_back.py OUT.jsonl FROM TO`, with `--held` for its last row. A range counts only once |
 | `two_microphones.py` | The table for two microphones: `two_microphones.py OUT.jsonl 36 60 14,12 .01,.03,.1` |
 | `real.py` | The same comparison on retained recordings whose payloads are known |
 

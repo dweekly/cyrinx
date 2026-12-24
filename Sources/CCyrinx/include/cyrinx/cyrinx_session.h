@@ -33,7 +33,8 @@ extern "C" {
 #define CYRINX_SESSION_MAX_EVENT_QUEUE 64u /* retained commits per cursor */
 #define CYRINX_SESSION_MAX_RUN_RECORDS 4u  /* completed runs retained for the cursor */
 #define CYRINX_SESSION_MAX_PEERS 8u        /* peer observations held at once */
-#define CYRINX_SESSION_CONTROL_MAX 64u     /* bytes in one control message */
+#define CYRINX_SESSION_CONTROL_MAX 64u     /* bytes in one control message that is not a short text */
+#define CYRINX_SESSION_TEXT_MAX 248u       /* bytes in one short text, header included */
 #define CYRINX_SESSION_MAX_TRANSFERS 16u   /* transfer records held at once (C3-19) */
 #define CYRINX_SESSION_MAX_MESSAGE 65536u  /* ceiling of max_message_bytes (C3-19) */
 #define CYRINX_SESSION_MAX_OUTBOUND 8u     /* ceiling of outbound_capacity and mailbox_capacity */
@@ -125,6 +126,15 @@ typedef struct cyrinx_session_allocator {
 
 /* association_flags */
 #define CYRINX_SESSION_ACCEPT_INBOUND 1u /* answer association requests from discovered peers */
+/* Set it on both endpoints, with short texts only: once the connection is
+ * quiet, the responder sends without waiting for a grant. Quicker, but the two
+ * can now and then speak at once; the frames lost that way are sent again
+ * (docs/SESSION_ENGINE.md, "Speaking up"). */
+#define CYRINX_SESSION_SPEAK_UP 2u
+/* Send a receipt, a short text and the change of turn in one control frame
+ * where they fit (docs/SESSION_MESSAGES.md, "Bundles"). Needs short texts, and
+ * a peer that knows bundles; one that arrives is always taken. */
+#define CYRINX_SESSION_BUNDLE 4u
 
 typedef struct cyrinx_session_config {
     uint32_t struct_size;
@@ -170,14 +180,19 @@ typedef struct cyrinx_session_config {
     uint64_t bulk_airtime_ticks;       /* upper bound on one bulk frame's airtime (C3-19) */
     uint64_t reassembly_timeout_ticks; /* inbound: no new block this long ends the transfer (C3-19) */
     uint32_t establish_attempts;       /* association requests before ASSOCIATION_TIMEOUT: 1 to 64 */
-    uint32_t association_flags;        /* CYRINX_SESSION_ACCEPT_INBOUND */
+    uint32_t association_flags;        /* CYRINX_SESSION_ACCEPT_INBOUND, _SPEAK_UP, _BUNDLE */
     uint32_t max_message_bytes;        /* 1 to CYRINX_SESSION_MAX_MESSAGE (C3-19) */
     uint32_t outbound_capacity;        /* accepted, nonterminal outbound messages: 1 to MAX_OUTBOUND */
     uint32_t mailbox_capacity;         /* received, unclaimed messages: 1 to MAX_OUTBOUND */
     uint32_t frames_per_turn;          /* bulk frames sent per turn, so per acknowledgement: 1 to 16 */
     uint32_t max_rounds;               /* reliable: turns spent on one message before failing: 1 to 64 */
-    uint32_t reserved2;                /* must be zero */
-    uint64_t reserved3;                /* must be zero */
+    /* A message whose bytes and 10-byte header fit in text_max_bytes goes
+     * whole in one control frame (docs/SESSION_MESSAGES.md, "Short texts") of
+     * at most text_airtime_ticks, no more than bulk_airtime_ticks. Both 0
+     * when the control bearer carries no such class; text_max_bytes is at
+     * most CYRINX_SESSION_TEXT_MAX. */
+    uint32_t text_max_bytes;
+    uint64_t text_airtime_ticks;
 } cyrinx_session_config_t;
 
 #define CYRINX_SESSION_MAX_DURATION_TICKS (1ull << 40)
@@ -265,7 +280,7 @@ typedef struct cyrinx_session_input {
     uint32_t arg1;                  /* kind-specific */
     void *output;                   /* SUBSCRIBE, REBASE: where the snapshot is written */
     CYRINX_ALIGN8 const void *data; /* CONTROL_RECEIVED: the message bytes */
-    CYRINX_ALIGN8 uint64_t data_len; /* CONTROL_RECEIVED: 0 to CYRINX_SESSION_CONTROL_MAX */
+    CYRINX_ALIGN8 uint64_t data_len; /* CONTROL_RECEIVED: 0 to CYRINX_SESSION_TEXT_MAX */
     uint64_t reserved0;              /* must be zero */
     /* ---- Version 3 ---- */
     CYRINX_ALIGN8 const void *aux;  /* BULK_RECEIVED: block validity bytes */
@@ -288,7 +303,9 @@ typedef enum {
     /* Disarm the session timer. A firing that still arrives is discarded. */
     CYRINX_SESSION_EFFECT_DISARM_TIMER = 4,
     /* Transmit control[0..length) on the control bearer, in its message class
-     * control_class (a CYRINX_CONTROL_CLASS_* value). Report TX_DONE with this
+     * control_class (a CYRINX_CONTROL_CLASS_* value). A TEXT or LONG_TEXT
+     * message is not in control[]: read its length bytes with
+     * cyrinx_session_read_tx while it is in flight. Report TX_DONE with this
      * epoch and token once the last sample is handed to the sink, or with a
      * failure status. The engine requests at most one transmission at a time.
      * A nonzero `deadline` is the last tick at which it may start and still end
@@ -576,7 +593,7 @@ typedef struct cyrinx_session_snapshot {
     uint64_t turns_reclaimed;      /* turns the initiator took back after lease plus twice the latency */
     uint64_t turn_rejected;        /* turn messages for another association, or stale grants */
     uint64_t messages_rejected;    /* announcements or blocks that failed validation */
-    uint64_t blocks_duplicate;     /* valid blocks already held */
+    uint64_t blocks_duplicate;     /* valid blocks an earlier frame brought; copies in one frame count once */
     uint64_t acks_conflicting;     /* acknowledgements that withdrew an earlier positive claim */
     uint64_t acks_rejected;        /* acknowledgements with a wrong identity or impossible content */
     uint64_t retired_table_full;   /* inbound attempts refused for want of room to remember them; the
@@ -625,11 +642,11 @@ CYRINX_API cyrinx_abi_status_t cyrinx_session_peek_event(const cyrinx_session_en
 CYRINX_API cyrinx_abi_status_t cyrinx_session_set_output_limits(cyrinx_session_engine_t *session,
                                                                 uint32_t max_effects, uint32_t max_changes);
 
-/* Copy the bytes of the bulk frame in flight, the TX_BULK effect with this
- * epoch and token, into out[0..capacity); *out_length receives the effect's
- * `length`. Read-only. Returns CYRINX_STATUS_ERR_NOT_FOUND when that effect is
- * no longer in flight (its TX_DONE was applied, or the run ended) and
- * CYRINX_STATUS_ERR_INVALID_ARGUMENT when capacity is too small (C3-19). */
+/* Copy the bytes of the bulk frame or short text in flight, the TX_BULK
+ * effect (or TX_CONTROL effect of a text class) with this epoch and token, into out[0..capacity); *out_length
+ * receives the effect's `length`. Read-only. Returns CYRINX_STATUS_ERR_NOT_FOUND when that effect is no
+ * longer in flight (its TX_DONE was applied, or the run ended) and CYRINX_STATUS_ERR_INVALID_ARGUMENT when
+ * capacity is too small (C3-19). */
 CYRINX_API cyrinx_abi_status_t cyrinx_session_read_tx(const cyrinx_session_engine_t *session, uint64_t epoch,
                                                       uint64_t token, void *out, uint64_t capacity,
                                                       uint64_t *out_length);

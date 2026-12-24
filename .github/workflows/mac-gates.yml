@@ -30,7 +30,10 @@ permissions:
 concurrency:
   # On main a run that has started finishes, and only the newest merge waits behind it. Cancelling
   # there meant that merges close together left main without a finished run.
-  group: mac-gates-${{ github.event.pull_request.number || github.ref }}
+  # A rerun or a run started by hand gets a group of its own, so it cannot take that merge's place.
+  group: >-
+    mac-gates-${{ github.event.pull_request.number
+    || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -42,7 +45,7 @@ env:
 
 jobs:
   swift-test:
-    name: Root package tests
+    name: ${{ github.event_name == 'pull_request' && 'Tests that need macOS' || 'Root package tests' }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -55,26 +58,18 @@ jobs:
           sysctl -n hw.ncpu hw.memsize
       - name: Create the Python environment
         run: python3 -m venv .venv
-      - name: Build the tests
-        # Only the test product: the research job, which has time to spare, builds the example programs.
-        run: scripts/ci/step.sh swift-build swift build --product cyrinxPackageTests $OPTIMIZED
-      - name: swift test
+      - name: Build and run the tests
+        # A pull request runs the C core's tests on Linux (linux-gates.yml), and here those that
+        # need macOS or depend on it most. The whole suite runs here after a merge.
+        env:
+          CYRINX_TEST_LOGS: ${{ github.workspace }}/artifacts/ci-logs
         run: >-
-          mkdir -p artifacts/ci-logs/xunit &&
-          scripts/ci/step.sh swift-test swift test --skip-build $OPTIMIZED
-          --xunit-output artifacts/ci-logs/xunit/TEST-root.xml
-      - name: No skipped or missing tests
-        run: |
-          ls -l artifacts/ci-logs/xunit/
-          scripts/ci/step.sh swift-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
-            artifacts/ci-logs/xunit
-          # That report covers Swift Testing only; the XCTest suites are read from the log, where a
-          # skip is printed as "Executed N tests, with M tests skipped and 0 failures".
-          grep -E "Executed [1-9][0-9]* tests, with 0 failures" artifacts/ci-logs/swift-test.log | tail -n 1
-          if grep -E "Executed [0-9]+ tests?, with [0-9]+ tests? skipped" artifacts/ci-logs/swift-test.log; then
-            echo "an XCTest was skipped; a skipped test has not passed" >&2
-            exit 1
-          fi
+          scripts/ci/step.sh swift-test-run ./scripts/test-package.sh
+          ${{ github.event_name == 'pull_request' && '--mac-only' || '' }}
+      - name: No skipped tests
+        run: >-
+          scripts/ci/step.sh swift-test-results .venv/bin/python scripts/ci/check-test-results.py junit
+          artifacts/ci-logs/xunit
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

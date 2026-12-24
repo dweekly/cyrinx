@@ -65,10 +65,10 @@ def instrumented(name, text):
     return text
 
 
-def build(folder, instrument=True):
-    """Compile the core into `folder` and return the library path."""
+def build(folder, instrument=True, core_source=CORE):
+    """Compile the core, or another version of it, into `folder` and return the library path."""
     source = Path(folder) / "CCyrinx"
-    shutil.copytree(CORE, source)
+    shutil.copytree(core_source, source)
     if instrument:
         for name in INSTRUMENT:
             path = source / name
@@ -103,6 +103,11 @@ class Decode:
         """Where the last training-symbol search put the frame's start, or None."""
         fine = [d[2] for d in self.decisions if d[0] == "training"]
         return fine[-1] - CHIRP_TO_TRAINING if fine else None
+
+
+def cut(profile, symbols):
+    """A number that stands for `profile` with only this many data symbols, wherever a profile is asked for."""
+    return profile | symbols << 16
 
 
 class Core:

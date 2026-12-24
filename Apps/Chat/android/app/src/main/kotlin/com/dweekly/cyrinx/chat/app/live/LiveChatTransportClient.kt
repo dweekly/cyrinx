@@ -300,9 +300,9 @@ class LiveChatTransportClient(
         }
         // Complete messages whose events were lost to a full event queue.
         while (true) {
-            val (transfer, _) = port.mailboxPeek() ?: break
-            val bytes = port.claim(transfer) ?: break
-            deliver(bytes, transfer, connectionPeer, scopeConnection)
+            val entry = port.mailboxPeek() ?: break
+            val bytes = port.claim(entry.transfer) ?: break
+            deliver(bytes, entry.transfer, entry.peerWireId, entry.connection)
         }
     }
 
@@ -422,7 +422,7 @@ class LiveChatTransportClient(
 
     /** A complete message from the mailbox: hostile until the decoder and the checks accept it.
      * [peer] and [scope] are the peer and the connection it came over. */
-    private fun deliver(bytes: ByteArray, transfer: Long, peer: Long?, scope: Long?) {
+    private fun deliver(bytes: ByteArray, transfer: Long, peer: Long, scope: Long) {
         fun drop(cause: String) {
             dropped[cause] = (dropped[cause] ?: 0) + 1
         }
@@ -434,7 +434,7 @@ class LiveChatTransportClient(
             } catch (e: ChatEnvelopeError) {
                 return drop("envelope.${e.errorName}")
             }
-        if (peer == null || scope == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
+        if (!envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
         val idHex = envelope.messageId.toHexString()
         if (idHex in deliveredIds) return drop("duplicate")
         // An id already used by one of our own messages would make two rows with one key.

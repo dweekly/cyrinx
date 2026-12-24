@@ -44,6 +44,7 @@ struct CyrinxLinkContractTests {
     func layouts() {
         #expect(MemoryLayout<cyrinx_link_config_t>.size == Int(CYRINX_LINK_CONFIG_V1_SIZE))
         #expect(MemoryLayout<cyrinx_link_event_t>.size == Int(CYRINX_LINK_EVENT_V1_SIZE))
+        #expect(MemoryLayout<cyrinx_link_mailbox_entry_t>.size == Int(CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE))
         #expect(MemoryLayout<cyrinx_link_snapshot_t>.size == Int(CYRINX_LINK_SNAPSHOT_V1_SIZE))
     }
 

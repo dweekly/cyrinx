@@ -176,14 +176,23 @@ private func versionThreeMutations() -> [(inout cyrinx_session_config_t) -> Void
     mutations.append { $0.reassembly_timeout_ticks = 0 }
     mutations.append { $0.establish_attempts = 0 }
     mutations.append { $0.establish_attempts = 65 }
-    mutations.append { $0.association_flags = 2 }
+    mutations.append { $0.association_flags = 2 }  // speaking up needs short texts
+    mutations.append { $0.association_flags = 4 }  // so do bundles
+    mutations.append { $0.association_flags = 8 }
     mutations.append { $0.max_message_bytes = 0 }
     mutations.append { $0.max_message_bytes = CYRINX_SESSION_MAX_MESSAGE + 1 }
     mutations.append { $0.outbound_capacity = CYRINX_SESSION_MAX_OUTBOUND + 1 }
     mutations.append { $0.mailbox_capacity = 0 }
     mutations.append { $0.frames_per_turn = 17 }
     mutations.append { $0.max_rounds = 0 }
-    mutations.append { $0.reserved2 = 1 }
-    mutations.append { $0.reserved3 = 1 }
+    // Short texts: both fields or neither, room for a byte, the bearer's longest class, no longer than a frame.
+    mutations.append { $0.text_max_bytes = 248 }
+    mutations.append { $0.text_airtime_ticks = 1500 }
+    for (bytes, airtime) in [(10, 1500), (249, 1500), (248, 0), (248, 20_000)] as [(UInt32, UInt64)] {
+        mutations.append {
+            $0.text_max_bytes = bytes
+            $0.text_airtime_ticks = airtime
+        }
+    }
     return mutations
 }

@@ -3,6 +3,7 @@ import gzip
 import json
 from collections import defaultdict
 
+from channel import SR
 from study import ECHOES, MOTIONS, ON_TIME, RATIOS, SPEEDS
 
 RULE_ORDER = ("strongest", "0.50", "0.35", "0.25", "0.15", "two-candidate", "best arrival", "streaming 0.35")
@@ -164,6 +165,40 @@ def held(rows, one, two):
           ["Profile", "Still", "Held", "Still, two microphones", "Held, two microphones"], out)
 
 
+def speaker(rows, clean):
+    """The `rooms` rows are the same frames from a speaker that adds nothing."""
+    cells = defaultdict(list)
+    for r in rows + clean:
+        c = r["cell"]
+        cells[c["profile"], c["motion"], c["speed"], c.get("speaker_error_db")].append(r["ok"] == r["blocks"])
+    errors = sorted({k[3] for k in cells} - {None}, reverse=True)
+    out = []
+    for p, motion, speed in sorted({k[:3] for k in cells if k[3] is not None}, key=lambda k: (k[0], k[2])):
+        out.append([p, "still" if motion == "still" else f"{motion} {speed_name(speed)}",
+                    *(f"{sum(c)}/{len(c)}" for c in (cells[p, motion, speed, e] for e in (None, *errors)))])
+    table("Whole frames in the random rooms, by the speaker's own error",
+          ["Profile", "Movement", "None", *(f"{e} dB below" for e in errors)], out)
+
+
+def length(rows):
+    """Frames cut to fewer data symbols. Blocks per second counts the frame's own sound and nothing between frames."""
+    cells = defaultdict(list)
+    for r in rows:
+        c = r["cell"]
+        cells[c["profile"], c["motion"], c["speed"], c["symbols"]].append(r)
+    motions = sorted({k[1:3] for k in cells}, key=lambda m: ({"still": 0, "arc": 2}.get(m[0], 1), m[1]))
+    names = [m if m in ("still", "held") else f"{m} {speed_name(v)}" for m, v in motions]
+    for what, unit, show in (
+            ("blocks that arrive", "%", lambda g: f"{100 * sum(r['ok'] for r in g) / sum(r['blocks'] for r in g):.0f}%"),
+            ("blocks that arrive per second of sound", "/s",
+             lambda g: f"{sum(r['ok'] for r in g) * SR / sum(r['samples'] for r in g):.2f}")):
+        out = []
+        for p, symbols in sorted({(k[0], k[3]) for k in cells}):
+            g = [cells[p, *m, symbols] for m in motions]
+            out.append([p, symbols, f"{g[0][0]['samples'] / SR:.2f} s", g[0][0]["blocks"], *map(show, g)])
+        table(f"Shorter frames in the random rooms: {what}", ["Profile", "Symbols", "Length", "Blocks", *names], out)
+
+
 def main(folder):
     for name, show in (("motion", motion), ("timing", timing), ("rooms", rooms)):
         rows = load(folder / f"{name}.jsonl")
@@ -175,3 +210,7 @@ def main(folder):
         mics(rows, load(folder / "rooms.jsonl"))
     if rows := load(folder / "held.jsonl"):
         held(rows, load(folder / "rooms.jsonl"), load(folder / "mics.jsonl"))
+    if rows := load(folder / "speaker.jsonl"):
+        speaker(rows, load(folder / "rooms.jsonl"))
+    if rows := load(folder / "length.jsonl"):
+        length(rows)
