@@ -157,7 +157,7 @@ Payloads come from a generator shared by the app (`StreamPayloads.kt`) and the h
 `scripts/check-android-stream.py` (file-fed, no audio), on 2026-12-01:
 
 ```sh
-.venv/bin/python scripts/check-android-stream.py --serial 38291JEHN00306 --serial ZT4226T9HB --install \
+.venv/bin/python scripts/check-android-stream.py --serial PIXEL_SERIAL --serial MOTO_SERIAL --install \
     --bench-profile 8 --bench-profile 3 --bench-profile 9
 ```
 

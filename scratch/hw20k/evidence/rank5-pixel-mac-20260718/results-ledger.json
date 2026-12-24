@@ -9,7 +9,8 @@
     "absolute_spl_calibrated": false
   },
   "target": {
-    "serial": "38291JEHN00306",
+    "serial_alias": "adb-9e51a50faa58",
+    "raw_serial_recorded": false,
     "model": "Pixel 7a",
     "build_fingerprint": "google/lynx/lynx:17/CP2A.260705.006/15641320:user/release-keys",
     "package": "com.dweekly.cyrinxhil",

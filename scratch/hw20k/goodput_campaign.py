@@ -173,17 +173,12 @@ PIXEL_VOLUME_50_EVIDENCE_DRIVE_ENVELOPE = DriveEnvelope(
     ),
 )
 
-PIXEL_VOLUME_50_EXPECTED_TARGET = {
-    "serial": "38291JEHN00306",
-    "model": "Pixel 7a",
-    "build_fingerprint": (
-        "google/lynx/lynx:17/CP2A.260705.006/15641320:user/release-keys"
-    ),
-    "package": "com.dweekly.cyrinxhil",
-    "installed_package_apk_sha256": (
-        "9cb5fd28021edf8948ce97ded262338da2ca1428b19c263537bac6cbb7a37502"
-    ),
-}
+PIXEL_VOLUME_50_TARGET_PROVENANCE_PATH = (
+    Path(__file__).resolve().parent
+    / "evidence"
+    / PIXEL_VOLUME_50_EVIDENCE_PROFILE_KEY
+    / "target-provenance.json"
+)
 
 _EXECUTION_BINDING_REQUIRED_KEYS = (
     "expected_target",
@@ -400,11 +395,23 @@ def validate_complete_hashed_execution_binding(
         raise ValueError("execution binding calibration artifact changed after it was loaded")
 
 
+def pixel_volume_50_expected_target() -> dict[str, str]:
+    """The qualified phone, from the tracked evidence file whose digest is pinned above."""
+    snapshot = _read_binding_snapshot(
+        str(PIXEL_VOLUME_50_TARGET_PROVENANCE_PATH), "qualified target provenance"
+    )
+    if sha256_bytes(snapshot) != PIXEL_VOLUME_50_TARGET_PROVENANCE_SHA256:
+        raise ValueError("Pixel volume-50 qualified target provenance has changed")
+    return _target_from_provenance(
+        _parse_json_snapshot(snapshot, "qualified target provenance")
+    )
+
+
 def validate_pixel_volume_50_execution_binding(
     execution_binding: Mapping[str, Any],
 ) -> None:
     expected_target = execution_binding["expected_target"]
-    if dict(expected_target) != PIXEL_VOLUME_50_EXPECTED_TARGET:
+    if dict(expected_target) != pixel_volume_50_expected_target():
         raise ValueError("Pixel volume-50 evidence requires the qualified Pixel 7a target")
     if (
         str(execution_binding["target_provenance_sha256"]).lower()

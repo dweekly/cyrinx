@@ -88,7 +88,7 @@ def android(out):
     print("\n### Android receiver\n")
     for serial, phone in d["phones"].items():
         identity = phone.get("identity", {})
-        print(f"- {phone['model']} `{serial}`: {identity.get('ro.build.fingerprint')}, SoC "
+        print(f"- {phone['model']}: {identity.get('ro.build.fingerprint')}, SoC "
               f"{identity.get('ro.soc.manufacturer')} {identity.get('ro.soc.model')}, {phone['abi']}")
     print("\n| Phone | Profile | Channels | Runs with correct deliveries | Runs with allocation counts read | Median RTF | RTF at p95 time | Slowest RTF | Median wall RTF | "
           "Worker CPU s (median) | Process CPU s (median) | Capture-thread allocations | Worker allocations / frame | "

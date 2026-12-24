@@ -11,7 +11,6 @@
    "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
   },
   "receiver": {
-   "serial": "38291JEHN00306",
    "model": "Pixel 7a",
    "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -45,7 +44,6 @@
    "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
   },
   "receiver": {
-   "serial": "38291JEHN00306",
    "model": "Pixel 7a",
    "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -79,7 +77,6 @@
    "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
   },
   "receiver": {
-   "serial": "ZT4226T9HB",
    "model": "moto g - 2026",
    "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -113,7 +110,6 @@
    "transmission_float32_sha256": "ff10354111f4bb79c6eb3da89ead09f3ebbe70ad85c80c6eca6767670b560935"
   },
   "receiver": {
-   "serial": "ZT4226T9HB",
    "model": "moto g - 2026",
    "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -147,7 +143,6 @@
    "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
   },
   "receiver": {
-   "serial": "38291JEHN00306",
    "model": "Pixel 7a",
    "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -181,7 +176,6 @@
    "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
   },
   "receiver": {
-   "serial": "38291JEHN00306",
    "model": "Pixel 7a",
    "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -215,7 +209,6 @@
    "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
   },
   "receiver": {
-   "serial": "ZT4226T9HB",
    "model": "moto g - 2026",
    "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -249,7 +242,6 @@
    "transmission_float32_sha256": "755a78b653e111f56494b8fc84cae7f7b7005fd46ea1caf7a8d2d24dc1d9e55b"
   },
   "receiver": {
-   "serial": "ZT4226T9HB",
    "model": "moto g - 2026",
    "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -283,7 +275,6 @@
    "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
   },
   "receiver": {
-   "serial": "38291JEHN00306",
    "model": "Pixel 7a",
    "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -317,7 +308,6 @@
    "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
   },
   "receiver": {
-   "serial": "38291JEHN00306",
    "model": "Pixel 7a",
    "build": "google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -351,7 +341,6 @@
    "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
   },
   "receiver": {
-   "serial": "ZT4226T9HB",
    "model": "moto g - 2026",
    "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",
@@ -385,7 +374,6 @@
    "transmission_float32_sha256": "994a46b758f63de539229ced7b00000056830010560d36b19313e75f5c6cd0f6"
   },
   "receiver": {
-   "serial": "ZT4226T9HB",
    "model": "moto g - 2026",
    "build": "motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys",
    "app_apk_sha256": "faf5d6f409063f9494f57c633df3a899ebe470b4f4fc2885eb19b19a64bcb09a",

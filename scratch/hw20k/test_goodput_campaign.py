@@ -942,7 +942,10 @@ class PhysicalBindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _, binding = physical_binding_fixture(root)
-            self.assertEqual(binding["expected_target"]["serial"], "38291JEHN00306")
+            evidence = json.loads((EVIDENCE_ROOT / "target-provenance.json").read_bytes())
+            self.assertEqual(
+                binding["expected_target"]["serial"], evidence["android_target"]["serial"]
+            )
             self.assertEqual(
                 binding["calibration_artifact_sha256"],
                 campaign.sha256_file(root / "calibration.json"),

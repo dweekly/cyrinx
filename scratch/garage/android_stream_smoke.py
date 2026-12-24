@@ -19,9 +19,9 @@ everything under scratch/garage/retain.py's directory (outside the checkout). Vo
 changed unless --mac-volume or --phone-volume is given; then it is set, read back, and restored.
 
 Usage:
-  android_stream_smoke.py --direction down --serial 38291JEHN00306 [--serial ZT4226T9HB]
+  android_stream_smoke.py --direction down --serial PIXEL_SERIAL [--serial MOTO_SERIAL]
                           [--profile 8] [--frames 3] [--payload-bytes N] [--mac-volume PCT]
-  android_stream_smoke.py --direction up --serial 38291JEHN00306 [--phone-volume INDEX]
+  android_stream_smoke.py --direction up --serial PIXEL_SERIAL [--phone-volume INDEX]
 """
 import argparse
 import json

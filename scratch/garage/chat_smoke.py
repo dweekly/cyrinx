@@ -25,7 +25,7 @@ volume is changed unless --mac-volume is given; then the Mac's output is set, re
 restored.
 
 Usage:
-  chat_smoke.py --serial 38291JEHN00306 [--speakers both|left|right] [--seconds 180]
+  chat_smoke.py --serial PIXEL_SERIAL [--speakers both|left|right] [--seconds 180]
                 [--mac-client cli|app] [--mac-text TEXT] [--phone-text TEXT]
                 [--mac-volume PCT] [--outdir DIR] [--skip-build]
 """

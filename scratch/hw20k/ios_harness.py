@@ -14,6 +14,7 @@ path (harness.py). Mirrors mac_to_android / android_to_mac.
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -24,13 +25,24 @@ import harness as H  # reuse Mac audio + DSP-adjacent helpers
 import modem as M
 
 SR = 48000
-DEV = "19F2503C-9C10-56B6-B662-5C9F1BA7E3FB"  # iPhone 17 Pro Max (devicectl)
+IOS_DEVICE_ENV = "CYRINX_IOS_DEVICE"  # a devicectl identifier; `xcrun devicectl list devices`
 BID = "com.dweekly.cyrinx.hil.ios"
 DATA = H.DATA
 
 
 def sh(cmd, timeout=180):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+
+
+def ios_device():
+    """Return the explicitly selected iPhone, safe to put in a shell command, or fail closed."""
+    device = os.environ.get(IOS_DEVICE_ENV)
+    if not device:
+        raise RuntimeError(f"{IOS_DEVICE_ENV} must select the iPhone "
+                           "(its identifier from `xcrun devicectl list devices`)")
+    if device.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._:-]+", device):
+        raise RuntimeError(f"{IOS_DEVICE_ENV} contains unsupported characters")
+    return device
 
 
 def dc(args, timeout=180):
@@ -41,7 +53,7 @@ def dc(args, timeout=180):
 
 def ios_push(local_path, dest_name):
     """Push a local file into the app's Documents container."""
-    r = dc(f"device copy to --device {DEV} --domain-type appDataContainer "
+    r = dc(f"device copy to --device {ios_device()} --domain-type appDataContainer "
            f"--domain-identifier {BID} --source '{local_path}' "
            f"--destination Documents/{dest_name}")
     if r.returncode != 0:
@@ -51,7 +63,7 @@ def ios_push(local_path, dest_name):
 def ios_pull(src_name, local_path):
     if os.path.exists(local_path):
         os.remove(local_path)
-    r = dc(f"device copy from --device {DEV} --domain-type appDataContainer "
+    r = dc(f"device copy from --device {ios_device()} --domain-type appDataContainer "
            f"--domain-identifier {BID} --source Documents/{src_name} "
            f"--destination '{local_path}'")
     if r.returncode != 0:
@@ -65,7 +77,7 @@ def ios_launch(env: dict, timeout=30):
     silences mic capture / audio render when the app is not foreground (the
     analog of Android's top-visibility gotcha)."""
     payload = json.dumps(env)
-    r = dc(f"device process launch --device {DEV} --terminate-existing "
+    r = dc(f"device process launch --device {ios_device()} --terminate-existing "
            f"--environment-variables '{payload}' {BID}", timeout=timeout)
     if "Launched application" not in (r.stdout + r.stderr):
         if "Locked" in (r.stdout + r.stderr):

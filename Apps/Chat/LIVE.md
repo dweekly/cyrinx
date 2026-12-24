@@ -126,7 +126,7 @@ swift run --package-path Apps/Chat/apple/CyrinxChatLive chat-live-peer --dry-run
 At an acoustic bench only (plays and records):
 
 ```console
-.venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
+.venv/bin/python scratch/garage/chat_smoke.py --serial PIXEL_SERIAL --speakers right
 ```
 
 By hand: launch the Mac app with `-chat.simulated false` (it asks for the

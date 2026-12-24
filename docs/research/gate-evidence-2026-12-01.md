@@ -73,9 +73,9 @@ Following the gate specification's shared rule 1:
   and installed APK (`android/smoke-d9ee68c/`) exercised the stricter checks: complete
   allocation reports on every run, 0 capture-thread and writer-thread allocator calls, and the
   4x, delivery and deadline checks passing.
-  - Pixel 7a `38291JEHN00306`: `google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys`,
+  - Pixel 7a: `google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys`,
     Google GS201, arm64-v8a.
-  - Moto G (2026) `ZT4226T9HB`: `motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys`,
+  - Moto G (2026): `motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys`,
     MediaTek MT6835, arm64-v8a.
 - Every phone run took the bench audio lock (`scratch/hw20k/harness.py`) and played and
   recorded nothing. Before every timed run the script recorded the processes using at least
@@ -97,7 +97,7 @@ Following the gate specification's shared rule 1:
 scripts/gate-evidence-mac.sh ~/dev/cyrinx-artifacts/gate-evidence-20261201/mac
 
 # Phones: receiver matrix, soak and render (file-fed and null sink; takes the bench lock)
-.venv/bin/python scripts/check-android-stream.py --serial 38291JEHN00306 --serial ZT4226T9HB --install \
+.venv/bin/python scripts/check-android-stream.py --serial PIXEL_SERIAL --serial MOTO_SERIAL --install \
     --parts gatebench,soak,render --bench-profile 3 --bench-profile 9 --bench-profile 12 --bench-profile 14 \
     --bench-frames 10 --gate-runs 10 --soak-profile 12 --soak-frames 1000 \
     --render-profile 12 --render-messages 1000 \
@@ -109,7 +109,7 @@ scripts/gate-evidence-mac.sh ~/dev/cyrinx-artifacts/gate-evidence-20261201/mac
 # Replay fixtures
 .venv/bin/python scratch/garage/desk_air_replay_fixtures.py verify
 .venv/bin/python scripts/check-batch-replay.py
-.venv/bin/python scripts/check-batch-replay.py --android 38291JEHN00306 --android ZT4226T9HB
+.venv/bin/python scripts/check-batch-replay.py --android PIXEL_SERIAL --android MOTO_SERIAL
 ```
 
 ## How each number is defined
@@ -189,8 +189,8 @@ Sources of the phone tables:
 - soak: report `check-065e4e7-soak-render.json`, revision 065e4e7, started 2026-12-01T06:36:02-0800
 - render: report `check-065e4e7-soak-render.json`, revision 065e4e7, started 2026-12-01T06:36:02-0800
 
-- Pixel 7a `38291JEHN00306`: google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys, SoC Google GS201, arm64-v8a
-- moto g - 2026 `ZT4226T9HB`: motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys, SoC Mediatek MT6835, arm64-v8a
+- Pixel 7a: google/lynx/lynx:17/CP3A.261005.002.A1/16269273:user/release-keys, SoC Google GS201, arm64-v8a
+- moto g - 2026: motorola/nevada_g_sysu/utah:16/W1WNS36.18-114-3-2-1-1-1/bb91ee-4dbad:user/release-keys, SoC Mediatek MT6835, arm64-v8a
 
 | Phone | Profile | Channels | Runs with correct deliveries | Runs with allocation counts read | Median RTF | RTF at p95 time | Slowest RTF | Median wall RTF | Worker CPU s (median) | Process CPU s (median) | Capture-thread allocations | Worker allocations / frame | Peak VmHWM MiB | Native heap alloc MiB (max sample) | Thermal before -> after | Foreground load seen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

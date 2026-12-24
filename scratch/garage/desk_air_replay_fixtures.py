@@ -36,7 +36,7 @@ import android_stream as stream  # noqa: E402
 ARCHIVE = Path(os.environ.get("CYRINX_GARAGE_ARTIFACTS") or Path.home() / "dev/cyrinx-artifacts/garage")
 MANIFEST = ROOT / "Tests/Fixtures/conformance/november-batch.json"
 PROVENANCE = ROOT / "Tests/Fixtures/conformance/desk-air-20261201.provenance.json"
-PHONES = {"38291JEHN00306": "pixel", "ZT4226T9HB": "moto"}
+PHONES = {"Pixel 7a": "pixel", "moto g - 2026": "moto"}  # by the model each screen recorded
 PROFILES = (11, 12, 13)
 SLOTS = {0: "control", 1: "record"}
 GAP, LEAD, TAIL = 12000, 3072, 8000  # scrambler_air_screen.py at 61a05da
@@ -56,13 +56,14 @@ def file_sha(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def manifest_provenance(record):
+def manifest_provenance(record, serial):
     """The replay list's provenance fields (check-batch-replay.py PROVENANCE_FIELDS) for one case,
-    from the same facts as its record in the separate provenance file."""
+    from the same facts as its record in the separate provenance file. The list names the phone's
+    recording by its serial; the record does not repeat it."""
     tx, rx = record["transmitter"], record["receiver"]
     return {
         "acquisition_date": record["acquired"],
-        "devices": f"{tx['device']} transmitting; {rx['model']} ({rx['serial']}) receiving",
+        "devices": f"{tx['device']} transmitting; {rx['model']} ({serial}) receiving",
         "os_build": f"phone {rx['build']}; Mac not recorded",
         "route": f"Mac speakers to {rx['model']} through desk air; {rx['route']}",
         "sample_format": record["format"],
@@ -90,7 +91,9 @@ def cases(codec):
         if hashlib.sha256(wave.tobytes()).hexdigest() != trial["tx_float32_sha256"]:
             raise ValueError(f"{folder}: rebuilt transmission differs from the one the screen played")
         identity = bytes(profile.identity_sha256).hex()
-        for serial, phone in PHONES.items():
+        serials = {facts["model"]: serial for serial, facts in trial["phones"].items()}
+        for model, phone in PHONES.items():
+            serial = serials[model]
             path = ARCHIVE / folder / f"{serial}.pcm"
             raw = np.fromfile(path, "<i2").reshape(-1, 2)
             step, room = frame + GAP, len(raw) - len(wave)
@@ -136,7 +139,7 @@ def cases(codec):
                                     "volume_percent": trial["mac_output"]["volume_percent"],
                                     "muted": trial["mac_output"]["muted"],
                                     "transmission_float32_sha256": trial["tx_float32_sha256"]},
-                    "receiver": {"serial": serial, "model": facts["model"], "build": facts["build_fingerprint"],
+                    "receiver": {"model": facts["model"], "build": facts["build_fingerprint"],
                                  "app_apk_sha256": facts["installed_package_apk_sha256"],
                                  "route": "HIL app rec_pcm, built-in microphones", "gain": "not recorded"},
                     "pose": ("Moto G about 20 cm from the Mac (acoustic ranging, not tape-measured)"
@@ -153,7 +156,7 @@ def cases(codec):
                     "custodian": "David Weekly's local archive ~/dev/cyrinx-artifacts/garage",
                     "file_sha256": case["source_sha256"], "window_float32_sha256": case["pcm_sha256"],
                     "blocks_valid_verified_against_transmitter": f"{mask.count('1')}/{len(mask)}"})
-                case.update(origin="recorded", provenance=manifest_provenance(provenance[-1]))
+                case.update(origin="recorded", provenance=manifest_provenance(provenance[-1], serial))
     return rows, provenance
 
 

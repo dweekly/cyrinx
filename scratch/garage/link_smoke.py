@@ -15,7 +15,7 @@ scratch/garage/retain.py's directory (outside the checkout). No volume is change
 --mac-volume is given; then the Mac's output is set, read back and restored.
 
 Usage:
-  link_smoke.py --serial 38291JEHN00306 [--seconds 240] [--speakers both|left|right]
+  link_smoke.py --serial PIXEL_SERIAL [--seconds 240] [--speakers both|left|right]
                 [--channels 2] [--bearer frame|mfsk] [--mac-text TEXT | --mac-file PATH]
                 [--phone-text TEXT | --phone-size N] [--mac-volume PCT] [--outdir DIR]
 

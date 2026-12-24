@@ -32,7 +32,7 @@
     },
     "receiver": {
       "device": "Pixel 7a",
-      "expected_serial": "38291JEHN00306",
+      "expected_serial": "the phone ANDROID_SERIAL selects; recorded in the completed manifest",
       "android_source": "UNPROCESSED",
       "expected_source_id": 9,
       "expected_route_signature_sha256": "8da17a36acdd7a79d0f70f9fc085b99a8faf508f862387edec3b093180a827d0",
