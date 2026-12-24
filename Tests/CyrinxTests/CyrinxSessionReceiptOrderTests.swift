@@ -186,11 +186,16 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
     /// exactly one segment and the order of repairs shows on the air.
     private func oneSegmentRounds(
         _ rounds: UInt32, segments count: Int = 2, dropData: Set<Int>, dropAcks: Set<Int>,
-        slowAcks: Set<Int> = [], slowData: Int? = nil
+        slowAcks: Set<Int> = [], slowData: Int? = nil, owingReceipts: Bool = false
     ) throws -> (outcome: UInt32?, segments: [Int]) {
-        let link = try MessageLink(seed: 180) { _, config in
+        let link = try MessageLink(seed: 180) { node, config in
             config.frames_per_turn = 1
             config.max_rounds = rounds
+            if owingReceipts {
+                config.text_max_bytes = UInt32(CYRINX_SESSION_TEXT_MAX)
+                config.text_airtime_ticks = 1500
+                if node == 0 { config.association_flags |= CYRINX_SESSION_BUNDLE }
+            }
         }
         #expect(link.establish())
         let air = link.air
@@ -214,7 +219,16 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
             acks += 1
             return dropAcks.contains(acks)
         }
+        // A text decoded during each announcement: its receipt is owed when that has played.
+        let peer = link.peerAddress(of: 0)
+        var texts: UInt16 = 0
+        air.afterEvent = { node in
+            guard owingReceipts, node == 0, frames(link, 0, 7).count > Int(texts) else { return }
+            texts += 1
+            link.inject(0, control: makeText(tag: peer.tag, id: peer.direction | (0x100 + texts), [1]))
+        }
         defer {
+            air.afterEvent = { _ in }
             air.deliveryOverride = { _, _ in nil }
             air.dropFrame = { _, _, _ in false }
         }
@@ -250,6 +264,15 @@ private let latency: UInt64 = 2000  // the default turn_latency_ticks
     /// segment 0 again.
     @Test func aRepairThatDidNotFitGoesNext() throws {
         let run = try oneSegmentRounds(4, dropData: [1, 2], dropAcks: [1, 3], slowAcks: [2])
+        #expect(run.segments == [0, 1, 0, 1])
+        #expect(run.outcome == confirmed)
+    }
+
+    /// The same while a receipt is owed: a bundle of it and the turn does not
+    /// hand the turn over before the refill.
+    @Test func aReceiptOwedDoesNotDisplaceTheRefill() throws {
+        let run = try oneSegmentRounds(
+            4, dropData: [1, 2], dropAcks: [1, 3], slowAcks: [2], owingReceipts: true)
         #expect(run.segments == [0, 1, 0, 1])
         #expect(run.outcome == confirmed)
     }

@@ -52,6 +52,8 @@ class ReceiveStream(
     var state: State = State.NEW
         private set
 
+    private val closing = Any()
+
     @Volatile
     var failure: String? = null
         private set
@@ -169,12 +171,9 @@ class ReceiveStream(
      * Stop capture, let the worker consume what was pushed, and join both threads, waiting up to
      * [joinMillis] for each. If one is still running then, the state is FAILED.
      *
-     * Two things can be lost. A last frame is decoded only once a little sound after it has
-     * arrived (512 samples, or 1,024 when only the second microphone heard it clearly) or a gap
-     * follows it, and stopping does not declare a gap, so stopping right at its end can drop it.
-     * And if the Kotlin event queue has been full for over 2 seconds, counting time before the
-     * stop, the worker gives up on what is still in the C receiver: poll from another thread
-     * meanwhile.
+     * A frame whose end was captured is still decoded. If the Kotlin event queue has been full for
+     * over 2 seconds, counting time before the stop, the worker gives up on what is still in the C
+     * receiver: poll from another thread meanwhile.
      */
     @Synchronized
     fun stop(joinMillis: Long = 10_000) {
@@ -202,7 +201,7 @@ class ReceiveStream(
         val stuck = captureThread?.isAlive == true || workerThread?.isAlive == true
         if (!stuck) engine.destroy() // a thread still inside the context would use freed memory
         capture.release()
-        state = State.CLOSED
+        synchronized(closing) { state = State.CLOSED }
     }
 
     fun discontinuities(): List<Discontinuity> = synchronized(discontinuityLog) { discontinuityLog.toList() }
@@ -212,11 +211,16 @@ class ReceiveStream(
 
     private fun fail(reason: String) {
         if (failure == null) failure = reason
-        state = State.FAILED
+        // A thread that outlived close() changes nothing. Not this object's own lock: stop() holds it while
+        // it waits for the thread that may be failing.
+        synchronized(closing) { if (state != State.CLOSED) state = State.FAILED }
         running.set(false)
     }
 
     @Volatile private var pushedFrames = 0L
+
+    /** Hand the receiver a gap it still holds back. False while it has no record free: process, then retry. */
+    private fun gapsAreIn(): Boolean = engine.push(0) != CyrinxStatus.BUSY
 
     private fun declare(missing: Long) {
         engine.declareGap(missing)
@@ -251,7 +255,7 @@ class ReceiveStream(
                     endOfInput = true
                     break
                 }
-                if (!running.get()) break
+                if (n <= 0 && !running.get()) break // stopping; samples already read still count
                 reads += 1
                 if (n < 0) {
                     readErrors += 1
@@ -309,7 +313,9 @@ class ReceiveStream(
     private fun workerLoop() {
         val cpu = options.threadCpuNanos
         val cpuStart = cpu()
-        var flushedProducer = false
+        var inputEnded = false
+        var endDeclared = false
+        var endMark = -1L // where the end was declared, until that comes back as an event
         var fullSinceNanos = 0L
         try {
             while (true) {
@@ -324,6 +330,10 @@ class ReceiveStream(
                 var drained = 0
                 while (events.remainingCapacity() > 0) {
                     val event = engine.drain() ?: break
+                    if (event is RxEvent.Gap && event.startSample == endMark && event.endSample == endMark) {
+                        endMark = -1L // ours, and nothing was lost
+                        continue
+                    }
                     events.offer(event)
                     drained += 1
                     eventsDelivered += 1
@@ -354,18 +364,18 @@ class ReceiveStream(
                     fullSinceNanos = 0L
                 }
                 if (captureDone) {
-                    if (!flushedProducer) {
-                        // The capture thread has ended, so this thread may make the producer's
-                        // zero-frame call that hands over a gap still waiting for a record.
-                        var tries = 0
-                        while (engine.push(0) == CyrinxStatus.BUSY && tries < 100) {
-                            engine.process()
-                            tries += 1
-                        }
-                        flushedProducer = true
+                    if (!endDeclared && gapsAreIn()) {
+                        // Say that the input has ended, so the receiver decodes a last frame at once instead of
+                        // waiting for the samples after it. Once only: when no record is free, it keeps the mark.
+                        engine.declareGap(0)
+                        endMark = engine.snapshot().producerPosition
+                        endDeclared = true
+                    }
+                    if (endDeclared && !inputEnded && gapsAreIn()) {
+                        inputEnded = true
                         continue
                     }
-                    val idle = status == CyrinxStatus.OK && snapshot.queuedEvents == 0 &&
+                    val idle = inputEnded && status == CyrinxStatus.OK && snapshot.queuedEvents == 0 &&
                         snapshot.consumerPosition >= snapshot.producerPosition
                     val abandoned = queueFull && System.nanoTime() - fullSinceNanos > 2_000_000_000L
                     if (idle || abandoned || state == State.FAILED) break

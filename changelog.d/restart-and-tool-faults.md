@@ -1,7 +1,8 @@
 - **A device that restarts while another is calling it is connected to again
   sooner** (PR #288). A restarted device comes back under a new identity, and
   the caller went on asking for the old one. Simulated: 69 to 91 seconds until
-  the two were connected; before, five of six pairs were still apart after 120.
+  the two were connected; before, five of six pairs were still apart after
+  five minutes.
 - **Faults in tools, reports and tests** (PR #288).
   - Release builds of the Android test app refuse the older bench commands, and
     debug builds keep their files inside the app's own directory.

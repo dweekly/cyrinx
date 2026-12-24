@@ -14,8 +14,8 @@
  *   - Capture thread: cyrinx_audio_bridge_capture only. One at a time.
  *   - Render thread: cyrinx_audio_bridge_render only. One at a time.
  *   - Control thread: everything else. set_routing, arm, disarm,
- *     request_break, post_notice, take_notices, counters and active_calls may
- *     run while the capture and render threads are running. create, destroy,
+ *     request_break, post_notice, take_notices, take_overloads, counters and
+ *     active_calls may run while the capture and render threads are running. create, destroy,
  *     attach_rx, attach_tx and set_input_map require the bridge to be disarmed
  *     and no capture or render call to be in progress (active_calls == 0).
  * Any thread may call post_notice (for example a property listener).
@@ -150,6 +150,9 @@ void cyrinx_audio_bridge_request_break(cyrinx_audio_bridge_t *_Nonnull bridge);
 void cyrinx_audio_bridge_post_notice(cyrinx_audio_bridge_t *_Nonnull bridge, uint32_t bits);
 /* Control. Return and clear the pending notice bits. */
 uint32_t cyrinx_audio_bridge_take_notices(cyrinx_audio_bridge_t *_Nonnull bridge);
+/* Control. Return and clear how many posts carried the overload bit since the
+ * last call: the pending set holds the bit once however often it was posted. */
+uint32_t cyrinx_audio_bridge_take_overloads(cyrinx_audio_bridge_t *_Nonnull bridge);
 
 /* Control. Capture and render calls currently in progress. */
 uint32_t cyrinx_audio_bridge_active_calls(const cyrinx_audio_bridge_t *_Nonnull bridge);
@@ -162,8 +165,9 @@ void cyrinx_audio_bridge_counters(const cyrinx_audio_bridge_t *_Nonnull bridge,
  * frame, used only when has_sample_time is nonzero: a forward jump from the
  * previous call's end is declared as that many missing frames, a backward
  * step or overlap as a zero-length break. Returns 0, or 1 when the receiver
- * dropped samples (ingress full, recorded by the receiver as an overflow gap)
- * or the call was dropped for a missing channel. */
+ * dropped samples (ingress full, recorded by the receiver as an overflow gap),
+ * the call was dropped for a missing channel, or the bridge was disarmed after
+ * capture had begun (declared as a gap once re-armed). */
 int cyrinx_audio_bridge_capture(cyrinx_audio_bridge_t *_Nonnull bridge,
                                 const float *_Nullable const *_Nullable channels, uint32_t channel_count,
                                 size_t frames, double sample_time, int has_sample_time);
@@ -202,6 +206,11 @@ int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *_Nonnull bridge,
  * both anchors, so a device that starts again never has an anchor of its new
  * run paired with one of the last. Sample positions are kept. */
 void cyrinx_audio_bridge_reset_timing(cyrinx_audio_bridge_t *_Nonnull bridge);
+
+/* Exclusive, as above. The next capture call comes from another device: its
+ * sample time is not compared with the last call's, so it declares no missing
+ * frames. Whoever changes the device also requests a break. */
+void cyrinx_audio_bridge_forget_device_time(cyrinx_audio_bridge_t *_Nonnull bridge);
 
 /* Capture thread: count one device read error. The caller then passes the
  * lost call to cyrinx_audio_bridge_capture with NULL channels, which declares
