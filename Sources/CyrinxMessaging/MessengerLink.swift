@@ -9,10 +9,16 @@ final class MessengerLink: @unchecked Sendable {
         case peerLost(UInt32)
         case connected(UInt64, peer: UInt32)
         case disconnected(UInt64)
-        case sending(command: UInt64, transfer: UInt64, started: Bool)
-        case sent(command: UInt64, SoundMessenger.Outcome)
+        case send(command: UInt64, Progress)
         case refused(command: UInt64, reason: UInt32)
         case eventsLost
+    }
+
+    /// How far a message being sent has come. `transfer` is the number that `cancel` takes.
+    enum Progress {
+        case accepted(transfer: UInt64)
+        case started(transfer: UInt64)
+        case ended(SoundMessenger.Outcome)
     }
 
     struct Message {
@@ -131,24 +137,29 @@ final class MessengerLink: @unchecked Sendable {
         switch raw.kind {
         case CYRINX_LINK_EVENT_PEER_FOUND: return .peerFound(raw.peer_wire_id)
         case CYRINX_LINK_EVENT_PEER_LOST: return .peerLost(raw.peer_wire_id)
-        case CYRINX_LINK_EVENT_CONNECTION:
-            switch raw.state {
-            case CYRINX_LINK_CONNECTION_ACTIVE: return .connected(raw.connection, peer: raw.peer_wire_id)
-            case CYRINX_LINK_CONNECTION_CLOSED, CYRINX_LINK_CONNECTION_FAILED:
-                return .disconnected(raw.connection)
-            default: return nil
-            }
-        case CYRINX_LINK_EVENT_TRANSFER:
-            guard raw.direction == CYRINX_LINK_DIRECTION_OUTBOUND else { return nil }
-            if raw.state == CYRINX_LINK_TRANSFER_TERMINAL {
-                return .sent(command: raw.command, outcome(raw.outcome, raw.reason))
-            }
-            return .sending(
-                command: raw.command, transfer: raw.transfer,
-                started: raw.state != CYRINX_LINK_TRANSFER_ACCEPTED)
+        case CYRINX_LINK_EVENT_CONNECTION: return connection(raw)
+        case CYRINX_LINK_EVENT_TRANSFER: return progress(raw).map { .send(command: raw.command, $0) }
         case CYRINX_LINK_EVENT_COMMAND_REJECTED: return .refused(command: raw.command, reason: raw.reason)
         case CYRINX_LINK_EVENT_EVENTS_LOST: return .eventsLost
         default: return nil
+        }
+    }
+
+    private static func connection(_ raw: cyrinx_link_event_t) -> Event? {
+        switch raw.state {
+        case CYRINX_LINK_CONNECTION_ACTIVE: return .connected(raw.connection, peer: raw.peer_wire_id)
+        case CYRINX_LINK_CONNECTION_CLOSED, CYRINX_LINK_CONNECTION_FAILED:
+            return .disconnected(raw.connection)
+        default: return nil
+        }
+    }
+
+    private static func progress(_ raw: cyrinx_link_event_t) -> Progress? {
+        guard raw.direction == CYRINX_LINK_DIRECTION_OUTBOUND else { return nil }
+        switch raw.state {
+        case CYRINX_LINK_TRANSFER_TERMINAL: return .ended(outcome(raw.outcome, raw.reason))
+        case CYRINX_LINK_TRANSFER_ACCEPTED: return .accepted(transfer: raw.transfer)
+        default: return .started(transfer: raw.transfer)
         }
     }
 
@@ -159,7 +170,8 @@ final class MessengerLink: @unchecked Sendable {
         case CYRINX_LINK_OUTCOME_CANCELLED:
             // Also when this end disconnects. What was already played may have arrived.
             return reason == CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER ? .cancelled : .unconfirmed
-        case CYRINX_LINK_OUTCOME_PARTIAL: return .notDelivered(.incomplete)
+        case CYRINX_LINK_OUTCOME_PARTIAL where reason == CYRINX_LINK_REASON_NONE:
+            return .notDelivered(.incomplete)
         default: return .notDelivered(Self.reason(reason))
         }
     }
@@ -169,18 +181,21 @@ final class MessengerLink: @unchecked Sendable {
         case CYRINX_LINK_REASON_NOT_CONNECTED, CYRINX_LINK_REASON_CONNECTION_ENDED,
             CYRINX_LINK_REASON_REMOTE_CLOSE, CYRINX_LINK_REASON_STOPPED, CYRINX_LINK_REASON_TIMEOUT:
             return .connectionEnded
-        case CYRINX_LINK_REASON_REMOTE_REFUSED: return .otherDeviceFull
+        case CYRINX_LINK_REASON_REMOTE_REFUSED: return .refused
         case CYRINX_LINK_REASON_RETRIES_EXHAUSTED: return .incomplete
         default: return .other(reason)
         }
     }
 
-    /// Takes the oldest received message, or nil when none is waiting.
-    func nextMessage() -> Message? {
+    /// Takes the oldest received message, or nil when none is waiting or it came over a connection later than
+    /// `last`.
+    func nextMessage(through last: UInt64 = .max) -> Message? {
         var entry = cyrinx_link_mailbox_entry_t()
         entry.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE
         entry.abi_version = CYRINX_LINK_ABI_VERSION
-        guard cyrinx_link_mailbox_peek_entry(pointer, &entry) == CYRINX_STATUS_OK else { return nil }
+        guard cyrinx_link_mailbox_peek_entry(pointer, &entry) == CYRINX_STATUS_OK,
+            entry.connection <= last
+        else { return nil }
         var bytes = Data(count: Int(entry.length))
         var length = 0
         let status = bytes.withUnsafeMutableBytes {

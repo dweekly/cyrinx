@@ -107,7 +107,7 @@ final class JoinedAir: @unchecked Sendable {
     private var links: [MessengerLink?] = [nil, nil]
     private var started = [false, false]
     private var ended = [false, false]
-    private var running = false
+    private var running = false  // cleared under the same lock as the last link, so no start is missed
     private weak var a: SoundMessenger?
     private weak var b: SoundMessenger?
 
@@ -149,14 +149,18 @@ final class JoinedAir: @unchecked Sendable {
     private func run() async {
         var played = [[Float]](repeating: [Float](repeating: 0, count: Self.step), count: 2)
         while true {
-            let (links, bothStarted, over) = lock.withLock {
-                (self.links, started[0] && started[1], self.links.allSatisfy { $0 == nil })
+            let (links, bothStarted) = lock.withLock {
+                running = self.links.contains { $0 != nil }
+                return (self.links, started[0] && started[1])
             }
-            if over {
-                lock.withLock { running = false }
-                return
+            if links.allSatisfy({ $0 == nil }) { return }
+            for side in 0..<2 {
+                if let link = links[side] {
+                    link.render(&played[side])
+                } else {
+                    played[side] = [Float](repeating: 0, count: Self.step)
+                }
             }
-            for side in 0..<2 { links[side]?.render(&played[side]) }
             for side in 0..<2 { links[side]?.hear(played[1 - side]) }
             await a?.update()
             await b?.update()

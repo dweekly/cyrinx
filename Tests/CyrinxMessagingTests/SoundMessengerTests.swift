@@ -50,11 +50,16 @@ private final class ScriptedSound: MessengerSound, @unchecked Sendable {
     let needsPump = false
     var trouble: String?
     var refusal: SoundMessenger.StartError?
+    var whileAsking: (@Sendable () async -> Void)?
+    private(set) var attached = 0
     private(set) var detached = 0
 
-    func askPermission() async throws { if let refusal { throw refusal } }
+    func askPermission() async throws {
+        await whileAsking?()
+        if let refusal { throw refusal }
+    }
     func prepare() throws -> Int { 1 }
-    func attach(_ link: MessengerLink) throws {}
+    func attach(_ link: MessengerLink) throws { attached += 1 }
     func detach() { detached += 1 }
     func problem() -> String? { trouble }
 }
@@ -139,7 +144,8 @@ struct SoundMessengerPairTests {
         await #expect(throws: SoundMessenger.SendError.tooLong(limit: 100)) {
             try await a.send(Data(count: 101), on: toB)
         }
-        let stranger = SoundMessenger.Connection(id: toB.id + 1, peer: toB.peer)
+        // The same numbers, from another messenger.
+        let stranger = SoundMessenger.Connection(id: toB.id, peer: toB.peer, owner: UUID())
         await #expect(throws: SoundMessenger.SendError.notConnected) {
             try await a.send(Data([1]), on: stranger)
         }
@@ -158,11 +164,47 @@ struct SoundMessengerPairTests {
 
     @Test("Letting go of a messenger ends its events", .timeLimit(.minutes(1)))
     func lettingGo() async throws {
-        var pair: (SoundMessenger, SoundMessenger)? = SoundMessenger.pair()
-        let reader = Reader(pair!.0)
-        try await pair!.0.start()
-        pair = nil
-        #expect(await reader.task.value.contains(.stopped) == false)
+        weak var link: JoinedAir?
+        let id = SoundMessenger.SendID()
+        let (atA, atB) = try await { () async throws -> (Reader, Reader) in
+            let air = JoinedAir()
+            link = air
+            let a = SoundMessenger(configuration: .init(device: .computer), sound: air.end(0))
+            let b = SoundMessenger(configuration: .init(device: .phone), sound: air.end(1))
+            air.connect(a, b)
+            let readers = (Reader(a), Reader(b))
+            try await a.start()
+            try await b.start()
+            try await a.send(Data("never mind".utf8), on: try await readers.0.connection(), id: id)
+            return readers
+        }()
+        let (eventsA, eventsB) = (await atA.task.value, await atB.task.value)
+        #expect(eventsA.filter { if case .sent(id, _) = $0 { true } else { false } }.count == 1)
+        #expect(eventsA.last == .stopped && eventsB.last == .stopped)
+        while link != nil { try await Task.sleep(nanoseconds: 1_000_000) }  // the simulated sound ends too
+    }
+
+    @Test("Messages that arrived but were not read outlive stop", .timeLimit(.minutes(5)))
+    func unreadBacklog() async throws {
+        let air = JoinedAir()
+        let a = SoundMessenger(configuration: .init(device: .computer), sound: air.end(0))
+        let b = SoundMessenger(configuration: .init(device: .phone), sound: air.end(1), maxUnread: 1)
+        air.connect(a, b)
+        let atA = Reader(a)
+        try await a.start()
+        try await b.start()
+        let toB = try await atA.connection()
+        // One waits in the messenger, 7 in its link and the last two in the session engine.
+        for number in 0..<10 {
+            try await a.send(Data([UInt8(number)]), on: toB)
+            #expect(try await atA.outcome() == .delivered)
+        }
+        await b.stop(goodbyeWithin: 0)
+        await a.stop(goodbyeWithin: 0)
+        let received = await Reader(b).task.value.compactMap { event -> UInt8? in
+            if case .received(let message, _) = event { message.first } else { nil }
+        }
+        #expect(received == Array(0..<10))
     }
 }
 
@@ -202,6 +244,29 @@ struct SoundMessengerLifecycleTests {
         #expect(await Reader(messenger).task.value == [.stopped])
     }
 
+    @Test("Stopping while the person is asked for the microphone opens nothing")
+    func stopWhileAsking() async throws {
+        let sound = ScriptedSound()
+        let messenger = SoundMessenger(configuration: .init(), sound: sound)
+        sound.whileAsking = { await messenger.stop() }
+        try await messenger.start()
+        #expect(sound.attached == 0)
+        #expect(await Reader(messenger).task.value == [.stopped])
+    }
+
+    @Test("A cancelled start opens nothing and can be tried again")
+    func cancelledStart() async throws {
+        let sound = ScriptedSound()
+        let messenger = SoundMessenger(configuration: .init(), sound: sound)
+        sound.whileAsking = { withUnsafeCurrentTask { $0?.cancel() } }
+        let start = Task { try await messenger.start() }
+        await #expect(throws: CancellationError.self) { try await start.value }
+        #expect(sound.attached == 0)
+        sound.whileAsking = nil
+        try await messenger.start()
+        #expect(sound.attached == 1)
+    }
+
     @Test("An impossible message limit is refused", arguments: [0, -1, 65_537])
     func impossibleLimit(bytes: Int) async {
         let messenger = SoundMessenger(
@@ -225,13 +290,16 @@ struct SoundMessengerLifecycleTests {
         }
         #expect(ending(CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED) == .delivered)
         #expect(ending(CYRINX_LINK_OUTCOME_UNCONFIRMED) == .unconfirmed)
-        #expect(ending(CYRINX_LINK_OUTCOME_PARTIAL) == .notDelivered(.incomplete))
+        let partial = CYRINX_LINK_OUTCOME_PARTIAL
+        #expect(ending(partial) == .notDelivered(.incomplete))
+        #expect(ending(partial, CYRINX_LINK_REASON_RETRIES_EXHAUSTED) == .notDelivered(.incomplete))
+        #expect(ending(partial, CYRINX_LINK_REASON_REMOTE_REFUSED) == .notDelivered(.refused))
         let cancelled = CYRINX_LINK_OUTCOME_CANCELLED
         #expect(ending(cancelled, CYRINX_LINK_REASON_CANCEL_BEFORE_RENDER) == .cancelled)
         #expect(ending(cancelled, CYRINX_LINK_REASON_CANCEL_DURING_RENDER) == .unconfirmed)
         #expect(ending(cancelled, CYRINX_LINK_REASON_CANCEL_AFTER_RENDER) == .unconfirmed)
         let failed = CYRINX_LINK_OUTCOME_FAILED
-        #expect(ending(failed, CYRINX_LINK_REASON_REMOTE_REFUSED) == .notDelivered(.otherDeviceFull))
+        #expect(ending(failed, CYRINX_LINK_REASON_REMOTE_REFUSED) == .notDelivered(.refused))
         #expect(ending(failed, CYRINX_LINK_REASON_CONNECTION_ENDED) == .notDelivered(.connectionEnded))
         #expect(ending(failed, CYRINX_LINK_REASON_ENGINE) == .notDelivered(.other(CYRINX_LINK_REASON_ENGINE)))
     }
@@ -242,7 +310,7 @@ struct EventQueueTests {
     @Test("Events come in order, received messages are counted, and the end comes last")
     func order() async {
         let queue = EventQueue()
-        let connection = SoundMessenger.Connection(id: 1, peer: .init(id: 0x0A))
+        let connection = SoundMessenger.Connection(id: 1, peer: .init(id: 0x0A), owner: UUID())
         queue.add(.connected(connection))
         queue.add(.received(Data([1]), from: connection))
         #expect(queue.count == 2 && queue.messages == 1)
@@ -263,5 +331,19 @@ struct EventQueueTests {
         #expect(await reader.value == nil)
         queue.add(.stopped)
         #expect(await queue.next() == .stopped)
+    }
+
+    @Test("A cancelled second read does not end the first")
+    func overlappingReads() async {
+        let queue = EventQueue()
+        let first = Task { await queue.next() }
+        while !queue.hasReader { await Task.yield() }
+        let second = Task { () async -> SoundMessenger.Event? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await queue.next()
+        }
+        #expect(await second.value == nil)
+        queue.add(.stopped)
+        #expect(await first.value == .stopped)
     }
 }

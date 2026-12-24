@@ -95,7 +95,7 @@ How each engine interaction is carried out:
 |---|---|---|
 | Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
 | Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
-| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one thread of the caller's choosing |
+| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one call at a time. They may come from different threads if a lock, or a Swift actor, orders them |
 | Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
 
 Time is the sample clock: the larger of the frames captured (gaps included) and

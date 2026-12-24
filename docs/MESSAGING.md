@@ -6,10 +6,10 @@
 microphone, finds a nearby device that also runs Cyrinx, connects by itself, and tells you what became of
 each message. You write no audio code and choose no signal formats.
 
-There is one for Swift and one for Kotlin, and they behave the same. Both are experimental: they are on `main`
-and not in a release or a package registry, and they can still change. They play real sound on a Mac and on
-Android 9 or newer. **It has been tested in simulation, not yet with real
-sound.** The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real
+There is one for Swift and one for Kotlin, with the same calls, events and rules; the few differences are
+[listed below](#where-swift-and-kotlin-differ). Both are experimental: they are on `main` and not in a release
+or a package registry, and they can still change. They play real sound on a Mac and on Android 9 or newer.
+**It has been tested in simulation, not yet with real sound.** The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real
 sound on their own; that page says how far.
 
 ## Try it without sound
@@ -77,8 +77,9 @@ calls are the same.
   has since taken the first one's place. When a device comes back, that is a new connection, and nothing is
   sent again by itself.
 - **Read `events` from one task for as long as the messenger runs.** Up to 16 received messages wait there and
-  a few more behind them: 7 in Swift, 4 in Kotlin. Beyond that the other device is told that this one is full.
-  If more than 1,024 events pile up, the messenger fails with `eventsNotRead`.
+  some more behind them: 14 in Swift, 8 in Kotlin. Beyond that the other device is told that this one is full.
+  If more than 1,024 events pile up, the messenger fails with `eventsNotRead`. What had arrived when a
+  messenger stopped or failed can still be read afterwards.
 - **A messenger runs once.** After `stop`, or after `failed`, make a new one.
 
 ### How a message ends
@@ -97,16 +98,31 @@ If arriving twice would matter, put an identifier in your messages.
 To match an outcome to its message, make the `SendID` first, note it, and pass it to `send`. The event can
 come before `send` has returned to you.
 
+`notDelivered` with the reason `refused` can mean that the other device has too many unread messages, or that
+it gave up on putting this one together. The link cannot tell the two apart yet.
+
 ### Stopping
 
-`stop()` first says goodbye, which also delivers a confirmation that the other device may still be waiting
-for. That needs a turn to speak, so it can take a while: at most 30 seconds of sound unless you choose
-another limit, and then up to 10 more for the last sound to play out. With a limit of 0 it skips the goodbye,
-and the other device goes on waiting for a few minutes.
+`stop()` first tries to say goodbye, and to deliver a confirmation that the other device may still be waiting
+for. Neither is certain to be heard. It needs a turn to speak, so it can take a while: at most 30 seconds of
+sound unless you choose another limit, and then up to 10 more for the last sound to play out. With a limit of
+0 it skips the goodbye, and the other device goes on waiting for a few minutes.
+
+You can call it while `start()` is still opening the sound; the messenger then never runs. If the task that
+called `start()` is cancelled before the sound is open, nothing stays open either.
 
 Always call it. In Swift, letting go of the messenger stops the sound at once, without a goodbye. In Kotlin
 nothing else stops it. It suspends, so call it from a scope that outlives the screen; if that coroutine is
 cancelled, the stopping still goes on.
+
+### Where Swift and Kotlin differ
+
+| | Swift | Kotlin |
+|---|---|---|
+| Messages on their way at once | 7 | 4 |
+| Received messages that can wait unread | 30 | 24 |
+| Letting go of a messenger without `stop` | Ends it, with an outcome for every message | It runs on |
+| A cancelled `start` | Can be tried again | Stops the messenger |
 
 ## On a Mac
 
@@ -144,7 +160,8 @@ profile 12 and a phone profile 14, and each listens for both, so any two devices
 SIMULATED only. In [Swift](../Tests/CyrinxMessagingTests/SoundMessengerTests.swift) and in
 [Kotlin](../Apps/HIL/android/cyrinx-messaging/src/androidTest/java/com/dweekly/cyrinx/messaging/SoundMessengerPairTest.kt),
 two joined messengers exchange messages both ways, each with one outcome, and a device that stops right after
-a message arrived still confirms it. Two phones find each other, and in Swift also two Macs. Other tests check
-that refused microphones, sound that stops, unread events and bad messages end the way this page says. The
-pair has no echo, noise or loss, and nothing here has been tried with real sound. The Kotlin pair test
-needs a phone or an emulator, so CI does not run it.
+a message arrived still confirms it. Messages that arrived but were not read survive `stop`. Two phones find
+each other, and in Swift also two Macs. Other tests check that refused microphones, sound that stops, unread
+events, bad messages and stopping during `start` end the way this page says. The pair has no echo, noise or
+loss, and nothing here has been tried with real sound. The Kotlin pair test needs a phone or an emulator, so
+CI does not run it.

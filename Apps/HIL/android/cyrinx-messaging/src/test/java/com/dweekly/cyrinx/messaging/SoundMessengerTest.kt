@@ -7,7 +7,9 @@ import com.dweekly.cyrinx.messaging.SoundMessenger.Outcome
 import com.dweekly.cyrinx.messaging.SoundMessenger.SendException
 import com.dweekly.cyrinx.messaging.SoundMessenger.StartException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -16,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 
 /** The messenger's own rules, over a scripted link. SoundMessengerPairTest runs the real one. */
@@ -23,7 +26,12 @@ class SoundMessengerTest {
     /** A link whose events, messages and state a test sets. */
     private class ScriptedLink : MessengerLink {
         val events = ArrayDeque<LinkEvent>()
-        val messages = ArrayDeque<Pair<ByteArray, SoundMessenger.Connection>>()
+        val messages = ArrayDeque<ReceivedMessage>()
+
+        /** Messages the session engine holds until the store above is empty. */
+        val held = ArrayDeque<ReceivedMessage>()
+        var closing: Exception? = null
+        var cancelRefusals = 0
         val calls = ArrayList<String>()
         var now = LinkState(tick = 1, stopped = false, failed = false, connectionOpen = false)
         var full = false
@@ -31,15 +39,23 @@ class SoundMessengerTest {
 
         override fun start() = true
         override fun send(message: ByteArray, connection: Long): Long? = if (full) null else ++commands
-        override fun cancel(transfer: Long) = calls.add("cancel $transfer")
+        override fun cancel(transfer: Long): Boolean {
+            calls.add("cancel $transfer")
+            return cancelRefusals-- <= 0
+        }
         override fun disconnect() = calls.add("disconnect")
         override fun stop() = calls.add("stop")
-        override fun service() = true
+        override fun service(): Boolean {
+            if (messages.isEmpty()) while (true) messages += held.removeFirstOrNull() ?: break
+            return true
+        }
         override fun nextEvent() = events.removeFirstOrNull()
-        override fun nextMessage() = messages.removeFirstOrNull()
+        override fun nextMessage(through: Long) =
+            if ((messages.firstOrNull()?.connection ?: through) > through) null else messages.removeFirstOrNull()
         override fun state() = now
         override fun close() {
             calls += "close"
+            closing?.let { throw it }
         }
 
         fun event(
@@ -58,15 +74,25 @@ class SoundMessengerTest {
     private class ScriptedSound(val link: ScriptedLink = ScriptedLink(), override val needsPump: Boolean = false) : MessengerSound {
         var refusal: Exception? = null
         var trouble: String? = null
-        override fun open(configuration: SoundMessenger.Configuration): MessengerLink = refusal?.let { throw it } ?: link
+        val opening = CountDownLatch(1)
+        var gate = CountDownLatch(0) // opening waits for it
+        override fun open(configuration: SoundMessenger.Configuration): MessengerLink {
+            opening.countDown()
+            gate.await()
+            return refusal?.let { throw it } ?: link
+        }
         override fun problem() = trouble
     }
 
     private val sound = ScriptedSound()
     private val link = sound.link
     private val messenger = SoundMessenger(SoundMessenger.Configuration(maxMessageBytes = 100), sound)
-    private val one = SoundMessenger.Connection(1, SoundMessenger.Peer(0xA))
-    private val two = SoundMessenger.Connection(2, SoundMessenger.Peer(0xB))
+    private val one = SoundMessenger.Connection(1, SoundMessenger.Peer(0xA), messenger)
+    private val two = SoundMessenger.Connection(2, SoundMessenger.Peer(0xB), messenger)
+
+    private fun message(number: Int, connection: Long = 1, peer: Long = 0xA) = ReceivedMessage(byteArrayOf(number.toByte()), connection, peer)
+
+    private fun received(events: List<Event>) = events.filterIsInstance<Event.Received>().map { it.message.single().toInt() }
 
     private suspend fun connect() {
         messenger.start()
@@ -95,6 +121,8 @@ class SoundMessengerTest {
         assertEquals(SendException.Reason.NOT_CONNECTED, refusal(byteArrayOf(1), one))
         connect()
         assertEquals(null, refusal(byteArrayOf(1), one))
+        val sameNumbers = SoundMessenger.Connection(1, one.peer, owner = "another messenger")
+        assertEquals(SendException.Reason.NOT_CONNECTED, refusal(byteArrayOf(1), sameNumbers))
         link.connected(2, 0xB)
         messenger.update()
         assertEquals(SendException.Reason.NOT_CONNECTED, refusal(byteArrayOf(1), one))
@@ -151,21 +179,22 @@ class SoundMessengerTest {
     }
 
     @Test
-    fun cancelWaitsForTheTransferAndAsksOnce() = runBlocking {
+    fun cancelWaitsForTheTransferAndAsksUntilTheLinkHasRoom() = runBlocking {
         connect()
+        link.cancelRefusals = 1
         val id = messenger.send(byteArrayOf(1), one)
         messenger.cancel(id)
         messenger.update()
         assertFalse(link.calls.any { it.startsWith("cancel") })
         link.event(LinkCodes.EVENT_TRANSFER, LinkCodes.TRANSFER_ACCEPTED, command = 101, transfer = 11)
-        repeat(3) { messenger.update() }
-        assertEquals(listOf("cancel 11"), link.calls)
+        repeat(4) { messenger.update() }
+        assertEquals(listOf("cancel 11", "cancel 11"), link.calls)
     }
 
     @Test
     fun aMessageComesBeforeTheEndOfItsConnectionAndUnreadOnesStayInTheLink() = runBlocking {
         connect()
-        repeat(SoundMessenger.MAX_UNREAD_MESSAGES + 2) { link.messages += byteArrayOf(it.toByte()) to one }
+        repeat(SoundMessenger.MAX_UNREAD_MESSAGES + 2) { link.messages += message(it) }
         link.event(LinkCodes.EVENT_CONNECTION, LinkCodes.CONNECTION_CLOSED, connection = 1, peer = 0xA)
         messenger.update()
         assertEquals(2, link.messages.size)
@@ -180,6 +209,45 @@ class SoundMessengerTest {
         assertTrue(received.all { it.from == one })
         assertTrue(events.indexOf(received.first()) < events.indexOf(Event.Disconnected(one)))
     }
+
+    @Test
+    fun aMessageNeverComesBeforeItsConnection() = runBlocking {
+        connect()
+        link.event(LinkCodes.EVENT_CONNECTION, LinkCodes.CONNECTION_CLOSED, connection = 1, peer = 0xA)
+        link.connected(2, 0xB)
+        link.messages += listOf(message(1), message(2, connection = 2, peer = 0xB))
+        messenger.update()
+        messenger.stopNow()
+        val events = messenger.events.toList()
+        val from = { connection: SoundMessenger.Connection -> events.indexOfFirst { it is Event.Received && it.from == connection } }
+        assertTrue(from(one) < events.indexOf(Event.Disconnected(one)))
+        assertTrue(events.indexOf(Event.Connected(two)) < from(two))
+        assertEquals(listOf(1, 2), received(events))
+    }
+
+    @Test
+    fun whatHadArrivedOutlivesStopAndFailure() = runBlocking {
+        for (fail in listOf(false, true)) {
+            val sound = ScriptedSound()
+            val messenger = SoundMessenger(SoundMessenger.Configuration(), sound)
+            messenger.start()
+            sound.link.connected(1, 0xA)
+            messenger.update()
+            val id = messenger.send(byteArrayOf(1), messenger.connected())
+            repeat(20) { sound.link.messages += message(it) }
+            repeat(4) { sound.link.held += message(20 + it) }
+            messenger.update()
+            if (fail) sound.link.event(LinkCodes.EVENT_EVENTS_LOST) else launch(start = CoroutineStart.UNDISPATCHED) { messenger.stop(0) }
+            sound.link.now = sound.link.now.copy(stopped = !fail)
+            while (messenger.update()) Unit
+            val events = messenger.events.toList()
+            assertEquals(List(24) { it }, received(events))
+            assertEquals(1, events.count { it is Event.Sent && it.id === id })
+        }
+    }
+
+    /** Reads up to the connection; what follows stays for the next collector. */
+    private suspend fun SoundMessenger.connected() = (events.first { it is Event.Connected } as Event.Connected).connection
 
     @Test
     fun stoppingSaysGoodbyeFirst() = runBlocking {
@@ -271,6 +339,86 @@ class SoundMessengerTest {
     }
 
     @Test
+    fun stopWhileOpeningWaitsAndClosesWhatWasOpened() = runBlocking {
+        sound.gate = CountDownLatch(1)
+        val starting = launch(Dispatchers.Default) { messenger.start() }
+        sound.opening.await()
+        val stopping = launch(start = CoroutineStart.UNDISPATCHED) { messenger.stop() }
+        assertTrue(stopping.isActive)
+        sound.gate.countDown()
+        stopping.join()
+        starting.join()
+        assertEquals(listOf("close"), link.calls)
+        assertEquals(listOf(Event.Stopped), messenger.events.toList())
+    }
+
+    @Test
+    fun stopWhileOpeningAlsoEndsWhenOpeningFails() = runBlocking {
+        sound.gate = CountDownLatch(1)
+        sound.refusal = IllegalStateException("busy")
+        val starting = async(Dispatchers.Default) { failedStart(messenger) }
+        sound.opening.await()
+        val stopping = launch(start = CoroutineStart.UNDISPATCHED) { messenger.stop() }
+        sound.gate.countDown()
+        stopping.join()
+        assertEquals(StartException.Reason.SOUND_UNAVAILABLE, starting.await())
+        assertEquals(listOf(Event.Stopped), messenger.events.toList())
+    }
+
+    @Test
+    fun aCancelledStartLetsGoOfTheSound() = runBlocking {
+        val sound = ScriptedSound(needsPump = true)
+        val messenger = SoundMessenger(SoundMessenger.Configuration(), sound)
+        sound.gate = CountDownLatch(1)
+        val starting = launch(Dispatchers.Default) { messenger.start() }
+        sound.opening.await()
+        starting.cancel()
+        sound.gate.countDown()
+        starting.join()
+        assertEquals("close", sound.link.calls.last())
+        assertEquals(listOf(Event.Stopped), messenger.events.toList())
+        messenger.stop() // returns
+    }
+
+    @Test
+    fun troubleWhileClosingStillEndsEverything() = runBlocking {
+        connect()
+        link.closing = IllegalStateException("release failed")
+        messenger.stopNow()
+        assertEquals(Event.Stopped, messenger.events.toList().last())
+        val steps = ArrayList<Int>()
+        val thrown = runCatching { doAll(listOf({ steps += 1; error("first") }, { steps += 2; error("second") }, { steps += 3 })) }
+        assertEquals("first" to listOf(1, 2, 3), thrown.exceptionOrNull()?.message to steps)
+    }
+
+    @Test
+    fun aRefusedStartIsAFailure() = runBlocking {
+        messenger.start()
+        link.event(LinkCodes.EVENT_COMMAND_REJECTED, command = LinkCodes.START_COMMAND, reason = 17)
+        assertFalse(messenger.update())
+        assertEquals(listOf(Event.Failed(Failure.Link("it refused to start")), Event.Stopped), messenger.events.toList())
+    }
+
+    @Test
+    fun aCancelledCollectorLosesNothingAndASecondOneIsRefused() = runBlocking {
+        val queue = EventQueue()
+        repeat(2_000) { round ->
+            val seen = ArrayList<Event>()
+            val collecting = launch(Dispatchers.Default) { queue.flow.collect { seen += it } }
+            val event = Event.PeerFound(SoundMessenger.Peer(round.toLong()))
+            queue.add(event)
+            collecting.cancel()
+            collecting.join()
+            if (seen.isEmpty()) assertEquals(event, queue.flow.first()) else assertEquals(listOf<Event>(event), seen)
+            assertEquals(0, queue.unreadEvents)
+        }
+        val collecting = launch(start = CoroutineStart.UNDISPATCHED) { queue.flow.toList() }
+        assertTrue(runCatching { queue.flow.first() }.exceptionOrNull() is IllegalStateException)
+        queue.finish()
+        collecting.join()
+    }
+
+    @Test
     fun stoppingBeforeStartingEndsTheEvents() = runBlocking {
         messenger.stop()
         assertEquals(listOf(Event.Stopped), messenger.events.toList())
@@ -285,7 +433,9 @@ class SoundMessengerTest {
         assertEquals(Outcome.Cancelled, of(LinkCodes.OUTCOME_CANCELLED, LinkCodes.REASON_CANCEL_BEFORE_RENDER))
         assertEquals(Outcome.Unconfirmed, of(LinkCodes.OUTCOME_CANCELLED, LinkCodes.REASON_CANCEL_BEFORE_RENDER + 1))
         assertEquals(Outcome.NotDelivered(SoundMessenger.Reason.Incomplete), of(LinkCodes.OUTCOME_PARTIAL))
-        assertEquals(Outcome.NotDelivered(SoundMessenger.Reason.OtherDeviceFull), of(5, LinkCodes.REASON_REMOTE_REFUSED))
+        assertEquals(Outcome.NotDelivered(SoundMessenger.Reason.Incomplete), of(LinkCodes.OUTCOME_PARTIAL, LinkCodes.REASON_RETRIES_EXHAUSTED))
+        assertEquals(Outcome.NotDelivered(SoundMessenger.Reason.Refused), of(LinkCodes.OUTCOME_PARTIAL, LinkCodes.REASON_REMOTE_REFUSED))
+        assertEquals(Outcome.NotDelivered(SoundMessenger.Reason.Refused), of(5, LinkCodes.REASON_REMOTE_REFUSED))
         assertEquals(Outcome.NotDelivered(SoundMessenger.Reason.Other(18)), of(5, 18))
     }
 

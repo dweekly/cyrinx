@@ -1,14 +1,16 @@
 package com.dweekly.cyrinx.messaging
 
 import android.content.Context
-import com.dweekly.cyrinx.audio.CyrinxException
 import com.dweekly.cyrinx.audio.LinkEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -43,7 +45,8 @@ import kotlinx.coroutines.withContext
  *
  * Collect [events] for as long as the messenger runs. Received messages wait for you, but only a few:
  * after that the other device is told that this one is full. If about a thousand other events pile up,
- * the messenger fails with [Failure.EventsNotRead]. **Call [stop] when you are done.** Nothing else ends
+ * the messenger fails with [Failure.EventsNotRead]. What had arrived by the end can still be read
+ * afterwards. **Call [stop] when you are done.** Nothing else ends
  * it: a messenger that you let go of keeps the microphone and speaker.
  *
  * A messenger runs once. After [stop], or after it failed, make a new one. You can call it from any
@@ -85,8 +88,14 @@ public class SoundMessenger internal constructor(
     }
 
     /** One connection with one device. When a device comes back, that is a new connection. */
-    public class Connection internal constructor(internal val id: Long, public val peer: Peer) {
-        override fun equals(other: Any?): Boolean = other is Connection && other.id == id && other.peer == peer
+    public class Connection internal constructor(
+        internal val id: Long,
+        public val peer: Peer,
+        /** The messenger it belongs to: the numbers of two messengers can be the same. */
+        private val owner: Any,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is Connection && other.id == id && other.peer == peer && other.owner === owner
         override fun hashCode(): Int = id.hashCode()
         override fun toString(): String = "Connection($peer)"
     }
@@ -115,8 +124,11 @@ public class SoundMessenger internal constructor(
     public sealed interface Reason {
         public data object ConnectionEnded : Reason
 
-        /** The other device has too many messages waiting to be read. */
-        public data object OtherDeviceFull : Reason
+        /**
+         * The other device refused it. It may have too many messages waiting to be read, or it gave up on
+         * putting this one together.
+         */
+        public data object Refused : Reason
 
         /** Parts of it were still missing when the retries ran out. */
         public data object Incomplete : Reason
@@ -197,7 +209,11 @@ public class SoundMessenger internal constructor(
 
     private val queue = EventQueue()
 
-    /** What happens, in order. Collect it once, in one place. It ends after [Event.Stopped]. */
+    /**
+     * What happens, in order. It ends after [Event.Stopped]. Collect it in one place at a time: a second
+     * collector gets an [IllegalStateException]. When a collector is cancelled, the next one goes on with
+     * the event after the last that was handed over.
+     */
     public val events: Flow<Event> = queue.flow
 
     private class Send(val id: SendId) {
@@ -212,6 +228,9 @@ public class SoundMessenger internal constructor(
     private sealed interface Phase {
         data object Idle : Phase
         data object Starting : Phase
+
+        /** Stopped while the sound was opening. Whoever opens it closes it again. */
+        data object Abandoned : Phase
         data object Running : Phase
 
         /** Saying goodbye, with a receipt still owed perhaps, until this tick of the link's clock. */
@@ -238,7 +257,7 @@ public class SoundMessenger internal constructor(
     /**
      * Opens the microphone and speaker and begins to look for a device. Ask the person for `RECORD_AUDIO`
      * first. Throws [StartException]; after any reason but [StartException.Reason.ALREADY_STARTED] you may
-     * try again.
+     * try again. If the calling coroutine is cancelled meanwhile, the messenger stops.
      */
     public suspend fun start() {
         mutex.withLock {
@@ -248,31 +267,42 @@ public class SoundMessenger internal constructor(
             }
             phase = Phase.Starting
         }
-        // Not cancellable: what was opened has to be kept or closed.
-        withContext(NonCancellable + Dispatchers.IO) {
-            val opened = try {
-                Result.success(sound.open(configuration))
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-            mutex.withLock {
-                val stopped = phase != Phase.Starting // while the sound was opening
-                val link = opened.getOrElse {
-                    if (!stopped) phase = Phase.Idle
-                    throw it as? StartException ?: StartException(StartException.Reason.SOUND_UNAVAILABLE, "The microphone or speaker can't be used: ${it.message}")
-                }
-                if (stopped || !link.start()) {
-                    link.close()
-                    if (stopped) return@withContext
-                    phase = Phase.Idle
-                    throw StartException(StartException.Reason.SOUND_UNAVAILABLE, "The link is busy.")
-                }
-                this@SoundMessenger.link = link
-                phase = Phase.Running
-                lastClockChange = nanoTime()
-            }
+        try {
+            // Not cancellable: what was opened has to be kept or closed.
+            withContext(NonCancellable + Dispatchers.IO) { open() }
+            currentCoroutineContext().ensureActive()
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { mutex.withLock { finish(null) } }
+            throw e
         }
-        if (sound.needsPump) pump()
+    }
+
+    private suspend fun open() {
+        val opened = try {
+            Result.success(sound.open(configuration))
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+        mutex.withLock {
+            val abandoned = phase == Phase.Abandoned
+            opened.onFailure {
+                if (abandoned) finish(null) else phase = Phase.Idle
+                if (it is StartException || it is Error) throw it
+                throw StartException(StartException.Reason.SOUND_UNAVAILABLE, "The microphone or speaker can't be used: ${it.message}")
+            }
+            val link = opened.getOrThrow()
+            this.link = link
+            if (abandoned) return finish(null)
+            if (!link.start()) {
+                this.link = null
+                phase = Phase.Idle
+                link.close()
+                throw StartException(StartException.Reason.SOUND_UNAVAILABLE, "The link is busy.")
+            }
+            phase = Phase.Running
+            lastClockChange = nanoTime()
+            if (sound.needsPump) pump()
+        }
     }
 
     /**
@@ -309,7 +339,7 @@ public class SoundMessenger internal constructor(
      * Says goodbye, stops the sound and ends [events]. Returns when that is done. If the calling coroutine
      * is cancelled, the stopping goes on without it.
      *
-     * While connected, it first tells the other device, which also delivers a receipt this device still
+     * While connected, it first tries to tell the other device, and to deliver a receipt this device still
      * owes. That needs a turn to speak and so can take a while, at most [goodbyeWithinSeconds] of sound.
      * With 0 it is skipped, and the other device waits in vain for a few minutes. Messages of your own that
      * are not finished are given up.
@@ -318,7 +348,8 @@ public class SoundMessenger internal constructor(
         withContext(NonCancellable) {
             mutex.withLock {
                 when (phase) {
-                    Phase.Idle, Phase.Starting -> finish(null)
+                    Phase.Idle -> finish(null)
+                    Phase.Starting -> phase = Phase.Abandoned
                     Phase.Running -> phase = Phase.Closing((link?.state()?.tick ?: 0) + goodbyeWithinSeconds.coerceIn(0, 600) * 1_000L)
                     else -> {}
                 }
@@ -342,7 +373,7 @@ public class SoundMessenger internal constructor(
             val link = link ?: return phase != Phase.Stopped && phase != Phase.Idle
             try {
                 serve(link)
-            } catch (e: CyrinxException) {
+            } catch (e: Exception) {
                 finish(Failure.Link(e.message ?: "the link failed"))
             }
             phase != Phase.Stopped
@@ -355,7 +386,8 @@ public class SoundMessenger internal constructor(
             handle(link.nextEvent() ?: break, link)
             if (phase == Phase.Stopped) return
         }
-        takeMessages(link)
+        // Once stopping, everything is taken: what stays in the link is lost with it.
+        takeMessages(link, all = phase != Phase.Running)
         for (send in sends.values) {
             if (send.cancelRequested && !send.cancelQueued && send.transfer != 0L) send.cancelQueued = link.cancel(send.transfer)
         }
@@ -397,9 +429,14 @@ public class SoundMessenger internal constructor(
         }
     }
 
+    /**
+     * Closes the link and ends everything, once. What had arrived is still handed over: its sender may
+     * have been told that it was delivered.
+     */
     private fun finish(failure: Failure?) {
+        if (phase == Phase.Stopped) return
         phase = Phase.Stopped
-        link?.close()
+        link?.let(::empty)
         link = null
         for (send in sends.values) {
             val unheard = if (failure == null) Outcome.Cancelled else Outcome.NotDelivered(Reason.ConnectionEnded)
@@ -413,6 +450,22 @@ public class SoundMessenger internal constructor(
         ended.complete(Unit)
     }
 
+    /** The messenger ends whatever goes wrong here, so nothing is thrown. */
+    private fun empty(link: MessengerLink) {
+        try {
+            takeMessages(link, all = true)
+            link.service() // brings the ones that waited for room in the link's store
+            takeMessages(link, all = true)
+        } catch (_: Exception) {
+        }
+        try {
+            link.close()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun made(id: Long, peer: Long) = Connection(id, Peer(peer), owner = this)
+
     private fun endConnection() {
         connection?.let { queue.add(Event.Disconnected(it)) }
         connection = null
@@ -422,10 +475,10 @@ public class SoundMessenger internal constructor(
      * Messages are read from the link's own store, so a lost event cannot lose one. While too many wait to
      * be read, the rest stay there, and the link tells the other device when it is full.
      */
-    private fun takeMessages(link: MessengerLink) {
-        while (queue.unreadMessages < MAX_UNREAD_MESSAGES) {
-            val (bytes, from) = link.nextMessage() ?: return
-            queue.add(Event.Received(bytes, from))
+    private fun takeMessages(link: MessengerLink, all: Boolean = false, through: Long = Long.MAX_VALUE) {
+        while (all || queue.unreadMessages < MAX_UNREAD_MESSAGES) {
+            val message = link.nextMessage(through) ?: return
+            queue.add(Event.Received(message.bytes, made(message.connection, message.peer)))
         }
     }
 
@@ -434,10 +487,13 @@ public class SoundMessenger internal constructor(
         when (event.kind) {
             LinkCodes.EVENT_PEER_FOUND -> if (peers.add(peer)) queue.add(Event.PeerFound(peer))
             LinkCodes.EVENT_PEER_LOST -> if (peers.remove(peer)) queue.add(Event.PeerLost(peer))
-            LinkCodes.EVENT_CONNECTION -> handleConnection(event, Connection(event.connection, peer), link)
+            LinkCodes.EVENT_CONNECTION -> handleConnection(event, made(event.connection, event.peerWireId), link)
             LinkCodes.EVENT_TRANSFER -> if (event.direction == LinkCodes.DIRECTION_OUTBOUND) handleSend(event)
-            LinkCodes.EVENT_COMMAND_REJECTED ->
-                sends.remove(event.command)?.let { queue.add(Event.Sent(it.id, Outcome.NotDelivered(LinkCodes.reason(event.reason)))) }
+            LinkCodes.EVENT_COMMAND_REJECTED -> {
+                val send = sends.remove(event.command)
+                if (send != null) queue.add(Event.Sent(send.id, Outcome.NotDelivered(LinkCodes.reason(event.reason))))
+                if (event.command == LinkCodes.START_COMMAND) finish(Failure.Link("it refused to start"))
+            }
             // What was lost could be a connection's end or a message's outcome, which never come again.
             LinkCodes.EVENT_EVENTS_LOST -> finish(Failure.Link("it lost events"))
         }
@@ -453,7 +509,7 @@ public class SoundMessenger internal constructor(
                 queue.add(Event.Connected(about))
             }
             LinkCodes.CONNECTION_CLOSED, LinkCodes.CONNECTION_FAILED -> {
-                takeMessages(link) // what it brought comes before its end
+                takeMessages(link, through = about.id) // what it brought comes before its end
                 if (connection?.id == about.id) endConnection()
             }
         }

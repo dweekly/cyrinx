@@ -22,13 +22,18 @@ internal interface MessengerLink {
     fun service(): Boolean
     fun nextEvent(): LinkEvent?
 
-    /** Takes the oldest received message, or null when none is waiting. */
-    fun nextMessage(): Pair<ByteArray, SoundMessenger.Connection>?
+    /**
+     * Takes the oldest received message, or null when none is waiting or it came over a connection later
+     * than [through].
+     */
+    fun nextMessage(through: Long): ReceivedMessage?
     fun state(): LinkState
 
     /** Stops the sound, then frees the link. */
     fun close()
 }
+
+internal class ReceivedMessage(val bytes: ByteArray, val connection: Long, val peer: Long)
 
 /** The link as of the last `service`. [tick] is its clock, in milliseconds of sound. */
 internal data class LinkState(val tick: Long, val stopped: Boolean, val failed: Boolean, val connectionOpen: Boolean)
@@ -49,10 +54,11 @@ internal class LiveMessengerLink(val link: LiveLink, private val stopSound: () -
     override fun service() = link.service() == CyrinxStatus.OK
     override fun nextEvent() = link.pollEvent()
 
-    override fun nextMessage(): Pair<ByteArray, SoundMessenger.Connection>? {
+    override fun nextMessage(through: Long): ReceivedMessage? {
         val entry = link.mailboxPeek() ?: return null
+        if (entry.connection > through) return null
         val bytes = link.claim(entry.transfer) ?: return null
-        return bytes to SoundMessenger.Connection(entry.connection, SoundMessenger.Peer(entry.peerWireId))
+        return ReceivedMessage(bytes, entry.connection, entry.peerWireId)
     }
 
     override fun state(): LinkState {
@@ -97,6 +103,9 @@ internal class LiveMessengerLink(val link: LiveLink, private val stopSound: () -
 
 /** The values of cyrinx_link.h and cyrinx_session.h used here; LinkCodesTest compares them. */
 internal object LinkCodes {
+    /** The number of a link's first command, which here is always the start. */
+    const val START_COMMAND = 1L
+
     const val EVENT_PEER_FOUND = 2
     const val EVENT_PEER_LOST = 3
     const val EVENT_CONNECTION = 4
@@ -118,6 +127,7 @@ internal object LinkCodes {
     const val OUTCOME_CANCELLED = 6
     const val OUTCOME_UNCONFIRMED = 7
 
+    const val REASON_NONE = 0
     const val REASON_TIMEOUT = 1
     const val REASON_NOT_CONNECTED = 2
     const val REASON_REMOTE_REFUSED = 4
@@ -137,7 +147,8 @@ internal object LinkCodes {
             // Also when this end disconnects. What was already played may have arrived.
             OUTCOME_CANCELLED ->
                 if (reason == REASON_CANCEL_BEFORE_RENDER) SoundMessenger.Outcome.Cancelled else SoundMessenger.Outcome.Unconfirmed
-            OUTCOME_PARTIAL -> SoundMessenger.Outcome.NotDelivered(SoundMessenger.Reason.Incomplete)
+            OUTCOME_PARTIAL ->
+                SoundMessenger.Outcome.NotDelivered(if (reason == REASON_NONE) SoundMessenger.Reason.Incomplete else reason(reason))
             else -> SoundMessenger.Outcome.NotDelivered(reason(reason))
         }
 
@@ -145,7 +156,7 @@ internal object LinkCodes {
         when (reason) {
             REASON_TIMEOUT, REASON_NOT_CONNECTED, REASON_STOPPED, REASON_CONNECTION_ENDED, REASON_REMOTE_CLOSE ->
                 SoundMessenger.Reason.ConnectionEnded
-            REASON_REMOTE_REFUSED -> SoundMessenger.Reason.OtherDeviceFull
+            REASON_REMOTE_REFUSED -> SoundMessenger.Reason.Refused
             REASON_RETRIES_EXHAUSTED -> SoundMessenger.Reason.Incomplete
             else -> SoundMessenger.Reason.Other(reason)
         }

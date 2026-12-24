@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -32,6 +33,19 @@ internal interface MessengerSound {
     fun problem(): String?
 }
 
+/** Takes every step, also after one has failed, and then throws the first failure. */
+internal fun doAll(steps: List<() -> Any?>) {
+    var first: Throwable? = null
+    for (step in steps) {
+        try {
+            step()
+        } catch (t: Throwable) {
+            first = first ?: t
+        }
+    }
+    first?.let { throw it }
+}
+
 internal class PhoneSound(private val context: Context) : MessengerSound {
     override val needsPump = true
 
@@ -43,7 +57,11 @@ internal class PhoneSound(private val context: Context) : MessengerSound {
             throw StartException(StartException.Reason.NOT_SUPPORTED_HERE, "Live sound needs Android 9 or newer.")
         }
         val opened = ArrayList<() -> Unit>() // to undo, last one first
-        fun undo() = opened.asReversed().forEach { it() }
+        fun undo(why: Throwable) = try {
+            doAll(opened.asReversed())
+        } catch (t: Throwable) {
+            why.addSuppressed(t)
+        }
         try {
             val capture = AudioRecordCapture.open(context, CaptureRequest(48_000, CHANNELS, CaptureSource.UNPROCESSED, true))
             opened += capture::release
@@ -55,19 +73,17 @@ internal class PhoneSound(private val context: Context) : MessengerSound {
             audio.start()
             this.audio = audio
             return LiveMessengerLink(link) {
-                audio.stop()
-                render.release()
-                capture.release()
+                doAll(listOf({ audio.stop() }, { render.release() }, { capture.release() }))
             }
         } catch (e: CaptureUnavailableException) {
-            undo()
+            undo(e)
             val refused = e.reason == CaptureUnavailableException.Reason.PERMISSION_DENIED
             throw StartException(
                 if (refused) StartException.Reason.MICROPHONE_REFUSED else StartException.Reason.SOUND_UNAVAILABLE,
                 if (refused) "The app may not use the microphone. Ask for RECORD_AUDIO first." else "The microphone can't be used: ${e.message}",
             )
         } catch (t: Throwable) {
-            undo()
+            undo(t)
             throw t
         }
     }
@@ -131,8 +147,9 @@ internal class JoinedAir {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             while (step()) {
                 for (messenger in messengers) messenger.update()
-                // Alone, one end would only race through its waiting time.
-                if (!synchronized(lock) { started[0] && started[1] }) delay(10)
+                // Alone, one end would only race through its waiting time. Without the yield, a few pairs at
+                // once would keep every thread and starve their readers.
+                if (synchronized(lock) { started[0] && started[1] }) yield() else delay(10)
             }
         }
     }

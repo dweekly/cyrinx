@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -81,6 +82,23 @@ class SoundMessengerPairTest {
         assertEquals(Outcome.Delivered, atA.outcomes.receive())
         a.stop(goodbyeWithinSeconds = 0)
         assertEquals(Event.Stopped, atA.all.await().last())
+    }
+
+    @Test
+    fun aPairForEveryProcessorLeavesRoomForTheReaders() = runBlocking(Dispatchers.Default) {
+        withTimeout(240_000) {
+            List(Runtime.getRuntime().availableProcessors()) {
+                async {
+                    val (a, b) = SoundMessenger.pair()
+                    a.start()
+                    b.start()
+                    a.events.first { it is Event.Connected }
+                    a.stop(goodbyeWithinSeconds = 0)
+                    b.stop(goodbyeWithinSeconds = 0)
+                }
+            }.awaitAll()
+        }
+        Unit
     }
 
     @Test
