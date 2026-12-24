@@ -7,7 +7,7 @@ import Testing
 
 /// Real C links, no sound: two `LiveChatTransportClient`s over `JoinedLinkPair` exchange chat
 /// envelopes both ways with receipts. Simulation only; not over-the-air evidence.
-@Suite("Live chat over two joined C links (no audio)")
+@Suite("Live chat over two joined C links (no audio)", .serialized)
 struct JoinedLinkChatTests {
     @Test("the mirrored constants equal cyrinx_link.h")
     func constants() {
@@ -45,9 +45,13 @@ struct JoinedLinkChatTests {
         #expect(LinkConstants.sessionReasonName(CYRINX_SESSION_REASON_PEER_EXPIRED.rawValue) == "peerExpired")
     }
 
-    @Test("an envelope each way, delivered with receipts, hashes equal at both ends", .timeLimit(.minutes(3)))
-    func exchange() async throws {
-        let pair = try JoinedLinkPair(seed: 3)
+    @Test(
+        "an envelope each way, delivered with receipts, hashes equal at both ends", .timeLimit(.minutes(3)),
+        arguments: [
+            (ChatLinkProfiles.mac, ChatLinkProfiles.phone), (.mac, .mac), (.phone, .phone),
+        ])
+    func exchange(ends: (ChatLinkProfiles, ChatLinkProfiles)) async throws {
+        let pair = try JoinedLinkPair(seed: 3, a: ends.0, b: ends.1)
         let a = LiveChatTransportClient(port: pair.a, pumpInterval: nil)
         let b = LiveChatTransportClient(port: pair.b, pumpInterval: nil)
         try await a.start()

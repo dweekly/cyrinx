@@ -30,7 +30,7 @@ library instead is planned for 3.0.
 |---|---|---|
 | Adapter | `apple/CyrinxChatLive`, `LiveChatTransportClient` over a `LinkPort` | `android/app/.../live/LiveChatTransportClient.kt` over a `LinkPort` |
 | Link | `CLinkPort` over `cyrinx_link_t`; `MacLiveLink` on the default devices through `LiveLinkAudioIO` | `LiveLinkPort` over cyrinx-audio's `LiveLink` and `LiveLinkAudio` (built in place from `Apps/HIL/android/cyrinx-audio`) |
-| Profiles | transmit 12, receive 14 | transmit 14, receive 12, stereo unprocessed capture |
+| Profiles | transmit 12, receive 14 and 12 | transmit 14, receive 12 and 14, stereo unprocessed capture |
 | Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | `-e chat.simulated false`, debuggable builds only |
 | Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
 | Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug manifest only, removed from the release manifest |

@@ -62,6 +62,12 @@ Experimental. The over-the-air results are from one desk in one room.
   whole 4-second bulk frame. In simulation a short message each way with receipts
   takes about 28 s from a cold start instead of about 69 s. Simulation only
   ([frame](docs/CONTROL_BEARER.md), [link](docs/LIVE_LINK.md)).
+- **Devices of the same kind can connect** (PR #277, issue #230): the live link
+  can listen for two sound formats at once, and the Mac chat, `cyrinx-air-link`,
+  the Android chat and the Android `link` command now listen for both that Macs
+  and phones send. Before, two Macs or two phones never heard each other. Two
+  phones then passed 7 of 8 timed attempts; two Macs are untested over the air.
+  No wire change ([rules](docs/LIVE_LINK.md)).
 - **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
 ## Unreleased — landing, 2026-12-01 to 2026-12-02
@@ -70,6 +76,15 @@ Pull requests from the launch push that merged afterwards. All of it is
 experimental, and none of it had been sent over the air from `main` when it
 merged; the entry above records what has been since.
 
+- **A device moving at a steady speed** (2026-12-24): when the clock search of
+  the desk receiver does not settle, it now looks wider. In simulation that
+  takes steady movement from about 10 cm/s to about 70 cm/s, and frames that
+  settled before decode exactly as they did. No wire change. Simulation only
+  ([table](docs/DESK_PROFILES.md)).
+- **An infinite sample no longer hides a good frame** (#94, 2026-12-24): the
+  search for a frame's start skips positions that touch a NaN or infinite
+  sample. NaN was already skipped, by a search that took far longer; both now
+  take the fast one.
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
   false-detection suites. Simulation only.

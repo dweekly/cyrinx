@@ -120,7 +120,8 @@ typedef struct cyrinx_link_config {
     uint32_t abi_version;
     uint32_t bearer;                   /* CYRINX_LINK_BEARER_* */
     uint32_t tx_profile_id;            /* registered v2 profile this endpoint transmits */
-    uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives */
+    uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives; a second one can be
+                                        * set in second_rx_profile_id */
     uint32_t channel_count;            /* capture channels: 1, or 2 interleaved (primary first) */
     uint32_t control_geometry;         /* CYRINX_CONTROL_GEOMETRY_* (MFSK bearer only) */
     uint32_t service_id;               /* 16-bit service id carried in beacons */
@@ -149,13 +150,19 @@ typedef struct cyrinx_link_config {
     uint32_t gap_samples;              /* transmitter silence between back-to-back frames */
     uint32_t tail_samples;             /* transmitter silence after every frame */
     const cyrinx_link_allocator_t *allocator;
-    CYRINX_ALIGN8 uint64_t reserved0; /* must be zero */
-    uint64_t reserved1;               /* must be zero */
+    /* A second registered v2 profile this endpoint also receives, or 0 for
+     * none; it must differ from rx_profile_id. Occupies part of what was the
+     * zero reserved0, so a caller built before it existed selects none. Each
+     * frame is counted and delivered once, whichever profile it uses
+     * (docs/LIVE_LINK.md, "Listening for two profiles"). */
+    CYRINX_ALIGN8 uint32_t second_rx_profile_id;
+    uint32_t reserved0; /* must be zero */
+    uint64_t reserved1; /* must be zero */
 } cyrinx_link_config_t;
 
 /* Write the defaults (docs/LIVE_LINK.md), including the ABI prefix. Bearer
- * FRAME, profiles 0 (must be set), mono, S240_K165, random_seed 0 (must be
- * set). */
+ * FRAME, profiles 0 (tx_profile_id and rx_profile_id must be set), mono,
+ * S240_K165, random_seed 0 (must be set). */
 CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 /* ---------------- Events ---------------- */
@@ -281,16 +288,16 @@ typedef struct cyrinx_link_snapshot {
     uint64_t tick;
     uint64_t captured_samples; /* sample frames pushed or declared missing */
     uint64_t rendered_samples;
-    uint64_t frames_received;         /* bulk frames delivered by the receiver */
-    uint64_t control_received;        /* MFSK control messages delivered */
-    uint64_t self_frames_gated;       /* own frames dropped by the sample-position gate */
-    uint64_t self_frames_by_id;       /* own frames that passed the gate and were dropped by sender id */
-    uint64_t frames_unparsed;         /* frames with no valid header, or of a foreign format */
-    uint64_t fragments_damaged;       /* bulk frames with at least one block that failed its CRC */
-    uint64_t frames_ignored;          /* well-formed frames not for this link's connection */
-    uint64_t events_dropped;          /* events lost to a full event queue */
-    uint64_t receiver_overflows;      /* capture pushes the receivers could not store in full */
-    uint64_t transmissions;           /* frames or control messages handed to the transmitter */
+    uint64_t frames_received;    /* bulk frames found, each once whatever the number of receive profiles */
+    uint64_t control_received;   /* MFSK control messages delivered */
+    uint64_t self_frames_gated;  /* own frames dropped by the sample-position gate */
+    uint64_t self_frames_by_id;  /* own frames that passed the gate and were dropped by sender id */
+    uint64_t frames_unparsed;    /* frames with no valid header, or of a foreign format */
+    uint64_t fragments_damaged;  /* bulk frames with at least one block that failed its CRC */
+    uint64_t frames_ignored;     /* well-formed frames not for this link's connection */
+    uint64_t events_dropped;     /* events lost to a full event queue */
+    uint64_t receiver_overflows; /* capture pushes the receivers could not store in full */
+    uint64_t transmissions;      /* frames or control messages handed to the transmitter */
     uint64_t engine_control_rejected; /* from the engine snapshot */
     uint64_t carrier_deferrals;       /* transmissions held because a frame was being received */
     uint64_t render_underruns;        /* transmitter underrun samples */
@@ -301,7 +308,7 @@ typedef struct cyrinx_link_snapshot {
 /* ---------------- Entry points ---------------- */
 typedef struct cyrinx_link cyrinx_link_t;
 
-/* Validate the configuration, look up both profiles in the whole registry
+/* Validate the configuration, look up the profiles in the whole registry
  * (cyrinx_profile_v2_get_by_id_all), and create every context. Errors:
  * INVALID_ARGUMENT (bad configuration), NOT_FOUND (unknown profile or
  * geometry), UNSUPPORTED (a profile not at 48 kHz, or whose payload is not

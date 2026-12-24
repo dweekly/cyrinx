@@ -267,8 +267,8 @@ final class LinkVirtualChannel {
                 injectedB += 1
             }
         }
-        a.capture(captureA)
-        b.capture(mixedB)
+        a.capture(a.channelCount == 2 ? captureA.flatMap { [$0, $0] } : captureA)
+        b.capture(b.channelCount == 2 ? mixedB.flatMap { [$0, $0] } : mixedB)
         a.service()
         b.service()
     }

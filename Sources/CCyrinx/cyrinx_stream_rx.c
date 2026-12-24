@@ -148,6 +148,9 @@ struct cyrinx_stream_rx {
     uint64_t peak;
     int secondary_peak; /* PEAK_PENDING: peak found on a secondary channel, primary check due */
     uint64_t preroll;   /* FRAME_PENDING: extra decode lead, SRX_PREROLL when the primary did not confirm */
+    int has_last_frame; /* the four last_* fields describe a frame */
+    int paired;         /* set once by the live link: hold after a frame with no valid block */
+    int held;           /* paired: no search or decode until the link releases it */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
     cyrinx_internal_stream_rx_cut_fn on_cut;
@@ -395,6 +398,8 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->peak = 0;
     rx->secondary_peak = 0;
     rx->preroll = 0;
+    rx->has_last_frame = 0;
+    rx->held = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
     rx->suppressed_candidates = 0;
@@ -1046,8 +1051,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     /* A frame recovered from audio that was cut short ends where the audio does. */
     uint64_t frame_end = cut_short ? end : rx->peak + rx->frame_samples;
     srx_resume_after(rx, rx->peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
-    if (rx->frames_delivered > 0 && rx->peak >= rx->last_frame_start &&
-        rx->peak + SRX_LEAD < rx->last_frame_end) {
+    if (rx->has_last_frame && rx->peak >= rx->last_frame_start && rx->peak + SRX_LEAD < rx->last_frame_end) {
         if (valid == 0) {
             /* Inside the span of a delivered frame with no CRC-valid block of
              * its own: an echo of that frame (or a correlation in its data),
@@ -1088,6 +1092,8 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, uint64_t end
     if (rx->reacquiring && rx->peak >= rx->reacquire_from) {
         rx->reacquiring = 0;
     }
+    rx->held = rx->paired && valid == 0;
+    rx->has_last_frame = 1;
     rx->last_frame_start = rx->peak;
     rx->last_frame_end = frame_end;
     memcpy(rx->last_payload, payload, (size_t)rx->payload_bytes);
@@ -1144,6 +1150,50 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
     return 1;
 }
 
+/* ---------------- Beside a receiver of another profile (cyrinx_link.c) ---------------- */
+
+void cyrinx_internal_stream_rx_pair(cyrinx_stream_rx_t *rx) {
+    rx->paired = 1;
+}
+
+bool cyrinx_internal_stream_rx_release(cyrinx_stream_rx_t *rx) {
+    bool was_held = rx->held != 0;
+    rx->held = 0;
+    return was_held;
+}
+
+bool cyrinx_internal_stream_rx_may_read(const cyrinx_stream_rx_t *rx, uint64_t start) {
+    uint64_t next = rx->search_pos;
+    if (cyrinx_internal_stream_rx_candidate(rx, &next) && rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING &&
+        rx->channels > 1) {
+        /* The primary's chirp can lie this far before the secondary's trigger. */
+        uint64_t back = SRX_LEAD + SRX_PREROLL;
+        next = next > back ? next - back : 0;
+    }
+    return next <= start || next - start <= SRX_PEAK_LAGS;
+}
+
+void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t start, uint64_t end) {
+    /* A block of the frame was valid, so it went on past its chirp and guard:
+     * a chirp found there is its echo, not the start of another frame. */
+    uint64_t resume = start + SRX_CHIRP_LEN + (uint64_t)CYRINX_BULK_GUARD;
+    if (rx->has_last_frame && rx->last_frame_start >= resume) {
+        return;
+    }
+    rx->has_last_frame = 1;
+    rx->last_frame_start = start;
+    rx->last_frame_end = end;
+    memset(rx->last_validity, 0, rx->n_blocks); /* nothing of it was delivered here: no duplicates */
+    uint64_t pending = 0;
+    if (cyrinx_internal_stream_rx_candidate(rx, &pending)) {
+        if (pending + SRX_PEAK_LAGS >= start && pending < resume) {
+            srx_resume_after(rx, resume);
+        }
+    } else if (rx->search_pos < resume && resume <= srx_hist_end(rx)) {
+        rx->search_pos = resume;
+    }
+}
+
 /* Give up a pending detection, keeping the scan moving past it. */
 static void srx_abandon_pending(cyrinx_stream_rx_t *rx) {
     if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
@@ -1171,7 +1221,9 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
         }
         int at_gap = gap != NULL && read == gap->stored_index;
 
-        if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
+        if (rx->held) {
+            /* Paused: nothing is searched or decoded, but audio still leaves the ring. */
+        } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING) {
             uint64_t after = hist_end - rx->peak; /* peak <= hist_end in this state */
             /* An unconfirmed secondary peak can precede the primary's frame by up
              * to the peak search span, so its tail is that much longer. */
@@ -1207,6 +1259,9 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             if (rx->hist_len + avail > rx->hist_cap) {
                 srx_compact(rx);
             }
+            if (rx->hist_len == rx->hist_cap && rx->held) {
+                return CYRINX_STATUS_OK; /* the ring keeps the rest */
+            }
             if (rx->hist_len == rx->hist_cap) {
                 /* Not reachable with the enforced minimum history; kept so a
                  * logic error degrades to an abandoned frame, not a stall. */
@@ -1233,7 +1288,7 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             continue;
         }
 
-        if (at_gap) {
+        if (at_gap && !rx->held) {
             if (srx_queue_full(rx)) {
                 rx->process_blocked += 1;
                 return CYRINX_STATUS_ERR_BUSY;

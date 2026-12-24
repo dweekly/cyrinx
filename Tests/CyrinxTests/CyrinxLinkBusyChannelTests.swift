@@ -7,7 +7,12 @@ import Testing
 /// link must neither miss the real one nor transmit over it.
 @Suite(.serialized) struct CyrinxLinkBusyChannelTests {
     static let padding = 7_200
-    static let bulkProfile: UInt32 = 14
+
+    /// What the peer sends its bulk frame in, and what the listener listens for.
+    struct Formats {
+        var peer: UInt32
+        var second: UInt32 = 0
+    }
 
     struct Trial {
         var talkedOver = false
@@ -22,7 +27,9 @@ import Testing
     }
 
     /// The frames through a direct path and two echoes.
-    static func peer(geometry: UInt32, seed: UInt64, random: inout Control.Random) throws -> Peer {
+    static func peer(
+        geometry: UInt32, bulkProfile: UInt32, seed: UInt64, random: inout Control.Random
+    ) throws -> Peer {
         let messageClass = seed % 2 == 0 ? CYRINX_CONTROL_CLASS_BEACON : CYRINX_CONTROL_CLASS_CAPABILITY
         let control = try #require(
             Control.encode(geometry, messageClass, random.bytes(Control.slot(messageClass))))
@@ -41,12 +48,14 @@ import Testing
     /// One link that wants to send beacons often. The peer's control frame starts 0.3 to 0.6 s after the
     /// link's own first beacon, before it can want to send the next. With `cut`, the capture has a gap.
     /// With an odd seed the link is serviced only every half second, as by a busy device.
-    static func trial(geometry: UInt32, seed: UInt64, cut: Bool) throws -> Trial {
+    static func trial(geometry: UInt32, formats: Formats, seed: UInt64, cut: Bool) throws -> Trial {
         var random = Control.Random(state: 0xCA11 + seed)
-        let peer = try Self.peer(geometry: geometry, seed: seed, random: &random)
+        let peer = try Self.peer(
+            geometry: geometry, bulkProfile: formats.peer, seed: seed, random: &random)
         let wait = 14_400 + random.below(14_400)
         let link = try LinkEndpoint(name: "listener") {
-            liveLinkConfig(&$0, seed: seed + 1, txProfile: 12, rxProfile: bulkProfile)
+            liveLinkConfig(&$0, seed: seed + 1, txProfile: 12, rxProfile: 14)
+            $0.second_rx_profile_id = formats.second
             $0.bearer = CYRINX_LINK_BEARER_MFSK
             $0.control_geometry = geometry
             $0.beacon_interval_ticks = 2_000
@@ -96,7 +105,21 @@ import Testing
         ], [false, true])
     func bulkAfterControl(geometry: UInt32, cut: Bool) throws {
         for seed in 0..<6 {
-            let result = try Self.trial(geometry: geometry, seed: UInt64(seed), cut: cut)
+            let result = try Self.trial(
+                geometry: geometry, formats: Formats(peer: 14), seed: UInt64(seed), cut: cut)
+            #expect(!result.talkedOver, "seed \(seed)")
+            if !cut { #expect(result.heardBulk, "seed \(seed)") }
+        }
+    }
+
+    @Test(
+        "The same when the link listens for two bulk formats, whichever the peer sends",
+        arguments: [UInt32(12), 14], [false, true])
+    func bulkAfterControlTwoFormats(peer: UInt32, cut: Bool) throws {
+        for seed in 0..<6 {
+            let result = try Self.trial(
+                geometry: CYRINX_CONTROL_GEOMETRY_S240_K165, formats: Formats(peer: peer, second: 12),
+                seed: UInt64(seed), cut: cut)
             #expect(!result.talkedOver, "seed \(seed)")
             if !cut { #expect(result.heardBulk, "seed \(seed)") }
         }

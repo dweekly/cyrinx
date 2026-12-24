@@ -1,6 +1,7 @@
 package com.dweekly.cyrinx.chat.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dweekly.cyrinx.audio.LinkConfig
 import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.PcmEncoding
 import com.dweekly.cyrinx.chat.ChatConnectionState
@@ -46,11 +47,16 @@ class LiveChatJoinedLinkInstrumentedTest {
     }
 
     @Test
-    fun envelopesCrossTwoJoinedLinksBothWaysWithReceipts() = runBlocking {
+    fun envelopesCrossPhoneAndMacLinksBothWaysWithReceipts() = exchange(LiveLinkPort.macConfig(1, 16))
+
+    @Test
+    fun envelopesCrossTwoPhoneLinksBothWaysWithReceipts() = exchange(LiveLinkPort.chatConfig(1, 16))
+
+    private fun exchange(peer: LinkConfig) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val channelLock = Any()
-        val a = End(LiveLink(LiveLinkPort.chatConfig(14, 12, 1, 15)))
-        val b = End(LiveLink(LiveLinkPort.chatConfig(12, 14, 1, 16)))
+        val a = End(LiveLink(LiveLinkPort.chatConfig(1, 15)))
+        val b = End(LiveLink(peer))
         fun port(end: End) = LiveLinkPort(end.link) { synchronized(channelLock) { end.attached = false } }
         val clientA = LiveChatTransportClient(port(a), scope, pumpIntervalMs = null)
         val clientB = LiveChatTransportClient(port(b), scope, pumpIntervalMs = null)
