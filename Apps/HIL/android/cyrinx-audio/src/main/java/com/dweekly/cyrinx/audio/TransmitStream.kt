@@ -105,7 +105,8 @@ class TransmitStream(
     /**
      * Queue one payload for [profileId] on the control thread and wait for the C answer, not for
      * the sound. Returns the message handle, which [poll]'s events carry; throws
-     * [CyrinxException] with BUSY when the command queue or the C queue is full. A
+     * [CyrinxException] with BUSY when the command queue or the C queue is full, and
+     * [IllegalStateException] once [stop] has begun. A
      * [java.util.concurrent.TimeoutException] means only that no answer came in time: the message
      * may still be sent, so leave [payload] unchanged, since it is copied on the control thread.
      * [timeoutMillis] applies to each of the two waits, for the command queue and for the answer.
@@ -117,6 +118,7 @@ class TransmitStream(
         val result = CompletableFuture<Long>()
         val command = Runnable {
             try {
+                check(running.get()) { "send after stop" } // the writer has ended: it would never play
                 result.complete(engine.enqueue(profileId, payload.copyOf()))
             } catch (t: Throwable) {
                 result.completeExceptionally(t)
@@ -125,6 +127,8 @@ class TransmitStream(
         if (!commands.offer(command, timeoutMillis, TimeUnit.MILLISECONDS)) {
             throw CyrinxException(CyrinxStatus.BUSY, "transmit command queue full")
         }
+        // Once the control thread is done nobody else runs the command.
+        if (controlDone.count == 0L) runLeftCommands()
         try {
             return result.get(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (e: ExecutionException) {
@@ -275,19 +279,18 @@ class TransmitStream(
                 }
                 if (!writerRunning) break
             }
-            // Commands that arrived while stopping still run, so that send() gets an answer. One
-            // that arrives after this loop waits out its timeout. The writer has ended, so a
-            // message queued here never plays.
-            while (true) {
-                val command = commands.poll() ?: break
-                command.run()
-            }
         } catch (t: Throwable) {
             fail("control thread: ${t.javaClass.simpleName}: ${t.message}")
         } finally {
             controlCpuNanos = cpu() - cpuStart
             controlDone.countDown()
+            runLeftCommands() // one queued before the count changed; send() sees to any later one
         }
+    }
+
+    /** Sends that arrived after stop are refused at once, not left waiting. */
+    private fun runLeftCommands() {
+        while (true) (commands.poll() ?: break).run()
     }
 
     fun report(): Map<String, Any?> = linkedMapOf(

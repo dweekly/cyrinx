@@ -169,12 +169,9 @@ class ReceiveStream(
      * Stop capture, let the worker consume what was pushed, and join both threads, waiting up to
      * [joinMillis] for each. If one is still running then, the state is FAILED.
      *
-     * Two things can be lost. A last frame is decoded only once a little sound after it has
-     * arrived (512 samples, or 1,024 when only the second microphone heard it clearly) or a gap
-     * follows it, and stopping does not declare a gap, so stopping right at its end can drop it.
-     * And if the Kotlin event queue has been full for over 2 seconds, counting time before the
-     * stop, the worker gives up on what is still in the C receiver: poll from another thread
-     * meanwhile.
+     * A frame whose end was captured is still decoded. If the Kotlin event queue has been full for
+     * over 2 seconds, counting time before the stop, the worker gives up on what is still in the C
+     * receiver: poll from another thread meanwhile.
      */
     @Synchronized
     fun stop(joinMillis: Long = 10_000) {
@@ -218,6 +215,20 @@ class ReceiveStream(
 
     @Volatile private var pushedFrames = 0L
 
+    /**
+     * Mark the end of the input, so the receiver decodes a last frame at once instead of waiting for the
+     * samples after it. Called on the worker thread, after the capture thread has ended.
+     */
+    private fun endInput() {
+        // First hand over a gap still waiting for a record.
+        var tries = 0
+        while (engine.push(0) == CyrinxStatus.BUSY && tries < 100) {
+            engine.process()
+            tries += 1
+        }
+        engine.declareGap(0)
+    }
+
     private fun declare(missing: Long) {
         engine.declareGap(missing)
         declaredGaps += 1
@@ -251,7 +262,7 @@ class ReceiveStream(
                     endOfInput = true
                     break
                 }
-                if (!running.get()) break
+                if (n <= 0 && !running.get()) break // stopping; samples already read still count
                 reads += 1
                 if (n < 0) {
                     readErrors += 1
@@ -309,7 +320,8 @@ class ReceiveStream(
     private fun workerLoop() {
         val cpu = options.threadCpuNanos
         val cpuStart = cpu()
-        var flushedProducer = false
+        var inputEnded = false
+        var endMark = -1L // where endInput() declared its break, until that comes back as an event
         var fullSinceNanos = 0L
         try {
             while (true) {
@@ -324,6 +336,10 @@ class ReceiveStream(
                 var drained = 0
                 while (events.remainingCapacity() > 0) {
                     val event = engine.drain() ?: break
+                    if (event is RxEvent.Gap && event.startSample == endMark && event.endSample == endMark) {
+                        endMark = -1L // ours, and nothing was lost
+                        continue
+                    }
                     events.offer(event)
                     drained += 1
                     eventsDelivered += 1
@@ -354,15 +370,10 @@ class ReceiveStream(
                     fullSinceNanos = 0L
                 }
                 if (captureDone) {
-                    if (!flushedProducer) {
-                        // The capture thread has ended, so this thread may make the producer's
-                        // zero-frame call that hands over a gap still waiting for a record.
-                        var tries = 0
-                        while (engine.push(0) == CyrinxStatus.BUSY && tries < 100) {
-                            engine.process()
-                            tries += 1
-                        }
-                        flushedProducer = true
+                    if (!inputEnded) {
+                        endInput()
+                        endMark = engine.snapshot().producerPosition
+                        inputEnded = true
                         continue
                     }
                     val idle = status == CyrinxStatus.OK && snapshot.queuedEvents == 0 &&

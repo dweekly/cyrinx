@@ -120,6 +120,9 @@ Discontinuity handling on capture:
   fails the stream;
 - a short read declares a zero-length break before the next samples, and none at the end of a
   finite input;
+- when capture ends, by `stop` or at the end of a file, the receiver is told so with a zero-length
+  break that is not reported as a gap: it then decodes a last frame at once, which otherwise waits
+  for the 512 samples after it;
 - a routing change declares a zero-length break;
 - the timestamp estimate declares missing frames when the platform's frame position runs ahead
   of the frames read by more than one buffer plus one read. That count is a lower bound: the

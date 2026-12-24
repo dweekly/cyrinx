@@ -7,6 +7,7 @@ import org.junit.Test
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -19,7 +20,8 @@ class StreamLifecycleTest {
     private val cpu: () -> Long = { System.nanoTime() }
 
     /** Records calls; one FRAME event per [framesPerEvent] pushed frames. */
-    private class FakeRxEngine(override val channels: Int = 1, val framesPerEvent: Long = 960) : RxEngine {
+    private class FakeRxEngine(override val channels: Int = 1, val framesPerEvent: Long = 960, val tail: Long = 0) :
+        RxEngine {
         val calls = ConcurrentLinkedQueue<String>()
         val threads = Collections.synchronizedMap(HashMap<String, MutableSet<String>>())
         val pushed = AtomicLong(0)
@@ -63,11 +65,16 @@ class StreamLifecycleTest {
         override fun process(): Int {
             note("process")
             synchronized(pendingGaps) {
+                val end = pendingGaps.firstOrNull()?.first ?: Long.MIN_VALUE
+                while (tail > 0 && consumer + framesPerEvent <= end) {
+                    consumer += framesPerEvent
+                    pending += frame(consumer)
+                }
                 pendingGaps.forEach { (s, e) -> pending += gap(s, e) }
                 pendingGaps.clear()
             }
             val target = producer.get()
-            while (consumer + framesPerEvent <= target) {
+            while (consumer + framesPerEvent + tail <= target) {
                 consumer += framesPerEvent
                 pending += frame(consumer)
             }
@@ -206,8 +213,9 @@ class StreamLifecycleTest {
         stream.close()
         assertEquals(2L, stream.shortReads)
         // The short read of 200 is followed by samples: one zero-length break at 680. The final
-        // short read of 100 ends the input and declares nothing.
-        assertEquals(1, engine.gaps.get())
+        // short read of 100 ends the input: the mark for the receiver is not reported as a gap.
+        assertEquals(1L, stream.declaredGaps)
+        assertEquals(2, engine.gaps.get())
         val gaps = events.filterIsInstance<RxEvent.Gap>()
         assertEquals(1, gaps.size)
         assertEquals(680L, gaps[0].startSample)
@@ -226,7 +234,7 @@ class StreamLifecycleTest {
         assertEquals(ReceiveStream.State.FAILED, stream.state)
         assertTrue(stream.failure!!.contains("-6"))
         assertEquals(2L, stream.readErrors)
-        assertEquals(2, engine.gaps.get())
+        assertEquals(2L, stream.declaredGaps)
         stream.close()
         assertEquals(ReceiveStream.State.CLOSED, stream.state)
     }
@@ -271,6 +279,24 @@ class StreamLifecycleTest {
         assertTrue(first.isNotEmpty() && first.all { it.generation == 0 })
         assertTrue(second.isNotEmpty() && second.all { it.generation == 1 })
         assertEquals(0L, second.first().sequence)
+    }
+
+    @Test
+    fun aFrameThatEndsWithTheInputIsDecoded() {
+        for (stopped in listOf(false, true)) {
+            // The receiver holds a frame until 512 samples of tail, or a break, follow it.
+            val engine = FakeRxEngine(tail = 512)
+            val stream = ReceiveStream(engine, ScriptedCapture(List(4) { 480 }, tailBlocking = stopped), options())
+            stream.start()
+            if (stopped) {
+                Thread.sleep(100)
+                stream.stop()
+            }
+            val events = collect(stream)
+            stream.close()
+            assertEquals(listOf(960L, 1920L), events.map { (it as RxEvent.Frame).frameEndSample })
+            assertEquals(0L, stream.gapsDelivered)
+        }
     }
 
     @Test
@@ -394,6 +420,37 @@ class StreamLifecycleTest {
         assertTrue(stream.shortWrites > 0)
         assertEquals(stream.framesRendered, engine.rendered.get())
         assertTrue(stream.discontinuities().any { it.kind == DiscontinuityKind.SHORT_WRITE && it.missingFrames == 240L })
+    }
+
+    @Test
+    fun aSendThatMeetsStopIsRefusedAtOnce() {
+        // stop() waits for the writer, which is inside a write that takes a while; the state is still
+        // RUNNING then, so send() lets the message through to the control thread.
+        val engine = FakeTxEngine(capacity = 100)
+        val writing = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val render = object : PcmRender by ShortRender(shortEvery = 1000) {
+            override fun write(buffer: ByteBuffer, frames: Int): Int {
+                writing.countDown()
+                goOn.await()
+                return frames
+            }
+        }
+        val stream = TransmitStream(
+            engine, render,
+            TransmitOptions(renderThreadPriority = null, threadCpuNanos = cpu, controlIdleMillis = 1),
+        )
+        stream.start()
+        writing.await()
+        assertEquals(1L, stream.send(8, ByteArray(4)))
+        val stopping = Thread { stream.stop() }.also { it.start() }
+        while (stopping.state != Thread.State.TIMED_WAITING) Thread.sleep(1)
+        assertEquals(TransmitStream.State.RUNNING, stream.state)
+        expectIllegalState { stream.send(8, ByteArray(4)) }
+        goOn.countDown()
+        stopping.join()
+        expectIllegalState { stream.send(8, ByteArray(4)) }
+        stream.close()
     }
 
     private fun expectIllegalState(block: () -> Unit) {
