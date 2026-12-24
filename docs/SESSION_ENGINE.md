@@ -337,6 +337,9 @@ zero). Connection ids are unique within an epoch.
     missing waits until that limit or the return of the turn taken back. Before, the
     responder may still be sending those parts, and the list would seem to prove them
     lost.
+    Once the list has gone out with a turn, that turn is taken back early like any
+    other. If the responder answers it later than that wait and a part is lost in
+    the same turn, the list for it comes a round later.
   - A turn lent after an unanswered one is never shorter than that one.
   - A responder lent a turn it is still using goes on with its plan.
 
