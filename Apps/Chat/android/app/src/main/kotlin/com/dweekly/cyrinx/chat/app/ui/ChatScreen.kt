@@ -42,7 +42,7 @@ import com.dweekly.cyrinx.chat.app.ChatViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
+fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave: () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var composerText by rememberSaveable { mutableStateOf("") }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
@@ -63,6 +63,10 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                     if (showingConversation) {
                         IconButton(onClick = { viewModel.disconnect() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to peer list")
+                        }
+                    } else if (uiState.liveTransport) {
+                        IconButton(onClick = onLeave) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to the start")
                         }
                     }
                 },
@@ -131,6 +135,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                     peers = uiState.peers,
                     onConnect = { peerIdHex -> viewModel.connectToPeer(peerIdHex) },
                     modifier = Modifier.weight(1f),
+                    waitingText = uiState.waitingText,
                 )
             }
         }

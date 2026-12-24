@@ -39,6 +39,9 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Small pictures in the chat apps**, with progress, stop and going on after a
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
+- **An Android chat app to install and try without a computer**, built by CI and
+  unpublished. Nothing listens or plays before the person taps "Chat by sound"
+  ([how](Apps/Chat/LIVE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal

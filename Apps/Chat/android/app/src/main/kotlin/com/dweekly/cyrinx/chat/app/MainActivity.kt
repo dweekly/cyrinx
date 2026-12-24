@@ -21,7 +21,8 @@ import com.dweekly.cyrinx.chat.app.ui.ChatTheme
  * args / `Intent` extras with the identical keys, e.g. `am start -e
  * chat.scenario happyPair`").
  *
- * Live mode (`-e chat.simulated false`, debuggable builds only; Apps/Chat/LIVE.md) asks for the
+ * Live mode (`-e chat.simulated false`; Apps/Chat/LIVE.md) starts when the person chooses it in
+ * [StartActivity], or from the adb shell in debuggable builds. It asks for the
  * microphone through the system permission dialog before any audio opens, keeps the screen on
  * while it runs, and ends the live session when the app leaves the foreground (not on rotation),
  * so no audio thread outlives the visible activity.
@@ -33,7 +34,7 @@ class MainActivity : ComponentActivity() {
         ChatViewModelFactory(
             launchConfig,
             this,
-            if (live) LiveChatBench.fromExtras { key -> intent?.extras?.getString(key) } else null,
+            if (liveFromShell) LiveChatBench.fromExtras { key -> intent?.extras?.getString(key) } else null,
             liveTrusted = live,
         )
     }
@@ -47,12 +48,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    /** Live mode and its bench run start only from a trusted launch: a debuggable build AND the
+    /** Live mode starts only from a trusted launch: the person's own tap in [StartActivity], whose
+     * alias other apps cannot start, or the adb shell ([liveFromShell]). */
+    private val live: Boolean by lazy {
+        !launchConfig.simulated && (intent?.component?.className == StartActivity.SOUND_CHAT || liveFromShell)
+    }
+
+    /** The bench run, too, needs a launch from the shell: a debuggable build AND the
      * shell-only property `debug.cyrinx.chat.live` set to 1 (`adb shell setprop`) AND a launch
      * through the shell-only `.LiveLaunch` alias. The exported launcher cannot be driven into
      * recording or sending by another app's intent. Read once, so teardown never depends on a
      * property changed later. */
-    private val live: Boolean by lazy {
+    private val liveFromShell: Boolean by lazy {
         !launchConfig.simulated && ChatViewModelFactory.isDebuggable(this) && fromLiveLaunch(intent) &&
             trustedLiveLaunch()
     }
@@ -60,7 +67,7 @@ class MainActivity : ComponentActivity() {
     /** The debug-only alias `.LiveLaunch` (debug manifest) is protected by the DUMP permission,
      * which the adb shell holds and ordinary apps cannot: only it may start live mode. */
     private fun fromLiveLaunch(intent: android.content.Intent?) =
-        intent?.component?.className == "$packageName.LiveLaunch"
+        intent?.component?.className == "com.dweekly.cyrinx.chat.app.LiveLaunch"
 
     private fun trustedLiveLaunch(): Boolean =
         try {
@@ -82,14 +89,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android ended the process and brings the screen back: the session is gone, and a new one
+        // needs the person's tap. A rotation keeps its session, held in the non-configuration instance.
+        if (live && !liveFromShell && savedInstanceState != null && lastNonConfigurationInstance == null) {
+            finish()
+            return
+        }
         enableEdgeToEdge()
         setContent {
             ChatTheme {
-                ChatScreen(viewModel = viewModel)
+                ChatScreen(viewModel = viewModel, onLeave = ::finish)
             }
         }
-        if (live) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (liveFromShell) {
             // A trusted live launch shows over the lock screen and wakes the display, as the HIL
             // app does: behind the keyguard the activity stops at once and its session would end
             // (the first bench run with diagnostics showed exactly that).
@@ -102,6 +114,9 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
                 )
             }
+        }
+        if (live) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             val granted =
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED

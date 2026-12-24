@@ -162,7 +162,13 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
-By hand: launch the Mac app with `-chat.simulated false` (it asks for the
+To try the Android app without a computer: open the latest successful `linux-gates` run on `main` in this
+repository's Actions tab, sign in to GitHub, download `cyrinx-chat-android-preview`, unpack it, open the
+APK on an Android phone (9 or newer) and allow the installation. Tap "Chat by sound" and allow the
+microphone. Nothing listens or plays before that tap. Each build is signed with a throwaway key, so
+uninstall the old one before installing a new one. It is an experiment, not a release.
+
+By hand from a computer: launch the Mac app with `-chat.simulated false` (it asks for the
 microphone first) and the phone app with
 `adb shell setprop debug.cyrinx.chat.live 1` then
 `adb shell am start -n com.dweekly.cyrinx.chat.app/.LiveLaunch --es chat.simulated false`

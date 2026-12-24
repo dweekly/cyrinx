@@ -5,8 +5,8 @@
       Release builds request no audio permission and run only the simulated
       transport (docs/CYRINX_3_PLAN.md Phase F: "Request no physical audio
       permission until the live adapter is enabled"). The live transport and
-      its RECORD_AUDIO permission are in debug builds only:
-      src/debug/AndroidManifest.xml and Apps/Chat/LIVE.md.
+      its RECORD_AUDIO permission are in the debug and preview builds only
+      (Apps/Chat/LIVE.md).
     -->
 
     <application
@@ -16,9 +16,18 @@
         android:roundIcon="@android:drawable/ic_dialog_info"
         android:supportsRtl="true"
         android:theme="@style/Theme.CyrinxChat">
+        <!-- Exported for `am start` with a scenario (CONTRACT.md section 5): the demonstration only. -->
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask"
+            android:exported="true" />
+        <!-- Not exported: only StartActivity, after the person's tap, starts a sound session. -->
+        <activity-alias
+            android:name=".SoundChat"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+        <activity
+            android:name=".StartActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

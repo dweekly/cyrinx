@@ -5,6 +5,7 @@ import com.dweekly.cyrinx.chat.ChatLinkBudget
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatPeer
 import com.dweekly.cyrinx.chat.ChatPictureExchange
+import com.dweekly.cyrinx.chat.ChatReasonStrings
 import com.dweekly.cyrinx.chat.LinkBudgetClass
 
 /**
@@ -130,4 +131,28 @@ data class ChatUiState(
     /** Pictures of this conversation, sent and received, in the order they appeared; not part of
      * [messages] because one picture is many messages. See [ChatPictures]. */
     val pictureRows: List<ChatPictureExchange.Row> = emptyList(),
-)
+) {
+    /** A live session that will not connect again: the person left, or the sound could not start. After
+     * any other lost connection the live link goes on looking for a device by itself. */
+    val liveEnded: Boolean
+        get() =
+            liveTransport &&
+                (clientFailedReason != null || (connection as? ChatConnectionState.Disconnected)?.reason in ENDED)
+
+    /** What the empty device list says. */
+    val waitingText: String
+        get() =
+            when {
+                !liveTransport -> "Searching for nearby peers…"
+                liveEnded -> "This session has ended. Go back to start a new one."
+                else -> "Listening for a nearby device. It connects by itself, which can take a minute or two."
+            }
+
+    private companion object {
+        val ENDED =
+            setOf(
+                ChatReasonStrings.USER_INITIATED, ChatReasonStrings.STOPPED,
+                ChatViewModel.MICROPHONE_DENIED_REASON, ChatViewModel.AUDIO_UNAVAILABLE_REASON,
+            )
+    }
+}

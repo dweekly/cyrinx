@@ -97,7 +97,7 @@ class ChatViewModel(
     private val overrideLocalPeerIdHex: String? = null,
     /**
      * Live mode (`chat.simulated false`): builds the live transport once the microphone permission
-     * is granted ([startLive]). Null outside debuggable builds, where live mode only shows
+     * is granted ([startLive]). Null without a trusted launch: live mode then only shows
      * [LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON]. Apps/Chat/LIVE.md.
      */
     private val liveTransportFactory: ((CoroutineScope) -> LiveChatTransportClient)? = null,
