@@ -218,7 +218,8 @@ does worse than the 1 cm/s row above, though it is slower, because it drifts ins
 With one microphone it lost every room where the echoes together are stronger than the direct sound,
 and none of the 35 where the direct sound is over 5 dB stronger and the frame arrives when still.
 
-What this assumes: that two seconds of measurement extend to a frame of about four, that movement
+What this assumes: that the paper's "effective baseline", which it does not define, means the largest
+distance between two positions in a recording; that two seconds of measurement extend to a frame of about four, that movement
 towards and away from the screen is like movement across it, and that framing a photo is like holding
 a phone to send data. Turning the phone is left out. Walking or gesturing would be worse.
 
