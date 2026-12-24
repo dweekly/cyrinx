@@ -112,9 +112,12 @@ typedef struct cyrinx_link_allocator {
 
 /* Durations are in ticks. cyrinx_link_config_init writes the defaults
  * (docs/LIVE_LINK.md lists them); start from it and change what you need.
- * Zero is not a "use the default" value: create refuses a zero duration,
- * capacity or attempt count. beacon_jitter_ticks is passed to the engine
- * unchanged, which requires at least a quarter of beacon_interval_ticks. */
+ * Create refuses a zero duration, capacity or attempt count, except in the
+ * five fields that set the pace: beacon_interval_ticks, beacon_jitter_ticks,
+ * connect_timeout_ticks, turn_guard_ticks and responder_holdoff_ticks. There
+ * zero, which init writes, means the value that suits the control sound
+ * chosen. beacon_jitter_ticks is passed to the engine unchanged, which
+ * requires at least a quarter of beacon_interval_ticks. */
 typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;

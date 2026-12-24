@@ -31,6 +31,8 @@
  * latency bound (fewer than 64 turns, below) later, still cannot meet its own
  * number again. */
 #define MAX_UNANSWERED_TURNS 127u
+/* Of a responder in a row, without hearing the peer (speak_up). */
+#define MAX_SPEAK_UPS 2u
 /* The responder tells newer from older over half the numbers. A late copy
  * arrives within one latency bound, so each block of numbers takes longer
  * than that, and 127 turns always span a whole block. Real turns take over a
@@ -323,6 +325,8 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 void session_connection_heard(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     conn->last_heard = session->now;
+    conn->floor_from = 0;
+    conn->speak_ups = 0;
     /* The peer does not beacon while connected: keep its observation alive. */
     session_peer_t *peer = session_find_peer(session, conn->peer_wire_id);
     if (peer != NULL) {
@@ -610,6 +614,10 @@ static bool sequence_newer(uint8_t candidate, uint8_t current) {
     return (int8_t)(uint8_t)(candidate - current) > 0;
 }
 
+static bool speaks_up(const cyrinx_session_engine_t *session) {
+    return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
+}
+
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
     session_connection_t *conn = &session->conn;
     /* Addressed: from the connection's peer, to us, under this association. */
@@ -637,6 +645,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         session_connection_heard(session);
         conn->turn_sequence = turn->sequence;
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
+        conn->spoke_up = false;
         conn->turn_began = session->now;
         /* Never longer than our own configured lease, whatever the grant says. */
         uint64_t lease = (uint64_t)turn->arg * SESSION_WIRE_LEASE_UNIT;
@@ -652,6 +661,15 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     /* Initiator: only a return of the grant in force counts. */
     if (turn->type != SESSION_WIRE_RETURN || turn->sequence != conn->turn_sequence) {
         session->turn_rejected++;
+        return;
+    }
+    if (conn->turn != CYRINX_SESSION_TURN_REMOTE && speaks_up(session) &&
+        (turn->arg & SESSION_RETURN_PENDING) != 0) {
+        /* The responder asks for a turn (speak_up). An old copy of a return
+         * can do no more than bring the next poll forward. */
+        conn->peer_pending = true;
+        conn->peer_short = false;
+        conn->next_poll_at = session->now;
         return;
     }
     if (conn->turn != CYRINX_SESSION_TURN_REMOTE) {
@@ -792,12 +810,11 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     session_assoc_encode(&assoc, (uint16_t)session->service_id, effect->control);
 }
 
-static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence) {
+static void write_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence,
+                       uint8_t *out) {
     session_connection_t *conn = &session->conn;
     session_turn_t turn = {type,    arg, session->local_wire_id, conn->peer_wire_id, conn->association,
                            sequence};
-    session->tx_token = session_issue_token(session);
-    session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
     bool dated = conn->answers_after != UINT64_MAX && conn->handed_at > session->msg.decoded_by;
     if (type != SESSION_WIRE_CLOSE && !dated) {
@@ -810,12 +827,18 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
         conn->handed_at = session->now;
         conn->answers_after = session_add_ticks(conn->turn_began, session->turn_latency_ticks);
     }
+    session_turn_encode(&turn, (uint16_t)session->service_id, out);
+}
+
+static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence) {
+    session->tx_token = session_issue_token(session);
+    session->tx_kind = SESSION_TX_CONNECTION;
     uint64_t start_by = session_start_by(session, session->control_airtime_ticks);
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, start_by);
     effect->length = SESSION_WIRE_CONNECTION_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
-    session_turn_encode(&turn, (uint16_t)session->service_id, effect->control);
+    write_turn(session, type, arg, sequence, effect->control);
 }
 
 /* Responder: what is left of the lease, 0 when it is over. */
@@ -875,6 +898,88 @@ static uint64_t short_lease(const cyrinx_session_engine_t *session) {
     return lease;
 }
 
+/* Initiator: false while the next turn number may not be used yet (see
+ * MAX_UNANSWERED_TURNS). */
+static bool number_ready(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if ((conn->turn_sequence + 1u) % TURN_NUMBER_BLOCK == 0) {
+        if (session->now < conn->numbers_from) {
+            conn->hold_until = conn->numbers_from;
+            conn->next_poll_at = conn->numbers_from;
+            return false;
+        }
+        conn->numbers_from = session_add_ticks(session->now, session->turn_latency_ticks + 1u);
+    }
+    return true;
+}
+
+/* Initiator: lend the peer a turn; returns its lease in wire units. */
+static uint8_t lend_turn(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
+    if (conn->turn_sequence == 0) {
+        conn->turn_sequence = 1;
+    }
+    conn->turn = CYRINX_SESSION_TURN_REMOTE; /* from now on we stay silent */
+    conn->reclaim_at = UINT64_MAX;           /* set when the grant has gone out */
+    /* An idle poll, or a turn that carried only receipts and short
+     * texts, lends a short lease, so a lost grant costs little; a peer
+     * that said it has more than that to send gets the full lease. */
+    bool full = (conn->peer_pending && !conn->peer_short) || session_transfer_grace(session) ||
+                (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
+    conn->granted_lease = full ? session->turn_lease_ticks : short_lease(session);
+    conn->data_turn = false;
+    return (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT);
+}
+
+/* What a return says about this endpoint's next turn (C3-19). */
+static uint8_t return_flags(const cyrinx_session_engine_t *session) {
+    if (!session_transfer_pending(session)) {
+        return 0;
+    }
+    return session_transfer_pending_short(session) ? SESSION_RETURN_PENDING | SESSION_RETURN_SHORT
+                                                   : SESSION_RETURN_PENDING;
+}
+
+/* Responder: end this turn; returns the flags of its return. */
+static uint8_t hand_back(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    uint8_t flags = return_flags(session);
+    conn->turn = CYRINX_SESSION_TURN_REMOTE;
+    conn->returned_idle = flags == 0;
+    return flags;
+}
+
+/* Send what this turn still holds in one frame: an acknowledgement, a short
+ * text and, when nothing is left to send after them, the change of turn.
+ * False, with nothing changed, when fewer than two of them would go. */
+static bool transmit_bundle(cyrinx_session_engine_t *session, uint64_t budget) {
+    session_connection_t *conn = &session->conn;
+    bool initiator = conn->role == CYRINX_SESSION_ROLE_INITIATOR;
+    session_bundle_t bundle = session_transfer_bundle(session, budget);
+    if (!bundle.ack && !bundle.text) {
+        return false;
+    }
+    bool turn = bundle.ends && (!initiator || number_ready(session));
+    if (!turn && !(bundle.ack && bundle.text)) {
+        return false;
+    }
+    uint8_t *out = session_transfer_frame(session);
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_BUNDLE);
+    uint32_t length = 1u + session_transfer_bundle_write(session, &bundle, out + 1u);
+    conn->tx_message = 0;
+    conn->data_turn = initiator; /* messages went out in it */
+    if (turn) {
+        uint8_t arg = initiator ? lend_turn(session) : hand_back(session);
+        out[length] = SESSION_WIRE_CONNECTION_SIZE;
+        write_turn(session, initiator ? SESSION_WIRE_GRANT : SESSION_WIRE_RETURN, arg, conn->turn_sequence,
+                   out + length + 1u);
+        length += 1u + SESSION_WIRE_CONNECTION_SIZE;
+    }
+    session_transfer_bundle_send(session, length);
+    return true;
+}
+
 static void pump_initiator(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->turn != CYRINX_SESSION_TURN_LOCAL || session->now < conn->hold_until) {
@@ -891,6 +996,9 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
         return;
     }
+    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && transmit_bundle(session, UINT64_MAX)) {
+        return;
+    }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && session_transfer_transmit(session, UINT64_MAX)) {
         /* Messages go first in our turn; then the peer gets a full turn at
          * once, to answer or to send its own. */
@@ -899,44 +1007,95 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
         (conn->data_turn || session->now >= conn->next_poll_at || session_transfer_grace(session))) {
-        if ((conn->turn_sequence + 1u) % TURN_NUMBER_BLOCK == 0) {
-            if (session->now < conn->numbers_from) {
-                conn->hold_until = conn->numbers_from;
-                conn->next_poll_at = conn->numbers_from;
-                return;
-            }
-            conn->numbers_from = session_add_ticks(session->now, session->turn_latency_ticks + 1u);
+        if (number_ready(session)) {
+            uint8_t lease = lend_turn(session);
+            transmit_turn(session, SESSION_WIRE_GRANT, lease, conn->turn_sequence);
         }
-        conn->turn_sequence = (uint8_t)(conn->turn_sequence + 1u);
-        if (conn->turn_sequence == 0) {
-            conn->turn_sequence = 1;
-        }
-        conn->turn = CYRINX_SESSION_TURN_REMOTE; /* from now on we stay silent */
-        conn->reclaim_at = UINT64_MAX;           /* set when the grant has gone out */
-        /* An idle poll, or a turn that carried only receipts and short
-         * texts, lends a short lease, so a lost grant costs little; a peer
-         * that said it has more than that to send gets the full lease. */
-        bool full = (conn->peer_pending && !conn->peer_short) || session_transfer_grace(session) ||
-                    (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
-        conn->granted_lease = full ? session->turn_lease_ticks : short_lease(session);
-        conn->data_turn = false;
-        transmit_turn(session, SESSION_WIRE_GRANT, (uint8_t)(conn->granted_lease / SESSION_WIRE_LEASE_UNIT),
-                      conn->turn_sequence);
     }
 }
 
-/* What a return says about this endpoint's next turn (C3-19). */
-static uint8_t return_flags(const cyrinx_session_engine_t *session) {
-    if (!session_transfer_pending(session)) {
-        return 0;
+uint64_t session_answer_ticks(const cyrinx_session_engine_t *session) {
+    return session->turn_latency_ticks + session->control_airtime_ticks;
+}
+
+/* Responder: after a return that said nothing is waiting, and with nothing
+ * heard since, both sides are quiet. Rather than wait for the next idle poll,
+ * send a short text at once (take_floor), or for anything else ask for the
+ * turn by repeating the return, now with the pending flag (ask_for_turn). The
+ * initiator may start at the same moment: then both are lost. If that was a
+ * grant, it now waits for the return, so trying again when no answer comes is
+ * safe; after two tries the message waits for a grant. */
+static bool floor_open(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    return conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
+           conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->floor_from != 0 &&
+           session->now >= conn->floor_from && !conn->close_pending && session->tx_token == 0 &&
+           session_transfer_pending(session);
+}
+
+/* `wait` from now, or later when sound is still being heard: as channel_heard
+ * puts it off, by one answer after that sound. */
+static uint64_t floor_after(const cyrinx_session_engine_t *session, uint64_t wait) {
+    uint64_t from = session_add_ticks(session->now, wait);
+    uint64_t quiet = session->busy_until > session->now
+                         ? session_add_ticks(session->busy_until, session_answer_ticks(session))
+                         : 0u;
+    return quiet > from ? quiet : from;
+}
+
+/* A turn nobody lent, for one text and nothing else. Begins in the timer, whose
+ * commit carries the message's change of state. */
+static void take_floor(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (!floor_open(session) || !session_transfer_text_first(session)) {
+        return;
     }
-    return session_transfer_pending_short(session) ? SESSION_RETURN_PENDING | SESSION_RETURN_SHORT
-                                                   : SESSION_RETURN_PENDING;
+    conn->floor_from = 0; /* set again when this has gone out */
+    conn->speak_ups++;
+    conn->turn = CYRINX_SESSION_TURN_LOCAL;
+    conn->spoke_up = true;
+    conn->turn_began = session->now;
+    conn->lease_end =
+        session_add_ticks(session->now, session->text_airtime_ticks + session->control_airtime_ticks);
+    session_transfer_turn_started(session);
+}
+
+static void ask_for_turn(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    conn->floor_from = 0;
+    conn->speak_ups++;
+    conn->returned_idle = false;
+    /* The last lease is long over: this has a latest start of its own. */
+    conn->lease_end = session_add_ticks(session->now, 2u * session->control_airtime_ticks);
+    transmit_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence);
+}
+
+/* The turn take_floor began: its text, then silence. An acknowledgement never
+ * goes out here: the peer takes one to answer the turn it handed over last
+ * (composed_after_data), and nobody handed this one over. */
+static void pump_floor(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (!conn->close_pending && session_transfer_transmit_text(session, lease_left(session))) {
+        return;
+    }
+    conn->turn = CYRINX_SESSION_TURN_REMOTE; /* nothing was lent, so nothing goes back */
+    conn->spoke_up = false;
+    /* Once more if no answer comes. A peer heard meanwhile (speak_ups is 0)
+     * has the turn, and closed this until the next idle return. */
+    bool again = conn->speak_ups > 0 && conn->speak_ups < MAX_SPEAK_UPS;
+    conn->floor_from = again ? floor_after(session, session_answer_ticks(session)) : 0;
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->turn != CYRINX_SESSION_TURN_LOCAL) {
+        if (floor_open(session) && !session_transfer_text_first(session)) {
+            ask_for_turn(session);
+        }
+        return;
+    }
+    if (conn->spoke_up) {
+        pump_floor(session);
         return;
     }
     uint64_t left = lease_left(session);
@@ -964,11 +1123,12 @@ static void pump_responder(cyrinx_session_engine_t *session) {
     }
     /* Messages fit in what is left of the lease after the return. */
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
-        session_transfer_transmit(session, left - session->control_airtime_ticks)) {
+        (transmit_bundle(session, left - session->control_airtime_ticks) ||
+         session_transfer_transmit(session, left - session->control_airtime_ticks))) {
         return;
     }
-    conn->turn = CYRINX_SESSION_TURN_REMOTE;
-    transmit_turn(session, SESSION_WIRE_RETURN, return_flags(session), conn->turn_sequence);
+    uint8_t flags = hand_back(session);
+    transmit_turn(session, SESSION_WIRE_RETURN, flags, conn->turn_sequence);
 }
 
 void session_connection_pump(cyrinx_session_engine_t *session) {
@@ -1048,6 +1208,14 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
              * answer (dropped in turn if its own latest start has passed). */
             conn->accept_pending = true;
         }
+    } else if (message == SESSION_WIRE_RETURN) {
+        /* The initiator answers at once if it has anything to say; after
+         * that the channel is anyone's until somebody speaks. */
+        bool open = speaks_up(session) && status == CYRINX_STATUS_OK &&
+                    (conn->returned_idle || conn->speak_ups > 0) && conn->speak_ups < MAX_SPEAK_UPS;
+        uint64_t wait =
+            conn->speak_ups > 0 ? session_answer_ticks(session) : session->turn_latency_ticks / 2u;
+        conn->floor_from = open ? floor_after(session, wait) : 0;
     } else if (message == SESSION_WIRE_GRANT && conn->turn == CYRINX_SESSION_TURN_REMOTE) {
         /* The responder's lease began when it decoded the grant (by now +
          * latency) and its return ends inside the lease; the return is
@@ -1113,6 +1281,7 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         }
         session_transfer_turn_started(session);
     }
+    take_floor(session);
 }
 
 static uint64_t earliest(uint64_t a, uint64_t b) {
@@ -1158,6 +1327,10 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
          * armed: a stale callback at that tick transmits nothing. */
         deadline = earliest(deadline, conn->close_after);
+    }
+    if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->floor_from != 0 && idle &&
+        !conn->close_pending && session_transfer_pending(session)) {
+        deadline = earliest(deadline, conn->floor_from);
     }
     return deadline;
 }

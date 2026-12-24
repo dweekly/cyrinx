@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1827,
+   "experimental": 1829,
    "replace": 126,
    "retain": 45
   },
@@ -16800,6 +16800,28 @@
    "replacement": "plan:C3-17"
   },
   {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_BUNDLE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_BUNDLE",
+   "declaration": "#define CYRINX_SESSION_BUNDLE 4u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "02e771649b9f8f0d254c926b38ac92066f4858ab8514b7c6dd11bafb40226787",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
    "id": "c:CCyrinx:c.macro:CYRINX_SESSION_CONFIG_V1_SIZE",
    "language": "c",
    "kind": "c.macro",
@@ -17650,6 +17672,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "1d95bd0a2e9077701f0effcba0874452ee776194a1dcf3cb8a97c3b2d8f42ce4",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_SPEAK_UP",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_SPEAK_UP",
+   "declaration": "#define CYRINX_SESSION_SPEAK_UP 2u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "31b30dda0370e8fb0ff6d72ac43dd696263384aee51f9d150581d76557ade2de",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
