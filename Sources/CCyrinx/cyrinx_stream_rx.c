@@ -1441,7 +1441,8 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
 
 /* Whether a frame that starts at most a peak search span before `peak` waits for a longer shape. The scan
  * often stops at one chirp twice. The second time it is tried as the shortest shape, since it can be a
- * restart, but the longer decodes look for the chirp all over that span anyway: once is enough. */
+ * restart, but the longer decodes look for the chirp all over that span anyway, and that is nearly always
+ * enough. */
 static int srx_listed_nearby(const cyrinx_stream_rx_t *rx, uint64_t peak) {
     for (uint32_t i = 0; i < rx->waiting_count; ++i) {
         if (peak >= rx->waiting[i].peak && peak - rx->waiting[i].peak < SRX_PEAK_LAGS) {
