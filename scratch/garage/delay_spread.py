@@ -42,6 +42,7 @@ import sys
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hw20k"))
 
@@ -156,7 +157,7 @@ class NoiseReference:
                 f"{len(inv) / sr:.2f} s; a fully overlapped interior needs a "
                 "longer room tone"
             )
-        processed = np.convolve(pcm - pcm.mean(), inv, mode="valid")
+        processed = fftconvolve(pcm - pcm.mean(), inv, mode="valid")
         if len(processed) == 0:
             raise NoiseReferenceError("no fully overlapped interior in the room tone")
         return cls(
