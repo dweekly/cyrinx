@@ -315,7 +315,8 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
         uint64_t deadline = session_add_ticks(conn->last_heard, session->link_timeout_ticks);
-        uint64_t from = conn->hold_until > session->now ? conn->hold_until : session->now;
+        uint64_t held = session_connection_held_until(conn);
+        uint64_t from = held > session->now ? held : session->now;
         uint64_t keep = session_add_ticks(from, initiator_reserve(session));
         return deadline > keep ? deadline - keep : 0;
     }
@@ -430,7 +431,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         return;
     }
     if (session->conn.spoke_up && msg->turn_frames > 0) {
-        return; /* a turn nobody lent is over after one text, even a cancelled one's */
+        return; /* a turn nobody lent is over after one message, even a cancelled one */
     }
     uint64_t budget = plan_budget(session);
     for (;;) {
@@ -619,7 +620,7 @@ bool session_transfer_pending(const cyrinx_session_engine_t *session) {
     return session_transfer_queued(session) || session->msg.ack_due;
 }
 
-bool session_transfer_text_first(const cyrinx_session_engine_t *session) {
+bool session_transfer_floor_first(const cyrinx_session_engine_t *session, uint64_t *out_airtime) {
     const session_messages_t *msg = &session->msg;
     const transfer_t *first = NULL;
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
@@ -629,7 +630,16 @@ bool session_transfer_text_first(const cyrinx_session_engine_t *session) {
             first = transfer;
         }
     }
-    return first != NULL && first->text && first->rounds + 1u < session->max_rounds;
+    if (first == NULL || first->rounds + 1u >= session->max_rounds) {
+        return false;
+    }
+    if (first->text) {
+        *out_airtime = session->text_airtime_ticks;
+        return true;
+    }
+    uint32_t frames = (first->segments + first->blocks_per_frame - 1u) / first->blocks_per_frame;
+    *out_airtime = session->control_airtime_ticks + frames * session->bulk_airtime_ticks;
+    return first->rounds == 0 && frames <= session->frames_per_turn;
 }
 
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session) {
@@ -1118,7 +1128,7 @@ uint8_t *session_transfer_frame(cyrinx_session_engine_t *session) {
     return frame_bytes(session);
 }
 
-bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget) {
+static bool transmit_planned_text(cyrinx_session_engine_t *session, uint64_t budget) {
     session_messages_t *msg = &session->msg;
     const transfer_t *transfer = find_transfer(session, msg->head);
     if (!connection_active(session) || !msg->planned || transfer == NULL || terminal(transfer) ||
@@ -1133,16 +1143,22 @@ bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t b
 
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget) {
     session_messages_t *msg = &session->msg;
-    if (!connection_active(session)) {
-        return false;
-    }
     /* An acknowledgement owed goes first in the turn. */
     /* One acknowledgement per turn (its fragments together): one that falls
      * due later in the turn, say for a frame decoded after the grant, waits
      * for the next turn, so a turn never owes more than rounds count on. */
     bool owes = ack_owed(session);
-    if (owes && budget >= session->control_airtime_ticks && transmit_ack(session)) {
+    if (connection_active(session) && owes && budget >= session->control_airtime_ticks &&
+        transmit_ack(session)) {
         return true;
+    }
+    return session_transfer_transmit_message(session, budget);
+}
+
+bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_t budget) {
+    session_messages_t *msg = &session->msg;
+    if (!connection_active(session)) {
+        return false;
     }
     transfer_t *transfer = find_transfer(session, msg->head);
     if (!msg->planned || transfer == NULL || terminal(transfer)) {
@@ -1159,7 +1175,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
         return true;
     }
     if (transfer->text) {
-        return session_transfer_transmit_text(session, budget);
+        return transmit_planned_text(session, budget);
     }
     uint64_t slots = plan_budget(session) / session->bulk_airtime_ticks;
     uint64_t left = session->frames_per_turn - msg->turn_frames;
@@ -1553,6 +1569,9 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
     }
     if (session_announce_decode(data, length, (uint16_t)session->service_id, &announce)) {
         receive_announce(session, &announce);
+        if (session->msg.rx_valid && announce.message_id == session->msg.rx.message_id) {
+            session_connection_expect_data(session, true);
+        }
         return true;
     }
     if (session_ack_decode(data, length, (uint16_t)session->service_id, &ack)) {
@@ -1674,6 +1693,7 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
     bool heard = false;
     uint32_t taken[CYRINX_SESSION_MAX_BLOCKS]; /* message and index of each block not rejected */
     uint32_t count = 0;
+    bool last = false; /* the message's last segment was in here */
     for (uint32_t i = 0; i < blocks; i++) {
         const uint8_t *block = data + (size_t)i * block_bytes;
         session_block_t header;
@@ -1698,6 +1718,8 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
             taken[count++] = name;
         }
         heard = heard || kind == BLOCK_REPEAT || kind == BLOCK_ADDED;
+        last = last || (msg->rx_valid && header.message_id == msg->rx.message_id &&
+                        header.index + 1u == msg->rx_segments);
         progressed = progressed || kind == BLOCK_ADDED;
     }
     if (heard) {
@@ -1707,6 +1729,7 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
     if (progressed) {
         rx_progressed(session);
     }
+    session_connection_expect_data(session, msg->rx_valid && !last);
 }
 
 /* A segment was added: the message is complete, or still receiving. */

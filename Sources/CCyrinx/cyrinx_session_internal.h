@@ -193,6 +193,7 @@ typedef struct session_connection {
     } floor_put_off[8];    /* since floor_from was set, oldest first; one lost only makes us wait longer */
     uint32_t floor_puts;   /* entries used */
     bool spoke_up;         /* responder: this turn was taken that way */
+    uint64_t expect_until; /* initiator, in its own turn: a frame announced to it may last until here */
     uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
@@ -445,6 +446,11 @@ uint64_t session_peer_heard(const cyrinx_session_engine_t *session);
 /* Responder: the initiator showed that it heard our acceptance. */
 bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);
+/* Initiator, in its own turn: a frame of the peer's message may follow the
+ * announcement or frame just read (`more`), or nothing does. */
+void session_connection_expect_data(cyrinx_session_engine_t *session, bool more);
+/* Initiator, in its own turn: until when it sends nothing. */
+uint64_t session_connection_held_until(const session_connection_t *conn);
 
 /* Messages, defined in cyrinx_session_transfer.c. */
 #define SESSION_MAX_FRAME_BYTES ((size_t)CYRINX_SESSION_MAX_BLOCKS * SESSION_MAX_BLOCK_BYTES)
@@ -513,11 +519,12 @@ void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wi
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime);
 /* What was heard has been read, or is over: plan what waited for that. */
 void session_transfer_replan(cyrinx_session_engine_t *session);
-/* Send the planned short text and nothing else; false when there is none. */
-bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
-/* Whether the oldest message waiting to be sent goes as a short text, with a
- * round left over for a turn the peer lends. */
-bool session_transfer_text_first(const cyrinx_session_engine_t *session);
+/* Send the next part of the planned message, no acknowledgement; false when there is none. */
+bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_t budget);
+/* Whether the oldest message waiting to be sent may go in a turn nobody lent,
+ * and how long it then takes: a short text, or, the first time, a message
+ * whose frames all fit in one turn. A round must be left over for a turn the peer lends. */
+bool session_transfer_floor_first(const cyrinx_session_engine_t *session, uint64_t *out_airtime);
 /* Whether that is one short text, which a short lease has room for. */
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);

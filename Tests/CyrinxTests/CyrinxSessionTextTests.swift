@@ -369,10 +369,69 @@ extension CyrinxSessionTextTests {
         #expect(link.air.frames.first { $0.start >= at }.map { $0.start - at } ?? 99_999 < 2_000)
     }
 
-    @Test("For a longer message it repeats its return with the pending flag, and is granted a full turn")
+    @Test("A longer message goes at once too: announcement, all its frames, receipt", arguments: [2000, 9000])
+    func sendsAWholeMessageAtOnce(length: Int) throws {
+        let link = try speakingLink(seed: 16)
+        let message = [UInt8](repeating: 9, count: length)
+        let sent = try quietThenSend(link, message)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        #expect(link.claimed[1 - sent.node] == [message])
+        let after = link.air.frames.filter { $0.start >= sent.at }
+        let own = after.prefix { $0.sender == sent.node }
+        #expect(own.first?.start == sent.at && own.first.map { wireType($0.bytes) } == 7)
+        #expect(own.dropFirst().allSatisfy { $0.bulk != nil } && own.count == (length == 2000 ? 2 : 5))
+        // The receipt answers neither the announcement alone nor a frame that is not the last.
+        #expect(after.dropFirst(own.count).first?.start ?? 0 >= own.last?.end ?? .max)
+        #expect(!after.dropFirst(own.count).contains { $0.bulk != nil })
+    }
+
+    @Test("A lost frame among several is listed as soon as the last one was read")
+    func aLostFrameAmongSeveral() throws {
+        let link = try speakingLink(seed: 19)
+        let message = [UInt8](repeating: 9, count: 9000)
+        let sent = try quietThenSend(link, message)
+        var count = 0
+        link.air.dropFrame = { sender, _, _ in
+            count += sender == sent.node ? 1 : 0
+            return sender == sent.node && count == 3
+        }
+        link.run(until: link.air.now + 120_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        #expect(link.claimed[1 - sent.node] == [message])
+        let after = link.air.frames.filter { $0.start >= sent.at }
+        let own = after.prefix { $0.sender == sent.node }
+        let list = after.dropFirst(own.count).first
+        #expect(own.count == 5 && list.map { wireType($0.bytes) } == 8)
+        #expect((list?.start ?? .max) - (own.last?.end ?? 0) <= 2_500)
+    }
+
+    @Test("When that is lost the message is not sent that way again: it needs a turn")
+    func aLostMessageNeedsATurn() throws {
+        let link = try speakingLink(seed: 17)
+        let message = [UInt8](repeating: 9, count: 2000)
+        let sent = try quietThenSend(link, message)
+        var toLose = 2
+        link.air.dropFrame = { sender, _, _ in
+            guard sender == sent.node, toLose > 0 else { return false }
+            toLose -= 1
+            return true
+        }
+        link.run(until: link.air.now + 120_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        #expect(link.claimed[1 - sent.node] == [message])
+        let after = link.air.frames.filter { $0.start >= sent.at }
+        let lost = after.prefix { $0.sender == sent.node }
+        #expect(lost.map { $0.bulk != nil } == [false, true])
+        // Its data goes out again only in a turn it was lent.
+        let next = after.dropFirst(2).prefix { $0.bulk == nil }
+        #expect(next.contains { $0.sender != sent.node && wireType($0.bytes) == 4 })
+    }
+
+    @Test("For a message that does not fit in one turn it repeats its return with the pending flag, and is granted a full turn")
     func asksForATurn() throws {
         let link = try speakingLink(seed: 13)
-        let message = [UInt8](repeating: 9, count: 2000)
+        let message = [UInt8](repeating: 9, count: 12_000)
         let sent = try quietThenSend(link, message)
         link.run(until: link.air.now + 60_000) { link.settled }
         #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
