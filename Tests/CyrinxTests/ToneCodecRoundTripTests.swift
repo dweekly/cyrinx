@@ -6,7 +6,9 @@ import Testing
 /// The tone codecs of the 2.x sessions, each reading back its own waveform with silence around it.
 @Suite("Tone codecs read back their own waveforms")
 struct ToneCodecRoundTripTests {
-    private static let config = Config(role: .master, bandStartHz: 1_200, bandEndHz: 2_400, txGainCap: 0.2)
+    private static var config: Config {
+        Config(role: .master, bandStartHz: 1_200, bandEndHz: 2_400, txGainCap: 0.2)
+    }
 
     private static func payload(_ count: Int) -> Data {
         Data((0..<count).map { UInt8(truncatingIfNeeded: $0 * 37 + 11) })
