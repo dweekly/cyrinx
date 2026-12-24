@@ -97,12 +97,13 @@ import Testing
         return result
     }
 
+    static let controlGeometries =
+        [CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S240_K165]
+        + [CYRINX_CONTROL_GEOMETRY_COMPACT]
+
     @Test(
         "A bulk frame right after a control frame is heard and not talked over",
-        arguments: [
-            CYRINX_CONTROL_GEOMETRY_S120_K45, CYRINX_CONTROL_GEOMETRY_S240_K165,
-            CYRINX_CONTROL_GEOMETRY_COMPACT,
-        ], [false, true])
+        arguments: Self.controlGeometries, [false, true])
     func bulkAfterControl(geometry: UInt32, cut: Bool) throws {
         for seed in 0..<6 {
             let result = try Self.trial(

@@ -151,9 +151,8 @@ import Testing
     @Test func compactFrameFollowsSteadyMotion() throws {
         for ppm in [150.0, -150, 300, -300, 1_000, -1_000, 2_000, -2_000] {
             let beaconSNR = abs(ppm) > 1_000 ? 20.0 : 0.0
-            for (messageClass, snr) in [
-                (CYRINX_CONTROL_CLASS_BEACON, beaconSNR), (CYRINX_CONTROL_CLASS_CAPABILITY, 20.0),
-            ] {
+            let classes = [CYRINX_CONTROL_CLASS_BEACON: beaconSNR, CYRINX_CONTROL_CLASS_CAPABILITY: 20]
+            for (messageClass, snr) in classes {
                 var outcome = Outcome()
                 for seed in 0..<4 {
                     outcome.add(
