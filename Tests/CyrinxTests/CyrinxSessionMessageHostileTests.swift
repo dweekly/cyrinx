@@ -2,6 +2,8 @@ import CCyrinx
 import Foundation
 import Testing
 
+private let ackType: UInt8 = 8
+
 private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
 
 /// Announcements and blocks from an unauthenticated peer, delivered straight
@@ -131,6 +133,45 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 2, message: message))
         link.drainMailboxes()
         #expect(link.claimed[1] == [message])
+    }
+
+    /// After a message ended here, only a block it can have had shows that the peer is alive or asks for
+    /// its receipt again: not one of an older message nobody announced, nor one past its end.
+    @Test(arguments: [("copy", true), ("older", false), ("past the end", false), ("other size", false)])
+    func onlyACopyOfTheEndedMessageCreditsLiveness(_ block: String, credited: Bool) throws {
+        func ended() throws -> (MessageLink, UInt16) {
+            let link = try MessageLink(seed: 38)
+            #expect(link.establish())
+            let sent = link.send(1, messageBytes(200, seed: 38), reliable: true)
+            link.run(until: link.air.now + 200_000) { link.transfer(1, sent.handle)?.state == terminal }
+            link.air.dropFrame = { _, _, _ in true }  // from here on neither hears the other
+            return (link, UInt16(try #require(link.transfer(1, sent.handle)).message_id))
+        }
+        func failedAt(_ link: MessageLink) throws -> UInt64 {
+            let failed = CYRINX_SESSION_CONNECTION_FAILED.rawValue
+            link.run(until: link.air.now + 400_000) { link.nodes[0].snapshot().connection.state == failed }
+            return try #require(link.air.connectionLog.last { $0.node == 0 && $0.state == failed }).tick
+        }
+        func receipts(_ link: MessageLink) -> Int {
+            link.air.frames.filter { $0.sender == 0 && $0.bulk == nil && wireType($0.bytes) == ackType }.count
+        }
+        let timeout = try failedAt(ended().0)
+        let (link, id) = try ended()
+        link.run(until: timeout - 1000)
+        let (tag, direction) = link.peerAddress(of: 0)
+        let segment = messageBytes(200, seed: 38)
+        let forged =
+            switch block {
+            case "copy": makeBlock(tag: tag, id: id, index: 0, segment: segment)
+            case "older":
+                makeBlock(tag: tag, id: direction | ((id &- 2) & 0x7FFF), index: 0, segment: segment)
+            case "past the end": makeBlock(tag: tag, id: id, index: 1, segment: segment)
+            default: makeBlock(tag: tag, id: id, index: 0, segment: segment) + [0]
+            }
+        let before = receipts(link)
+        link.inject(0, blocks: [forged])
+        #expect(try (failedAt(link) > timeout) == credited)
+        #expect((receipts(link) > before) == credited)
     }
 
     @Test func anAnnouncementFloodCannotExhaustTheTransferTable() throws {

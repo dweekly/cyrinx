@@ -1,5 +1,12 @@
 import Foundation
 
+/// Sends the length and the payload as hexadecimal digits in Morse code, on one tone: 1,200 Hz if the
+/// configured band starts above 4 kHz, otherwise the band's lower edge but at least 700 Hz. It carries
+/// up to 32 bytes. **It has no checksum**, so a misheard digit can be delivered as a wrong byte. Older
+/// test tools use it; the live link does not.
+///
+/// Give `ingest` a whole message at once. It starts to decode before a message is complete and drops one
+/// whose end has not arrived yet.
 struct MorseToneCodec {
     private let sampleRateHz: Int
     private let unitSamples: Int
