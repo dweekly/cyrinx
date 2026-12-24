@@ -99,6 +99,14 @@ The codec accepted every geometry as specified. Identity digests are in
      a single dead tone there could otherwise make the whole symbol untrusted. The error of nearby
      pilots, the other three quarters, is not limited. Added on 2026-12-24
      ([results](research/dead-tones-2026-12-24.md)).
+  6. With two microphones, a frame still missing blocks is decoded again from the second one
+     alone, with its own timing and clock offset, and the missing blocks that pass their check
+     there are added if it is the same frame: it starts at the same place, to within 1,024
+     samples, and the blocks that both decodes read are identical, with at least one to compare
+     if the first decode read any. The automatic selection chooses between the first and both,
+     so a first microphone that turned noisy after the training symbols used to cost the whole
+     frame. The reported error and selection stay those of the first decode. Added on 2026-12-24
+     ([results](research/second-microphone-2026-12-24.md)).
 
   A capture with no frame to estimate from is demodulated as given. No single estimate leaves
   its search bound, and the coherent search never moves more than pi / pilot_every from the

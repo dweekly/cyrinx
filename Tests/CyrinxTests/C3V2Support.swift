@@ -81,6 +81,32 @@ enum C3V2 {
         return decode(profile, samples: samples, payloadBytes: sizes.payloadBytes, blocks: sizes.blocks)
     }
 
+    /// Decode a two-microphone capture, `samples` being the primary.
+    static func decode(_ profile: cyrinx_profile_v2_t, samples: [Float], second: [Float]) -> Decoded? {
+        guard let sizes = sizes(profile) else { return nil }
+        var profile = profile
+        var payload = [UInt8](repeating: 0, count: sizes.payloadBytes)
+        var mask = [UInt8](repeating: 0xEE, count: sizes.blocks)
+        var result = C3Support.emptyResult()
+        let status = samples.withUnsafeBufferPointer { first -> cyrinx_abi_status_t in
+            second.withUnsafeBufferPointer { other -> cyrinx_abi_status_t in
+                var input = cyrinx_batch_input_t()
+                input.struct_size = CYRINX_BATCH_INPUT_V1_SIZE
+                input.abi_version = CYRINX_BATCH_INPUT_ABI_VERSION
+                input.channel_count = 2
+                input.channels.0 = cyrinx_batch_channel_view_t(
+                    samples: first.baseAddress, sample_count: UInt64(first.count), first_sample: 0, stride: 1,
+                    role: CYRINX_BATCH_ROLE_PRIMARY)
+                input.channels.1 = cyrinx_batch_channel_view_t(
+                    samples: other.baseAddress, sample_count: UInt64(other.count), first_sample: 0, stride: 1,
+                    role: CYRINX_BATCH_ROLE_SECONDARY)
+                return cyrinx_batch_decode_v2(
+                    &profile, &input, &payload, payload.count, &mask, mask.count, &result)
+            }
+        }
+        return Decoded(status: status, payload: payload, mask: mask, result: result)
+    }
+
     /// Decode one mono capture into outputs of the given sizes. The mask starts as 0xEE, so a
     /// call that writes none of it can be told from one that clears it.
     static func decode(
