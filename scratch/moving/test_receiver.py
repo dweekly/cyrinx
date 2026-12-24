@@ -1,4 +1,4 @@
-"""receiver.py on a small made-up channel: one strong echo that changes length during the frame."""
+"""The echo-following receiver on a small made-up channel: one strong echo that changes length during the frame."""
 import numpy as np
 import pytest
 import receiver
@@ -23,55 +23,43 @@ def heard(wave, speed, seed=1):
 
 
 def transmission(cfg):
-    frame = np.random.default_rng(3).integers(0, 256, 1 << 16, dtype=np.uint8)
-    size, samples = receiver.sizes(cfg)
-    return receiver.transmit(cfg, frame[:size], samples), frame[:size].reshape(-1, 256)
+    size = receiver.geometry(cfg).payload_bytes
+    sent = np.random.default_rng(3).integers(0, 256, size, dtype=np.uint8)
+    return receiver.transmit(cfg, sent), sent.reshape(-1, 256)
 
 
-@pytest.mark.parametrize("speed", [0.0, 0.01])
-def test_recovers_a_frame_with_a_moving_echo(speed):
-    cfg = receiver.config(14)
-    wave, sent = transmission(cfg)
-    ok, got, valid = receiver.decode(cfg, heard(wave, speed))
-    assert ok == len(sent)
-    assert np.array_equal(got, sent)
-    assert valid.all()
-
-
-@pytest.mark.parametrize("profile, speed", [(14, 0.0), (14, 0.01), (12, 0.001)])
-def test_c_version_recovers_a_frame_with_a_moving_echo(profile, speed):
+@pytest.mark.parametrize("profile, speed", [(14, 0.01), (14, 0.05), (12, 0.003)])
+def test_reads_a_frame_the_shipped_receiver_loses(profile, speed):
     cfg = receiver.config(profile)
     wave, sent = transmission(cfg)
-    ok, got, valid, report = receiver.decode_in_c(cfg, heard(wave, speed))
-    assert report.found
+    ok, got, valid, report = receiver.decode(cfg, heard(wave, speed))
+    assert report.shipped < len(sent)
+    assert report.rounds > 0
     assert ok == len(sent)
-    assert np.array_equal(got, sent)
     assert valid.all()
+    assert np.array_equal(got, sent)
+
+
+def test_a_silent_or_broken_second_microphone_does_no_harm():
+    cfg = receiver.config(14)
+    wave, sent = transmission(cfg)
+    x = heard(wave, 0.01)
+    for second in (np.zeros(len(x)), np.full(len(x), np.nan)):
+        ok, got, _, _ = receiver.decode(cfg, x, second)
+        assert ok == len(sent)
+        assert np.array_equal(got, sent)
 
 
 @pytest.mark.parametrize("capture", [np.zeros(220000), np.zeros(10), np.full(220000, np.nan),
                                      np.random.default_rng(2).normal(size=220000) * .1])
-def test_c_version_gives_no_blocks_without_a_frame(capture):
-    ok, _, valid, _ = receiver.decode_in_c(receiver.config(14), capture)
+def test_no_blocks_without_a_frame(capture):
+    ok, _, valid, _ = receiver.decode(receiver.config(14), capture)
     assert ok == 0
     assert not valid.any()
 
 
-def test_noise_gives_no_blocks():
-    cfg = receiver.config(14)
-    x = np.random.default_rng(2).normal(size=220000).astype(np.float32) * .1
-    ok, _, _ = receiver.decode(cfg, x, rounds=2)
-    assert ok == 0
-
-
-def test_soft_decoder_agrees_with_a_clean_code_word():
+def test_an_unknown_scrambler_is_refused():
     cfg = receiver.config(14)
     wave, _ = transmission(cfg)
-    f = receiver.Steady(cfg, np.concatenate([np.zeros(4000), wave, np.zeros(8000)]).astype(np.float32))
-    llr = receiver._demap(f.Y[2:, f.data] / (f.Y[0] / f.sent[0])[f.data], .05, cfg.bits).reshape(-1)
-    ok, _, _, again = f.check(np.ascontiguousarray(llr))
-    assert ok == f.blocks
-    llr[::7] = 0  # erased bits must come back from the others
-    used = f.owner >= 0
-    soft = f.soften(np.ascontiguousarray(llr))
-    assert np.array_equal(soft[used] < 0, again[used] == 1)
+    x = np.concatenate([np.zeros(4000), wave, np.zeros(8000)])
+    assert receiver.decode(cfg, x, scrambler=2)[0] == 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay retained range-ladder recordings through the shipped receiver and moving.c.
+"""Replay retained range-ladder recordings through the clock-corrected receiver and the echo-following one.
 
 Retained-replay evidence, not an over-the-air run: real rooms, real speakers and microphones, but
 no device was being moved on purpose. Every frame's payload is known, so each block is checked
@@ -73,9 +73,9 @@ def one(job):
     blocks = len(payloads[0]) // 256
     r |= dict(blocks=blocks, found=ok > 0)
     if ok < blocks or run:
-        _, out, mask, report = receiver.decode_in_c(own, window, scrambler=0)
+        _, out, mask, report = receiver.decode(own, window, scrambler=0)
         right, wrong = matches(out, mask, payloads)
-        r |= dict(new=right, wrong=wrong, found=bool(report.found), speed=report.speed, rounds=report.rounds,
+        r |= dict(new=right, wrong=wrong, found=report.inputs > 0, speed=report.speed[0], rounds=report.rounds,
                   seconds=round(time.process_time() - start, 2), ppm=round(report.ppm, 1))
     return r
 
