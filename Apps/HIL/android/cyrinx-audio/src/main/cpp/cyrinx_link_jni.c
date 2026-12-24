@@ -18,6 +18,7 @@
 
 #define EVENT_LONGS 22
 #define SNAPSHOT_LONGS 23
+#define MAILBOX_LONGS 5
 
 typedef struct binding {
     int encoding;
@@ -207,12 +208,14 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkDisconnect(J
     return from(ptr) ? cyrinx_link_disconnect(from(ptr)->link, NULL) : CYRINX_STATUS_ERR_INVALID_ARGUMENT;
 }
 
+/* connection: the only link connection the message may go to, or 0 for whichever is active. */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkSend(JNIEnv *env, jclass cls, jlong ptr,
-                                                                        jbyteArray payload, jint flags,
+                                                                        jlong connection, jbyteArray payload,
+                                                                        jint flags,
                                                                         jlongArray out_command) {
     (void)cls;
     link_handle_t *handle = from(ptr);
-    if (!handle || !payload || flags < 0)
+    if (!handle || !payload || flags < 0 || connection < 0)
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     jsize length = (*env)->GetArrayLength(env, payload);
     jbyte *bytes = (*env)->GetByteArrayElements(env, payload, NULL);
@@ -220,7 +223,10 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkSend(JNIEnv 
         return CYRINX_STATUS_ERR_INTERNAL;
     uint64_t command = 0;
     cyrinx_abi_status_t status =
-        cyrinx_link_send(handle->link, (const uint8_t *)bytes, (size_t)length, (uint32_t)flags, &command);
+        connection == 0
+            ? cyrinx_link_send(handle->link, (const uint8_t *)bytes, (size_t)length, (uint32_t)flags, &command)
+            : cyrinx_link_send_on(handle->link, (uint64_t)connection, (const uint8_t *)bytes, (size_t)length,
+                                  (uint32_t)flags, &command);
     (*env)->ReleaseByteArrayElements(env, payload, bytes, JNI_ABORT);
     if (status == CYRINX_STATUS_OK && out_command && (*env)->GetArrayLength(env, out_command) >= 1) {
         jlong value = (jlong)command;
@@ -284,6 +290,25 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkPollEvent(JN
                             (jlong)e.value};
     (*env)->SetLongArrayRegion(env, out, 0, EVENT_LONGS, v);
     (*env)->SetByteArrayRegion(env, sha256, 0, 32, (const jbyte *)e.sha256);
+    return CYRINX_STATUS_OK;
+}
+
+/* out: transfer, connection, peer, peer wire id, length of the oldest received message. */
+JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkMailboxPeek(JNIEnv *env, jclass cls,
+                                                                               jlong ptr, jlongArray out) {
+    (void)cls;
+    link_handle_t *handle = from(ptr);
+    if (!handle || !out || (*env)->GetArrayLength(env, out) < MAILBOX_LONGS)
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    cyrinx_link_mailbox_entry_t entry = {0};
+    entry.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE;
+    entry.abi_version = CYRINX_LINK_ABI_VERSION;
+    cyrinx_abi_status_t status = cyrinx_link_mailbox_peek_entry(handle->link, &entry);
+    if (status != CYRINX_STATUS_OK)
+        return status;
+    jlong v[MAILBOX_LONGS] = {(jlong)entry.transfer, (jlong)entry.connection, (jlong)entry.peer,
+                              (jlong)entry.peer_wire_id, (jlong)entry.length};
+    (*env)->SetLongArrayRegion(env, out, 0, MAILBOX_LONGS, v);
     return CYRINX_STATUS_OK;
 }
 

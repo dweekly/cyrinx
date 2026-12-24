@@ -5,11 +5,11 @@ import Testing
 
 @testable import Cyrinx
 
-/// Desk profiles 11 to 15 and the clock-corrected receiver (docs/DESK_PROFILES.md): the views
+/// Desk profiles 11 to 16 and the clock-corrected receiver (docs/DESK_PROFILES.md): the views
 /// that hold them, their identity, a consumer built against the header from before receivers
 /// were named, and decoding through a synthetic desk channel with both receivers.
 @Suite struct CyrinxDeskProfileTests {
-    static let deskIDs = Array(UInt32(11)...15)
+    static let deskIDs = Array(UInt32(11)...16)
 
     static func deskProfile(_ id: UInt32) -> cyrinx_profile_v2_t? {
         var profile = C3V2.emptyProfile()
@@ -29,8 +29,8 @@ import Testing
     @Test func existingViewsKeepTheirCountsAndTheAllViewAddsTheDeskProfiles() throws {
         #expect(cyrinx_profile_get_count() == 5)
         #expect(cyrinx_profile_v2_get_count() == 10)
-        #expect(cyrinx_profile_v2_get_count_all() == 15)
-        for index in 0..<15 {
+        #expect(cyrinx_profile_v2_get_count_all() == 16)
+        for index in 0..<16 {
             var all = C3V2.emptyProfile()
             #expect(cyrinx_profile_v2_get_by_index_all(index, &all) == CYRINX_STATUS_OK)
             #expect(cyrinx_profile_v2_validate(&all) == CYRINX_STATUS_OK, "profile \(all.id)")
@@ -58,10 +58,10 @@ import Testing
             #expect(v1.status == CYRINX_STATUS_ERR_NOT_FOUND)
             #expect(v1.untouched)
         }
-        let pastEnd = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_index_all(15, C3V2.v2($0)) }
+        let pastEnd = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_index_all(16, C3V2.v2($0)) }
         #expect(pastEnd.status == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(pastEnd.untouched)
-        let unknown = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_id_all(16, C3V2.v2($0)) }
+        let unknown = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_id_all(17, C3V2.v2($0)) }
         #expect(unknown.status == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(unknown.untouched)
         let v1Header = C3V2.sentinel(bytes: 136, C3V2.Header(structSize: 136, version: 1)) {
@@ -73,7 +73,7 @@ import Testing
         #expect(cyrinx_profile_v2_get_by_index_all(0, nil) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
-    @Test func deskGeometriesAreTheLadderCells() throws {
+    @Test func deskGeometriesAreTheMeasuredOnes() throws {
         struct Cell {
             var modulation: cyrinx_modulation_t
             var highHz: Double
@@ -82,6 +82,7 @@ import Testing
             var blocks: Int
             var payloadBytes: Int
             var frameSamples: Int
+            var codeRate = CYRINX_CODE_RATE_1_2
         }
         var expected: [UInt32: Cell] = [:]
         expected[11] = Cell(
@@ -99,12 +100,15 @@ import Testing
         expected[15] = Cell(
             modulation: CYRINX_MODULATION_16QAM, highHz: 17000, cyclicPrefix: 8192, symbols: 10,
             blocks: 23, payloadBytes: 5888, frameSamples: 202_752)
+        expected[16] = Cell(
+            modulation: CYRINX_MODULATION_16QAM, highHz: 17000, cyclicPrefix: 4096, symbols: 15,
+            blocks: 47, payloadBytes: 12032, frameSamples: 215_040, codeRate: CYRINX_CODE_RATE_2_3)
         for id in Self.deskIDs {
             let profile = try #require(Self.deskProfile(id))
             let want = try #require(expected[id])
             let sizes = try #require(C3V2.sizes(profile))
             #expect(profile.modulation == want.modulation.rawValue, "profile \(id)")
-            #expect(profile.code_rate == CYRINX_CODE_RATE_1_2.rawValue)
+            #expect(profile.code_rate == want.codeRate.rawValue)
             #expect(profile.low_frequency_hz == 300 && profile.high_frequency_hz == want.highHz)
             #expect(profile.fft_size == 8192 && profile.cyclic_prefix == want.cyclicPrefix)
             #expect(profile.symbol_count == want.symbols && profile.pilot_every == 8)
@@ -221,10 +225,10 @@ import Testing
         #expect(try BatchPHY.Profile.registered().map(\.id) == [1, 2, 3, 4, 5])
         #expect(try BatchPHY.Profile.registeredIncludingScrambled().map(\.id) == Array(1...10))
         let all = try BatchPHY.Profile.allRegistered()
-        #expect(all.map(\.id) == Array(1...15))
+        #expect(all.map(\.id) == Array(1...16))
         #expect(all.prefix(10).allSatisfy { !$0.isClockCorrected && $0.receiver == 0 })
-        #expect(all.suffix(5).allSatisfy { $0.isClockCorrected && $0.isScrambled })
-        #expect(Set(all.map(\.identitySHA256)).count == 15)
+        #expect(all.suffix(6).allSatisfy { $0.isClockCorrected && $0.isScrambled })
+        #expect(Set(all.map(\.identitySHA256)).count == 16)
         let desk = try BatchPHY.Profile(id: 12)
         #expect(desk.receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1.rawValue)
         #expect(desk.payloadByteCount == 10752 && desk.frameSampleCount == 190_464)

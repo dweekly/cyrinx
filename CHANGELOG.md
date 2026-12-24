@@ -55,9 +55,9 @@ Experimental. The over-the-air results are from one desk in one room.
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
 - **An Android chat app to install and start by hand**, built by CI and
-  unpublished. It chats with a Mac in live mode; two Android phones can't chat
-  yet. Nothing listens or plays before the person taps "Chat by sound"
-  ([how](Apps/Chat/LIVE.md)).
+  unpublished. It chats with a Mac in live mode or, untried with this app so far,
+  with another Android phone. Nothing listens or plays before the person taps
+  "Chat by sound" ([how](Apps/Chat/LIVE.md)).
 - **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
   #255, #257, #258, #260). A pairing that could never carry a message is
   refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal

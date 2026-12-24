@@ -82,6 +82,17 @@ data class LinkEvent(
     }
 }
 
+/** A received message waiting for [LiveLink.claim], and where it came from. */
+data class LinkMailboxEntry(
+    val transfer: Long,
+    /** The connection it arrived on, which may have ended since. */
+    val connection: Long,
+    val peer: Long,
+    /** The sender's 4-byte id. Nothing proves who is using it. */
+    val peerWireId: Long,
+    val length: Int,
+)
+
 /** Settings of one link; zero or null selects the C default. */
 data class LinkConfig(
     val txProfile: Int,
@@ -175,10 +186,15 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
      *
      * Throws [CyrinxException] when the message is too long or the queue is full. Other refusals,
      * such as an empty message or no connection, arrive later as [LinkEvent.COMMAND_REJECTED].
+     *
+     * With [connection], the [LinkEvent.connection] of an active connection, the message goes out only
+     * on that one. If it has ended by the time [service] gets to the message, the message is refused,
+     * even when another device has connected since. Without it, the message goes to whoever is connected.
      */
-    fun send(payload: ByteArray, bestEffort: Boolean = false): Long {
+    fun send(payload: ByteArray, bestEffort: Boolean = false, connection: Long? = null): Long {
+        require(connection == null || connection > 0) { "connection ids start at 1" }
         val out = LongArray(1)
-        checkStatus(LinkNative.linkSend(handle, payload, if (bestEffort) 1 else 0, out), "link send")
+        checkStatus(LinkNative.linkSend(handle, connection ?: 0, payload, if (bestEffort) 1 else 0, out), "link send")
         return out[0]
     }
 
@@ -198,6 +214,19 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
             v[7], v[8], v[9].toInt(), v[10].toInt(), v[11], v[12], v[13], v[14], v[15], v[16], v[17], v[18],
             v[19], v[20], v[21], sha,
         )
+    }
+
+    /**
+     * The oldest received message still in the mailbox, or null when there is none. It finds a message
+     * even when the event that announced it was lost, so read the mailbox with this after each [service].
+     * Throws [CyrinxException] when the call failed.
+     */
+    fun mailboxPeek(): LinkMailboxEntry? {
+        val v = LongArray(LinkNative.MAILBOX_LONGS)
+        val status = LinkNative.linkMailboxPeek(handle, v)
+        if (status == CyrinxStatus.NOT_FOUND) return null
+        checkStatus(status, "link mailbox peek")
+        return LinkMailboxEntry(v[0], v[1], v[2], v[3], v[4].toInt())
     }
 
     /**
