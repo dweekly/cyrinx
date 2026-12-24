@@ -222,3 +222,24 @@ The streaming receiver delivered more than one frame for the one sent in 230 of 
 | 13 | hand 10 mm/s | 37/100 | 33/100 | 0/100 |
 | 14 | still | 96/100 | 93/100 | 87/100 |
 | 14 | hand 10 mm/s | 79/100 | 70/100 | 65/100 |
+
+### Whole frames in the random rooms, with one microphone and with two (SIMULATED)
+
+| Profile | Movement | One | Two | Lost by adding the second | Of |
+| --- | --- | --- | --- | --- | --- |
+| 11 | still | 93 | 100 | 0 | 100 |
+| 11 | hand 3 mm/s | 89 | 100 | 0 | 100 |
+| 11 | hand 10 mm/s | 58 | 99 | 0 | 100 |
+| 11 | hand 30 mm/s | 31 | 58 | 0 | 100 |
+| 12 | still | 68 | 95 | 0 | 100 |
+| 12 | hand 3 mm/s | 58 | 94 | 0 | 100 |
+| 12 | hand 10 mm/s | 33 | 67 | 0 | 100 |
+| 12 | hand 30 mm/s | 8 | 17 | 0 | 100 |
+| 13 | still | 78 | 98 | 0 | 100 |
+| 13 | hand 3 mm/s | 70 | 97 | 0 | 100 |
+| 13 | hand 10 mm/s | 37 | 72 | 0 | 100 |
+| 13 | hand 30 mm/s | 10 | 20 | 0 | 100 |
+| 14 | still | 96 | 100 | 0 | 100 |
+| 14 | hand 3 mm/s | 96 | 100 | 0 | 100 |
+| 14 | hand 10 mm/s | 79 | 100 | 0 | 100 |
+| 14 | hand 30 mm/s | 42 | 77 | 0 | 100 |

@@ -17,7 +17,8 @@ This adds two ways to test the modem without playing any sound.
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
   With everything still, the sturdiest desk setting got its whole four-second frame through in 96
   of the 100. With the microphone drifting as if held, that fell to 79 at 1 cm/s, 42 at 3 cm/s and
-  6 at 10 cm/s. The faster settings fell further.
+  6 at 10 cm/s. The faster settings fell further. A good second microphone recovered every room at
+  1 cm/s for that setting, and 77 of 100 at 3 cm/s.
 
 Neither says how a real phone in a real hand behaves. No retained recording has a moving device.
 
@@ -172,6 +173,23 @@ months older, but nothing was adjusted to make them agree.
 The sweeps contain some of the desk as well as the devices. Above about 20 kHz the Pixel to Mac
 sweep's own signal-to-noise estimate stops falling with frequency, so the strength there is doubtful.
 
+### With a second microphone
+
+A phone often has two microphones, and the desk decoder combines them. The same rooms were run with
+another one 14 cm away in a random direction, equally good and with its own separate noise. Whole
+frames of 100, with one microphone and with two (SIMULATED):
+
+| Profile | Still | Hand 3 mm/s | Hand 1 cm/s | Hand 3 cm/s |
+| --- | --- | --- | --- | --- |
+| 11 | 93 to 100 | 89 to 100 | 58 to 99 | 31 to 58 |
+| 12 | 68 to 95 | 58 to 94 | 33 to 67 | 8 to 17 |
+| 13 | 78 to 98 | 70 to 97 | 37 to 72 | 10 to 20 |
+| 14 | 96 to 100 | 96 to 100 | 79 to 100 | 42 to 77 |
+
+No frame that arrived whole with one microphone was lost by adding the second. This is close to a best
+case. A real second microphone may be weaker, muffled by a case or hand, or no second microphone at all:
+the Moto G's two channels carry the same signal, and the Mac's recording has one.
+
 ## Mistakes worth recording
 
 - The first version applied the clock offset by straight-line interpolation. At 40 ppm that adds an
@@ -191,6 +209,7 @@ sweep's own signal-to-noise estimate stops falling with frequency, so the streng
 .venv/bin/python -m pytest -q scratch/sim
 .venv/bin/python scratch/sim/study.py rooms /tmp/sim/rooms.jsonl
 .venv/bin/python scratch/sim/study.py devices /tmp/sim/devices.jsonl
+.venv/bin/python scratch/sim/study.py mics /tmp/sim/mics.jsonl
 .venv/bin/python scratch/sim/study.py report /tmp/sim
 .venv/bin/python scratch/sim/replay.py check <garage archive>/matrix-20261202/m1-20261202-210531 /tmp/sim/replay.jsonl
 ```
