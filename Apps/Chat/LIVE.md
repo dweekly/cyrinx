@@ -61,7 +61,8 @@ are unchanged. iOS runs the simulated transport only.
 | lifecycle `failed` | `clientFailed(reason)` |
 
 Received bytes are hostile: anything over 2,126 bytes, any decode error, a
-sender other than the connected peer, a repeated message id, an older
+sender other than the connected peer, the id of any message already in the
+conversation, an older
 sequence or one more than 1,024 ahead of the last is dropped and counted
 (diagnostics), never shown.
 
@@ -109,8 +110,9 @@ versions.
   counter; the Android rows take the wire sequence).
 - Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
   whose events were lost to a full link event queue stays in the mailbox.
-- Android: leaving the app (not rotating) ends the live session; relaunch to
-  start a new one.
+- Android: leaving the app (not rotating) for 10 seconds ends the live session,
+  or for 120 seconds when a card's "Add to contacts" opened the contacts app;
+  relaunch to start a new one.
 
 ## Running it
 

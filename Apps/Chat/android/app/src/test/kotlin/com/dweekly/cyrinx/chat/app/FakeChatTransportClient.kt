@@ -1,5 +1,6 @@
 package com.dweekly.cyrinx.chat.app
 
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatTransportClient
 import kotlinx.coroutines.flow.Flow
@@ -54,8 +55,12 @@ class FakeChatTransportClient : ChatTransportClient {
 
     override suspend fun disconnect() {}
 
-    override suspend fun send(body: String): String {
-        sentBodies.add(body)
+    /** Every content passed to [send], in call order. */
+    val sentContents: MutableList<ChatContent> = mutableListOf()
+
+    override suspend fun send(content: ChatContent): String {
+        sentContents.add(content)
+        sentBodies.add(content.textOrEmpty)
         return sendResult
     }
 

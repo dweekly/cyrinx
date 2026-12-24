@@ -147,7 +147,7 @@ struct CyrinxLinkShippedPairTests {
             "chatConfig(channels, seed, \(mac.tx), \(mac.rx), \(mac.secondRx))")
         try holds(
             "Apps/HIL/android/app/src/main/java/com/dweekly/cyrinxhil/LinkCommands.kt",
-            "LinkConfig(\(mac.tx), \(mac.rx), 1, seed * 2 + 2, secondRxProfile = \(mac.secondRx))")
+            "LinkConfig(\(mac.tx), \(mac.rx), 1, peerSeed, secondRxProfile = \(mac.secondRx))")
         // The bench script runs both ends on their own defaults.
         let script = try ShippedLinkEndpoint.text("scratch/garage/link_smoke.py")
         #expect(!script.contains("tx_profile") && !script.contains("rx_profile"))

@@ -38,6 +38,8 @@ internal object LinkNative {
 
     @JvmStatic external fun linkStop(handle: Long): Int
 
+    @JvmStatic external fun linkDisconnect(handle: Long): Int
+
     @JvmStatic external fun linkSend(handle: Long, payload: ByteArray, flags: Int, outCommand: LongArray): Int
 
     @JvmStatic external fun linkCancel(handle: Long, transfer: Long): Int

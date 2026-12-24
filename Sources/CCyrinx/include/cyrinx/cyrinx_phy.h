@@ -1,3 +1,6 @@
+/* Signal helpers and test stubs of the Cyrinx 1.x transport (cyrinx.h). The
+ * modulate and demodulate functions here are placeholders with repeatable
+ * output, not a modem. The working codec is cyrinx_batch.h / cyrinx_bulk.h. */
 #ifndef CYRINX_PHY_H
 #define CYRINX_PHY_H
 
@@ -43,15 +46,20 @@ CYRINX_API float cyrinx_estimate_cfo_hz(const cyrinx_complex_f32_t *first_peak,
                                         const cyrinx_complex_f32_t *second_peak, uint16_t zc_length,
                                         uint32_t sample_rate_hz);
 
-/* Dynamic CP selection hook for UX-driven channel shaping (e.g., cloth/mousepad path damping). */
+/* Choose a guard interval, in samples, from a measured echo spread: the spread
+ * plus 25 percent, then cut by a fifth when enable_sfbc_static_mode is set and
+ * phone_static is nonzero. The result is then kept between ofdm_cp_samples_min
+ * and ofdm_cp_samples_default (0 means 10 and 96), so it can be SHORTER than the
+ * measured spread: 3 ms at 48 kHz is 144 samples, and the usual default is 96.
+ * Returns the default when enable_dynamic_cp is 0. */
 CYRINX_API uint16_t cyrinx_select_cp_samples(const cyrinx_config_t *config, float measured_delay_spread_ms,
                                              uint8_t phone_static);
 
 /*
  * Deterministic PHY DSP stubs.
  *
- * These are not production waveform implementations; they provide stable, testable interfaces for
- * future vDSP-backed OFDM and D-CSS blocks while supporting golden-vector CI.
+ * These do not produce a transmittable waveform. They keep a stable interface that the
+ * golden-vector tests check.
  */
 CYRINX_API void cyrinx_phy_stub_default_config(cyrinx_phy_stub_mode_t mode,
                                                cyrinx_phy_stub_config_t *out_config);
