@@ -101,6 +101,11 @@ uint64_t session_issue_token(cyrinx_session_engine_t *session) {
     return ++session->next_token;
 }
 
+void session_begin_tx(cyrinx_session_engine_t *session) {
+    session->tx_token = session_issue_token(session);
+    session->heard_in_tx = 0;
+}
+
 uint64_t session_add_ticks(uint64_t now, uint64_t ticks) {
     uint64_t sum = now + ticks;
     return sum < now ? UINT64_MAX : sum;
@@ -556,6 +561,9 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     uint64_t until = session_add_ticks(
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
+    if (session->tx_token != 0 && until > session->heard_in_tx) {
+        session->heard_in_tx = until;
+    }
     session->greeted_by = 0;
     if (session->conn.floor_from != 0) {
         /* Perhaps the peer: leave room for the rest of its turn. Its own
@@ -726,7 +734,7 @@ static void discovery_pump(cyrinx_session_engine_t *session) {
     session->sent_nonce[1] = session->sent_nonce[0];
     session->sent_wire_id[0] = beacon.sender;
     session->sent_nonce[0] = beacon.nonce;
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_BEACON;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
