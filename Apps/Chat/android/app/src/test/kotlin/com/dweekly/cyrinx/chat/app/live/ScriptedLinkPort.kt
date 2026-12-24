@@ -16,6 +16,9 @@ class ScriptedLinkPort : LinkPort {
     val events = ArrayDeque<LinkEvent>()
     val mailbox = ArrayList<Pair<Long, ByteArray>>()
     val sent = ArrayList<Pair<Long, ByteArray>>()
+
+    /** The connection each of them names. */
+    val sentOn = ArrayList<Long>()
     val cancels = ArrayList<Long>()
     var nextCommand = 100L
     var sendOverride: LinkSendResult? = null
@@ -38,10 +41,11 @@ class ScriptedLinkPort : LinkPort {
         return true
     }
 
-    override fun send(payload: ByteArray): LinkSendResult {
+    override fun send(payload: ByteArray, connection: Long): LinkSendResult {
         sendOverride?.let { return it }
         nextCommand += 1
         sent += nextCommand to payload
+        sentOn += connection
         return LinkSendResult.Accepted(nextCommand)
     }
 
