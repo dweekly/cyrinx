@@ -240,6 +240,12 @@ other, both `receipt-confirmed`, 77.7 s of simulated audio in 13.3 s);
 granted"); a Release build refusing `stream_tx`. A signed Debug build for a
 device (`generic/platform=iOS`, team V83C69HYSQ, automatic signing) builds.
 
+Repeated on 2026-12-24 on f05570d (after merging `main` at b3c9e3a and the second
+review's fixes), same simulator model and iOS version, simulator audio routed to
+a silent virtual device: `roundtrip` passed with the same three-way SHA-256
+agreement; `selftest` passed (77.7 s simulated in 10.7 s); `session_probe`
+granted the same category, mode, rate and IO buffer.
+
 Not run: anything on a physical iPhone. On 2026-12-02 neither D15P (iPhone 15
 Pro Max, iOS 26.7.2) nor D17P (iPhone 17 Pro Max, iOS 27.2.1) enumerated on the
 Mac's USB bus (`ioreg` listed the two Android phones and no iPhone); `xcrun
