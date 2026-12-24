@@ -37,6 +37,10 @@ struct ChatContactTests {
         let bytes = try contact.encoded()
         #expect(bytes.count == 6)
         #expect(try ChatContact.decode(bytes).encoded() == bytes)
+        let text = ChatEnvelope(
+            messageId: Data(count: 16), senderId: Data([1]), sequence: 1, body: "\u{FEFF}hi")
+        let encoded = try ChatEnvelopeCodec.encode(text)
+        #expect(try ChatEnvelopeCodec.encode(ChatEnvelopeCodec.decode(encoded)) == encoded)
     }
 
     @Test("the vCard escapes the characters that have a meaning in one")

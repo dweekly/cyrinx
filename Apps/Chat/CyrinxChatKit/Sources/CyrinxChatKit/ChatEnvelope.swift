@@ -270,28 +270,12 @@ public enum ChatEnvelopeCodec {
         // Step 10: body bytes (ENVELOPE.md §2.10).
         let bodyBytes = try take(bodyLen)
 
-        // Step 11: the body by kind; a text needs strict UTF-8 validation
-        // (ENVELOPE.md §2.11). Foundation's
-        // `String(bytes:encoding:.utf8)` performs strict validation --
-        // overlong encodings, truncated multibyte sequences, and lone
-        // continuation/lead bytes are all rejected, returning `nil` -- as
-        // opposed to the standard library's `String(decoding:as:)`, which
-        // *repairs* invalid input with U+FFFD rather than failing. This
-        // choice was verified empirically against all three invalid-UTF-8
-        // golden-vector shapes (0xFF lead byte, truncated multibyte,
-        // overlong 2-byte encoding) before being relied on here; see the
-        // C3-28 spec-stage report for the probe. `String(validating:as:)`
-        // (Swift 6 stdlib) would be the more obvious choice but requires
-        // macOS 15+ / iOS 18+, newer than this package's macOS 13 / iOS 17
-        // floor (Package.swift, matching the repository root's minimums).
+        // Step 11: the body by kind (ENVELOPE.md §2.11).
         let content: ChatContent
         if kind == ChatEnvelope.kindContact {
             content = .contact(try ChatContact.decode(bodyBytes))
         } else {
-            guard let text = String(bytes: bodyBytes, encoding: .utf8) else {
-                throw ChatEnvelopeError.invalidUtf8
-            }
-            content = .text(text)
+            content = .text(try strictUTF8(bodyBytes))
         }
 
         // Step 12: no trailing bytes (ENVELOPE.md §2.12).
@@ -305,4 +289,15 @@ public enum ChatEnvelopeCodec {
             content: content
         )
     }
+}
+
+/// Strict UTF-8 decoding that keeps every scalar. `String(decoding:as:)` replaces invalid input with
+/// U+FFFD instead of failing, so the result is accepted only when its bytes are the input's.
+/// Foundation's `String(bytes:encoding: .utf8)` is strict too, but some versions drop a leading byte
+/// order mark, and the value would then encode to other bytes than it came from (seen on Linux,
+/// 2026-12-24). `String(validating:as:)` needs macOS 15 and iOS 18.
+func strictUTF8(_ bytes: some Collection<UInt8>) throws -> String {
+    let text = String(decoding: bytes, as: UTF8.self)
+    guard text.utf8.elementsEqual(bytes) else { throw ChatEnvelopeError.invalidUtf8 }
+    return text
 }

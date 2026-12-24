@@ -92,9 +92,7 @@ public struct ChatContact: Equatable, Sendable {
             guard length > 0 else { throw ChatEnvelopeError.malformed }
             position += 2
             guard bytes.count - position >= length else { throw ChatEnvelopeError.truncated }
-            guard let value = String(bytes: bytes[position..<(position + length)], encoding: .utf8) else {
-                throw ChatEnvelopeError.invalidUtf8
-            }
+            let value = try strictUTF8(bytes[position..<(position + length)])
             guard isSingleLine(value) else { throw ChatEnvelopeError.malformed }
             values[field, default: []].append(value)
             position += length
