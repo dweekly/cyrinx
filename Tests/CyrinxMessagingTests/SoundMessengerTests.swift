@@ -68,11 +68,13 @@ private final class ScriptedSound: MessengerSound, @unchecked Sendable {
     func problem() -> String? { trouble }
 }
 
+/// The time limits only catch a hang. Under a sanitizer, with the whole package's tests running at once, one of
+/// these took 213 s on a hosted Mac.
 @Suite("SoundMessenger: two joined messengers, simulated")
 struct SoundMessengerPairTests {
     @Test(
         "Messages arrive both ways, each with one outcome, and stopping ends the events",
-        .timeLimit(.minutes(5)))
+        .timeLimit(.minutes(10)))
     func exchange() async throws {
         let (a, b) = SoundMessenger.pair()
         let (atA, atB) = (Reader(a), Reader(b))
@@ -103,7 +105,7 @@ struct SoundMessengerPairTests {
     }
 
     @Test(
-        "Two devices of the same kind hear each other", .timeLimit(.minutes(5)),
+        "Two devices of the same kind hear each other", .timeLimit(.minutes(10)),
         arguments: [SoundMessenger.Configuration.Device.computer, .phone])
     func sameKind(device: SoundMessenger.Configuration.Device) async throws {
         let air = JoinedAir()
@@ -120,7 +122,7 @@ struct SoundMessengerPairTests {
         await b.stop(goodbyeWithin: 0)
     }
 
-    @Test("A device that stops right after a message arrived still confirms it", .timeLimit(.minutes(5)))
+    @Test("A device that stops right after a message arrived still confirms it", .timeLimit(.minutes(10)))
     func owedReceipt() async throws {
         let (a, b) = SoundMessenger.pair()
         let (atA, atB) = (Reader(a), Reader(b))
@@ -136,7 +138,7 @@ struct SoundMessengerPairTests {
         #expect(await atA.task.value.last == .stopped)
     }
 
-    @Test("Bad messages are refused at once, and a given-up one ends", .timeLimit(.minutes(5)))
+    @Test("Bad messages are refused at once, and a given-up one ends", .timeLimit(.minutes(10)))
     func refusals() async throws {
         let (a, b) = SoundMessenger.pair(maxMessageBytes: 100)
         let atA = Reader(a)
@@ -166,7 +168,7 @@ struct SoundMessengerPairTests {
         _ = await atB.task.value
     }
 
-    @Test("Letting go of a messenger ends its events", .timeLimit(.minutes(1)))
+    @Test("Letting go of a messenger ends its events", .timeLimit(.minutes(10)))
     func lettingGo() async throws {
         weak var link: JoinedAir?
         let id = SoundMessenger.SendID()
