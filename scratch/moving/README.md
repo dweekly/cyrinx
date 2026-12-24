@@ -51,19 +51,25 @@ keeps the usual receiver's blocks. The library's version also chooses what to fo
 
 ## Simulated rooms
 
-**Rooms held back from development.** The thread that owns the simulator ran 725117a on 48 rooms (384 frames) that nobody
-working on this receiver had seen, with a microphone that wanders as if held in a hand. Whole frames, then share of blocks:
+**Rooms held back from development.** The thread that owns the simulator ran the library's version (06c7f311) on 48 rooms that
+nobody working on this receiver had seen. The rooms are drawn from the same ranges as the ones used in development, so this shows
+that the gain is not tuned to particular rooms, not that it holds in real ones. Whole frames of 48, usual receiver to this one,
+and this one's share of blocks:
 
-| RMS speed | Profile 14 (QPSK): usual | this | Profile 12 (16-QAM): usual | this |
+| RMS speed | Profile 14, one microphone | two | Profile 12, one microphone | two |
 |---:|---:|---:|---:|---:|
-| still | 45 (99%) | 48 (100%) | 29 (82%) | 43 (93%) |
-| 1 cm/s | 34 (83%) | 48 (100%) | 10 (34%) | 30 (78%) |
-| 3 cm/s | 13 (41%) | 39 (89%) | 0 (9%) | 11 (38%) |
-| 10 cm/s | 0 (3%) | 16 (47%) | 0 (0%) | 0 (0%) |
+| still | 48 to 48 (100%) | 48 to 48 (100%) | 34 to 41 (93%) | 43 to 48 (100%) |
+| 1 cm/s | 39 to 48 (100%) | 48 to 48 (100%) | 19 to 39 (87%) | 31 to 46 (100%) |
+| 3 cm/s | 21 to 45 (98%) | 36 to 48 (100%) | 1 to 17 (50%) | 5 to 34 (82%) |
+| 10 cm/s | 1 to 24 (54%) | 2 to 34 (77%) | 0 to 1 (5%) | 0 to 2 (13%) |
+| held in a hand | 23 to 48 (100%) | 43 to 48 (100%) | 9 to 37 (85%) | 13 to 46 (99%) |
 
-No block passed its check with wrong contents. One frame came out worse than usual, 9 blocks to 0, in a room where
-something blocks the direct sound. Keeping the usual receiver's blocks and trying
-without step 1 came out of that.
+The second microphone is 14 cm away and shares the late echoes; its noise is separate. "Held in a hand" moves as measured for ten
+people holding a phone to take a photo (arXiv 2111.13738, section 4), extended from two seconds to a whole frame; walking or
+gesturing will be worse. Through a measured phone speaker and Mac microphone, profile 14 with one microphone went from 42, 34, 19,
+1 and 19 to 47, 48, 41, 18 and 45. In all 1,296 frames no block passed its check with wrong contents, and none had fewer blocks than
+with the usual receiver. A frame the usual receiver did not finish took 3.7 s of CPU on average with one microphone and 6.8 s with
+two, at most 13.2 and 18.5 s, on a cloud server running four at once.
 
 **The library's version**, on the 24 rooms used in development (seeds 36 to 59 of `scratch/sim/study.py`), so not a clean
 test. Whole frames:
@@ -89,8 +95,10 @@ ones 10 cm apart share some of both at low frequencies.
 A frame it had to work on took 4 s on average on one core of a busy 2.1 GHz server, and 2 s on an M4; the frame itself lasts
 3 to 4 s.
 
-At 10 cm/s most frames still fail. In four rooms checked with the true channel given, 16-QAM failed there even so, because
-tones leak into each other within a symbol. That needs shorter symbols or a receiver that undoes the leakage.
+**What still limits it** is knowing the room, not noise. Given the true channel, one number per tone and symbol, 16-QAM frames at
+3 cm/s decoded whole or nearly so in five of eight rooms (39 to 42 of 42 blocks) where this receiver read all in two and nothing in
+three; the other three rooms were too noisy. Undoing the leakage between tones as well added only a few blocks. Tried without gain: letting
+the tap powers follow the estimate from round to round, and a second look at each symbol through a later window.
 
 A device carried along an arc at a steady speed, 12 rooms (seeds 6 to 17, used in development), profile 14, both receivers
 including the wide clock search, measured with 66e171b:
