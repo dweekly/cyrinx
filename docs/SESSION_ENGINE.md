@@ -284,7 +284,13 @@ zero). Connection ids are unique within an epoch.
   timeout. With nothing to send, the
   first grant waits `lbt_guard_ticks` (or `idle_poll_ticks` if that is
   shorter), so that an application told of the connection just now can send
-  first. A responder that refused the timing takes
+  first. For the same reason a responder that bundles
+  ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Bundles") waits as long before
+  its first transmission after the connection became active, unless it already
+  has a message, is in the middle of receiving a longer one, or its lease has no
+  room to spare. In simulation, with both
+  applications sending at once on being connected, that took the mean time from
+  start to both receipts from 14.9 to 11.3 seconds. A responder that refused the timing takes
   no grant. An idle grant lends just enough for a return (the next whole lease
   unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
@@ -299,8 +305,8 @@ zero). Connection ids are unique within an epoch.
   texts, governs what this endpoint does; nothing is negotiated, so set it on
   both. After a return that said nothing is waiting, a
   responder that is then given a message does not wait for the next grant. From
-  half a `turn_latency_ticks` after that return has ended, if nothing else was
-  heard, it sends the short text at once, and nothing with it, not even an
+  half a `turn_latency_ticks` after that return has ended, if nothing was
+  heard since it began, it sends the short text at once, and nothing with it, not even an
   acknowledgement it owes. For anything else, and for a text with only one
   round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
