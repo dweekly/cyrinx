@@ -573,12 +573,21 @@ static void finish_active(cyrinx_stream_tx_t *tx, uint64_t at, bool completed) {
     }
 }
 
+/* Whether a message whose lead-in began `silence` samples before now began too late. */
+static bool starts_late(const tx_slot *slot, uint64_t now, const _Atomic uint64_t *other, uint64_t silence) {
+    if (slot->start_by == 0) {
+        return false;
+    }
+    uint64_t heard = other != NULL ? atomic_load_explicit(other, memory_order_acquire) : 0;
+    return (heard > now ? heard : now) > slot->start_by + silence;
+}
+
 cyrinx_abi_status_t cyrinx_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, size_t sample_count) {
-    return cyrinx_internal_stream_tx_render(tx, out, sample_count, 0);
+    return cyrinx_internal_stream_tx_render(tx, out, sample_count, 0, NULL);
 }
 
 cyrinx_abi_status_t cyrinx_internal_stream_tx_render(cyrinx_stream_tx_t *tx, float *out, size_t sample_count,
-                                                     uint64_t ahead) {
+                                                     uint64_t offset, const _Atomic uint64_t *other) {
     if (tx == NULL || (out == NULL && sample_count != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -646,7 +655,7 @@ cyrinx_abi_status_t cyrinx_internal_stream_tx_render(cyrinx_stream_tx_t *tx, flo
             slot->pre_samples = (uint32_t)tx->pre_len;
             tx->was_idle = false;
             atomic_store_explicit(&tx->active_message, slot->seq + 1, memory_order_relaxed);
-            if (slot->start_by != 0 && clock + i + ahead > slot->start_by) {
+            if (starts_late(slot, clock + i + offset, other, 0)) {
                 finish_active(tx, clock + i, false); /* too late to begin */
                 continue;
             }
@@ -677,6 +686,10 @@ cyrinx_abi_status_t cyrinx_internal_stream_tx_render(cyrinx_stream_tx_t *tx, flo
             state = CYRINX_STREAM_TX_RENDER_FRAME;
             if (room == 0) {
                 break;
+            }
+            if (tx->pos == 0 && starts_late(slot, clock + i + offset, other, tx->pre_len)) {
+                finish_active(tx, clock + i, false); /* stalled during the silence */
+                continue;
             }
             if (tx->pos == 0) {
                 slot->first_index = clock + i;

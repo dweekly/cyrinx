@@ -486,13 +486,6 @@ cyrinx_abi_status_t cyrinx_link_declare_gap(cyrinx_link_t *link, uint64_t missin
     return status;
 }
 
-/* How far the link's clock, the later of capture and render, is ahead of a
- * render position. */
-static uint64_t capture_lead(const cyrinx_link_t *link, uint64_t position) {
-    uint64_t captured = atomic_load_explicit(&link->captured, memory_order_relaxed);
-    return captured > position ? captured - position : 0;
-}
-
 cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t sample_count) {
     if (link == NULL || (out == NULL && sample_count != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
@@ -508,10 +501,14 @@ cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t s
             /* An MFSK control frame is armed: it owns the output until its
              * last sample (or a cancellation) and the transmitter is idle. */
             bool late = false;
+            if (link->ctl_pos <= link->cfg.lead_in_samples && link->ctl_start_by != 0) {
+                /* Nothing but silence has played: may the frame still start? */
+                uint64_t captured = atomic_load_explicit(&link->captured, memory_order_acquire);
+                uint64_t now = captured > pos + done ? captured : pos + done;
+                late = now > link->ctl_start_by + link->ctl_pos;
+            }
             if (link->ctl_pos == 0) {
                 link->ctl_first = pos + done;
-                late = link->ctl_start_by != 0 &&
-                       pos + done + capture_lead(link, pos + done) > link->ctl_start_by;
             }
             if (link->ctl_pos == 0 && !late) {
                 atomic_store_explicit(&link->ctl_first_pub, pos + done + 1u, memory_order_release);
@@ -533,9 +530,8 @@ cyrinx_abi_status_t cyrinx_link_render(cyrinx_link_t *link, float *out, size_t s
             }
             continue;
         }
-        uint64_t ahead =
-            capture_lead(link, pos + done) + atomic_load_explicit(&link->ctl_total, memory_order_relaxed);
-        (void)cyrinx_internal_stream_tx_render(link->tx, out + done, left, ahead);
+        uint64_t offset = atomic_load_explicit(&link->ctl_total, memory_order_relaxed);
+        (void)cyrinx_internal_stream_tx_render(link->tx, out + done, left, offset, &link->captured);
         done = sample_count;
     }
     atomic_store_explicit(&link->rendered, pos + sample_count, memory_order_release);

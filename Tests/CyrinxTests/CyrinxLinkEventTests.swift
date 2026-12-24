@@ -244,8 +244,8 @@ extension CyrinxLinkEventTests {
 
     @Test(
         "A frame handed to the transmitter in time does not start after the turn is over",
-        arguments: [CYRINX_LINK_BEARER_FRAME, CYRINX_LINK_BEARER_MFSK])
-    func lateStartIsDropped(bearer: UInt32) throws {
+        arguments: [CYRINX_LINK_BEARER_FRAME, CYRINX_LINK_BEARER_MFSK], [false, true])
+    func lateStartIsDropped(bearer: UInt32, silenceBegan: Bool) throws {
         let pair = try makeLinkPair(
             seed: 11, configureA: { $0.bearer = bearer }, configureB: { $0.bearer = bearer })
         try #require(Self.connect(pair))
@@ -255,6 +255,7 @@ extension CyrinxLinkEventTests {
         // The responder's worker has just handed over a return; the speaker has not begun it.
         let sent = responder.snapshot().transmissions
         try #require(pair.run(seconds: 60) { responder.snapshot().transmissions > sent })
+        if silenceBegan { pair.step() }  // 20 ms of the 100 ms of silence before the frame
         responder.stalled = true
         responder.speakerStalled = true
         pair.run(seconds: 45)
@@ -262,9 +263,10 @@ extension CyrinxLinkEventTests {
         responder.speakerStalled = false
         pair.run(seconds: 5)
         #expect(!responder.rendered[start...].contains { $0 != 0 })
-        // The engine is told and answers a later grant.
+        // The engine is told, and its answer to a later grant is played.
         responder.stalled = false
-        #expect(pair.run(seconds: 60) { responder.snapshot().transmissions > sent + 1 })
+        let resumed = responder.rendered.count
+        #expect(pair.run(seconds: 60) { responder.rendered[resumed...].suffix(960).contains { $0 != 0 } })
     }
 
     @Test("A responder whose worker stalled sends its close in the next turn, not in the initiator's")

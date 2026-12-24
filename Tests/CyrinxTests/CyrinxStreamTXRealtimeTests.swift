@@ -53,7 +53,8 @@ import Testing
     static let permittedCalls = Set(
         ("memcpy memset atomic_load_explicit atomic_store_explicit atomic_fetch_add_explicit "
             + "atomic_compare_exchange_strong_explicit finish_active cyrinx_stream_tx_render sizeof "
-            + "cyrinx_internal_stream_tx_render if for while switch return").split(separator: " ").map(
+            + "cyrinx_internal_stream_tx_render starts_late if for while switch return").split(separator: " ")
+            .map(
                 String.init))
 
     /// Identifiers used as calls in C source, with comments removed. A call through a
