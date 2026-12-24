@@ -224,7 +224,25 @@ The measured channels were cut 5 ms before their strongest arrival
 to 9.1 ms earlier, 0.78 to 1.3 times as strong, was therefore missing from every
 run logged above. None of the four phone-to-Mac channels showed one. The harness
 now keeps 50 ms (`acquire.CHANNEL_PRE_TAP_MS`), so a rerun will not reproduce run
-4's measured Mac-to-phone rows. It has not been rerun, and whether the decision
-would change is unknown. Comparison 2 used the same channels for development; its
+4's measured Mac-to-phone rows. Comparison 2 used the same channels for development; its
 scoring channels are estimated separately, with about 21 ms kept before the main
 tap.
+
+**Rerun, `run-20261224T075353Z`** (commit `6a06b6c`, 12 workers, Apple M4 Mac,
+296 s): **the decision does not change.** MFSK is selected at step 4 again and
+every E1 to E5 outcome is the same.
+
+No required cell went from pass to fail. One went from fail to pass: MFSK in
+`measured-rotated-run1-m2p-att0`, where the 99% beacon time went from 6.15 to
+4.92 s against a limit of 5 s, so it only just passes. MFSK passes 9 of 30
+required cells against 8. Its beacons over all required cells went from 1305 to
+1284 of 3000, with changes in both directions: at 2.5 ft, run 2 at 20 dB
+attenuation went from 2 to 50 of 100, while run 1 at 0 dB went from 69 to 52. No
+D-CSS trial changed, no synthetic cell changed, and false acquisitions stayed at
+zero.
+
+Trial records in three phone-to-Mac cells also changed, with one more beacon
+delivered. Why, and why the 2.5 ft run 1 cells got worse, was not investigated.
+The rerun used macOS and Python 3.15.2 where run 4 used Linux and Python 3.12.3,
+and the old code was not rerun beside it, so a platform effect is not fully
+excluded.

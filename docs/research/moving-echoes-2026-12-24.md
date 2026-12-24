@@ -137,8 +137,10 @@ sweeps does.
 
 Channels now keep 50 ms. Decay readings still use 5 ms, which matches the C measurement code.
 The C3-11 bearer spike used the cropped channels, and comparison 2 used them for development
-but not for scoring. Neither was rerun, and whether C3-11's decision would change is unknown;
-both carry a note.
+but not for scoring. C3-11 was rerun with the fix, and its decision did not change: MFSK is
+still selected. Individual Mac-to-phone cells moved both ways
+([run log](../../scratch/spikes/bootstrap_bearer_c3_11/results/RUNS.md)). Comparison 2 was not
+rerun.
 
 ## What to do next
 
