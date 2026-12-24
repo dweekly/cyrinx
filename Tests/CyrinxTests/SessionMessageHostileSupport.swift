@@ -82,7 +82,7 @@ private func bigEndianBytes(_ value: UInt64, _ count: Int) -> [UInt8] {
 func makeAnnounce(
     tag: UInt32, id: UInt16, length: Int, segment: UInt8 = 248, digest: [UInt8], reliable: Bool = false
 ) -> [UInt8] {
-    var bytes: [UInt8] = [0x17] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
+    var bytes: [UInt8] = [0x27] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
     bytes +=
         bigEndianBytes(UInt64(length) | (reliable ? 0x80_0000 : 0), 3) + [segment] + Array(digest.prefix(4))
     let crc = sessionCRC16([0, 0] + bytes)
@@ -95,7 +95,7 @@ func makeAnnounce(
 func makeAck(
     tag: UInt32, id: UInt16, digest: [UInt8], flags: UInt8, start: UInt16 = 0, bitmap: [UInt8] = []
 ) -> [UInt8] {
-    var bytes: [UInt8] = [0x18] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
+    var bytes: [UInt8] = [0x28] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
     bytes += Array(digest.prefix(2)) + [flags] + bigEndianBytes(UInt64(start), 2) + bitmap
     let crc = sessionCRC16([0, 0] + bytes)
     return bytes + [UInt8(crc >> 8), UInt8(crc & 0xFF)]
@@ -111,7 +111,7 @@ func digestPrefix(_ bytes: [UInt8]) -> [UInt8] {
 /// One data block: type 9, association u24, message id u16, index u16, then
 /// the segment, padded to `blockBytes` with 0x5A.
 func makeBlock(tag: UInt32, id: UInt16, index: UInt16, segment: [UInt8], blockBytes: Int = 256) -> [UInt8] {
-    var bytes: [UInt8] = [0x19] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
+    var bytes: [UInt8] = [0x29] + bigEndianBytes(UInt64(tag), 3) + bigEndianBytes(UInt64(id), 2)
     bytes += bigEndianBytes(UInt64(index), 2) + segment
     return bytes + [UInt8](repeating: 0x5A, count: max(0, blockBytes - bytes.count))
 }

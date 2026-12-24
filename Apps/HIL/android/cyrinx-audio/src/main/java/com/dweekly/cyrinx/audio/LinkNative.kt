@@ -14,6 +14,7 @@ internal object LinkNative {
         bearer: Int,
         txProfile: Int,
         rxProfile: Int,
+        secondRxProfile: Int,
         channels: Int,
         geometry: Int,
         seed: Long,

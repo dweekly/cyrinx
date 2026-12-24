@@ -91,6 +91,8 @@ data class LinkConfig(
     val bearerMfsk: Boolean = false,
     val geometry: Int = 0,
     val maxMessageBytes: Int = 32768,
+    /** A second profile to listen for, or 0 for none. */
+    val secondRxProfile: Int = 0,
 )
 
 /** What the audio threads need of a link: [LiveLink] in production, a fake in tests. */
@@ -143,7 +145,8 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
         val out = LongArray(1)
         checkStatus(
             LinkNative.linkCreate(
-                if (config.bearerMfsk) 2 else 1, config.txProfile, config.rxProfile, config.channels,
+                if (config.bearerMfsk) 2 else 1, config.txProfile, config.rxProfile,
+                config.secondRxProfile, config.channels,
                 config.geometry, config.seed, config.maxMessageBytes, out,
             ),
             "link create",

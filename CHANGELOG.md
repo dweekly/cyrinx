@@ -5,7 +5,8 @@ by date. Forward-looking work lives in [ROADMAP.md](ROADMAP.md). The repository
 has public v1.0.0 and v2.0.0 releases; intervening research milestones remain
 date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
-commands or content hashes.
+commands or content hashes. Newer entries wait in [changelog.d](changelog.d/README.md),
+one file each, until a release collects them here.
 
 ## Unreleased — live messages between devices, 2026-12-02 to 2026-12-24
 
@@ -44,6 +45,12 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Contact cards in the chat apps**, on macOS, iOS and Android, checked by
   shared test files and in simulation. Not yet sent over the air
   ([format](Apps/Chat/ENVELOPE.md)).
+- **Connecting without needless waits.** The first message follows the
+  acceptance at once, where 3 to 6 seconds of silence and an empty turn came
+  first, and a lone greeting is answered at once. In simulation a short text
+  each way between two phones, from the start of both to the second receipt,
+  takes 53 seconds instead of 72 (means of 10 and 20 runs, all completed). Not
+  yet tried over the air (PR #289).
 - **Small pictures in the chat apps**, with progress, stop and going on after a
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).
@@ -75,6 +82,12 @@ Experimental. The over-the-air results are from one desk in one room.
   a bulk frame, wait a whole frame for it, and miss a real one. A 40-byte message
   each way with 240 ms tones takes 52 s in simulation instead of 77 s.
   Simulation only ([link](docs/LIVE_LINK.md)).
+- **Devices of the same kind can connect** (PR #277, issue #230): the live link
+  can listen for two sound formats at once, and the Mac chat, `cyrinx-air-link`,
+  the Android chat and the Android `link` command now listen for both that Macs
+  and phones send. Before, two Macs or two phones never heard each other. Two
+  phones then passed 7 of 8 timed attempts; two Macs are untested over the air.
+  No wire change ([rules](docs/LIVE_LINK.md)).
 - **An experimental receiver that follows changing echoes**, off unless a
   program asks for it. It takes over when the usual one leaves a frame
   unfinished. On 546 recorded frames, with no device moved on purpose, it read
