@@ -169,6 +169,32 @@ import Testing
         }
     }
 
+    /// A steady tone as strong as the signal does not pass for motion. The first frequency is a carrier
+    /// whose two training signs differ, the case that misled an unweighted estimate.
+    @Test func compactFrameIgnoresASteadyTone() throws {
+        for frequency in [2_085.94, 3_000.0, 6_500.0] {
+            var outcome = Outcome()
+            for seed in 0..<4 {
+                outcome.add(
+                    try Self.trial(
+                        geometry: CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass: CYRINX_CONTROL_CLASS_BEACON,
+                        snr: 20, seed: UInt64(seed) + UInt64(frequency),
+                        channel: { samples in
+                            let power = samples.reduce(0.0) { $0 + Double($1) * Double($1) }
+                            let frame = Control.frameSamples(
+                                CYRINX_CONTROL_GEOMETRY_COMPACT, CYRINX_CONTROL_CLASS_BEACON)!
+                            let amplitude = (2 * power / Double(frame)).squareRoot()
+                            return samples.indices.map {
+                                let phase = 2 * Double.pi * frequency * Double($0) / 48_000
+                                return samples[$0] + Float(amplitude * sin(phase))
+                            }
+                        }))
+            }
+            Self.report("tone \(frequency)Hz", CYRINX_CONTROL_GEOMETRY_COMPACT, outcome)
+            #expect(outcome.delivered == 4, "\(frequency) Hz")
+        }
+    }
+
     /// A unit direct path plus an exponentially decaying Gaussian tail whose energy decays by
     /// 10 dB in `t10Ms`, scaled so the direct-to-reverberant energy ratio is `drr` dB, cut where it
     /// has decayed by 26 dB.

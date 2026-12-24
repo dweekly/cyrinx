@@ -201,16 +201,15 @@ static void training_estimates(compact_work_t *w, cyrinx_rfft_plan *plan, const 
     }
 }
 
-/* How well the second estimate, moved `delay` samples earlier, agrees with the first. */
+/* How well the second estimate, moved `delay` samples earlier, agrees with the first. work->re and
+ * work->im hold the weighted products that training_slip makes. */
 static double slip_agreement(const compact_work_t *w, double delay) {
     const double step = COMPACT_TWO_PI * delay / (double)COMPACT_FFT;
     double c = cos(step * COMPACT_FIRST_BIN), d = sin(step * COMPACT_FIRST_BIN);
     const double sc = cos(step), sd = sin(step);
     double sum = 0.0;
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
-        const double zr = w->channel_re[k] * w->first_re[k] + w->channel_im[k] * w->first_im[k];
-        const double zi = w->channel_im[k] * w->first_re[k] - w->channel_re[k] * w->first_im[k];
-        sum += zr * c - zi * d;
+        sum += w->re[k] * c - w->im[k] * d;
         const double next = c * sc - d * sd;
         d = c * sd + d * sc;
         c = next;
@@ -218,15 +217,28 @@ static double slip_agreement(const compact_work_t *w, double delay) {
     return sum;
 }
 
-/* How many samples late the second training symbol arrived, from -MAX_SLIP to MAX_SLIP. */
-static double training_slip(const compact_work_t *w) {
+/* How many samples late the second training symbol arrived, from -MAX_SLIP to MAX_SLIP. Each carrier's
+ * say is bounded, so that a steady tone on a few of them cannot pass for motion. */
+static double training_slip(compact_work_t *w) {
+    double mean = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        w->re[k] = w->channel_re[k] * w->first_re[k] + w->channel_im[k] * w->first_im[k];
+        w->im[k] = w->channel_im[k] * w->first_re[k] - w->channel_re[k] * w->first_im[k];
+        mean += log(hypot(w->re[k], w->im[k]) + 1e-30);
+    }
+    mean = exp(mean / (double)COMPACT_CARRIERS); /* the geometric mean: a few strong ones hardly move it */
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double weight = 1.0 / (hypot(w->re[k], w->im[k]) + mean);
+        w->re[k] *= weight;
+        w->im[k] *= weight;
+    }
     double best = 0.0;
     double score = slip_agreement(w, 0.0);
     for (double step = 0.25; step > 0.01; step *= 0.25) {
         const double middle = best;
         const double reach = step == 0.25 ? MAX_SLIP : 4.0 * step;
         for (double delay = middle - reach; delay <= middle + reach; delay += step) {
-            const double v = slip_agreement(w, delay);
+            const double v = fabs(delay) <= MAX_SLIP ? slip_agreement(w, delay) : -INFINITY;
             if (v > score) {
                 score = v;
                 best = delay;
@@ -237,7 +249,8 @@ static double training_slip(const compact_work_t *w) {
 }
 
 /* Read the frame's symbols as if they had arrived at the nominal rate. The delay is 0 at the middle of
- * the first training symbol's window and grows by `slip` samples a symbol. */
+ * the first training symbol's window and grows by `slip` samples a symbol. The frame's own samples go on
+ * for COMPACT_BACKOFF beyond `count`, and a late frame needs them. */
 static void remove_slip(compact_work_t *w, const float *symbols, uint32_t count, double slip) {
     const double origin = (double)COMPACT_PREFIX + 0.5 * (double)COMPACT_FFT;
     for (uint32_t n = 0; n < count; ++n) {
@@ -247,7 +260,7 @@ static void remove_slip(compact_work_t *w, const float *symbols, uint32_t count,
         double sum = 0.0;
         for (int j = 1 - RESAMPLE_HALF; j <= RESAMPLE_HALF; ++j) {
             const double i = whole + (double)j;
-            if (i < 0.0 || i >= (double)count) {
+            if (i < 0.0 || i >= (double)(count + COMPACT_BACKOFF)) {
                 continue; /* less than a guard's worth, at the ends only */
             }
             const double d = frac - (double)j;
