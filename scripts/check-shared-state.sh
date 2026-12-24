@@ -13,15 +13,13 @@
 # To add an entry to `allowed`, say here why it is safe:
 #   g_crc32_table, g_crc32_ready, g_crc32_init_lock  a table filled once, under the lock, before an
 #                  atomic flag says it is ready
-#   last_reply_ms  NOT safe: sessions share one reply timer. Kept only until that is fixed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$(uname)" = Linux ] || { echo "$0 runs on Linux only" >&2; exit 2; }
 
 allowed='cyrinx_bulk.o g_crc32_init_lock
 cyrinx_bulk.o g_crc32_ready
-cyrinx_bulk.o g_crc32_table
-cyrinx.o cyrinx_ingest_frame.last_reply_ms'
+cyrinx_bulk.o g_crc32_table'
 stateful='asctime|ctime|drand48|gmtime|lgamma|lgammaf|localtime|rand|random|setlocale|srand|strerror|strtok'
 
 work="$(mktemp -d)"
