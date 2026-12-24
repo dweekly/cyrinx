@@ -37,8 +37,8 @@ import kotlinx.coroutines.withContext
  * Before you use it:
  * - **Anyone in earshot can receive what you send, and nothing proves who sent what you receive.**
  *   Nothing is encrypted. Check what arrives, and ask the person before you save or open it.
- * - People hear it, and it is slow: expect a minute or so to connect, and 30 seconds or more for a
- *   message.
+ * - People hear it, and it takes time: usually under half a minute to connect, then a few seconds
+ *   for a short text (up to about 230 bytes) and 10 seconds or more for anything longer.
  * - It needs Android 9. Ask the person for `RECORD_AUDIO` before [start]; the library adds it to your
  *   manifest.
  * - Android takes the microphone away from an app that has left the screen, so call [stop] then.
