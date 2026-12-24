@@ -37,6 +37,14 @@ object ChatTestTags {
     const val CONTACT_SEND_BUTTON: String = "chat.contactSendButton"
     const val CONTACT_CARD: String = "chat.contactCard"
     const val CONTACT_SAVE_BUTTON: String = "chat.contactSaveButton"
+
+    /** Pictures: the composer's button, a picture in the message list, what is said about it, and the
+     * buttons that stop it or go on with it. */
+    const val PICTURE_BUTTON: String = "chat.pictureButton"
+    const val PICTURE_ROW: String = "chat.pictureRow"
+    const val PICTURE_STATUS: String = "chat.pictureStatus"
+    const val PICTURE_STOP_BUTTON: String = "chat.pictureStopButton"
+    const val PICTURE_CONTINUE_BUTTON: String = "chat.pictureContinueButton"
 }
 
 /**

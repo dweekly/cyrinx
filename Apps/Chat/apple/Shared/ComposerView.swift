@@ -36,6 +36,7 @@ struct ComposerView: View {
             .disabled(!canSend)
             .accessibilityIdentifier(ChatAccessibilityID.contactButton)
             .accessibilityLabel("Send your contact card")
+            PictureButton(model: model, canSend: canSend)
             TextField("Message", text: $text, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...5)

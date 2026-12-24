@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -46,6 +47,10 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
     var composerText by rememberSaveable { mutableStateOf("") }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
 
+    val pictureActions =
+        remember(viewModel) {
+            PictureActions(viewModel::cancelPicture, viewModel::resumePicture, viewModel::sendPictureToCurrentPeer)
+        }
     val showingConversation = uiState.connection !is ChatConnectionState.Disconnected
     val canSend = uiState.connection is ChatConnectionState.Connected || uiState.connection is ChatConnectionState.Degraded
 
@@ -103,6 +108,8 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                 MessageList(
                     messages = uiState.messages,
                     gapNotices = uiState.messageGapNotices,
+                    pictures = uiState.pictureRows,
+                    pictureActions = pictureActions,
                     modifier = Modifier.weight(1f),
                     onOpeningContacts = viewModel::onOpeningSystemScreen,
                 )
@@ -115,6 +122,9 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                         composerText = ""
                     },
                     onSendContact = viewModel::sendContact,
+                    onOpeningPicker = viewModel::onOpeningSystemScreen,
+                    pictureRecipient = { viewModel.pictureRecipient },
+                    onSendPicture = viewModel::sendPicture,
                 )
             } else {
                 PeerBrowser(

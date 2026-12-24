@@ -113,15 +113,22 @@ final class FakeWire: Sendable {
     struct State {
         var input: AudioDeviceDescription?
         var output: AudioDeviceDescription?
-        var interrupted = false
+        var interruption = StreamAudioInterruption.none
         var failStart = false
         /// The bridge while IO runs; nil when stopped.
         var bridgeAddress: Int?
         /// The bridge notices go to; kept while stopped, as a session observer outlives IO.
         var noticeAddress: Int?
         var starts = 0
+        /// Starts tried, refused ones included.
+        var attempts = 0
         var stops = 0
+        var relinquishes = 0
+        /// Notice bits the device posts from inside `stop()`, as a session observer might while
+        /// the link shuts down.
+        var postOnStop: UInt32 = 0
         var lastRoute: StreamAudioRoute?
+        var latency: StreamAudioLatency?
     }
 
     let state: OSAllocatedUnfairLock<State>
@@ -155,17 +162,21 @@ final class FakeAudioDevice: StreamAudioDevice {
     func defaultOutput() throws(StreamAudioError) -> AudioDeviceDescription? {
         wire.state.withLock { $0.output }
     }
-    var isInterrupted: Bool { wire.state.withLock { $0.interrupted } }
+    var interruption: StreamAudioInterruption { wire.state.withLock { $0.interruption } }
+    func latency() -> StreamAudioLatency? { wire.state.withLock { $0.latency } }
+    func relinquish() { wire.state.withLock { $0.relinquishes += 1 } }
 
     func start(bridge: OpaquePointer, route: StreamAudioRoute, input: Bool, output: Bool)
         throws(StreamAudioError)
     {
         let address = Int(bitPattern: bridge)
         let refuse = wire.state.withLock { state -> Bool in
+            state.attempts += 1
             if state.failStart { return true }
             state.bridgeAddress = address
             state.noticeAddress = address
             state.starts += 1
+            state.interruption = .none
             state.lastRoute = route
             return false
         }
@@ -173,10 +184,12 @@ final class FakeAudioDevice: StreamAudioDevice {
     }
 
     func stop() {
-        wire.state.withLock {
-            $0.stops += 1
-            $0.bridgeAddress = nil
+        let bits = wire.state.withLock { state -> UInt32 in
+            state.stops += 1
+            state.bridgeAddress = nil
+            return state.postOnStop
         }
+        if bits != 0 { wire.post(bits) }
     }
 }
 
@@ -218,4 +231,18 @@ final class OutputBox: Sendable {
     private let lock = OSAllocatedUnfairLock<[[Float]]>(initialState: [])
     func set(_ value: [[Float]]) { lock.withLock { $0 = value } }
     func get() -> [[Float]] { lock.withLock { $0 } }
+}
+
+/// A count one thread updates and another polls.
+final class LatestCount: Sendable {
+    private let count = OSAllocatedUnfairLock(initialState: UInt64(0))
+    func set(_ value: UInt64) { count.withLock { $0 = value } }
+    func get() -> UInt64 { count.withLock { $0 } }
+}
+
+/// A flag one thread sets once and another polls.
+final class Atomicish: Sendable {
+    private let flag = OSAllocatedUnfairLock(initialState: false)
+    func set() { flag.withLock { $0 = true } }
+    func get() -> Bool { flag.withLock { $0 } }
 }

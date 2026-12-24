@@ -24,6 +24,12 @@ EARLY = 0.025          # seconds of reflections taken from the image sources
 TAIL_RATE = 4000       # later arrivals per second
 STEP = 0.0004          # metres the microphone may move between impulse responses
 ARC = 0.3              # metres: radius of the `arc` movement
+# A phone held at a viewfinder by ten people: Chugunov et al., arXiv 2111.13738, and its supplement, table 1.
+# In-plane, by length of recording (s): median furthest distance (mm), and the share over 5 mm and over 3 mm.
+HELD_MEASURED = {2.0: (5.75, 0.59, 0.84), 1.0: (4.02, 0.37, 0.66), 0.5: (2.62, 0.18, 0.43), 0.25: (1.50, 0.06, 0.19)}
+# These reproduce it: root-mean-square speed (m/s), seconds over which the direction is gradually forgotten, and the
+# spread between people (standard deviation of the log of their speed), kept between SPREAD_ENDS deviations.
+HELD_SPEED, HELD_MEMORY, HELD_SPREAD, SPREAD_ENDS = 0.0165, 0.04, 0.8, (-2.0, 1.0)
 TAPS, PHASES = 48, 512
 PHONE = 0.14           # metres between the two microphones, about a phone's length
 BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
@@ -39,8 +45,8 @@ class Room:
     rt60: float            # seconds
     source: tuple
     mic: tuple             # where the microphone is as the frame starts
-    motion: str = "still"  # still, line, arc (steady speed on a 30 cm circle) or hand (smooth wandering)
-    speed: float = 0.0     # m/s; for `hand`, root mean square
+    motion: str = "still"  # still, line, arc (steady speed on a 30 cm circle), hand (smooth wandering) or held
+    speed: float = 0.0     # m/s root mean square for `hand`, and for `held` before each person's own factor
     directivity_db: float = 0.0  # how much weaker the speaker drives the reflections than the direct sound
     blocked_db: float = 0.0      # loss on the direct sound from something in the way
     noise: str = "white"
@@ -75,11 +81,19 @@ def track(room, t):
         begin = np.arctan2(*(-inward)[::-1])
         turn = begin + rng.choice((-1.0, 1.0)) * room.speed / ARC * np.maximum(t, 0.0)
         return ARC * np.stack([np.cos(turn) - np.cos(begin), np.sin(turn) - np.sin(begin), 0 * t], axis=1)
-    if room.motion != "hand":
+    speed = room.speed
+    if room.motion == "held":
+        people = _rng(room, 36).normal(size=100)
+        speed *= np.exp(HELD_SPREAD * people[(people > SPREAD_ENDS[0]) & (people < SPREAD_ENDS[1])][0])
+        # Drawn from the spectrum of a velocity that is forgotten exponentially, up to 12 Hz
+        corner = 1 / (2 * np.pi * HELD_MEMORY)
+        hz = corner * np.tan(rng.uniform(0, np.arctan(12 / corner), (64, 3)))
+    elif room.motion == "hand":
+        hz = rng.uniform(0.2, 3.0, (8, 3))  # smooth wandering, slower than about three cycles a second
+    else:
         raise ValueError(room.motion)
-    hz = rng.uniform(0.2, 3.0, (8, 3))  # smooth wandering, slower than about three cycles a second
-    phase = rng.uniform(0, 2 * np.pi, (8, 3))
-    weight = room.speed * np.sqrt(2.0 / (8 * 3))  # each sinusoid's peak speed
+    phase = rng.uniform(0, 2 * np.pi, hz.shape)
+    weight = speed * np.sqrt(2.0 / hz.size)  # each sinusoid's peak speed
     w = 2 * np.pi * hz
     swing = np.sin(w * np.maximum(t, 0.0)[:, None, None] + phase) - np.sin(phase)
     return np.sum(weight / w * swing, axis=1)

@@ -49,6 +49,9 @@ struct ConversationView: View {
                             case .messageGapNotice(let notice):
                                 MessageGapNoticeRowView(notice: notice)
                                     .id(row.id)
+                            case .picture(let picture):
+                                PictureRowView(row: picture, model: model)
+                                    .id(row.id)
                             }
                         }
                     }

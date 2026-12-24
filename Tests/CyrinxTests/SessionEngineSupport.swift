@@ -228,18 +228,3 @@ struct TestRandom {
 
     mutating func below(_ bound: UInt64) -> UInt64 { bound == 0 ? 0 : next() % bound }
 }
-
-extension Tag {
-    /// Runs over hundreds or thousands of seeds. `CYRINX_TEST_SEED_LIMIT`
-    /// caps their seed count (scripts/test-sanitizers.sh sets it).
-    @Tag static var manySeeds: Self
-}
-
-/// The seeds a many-seed test runs: 1...full, or fewer when the environment
-/// caps them (the sanitizer script does, and says so). A test that simulates audio for each seed
-/// costs far more than one that exchanges messages, so it runs a tenth of the cap.
-func testSeeds(_ full: UInt64, simulatingAudio: Bool = false) -> ClosedRange<UInt64> {
-    guard let limit = ProcessInfo.processInfo.environment["CYRINX_TEST_SEED_LIMIT"].flatMap(UInt64.init)
-    else { return 1...full }
-    return 1...max(1, min(full, simulatingAudio ? limit / 10 : limit))
-}
