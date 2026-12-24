@@ -157,8 +157,9 @@ fi
 # How many Swift Testing tests must run: a file compiled out by `#if`, or a suite the filter
 # misses, would otherwise go unnoticed.
 expected="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -c '@Test')"
-# The older XCTest tests are all in the Apple-only files.
-expected_xctest="$(for file in $files; do cat "Tests/CyrinxTests/$file"; done | grep -cE '^ *func test' || true)"
+# The same for the older XCTest tests, counted only in the files that import XCTest.
+expected_xctest="$(cd Tests/CyrinxTests && { grep -lx 'import XCTest' $files || true; } |
+    xargs cat /dev/null | grep -cE '^ *func test' || true)"
 
 optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
