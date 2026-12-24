@@ -95,7 +95,7 @@ How each engine interaction is carried out:
 |---|---|---|
 | Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
 | Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
-| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one thread of the caller's choosing |
+| Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one call at a time. They may come from different threads if a lock, or a Swift actor, orders them |
 | Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
 
 Time is the sample clock: the larger of the frames captured (gaps included) and
@@ -212,7 +212,7 @@ change and a caller built earlier selects no second profile.
 |---|---|---|
 | Mac chat, `cyrinx-air-link` | 12 | 14 and 12 |
 | Android chat, the Android `link` command | 14 | 12 and 14 |
-| the iOS `link` command (not on `main` yet) | 14 | 12; the second is a follow-up |
+| the iOS `link` command | 14 | 12 and 14 |
 
 Nothing on the air says which profile a frame uses, and nothing about the
 frames changed. Profiles 11 to 15 start with the same chirp, so both receivers

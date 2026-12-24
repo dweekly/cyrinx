@@ -8,6 +8,7 @@ let appleOnlyTests = [
     "BatchPHYConcurrencyTests.swift",
     "BatchPHYScrambledTests.swift",
     "BatchPHYTests.swift",
+    "CyrinxAcousticCalibrationTests.swift",
     "CyrinxAcousticPHYTests.swift",
     "CyrinxAudioResamplerTests.swift",
     "CyrinxAudioStubTests.swift",
@@ -117,6 +118,8 @@ let package = Package(
     products: [
         .library(name: "CCyrinx", targets: ["CCyrinx"]),
         .library(name: "Cyrinx", targets: ["Cyrinx"]),
+        // Experimental: messages by sound for an app (docs/MESSAGING.md).
+        .library(name: "CyrinxMessaging", targets: ["CyrinxMessaging"]),
         .executable(name: "cyrinx-example-loopback", targets: ["ExampleLoopback"]),
         .executable(name: "cyrinx-example-multiplex", targets: ["ExampleMultiplex"]),
         .executable(name: "cyrinx-example-large-payload", targets: ["ExampleLargePayload"]),
@@ -160,6 +163,11 @@ let package = Package(
             name: "Cyrinx",
             dependencies: ["CCyrinx", "CCyrinxAudioBridge"],
             path: "Sources/Cyrinx"
+        ),
+        .target(
+            name: "CyrinxMessaging",
+            dependencies: ["CCyrinx", .target(name: "Cyrinx", condition: .when(platforms: [.macOS]))],
+            path: "Sources/CyrinxMessaging"
         ),
         .executableTarget(
             name: "ExampleLoopback",
@@ -296,6 +304,11 @@ let package = Package(
             path: "Tests/CyrinxTests",
             exclude: excludedTests,
             sources: compiledTests
+        ),
+        .testTarget(
+            name: "CyrinxMessagingTests",
+            dependencies: ["CyrinxMessaging", "CCyrinx"],
+            path: "Tests/CyrinxMessagingTests"
         )
     ]
 )

@@ -3,6 +3,11 @@
 **Every modem number here is SIMULATED** (`simulated:synthetic`). A failure is a lead to
 check on hardware. A pass is not evidence that the modem works in a room.
 
+The rows were run again later the same day, after the [dead-tone change](dead-tones-2026-12-24.md) to the
+receiver. The net change was small: one more of 2,100 movement conditions arrived whole, and 7 more of 1,344
+timing conditions at the shipped setting. The tables below are from before it; the new ones are in
+[`scratch/sim/results/tables.md`](../../scratch/sim/results/tables.md).
+
 ## In plain English
 
 When a phone moves, the paths that sound takes to it change length. This note asks what that

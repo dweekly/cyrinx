@@ -76,6 +76,7 @@ struct cyrinx_audio_bridge {
     _Atomic uint32_t routing;
     _Atomic uint32_t break_requested;
     _Atomic uint32_t notices;
+    _Atomic uint32_t overloads; /* overload notices not yet taken */
     _Atomic uint32_t active_calls;
     _Atomic uint64_t counters[C_COUNT];
     anchor_slot_t capture_anchor;
@@ -186,6 +187,7 @@ cyrinx_audio_bridge_t *cyrinx_audio_bridge_create(uint32_t scratch_frames) {
     atomic_init(&bridge->routing, 1u);
     atomic_init(&bridge->break_requested, 0);
     atomic_init(&bridge->notices, 0);
+    atomic_init(&bridge->overloads, 0);
     atomic_init(&bridge->active_calls, 0);
     for (int i = 0; i < C_COUNT; i++)
         atomic_init(&bridge->counters[i], 0);
@@ -319,12 +321,18 @@ void cyrinx_audio_bridge_request_break(cyrinx_audio_bridge_t *bridge) {
 }
 
 void cyrinx_audio_bridge_post_notice(cyrinx_audio_bridge_t *bridge, uint32_t bits) {
+    if (bits & CYRINX_AUDIO_BRIDGE_NOTICE_OVERLOAD)
+        atomic_fetch_add_explicit(&bridge->overloads, 1u, memory_order_relaxed);
     atomic_fetch_or_explicit(&bridge->notices, bits, memory_order_acq_rel);
     bump(bridge, C_NOTICES_POSTED, 1);
 }
 
 uint32_t cyrinx_audio_bridge_take_notices(cyrinx_audio_bridge_t *bridge) {
     return atomic_exchange_explicit(&bridge->notices, 0u, memory_order_acq_rel);
+}
+
+uint32_t cyrinx_audio_bridge_take_overloads(cyrinx_audio_bridge_t *bridge) {
+    return atomic_exchange_explicit(&bridge->overloads, 0u, memory_order_relaxed);
 }
 
 int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *bridge, cyrinx_audio_bridge_timing_t *out) {
@@ -340,6 +348,10 @@ int cyrinx_audio_bridge_timing(const cyrinx_audio_bridge_t *bridge, cyrinx_audio
 void cyrinx_audio_bridge_reset_timing(cyrinx_audio_bridge_t *bridge) {
     anchor_reset(&bridge->capture_anchor);
     anchor_reset(&bridge->render_anchor);
+}
+
+void cyrinx_audio_bridge_forget_device_time(cyrinx_audio_bridge_t *bridge) {
+    bridge->has_expected_time = 0;
 }
 
 uint32_t cyrinx_audio_bridge_active_calls(const cyrinx_audio_bridge_t *bridge) {
@@ -429,6 +441,7 @@ int cyrinx_audio_bridge_capture_timed(cyrinx_audio_bridge_t *bridge, const float
         if (bridge->capture_started) {
             bridge->missing_frames += jumped + frames;
             bump(bridge, C_CAPTURE_DISARMED_FRAMES, frames);
+            result = frames > 0;
         }
         goto done;
     }

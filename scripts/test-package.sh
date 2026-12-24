@@ -43,6 +43,8 @@ else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple")"
 fi
+# The messaging library's own test target runs everywhere, whatever Package.swift's lists hold.
+files+=$'\n'../CyrinxMessagingTests/SoundMessengerTests.swift
 # shellcheck disable=SC2086 # one word per file
 counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
 read -r swift_testing xctest <<<"$counts"
@@ -60,8 +62,10 @@ flags=(-Xcc -O2 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 swift build --product cyrinxPackageTests "${flags[@]}"
 swift test --skip-build "${flags[@]}" --xunit-output "$logs/xunit/TEST-root.xml" 2>&1 | tee "$log"
 
-if ! grep -q "Test run with $swift_testing tests" "$log"; then
-    echo "expected $swift_testing Swift Testing tests to run (@Test in Tests/CyrinxTests)" >&2
+# One line for each test target, or one for all.
+ran="$(sed -nE 's/.*Test run with ([0-9]+) tests.*/\1/p' "$log" | awk '{ sum += $1 } END { print sum + 0 }')"
+if [ "$ran" -ne "$swift_testing" ]; then
+    echo "expected $swift_testing Swift Testing tests to run (@Test in Tests), found $ran" >&2
     exit 1
 fi
 # Swift Testing counts a skipped test as run.

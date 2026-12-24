@@ -50,10 +50,12 @@ def guard_ratio_db(ir, noise_power, guard_ms, sr):
     if g >= len(energy):
         return None
     csum = np.concatenate([[0.0], np.cumsum(energy)])
-    inside = (csum[g:] - csum[:-g]).max()
-    total = csum[-1]
+    start = int(np.argmax(csum[g:] - csum[:-g]))
+    # Summed directly: taken as total - inside, a quiet echo after a strong tap is lost to rounding.
+    inside = energy[start:start + g].sum()
+    outside = energy[:start].sum() + energy[start + g:].sum()
     inside_c = inside - noise_power * g
-    outside_c = (total - inside) - noise_power * (len(energy) - g)
+    outside_c = outside - noise_power * (len(energy) - g)
     if inside_c <= 0 or outside_c <= 0:
         return None
     return float(10 * np.log10(inside_c / outside_c))
