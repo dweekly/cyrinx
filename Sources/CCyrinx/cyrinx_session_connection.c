@@ -563,6 +563,14 @@ static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t
     conn->deadline = session_add_ticks(session->now, session->link_timeout_ticks);
 }
 
+/* An application learns of the connection when we do. Before this endpoint's
+ * first transmission on it, a moment's wait lets a message the application
+ * sends in answer go along, instead of waiting for the next turn. */
+static uint64_t first_moment(const cyrinx_session_engine_t *session) {
+    return session->lbt_guard_ticks < session->idle_poll_ticks ? session->lbt_guard_ticks
+                                                               : session->idle_poll_ticks;
+}
+
 static void receive_accept(cyrinx_session_engine_t *session, const session_assoc_t *accept) {
     session_connection_t *conn = &session->conn;
     if (!session_connection_live(session) || conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING ||
@@ -597,11 +605,8 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
                         ? session->now
                         : session_add_ticks(conn->last_request_done, remote_window(session));
     conn->hold_until = hold > session->now ? hold : session->now;
-    /* The first grant confirms the association. A moment before it lets the
-     * application, told of the connection just now, put a message first. */
-    uint64_t moment = session->lbt_guard_ticks < session->idle_poll_ticks ? session->lbt_guard_ticks
-                                                                          : session->idle_poll_ticks;
-    uint64_t first = session_add_ticks(session->now, moment);
+    /* The first grant confirms the association. */
+    uint64_t first = session_add_ticks(session->now, first_moment(session));
     conn->next_poll_at = conn->hold_until > first ? conn->hold_until : first;
     /* A message may go before the responder ever held a turn: its
      * announcement confirms the association as a grant would. */
@@ -651,10 +656,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         uint64_t lease = (uint64_t)turn->arg * SESSION_WIRE_LEASE_UNIT;
         conn->lease_end = session_add_ticks(
             session->now, lease < session->turn_lease_ticks ? lease : session->turn_lease_ticks);
-        if (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING) {
-            conn->accept_pending = false; /* the initiator heard our acceptance */
-            set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
-        }
+        session_connection_confirm(session); /* the initiator heard our acceptance */
         session_transfer_turn_started(session);
         return;
     }
@@ -703,6 +705,10 @@ void session_connection_confirm(cyrinx_session_engine_t *session) {
         return;
     }
     conn->accept_pending = false;
+    /* Only bundled can a message go along with the receipt. */
+    if ((session->association_flags & CYRINX_SESSION_BUNDLE) != 0) {
+        conn->hold_until = session_add_ticks(session->now, first_moment(session));
+    }
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
 }
 
@@ -835,7 +841,7 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     uint8_t number = type == SESSION_WIRE_ASSOC_REQUEST ? (uint8_t)conn->attempts : conn->answered;
     session_assoc_t assoc = {
         type, false, number, session->local_wire_id, conn->peer_wire_id, conn->association, units};
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
     uint64_t start_by = 0;
@@ -878,7 +884,7 @@ static void write_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t a
 }
 
 static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_t arg, uint8_t sequence) {
-    session->tx_token = session_issue_token(session);
+    session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     uint64_t start_by = session_start_by(session, session->control_airtime_ticks);
     cyrinx_session_effect_t *effect =
@@ -1080,12 +1086,13 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
            session_transfer_pending(session);
 }
 
-/* `wait` from now, or later when sound is still being heard: as channel_heard
- * puts it off, by one answer after that sound. */
+/* `wait` from now, when our own frame has just gone out, or later when sound was
+ * heard while it did: as channel_heard puts it off, by one answer after that
+ * sound. What was heard before our frame is over. */
 static uint64_t floor_after(const cyrinx_session_engine_t *session, uint64_t wait) {
     uint64_t from = session_add_ticks(session->now, wait);
-    uint64_t quiet = session->busy_until > session->now
-                         ? session_add_ticks(session->busy_until, session_answer_ticks(session))
+    uint64_t quiet = session->heard_in_tx > session->now
+                         ? session_add_ticks(session->heard_in_tx, session_answer_ticks(session))
                          : 0u;
     return quiet > from ? quiet : from;
 }
@@ -1167,6 +1174,11 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         conn->turn = CYRINX_SESSION_TURN_REMOTE;
         transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
         return;
+    }
+    if (session->now < conn->hold_until && !session_transfer_queued(session) &&
+        conn->lease_end >= session_add_ticks(conn->hold_until,
+                                             session->control_airtime_ticks + session->text_airtime_ticks)) {
+        return; /* first_moment, if a bundle still fits after it */
     }
     /* Messages fit in what is left of the lease after the return. */
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
@@ -1381,6 +1393,8 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
          * armed: a stale callback at that tick transmits nothing. */
         deadline = earliest(deadline, conn->close_after);
+    } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && session->now < conn->hold_until) {
+        deadline = earliest(deadline, conn->hold_until);
     }
     if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->floor_from != 0 && idle &&
         !conn->close_pending && session_transfer_pending(session)) {
