@@ -1107,7 +1107,7 @@ successful masked mode remains labeled cover-dependent.
 **Maturity:** BENCH-SPIKE, in `scratch/sim/`. Not on the library critical path;
 it exists to screen candidates for ranks 8–11 before hardware time is spent.
 The replay of one garage session agreed with the real result on whether a frame
-worked in 59 of 60 informative cases, with still devices, and was poor at how many
+worked in 57 to 59 of 60 informative cases (depending on the crop), with still devices, and was poor at how many
 blocks arrive on marginal links
 ([rooms and replay, 2026-12-24](docs/research/simulated-rooms-2026-12-24.md)).
 Synthetic echoes and random rooms

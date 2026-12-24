@@ -10,7 +10,8 @@ This adds two ways to test the modem without playing any sound.
 - **Replaying a room we measured.** In one garage session on 2026-12-02, each device played a test
   sweep and a set of modem frames to the others. From the sweep and the room's background noise
   alone, the replay predicts which frames should get through, and the real frames say whether it
-  was right. It agreed on 59 of the 60 cases that carry information. It is good at "does this
+  was right. It agreed on 59 of the 60 cases that carry information (57 when a review cropped both
+  kinds of recording alike). It is good at "does this
   work here", and poor at "how much gets through" when a link is on the edge.
 - **Rooms made up at random.** A hundred rooms of different sizes and echo, with five kinds of
   noise and a microphone that sits still or moves. Nothing has checked these against a real room.
@@ -62,6 +63,22 @@ Simulated / real share of blocks, two microphones where the receiver has two dif
 The one wrong verdict is Mac to Pixel on the first microphone alone, profile 13: 88% simulated,
 100% real. The clock offsets agree with each other: the two directions of each pair cancel to
 within 0.4 ppm, and Moto to Pixel is 21.27 ppm where the other two pairs imply 21.43.
+
+### What a review found
+
+An outside review (Astra 6.3) and follow-up runs on the same recording found:
+
+- **Simulated frames were given more silence around them than real ones** (14,400 samples before the
+  frame against 3,072). With the same crop, 57 of 60 distinct rows agree, not 59, and the average
+  error in blocks is unchanged (6.2 against 6.3 points). The committed code still has the longer
+  lead-in, so that it reproduces the table above.
+- **Chance explains much of the error on marginal links.** Real frames were decoded again with added
+  noise 30 dB below the room's own, six times each. Pixel to Moto on profile 11 gave 17, 3, 0, 12,
+  19 and 0 blocks of 21; the untouched recording gave 3. One count on a weak link means little.
+- **Chance does not explain all of it.** Pixel to Moto on profile 12 stayed at 15 to 19 of 42 where
+  the simulation gives 0 to 4, and Moto to Mac on profile 13 still looks too hopeful in simulation.
+- **The response is cut above 21.5 kHz, but profiles 11 to 13 reach 23 kHz.** About 14% of the power
+  received from Mac to Moto is up there. Removing it from the Mac's real frames changed no verdict.
 
 ### What it can and cannot be used for
 
