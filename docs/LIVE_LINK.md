@@ -224,23 +224,23 @@ Share is CPU time over the length of the audio.
 
 | Phone | Frame heard | One format | Both formats |
 |---|---|---|---|
-| Pixel 7a | 12 | 174 ms, 3.5% | 203 ms, 4.1% |
-| Pixel 7a | 14 | 117 ms, 2.2% | 362 ms, 6.9% |
-| Moto G (2026) | 12 | 329 ms, 6.6% | 395 ms, 8.0% |
-| Moto G (2026) | 14 | 236 ms, 4.5% | 720 ms, 13.8% |
+| Pixel 7a | 12 | 96 ms, 1.9% | 123 ms, 2.5% |
+| Pixel 7a | 14 | 79 ms, 1.5% | 213 ms, 4.1% |
+| Moto G (2026) | 12 | 202 ms, 4.1% | 271 ms, 5.5% |
+| Moto G (2026) | 14 | 176 ms, 3.4% | 459 ms, 8.8% |
 
 A frame of profile 14 costs more because the receiver for the shorter profile 12
 is due first and decodes it in vain. A frame of 12 is read before the receiver
 for 14 is due, so that one only looks for chirps.
 
-- **Memory:** the link's own contexts grow from 3.4 to 6.4 MB, and the program's
-  peak from about 30 to 35 MB.
-- **Held on the four slow cores:** at most 28% of real time for one format and
-  55% for both (Moto, profile 14).
+- **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
+  peak from about 26 to 30 MB.
+- **Held on the four slow cores:** at most 16% of real time for one format and
+  34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes
   as frames of their own, and that costs far more than a second format does. On
-  the Moto, frames of 12 took 94.6% of real time with one format and 95.7% with
-  both; frames of 14 took 63.1% and 72.1%. The cost for one format is not new.
+  the Moto, frames of 12 took 51.9% of real time with one format and 53.3% with
+  both; frames of 14 took 40.3% and 45.8%. The cost for one format is not new.
 - No run lost a sample.
 
 With the frame bearer a 13-byte receipt costs a whole 4-second frame. That is
