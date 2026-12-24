@@ -11,17 +11,18 @@ the link's real progress: queued, then transmitting while its frames play
 it holds exactly those bytes, or failed with a reason.
 
 One chat message each way has crossed the air, between the Mac chat client and
-each of two Android phones, on one desk on 2026-12-01. That was an earlier
-version of this code on a branch, before the link used its present protocol,
-and the Mac side ran without its window
-([record](../../docs/LAUNCH_PUSH_2026-11-30.md)). The chat apps have not been
-run over the air since the code merged. The link under them has: see
+each of two Android phones, on one desk on 2026-12-01. Two earlier runs failed
+because Android stopped the chat app while the phone was locked. That was an
+earlier version of this code on a branch, before the link used its present
+protocol, and the Mac side ran without its window
+([record](../../docs/LAUNCH_PUSH_2026-11-30.md)). No run of the current chat apps
+over the air is recorded. The link under them has been run: see
 [the cold-start study](../../docs/research/cold-start-matrix-2026-12-02.md).
 The tests here use no sound: a scripted fake link, and two real C links joined
 in one process.
 
-The apps use the repository's C code directly. Building them on a packaged SDK
-is a later step of the 3.0 plan (C3-31, after C3-27).
+The apps build the repository's C code from source. Building them on a packaged
+library instead is planned for 3.0.
 
 ## What is connected
 

@@ -26,15 +26,18 @@ plays or records the sound.
 It has worked over real air, on one desk. On 2026-12-02 a Mac, a Pixel 7a and a
 Moto G, in pairs, ran 30 attempts from idle with the code then on `main`. In 23,
 both devices got the other's short text and a receipt within 90 seconds. It is
-slow: the median receipt took about 70 seconds. The Mac with the Pixel at about half volume
-passed only 1 of 5, and two phones needed a setting chosen by hand
+slow: the median receipt took about 70 seconds. The Mac with the Pixel at about
+half volume passed only 1 of 5, and the two phones needed a setting chosen by
+hand to reach each other
 ([cold-start study](research/cold-start-matrix-2026-12-02.md)).
 
-The recovery behavior is shown in simulation only. Two links joined by a
-simulated acoustic channel still deliver reliably when one block of every
-frame is damaged, report partial delivery in best-effort mode, and give the
-same bytes every time for the same seed. Nothing here is qualified for general
-use: no second room, iPhone, pair of Macs or moving device has been tried.
+Recovery from losses is shown in simulation only. With two links joined by a
+simulated acoustic channel, the message still arrived whole when the test marked
+one part of every data frame as damaged after decoding; with retries turned off,
+the link reported an incomplete delivery. Repeating a run with the same settings
+gives identical results. Nothing here is qualified for general use: this
+project's records show no test of this link in a second room, on an iPhone,
+between two Macs or with a moving device.
 
 ## What is connected to what
 
@@ -327,18 +330,23 @@ Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`
   two Android phones, in all three pairs: 14 of 15 attempts within 90 seconds at
   the volume as found and 9 of 15 at about half volume, failures counted
   ([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
-  The phone pair had both ends set to profile 14 by hand; on the default
-  settings two phones cannot reach each other (issue #230).
-- With the MFSK control bearer instead of whole frames, 0 of 20 attempts passed
-  on the same desk. The Mac rarely heard the phones.
+  Mac with Pixel at half volume passed only 1 of 5. The phone pair had both
+  ends set by hand to receive the format they send (profile 14); two phones on
+  their defaults listen for a format neither sends (issue #230). The Mac was
+  busy with other work, which was not recorded attempt by attempt.
+
+Tried over the air without success, later the same evening:
+
+- Control messages sent as sequences of tones (the MFSK bearer) instead of
+  whole frames: 0 of 20 attempts passed. This used a Mac tool built from PR
+  #247 with the same C library and phone app, and the Mac was under heavy load.
+  A phone detected the Mac in 18 attempts; the Mac detected a phone in 7.
 
 Shown in simulation and file-fed runs only:
 
-- Discovery, the engine's association and role election, reliable delivery
-  with receipts in both directions, recovery from one damaged block per frame
-  and from a lost receipt, best-effort partial outcomes, cancellation and stop,
-  through the C link, the session engine and the streaming contexts on a
-  simulated channel.
+- Recovery from one damaged block per frame and from a lost receipt,
+  best-effort partial outcomes, cancellation and stop, through the C link, the
+  session engine and the streaming contexts on a simulated channel.
 - Byte-identical runs per seed.
 - The Mac dry run (`--dry-run`, 2026-12-01): a short text each way delivered
   and confirmed with matching hashes in 77.2 s of simulated audio; a 20,000-byte
@@ -355,10 +363,12 @@ Not shown:
 
 - Any second room, an iPhone, two Macs, a moving device, or how a longer
   transfer behaves over the air on `main`. One transfer of 20,000 bytes each way
-  completed on a branch before the merge (2026-12-01, PR #181).
+  between the Mac and the Pixel completed with both receipts on a branch before
+  the merge (2026-12-01, PR #181); whether anything had to be sent again was
+  not established.
 - Whether the computed airtimes, the 3,000-tick turn latency, carrier sense and
-  the self-gate margin are good choices. The cold starts ran with them, but no
-  other values were tried and the devices' playback latency was not measured
+  the self-gate margin are good choices. The cold starts ran with them; the study
+  compares no other values and did not measure the devices' playback latency
   (issue #236).
 - Block loss as the real decoder reports it on a real channel. The damage
   tests clear validity bytes after decoding; the PCM channel itself did not

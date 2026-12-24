@@ -4,37 +4,40 @@
 
 Can two devices that have been sitting idle find each other by sound alone, and each send the
 other one short text with a receipt, within 90 seconds? This records an unattended bench session
-that tried it 30 times on the evening of 2026-12-02, using a Mac and two Android phones, in pairs,
-with the code exactly as merged on `main`. Every attempt is counted, with the stage at which each
-failure happened, and every microphone that could be recorded was recorded throughout.
+on the evening of 2026-12-02, using a Mac and two Android phones, in pairs, with the code exactly
+as merged on `main`. The first series was 30 attempts. All 30 are counted below, with the stage at
+which each failure happened, and every microphone that could be recorded was recorded throughout.
 
-**23 of the 30 attempts passed.** A second block of 30 was cut short after three scored attempts,
-which also passed and are not in this table.
+**23 of the 30 attempts passed.** A repeat of the series began after midnight and stopped early:
+three attempts finished and passed, a fourth was cut off. Those are reported separately.
 
-| Pair | Volume as found (near maximum) | About half volume |
+| Pair | Volume as found (Mac 94%, phones at maximum) | About half volume |
 |---|---:|---:|
 | Mac with Pixel 7a | 5 of 5 | **1 of 5** |
 | Mac with Moto G | 5 of 5 | 4 of 5 |
 | Pixel 7a with Moto G | 4 of 5 | 4 of 5 |
 
 - **It is slow.** At the volume as found, half the receipts had arrived by about 70 seconds, for a
-  few words each way. Nearly every control message (a greeting, a turn, a receipt) is sent as a full
-  four-second burst of sound, and an exchange takes about thirteen bursts.
-- **Three failures were only late.** Both messages arrived with receipts, 1 to 7 seconds after the
-  deadline.
-- **The other four failures were the Mac with the Pixel at half volume.** The Pixel heard the Mac,
-  but the Mac did not decode a whole frame from the Pixel in three of them, and first did so after
-  104 seconds in the fourth. The room, the Mac's noisy microphone and the Pixel's lower level were
-  not separated as causes.
-- **The phone pair needed one setting chosen by hand.** Two phones on their default settings each
-  listen for a sound format the other does not send, so they cannot connect (issue #230).
-- **Two other ways to send the control messages were tried.** A slower tone-based one completed no
-  exchange in 20 attempts. A shorter burst, under one second, delivered every message sent, but as
-  separate recordings decoded afterwards, not in the live link.
+  few words each way. Each greeting, "your turn to speak" and receipt is sent as a full four-second
+  burst of sound, and a completed exchange takes about thirteen bursts, the two texts included.
+- **Three failures were only late.** Both texts arrived in time, but the last receipt came 0.8, 1.6
+  or 6.6 seconds after the deadline.
+- **The other four failures were the Mac with the Pixel at half volume.** In three, the Pixel heard
+  the Mac within 12 seconds but the Mac never detected the Pixel, so they never connected. In the
+  fourth, each first heard the other after more than 90 seconds; both texts then arrived, but only
+  one receipt did. How much the room, noise at the Mac's microphone and the Pixel's lower volume each
+  contributed is not known.
+- **The phone pair needed one setting chosen by hand.** By default a phone listens for the format a
+  Mac sends, not the one another phone sends (issue #230), so both phones were set to listen for the
+  format they send. No attempt with both phones on their defaults was scored.
+- **Two other ways to send the control messages were tried.** One that uses sequences of tones
+  completed none of 20 exchanges, with the Mac under heavy load. In a separate test at full volume,
+  bursts lasting under a second were all recovered, but by decoding recordings afterwards. They were
+  not used in a live exchange or tried at lower volume.
 
 **What this does not show:** any other room, any iPhone, two Macs together, a device that moves, or
-a long transfer. The Mac was also running heavy unrelated work, so some lateness may belong to
-that evening and not to the modem.
+a long transfer. The Mac was also running heavy unrelated work, which was not recorded attempt by
+attempt, so whether it affected the 30 results is not known.
 
 Everything here is **one room, one desk, one evening**, with the devices lying where they were
 left on 2026-11-30. Adding device pairs widens the device axis only; it does not make this a
@@ -162,7 +165,7 @@ All 30 planned attempts ran. Every attempt used the same Mac binary and the same
 | E | Mac with Moto | lower | 4 of 5 | 96.6 | mac->moto: late |
 | F | Pixel with Moto | lower | 4 of 5 | 90.8 | pixel->moto: late |
 
-Peer found at 4.9 to 35.2 s (median 15.1) and receipts at 51.0 to 91.6 s (median 69.9) at the
+Peer found at 4.9 to 35.2 s (median 14.6) and receipts at 51.0 to 91.6 s (median 69.5) at the
 volume as found; at the lower volume, peer found at 5.4 to 104.0 s (median 16.8) and receipts at
 51.4 to 140.6 s (median 72.1), counting only the receipts that arrived.
 
@@ -251,8 +254,9 @@ Per attempt:
 ### Block 2, from 00:02 PST on 2026-12-03: stopped after three scored attempts
 
 The second block was meant to repeat all 30. Its runner was killed at 00:31 (its log ends in
-`Killed: 9`; what killed it is not recorded). Three attempts had been scored, all at the volume as
-found, and **all three passed**. A fourth, A2, was in progress and is not scored. These are too few
+`Killed: 9`, and 00:31 is when that log was last written; what killed it is not recorded). Three
+attempts had been scored, all at the volume as found, and **all three passed**. A fourth, A2, was
+cut off before it could be scored, and the other 26 never started. These are too few
 to pool with block 1 or to say anything about drift between blocks.
 
 | Attempt | Pair | Result | Receipts (s) | Mac load at start | Archive |
@@ -331,7 +335,8 @@ attempt on this Mac tonight is a statement about this bench under this load, not
 **A load gate was written at 00:13 but no scored attempt ran through it.** The changed script waits
 until the Mac's one-minute load average is at most 24, checking every 30 s for up to 20 minutes, and
 marks an attempt that had to run anyway. Block 2 was already running, and its three scored attempts
-started without waiting at loads of 424, 568 and 869. By the same limit all 20 MFSK attempts (G to
+started without waiting: their idle minutes began 4.7, 4.6 and 7.5 s after the attempts did, less
+than one 30 s check, at loads of 424, 568 and 869. By the same limit all 20 MFSK attempts (G to
 J) and the whole `ca-found` compact-frame session also ran under load. They are kept, but nothing
 here was repeated on a quiet Mac. *(Corrected 2026-12-24: an earlier version said the gate applied
 from block 2's third attempt. That attempt's record shows it did not.)*
@@ -864,9 +869,10 @@ What the table shows, on this desk, in this round:
 
 ## What could not be run, and why
 
-- **The rest of the plan.** 27 of block 2's 30 attempts, the second matrix round and the
-  compact-frame session at lower volume (`ca-lower`) were never run, because the runner was killed
-  (above).
+- **The rest of the plan.** Of block 2's 30 attempts, three finished, one was cut off before it could
+  be scored and 26 never started, because the program running them was killed (above). The planned
+  second round of device measurements (the matrix) and the lower-volume test of the short control
+  bursts (`ca-lower`) did not run either; no log says why.
 
 - **iPhones.** `xcrun devicectl list devices` shows D15P (iPhone 15 Pro Max, last connected
   2026-11-13) and D17P (iPhone 17 Pro Max, last connected 2026-10-23) as paired but
