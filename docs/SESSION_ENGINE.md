@@ -2,16 +2,17 @@
 
 ## In plain English
 
-A Cyrinx session has to keep track of many things at once. Today the engine
-in `Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
+A Cyrinx session has to keep track of many things at once. Today the engine in
+`Sources/CCyrinx/cyrinx_session.c` tracks transport startup and shutdown,
 which nearby devices it has heard, what an observer has seen, and one
-connection to another device: which of the two leads, and whose turn it is
-to make sound, so that the two never talk over each other. It also carries
-application messages over a connection, best effort or with a receipt
-([SESSION_MESSAGES.md](SESSION_MESSAGES.md)). It
-works like a ledger: the app or platform layer hands it one event at a time
-(a command, a timer firing, a result from the audio side) and it answers with
-the new state and a short list of things to do next, such as "open the audio
+connection to another device: which of the two leads, and whose turn it is to
+make sound, so that the two avoid talking over each other. How well that works
+depends on playback and decoding delays that have not been fully measured on
+real devices. It also carries application messages over a connection, best
+effort or with a receipt ([SESSION_MESSAGES.md](SESSION_MESSAGES.md)). It
+works like a ledger: the app or platform layer hands it one event at a time (a
+command, a timer firing, a result from the audio side) and it answers with the
+new state and a short list of things to do next, such as "open the audio
 route" or "wake me at tick 5000". It never reads a clock, sleeps, or touches
 audio itself, so a test can drive it through exactly the same steps a real
 session would, with a fake clock, and get the same bytes out every time.

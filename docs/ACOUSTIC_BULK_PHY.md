@@ -10,8 +10,8 @@ the phone and 27.3 kbps back), what the sound path between the two is like, the 
 early versions from working, and how each was found.
 
 Two cautions. The devices were touching, so none of this describes devices apart on a desk; for that
-see the [cold-start study](research/cold-start-matrix-2026-12-02.md). And the faster version lost
-more data than the slower one: 1.5% of blocks against 0.03%.
+see the [cold-start study](research/cold-start-matrix-2026-12-02.md). And the 65.9 kbps
+setting lost 1.5% of blocks, against 0.03% for the 44.2 kbps setting tested alongside it.
 
 "PHY" is the part of a modem that turns bits into a signal and back. Other terms are in the
 [glossary](GLOSSARY.md).

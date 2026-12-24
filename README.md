@@ -5,9 +5,9 @@
 [glossary](docs/GLOSSARY.md)
 
 Cyrinx lets a laptop and a phone pass data to each other using the speakers and microphones they
-already have, with no Wi-Fi, Bluetooth or cable. One device plays a burst of audible sound that
-carries the data. The other records it, repairs the damage done by echoes and noise, and checks each
-256-byte block before accepting it.
+already have. The data itself needs no Wi-Fi, Bluetooth or cable. One device plays a burst of audible
+sound that carries the data. The other records it, repairs the damage done by echoes and noise, and
+checks each 256-byte block before accepting it.
 
 It is **research software** for close range, written in C with Swift and Kotlin around it. It is not a
 finished file-transfer product.
@@ -17,24 +17,25 @@ finished file-transfer product.
 | Situation | What was measured | Where the code is |
 |---|---|---|
 | Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. | Released in 2.0 |
-| Devices 20 to 60 cm apart on a desk, both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). Half the receipts took longer than about 70 seconds. Each device decoded for itself. | On `main`, experimental, not released |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. Each device decoded for itself. | On `main`, experimental, not released |
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer
-two-way link, two Macs together, or two phones on their default settings. The two older formats tried
-across a desk (profiles 1 and 2) recovered nothing there; the desk results use newer ones with longer
-gaps for echoes.
+two-way link, two Macs together, or two phones on their default settings. The older formats tried
+between devices on that desk (profiles 1 and 2, and a scrambled version of 2) recovered nothing; the
+desk results use newer ones with longer gaps for echoes.
 
-More detail: [every touching-distance result](docs/RESULTS.md) ·
+More detail: [the touching-distance results and how strong they are](docs/RESULTS.md) ·
 [every two-way attempt, failures included](docs/research/cold-start-matrix-2026-12-02.md) ·
 [what failed and why](docs/NEGATIVE_FINDINGS.md).
 
 ### Evidence availability and claim boundary
 
-For the 65.9 kbps result the repository keeps the counts and the fingerprints of the recordings, not
-the recordings themselves. Anyone can check the arithmetic; nobody outside the project can repeat the
-decoding. That setting also missed the project's own reliability target, because it lost more blocks
-than the slower one tested beside it. [docs/RESULTS.md](docs/RESULTS.md) has the full accounting, and
-the [2.0.0 release notes](docs/releases/v2.0.0.md#scope-and-limitations) list the limits.
+For the 65.9 kbps result the repository keeps the block counts, and fingerprints of the experiment
+plan, the run manifest and the decoder. The recordings and the full manifest are not in it. Anyone
+can check the arithmetic; nobody outside the project can repeat the decoding. That setting also
+missed the project's own reliability target, because it lost more blocks than the slower one tested
+beside it. [docs/RESULTS.md](docs/RESULTS.md) has the full accounting, and the [2.0.0 release
+notes](docs/releases/v2.0.0.md#scope-and-limitations) list the limits.
 
 A new claim to be faster than something else needs recordings, decoder and a replay command that
 anyone can run.
@@ -44,7 +45,7 @@ anyone can run.
 | You want to | Start with |
 |---|---|
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
-| Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0 |
+| Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
 | See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (simulated only) and Android |
 | Understand how the signal works | [ACOUSTIC_BULK_PHY.md](docs/ACOUSTIC_BULK_PHY.md) and the [glossary](docs/GLOSSARY.md) |
@@ -77,7 +78,7 @@ real sound, your app must play and record at 48 kHz, split and retry messages, a
 Two things that catch people out:
 
 - `encode` takes exactly one frame of data (`payloadBytes`). Fill spare room with varied bytes. A frame
-  that is mostly zeros is lost, for a reason explained in
+  that is mostly zeros can lose some or all of its blocks, for a reason explained in
   [BATCH_PHY.md](docs/BATCH_PHY.md#payload-size-and-content).
 - `BulkPHY()` uses a conservative setting meant for touching distance. It is not the 65.9 kbps
   setting, and it recovered nothing across a desk.
@@ -87,7 +88,9 @@ Newer code on `main`, all experimental and not in 2.0:
 - [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including five
   for devices apart on a desk.
 - [Streaming on a Mac](docs/APPLE_AUDIO.md) and [on Android](docs/ANDROID_AUDIO.md): sending and
-  listening continuously. Android runs the same C code as the Mac.
+  listening continuously. Android runs the same C code as the Mac. (The Android test app also keeps an
+  older Kotlin decoder, `BulkDemod.kt`, for one fixed format;
+  [which one is used where](Apps/HIL/android/README.md).)
 - [The live link](docs/LIVE_LINK.md): finding a device, connecting, messages and receipts.
 
 Messages are **not encrypted or authenticated**. The optional encryption code is experimental and
@@ -102,7 +105,7 @@ swift build
 swift test                                   # no audio hardware needed
 swift run cyrinx-example-loopback            # two in-memory endpoints
 swift run cyrinx-example-adaptive-bulk       # encode and decode in memory
-swift run cyrinx-air-link --dry-run --send-text "hello" --out /tmp/link-dry   # two devices, simulated
+swift run cyrinx-air-link --dry-run --send-text "hello"   # two devices, simulated
 ```
 
 None of those makes a sound. [Examples/README.md](Examples/README.md) covers the rest, including the
@@ -137,12 +140,12 @@ AI agents wrote and reviewed most of the code, website and papers under human di
 [AI_DISCLOSURE.md](AI_DISCLOSURE.md) says who did what.
 
 Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyrinx-acoustic-link.pdf)
-(28 pages) and the [Cyrinx 2.0 benchmark paper](docs/whitepaper/cyrinx-2-goodput.pdf) (11 pages).
+(29 pages) and the [Cyrinx 2.0 benchmark paper](docs/whitepaper/cyrinx-2-goodput.pdf) (11 pages).
 
 ## Roadmap & documentation map
 
 - [Glossary](docs/GLOSSARY.md): plain explanations of the signal terms, the numbered profiles and the plan's labels used in this repository. (updated 2026-12-24; update when: a profile, label or term is added)
-- [Measured results in detail](docs/RESULTS.md): every touching-distance speed, how it was counted, what changed in 2.0, and how strong the evidence is. (updated 2026-12-24; update when: a result is added, corrected or repeated)
+- [Measured results in detail](docs/RESULTS.md): the main touching-distance speeds, how they were counted, what changed in 2.0, and how strong the evidence is. (updated 2026-12-24; update when: a result is added, corrected or repeated)
 - [Running measurements over the air](docs/BENCH.md): volumes, placements and commands for the touching-distance bench. (updated 2026-12-24; update when: the bench Mac, phones or scripts change)
 - [The original transport API](docs/LEGACY_TRANSPORT.md): the slow near-ultrasonic protocol behind `CyrinxSession`, its streams, settings and status codes. (updated 2026-12-24; update when: that API changes or is removed)
 - [ROADMAP.md](ROADMAP.md) — the single forward-looking, stack-ranked plan

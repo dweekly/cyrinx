@@ -3,10 +3,13 @@
 ## In plain English
 
 These are the settings and commands for measuring real sound between a Mac and a phone. Two warnings
-first: most commands here **play loud sound**, and the volume and placement values belong to one Mac
-and two phones, so work them out again for yours. For the current link between devices apart on a
-desk, use the tools described in [LIVE_LINK.md](LIVE_LINK.md); most of this page is about the older
-touching-distance measurements. Technical terms are explained in the [glossary](GLOSSARY.md).
+first: most commands here **play loud sound**, and they change the Mac's volume without putting it
+back. The smoke and adaptive scripts set the Mac's output to 100%, and the adaptive one also sets
+its input to 22%. Note your levels before you start and restore them afterwards. Also, the volume
+and placement values belong to one Mac and two phones, so work them out again for yours. For the
+current link between devices apart on a desk, use the tools described in
+[LIVE_LINK.md](LIVE_LINK.md); most of this page is about the older touching-distance measurements.
+Technical terms are explained in the [glossary](GLOSSARY.md).
 
 ## Bench quick-start (OTA measurements)
 
@@ -16,6 +19,13 @@ touching-distance measurements. Technical terms are explained in the [glossary](
   machine-specific and must be re-derived on any other Mac.
 - **Python env** (all Python work happens in the venv, never system-wide):
   `python3 -m venv .venv && .venv/bin/pip install numpy scipy sounddevice`.
+- **Android phone, once:** allow USB debugging, then build and install the test app
+  ([steps](../Apps/HIL/android/README.md#build--install)) and let it use the
+  microphone. The scripts refuse to guess which phone to use, so name it, with
+  a serial from `adb devices`: `export ANDROID_SERIAL=<serial>`.
+- **Which sample rates the Mac's audio devices offer (no sound):**
+  `./scripts/probe-macos-audio-rates.sh`, which writes
+  `artifacts/bench/audio-rates-mac.json`.
 - **Rebuild the library dylib:** clang one-liner in the header of
   `scratch/hw20k/clib.py`.
 - **Offline self-tests (no hardware, no sound emitted):**
@@ -25,11 +35,10 @@ touching-distance measurements. Technical terms are explained in the [glossary](
 - **Smoke test (emits audio):** `.venv/bin/python3 scratch/hw20k/harness.py smoke`.
 - **Adaptive loop (emits audio):** `.venv/bin/python3 scratch/hw20k/adaptive.py <label>`.
 - **Historical 1.x M4 settings:** Mac output 100%, Mac input ~22/100 (clips
-  above), phone media volume max. A historical good geometry placed the phone
+  above), phone media volume max. The July adaptive run reached 46.915 kbps with the phone
   face-down on soft cloth over the function-key area, charge port toward the
-  Mac speakers (historical 38.4 kbps console aggregate to 46.915 kbps
-  post-sounding ordered PHY payload rate, depending on the profile and evidence
-  contract).
+  Mac speakers. The earlier 38.4 kbps console result does not record its exact
+  placement ([details](RESULTS.md)).
 - **Pixel Cyrinx 2.0 evidence envelope:** MacBook built-in left speaker only,
   output 50%, waveform peak 0.18, Pixel face-up on 0.5-inch soft cloth above
   the left function-key area, bottom mic near the speaker, and 48 kHz stereo
@@ -39,4 +48,5 @@ touching-distance measurements. Technical terms are explained in the [glossary](
 
   Overhanging the mic into the keyboard well is reverberant (the MRC-carried
   11.366 kbps cell); the desk plane below a laptop stand is shadowed — the
-  speakers fire upward — and degrades to the 138 bps floor.
+  speakers fire upward — so only the slow tone signal
+  worked there: 138 bps when its frames decode, and some runs recovered nothing.

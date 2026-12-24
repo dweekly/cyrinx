@@ -206,7 +206,9 @@ These coherent rates divide verified payload only by the selected link frame's
 active span; the preceding sounding/probe transaction time was not included and
 can only be amortized over a longer session. The graceful-degradation ladder
 post-fix: 46.915 kbps → 11.366 kbps (100 %
-MRC-carried) → 138 bps floor (×2.03 the June repetition floor) → never zero.
+MRC-carried) → 138 bps floor (×2.03 the June repetition floor). In these cells, after the
+fixes, no run fell to zero; earlier runs did, and a Moto G later lost some floor
+frames.
 The 138 bps number excludes the floor frame's unconditional 0.1 s tail pad;
 including it gives 131.282 bps gross.
 

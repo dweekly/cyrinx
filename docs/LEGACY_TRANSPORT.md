@@ -13,10 +13,12 @@ the [glossary](GLOSSARY.md).
 
 ## Implemented Protocol Model
 
-- `G1 Discovery`: ZC preamble + sync/CFO control path
+- `G1 Discovery`: finds the other device, using a Zadoff-Chu (ZC) preamble, a known sequence
+  that also measures timing and carrier frequency offset (CFO, the pitch error between devices)
 - `G2 Robust`: D-CSS fallback mode
 - `G3 Turbo`: legacy transport OFDM mode (`QPSK`, `16QAM`, `64QAM experimental`)
-- Legacy transport-PHY constants (distinct from the NFFT-2048 bulk PHY above):
+- Legacy transport-PHY constants (the newer codec uses a 2,048-point Fourier transform, or FFT, in
+  its touching-distance profiles and 8,192 points in its desk profiles):
   - FFT size: `1024`
   - Subcarrier spacing: `46.875 Hz`
   - Active carriers: `106`

@@ -15,11 +15,12 @@ When audio is lost, because the worker fell behind or the platform reported a
 glitch, the receiver says exactly which samples were lost and never delivers a
 frame that spans the hole.
 
-The receiver is experimental. Everything measured below used generated or
-recorded audio, with no speaker or microphone involved. Fed from a file on the
-phones, it decoded at least 22.7 times faster than real time on a Pixel 7a and
-14.2 times on a Moto G (2026)
-([measurements](research/gate-evidence-2026-12-01.md)). It has also decoded live
+The receiver is experimental. The speed and memory figures below used
+generated or recorded audio, with no speaker or microphone involved. Fed from a
+file on the phone, it processed at least 22.7 seconds of audio per second of
+processor time on a Pixel 7a and 14.2 on a Moto G (2026). By the clock on the
+wall, file reading included, the slowest settings' typical figures were 20.4
+and 13.1 ([measurements](research/gate-evidence-2026-12-01.md)). It has also decoded live
 sound, in the [cold-start study](research/cold-start-matrix-2026-12-02.md).
 
 "C3-09" is this module's step in the [3.0 plan](CYRINX_3_PLAN.md). The step is
@@ -342,8 +343,8 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
-  audio; once a profile with the clock-corrected receiver is registered, the
-  equivalence suite run on it; and, for long sessions, a running offset
+  audio; the equivalence suite, which covers profiles 1 to 10, extended to the
+  registered clock-corrected profiles 11 to 15; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08

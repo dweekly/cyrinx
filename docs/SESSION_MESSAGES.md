@@ -23,9 +23,11 @@ arrived.
 Short reliable messages have been exchanged this way over the air between a
 Mac and two Android phones on one desk
 ([study](research/cold-start-matrix-2026-12-02.md)), with the code of
-2026-12-02. Best-effort messages, long messages, recovery rules changed since
-then, and the handling of damaged or hostile input are tested in simulation
-only.
+2026-12-02. An earlier branch also moved 20,000 bytes each way between the Mac
+and a Pixel 7a, with receipts ([record](LAUNCH_PUSH_2026-11-30.md)); whether any
+piece had to be sent again was not established. Longer messages on the merged
+code, best-effort messages, recovery rules changed since then, and the handling
+of damaged or hostile input have been tested in simulation only.
 
 ## How the host drives it
 
@@ -452,11 +454,10 @@ message in a later one.
 
 Messages use the connections and turns of [SESSION_ENGINE.md](SESSION_ENGINE.md).
 A pairing whose turns are too short to carry a message is refused before either
-side becomes active (issue #220, PR #244). The message code touches the
-connection code in five places: where a turn begins; its own transmissions,
-which go before the turn is handed over; the "more to send" flag; a full-length
-turn after one that carried messages; and ending messages when the connection
-ends.
+side becomes active (issue #220, PR #244). The two parts meet wherever a
+turn begins or ends, in the "more to send" flag and the turn's length, and when
+a connection ends: a graceful close sends a receipt still owed, and cancelling,
+stopping or losing the connection gives every open message an outcome.
 
 ## Tests
 

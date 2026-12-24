@@ -75,7 +75,7 @@ Render cost on this Mac (M4 MacBook Pro, release build, `swift test -c release -
 
 ## Not done yet
 
-- Proof that a live audio callback always gets its samples in time. Filling a buffer that is then thrown away took a small part of the time allowed on the Mac and the Pixel 7a, but on the Moto G (2026) two calls took about twice their 10 ms, for a reason not found ([report](research/gate-evidence-2026-12-01.md), issue #211). No live callback was timed, and no iPhone.
+- Proof that a live audio callback always gets its samples in time. Filling a buffer that is then thrown away took a small part of the time allowed on the Mac and the Pixel 7a, but on the Moto G (2026) the slowest measured write in two of three runs took about twice its 10 ms, for a reason not found, and how many others ran late is not known ([report](research/gate-evidence-2026-12-01.md), issue #211). No live callback was timed, and no iPhone.
 - Route invalidation and caller-supplied silence policy: the transmitter always renders zeros and knows nothing of routes.
 - Cancellation during prepare: `prepare` runs on the control thread, so a cancel cannot overlap it.
 - Lock, wait, logging and callback hooks at run time. Only allocation is instrumented at run time; the others are covered by the source audit.
