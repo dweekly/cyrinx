@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "cyrinx/cyrinx_diag.h"
+#include "cyrinx/cyrinx_diag_bundle.h"
 #include "cyrinx/cyrinx_diag_kinds.h"
 
 typedef enum {
@@ -101,6 +102,21 @@ bool cyrinx_diag_internal_commit_redacted(const cyrinx_diag_session_commit_recor
 
 /* The bundle manifest's field table (cyrinx_diag_bundle.c). */
 extern const diag_kind cyrinx_diag_internal_manifest;
+
+/* A bundle's contents and where its sections lie, offsets from its start. */
+typedef struct {
+    cyrinx_diag_bundle_manifest_t manifest;
+    uint64_t records_offset[CYRINX_DIAG_BUNDLE_MAX_SOURCES]; /* first record */
+    uint64_t records_length[CYRINX_DIAG_BUNDLE_MAX_SOURCES];
+    cyrinx_diag_raw_info_t raw[CYRINX_DIAG_BUNDLE_MAX_RAW_SECTIONS]; /* sha256 not computed */
+    cyrinx_diag_bundle_info_t info;
+} diag_parsed_bundle;
+
+/* Validate a bundle's structure and, when verify_hashes is set, every hash,
+ * and fill `out` (cyrinx_diag_bundle.c). Returns OK, INVALID_ARGUMENT for NULL
+ * data, UNSUPPORTED or ERR_DECODE. */
+cyrinx_abi_status_t cyrinx_diag_internal_bundle_parse(const uint8_t *data, size_t length, bool verify_hashes,
+                                                      diag_parsed_bundle *out);
 
 /* The recorder's producer-private staging structure, where a producer call
  * builds the record it is about to encode. */
