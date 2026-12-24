@@ -576,6 +576,19 @@ bool session_transfer_pending(const cyrinx_session_engine_t *session) {
     return open_outbound(session) > 0 || session->msg.ack_due;
 }
 
+bool session_transfer_text_first(const cyrinx_session_engine_t *session) {
+    const session_messages_t *msg = &session->msg;
+    const transfer_t *first = NULL;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        const transfer_t *transfer = &msg->transfers[i];
+        if (transfer->id != 0 && transfer->direction == CYRINX_SESSION_DIRECTION_OUTBOUND &&
+            !terminal(transfer) && (first == NULL || transfer->id < first->id)) {
+            first = transfer;
+        }
+    }
+    return first != NULL && first->text;
+}
+
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session) {
     uint32_t texts = 0;
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {

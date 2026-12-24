@@ -56,10 +56,11 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define DEFAULT_COMMANDS 16u
 #define DEFAULT_CONNECT_ATTEMPTS 8u
 /* The pace of the compact control sound, chosen in simulation (docs/LIVE_LINK.md). */
-#define COMPACT_BEACON_INTERVAL 4000u
-#define COMPACT_BEACON_JITTER 4000u
+#define COMPACT_BEACON_INTERVAL 2000u
+#define COMPACT_BEACON_JITTER 6000u
 #define COMPACT_CONNECT_TIMEOUT 4000u
 #define COMPACT_TURN_GUARD 150u
+#define COMPACT_RESPONDER_HOLDOFF 20000u /* only a check that the peer is there: it speaks up by itself */
 #define DEFAULT_BEACON_INTERVAL 10000u
 #define DEFAULT_BEACON_JITTER 10000u
 #define DEFAULT_PEER_EXPIRY 90000u
@@ -2498,7 +2499,6 @@ void cyrinx_link_config_init(cyrinx_link_config_t *config) {
     config->establish_timeout_ticks = DEFAULT_ESTABLISH_TIMEOUT;
     config->receipt_timeout_ticks = DEFAULT_RECEIPT_TIMEOUT;
     config->reassembly_timeout_ticks = DEFAULT_REASSEMBLY_TIMEOUT;
-    config->responder_holdoff_ticks = DEFAULT_RESPONDER_HOLDOFF;
     config->self_gate_margin_samples = DEFAULT_SELF_GATE_MARGIN;
     config->lead_in_samples = DEFAULT_LEAD_IN;
     config->gap_samples = DEFAULT_GAP;
@@ -2521,6 +2521,9 @@ static void set_pace(cyrinx_link_config_t *c) {
     }
     if (c->turn_guard_ticks == 0) {
         c->turn_guard_ticks = compact ? COMPACT_TURN_GUARD : DEFAULT_TURN_GUARD;
+    }
+    if (c->responder_holdoff_ticks == 0) {
+        c->responder_holdoff_ticks = compact ? COMPACT_RESPONDER_HOLDOFF : DEFAULT_RESPONDER_HOLDOFF;
     }
 }
 
@@ -2790,6 +2793,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         uint64_t text_air = samples_to_ticks(text_samples) + 1u + pad_ticks;
         sc.text_max_bytes = CYRINX_SESSION_TEXT_MAX;
         sc.text_airtime_ticks = text_air < bulk_air ? text_air : bulk_air;
+        sc.association_flags |= CYRINX_SESSION_SPEAK_UP;
     }
     if (has_alloc) {
         link->session_alloc.allocate = alloc.allocate;

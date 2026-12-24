@@ -25,11 +25,18 @@ private func textLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> M
     try MessageLink(seed: seed, faults: faults) { _, config in withTexts(&config) }
 }
 
+private func speakingLink(seed: UInt64, faults: AirFaults = AirFaults()) throws -> MessageLink {
+    try MessageLink(seed: seed, faults: faults) { _, config in
+        withTexts(&config)
+        config.association_flags |= CYRINX_SESSION_SPEAK_UP
+    }
+}
+
 private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
 
 /// Short texts: a message whole in one control frame (C3-19).
 @Suite struct CyrinxSessionTextTests {
-    private func frames(_ link: MessageLink, type: UInt8, from sender: Int? = nil) -> [VirtualAir.Frame] {
+    fileprivate func frames(_ link: MessageLink, type: UInt8, from sender: Int? = nil) -> [VirtualAir.Frame] {
         link.air.frames.filter { wireType($0.bytes) == type && (sender == nil || $0.sender == sender) }
     }
 
@@ -205,13 +212,15 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         #expect(link.nodes[1].snapshot().connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
     }
 
-    @Test("Through loss, copies, delay and damage: nothing false, nothing twice, no two at once")
-    func sweep() throws {
+    @Test(
+        "Through loss, copies, delay and damage: nothing false, nothing twice, no two at once",
+        arguments: [false, true])
+    func sweep(speaking: Bool) throws {
         var (delivered, endedEarly) = (0, 0)
         for seed: UInt64 in 1...150 {
             let faults = AirFaults(
                 lossPerMille: 150, duplicatePerMille: 200, corruptPerMille: 50, maxDelay: 1500)
-            let link = try textLink(seed: seed, faults: faults)
+            let link = try (speaking ? speakingLink : textLink)(seed, faults)
             guard link.establish() else { continue }
             var random = TestRandom(state: seed)
             for index in 0..<6 {
@@ -238,10 +247,80 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
                     $0.tick > link.establishedAt && $0.state != CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
                 }?.tick ?? .max
             endedEarly += ended == .max ? 0 : 1
+            // Speaking up trades that rule for a quicker answer.
             #expect(
-                link.air.overlappingFrames(from: link.establishedAt, until: ended).isEmpty, "seed \(seed)")
+                speaking || link.air.overlappingFrames(from: link.establishedAt, until: ended).isEmpty,
+                "seed \(seed)")
         }
 
         #expect(delivered > 700 && endedEarly < 10)
+    }
+}
+
+/// CYRINX_SESSION_SPEAK_UP (docs/SESSION_ENGINE.md, "Speaking up").
+extension CyrinxSessionTextTests {
+    private struct Quiet {
+        let id: UInt64
+        let node: Int
+        let at: UInt64
+    }
+
+    /// Connects, lets both sides go quiet, and gives the responder one message.
+    private func quietThenSend(_ link: MessageLink, _ message: [UInt8]) throws -> Quiet {
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_RESPONDER)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        // Just after a return: the next idle grant is most of a poll away.
+        let before = frames(link, type: 6).count
+        link.run(until: link.air.now + 60_000) { frames(link, type: 6).count > before + 1 }
+        link.run(until: link.air.now + 6_000) { false }
+        let at = link.air.now
+        return Quiet(id: link.send(node, message, reliable: true).handle, node: node, at: at)
+    }
+
+    @Test("Once quiet, a responder that may speak up sends its text without waiting for a turn")
+    func speaksUp() throws {
+        let link = try speakingLink(seed: 12)
+        let sent = try quietThenSend(link, [1, 2, 3])
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        #expect(link.claimed[1 - sent.node] == [[1, 2, 3]])
+        let after = link.air.frames.filter { $0.start >= sent.at }
+        #expect(after.first.map { wireType($0.bytes) } == 11 && after.first?.start == sent.at)
+        // Without the setting the first thing on the air is the grant it waited for.
+        let waiting = try textLink(seed: 12)
+        let late = try quietThenSend(waiting, [1, 2, 3])
+        waiting.run(until: waiting.air.now + 60_000) { waiting.settled }
+        #expect(waiting.air.frames.first { $0.start >= late.at }.map { wireType($0.bytes) } == 4)
+    }
+
+    @Test("For a longer message it repeats its return with the pending flag, and is granted a full turn")
+    func asksForATurn() throws {
+        let link = try speakingLink(seed: 13)
+        let message = [UInt8](repeating: 9, count: 2000)
+        let sent = try quietThenSend(link, message)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        #expect(link.claimed[1 - sent.node] == [message])
+        let after = link.air.frames.filter { $0.start >= sent.at }
+        #expect(after.prefix(2).map { wireType($0.bytes) } == [6, 4])
+        #expect(after.first?.start == sent.at && after.dropFirst().first?.bytes[1] == 96)
+    }
+
+    @Test("Unheard, it speaks up twice and then waits for a grant, which still delivers the message once")
+    func speaksUpTwice() throws {
+        let link = try speakingLink(seed: 14)
+        var lost = 0
+        link.air.dropFrame = { _, bytes, _ in
+            guard wireType(bytes) == 11, lost < 2 else { return false }
+            lost += 1
+            return true
+        }
+        let sent = try quietThenSend(link, [5])
+        link.run(until: link.air.now + 120_000) { link.settled }
+        #expect(link.transfer(sent.node, sent.id)?.outcome == confirmed)
+        #expect(link.claimed[1 - sent.node] == [[5]])
+        let after = link.air.frames.filter { $0.start >= sent.at }.map { wireType($0.bytes) }
+        #expect(after.prefix(4) == [11, 11, 4, 11] || after.prefix(4) == [11, 4, 11, 6])
     }
 }

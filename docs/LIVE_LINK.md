@@ -288,11 +288,11 @@ the price of using the signal that is known to work.
 | Engine field | Value |
 |---|---|
 | `random_seed` | `config.random_seed` (must be nonzero and distinct per endpoint) |
-| `beacon_interval_ticks`, `beacon_jitter_ticks`, `peer_expiry_ticks` | passed through (defaults 10,000, 10,000, 90,000; with the compact frame 4,000, 4,000, 90,000) |
+| `beacon_interval_ticks`, `beacon_jitter_ticks`, `peer_expiry_ticks` | passed through (defaults 10,000, 10,000, 90,000; with the compact frame 2,000, 6,000, 90,000) |
 | `lbt_guard_ticks` | `turn_guard_ticks` (500; compact 150) |
 | `turn_lease_ticks`, `control_airtime_ticks`, `bulk_airtime_ticks` | computed as above |
 | `turn_latency_ticks` | 3,000 |
-| `idle_poll_ticks` | `responder_holdoff_ticks` (default now 8,000) |
+| `idle_poll_ticks` | `responder_holdoff_ticks` (8,000; compact 20,000, since there the responder need not wait for a turn) |
 | `link_timeout_ticks` | `establish_timeout_ticks` (default now 150,000: the engine refuses a link timeout that does not exceed three turn leases plus latency and a control airtime, 123,231 ticks for profiles 12 and 14 on the frame bearer) |
 | `establish_retry_ticks` | `connect_timeout_ticks` (16,000; compact 4,000) |
 | `establish_attempts` | `connect_attempts` (default now 8) |
@@ -300,7 +300,7 @@ the price of using the signal that is known to work.
 | `max_message_bytes` | passed through |
 | `outbound_capacity`, `mailbox_capacity` | the link's, capped at 7 each (the engine requires their sum to be at most 14) |
 | `frames_per_turn`, `max_rounds` | 4 and 16 |
-| `association_flags` | `CYRINX_SESSION_ACCEPT_INBOUND` |
+| `association_flags` | `CYRINX_SESSION_ACCEPT_INBOUND`, and with the compact frame `CYRINX_SESSION_SPEAK_UP` ([rules](SESSION_ENGINE.md#connections-and-turns)) |
 | `cursor_lease_ticks` | 2^40: the link acknowledges every commit as it is made |
 
 `receipt_timeout_ticks` is no longer used (it must still be nonzero).

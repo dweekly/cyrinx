@@ -173,6 +173,10 @@ typedef struct session_connection {
     bool refusal_stated;        /* responder: the acceptance states SESSION_WIRE_TIMING_REFUSED */
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
+    uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
+    bool spoke_up;              /* responder: this turn was taken that way */
+    uint8_t speak_ups;          /* responder: times it did since it last heard the peer */
+    bool returned_idle;         /* responder: the last return said nothing is waiting */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
 } session_connection_t;
 
@@ -421,6 +425,10 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
+/* The responder's wait for an answer to a frame that has just ended. */
+uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
+/* Whether the oldest message waiting to be sent goes as a short text. */
+bool session_transfer_text_first(const cyrinx_session_engine_t *session);
 /* Whether that is one short text, which a short lease has room for. */
 bool session_transfer_pending_short(const cyrinx_session_engine_t *session);
 void session_transfer_tx_done(cyrinx_session_engine_t *session, int32_t status);

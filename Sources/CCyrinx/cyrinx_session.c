@@ -522,6 +522,12 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
     session->greeted_by = 0;
+    if (session->conn.floor_from != 0) {
+        /* Perhaps the peer: leave room for the rest of its turn. Its own
+         * frame, once read, closes the channel until the next return. */
+        uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
+        session->conn.floor_from = quiet > session->conn.floor_from ? quiet : session->conn.floor_from;
+    }
     expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
     session_connection_timer(session); /* so is an overdue connection */
     session_transfer_expire(session);  /* and an overdue reassembly; completion waits for the timer */
@@ -1235,6 +1241,9 @@ static bool duration_valid(uint64_t ticks) {
 }
 
 static bool config_text_valid(const cyrinx_session_config_t *config) {
+    if ((config->association_flags & CYRINX_SESSION_SPEAK_UP) != 0 && config->text_max_bytes == 0) {
+        return false;
+    }
     if (config->text_max_bytes == 0) {
         return config->text_airtime_ticks == 0;
     }
@@ -1274,7 +1283,7 @@ static bool config_v3_valid(const cyrinx_session_config_t *config) {
         return false;
     }
     return config->establish_attempts >= 1 && config->establish_attempts <= 64 &&
-           (config->association_flags & ~CYRINX_SESSION_ACCEPT_INBOUND) == 0 &&
+           (config->association_flags & ~(CYRINX_SESSION_ACCEPT_INBOUND | CYRINX_SESSION_SPEAK_UP)) == 0 &&
            config->max_message_bytes >= 1 && config->max_message_bytes <= CYRINX_SESSION_MAX_MESSAGE &&
            config->outbound_capacity >= 1 && config->outbound_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
            config->mailbox_capacity >= 1 && config->mailbox_capacity <= CYRINX_SESSION_MAX_OUTBOUND &&
