@@ -17,7 +17,7 @@ seconds after the start.
 | Your app runs on | What you can add today |
 |---|---|
 | Mac, macOS 13 or newer | Finding a device, connecting, messages and receipts, with real sound |
-| Android 9 or newer | The same with real sound, in this project's own apps. The library can be built into yours, but is not ready to ship. Tried on a Pixel 7a (Android 17) and a Moto G (Android 16) |
+| Android 9 or newer | The same, by building this repository's library with your app. Tried on a Pixel 7a (Android 17) and a Moto G (Android 16) |
 | iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Playing, recording, connecting and receipts are not ready |
 | Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
@@ -187,7 +187,7 @@ app on screen, and start it at about the same time:
 
 ```sh
 adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es request_id card-1 \
-    --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2 --ei linger_ms 45000
+    --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2
 ```
 
 The Mac's side worked when it prints both `received` and `my card arrived`. That does not show that the phone
@@ -197,10 +197,9 @@ gives up.
 
 ## Android
 
-**The Android library is not ready to ship in your app.** It works in this project's own apps, and you can
-build it into yours to try it. But if a sound thread gets stuck while you are stopping, the app can crash. It
-also has no polite way to hang up, so the other device can miss its last confirmation. Both are being worked
-on. Step-by-step code will be added here once they are fixed.
+The Android library runs in this project's own apps, and these steps build it into yours. There is no short
+class to copy yet, as there is for the Mac, so you will work from the sample chat app's code. A simpler class
+for both is being written.
 
 **1. Install the tools.** There is no package to download, so your build compiles the library from this
 repository. You need Android SDK platform 37, NDK 27.2.12479018 and CMake 4.1.2 from Android Studio's SDK
@@ -238,8 +237,12 @@ the microphone, speaker and link, and
 [`LiveChatTransportClient.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveChatTransportClient.kt)
 runs it: which thread does what, how messages are collected, and how each one ends. It sends format 14 and
 listens for 12, to match a Mac. The rules above about sending once, the three ways a message can end
-apply here too. To finish, stay on for about 45 seconds after the last message, because there is no
-`disconnect` yet.
+apply here too. To finish, call
+`disconnect` on the `LiveLink`, keep calling `service` until the connection is reported closed, for at most
+about 75 seconds, then call `stop`, wait for the link to stop, and call `shutdown`.
+
+One gap to know about: if the app falls far behind and events are lost, a received message can be lost with
+them.
 
 Keep the app on screen while it runs: in one test, Android stopped the sample app when the phone locked.
 
