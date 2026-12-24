@@ -1,0 +1,150 @@
+# Messages by sound, for an app: `SoundMessenger`
+
+## In plain English
+
+`SoundMessenger` lets an app send and receive messages with only a speaker and a microphone. It asks for the
+microphone, finds a nearby device that also runs Cyrinx, connects by itself, and tells you what became of
+each message. You write no audio code and choose no signal formats.
+
+There is one for Swift and one for Kotlin, and they behave the same. Both are experimental: they are on `main`
+and not in a release or a package registry, and they can still change. They play real sound on a Mac and on
+Android 9 or newer. **It has been tested in simulation, not yet with real
+sound.** The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real
+sound on their own; that page says how far.
+
+## Try it without sound
+
+Two messengers in one program, joined by a perfect and silent connection:
+
+```swift
+import CyrinxMessaging
+import Foundation
+
+let (mac, phone) = SoundMessenger.pair()
+
+let receiving = Task {
+    for await event in phone.events {
+        if case .received(let message, _) = event { return String(decoding: message, as: UTF8.self) }
+    }
+    return "nothing"
+}
+
+try await mac.start()
+try await phone.start()
+for await event in mac.events {
+    if case .connected(let connection) = event {
+        try await mac.send(Data("Hello".utf8), on: connection)
+        break
+    }
+}
+print(await receiving.value)  // Hello
+await phone.stop()
+await mac.stop()
+```
+
+In Kotlin:
+
+```kotlin
+val (laptop, phone) = SoundMessenger.pair()
+launch {
+    laptop.events.collect {
+        if (it is SoundMessenger.Event.Connected) laptop.send("Hello".toByteArray(), it.connection)
+    }
+}
+laptop.start()
+phone.start()
+val hello = phone.events.filterIsInstance<SoundMessenger.Event.Received>().first()
+println(String(hello.message)) // Hello
+phone.stop()
+laptop.stop()
+```
+
+It needs the library's C code, so run it on a phone or an emulator, not in a plain unit test.
+
+The pair runs as fast as the processor allows, so this takes seconds. Success says nothing about real rooms.
+With real sound, use `SoundMessenger()`, or `SoundMessenger(context)` in Kotlin, in place of the pair; the
+calls are the same.
+
+## What an app has to know
+
+- **Anyone in earshot can receive what you send, and nothing proves who sent it.** There is no encryption.
+  Treat what arrives as hostile, and ask the person before you save or open it.
+- **It is slow, and people hear it.** [Add Cyrinx to your app](ADD_TO_YOUR_APP.md#how-long-a-message-takes)
+  has the times.
+- **You cannot choose who answers.** It connects to any device in earshot that runs Cyrinx, which may be
+  using a different app. Put a mark of your own at the start of your messages.
+- **A `Connection` is one meeting with one device.** `send` needs one, so a message can't go to a device that
+  has since taken the first one's place. When a device comes back, that is a new connection, and nothing is
+  sent again by itself.
+- **Read `events` from one task for as long as the messenger runs.** Up to 16 received messages wait there and
+  a few more behind them: 7 in Swift, 4 in Kotlin. Beyond that the other device is told that this one is full.
+  If more than 1,024 events pile up, the messenger fails with `eventsNotRead`.
+- **A messenger runs once.** After `stop`, or after `failed`, make a new one.
+
+### How a message ends
+
+Every message that `send` accepts gets exactly one `sent` event:
+
+| Outcome | What it means | Safe to send again? |
+|---|---|---|
+| `delivered` | The other device confirmed that it holds the whole message. Its app may not have read it | No need |
+| `notDelivered` | The other device does not have the whole message; the reason says why | Yes |
+| `unconfirmed` | Nobody can tell. It may have arrived | It can arrive twice |
+| `cancelled` | It was given up, by `cancel` or `stop`, before any of it was played | Yes |
+
+If arriving twice would matter, put an identifier in your messages.
+
+To match an outcome to its message, make the `SendID` first, note it, and pass it to `send`. The event can
+come before `send` has returned to you.
+
+### Stopping
+
+`stop()` first says goodbye, which also delivers a confirmation that the other device may still be waiting
+for. That needs a turn to speak, so it can take a while: at most 30 seconds of sound unless you choose
+another limit, and then up to 10 more for the last sound to play out. With a limit of 0 it skips the goodbye,
+and the other device goes on waiting for a few minutes.
+
+Always call it. In Swift, letting go of the messenger stops the sound at once, without a goodbye. In Kotlin
+nothing else stops it. It suspends, so call it from a scope that outlives the screen; if that coroutine is
+cancelled, the stopping still goes on.
+
+## On a Mac
+
+- macOS 13 or newer, and a microphone and speaker that run at 48,000 samples a second.
+- `NSMicrophoneUsageDescription` in `Info.plist`. A sandboxed app also needs the
+  `com.apple.security.device.audio-input` entitlement.
+- Call `start()` after the person chose to use sound: it asks for the microphone if the app has not yet.
+
+On an iPhone the library compiles, and `start` throws `notSupportedHere`, because live sound there is not
+ready.
+
+## On Android
+
+- Android 9 or newer. Build the library with your app: include the two modules
+  [`cyrinx-audio`](../Apps/HIL/android/cyrinx-audio) and
+  [`cyrinx-messaging`](../Apps/HIL/android/cyrinx-messaging) the way
+  [Add Cyrinx to your app](ADD_TO_YOUR_APP.md#android) shows for the first, and depend on `cyrinx-messaging`.
+- Ask the person for `RECORD_AUDIO` before `start()`, which throws `MICROPHONE_REFUSED` without it. The library
+  adds the permission to your manifest.
+- Android takes the microphone away from an app that has left the screen, so call `stop()` then.
+- `start`, `send`, `cancel` and `stop` suspend, because the link may be busy decoding. They are safe to call
+  from the main thread.
+- `device` is `PHONE` unless you say otherwise.
+
+## How it is built
+
+`SoundMessenger` sits on one C [live link](LIVE_LINK.md), which does the finding, the turns, the retries and
+the receipts. Every 10 ms, in the background, it serves the link, turns what happened into events, and takes
+received messages from the link's own store, so a lost notice can't lose a message. A computer sends
+profile 12 and a phone profile 14, and each listens for both, so any two devices can find each other. Only
+`MessengerLink.swift` and `MessengerLink.kt` know those numbers.
+
+## What was tested
+
+SIMULATED only. In [Swift](../Tests/CyrinxMessagingTests/SoundMessengerTests.swift) and in
+[Kotlin](../Apps/HIL/android/cyrinx-messaging/src/androidTest/java/com/dweekly/cyrinx/messaging/SoundMessengerPairTest.kt),
+two joined messengers exchange messages both ways, each with one outcome, and a device that stops right after
+a message arrived still confirms it. Two phones find each other, and in Swift also two Macs. Other tests check
+that refused microphones, sound that stops, unread events and bad messages end the way this page says. The
+pair has no echo, noise or loss, and nothing here has been tried with real sound. The Kotlin pair test
+needs a phone or an emulator, so CI does not run it.
