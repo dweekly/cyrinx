@@ -39,7 +39,7 @@ hardware-dependent checks. Run `swift test` for focused validation and
 
 ## Commit & Pull Request Guidelines
 
-Recent history uses short imperative commit subjects, for example `Add Android HIL app, ADB automation, and macOS Android HIL CLI`. Keep commits focused and avoid mixing generated artifacts with source edits unless the generation step is the change. PRs should include a concise summary, linked issue if applicable, test commands with results, and screenshots or diagnostic logs for HIL, Android, macOS, or UI-facing changes.
+Recent history uses short imperative commit subjects, for example `Add Android HIL app, ADB automation, and macOS Android HIL CLI`. Keep commits focused and avoid mixing generated artifacts with source edits unless the generation step is the change. PRs should include a concise summary, linked issue if applicable, test commands with results, and screenshots or diagnostic logs for HIL, Android, macOS, or UI-facing changes. Put a changelog entry in a new file under `changelog.d/`, not in `CHANGELOG.md` (see `changelog.d/README.md`).
 
 ## Plain English First (Docs & PRs)
 
