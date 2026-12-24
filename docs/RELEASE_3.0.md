@@ -6,13 +6,14 @@ file becomes `docs/releases/v3.0.0.md` when every line in it is true.
 ## In plain English
 
 Cyrinx 2.0 showed how fast sound can carry data from one laptop to one phone.
-Cyrinx 3.0 is about something more basic: two devices that have been sitting
-idle find each other by sound alone, connect, and each sends the other a short
-message, and each is told whether its message arrived.
+Cyrinx 3.0 is about something more basic: two idle devices
+find each other by sound alone and connect. Each sends the other a short message
+and learns if it was confirmed.
 
 It is a **developer preview**. It is for people who want to build on it or test
 it, not for shipping in a product. It is slow, it has been tried in one
-room, and its interfaces will change.
+room, and its interfaces will change. The iPhone code has never run on an
+iPhone.
 
 ## The claim we want to make
 
@@ -25,9 +26,13 @@ room, and its interfaces will change.
 
 ## What has been measured
 
+A **cold start** below means that both devices have been silent, are then started,
+and know nothing of each other. A **receipt** is the other device's reply that
+the whole message arrived.
+
 One desk, one evening (2026-12-02), a MacBook Pro, a Pixel 7a and a Moto G,
 running the code then on `main`. An attempt passes if both messages and both
-receipts arrive within 90 seconds
+receipts arrive within 90 seconds of the second device's start
 ([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
 
 | Pair | Volume as found | About half volume |
@@ -39,9 +44,18 @@ receipts arrive within 90 seconds
 That is 23 of 30. The median receipt took about 70 seconds. The volume as found
 was near or at maximum on every device.
 
-On 2026-12-24 the two phones ran again on the same bench, at full volume. With
-the shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
-are not on `main` yet and off by default there, every attempt passed:
+Those 30 are the planned series. Outside it, that evening: a repeat of the
+series was cut short after three passes, with a fourth attempt under way, and 20
+attempts using tones for the short control messages all failed. The tones are not
+part of the claim.
+
+On 2026-12-24 the two phones ran again on the same bench, at full volume. On
+their default settings, 7 of 8 cold starts passed. In the eighth both messages
+arrived, but the second receipt took 141 seconds.
+
+Later that day, with a newer build, came a comparison of two settings. With the
+shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
+are not on `main` yet and off by default there, every attempt passed, as did every attempt on the default settings:
 
 | Median (range), seconds | Shorter sounds, 12 starts | Default settings, 6 starts |
 |---|---:|---:|
@@ -49,7 +63,8 @@ are not on `main` yet and off by default there, every attempt passed:
 | One 40-byte message, from send to receipt | 5.3 (4.4 to 6.3) | 26.2 (18.9 to 37.8) |
 
 The three slowest starts were those in which both phones called at the same
-moment. The phones did not move, and the garage was quiet.
+moment. Their logs show that this was chance: each phone called when its own
+random wait ended. The phones did not move, and the garage was quiet.
 
 These numbers describe those builds. The changes still open alter the signal and
 the timing, so **the release build needs its own run**, and these must not be
@@ -59,19 +74,20 @@ quoted as 3.0 results.
 
 On `main` now, all of it experimental:
 
-- **The live link**: one C object that finds a peer, connects, takes turns and
+- **The live link**: one C object that finds another device, connects, takes turns and
   exchanges messages, on macOS and Android ([LIVE_LINK.md](LIVE_LINK.md)).
 - **Truthful outcomes**: a sender reports a receipt, or "unconfirmed" when it
   cannot know, and "failed" only when loss is proven
   ([SESSION_MESSAGES.md](SESSION_MESSAGES.md)).
-- **Repair**: the receiver says which pieces it holds and only the missing ones
+- **Sending again only what was lost**: the receiver says which pieces it holds and only the missing ones
   are sent again. Shown in simulation.
-- **Desk settings**: signals with long guards that survive desk echoes, where
+- **Desk settings**: signals with pauses long enough for desk echoes to fade, where
   2.0's fast settings recovered nothing ([DESK_PROFILES.md](DESK_PROFILES.md)).
 - **Streaming receiver and transmitter** in portable C, for live audio of any
   chunk size ([STREAM_RX.md](STREAM_RX.md), [STREAM_TX.md](STREAM_TX.md)).
-- **A control bearer** for short messages ([CONTROL_BEARER.md](CONTROL_BEARER.md)),
-  active measurements ([MEASUREMENTS.md](MEASUREMENTS.md)) and diagnostic bundles
+- **Short control sounds** that carry answers and changes of turn ([CONTROL_BEARER.md](CONTROL_BEARER.md)),
+  active measurements ([MEASUREMENTS.md](MEASUREMENTS.md)) and files to attach
+  to a bug report
   ([DIAGNOSTICS.md](DIAGNOSTICS.md)).
 
 ## What is left before release
@@ -81,8 +97,8 @@ On `main` now, all of it experimental:
 | Two phones, or two Macs, connect by default ([#277](https://github.com/dweekly/cyrinx/pull/277)) | Each used to listen for a sound the other never makes | DONE. Every device listens for both formats. Tried with two phones; two Macs not yet |
 | Shorter waits while connecting ([#289](https://github.com/dweekly/cyrinx/pull/289)) and shorter sound queues on Android ([#293](https://github.com/dweekly/cyrinx/pull/293)) | Less silence between sounds | DONE |
 | Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | OPEN. Tried on two phones; final checks. Then it has to become the default in the library and the apps together |
-| Speak as soon as it is quiet ([#301](https://github.com/dweekly/cyrinx/pull/301)); receipt, text and turn in one sound ([#304](https://github.com/dweekly/cyrinx/pull/304)) | In an open conversation, one of the two devices waits about 14 s for its receipt | OPEN. Simulated only: about 3 s for either device |
-| iPhone audio ([#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | On `main`; never run on an iPhone |
+| Speak as soon as it is quiet ([#301](https://github.com/dweekly/cyrinx/pull/301)); receipt, text and turn in one sound ([#304](https://github.com/dweekly/cyrinx/pull/304)) | In an open conversation, even with the shorter sounds, the device that answered the call waits about 14 s for its receipt, the other about 6 s | OPEN. Simulated only: about 3 s for either device |
+| iPhone audio ([#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | OPEN. The code is on `main` and has never run on an iPhone |
 | Cold starts with an iPhone, both ways | the claim | OPEN. Needs someone at the bench, from January 4, 2027 |
 | Cold starts in a second room | the claim | OPEN. Needs someone to carry the devices, from January 4, 2027 |
 | Cold starts of the release build on the first desk | the changes above alter the signal | OPEN |
@@ -100,7 +116,7 @@ happened.
   study.
 - Moving devices are not supported, and none has been tried. In 100 simulated
   random rooms the phones' data sound arrived whole 96 times with still devices,
-  79 times at 1 cm per second and 42 times at 3 cm per second
+  and 46 times with the receiving phone moving as people move a phone they hold
   ([study](research/simulated-rooms-2026-12-24.md)).
 - Two Macs together have not been tried.
 - In one rare case a connection that could have recovered is ended: when the
@@ -114,7 +130,7 @@ happened.
 
 ## What 3.0 does not change
 
-The 2.0 result (65.875 kbps, one laptop to one phone, close range, decoded on
-the laptop) stands as published and is not a 3.0 result. The live link is far
+The 2.0 result (65.875 kbps, one laptop to one phone lying on it, decoded
+afterwards on the laptop) stands as published and is not a 3.0 result. The live link is far
 slower: its desk settings carry 2,710 bytes/s from a Mac and 667 bytes/s from a
-phone while a frame is playing, before turns and receipts.
+phone while a burst of sound is playing, before turns and receipts.
