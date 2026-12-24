@@ -17,27 +17,38 @@ seconds after the start.
 | Your app runs on | What you can add today |
 |---|---|
 | Mac, macOS 13 or newer | Finding a device, connecting, messages and receipts, with real sound |
-| Android 9 or newer | The same, by building this repository's library with your app. Only a Pixel 7a and a Moto G, on Android 16 and 17, have been tried |
+| Android 9 or newer | The same with real sound, in this project's own apps. The library can be built into yours, but is not ready to ship. Tried on a Pixel 7a (Android 17) and a Moto G (Android 16) |
 | iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Playing, recording, connecting and receipts are not ready |
-| Another system with a C11 compiler, threads and lock-free 64-bit atomics | The same C code, if you supply the playing and recording |
+| Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
 A Mac and an Android phone can talk to each other. With the settings below, two Macs or two Android
 phones cannot, because each kind of device sends in one format and listens for the other. A change that
 would let a device listen for both is [being worked on](https://github.com/dweekly/cyrinx/pull/277).
 Two Macs have never been tried.
 
-The shortest time a message can take to play, once connected. These are calculated from the formats: the
-short announcement that goes first, then the message. Waiting for turns, repeats and confirmation come on
-top.
+### How long a message takes
 
-| | Mac to phone | Phone to Mac |
+Slower than the project's headline speed, by a lot. The 65.9 kbps benchmark is a phone resting on the laptop,
+sending one way without a pause for replies. Between devices apart on a desk, a 10,000-byte picture takes
+roughly 30 to 60 seconds once connected, or about 2 kbps. A short text takes nearly as long.
+
+| Once connected, until the message is confirmed | Mac to phone | Phone to Mac |
 |---|---|---|
-| Up to 2,700 bytes: a contact card, a link, a paragraph | 8 seconds | 8 seconds |
-| 32 KiB: a small, heavily compressed picture | 20 seconds | 59 seconds |
+| A contact card (90 bytes), simulated | 30 to 44 seconds | 31 to 45 seconds |
+| A small picture (10,000 bytes), simulated | 30 to 44 seconds | 44 to 58 seconds |
+| Sound that the picture itself needs, calculated | 8 seconds | 21 seconds |
 
-The files you copy below limit a message to 4,096 bytes. For a picture, raise the limit on **both** devices:
-`maxMessageBytes` in Swift and `CHAT_MAX_MESSAGE_BYTES` in Kotlin, up to 65,536. How reliably messages
-that long arrive has not been measured on the current version.
+The first two rows are 30 simulated runs each, on 2026-12-24, with no echo or noise, so expect real rooms to
+be slower. Times with real sound have not been measured for a picture. Try a size yourself, silently:
+`swift run -c release cyrinx-example-add-to-your-app --time-message 10000`.
+
+Most of the wait is not the message. The devices take turns, and today every "your turn" and "got it" is a
+sound of about 4 seconds, however little it says. A [0.6-second version](https://github.com/dweekly/cyrinx/pull/272)
+is being tested. The desk formats also carry less than the benchmark one, because they leave long gaps for
+echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
+
+`SoundLink.swift` accepts messages of up to 4,096 bytes. For a picture, raise `maxMessageBytes` on both
+devices, to at most 65,536.
 
 ## Before you ship it
 
@@ -79,7 +90,8 @@ from run to run. The program itself finishes in seconds.
 ## Mac
 
 The pieces below are shortened. [`main.swift`](../Examples/AddToYourApp/main.swift) has all of them working
-together, with timeouts and errors handled.
+together, with timeouts and errors handled. It leaves asking for the microphone to macOS; the chat app
+shows how to [ask first](../Apps/Chat/apple/Shared/ChatAppSession.swift).
 
 **1. Add the package.** You need Swift 6. The live link is not in version 2.0, so point at `main`. For
 anything you ship, replace `branch: "main"` with `revision:` and a commit you have tested.
@@ -123,35 +135,45 @@ phone's. The other device must use them the other way round.
 call on `link` from there too, and go back to the main thread to change what is on screen.
 
 ```swift
-for event in try link.update() {
+for event in link.update() {
     switch event {
-    case .connected: try link.send(myCard)
+    case .connected:
+        if !cardSent {  // once only: the next connection may be to somebody else
+            cardSent = true
+            try link.send(myCard)
+        }
     case .received(let bytes): askWhetherToSave(bytes)
     case .delivered: showTick()
     case .notDelivered(_, let mayHaveArrived): offerToRetry(mayHaveArrived)
     case .disconnected: showSearching()
-    case .eventsLost, .failed: showProblem()
+    case .eventsLost, .failed, .problem: showProblem()
     }
 }
 ```
 
+`cardSent` must outlast the connection, so keep it beside `link`. `connected` can come again after a lost
+connection, perhaps with a different device, so send again only when the person asks for it.
+
 A message ends in one of three ways:
 
-- **Confirmed** (`delivered`): the other device has the whole message. That does not say that its app saved
-  it or that anybody saw it.
-- **Not delivered** (`mayHaveArrived` is false): it was refused, or it was not sent in full.
+- **Confirmed** (`delivered`): a confirmation came back that the other device has the whole message. That
+  does not say that its app saved it or that anybody saw it. Confirmations are not protected against fakes.
+- **Not delivered** (`mayHaveArrived` is false): it was refused, not sent in full, or the other device
+  reported that part of it is missing.
 - **Unknown** (`mayHaveArrived` is true): it may have arrived without a confirmation. Sending it again could
   deliver it twice, so put an identifier in your messages if that would matter.
 
-`connected` can come again after a lost connection, perhaps with a different device. Do not send the same
-card again without asking.
+After `eventsLost`, the result of a message may never come. Treat it as unknown.
 
 **6. Finish in this order,** calling `update` all the while:
 
-1. `link.disconnect()`, then wait for `disconnected`. This sends any confirmation the other device is still
-   waiting for. If you stop at once, that device may never learn that its message arrived.
-2. `link.stop()`, then wait until `link.isStopped`. Give up after about 10 seconds.
+1. `link.disconnect()`, then wait until `link.isConnected` is false, for at most about 75 seconds. The link
+   first tries to send any confirmation that the other device is waiting for. If you stop at once, that
+   device may never learn that its message arrived.
+2. `link.stop()`, then wait until `link.isStopped`, for at most about 10 seconds.
 3. `audio.stop()`, and only then let go of `link`.
+
+Do not send anything new while finishing.
 
 ### Try it with a phone
 
@@ -167,16 +189,24 @@ adb shell am start -n com.dweekly.cyrinxhil/.MainActivity --es cmd link --es req
     --ei seconds 240 --es send_text "'hello from the phone'" --ei channels 2 --ei linger_ms 45000
 ```
 
-It worked when the Mac prints both `received` and `my card arrived`. `send_text` matters: without it the
-phone sends nothing, and the Mac waits until it gives up.
+The Mac's side worked when it prints both `received` and `my card arrived`. That does not show that the phone
+heard the Mac's last confirmation. For that, look in the phone's `card-1.summary.json` for
+`receipt-confirmed`. `send_text` matters: without it the phone sends nothing, and the Mac waits until it
+gives up.
 
 ## Android
 
-There is no downloadable package yet, so your build compiles the library from this repository. You need
-Android SDK platform 37, NDK 27.2.12479018 and CMake 4.1.2, which Android Studio's SDK Manager can install.
-A new app made with these steps built on 2026-12-24 with Gradle 9.4.1; that app was not run on a phone.
+**The Android library is not ready to ship in your app.** It works in this project's own apps, and you can
+build it into yours to try it. But if a sound thread gets stuck while you are stopping, the app can crash. It
+also has no polite way to hang up, so the other device can miss its last confirmation. Both are being worked
+on. Step-by-step code will be added here once they are fixed.
 
-**1. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`, and include its
+**1. Install the tools.** There is no package to download, so your build compiles the library from this
+repository. You need Android SDK platform 37, NDK 27.2.12479018 and CMake 4.1.2 from Android Studio's SDK
+Manager, and Java 17. A new app made with these steps built on 2026-12-24 with Gradle 9.4.1; it was not run
+on a phone.
+
+**2. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`, and include its
 audio library. Add the lines below to the blocks your files already have:
 
 ```kotlin
@@ -195,72 +225,19 @@ dependencies {
 }
 ```
 
-This repository is tested with Android plugin 9.2.1.
+This repository is tested with Android plugin 9.2.1. The library needs version 9 or newer, which compiles
+Kotlin without a separate plugin.
 
-**2. Ask for the microphone** at run time. The library adds `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to
+**3. Ask for the microphone** at run time. The library adds `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to
 your app's permissions; the person must still allow the microphone.
 
-**3. Copy two files from the sample chat app:**
-[`LiveLinkPort.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveLinkPort.kt) and
-[`LinkPort.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LinkPort.kt).
-Keep their package name, or change it in both. `open` starts the microphone and speaker; it sends format
-14 and listens for 12, to match a Mac.
-
-**4. Run the link on one background thread:**
-
-```kotlin
-import android.os.SystemClock
-import com.dweekly.cyrinx.chat.app.live.LinkCodes
-import com.dweekly.cyrinx.chat.app.live.LinkSendResult
-import com.dweekly.cyrinx.chat.app.live.LiveLinkPort
-
-val link = LiveLinkPort.open(context)
-try {
-    check(link.start())
-    while (running) {
-        link.service()
-        while (true) {
-            val event = link.pollEvent() ?: break
-            val ended = event.kind == LinkCodes.EVENT_TRANSFER && event.state == LinkCodes.TRANSFER_TERMINAL
-            when {
-                event.kind == LinkCodes.EVENT_CONNECTION && event.state == LinkCodes.CONNECTION_ACTIVE ->
-                    if (link.send(myCard) !is LinkSendResult.Accepted) offerToRetry(mayHaveArrived = false)
-                event.kind == LinkCodes.EVENT_COMMAND_REJECTED -> offerToRetry(mayHaveArrived = false)
-                event.kind == LinkCodes.EVENT_EVENTS_LOST -> showProblem()
-                ended && event.outcome == LinkCodes.OUTCOME_RECEIVED ->
-                    link.claim(event.transfer)?.let { askWhetherToSave(it) }
-                ended && event.outcome == LinkCodes.OUTCOME_RECEIPT_CONFIRMED -> showTick()
-                ended && event.direction == LinkCodes.DIRECTION_OUTBOUND ->
-                    offerToRetry(mayHaveArrived = event.outcome == LinkCodes.OUTCOME_UNCONFIRMED)
-            }
-        }
-        Thread.sleep(10)
-    }
-    link.stop()
-    val giveUpAt = SystemClock.elapsedRealtime() + 10_000
-    while (SystemClock.elapsedRealtime() < giveUpAt &&
-        link.lifecycle() != LinkCodes.LIFECYCLE_STOPPED && link.lifecycle() != LinkCodes.LIFECYCLE_FAILED
-    ) {
-        link.service()
-        Thread.sleep(10)
-    }
-} finally {
-    link.shutdown() // stops the sound and frees the microphone
-}
-```
-
-`running`, `myCard` and the functions about cards, ticks, retries and problems are yours to write. The
-three ways a message can end, and the advice about sending twice, are the same as on a Mac.
-
-**5. Know these limits of the Android library today:**
-
-- It has no polite way to hang up yet. After the exchange is finished, leave `running` on for about 45
-  seconds, so that the other device gets its last confirmation. The timed tests did the same.
-- If the app falls far behind and events are lost, a received message can be lost with them.
-- `open` asks for two microphones and fails if the phone cannot supply them. `open(context, channels = 1)`
-  uses one, and has not been tested as thoroughly.
-- `shutdown` waits up to 5 seconds for each sound thread. If one is stuck for longer, it can still be using
-  the link when it is freed, and the app can crash.
+**4. Follow the sample chat app.**
+[`LiveLinkPort.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveLinkPort.kt) opens
+the microphone, speaker and link, and
+[`LiveChatTransportClient.kt`](../Apps/Chat/android/app/src/main/kotlin/com/dweekly/cyrinx/chat/app/live/LiveChatTransportClient.kt)
+runs it: which thread does what, how messages are collected, and how each one ends. It sends format 14 and
+listens for 12, to match a Mac. The rules above about sending once, the three ways a message can end and
+finishing apply here too.
 
 Keep the app on screen while it runs: in one test, Android stopped the sample app when the phone locked.
 

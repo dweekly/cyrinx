@@ -3,8 +3,8 @@ import CCyrinx
 /// One end of a Cyrinx live link, wrapped for an app. Copy this file into your own app and change it.
 ///
 /// Use it from one thread or queue: `start`, then `update` about 100 times a second for as long as the
-/// link runs. To finish, call `disconnect`, wait for `disconnected`, call `stop`, and go on calling
-/// `update` until `isStopped`.
+/// link runs. To finish, call `disconnect`, wait until not `isConnected`, call `stop`, and go on
+/// calling `update` until `isStopped`. Put a time limit on both waits.
 ///
 /// Sound comes from elsewhere: on a Mac, `LiveLinkAudioIO` connects `handle` to the microphone and
 /// speaker (see `playWithSound` in main.swift). It does not keep this object alive, so your code must.
@@ -19,8 +19,8 @@ final class SoundLink {
         case disconnected
         /// A whole message arrived. Its bytes come from a stranger: check them before using them.
         case received([UInt8])
-        /// The other device's link confirmed that it holds the whole message with this number. That
-        /// does not say its app has read or saved it.
+        /// A confirmation came back that the other device holds the whole message with this number.
+        /// That does not say its app has read or saved it, and confirmations can be faked.
         case delivered(UInt64)
         /// The message was not confirmed. When `mayHaveArrived` is true nobody can tell whether it
         /// did, so sending it again could deliver it twice.
@@ -28,8 +28,10 @@ final class SoundLink {
         /// `update` was called too rarely and some events were dropped. A result you are waiting for
         /// may never come. Received messages are not affected.
         case eventsLost
-        /// The link failed and will do nothing more. Start again with a new one.
+        /// The link could not start, or failed, and will do nothing more. `stop` it, and use a new one.
         case failed
+        /// A call into the C library went wrong. The link may recover, so go on calling `update`.
+        case problem(Failure)
     }
 
     struct Failure: Error {
@@ -40,18 +42,20 @@ final class SoundLink {
     /// The C link, for the code that plays and records its sound.
     let handle: OpaquePointer
 
-    /// The largest message the wrapper accepts. Both devices need the same limit or the receiver
-    /// refuses larger messages. The C library allows up to 65,536.
-    static let maxMessageBytes = 4096
-
     private var sends: Set<UInt64> = []
-    private var lateError: Error?
+    private var startNumber: UInt64 = 0
+    private var stopRequested = false
+    private var stopSeen = false
 
     /// - Parameters:
     ///   - sendProfile: The numbered signal format this device sends.
     ///   - receiveProfile: The format it listens for. It must be what the other device sends.
     ///   - microphones: 1, or 2 when the sound code supplies two microphones.
-    init(sendProfile: UInt32, receiveProfile: UInt32, microphones: Int) throws {
+    ///   - maxMessageBytes: The largest message to send or accept, at most 65,536. A message must fit
+    ///     the limits of both devices.
+    init(
+        sendProfile: UInt32, receiveProfile: UInt32, microphones: Int, maxMessageBytes: UInt32 = 4096
+    ) throws {
         guard (1...2).contains(microphones) else {
             throw Failure(call: "microphones must be 1 or 2", status: CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         }
@@ -61,7 +65,7 @@ final class SoundLink {
         config.rx_profile_id = receiveProfile
         config.channel_count = UInt32(microphones)
         config.random_seed = UInt64.random(in: 1...UInt64.max)  // each device needs its own
-        config.max_message_bytes = UInt32(Self.maxMessageBytes)
+        config.max_message_bytes = maxMessageBytes
         var created: OpaquePointer?
         try Self.check(cyrinx_link_create(&config, &created), "cyrinx_link_create")
         handle = created!
@@ -71,25 +75,30 @@ final class SoundLink {
     deinit { cyrinx_link_destroy(handle) }
 
     /// Starts looking for another device, and connects when it finds one.
-    func start() throws { try Self.check(cyrinx_link_start(handle, nil), "cyrinx_link_start") }
+    func start() throws { try Self.check(cyrinx_link_start(handle, &startNumber), "cyrinx_link_start") }
 
-    /// Ends the connection politely. Any receipt this device still owes is sent first, which `stop`
-    /// alone would skip, leaving the other device unsure about a message that arrived. Messages of
-    /// your own that are not finished are given up. Go on calling `update` until `disconnected`.
+    /// Ends the connection politely. The link first tries to send any receipt this device still owes.
+    /// `stop` alone would skip that, leaving the other device unsure about a message that arrived.
+    /// Messages of your own that are not finished are given up.
     func disconnect() throws { try Self.check(cyrinx_link_disconnect(handle, nil), "cyrinx_link_disconnect") }
 
     /// Asks to stop. Keep the sound running and keep calling `update` until `isStopped`.
-    func stop() throws { try Self.check(cyrinx_link_stop(handle, nil), "cyrinx_link_stop") }
+    func stop() throws {
+        try Self.check(cyrinx_link_stop(handle, nil), "cyrinx_link_stop")
+        stopRequested = true
+    }
 
-    /// True before `start`, and again once `stop` has finished or the link has failed. Then it is safe
-    /// to stop the sound and let go of this object.
-    var isStopped: Bool {
+    /// True once `stop` has finished. Then it is safe to stop the sound and let go of this object.
+    var isStopped: Bool { stopSeen && snapshot?.lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue }
+
+    /// True from when a connection is ready until it has ended, including while it is being closed.
+    var isConnected: Bool { snapshot?.connection_state == CYRINX_LINK_CONNECTION_ACTIVE }
+
+    private var snapshot: cyrinx_link_snapshot_t? {
         var snapshot = cyrinx_link_snapshot_t()
         snapshot.struct_size = CYRINX_LINK_SNAPSHOT_V1_SIZE
         snapshot.abi_version = CYRINX_LINK_ABI_VERSION
-        guard cyrinx_link_snapshot(handle, &snapshot) == CYRINX_STATUS_OK else { return false }
-        return snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue
-            || snapshot.lifecycle == CYRINX_SESSION_LIFECYCLE_FAILED.rawValue
+        return cyrinx_link_snapshot(handle, &snapshot) == CYRINX_STATUS_OK ? snapshot : nil
     }
 
     /// Queues a message of 1 to `maxMessageBytes` bytes and returns its number. Call it after
@@ -102,14 +111,11 @@ final class SoundLink {
         return number
     }
 
-    /// Does the work that is due, decoding included, and returns what happened. If something also went
-    /// wrong, the next call throws it, so that a message taken from the link is never thrown away.
-    func update() throws -> [Event] {
-        if let error = lateError {
-            lateError = nil
-            throw error
-        }
+    /// Does the work that is due, decoding included, and returns what happened. It does not throw,
+    /// because messages can arrive in the same call in which something else goes wrong.
+    func update() -> [Event] {
         let status = cyrinx_link_service(handle)
+        stopSeen = stopRequested
         var events: [Event] = []
         var raw = cyrinx_link_event_t()
         raw.struct_size = CYRINX_LINK_EVENT_V1_SIZE
@@ -122,7 +128,7 @@ final class SoundLink {
             while let message = try nextMessage() { events.append(.received(message)) }
             try Self.check(status, "cyrinx_link_service")
         } catch {
-            lateError = error
+            if let failure = error as? Failure { events.append(.problem(failure)) }
         }
         return events
     }
@@ -147,8 +153,9 @@ final class SoundLink {
             return .notDelivered(
                 raw.command, mayHaveArrived: raw.outcome == CYRINX_LINK_OUTCOME_UNCONFIRMED || cancelledLate)
         case CYRINX_LINK_EVENT_COMMAND_REJECTED:
-            // A send the link refused, for example because the connection had just ended. Other refused
-            // requests, such as disconnecting when nothing is connected, are left out.
+            if raw.command == startNumber { return .failed }
+            // A send the link refused, for example because the connection had just ended. Refusing to
+            // disconnect when nothing is connected needs no answer.
             guard sends.remove(raw.command) != nil else { return nil }
             return .notDelivered(raw.command, mayHaveArrived: false)
         case CYRINX_LINK_EVENT_EVENTS_LOST:

@@ -16,8 +16,12 @@ finished file-transfer product.
 
 | Situation | What was measured | Where the code is |
 |---|---|---|
-| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. | Released in 2.0 |
-| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. Each device decoded for itself. | On `main`, experimental, not released |
+| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. Each device decoded for itself. **Everyday speed: about 2 kbps.** In simulation, a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
+
+**Why so much slower than the benchmark?** The benchmark was one way. Messages go both ways, and today every
+"your turn" and "got it" is a sound of about 4 seconds. The desk formats also leave long gaps for echoes.
+[How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has the figures.
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer
 two-way link, two Macs together, or two phones on their default settings. The older formats tried

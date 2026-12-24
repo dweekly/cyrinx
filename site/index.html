@@ -84,21 +84,18 @@
     </div>
   </div>
 
-  <dl class="headline-metrics" aria-label="Main measured result, a Pixel 7a resting on a MacBook Pro">
+  <dl class="headline-metrics" aria-label="Best speed with a phone resting on a laptop, and everyday speed with the devices apart">
     <div>
-      <dt>Measured speed</dt>
-      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, laptop to phone, with the phone resting on the laptop</small></dd>
+      <dt>Best speed, touching</dt>
+      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, one way, with the phone resting on the laptop. Decoded afterwards</small></dd>
     </div>
     <div>
-      <dt>Data blocks recovered</dt>
-      <dd>98.5<span>%</span><small>4,215 of 4,280, with nothing sent twice</small></dd>
+      <dt>Everyday speed, apart on a desk</dt>
+      <dd>About 2 <span>kbps</span><small>a 10 KB picture takes roughly 30 to 60 seconds once connected, with a confirmation. Simulated, not yet timed with real sound</small></dd>
     </div>
     <div>
-      <dt>Audio hardware</dt>
-      <dd class="metric-words">
-        Built in
-        <small>MacBook Pro speaker to the two microphones of a Pixel 7a</small>
-      </dd>
+      <dt>Recovered in that benchmark</dt>
+      <dd>98.5<span>%</span><small>4,215 of 4,280 data blocks, with nothing sent twice</small></dd>
     </div>
   </dl>
 </section>
@@ -150,6 +147,24 @@
       </p>
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/cold-start-matrix-2026-12-02.md">See every attempt, failures included</a>
     </article>
+  </div>
+
+  <div class="limits speed-gap">
+    <h3>Why the two speeds are so far apart</h3>
+    <p>
+      At the benchmark speed a 10 KB picture would take little more than a second.
+      Across a desk it takes roughly 30 to 60 seconds once the devices have
+      connected, and a short text takes nearly as long. There are two reasons:
+    </p>
+    <ul>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages go both ways, and today every “your turn” and “got it” is a sound of about 4 seconds, however little it says. This is most of the wait. A 0.6-second version is being tested.</li>
+      <li><strong>Echoes.</strong> Across a desk, each sound needs a long gap so that echoes can fade. By calculation, those signals carry at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
+    </ul>
+    <p>
+      The picture times come from a simulation without echo or noise, so expect
+      real rooms to be slower. They will be replaced by measured times.
+      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How they were worked out</a>
+    </p>
   </div>
 
   <div class="limits">
@@ -330,8 +345,7 @@
   <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
   <p class="route-intro">
     Two copies of your app find each other by sound and swap short messages,
-    such as a contact card. Your app hears back when a message is confirmed,
-    and is told when nobody can be sure. It works between a Mac and an Android
+    such as a contact card. Your app hears back when a message is confirmed. It works between a Mac and an Android
     phone, tried so far with two phone models. Live sound on an iPhone is not
     ready.
   </p>
@@ -353,14 +367,18 @@ try audio.start()
 try link.start()
 
 // About 100 times a second, on one thread:
-for event in try link.update() {
+for event in link.update() {
     switch event {
-    case .connected: try link.send(myCard)
+    case .connected:
+        if !cardSent {
+            cardSent = true
+            try link.send(myCard)
+        }
     case .received(let bytes): show(bytes)
     case .delivered: showTick()
     case .notDelivered(_, let mayHaveArrived):
         offerToRetry(mayHaveArrived)
-    default: break
+    default: break // see the guide
     }
 }</code></pre>
       <p class="code-note">
@@ -381,20 +399,21 @@ for event in try link.update() {
           confirmation typically came about 70 seconds after the start.
         </li>
         <li>
-          Once connected, a contact card takes at least 8 seconds to play. This
-          is calculated, and leaves out waiting for turns and confirmation.
+          Once connected, a contact card takes 30 to 45 seconds to arrive and be
+          confirmed, and a 10 KB picture 30 to 60 seconds. These are simulated
+          without echo or noise.
         </li>
       </ul>
       <h3>Know before you ship</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
-        <li>It connects to any device nearby that runs Cyrinx, and nothing proves whose it is, so ask before you save anything</li>
+        <li>It connects to any device nearby using matching Cyrinx settings, and nothing proves whose it is, so ask before you save anything</li>
         <li>It is on the main branch, not in a release, and can change</li>
-        <li>On Android you build it from source, with no package to download</li>
+        <li>The Android library works in the project’s own apps, but is not ready to ship in yours</li>
       </ul>
       <p class="start-link">
         <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md">Follow the step-by-step guide</a>
-        for Mac and Android. It starts with a silent example you can run.
+        for the Mac, with first steps for Android. It starts with a silent example you can run.
       </p>
     </article>
   </div>

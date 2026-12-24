@@ -3,6 +3,8 @@
 //
 //   swift run -c release cyrinx-example-add-to-your-app
 //       Both devices are in this program and the sound is passed between them in memory. Silent.
+//   swift run -c release cyrinx-example-add-to-your-app --time-message 10000
+//       Silent too. Says how long a message of that many bytes would take, each way.
 //   swift run -c release cyrinx-example-add-to-your-app --play-sound
 //       This Mac is one device. PLAYS SOUND and records from the microphone; macOS asks to let the
 //       terminal use it. The other device must send a message too: docs/ADD_TO_YOUR_APP.md gives the
@@ -28,8 +30,7 @@ struct Exchange {
     let name: String
     let myCard: [UInt8]
     private(set) var received: [UInt8]?
-    private(set) var problem: String?
-    private(set) var disconnected = false
+    var problem: String?
     private var sent: UInt64?
     private var delivered = false
 
@@ -41,6 +42,8 @@ struct Exchange {
     /// My card is confirmed and the other device's message is here.
     var isDone: Bool { delivered && received != nil }
 
+    var succeeded: Bool { isDone && problem == nil }
+
     mutating func handle(_ events: [SoundLink.Event], on link: SoundLink) throws {
         for event in events {
             switch event {
@@ -51,7 +54,6 @@ struct Exchange {
                 if sent == nil { sent = try link.send(myCard) }
             case .disconnected:
                 print("\(name): disconnected")
-                disconnected = true
                 // Before anything was sent, this was only a failed attempt, and the link tries again.
                 if sent != nil && !isDone { problem = "the connection ended too early" }
             case .received(let bytes):
@@ -70,6 +72,8 @@ struct Exchange {
                 problem = "some events were lost"
             case .failed:
                 problem = "the link failed"
+            case .problem(let failure):
+                problem = "\(failure.call) failed with status \(failure.status)"
             }
         }
     }
@@ -96,6 +100,10 @@ func runInMemory() throws -> Bool {
         try check(cyrinx_link_push_capture(b.handle, fromA, step))
         try atA.handle(a.update(), on: a)
         try atB.handle(b.update(), on: b)
+        if let problem = atA.problem ?? atB.problem {
+            print("Stopped: \(problem).")
+            return false
+        }
         // Whoever is finished first hangs up. That still sends the receipt the other is waiting for.
         if !saidGoodbye, atA.isDone || atB.isDone {
             try (atA.isDone ? a : b).disconnect()
@@ -109,12 +117,45 @@ func runInMemory() throws -> Bool {
             print("Both cards arrived after \(tick / 100) seconds of sound.")
             return true
         }
-        if let problem = atA.problem ?? atB.problem {
-            print("Stopped: \(problem).")
-            return false
-        }
     }
     print("Gave up after 240 seconds of sound.")
+    return false
+}
+
+/// Sends one message between two devices in this program, and says how long after connecting it arrived
+/// and was confirmed. The devices hear each other perfectly, so a real room can only be slower.
+func timeMessage(bytes: Int, from: String, sendProfile: UInt32, receiveProfile: UInt32) throws -> Bool {
+    let a = try SoundLink(
+        sendProfile: sendProfile, receiveProfile: receiveProfile, microphones: 1, maxMessageBytes: 65536)
+    let b = try SoundLink(
+        sendProfile: receiveProfile, receiveProfile: sendProfile, microphones: 1, maxMessageBytes: 65536)
+    let message = (0..<bytes).map { _ in UInt8.random(in: 0...255) }
+    try a.start()
+    try b.start()
+    var fromA = [Float](repeating: 0, count: 480)
+    var fromB = fromA
+    var connected: Int?
+    var arrived: Int?
+    for tick in 0..<(600 * 100) {
+        try check(cyrinx_link_render(a.handle, &fromA, 480))
+        try check(cyrinx_link_render(b.handle, &fromB, 480))
+        try check(cyrinx_link_push_capture(a.handle, fromB, 480))
+        try check(cyrinx_link_push_capture(b.handle, fromA, 480))
+        for case .received(let received) in b.update() where received == message { arrived = tick }
+        for event in a.update() {
+            if case .connected = event, connected == nil {
+                connected = tick
+                try a.send(message)
+            }
+            if case .delivered = event, let connected, let arrived {
+                print(
+                    "\(from): \(bytes) bytes arrived \((arrived - connected) / 100) seconds after connecting,"
+                        + " confirmed at \((tick - connected) / 100)")
+                return true
+            }
+        }
+    }
+    print("\(from): not confirmed within 600 seconds")
     return false
 }
 
@@ -144,30 +185,31 @@ func check(_ status: Int32) throws {
         /// Runs the link until `finished` or the time is up. Returns whether it finished.
         func run(seconds: Double, until finished: () -> Bool) throws -> Bool {
             let deadline = Date().addingTimeInterval(seconds)
-            while !finished() {
-                if Date() > deadline { return false }
+            repeat {
                 try exchange.handle(link.update(), on: link)
+                if finished() { return true }
                 Thread.sleep(forTimeInterval: 0.01)
-            }
-            return true
+            } while Date() < deadline
+            return false
         }
 
         try link.start()
         if try !run(seconds: 180, until: { exchange.isDone || exchange.problem != nil }) {
-            print("Gave up after 3 minutes.")
+            exchange.problem = "gave up after 3 minutes"
         }
-        // Hang up first: that sends the receipt the other device is waiting for.
-        if exchange.isDone && !exchange.disconnected {
+        let result = exchange
+        // Hang up first, even after a problem: the other device may be waiting for a receipt.
+        if link.isConnected {
             try link.disconnect()
-            if try !run(seconds: 60, until: { exchange.disconnected }) {
+            if try !run(seconds: 75, until: { !link.isConnected }) {
                 print("The other device may not have heard that its message arrived.")
             }
         }
         // The sound must keep running until the link has stopped.
         try link.stop()
         if try !run(seconds: 10, until: { link.isStopped }) { print("The link did not stop in time.") }
-        if let problem = exchange.problem { print("Stopped: \(problem).") }
-        return exchange.isDone
+        if let problem = result.problem { print("Stopped: \(problem).") }
+        return result.succeeded
     }
 #endif
 
@@ -179,6 +221,16 @@ do {
             print("--play-sound needs a Mac.")
             exit(2)
         #endif
+    }
+    if let option = CommandLine.arguments.firstIndex(of: "--time-message") {
+        let value = CommandLine.arguments.dropFirst(option + 1).first
+        guard let bytes = value.flatMap({ Int($0) }), (1...65536).contains(bytes) else {
+            print("--time-message needs a number of bytes from 1 to 65536.")
+            exit(2)
+        }
+        let toPhone = try timeMessage(bytes: bytes, from: "Mac to phone", sendProfile: 12, receiveProfile: 14)
+        let toMac = try timeMessage(bytes: bytes, from: "Phone to Mac", sendProfile: 14, receiveProfile: 12)
+        exit(toPhone && toMac ? 0 : 1)
     }
     exit(try runInMemory() ? 0 : 1)
 } catch {
