@@ -59,6 +59,13 @@ jobs:
           ls -l artifacts/ci-logs/xunit/
           scripts/ci/step.sh swift-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
             artifacts/ci-logs/xunit
+          # That report covers Swift Testing only; the XCTest suites are read from the log, where a
+          # skip is printed as "Executed N tests, with M tests skipped and 0 failures".
+          grep -E "Executed [1-9][0-9]* tests, with 0 failures" artifacts/ci-logs/swift-test.log | tail -n 1
+          if grep -E "Executed [0-9]+ tests?, with [0-9]+ tests? skipped" artifacts/ci-logs/swift-test.log; then
+            echo "an XCTest was skipped; a skipped test has not passed" >&2
+            exit 1
+          fi
       - name: Accelerate FFT backend
         run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh
       - name: Keep logs
