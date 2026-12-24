@@ -44,8 +44,9 @@ import Testing
         #expect(Set(Self.cases.map(\.id)) == Set(ids))
     }
 
-    /// One message rendered one sample per call, then idle silence.
-    @Test(arguments: cases)
+    /// One message rendered one sample per call, then idle silence. Rendering copies prepared
+    /// samples whatever the payload, so the reduced run takes one payload of each profile.
+    @Test(arguments: testCases(cases) { $0.length == 257 })
     func oneSampleBuffersMatchBatch(payloadCase: PayloadCase) throws {
         let pads = StreamTX.Pads()
         let message = try payloadCase.message()

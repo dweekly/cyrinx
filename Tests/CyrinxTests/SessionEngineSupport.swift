@@ -235,11 +235,20 @@ extension Tag {
     @Tag static var manySeeds: Self
 }
 
+private let testSeedLimit: UInt64? =
+    ProcessInfo.processInfo.environment["CYRINX_TEST_SEED_LIMIT"].flatMap(UInt64.init)
+
 /// The seeds a many-seed test runs: 1...full, or fewer when the environment
-/// caps them (the sanitizer script does, and says so). A test that simulates audio for each seed
-/// costs far more than one that exchanges messages, so it runs a tenth of the cap.
-func testSeeds(_ full: UInt64, simulatingAudio: Bool = false) -> ClosedRange<UInt64> {
-    guard let limit = ProcessInfo.processInfo.environment["CYRINX_TEST_SEED_LIMIT"].flatMap(UInt64.init)
-    else { return 1...full }
-    return 1...max(1, min(full, simulatingAudio ? limit / 10 : limit))
+/// caps them (the sanitizer script does, and says so).
+func testSeeds(_ full: UInt64) -> ClosedRange<UInt64> {
+    1...max(1, min(full, testSeedLimit ?? full))
+}
+
+/// The cases of a test that repeats one long computation, such as a whole simulated exchange, for
+/// inputs that take the same path through the code. A sanitizer looks at that path, not at the
+/// results, so while seeds are capped such a test runs only the `reduced` cases. `swift test`
+/// runs them all, and so does a cap of 1,000 or more.
+func testCases<Case>(_ all: [Case], reduced: (Case) -> Bool) -> [Case] {
+    guard let testSeedLimit, testSeedLimit < 1_000 else { return all }
+    return all.filter(reduced)
 }

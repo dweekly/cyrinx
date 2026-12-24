@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the whole Swift and C test suite under AddressSanitizer and ThreadSanitizer.
 #
-#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --threaded-only | --track-everything]
+#   ./scripts/test-sanitizers.sh [address|thread] [--apple-only | --link-only | --except-link]
 #
 # With no sanitizer named both run, one after the other. Set CYRINX_SANITIZER_LOGS to a directory
 # to keep each run's full log there.
@@ -10,10 +10,8 @@
 # --apple-only, on macOS, runs the rest: the suites in the files Package.swift lists as Apple
 # only. A pull request's checks do both.
 #
-# The thread sanitizer does not track the functions in scripts/thread-sanitizer-ignore.txt, which
-# are pure arithmetic and most of the work. --threaded-only runs just the tests that start threads
-# or tasks, with everything tracked; --apple-only tracks everything too. --track-everything does so
-# for the whole suite, which takes about four times as long.
+# --link-only runs the live-link suites (the files named CyrinxLink*), which are about half the
+# work under the thread sanitizer, and --except-link runs all the others. Two CI jobs do one each.
 #
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
@@ -32,29 +30,28 @@
 # Reduced seeds. Tests tagged `manySeeds` (Tests/CyrinxTests/SessionConnectionSupport.swift) run
 # hundreds or thousands of seeded simulations; under the sanitizers that took most of half an
 # hour. Here they run their first CYRINX_TEST_SEED_LIMIT seeds instead (default 100, override by
-# setting it); one that simulates audio for each seed runs a tenth of that. The full seed counts,
+# setting it). A few tests that repeat one long computation for inputs taking the same path
+# (`testCases` in SessionEngineSupport.swift) run one or two of them. The full seed counts,
 # and the convergence bounds measured over them, run in `swift test` and ./scripts/check.sh.
 # Set CYRINX_TEST_SEED_LIMIT=1000000 to run every seed here too.
 set -euo pipefail
 
 sanitizers=(address thread)
 apple_only=0
-threaded_only=0
-track_everything=0
+part=
 for arg in "$@"; do
     case "$arg" in
     address | thread) sanitizers=("$arg") ;;
     --apple-only) apple_only=1 ;;
-    --threaded-only) threaded_only=1 ;;
-    --track-everything) track_everything=1 ;;
+    --link-only | --except-link) part="$arg" ;;
     *)
-        echo "usage: $0 [address|thread] [--apple-only | --threaded-only | --track-everything]" >&2
+        echo "usage: $0 [address|thread] [--apple-only | --link-only | --except-link]" >&2
         exit 2
         ;;
     esac
 done
-if [ $((apple_only + threaded_only + track_everything)) -gt 1 ]; then
-    echo "$0: give one of --apple-only, --threaded-only and --track-everything" >&2
+if [ "$apple_only" -eq 1 ] && [ -n "$part" ]; then
+    echo "$0: --apple-only cannot be combined with $part" >&2
     exit 2
 fi
 
@@ -138,14 +135,14 @@ else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
 fi
-if [ "$threaded_only" -eq 1 ]; then
-    files="$(cd Tests/CyrinxTests && echo "$files" |
-        xargs grep -lE '\bThread( \{|\()|DispatchQueue|pthread_create|withTaskGroup|withThrowingTaskGroup|async let|Task( \{|\.detached)')"
-fi
+case "$part" in
+--link-only) files="$(echo "$files" | grep '^CyrinxLink')" ;;
+--except-link) files="$(echo "$files" | grep -v '^CyrinxLink')" ;;
+esac
 
 # Their suites, as one --filter when this is not the whole target.
 filter=()
-if [ "$apple_only" -eq 1 ] || [ "$threaded_only" -eq 1 ]; then
+if [ "$apple_only" -eq 1 ] || [ -n "$part" ]; then
     suites=""
     for file in $files; do
         found="$(sed -nE 's/^ *(@Suite.* |final )?(struct|class) ([A-Za-z0-9_]+Tests)([ :{].*)?$/\3/p' "Tests/CyrinxTests/$file")"
@@ -173,9 +170,6 @@ for sanitizer in "${sanitizers[@]}"; do
     build=".build/sanitize-$sanitizer"
     [ "$apple_only" -eq 0 ] || build="$build-apple-only"
     flags=("--sanitize=$sanitizer" "${optimized[@]}" --build-path "$build")
-    if [ "$sanitizer" = thread ] && [ "$track_everything" -eq 0 ] && [ "${#filter[@]}" -eq 0 ]; then
-        flags+=(-Xcc "-fsanitize-ignorelist=$ROOT_DIR/scripts/thread-sanitizer-ignore.txt")
-    fi
     echo "== swift test --sanitize=$sanitizer"
     # Building only the test product leaves out the example programs.
     if ! { swift build --product cyrinxPackageTests "${flags[@]}" &&

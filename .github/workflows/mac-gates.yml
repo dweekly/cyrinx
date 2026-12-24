@@ -18,6 +18,7 @@ on:
       - "Package.swift"
       - "scratch/**"
       - "scripts/**"
+      - "!scripts/ci/toolchain.sh" # the Linux jobs' tools
       - ".github/workflows/mac-gates.yml"
   pull_request:
     paths: *inputs

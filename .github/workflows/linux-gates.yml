@@ -3,7 +3,8 @@
 # Every tool is a pinned version from scripts/ci/toolchain.sh. Each job unpacks its tools into a
 # fresh directory from archives checked against their pinned SHA-256; actions/cache keeps the
 # downloaded archives between runs only to save download time, and the script checks every
-# cached archive against its pin again before unpacking it (a cache hit is never trusted). Each
+# cached archive against its pin again before unpacking it (a cache hit is never trusted). The one
+# exception is the built swift-format, which toolchain.sh explains. Each
 # job prints its tool versions, keeps every gate's full log under artifacts/ci-logs/, and uploads
 # those logs (and the gates' own reports) when it fails. A skipped test, or a suite that ran no tests, fails
 # its job. CONTRIBUTING.md lists the local command for each step and the gates that only run
@@ -25,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  # On main every merge keeps its own run: the full race check happens only there.
+  # On main every merge keeps its own run.
   group: linux-gates-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
@@ -254,19 +255,15 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The race
-    # check over all of them leaves out pure arithmetic (scripts/thread-sanitizer-ignore.txt), so
-    # the tests that use threads also run with everything tracked, and after a merge all of them do.
+    # The tests of the C core, which are most of the suite; mac-gates.yml runs the rest. The thread
+    # sanitizer is slow enough to share its tests between two machines.
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(format('[
-          {{"name":"C core tests under the address sanitizer","id":"address","arguments":"address"}},
-          {{"name":"C core tests under the thread sanitizer","id":"thread","arguments":"thread"}},
-          {{"name":"C core tests that use threads, every access tracked","id":"thread-threaded",
-          "arguments":"thread --threaded-only"}}{0}]', github.event_name != 'pull_request' && ',
-          {"name":"C core tests under the thread sanitizer, every access tracked",
-          "id":"thread-everything","arguments":"thread --track-everything"}' || '')) }}
+        include:
+          - {name: C core tests under the address sanitizer, id: address, arguments: address}
+          - {name: Live-link tests under the thread sanitizer, id: thread-link, arguments: thread --link-only}
+          - {name: Other C core tests under the thread sanitizer, id: thread-other, arguments: thread --except-link}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
