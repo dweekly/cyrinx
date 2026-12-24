@@ -244,6 +244,12 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   frame, how the desk receiver now uses the second one alone, and how it avoids
   mixing two senders; mostly simulated (fresh as of 2026-12-24; revisit when a
   real recording has a microphone that turns noisy).
+- [docs/research/garage-short-sounds-2026-12-24.md](docs/research/garage-short-sounds-2026-12-24.md)
+  — every attempt of a day of short texts between two still phones in one garage:
+  the short control sounds against the default settings, two quicker ways of taking
+  turns, five conversations, about half volume, how soon a phone answers, and one
+  slow text replayed (fresh as of 2026-12-24; revisit when the short sounds become
+  the default, or are tried in a second room, with a moving phone or an iPhone).
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Cold starts and a device-pair matrix, 2026-12-02](docs/research/cold-start-matrix-2026-12-02.md): the method, fixed in advance, and every scored attempt of two idle bench devices (a Mac and two Android phones, in pairs) finding each other over sound and exchanging a short text each way with receipts by a deadline, with the stage of each failure; per-pair ranging, sweeps and known-frame recordings. One room. (updated 2026-12-02; update when: the attempts are repeated on a later `main`, in another room, or with an iPhone)
