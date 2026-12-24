@@ -20,7 +20,7 @@ Neither says how a real phone in a real hand behaves. No retained recording has 
 ## The replay
 
 [`scratch/sim/replay.py`](../../scratch/sim/replay.py) reads a recording made by
-`scratch/garage/pair_matrix.py` (branch `research/cold-start-matrix`, #229). For each direction it
+`scratch/garage/pair_matrix.py` (#229). For each direction it
 takes:
 
 - the impulse response, from the sweep played on both outputs, the arrangement the frames used;
