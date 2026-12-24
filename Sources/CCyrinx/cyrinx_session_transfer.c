@@ -582,7 +582,10 @@ bool session_transfer_pending_short(const cyrinx_session_engine_t *session) {
         const transfer_t *transfer = &session->msg.transfers[i];
         texts += transfer->id != 0 && transfer->text && !terminal(transfer) ? 1u : 0u;
     }
-    return session->text_max_bytes != 0 && texts <= 1u && open_outbound(session) == texts;
+    /* Not when the turn just held was too short for the text or a receipt:
+     * the peer sizes short leases by its own airtimes, and ours may be longer. */
+    return session->text_max_bytes != 0 && texts == 1u && open_outbound(session) == texts &&
+           !session->msg.asked_full && !session->msg.ack_due;
 }
 
 /* ---------------- Commands ---------------- */

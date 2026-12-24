@@ -1071,6 +1071,10 @@ static void commit_transfer(cyrinx_link_t *link, const cyrinx_session_change_t *
         /* Ended while one of its frames was still playing (a frame already
          * handed to the sink is not cut): what had been rendered so far. */
         uint64_t rendered = atomic_load_explicit(&link->rendered, memory_order_acquire);
+        uint64_t first = atomic_load_explicit(&link->ctl_first_pub, memory_order_acquire);
+        if (x->sample_first == 0 && x->id == link->ctl_transfer && first != 0) {
+            x->sample_first = first - 1u; /* a short text's own first sample */
+        }
         x->sample_end = rendered > x->sample_first ? rendered : x->sample_first + 1u;
         x->on_air = 0;
     }

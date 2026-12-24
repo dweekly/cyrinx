@@ -308,7 +308,9 @@ zero). Connection ids are unique within an epoch.
   responder's acceptance); a retry that listen-before-talk defers never
   shortens that, and after the last request only that window is armed. No transmission starts once a deadline the timer would act on has
   passed, whatever input runs first. An idle grant that
-  went unanswered is followed by one with the full lease, in case the
+  went unanswered is followed by one with the full lease (with short
+  texts on, only if the peer was heard in that turn or the turn before it went
+  unanswered too), in case the
   responder's airtime bound needed more.
 - **Playout against enqueue time (the rule since #220).** `TX_DONE` means
   the sink took the last sample, not that it has played. A transmission has

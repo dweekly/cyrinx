@@ -91,6 +91,7 @@ bytes. The host turns this on with `text_max_bytes`, the largest control
 payload it can carry, and `text_airtime_ticks`, how long one takes at most;
 both are 0, off, by default. The live link sets them when `control_geometry` is
 `COMPACT`. Both ends must be configured the same way: nothing is negotiated.
+The settings govern sending only; a short text that arrives is always taken.
 
 - A message that fits with its 10 bytes of header and checksum is sent as a
   short text, a longer one as before. The profile named in `SEND` is still
@@ -104,9 +105,11 @@ both are 0, off, by default. The live link sets them when `control_geometry` is
 - A reliable text without a receipt is sent whole again under the same id. It
   spends a round each time.
 - A turn that carried only texts and receipts is followed by a grant of a
-  short lease, enough for a receipt, one text and the return, so a lost grant
-  costs about 8 seconds instead of 28. A return whose sender has more than that
-  waiting says so and gets the full lease
+  short lease, enough for a receipt, one text and the return, so with the live
+  link's settings a lost grant costs about 12 seconds instead of 32. A return
+  whose sender has more than one text waiting, or could not fit what it owed,
+  asks for the full lease. So does silence where a return was due, if the peer
+  was heard in that turn or on the second time in a row
   ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Turns").
 
 ## Wire formats (session wire version 2)

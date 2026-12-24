@@ -1067,8 +1067,13 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
             set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
             return;
         }
-        if (session->text_max_bytes == 0) {
-            conn->peer_pending = true; /* unanswered: the next grant lends the full lease */
+        /* Unanswered: the next grant lends the full lease. Where short leases
+         * are used, only if the return was lost rather than the grant (the
+         * peer was heard, and may have asked for more), or on the second
+         * loss in a row. */
+        if (session->text_max_bytes == 0 || conn->last_heard > conn->handed_at || conn->unanswered > 1u) {
+            conn->peer_pending = true;
+            conn->peer_short = false;
         }
         session_transfer_turn_started(session);
     }

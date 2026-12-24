@@ -172,10 +172,16 @@ static cyrinx_abi_status_t decode_validated(const cyrinx_profile_t *profile, uin
     int blocks_ok = 0;
     int blocks_total = 0;
     double evm_rms = 0.0;
-    long decode_result = cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
-        &cfg, payload_scrambler, receiver, primary, (size_t)logical_min, secondary,
-        has_secondary ? (size_t)logical_min : 0, out_payload, out_payload_cap, &blocks_ok, &blocks_total,
-        &evm_rms, block_validity, block_validity_cap, &diagnostics);
+    const size_t second_len = has_secondary ? (size_t)logical_min : 0;
+    long decode_result = receiver == CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL
+                             ? cyrinx_internal_bulk_demodulate_echo_following(
+                                   &cfg, payload_scrambler, primary, (size_t)logical_min, secondary,
+                                   second_len, out_payload, out_payload_cap, &blocks_ok, &blocks_total,
+                                   &evm_rms, block_validity, block_validity_cap, &diagnostics, NULL)
+                             : cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
+                                   &cfg, payload_scrambler, receiver, primary, (size_t)logical_min, secondary,
+                                   second_len, out_payload, out_payload_cap, &blocks_ok, &blocks_total,
+                                   &evm_rms, block_validity, block_validity_cap, &diagnostics);
 
     free(primary);
     free(secondary);

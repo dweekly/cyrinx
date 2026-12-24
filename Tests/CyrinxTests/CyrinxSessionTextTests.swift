@@ -125,6 +125,35 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         #expect(link.air.frames.contains { wireType($0.bytes) == 4 && $0.bytes[1] == 96 })
     }
 
+    @Test(
+        "A responder whose receipt does not fit the short turn gets a full one, and both texts are confirmed")
+    func aShortTurnTooShort() throws {
+        // The two bound their own control airtime differently, so the initiator's short lease (6,912 ticks,
+        // of which the responder keeps 4,000 for its return) has no room for a receipt of up to 4,000.
+        let link = try MessageLink(seed: 8) { node, config in
+            withTexts(&config)
+            config.control_airtime_ticks = node == 0 ? 1200 : 4000
+            config.max_rounds = node == 0 ? 16 : 1
+        }
+        try #require(link.establish())
+        let first = link.send(0, [1], reliable: true)
+        let second = link.send(1, [2], reliable: true)
+        link.run(until: link.air.now + 120_000) { link.settled }
+        #expect(link.transfer(0, first.handle)?.outcome == confirmed)
+        #expect(link.transfer(1, second.handle)?.outcome == confirmed)
+    }
+
+    @Test("When every return is lost, a long message still gets a turn that holds it")
+    func lostReturnsDoNotStarveALongMessage() throws {
+        let link = try textLink(seed: 9)
+        link.air.dropFrame = { _, bytes, _ in wireType(bytes) == 6 }
+        try #require(link.establish())
+        let long = link.send(1, [UInt8](repeating: 7, count: 239), reliable: true)
+        for index: UInt8 in 0..<3 { link.send(0, [index], reliable: true) }
+        link.run(until: link.air.now + 120_000) { link.transfer(1, long.handle)?.outcome == confirmed }
+        #expect(link.transfer(1, long.handle)?.outcome == confirmed)
+    }
+
     @Test("A malformed text is refused, and one under another association or from our own side is not taken")
     func malformedTexts() throws {
         let link = try textLink(seed: 6)
