@@ -306,6 +306,14 @@ zero). Connection ids are unique within an epoch.
   so a copy still under way is never 127 turns old. Neither shows in ordinary
   use: with the default 90,000-tick link timeout a silent peer ends the
   connection long before, and 32 real turns take over half a minute.
+  *Known limit, accepted for 3.0 (2026-12-24):* the initiator counts returns
+  it did not hear, not grants the responder missed. If 127 returns in a row
+  are lost while other frames still arrive, it ends a connection that could
+  have recovered, and a delivered message still waiting for its receipt ends
+  `unconfirmed`. At the default timing that takes about an hour (calculated,
+  not measured). Zero is never sent, so a responder whose last accepted number
+  is 129 to 255 takes only the next 126 grants; the 127th is one wasted turn
+  before the connection ends.
 - **Channel wait.** The engine starts nothing that does not fit its lease, but
   `TX_DONE` may come later than that: the live link holds a frame back while
   it senses a carrier, with no limit, so a responder's frame can play after

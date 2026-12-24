@@ -336,7 +336,9 @@ Reliable delivery (C3-22):
   channel, and none is needed. The cost: the answer to the last data round is
   normally composed too soon to count, so a message really lost in that round
   ends `unconfirmed`. A round that only asks, or a grace turn answered late,
-  gives the proof.
+  gives the proof. One known gap: a refusal held over from an earlier
+  connection that drew the same 24-bit id can still end a delivered message
+  `failed` (#263).
 - **A receipt owed at a graceful close (#205).** A `DISCONNECT` of an active
   connection sends a receipt or refusal still owed for a message that ended
   here before its `CLOSE`, in this endpoint's turn, so the sender is
