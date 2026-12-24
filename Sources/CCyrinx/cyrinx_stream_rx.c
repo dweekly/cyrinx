@@ -397,6 +397,8 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->preroll = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
+    rx->cut = 0;
+    rx->cut_start = 0;
     rx->suppressed_candidates = 0;
     rx->suppressed_duplicates = 0;
     rx->reacquiring = 0;
@@ -1288,6 +1290,11 @@ bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t 
     }
     *out_start = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING ? rx->peak : rx->trigger_lag;
     return true;
+}
+
+bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
+    return rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING &&
+           cyrinx_internal_stream_rx_candidate(rx, out_start);
 }
 
 void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume) {

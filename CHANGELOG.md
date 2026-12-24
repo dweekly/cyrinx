@@ -15,9 +15,15 @@ experimental; none of this C code has been sent over the air from `main`.
 - **A compact control frame**: beacons, turns and receipts can travel as one
   coded OFDM frame of 0.64 to 0.81 s (`CYRINX_CONTROL_GEOMETRY_COMPACT`) instead
   of a whole 4-second bulk frame. In simulation, a short message each way with
-  receipts took about 30 s from a cold start instead of about 69 s. Off by
+  receipts took about 28 s from a cold start instead of about 69 s. Off by
   default; simulation only
   ([frame](docs/CONTROL_BEARER.md), [link](docs/LIVE_LINK.md)).
+- **A control frame no longer hides the frame behind it** (live link, MFSK
+  bearer): the bulk receiver could take the end of a control frame for a bulk
+  frame, wait a whole frame for it, and miss a real one. It now drops the false
+  start and searches on. In simulation a 40-byte message each way with 240 ms
+  tones takes 52 s instead of 77 s. Simulation only
+  ([link](docs/LIVE_LINK.md)).
 
 - **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
   that was sent whole and got no receipt ends `unconfirmed` unless an

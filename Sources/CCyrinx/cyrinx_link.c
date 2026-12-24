@@ -83,8 +83,9 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define MAX_RX_LOOPS 64u
 #define HEARD_CONTROL 8u    /* recent control frames remembered */
 #define CONTROL_REPORTS 16u /* control events taken from the receiver at a time */
-/* A control frame may be timed by a later path than a bulk chirp that follows it, or the reverse. */
-#define CONTROL_TIMING_SLACK 480u
+/* A control frame may be timed by a later path than the bulk frame that follows it: at most the control
+ * receiver's refinement window. */
+#define CONTROL_TIMING_SLACK 2400u
 /* Longest the control receiver takes to report a frame after its last sample: one correlation block,
  * the refinement window and the service interval. */
 #define CONTROL_REPORT_DELAY 24000u
@@ -321,6 +322,7 @@ struct cyrinx_link {
 
     /* Channel state. */
     uint64_t busy_until;    /* tick before which nothing starts */
+    uint64_t capture_now;   /* capture position when this service call read the clock */
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
     uint32_t carrier;       /* CARRIER_*: a foreign frame is being received */
 
@@ -1467,6 +1469,11 @@ static bool collect_control(cyrinx_link_t *link) {
     return true;
 }
 
+/* Ticks from this service call's clock reading until the capture reaches `end`, rounded up. */
+static uint64_t ticks_until(const cyrinx_link_t *link, uint64_t end) {
+    return end > link->capture_now ? samples_to_ticks(end - link->capture_now - 1u) + 1u : 0u;
+}
+
 /* Handle the collected control frames that ended at or before `until`. */
 static void handle_control(cyrinx_link_t *link, uint64_t until) {
     while (link->report_next < link->report_count &&
@@ -1501,16 +1508,37 @@ static void hold_cut_frame(cyrinx_link_t *link) {
         start < link->open_capture_pos) {
         return;
     }
-    uint64_t pos = atomic_load_explicit(&link->captured, memory_order_acquire);
-    if (start + link->rx_frame_samples > pos) {
-        uint64_t air = samples_to_ticks(start + link->rx_frame_samples - pos);
+    uint64_t air = ticks_until(link, start + link->rx_frame_samples);
+    if (air > 0) {
         channel_activity(link, air);
         engine_control_received(link, NULL, 0, air);
     }
 }
 
+/* A chirp in a control frame, received or our own, is not a bulk frame. Look past it at once: a real one
+ * may already have started. A chirp that is not located yet is left alone, because its position can still
+ * move out of the interval. True when the receiver was sent on. */
+static bool dismiss_control_chirp(cyrinx_link_t *link) {
+    uint64_t chirp = 0, end = 0;
+    if (link->crx == NULL || !cyrinx_internal_stream_rx_located(link->rx, &chirp)) {
+        return false;
+    }
+    if (in_heard_control(link, chirp, &end)) {
+        cyrinx_internal_stream_rx_dismiss(link->rx, end);
+        return true;
+    }
+    if (self_gated(link, chirp, chirp + 1u)) {
+        cyrinx_internal_stream_rx_dismiss(link->rx, chirp + CYRINX_BULK_CHIRP_LEN);
+        return true;
+    }
+    return false;
+}
+
 static void poll_bulk(cyrinx_link_t *link) {
     cyrinx_stream_rx_event_t ev;
+    /* Before the receiver runs: a gap it reaches with a false chirp in hand would discard the audio that
+     * a real frame behind it began in. */
+    (void)dismiss_control_chirp(link);
     for (uint32_t loop = 0; loop < MAX_RX_LOOPS; loop++) {
         cyrinx_abi_status_t st = cyrinx_stream_rx_process(link->rx);
         if (st != CYRINX_STATUS_OK && st != CYRINX_STATUS_ERR_BUSY) {
@@ -1537,20 +1565,7 @@ static void poll_bulk(cyrinx_link_t *link) {
             }
         }
         hold_cut_frame(link);
-        if (st == CYRINX_STATUS_ERR_BUSY) {
-            continue;
-        }
-        /* A chirp in a control frame, received or our own, is not a bulk frame. Look past it at once: a
-         * real one may already have started. */
-        uint64_t chirp = 0, end = 0;
-        if (link->crx == NULL || !cyrinx_internal_stream_rx_candidate(link->rx, &chirp)) {
-            break;
-        }
-        if (in_heard_control(link, chirp, &end)) {
-            cyrinx_internal_stream_rx_dismiss(link->rx, end);
-        } else if (self_gated(link, chirp, chirp + 1u)) {
-            cyrinx_internal_stream_rx_dismiss(link->rx, chirp + CYRINX_BULK_CHIRP_LEN);
-        } else {
+        if (st != CYRINX_STATUS_ERR_BUSY && !dismiss_control_chirp(link)) {
             break;
         }
     }
@@ -1586,21 +1601,21 @@ static void sense_carrier(cyrinx_link_t *link) {
     if (sensed != CARRIER_NONE && (transmitter_busy(link) || self_gated(link, pos, pos + 1u))) {
         sensed = CARRIER_NONE; /* our own signal, or too close to it to tell */
     }
-    uint64_t samples = 0;
+    uint64_t air = 0;
     if (sensed > link->carrier) {
         if (link->pend_count > 0 && link->carrier == CARRIER_NONE) {
             link->stats.carrier_deferrals++; /* something was ready to go and now waits */
         }
-        samples = sensed == CARRIER_LONG ? link->rx_frame_samples : link->control_frame_samples;
-        if (sensed == CARRIER_LONG && link->crx != NULL && pos > chirp) {
+        air = samples_to_ticks(sensed == CARRIER_LONG ? link->rx_frame_samples : link->control_frame_samples);
+        if (sensed == CARRIER_LONG && link->crx != NULL) {
             /* part of the frame has already gone by */
-            samples = samples > pos - chirp ? samples - (pos - chirp) : 1u;
+            air = ticks_until(link, chirp + link->rx_frame_samples);
+            air = air > 0 ? air : 1u;
         }
     } else if (sensed != CARRIER_NONE && link->crx != NULL && link->now >= link->busy_until) {
-        samples = CONTROL_REPORT_DELAY; /* still going on: the engine must know */
+        air = samples_to_ticks(CONTROL_REPORT_DELAY); /* still going on: the engine must know */
     }
-    if (samples > 0) {
-        uint64_t air = samples_to_ticks(samples);
+    if (air > 0) {
         channel_activity(link, air);
         engine_control_received(link, NULL, 0, air);
     }
@@ -1838,6 +1853,7 @@ cyrinx_abi_status_t cyrinx_link_service(cyrinx_link_t *link) {
     uint64_t ren = atomic_load_explicit(&link->rendered, memory_order_acquire);
     uint64_t now = samples_to_ticks(cap > ren ? cap : ren);
     link->now = now > link->now ? now : link->now;
+    link->capture_now = cap;
     link->service_status = CYRINX_STATUS_OK;
 
     poll_transmitter(link);
