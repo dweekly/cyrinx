@@ -20,7 +20,7 @@ source of PHY behavior; the streaming path does not use it.
 ## Build + Install
 
 ```bash
-cd /Users/dew/dev/cyrinx/Apps/HIL/android
+cd Apps/HIL/android   # from the repository root
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
