@@ -6,8 +6,8 @@ The Mac chat app and the Android chat app can now run on the experimental
 live link (`docs/LIVE_LINK.md`) instead of their simulated transport: the two
 devices find each other over sound, connect, and each typed message travels
 as a chat envelope (`ENVELOPE.md`) inside one link message. Each message shows
-the link's real progress: queued, then transmitting while its frames play
-(tens of seconds), then delivered only when the other side's receipt confirms
+the link's real progress: queued, then transmitting while its frames play,
+then delivered only when the other side's receipt confirms
 it holds exactly those bytes, or failed with a reason.
 
 One chat message each way has crossed the air, between the Mac chat client and
@@ -116,15 +116,15 @@ versions.
 
 A picture goes as one to a few large messages ([`ENVELOPE.md`](ENVELOPE.md) §12).
 The app sends one at a time and lets any waiting text go first, but a part already
-on the air is not interrupted: in simulation, a text queued behind a four-frame part
-from a phone took 20 seconds. The app offers three sizes. "Small", the first choice, fits two
-sound frames from a phone; "medium" fits one part of four frames, and "large" three
-parts.
+on the air is not interrupted: in simulation, the receipt for a text queued
+behind a four-frame part from a phone took up to 22 seconds. The app
+offers three sizes. "Small", the first choice, fits two sound frames from a phone;
+"medium" fits one part of four frames, and "large" three parts.
 
 A picture goes only to the device that was connected when you began to choose it. If
 another one is connected by then, the picture waits and asks.
 
-Times below are SIMULATED (engine as at commit 47ccc99d, defaults), with two links joined in memory,
+Times below are SIMULATED (engine as at commit 00a761bc, default settings), with two links joined in memory,
 mild echo and no loss. They count from the connection to the receipt. No picture has crossed the air yet.
 
 | Picture | Phone to phone | Mac to phone |
@@ -132,18 +132,18 @@ mild echo and no loss. They count from the connection to the receipt. No picture
 | 5,361 bytes (small), one part | 12 s | 9 s |
 | 10,800 bytes, one part | 21 s | 13 s |
 | 32,400 bytes, three parts of 10,800 | 61 s | 44 s |
-| 32,400 bytes, one part | 60 s | 21 s |
+| 32,400 bytes as one link message, more than the chat's format allows | 60 s | 21 s |
 
 In an open conversation that is quiet, from sending to arrival, SIMULATED in the same way between two phones:
-mean and worst of 20 sends at different moments. The receipt follows 1 to 2 seconds after arrival. Which device
-opens the connection is chance; the other may first have to wait for its turn.
+mean and worst of 20 sends at different moments. On average the receipt follows 1 to 2 seconds after
+arrival. Either device may open the connection; the other may first have to wait for its turn.
 
 | | From the device that opened the connection | From the other |
 |---|---|---|
 | A text of 100 bytes | 1.3 s (2.3) | 1.8 s (7.0) |
-| 250 bytes, just too long for one short sound | 5.2 s (6.2) | 7.9 s (18.1) |
-| A picture of 5,400 bytes | 9.6 s (10.6) | 12.3 s (22.4) |
-| A picture of 10,800 bytes | 18.4 s (19.3) | 21.1 s (31.2) |
+| 250 bytes, just too long for one short sound | 5.2 s (6.2) | 7.5 s (10.1) |
+| A picture of 5,400 bytes | 9.6 s (10.6) | 11.9 s (14.5) |
+| A picture of 10,800 bytes | 18.4 s (19.3) | 20.7 s (23.3) |
 
 ## Running it
 

@@ -68,8 +68,8 @@ private final class ScriptedSound: MessengerSound, @unchecked Sendable {
     func problem() -> String? { trouble }
 }
 
-/// The time limits only catch a hang. Under a sanitizer, with the whole package's tests running at once, one of
-/// these took 213 s on a hosted Mac.
+/// The time limits are meant to catch a hang, not a slow machine. Under a sanitizer, with the whole package's tests
+/// running at once, one of these took 213 s on a hosted Mac.
 @Suite("SoundMessenger: two joined messengers, simulated")
 struct SoundMessengerPairTests {
     @Test(
