@@ -854,7 +854,8 @@ int cyrinx_send_stream(cyrinx_session_t *session, const uint8_t *data, size_t le
 
         uint16_t seq = session->next_tx_seq++;
 
-        uint8_t attempts = 0;
+        /* Wider than the limit, so a limit of 255 is reached too. */
+        uint32_t attempts = 0;
         int rc = CYRINX_OK;
         bool delivered = false;
 
