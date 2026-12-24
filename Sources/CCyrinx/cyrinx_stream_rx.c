@@ -116,6 +116,10 @@ typedef struct {
     uint64_t frame_samples;
     uint64_t payload_bytes;
     uint32_t n_blocks;
+    /* Samples from the chirp on that were certainly sent when every block is valid: the symbols that hold
+     * fewer coded bits than the frame has data bits. Nothing can be told from less, so a frame whose
+     * blocks are all valid was not broken off before this. */
+    uint64_t certain;
 } srx_shape;
 
 /* A located frame. */
@@ -328,6 +332,10 @@ static cyrinx_abi_status_t srx_plan_shape(const cyrinx_profile_v2_t *profile, sr
     shape->frame_samples = (uint64_t)geometry.frame_samples;
     shape->payload_bytes = (uint64_t)geometry.payload_bytes;
     shape->n_blocks = (uint32_t)geometry.n_blocks;
+    const uint64_t symbol = (uint64_t)profile->fft_size + profile->cyclic_prefix;
+    const uint64_t data_bits = shape->n_blocks * 8u * ((uint64_t)CYRINX_BULK_CRC_BLOCK + 4u);
+    shape->certain = shape->frame_samples - profile->symbol_count * symbol +
+                     data_bits / (uint64_t)geometry.bits_per_sym * symbol;
     *f0 = cfg.chirp_f0 > 0 ? cfg.chirp_f0 : CYRINX_BULK_CHIRP_F0;
     *f1 = cfg.chirp_f1 > 0 ? cfg.chirp_f1 : CYRINX_BULK_CHIRP_F1;
     return CYRINX_STATUS_OK;
@@ -1153,21 +1161,41 @@ static int srx_inside_last(const cyrinx_stream_rx_t *rx, uint64_t peak) {
     return rx->has_last_frame && peak >= rx->last_frame_start && peak + SRX_LEAD < rx->last_frame_end;
 }
 
-/* The frame rx->last_* was just reported. What that says about the others that are located. */
-static void srx_mark_others(cyrinx_stream_rx_t *rx, int readable) {
-    if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
-        rx->found.quiet = 1;
+/* Samples of the frame delivered last, from its chirp on, in which no other frame can have begun: what
+ * starts there is its echo. */
+static uint64_t srx_uncut(const cyrinx_stream_rx_t *rx, uint32_t valid) {
+    const srx_shape *shape = &rx->shapes[rx->last_shape];
+    /* With a valid block it went on past its preamble; with all of them, much further. */
+    return valid == 0 ? 0 : valid < shape->n_blocks ? SRX_TRAINING : shape->certain;
+}
+
+/* The frame rx->last_* was just reported, with `valid` valid blocks. What that says about the others. */
+static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
+    if (rx->shape_count == 1) {
+        return;
     }
     const uint64_t start = rx->last_frame_start;
+    const uint64_t uncut = srx_uncut(rx, valid);
+    const uint64_t at = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING  ? rx->found.peak
+                        : rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING ? rx->trigger_lag
+                                                                           : rx->search_pos;
+    if (at >= start && at - start < uncut) {
+        if (rx->state != CYRINX_STREAM_RX_STATE_SEARCHING) {
+            rx->suppressed_candidates += 1;
+        }
+        rx->found.peak = at;
+        srx_resume_after(rx, start + uncut);
+    } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
+        rx->found.quiet = 1;
+    }
     for (uint32_t i = rx->waiting_count; i-- > 0;) {
         srx_located *frame = &rx->waiting[i];
         if (srx_inside_last(rx, frame->peak)) {
             frame->quiet = 1;
-            if (readable && frame->peak - start < SRX_TRAINING) {
-                /* A block was valid, so that frame went on past its preamble: this is its echo. */
+            if (frame->peak - start < uncut) {
                 srx_give_up(rx, frame);
             }
-        } else if (readable && frame->peak < start &&
+        } else if (valid > 0 && frame->peak < start &&
                    start - frame->peak < rx->shapes[rx->shape_count - 1].frame_samples) {
             /* Whatever this chirp began, a readable frame followed inside its longest span. It is still
              * tried, but to report it as lost after what followed it would only mislead. */
@@ -1344,7 +1372,7 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     srx_resume_after(rx, rx->found.peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
     *out_moved_on = 1;
     if (settled) {
-        srx_mark_others(rx, valid > 0);
+        srx_mark_others(rx, valid);
     }
     return CYRINX_STATUS_OK;
 }
@@ -1360,7 +1388,7 @@ static cyrinx_abi_status_t srx_decode_waiting(cyrinx_stream_rx_t *rx, srx_locate
     }
     if (settled) {
         srx_unlist(rx, listed);
-        srx_mark_others(rx, valid > 0);
+        srx_mark_others(rx, valid);
     } else if (listed->shape + 1 < rx->shape_count) {
         listed->shape += 1;
     } else {
