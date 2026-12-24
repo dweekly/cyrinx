@@ -1,6 +1,16 @@
 # Cyrinx Hardware-in-the-Loop Apps
 
-This folder contains a paired macOS + iOS SwiftUI test harness for live MacBook Pro <-> iPhone trials.
+Test apps for trying Cyrinx on real devices. "HIL" means hardware in the loop.
+
+- **[Android test app](android/README.md).** Runs the current C modem and the live link on a phone.
+- **iPhone test app (`CyrinxHILiOS`).** Commands started from a Mac run the fast-codec tests and, since
+  2026-12-02, the current C modem and live link. The live link has never run on a physical iPhone:
+  [what was measured and how to run it](../../docs/IOS_HIL.md).
+- **The buttons in the Mac and iPhone apps,** described below, test the original near-ultrasonic protocol
+  ([LEGACY_TRANSPORT.md](../../docs/LEGACY_TRANSPORT.md)). It is much slower than the fast codec and separate from it.
+
+To send messages from an app of your own, start with [Add Cyrinx to your app](../../docs/ADD_TO_YOUR_APP.md)
+instead.
 
 ## Generate the Xcode project
 
