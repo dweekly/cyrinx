@@ -7,17 +7,49 @@ date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
 commands or content hashes.
 
-## Unreleased — landing, 2026-12-01 to 2026-12-02
+## Unreleased — live messages between devices, 2026-12-02 to 2026-12-24
 
-Pull requests from the launch push that merged afterwards. All of it is
-experimental; none of this C code has been sent over the air from `main`.
+Experimental. The over-the-air results are from one desk in one room.
 
-- **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
-  that was sent whole and got no receipt ends `unconfirmed` unless an
+- **Idle devices find each other and exchange a message by sound.** A Mac and
+  two Android phones, in pairs, passed 23 of 30 timed attempts on 2026-12-02,
+  from `main`. Half the receipts took longer than about 70 seconds. Sending the
+  control messages as slow tones instead completed 0 of 20
+  ([study](docs/research/cold-start-matrix-2026-12-02.md)).
+- **The live link** (PRs #156 to #161, #181), which joins listening, sending
+  and the conversation rules, with a Mac command-line tool and Android commands
+  ([docs/LIVE_LINK.md](docs/LIVE_LINK.md)).
+- **Streaming audio in** (PRs #135, #136, #217) and adapters for macOS (PR
+  #140) and Android (PRs #142, #199 to #201)
+  ([receiver](docs/STREAM_RX.md), [macOS](docs/APPLE_AUDIO.md),
+  [Android](docs/ANDROID_AUDIO.md)). The receiver ran at least 22.7 times
+  faster than real time on a Pixel 7a, from a file (PR #224).
+- **Connections, turns and messages in the session engine** (PRs #166, #168,
+  #170 to #172): choosing which device leads, best-effort messages, and
+  reliable ones with receipts.
+- **Chat apps on the live link** (PRs #169, #175 to #179, #242) for macOS and
+  Android ([Apps/Chat/LIVE.md](Apps/Chat/LIVE.md)).
+- **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
+  #255, #257, #258, #260). A pairing that could never carry a message is
+  refused at the start, a receipt owed is sent before goodbye, and internal
+  limits end the session cleanly where the library used to abort the program.
+  Simulation only.
+- **"Failed" now needs proof** (PR #262, decided 2026-12-24): a reliable
+  message that was sent whole and got no receipt ends `unconfirmed` unless an
   acknowledgement composed after every frame can have been decoded names a
   missing part. Before, any acknowledgement after the last frame was enough,
   and a delivered message could be reported lost. No wire change. Simulation
   only ([rules](docs/SESSION_MESSAGES.md)).
+- **Frames are timed from the first arrival, not the loudest** (PR #231),
+  which matters when an echo is stronger than the direct sound. This changes
+  the decoded results of some retained recordings.
+- **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
+
+## Unreleased — landing, 2026-12-01 to 2026-12-02
+
+Pull requests from the launch push that merged afterwards. All of it is
+experimental, and none of it had been sent over the air from `main` when it
+merged; the entry above records what has been since.
 
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and

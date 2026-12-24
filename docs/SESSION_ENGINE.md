@@ -8,7 +8,7 @@ which nearby devices it has heard, what an observer has seen, and one
 connection to another device: which of the two leads, and whose turn it is
 to make sound, so that the two never talk over each other. It also carries
 application messages over a connection, best effort or with a receipt
-(docs/SESSION_MESSAGES.md), tested in simulation only. It
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md)). It
 works like a ledger: the app or platform layer hands it one event at a time
 (a command, a timer firing, a result from the audio side) and it answers with
 the new state and a short list of things to do next, such as "open the audio
@@ -16,9 +16,13 @@ route" or "wake me at tick 5000". It never reads a clock, sleeps, or touches
 audio itself, so a test can drive it through exactly the same steps a real
 session would, with a fake clock, and get the same bytes out every time.
 
-This is built and tested in simulation only. Nothing here has been run over
-the air; the audio side and the robust control bearer it will drive are
-being built separately. Plan steps C3-17 and C3-18; every symbol is
+The live link ([LIVE_LINK.md](LIVE_LINK.md)) runs this engine over real sound:
+on one desk, idle devices found each other, connected and exchanged receipted
+messages in 23 of 30 timed attempts
+([study](research/cold-start-matrix-2026-12-02.md)). That was the code of
+2026-12-02. The fixes merged since then, and the rules below for damaged,
+hostile or badly timed input, are tested in simulation only. These are steps
+C3-17 and C3-18 of the [3.0 plan](CYRINX_3_PLAN.md); every symbol is
 experimental.
 
 ## The reducer
