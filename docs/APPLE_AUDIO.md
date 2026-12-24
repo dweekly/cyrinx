@@ -167,10 +167,10 @@ swift run cyrinx-air-receive --profile 12 --out /tmp/air-rx --dry-run /tmp/air-s
 
 # Acoustic bench only: these play and record.
 swift run -c release cyrinx-air-send --profile 8 --speakers right --bytes 27392 --frames 5
-swift run -c release cyrinx-air-receive --profile 8 --seconds 60 --out /tmp/air-rx
+swift run -c release cyrinx-air-receive --profile 8 --seconds 60 --out /tmp/air-rx-live
 ```
 
-Both print the profile, the realized devices, rates, channel layouts and resampling, refuse a device not at the profile rate (exit 2), and print one line per frame. `cyrinx-air-send` prints each frame's SHA-256 over the whole zero-filled frame payload; `cyrinx-air-receive` writes `frame-NNNNNN.bin` (payload), `.mask` (one `1`/`0` per block) and `summary.txt`, prints the same SHA-256, and exits 1 when no frame decoded a valid block. Without `--profile`, send uses profile 12 and receive profile 14 when the registry has them, otherwise profile 8, and says which.
+Both print the profile, the realized devices, rates, channel layouts and resampling, refuse a device not at the profile rate (exit 2), and print one line per frame. `cyrinx-air-send` prints each frame's SHA-256 over the whole zero-filled frame payload; `cyrinx-air-receive` writes `frame-NNNNNN.bin` (payload), `.mask` (one `1`/`0` per block) and `summary.txt`, prints the same SHA-256, and exits 1 when no frame decoded a valid block. It refuses a directory that already holds a run, and exits 1 as soon as the link fails, keeping what it had received. A dry-run file is stereo, left then right, whatever channels the Mac's own output uses. Without `--profile`, send uses profile 12 and receive profile 14 when the registry has them, otherwise profile 8, and says which.
 
 ## Not done
 
