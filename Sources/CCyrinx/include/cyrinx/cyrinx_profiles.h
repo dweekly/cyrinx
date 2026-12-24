@@ -169,7 +169,9 @@ typedef enum {
      * frame's two training symbols (two passes, searching +/-150 ppm), resample
      * every channel by it, then run the released automatic two-input selection
      * with a coherent pilot timing fit that searches for the per-symbol slope
-     * at which all pilots add in phase. */
+     * at which all pilots add in phase. A two-input frame still missing blocks
+     * is decoded again from the second input alone, and blocks valid there are
+     * added. */
     CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1,
     /* Experimental: no profile names it, and its results may change between
      * releases. The clock-corrected receiver first. A frame it leaves

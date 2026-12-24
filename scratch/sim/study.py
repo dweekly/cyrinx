@@ -24,7 +24,7 @@ import numpy as np
 
 from attribute import RULES, best_timing, stage, two_candidate
 from channel import Channel, Path, arrivals, render
-from core import HERE, SHIPPED, core
+from core import HERE, SHIPPED, core, cut
 import rooms
 
 EVIDENCE = "simulated:synthetic"
@@ -53,6 +53,9 @@ def motion_cells():
 
 MOTIONS = (("still", 0.0), ("hand", 0.003), ("hand", 0.01), ("hand", 0.03), ("hand", 0.1), ("arc", 0.3))
 ROOMS = 100
+# dB between signal and error for two phones' speakers over most of the band, best and worst, in recordings of
+# 2026-12-02 after the best still echo pattern was taken out. Some of that error may not be the speaker's.
+SPEAKER_ERRORS = (26, 20)
 
 
 def room_for(seed):
@@ -98,15 +101,35 @@ def held_cells():
         yield dict(study="held", profile=profile, motion="held", speed=rooms.HELD_SPEED, seed=seed, mics=mics)
 
 
+def speaker_cells():
+    """The same rooms again with a speaker that adds error of its own, as phones' speakers do."""
+    for seed, (motion, speed), profile, error in itertools.product(
+            range(ROOMS), (MOTIONS[0], MOTIONS[2]), (11, 12, 13, 14), SPEAKER_ERRORS):
+        yield dict(study="speaker", profile=profile, motion=motion, speed=speed, seed=seed, speaker_error_db=error)
+
+
+def length_cells():
+    """The same rooms with frames cut to fewer data symbols: does a shorter sound get through where a longer one,
+    still or moving, does not?"""
+    for seed, (motion, speed), profile, symbols in itertools.product(
+            range(ROOMS), (MOTIONS[0], ("held", rooms.HELD_SPEED), *MOTIONS[2:]), (14, 15), (1, 3, 5, 10)):
+        yield dict(study="length", profile=profile, motion=motion, speed=speed, seed=seed, symbols=symbols)
+
+
 def run_room(cell):
     room = replace(room_for(cell["seed"]), motion=cell["motion"], speed=cell["speed"],
-                   devices=cell.get("devices", "flat"), mics=cell.get("mics", 1))
+                   devices=cell.get("devices", "flat"), mics=cell.get("mics", 1),
+                   speaker_error_db=cell.get("speaker_error_db"))
     profile, response = cell["profile"], rooms.Response(room)
+    if cell["study"] == "length":
+        profile = cut(profile, cell["symbols"])
     wave, payload = core().encode(profile, cell["seed"])
     x = rooms.render(wave, room, response)
     shipped = core().batch(profile, x, payload)
-    streamed = core().stream(profile, x, payload) if room.mics == 1 else None  # the wrapper takes one
-    return dict(evidence_class=EVIDENCE, cell=cell, blocks=shipped.blocks, ok=shipped.ok,
+    streamed = None
+    if room.mics == 1 and cell["study"] != "length":  # the wrapper takes one microphone
+        streamed = core().stream(profile, x, payload)
+    return dict(evidence_class=EVIDENCE, cell=cell, blocks=shipped.blocks, ok=shipped.ok, samples=len(wave),
                 stream_ok=streamed and streamed.ok, stream_frames=streamed and streamed.delivered, evm=shipped.evm, room=room.describe(),
                 direct_to_reverberant_db=rooms.direct_to_reverberant_db(room, response))
 
@@ -128,7 +151,7 @@ def channel_for(cell):
 
 
 def run(cell):
-    if cell["study"] in ("rooms", "devices", "mics", "held"):
+    if cell["study"] in ("rooms", "devices", "mics", "held", "speaker", "length"):
         return run_room(cell)
     profile, channel = cell["profile"], channel_for(cell)
     wave, payload = core().encode(profile, cell["seed"])
@@ -195,7 +218,7 @@ def sweep(cells, path, workers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "mics", "held", "report"))
+    parser.add_argument("study", choices=("timing", "motion", "rooms", "devices", "mics", "held", "speaker", "length", "report"))
     parser.add_argument("path")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -204,7 +227,7 @@ def main():
         report.main(File(args.path))
     else:
         cells = {"timing": timing_cells, "motion": motion_cells, "rooms": rooms_cells,
-                 "devices": devices_cells, "mics": mics_cells, "held": held_cells}[args.study]
+                 "devices": devices_cells, "mics": mics_cells, "held": held_cells, "speaker": speaker_cells, "length": length_cells}[args.study]
         sweep(list(cells()), args.path, args.workers)
 
 
