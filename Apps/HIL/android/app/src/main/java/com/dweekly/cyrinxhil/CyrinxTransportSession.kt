@@ -18,6 +18,12 @@ private data class FrameHeader(
     val flags: Int,
 )
 
+/**
+ * A measurement in tenths as the 16 bits an acknowledgement carries it in: held to the largest that fit
+ * instead of wrapping, and 0 for a NaN, as the C session does.
+ */
+internal fun reportField(value: Float): Int = (value * 10f).toInt().coerceIn(-32768, 32767) and 0xFFFF
+
 class CyrinxTransportSession(
     private val config: SessionConfig,
     private val txSink: FrameTxSink,
@@ -697,9 +703,9 @@ class CyrinxTransportSession(
 
     private fun encodeAckReport(report: ChannelReport): ByteArray {
         val out = ByteArray(CyrinxConstants.ACK_REPORT_PAYLOAD_BYTES)
-        val snr = (report.snrDb * 10f).toInt().toShort().toInt() and 0xFFFF
-        val evm = (report.evmPct * 10f).toInt().toShort().toInt() and 0xFFFF
-        val cfo = (report.cfoHz * 10f).toInt().toShort().toInt() and 0xFFFF
+        val snr = reportField(report.snrDb)
+        val evm = reportField(report.evmPct)
+        val cfo = reportField(report.cfoHz)
         val per = (report.per2s * 1000f).toInt().coerceIn(0, 0xFFFF)
 
         writeU16BE(out, 0, snr)

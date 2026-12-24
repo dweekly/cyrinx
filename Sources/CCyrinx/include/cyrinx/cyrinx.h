@@ -174,10 +174,7 @@ typedef struct {
  * the step's hold_ms must have passed since the last change. The readings need
  * not have been good throughout that time. Any "down" field is enough to slow
  * down, and is checked first. window_size is not used: one frame is outstanding
- * at a time.
- *
- * Keep max_retransmissions at 254 or less. The retry counter is 8 bits wide, so
- * with 255 a send that is never acknowledged does not return. */
+ * at a time. */
 typedef struct {
     float up_g2_to_qpsk_snr_db;
     float up_qpsk_to_16qam_snr_db;

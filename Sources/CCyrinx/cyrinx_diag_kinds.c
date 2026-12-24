@@ -225,16 +225,50 @@ static bool finish_commit(void *decoded) {
     return record->change_count <= CYRINX_SESSION_MAX_CHANGES && record->changes_recorded == expected;
 }
 
+/* The most input data one session step takes: a message or a received bulk
+ * frame, else one control message. */
+static uint64_t step_data_max(uint32_t input_kind) {
+    return input_kind == CYRINX_SESSION_INPUT_SEND || input_kind == CYRINX_SESSION_INPUT_BULK_RECEIVED
+               ? CYRINX_SESSION_MAX_MESSAGE
+               : CYRINX_SESSION_CONTROL_MAX;
+}
+
+/* A TX_BULK effect's length counts bytes the host reads from the engine; no
+ * other effect carries more than its control bytes. */
+static uint32_t effect_length_max(uint32_t effect_kind) {
+    return effect_kind == CYRINX_SESSION_EFFECT_TX_BULK ? CYRINX_SESSION_MAX_MESSAGE
+                                                        : CYRINX_SESSION_CONTROL_MAX;
+}
+
+static bool effect_hashed(uint32_t effect_kind, uint32_t length) {
+    return effect_kind != CYRINX_SESSION_EFFECT_TX_BULK && length != 0u;
+}
+
+/* A bulk effect's bytes are not in the effect, so it has no digest. Versions before #182 was fixed hashed
+ * the effect's empty control bytes instead when the length allowed; such records are still read. */
+static bool bulk_digest_ok(const cyrinx_diag_session_effect_t *effect) {
+    if (all_zero(effect->control_sha256, 32)) {
+        return true;
+    }
+    uint8_t empty[CYRINX_SESSION_CONTROL_MAX] = {0};
+    uint8_t digest[32];
+    if (effect->length == 0u || effect->length > sizeof(empty)) {
+        return false;
+    }
+    cyrinx_sha256(empty, effect->length, digest);
+    return memcmp(digest, effect->control_sha256, sizeof(digest)) == 0;
+}
+
 static bool finish_step(void *decoded) {
     const cyrinx_diag_session_step_record_t *record = decoded;
-    if (record->input_data_bytes > CYRINX_SESSION_CONTROL_MAX ||
+    if (record->input_data_bytes > step_data_max(record->input_kind) ||
         !absent_payload_ok(record->input_data_hashed, record->input_data_bytes, record->input_data_sha256)) {
         return false;
     }
     for (uint32_t i = 0; i < record->effect_count; ++i) {
         const cyrinx_diag_session_effect_t *effect = &record->effects[i];
-        if (effect->length > CYRINX_SESSION_CONTROL_MAX ||
-            (effect->length == 0u && !all_zero(effect->control_sha256, 32))) {
+        if (effect->length > effect_length_max(effect->kind) ||
+            (!effect_hashed(effect->kind, effect->length) && !bulk_digest_ok(effect))) {
             return false;
         }
     }
@@ -382,12 +416,12 @@ cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *reco
     if (recorder == NULL || !cyrinx_diag_internal_time_ok(time_domain, time) ||
         !cyrinx_abi_accepts(input, CYRINX_SESSION_INPUT_V3_SIZE, CYRINX_SESSION_ABI_VERSION) ||
         !cyrinx_abi_accepts(result, CYRINX_SESSION_STEP_RESULT_V3_SIZE, CYRINX_SESSION_ABI_VERSION) ||
-        result->effect_count > CYRINX_SESSION_MAX_EFFECTS || input->data_len > CYRINX_SESSION_CONTROL_MAX ||
+        result->effect_count > CYRINX_SESSION_MAX_EFFECTS || input->data_len > step_data_max(input->kind) ||
         (input->data == NULL && input->data_len != 0u)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     for (uint32_t i = 0; i < result->effect_count; ++i) {
-        if (result->effects[i].length > CYRINX_SESSION_CONTROL_MAX) {
+        if (result->effects[i].length > effect_length_max(result->effects[i].kind)) {
             return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
         }
     }
@@ -423,7 +457,7 @@ cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recorder_t *reco
         to->deadline = from->deadline;
         to->length = from->length;
         to->control_class = from->control_class;
-        if (from->length != 0u) {
+        if (effect_hashed(from->kind, from->length)) {
             cyrinx_sha256(from->control, from->length, to->control_sha256);
         }
     }

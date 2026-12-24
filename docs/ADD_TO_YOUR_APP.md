@@ -18,7 +18,7 @@ seconds after the start.
 |---|---|
 | Mac, macOS 13 or newer | Finding a device, connecting, messages and receipts, with real sound |
 | Android 9 or newer | The same, by building this repository's library with your app. Tried on a Pixel 7a (Android 17) and a Moto G (Android 16) |
-| iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Playing, recording, connecting and receipts are not ready |
+| iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Code for playing, recording, connecting and receipts is on `main`, but it has only run in simulation, never on an iPhone |
 | Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
 A Mac and an Android phone can talk to each other. With the settings below, two Macs or two Android
@@ -50,6 +50,14 @@ times for echoes: at most about 21 kbps from the Mac and 5 kbps from a phone.
 
 `SoundLink.swift` accepts messages of up to 4,096 bytes. For a picture, raise `maxMessageBytes` on both
 devices, to at most 65,536.
+
+The sample chat apps can send small pictures, in simulation so far: no picture has crossed the air yet, and
+the iPhone app has only a simulated chat. They shrink each picture to one of three sizes, at most 5,361,
+10,817 or 32,451 bytes, send large ones in parts, and check what arrives before showing it. In a simulation
+with mild echo and no loss, 5,361 bytes took 30 seconds from a Mac to a phone, from connecting until the
+Mac heard that the bytes had arrived. The
+[picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
+[more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
 
 ## Before you ship it
 
@@ -250,9 +258,17 @@ Keep the app on screen while it runs: in one test, Android stopped the sample ap
 
 The codec is in version 2.0 for iOS 17 and newer: it turns bytes into sound samples and a recording back
 into bytes. An earlier Swift version of the decoder was
-[measured on an iPhone](IOS_HIL.md); the released one has not been. Your app plays, records, retries and finds the other device. Start with
+[measured on an iPhone](IOS_HIL.md); the released one has not been. If you use the
+codec alone, your app must play and record the sound, find the other device and send again what was lost.
+Start with
 [Using the library](../README.md#using-the-library-swiftpm). For devices apart on a desk use
 [`BatchPHY`](BATCH_PHY.md#desk-profiles) from `main`.
+
+The same `LiveLinkAudioIO` that plays and records on a Mac now also has an iPhone version on `main`. It
+has never run on an iPhone. Connections and receipts were tested with generated sound; in the iOS simulator
+the audio code ran with nobody at the other end. So treat it as something to try, not to ship. Even
+`plan` takes over your app's audio settings and can stop other apps' sound:
+[what it changes and what your app must do](APPLE_AUDIO.md#ios).
 
 ## C, on any other system
 
