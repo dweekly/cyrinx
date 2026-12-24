@@ -3,4 +3,4 @@
   second microphone alone and adds what it finds. In simulated rooms with the
   first microphone noisy from a quarter of the way in, 1,091 of 1,940 blocks
   arrived instead of none
-  ([study](/docs/research/second-microphone-2026-12-24.md)).
+  (PR #316, [study](/docs/research/second-microphone-2026-12-24.md)).
