@@ -21,6 +21,10 @@ The production site is a Cloudflare Pages project named `cyrinx`:
 wrangler pages deploy site --project-name cyrinx --branch main
 ```
 
+Sign in first with `npx wrangler login`. On a machine without a usable browser,
+`npx wrangler login --device` (Wrangler 4.119 or later) prints a link and a code
+that can be approved from a phone.
+
 The repository and site may be connected in the Cloudflare dashboard instead;
 use `site` as the output directory and no build command. `_headers` carries the
 cache and security headers.
