@@ -6,8 +6,8 @@ file becomes `docs/releases/v3.0.0.md` when every line in it is true.
 ## In plain English
 
 Cyrinx 2.0 showed how fast sound can carry data from one laptop to one phone.
-Cyrinx 3.0 is about something more basic: two idle devices
-find each other by sound alone and connect. Each sends the other a short message
+Cyrinx 3.0 is about something more basic: two idle devices find each other by
+sound alone and connect. Each sends the other a short message
 and learns if it was confirmed.
 
 It is a **developer preview**. It is for people who want to build on it or test
@@ -55,7 +55,8 @@ arrived, but the second receipt took 141 seconds.
 
 Later that day, with a newer build, came a comparison of two settings. With the
 shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
-are not on `main` yet and off by default there, every attempt passed, as did every attempt on the default settings:
+are not on `main` yet and are off by default, every attempt passed. So did every
+attempt on the default settings:
 
 | Median (range), seconds | Shorter sounds, 12 starts | Default settings, 6 starts |
 |---|---:|---:|
