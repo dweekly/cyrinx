@@ -278,7 +278,8 @@ import Testing
         let desk = try #require(Self.deskProfile(id))
         let released = try #require(Self.releasedTwin(desk))
         var row: [String] = []
-        for (index, ppm) in Self.offsetsPPM.enumerated() {
+        let offsets = Array(Self.offsetsPPM.enumerated())
+        for (index, ppm) in testCases(offsets, reduced: { $0.element == 60 }) {
             let (payload, rx) = try Self.capture(desk, ppm: ppm, seed: UInt64(id) * 100 + UInt64(index))
             let corrected = try #require(C3V2.decode(desk, samples: rx))
             let blocks = corrected.mask.count
@@ -297,7 +298,8 @@ import Testing
     @Test(arguments: [UInt32(12), 14])
     func clockCorrectedReceiverFollowsAMovingDevice(id: UInt32) throws {
         let desk = try #require(Self.deskProfile(id))
-        for (index, ppm) in [-1000.0, -500, 500, 1000].enumerated() {
+        let offsets = Array([-1000.0, -500, 500, 1000].enumerated())
+        for (index, ppm) in testCases(offsets, reduced: { $0.offset == 0 }) {
             let (payload, rx) = try Self.capture(desk, ppm: ppm, seed: UInt64(id) * 1000 + UInt64(index))
             let decoded = try #require(C3V2.decode(desk, samples: rx))
             let ok = Self.verifiedBlocks(decoded, payload)
