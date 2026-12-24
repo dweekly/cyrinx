@@ -64,6 +64,21 @@
     }
 
     extension SessionRig {
+        enum Event: String, CaseIterable { case interruption, briefInterruption, microphone, headphones }
+
+        func happen(_ event: Event) {
+            switch event {
+            case .interruption:
+                interrupt()
+                session.failing = ["active=true"]
+            case .briefInterruption:
+                interrupt()
+                endInterruption(resume: true)
+            case .microphone: moveMicrophone(to: 2)
+            case .headphones: plugHeadphones()
+            }
+        }
+
         func plugHeadphones() {
             session.current.outputs = [FakeAudioSession.headphonePort]
             owner.deliver(
@@ -346,6 +361,23 @@
             await link.close()
         }
 
+        /// The caller resumed without the system ever reporting an end. A later restart that fails
+        /// for its own reasons is a failure, not that old interruption, and holds nothing.
+        @Test func oldInterruptionDoesNotExcuseAFailure() async throws {
+            let (rig, unit) = (SessionRig(), FakeAudioUnit())
+            let link = try await Self.interrupted(rig, unit)
+            try await link.start()
+            unit.fails = true
+            rig.moveMicrophone(to: 2)
+            await link.service()
+            guard case .failed = await link.report().state else {
+                Issue.record("a failed restart is reported as something else")
+                return
+            }
+            #expect(!rig.session.isActive)
+            await link.close()
+        }
+
         /// An interruption that begins while the link restarts for another reason leaves it
         /// interrupted, not failed, so the end resumes it, whether or not the end came already.
         @Test(arguments: [true, false]) func interruptionDuringARestart(endsAtOnce: Bool) async throws {
@@ -395,13 +427,11 @@
 
     /// What can happen while a link starts.
     @Suite struct SessionStartTests {
-        enum Event: String, CaseIterable { case interruption, briefInterruption, microphone, headphones }
-
         /// Each kind of event at every step of a start, and of a restart: between any two session
         /// calls or reads, and as the unit starts. Afterwards the link runs on the active session
         /// and the microphone it reports, or it runs nothing; a restart never ends in `failed`.
-        @Test(arguments: Event.allCases, [false, true])
-        func eventAtEveryStep(event: Event, restarting: Bool) async throws {
+        @Test(arguments: SessionRig.Event.allCases, [false, true])
+        func eventAtEveryStep(event: SessionRig.Event, restarting: Bool) async throws {
             var step = 0
             var reached = true
             while reached {
@@ -414,16 +444,7 @@
                     countdown -= 1
                     guard countdown == -1 else { return }
                     reached = true
-                    switch event {
-                    case .interruption:
-                        rig.interrupt()
-                        rig.session.failing = ["active=true"]
-                    case .briefInterruption:
-                        rig.interrupt()
-                        rig.endInterruption(resume: true)
-                    case .microphone: rig.moveMicrophone(to: 2)
-                    case .headphones: rig.plugHeadphones()
-                    }
+                    rig.happen(event)
                 }
                 if restarting { rig.moveMicrophone(to: 2) }
                 rig.session.onStep = happen
@@ -464,7 +485,7 @@
             try await link.start()
             rig.moveMicrophone(to: 3)
             rig.session.onCall = { call in
-                if call == "source=1" { rig.moveMicrophone(to: 2) }
+                if call == "input=Built-In Microphone" { rig.moveMicrophone(to: 2) }
             }
             await SessionInterruptionTests.expectRunning(link, unit, starts: 2)
             await link.close()

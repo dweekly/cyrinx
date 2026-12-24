@@ -106,7 +106,7 @@
         var interruption: StreamAudioInterruption {
             claimed && !owner.holds(claim) ? owner.interruption : .none
         }
-        var interruptedWhileStarting: Bool { owner.epoch != epoch || owner.interruption == .active }
+        var interruptedWhileStarting: Bool { owner.epoch != epoch || interruption == .active }
 
         func defaultInput() throws(StreamAudioError) -> AudioDeviceDescription? {
             let state = try configured()
@@ -136,12 +136,10 @@
 
         /// Acquires the session when the device holds no valid claim, or when its route changed.
         private func configured() throws(StreamAudioError) -> SessionState {
-            // Before looking at the claim: an interruption from here on moves it.
-            let current = owner.epoch
             let held = owner.holds(claim)
             let state = owner.control.state()
             if held, SessionRouteSignature(state) == route { return state }
-            epoch = current
+            epoch = owner.epoch
             let grant = try owner.acquire(claim, settings, reconfigure: held)
             (report, epoch, claimed) = (grant.report, grant.epoch, true)
             route = SessionRouteSignature(grant.state)
@@ -153,13 +151,12 @@
         {
             stop()
             let state = try configured()
-            // The route may have changed since planning, while no notice could reach the link:
-            // start only on what was planned.
-            try AudioSessionPolicy.verify(state)
             guard state.sampleRate == route.sampleRate else {
                 throw .sampleRateMismatch(
                     direction: "session", device: state.sampleRate, required: route.sampleRate)
             }
+            // The route may have changed since planning, while no notice could reach the link:
+            // start only on what was planned.
             let signature = SessionRouteSignature(state)
             guard !input || signature == planned.input, !output || signature == planned.output else {
                 throw .layoutUnavailable("the audio route changed since it was planned")
