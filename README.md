@@ -54,6 +54,7 @@ anyone can run.
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
 | See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (simulated only) and Android |
+| Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). It needs a GitHub sign-in, and a Mac running the chat app, built from this repository, to talk to: two Android phones can't chat yet. An experiment, tried so far only on an emulator without sound |
 | Understand how the signal works | [ACOUSTIC_BULK_PHY.md](docs/ACOUSTIC_BULK_PHY.md) and the [glossary](docs/GLOSSARY.md) |
 | Repeat a measurement | [BENCH.md](docs/BENCH.md) |
 | Change the code | [CONTRIBUTING.md](CONTRIBUTING.md) |
