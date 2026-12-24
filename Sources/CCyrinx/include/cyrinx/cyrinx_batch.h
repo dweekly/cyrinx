@@ -1,4 +1,4 @@
-/* Cyrinx 3.0 batch capture contract (C3-05).
+/* Cyrinx 3.0 batch capture contract.
  *
  * One-shot encode/decode of a complete capture against a validated profile,
  * wrapping the 2.x bulk PHY behind versioned, fixed-width structures.
@@ -19,17 +19,21 @@
  * count with no fixed maximum. On CYRINX_STATUS_ERR_BUFFER_TOO_SMALL the
  * result's capacity fields (payload_bytes_required, block_validity_required,
  * blocks_total, logical_* fields) are written so the caller can resize; the
- * payload and validity buffers themselves are untouched. On every other
- * rejection no output is written at all.
+ * payload and validity buffers themselves are untouched. To ask only for the
+ * sizes, pass zero capacities; the buffer pointers must still not be NULL.
+ * Every other rejection writes no output at all. CYRINX_STATUS_ERR_DECODE is
+ * not a rejection; see below.
  *
  * Decode outcome classes: a capture that demodulates returns
  * CYRINX_STATUS_OK with the ordered validity mask recording exactly which
  * blocks were CRC-valid — zero valid blocks (an unsyncable or silent
  * capture) is still an ordered OK result, which is the
  * partial-block-recovery contract. CYRINX_STATUS_ERR_DECODE is reserved for
- * the demodulator failing to produce a result at all; the result then
- * carries the retained evidence (selection, input evidence) with produced
- * bytes zero.
+ * the demodulator failing to produce a result at all, for example for want of
+ * memory (selection_reason is then CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE).
+ * The result carries the retained evidence (selection, input evidence) with
+ * produced bytes zero. The validity buffer may have been cleared; use neither
+ * it nor the payload buffer.
  *
  * The v1 result reports no timing fields: propagation delay and symbol
  * timing are not measured by this decode path, and placeholders must not be
@@ -79,7 +83,8 @@ typedef struct cyrinx_batch_result {
     uint32_t selected_receiver;       /* CYRINX_BULK_DIVERSITY_* */
     uint32_t selection_reason;        /* CYRINX_BULK_AUTO_REASON_* */
     uint32_t blocks_total;            /* profile block count */
-    uint32_t blocks_ok;               /* CRC-valid blocks */
+    uint32_t blocks_ok;               /* decode: CRC-valid blocks; encode: blocks_total;
+                                       * 0 when the sizes only were reported */
     uint32_t block_validity_required; /* caller capacity needed, in bytes */
 
     uint64_t payload_bytes_required;  /* decode: caller payload capacity needed */
@@ -102,13 +107,28 @@ typedef struct cyrinx_batch_result {
     uint8_t profile_identity_sha256[32];
 } cyrinx_batch_result_t;
 
-/* Decode one capture. The profile must pass cyrinx_profile_validate (a stale
- * identity digest is rejected). `block_validity` is required caller storage:
- * on success entry [i] is exactly 0 or 1 for block i in payload order, for
- * all blocks_total entries. Error precedence: NULL pointers, then profile
- * validation, then input-layout validation, then capacity
+/* Decode one frame from a capture: the one at the strongest chirp on the
+ * primary channel, or at a clear earlier arrival of it just before. It does not
+ * look for further frames, or try another chirp when that one fails. The
+ * profile must pass cyrinx_profile_validate (a stale identity digest is
+ * rejected). Every channel must hold at least one frame of logical samples
+ * (logical_frame_samples); a shorter capture is
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT. `out_result` may be NULL;
+ * the capacity fields and evidence are then not reported.
+ *
+ * `block_validity` is required caller storage: on success entry [i] is exactly
+ * 0 or 1 for block i in payload order, for all blocks_total entries. The whole
+ * frame payload is written either way. The bytes of a block whose entry is 0
+ * failed their checksum: they are not data, so read the mask before the
+ * payload.
+ *
+ * Error precedence: the NULL arguments, then profile validation, then the input
+ * (its sample pointers included) and result structures and the capture's
+ * length, then capacity
  * (CYRINX_STATUS_ERR_BUFFER_TOO_SMALL, capacity fields written to
- * out_result), then decode (CYRINX_STATUS_ERR_DECODE, evidence written). */
+ * out_result), then decode (CYRINX_STATUS_ERR_DECODE, evidence written).
+ * CYRINX_STATUS_ERR_INTERNAL, with nothing written, means that copying the
+ * input ran out of memory. */
 CYRINX_API cyrinx_abi_status_t cyrinx_batch_decode(const cyrinx_profile_t *profile,
                                                    const cyrinx_batch_input_t *input, uint8_t *out_payload,
                                                    size_t out_payload_cap, uint8_t *block_validity,
@@ -117,8 +137,14 @@ CYRINX_API cyrinx_abi_status_t cyrinx_batch_decode(const cyrinx_profile_t *profi
 
 /* Encode one frame. A payload shorter than the profile's frame payload is
  * zero-padded to the frame boundary (documented contract, mirrored by the
- * decode side returning the padded frame payload). Writes the frame's samples
- * to out_samples and, when out_result is non-NULL, the produced counts.
+ * decode side returning the padded frame payload). The frame does not record
+ * the original length; put it in the payload if the receiver needs it. A
+ * payload longer than the frame payload is
+ * CYRINX_STATUS_ERR_INVALID_ARGUMENT, and `payload` must not be NULL even when
+ * payload_len is 0. Writes the frame's samples to out_samples and, when
+ * out_result is non-NULL, the produced counts. When out_cap is too small,
+ * returns CYRINX_STATUS_ERR_BUFFER_TOO_SMALL with the needed number of samples
+ * in logical_frame_samples of a non-NULL out_result.
  *
  * Caution: a v1 profile has no scrambler. In digital loopback on every v1
  * profile, an all-zero frame and a 128-byte payload padded this way decoded

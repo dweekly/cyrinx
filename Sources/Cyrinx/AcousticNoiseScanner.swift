@@ -4,10 +4,17 @@ import Foundation
     import Accelerate
 #endif
 
-/// Background spectrum scanner that ambiently analyzes noise floors and notches out corrupted bins.
+/// Finds noisy tones in a recording of the room, so that a transmitter can leave them out.
+///
+/// It does no recording and nothing in the background: the caller supplies the samples.
 public final class AcousticNoiseScanner {
-    /// Ambiently scans a noise sample buffer, computes the Power Spectral Density (PSD),
-    /// runs a 51-point moving median noise-floor estimation, and yields a 14-byte subcarrier notch mask.
+    /// Computes the power spectrum of the first `fftSize` samples, estimates the noise floor with a
+    /// moving median of up to 51 points, and returns a 14-byte mask of the tones to use.
+    ///
+    /// Bit 7 of byte 0 is the first tone in the band. A 1 bit keeps the tone; a 0 bit marks one more
+    /// than `thresholdDB` above the floor, or a position past the last tone in the band. At most 112
+    /// tones fit. With too few samples, a band with no usable frequency, or no working
+    /// Accelerate transform, every bit is 1, so nothing is left out.
     public static func generateNotchMask(
         samples: [Float],
         sampleRateHz: UInt32,
