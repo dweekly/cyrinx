@@ -25,7 +25,8 @@
 #
 # Each sanitizer builds into its own directory under .build, leaving the normal build alone.
 #
-# Optimized build. The C core is compiled at -O1 and the Swift code at -O, with assertions kept.
+# Optimized build. The C core is compiled at -O1; optimizing the Swift test code costs more time than
+# it saves.
 # A debug build spends most of its time in unoptimized signal-processing loops: on 2026-12-24 one
 # clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 in this one.
 #
@@ -166,7 +167,7 @@ expected_xctest="$(for file in $files; do
     if grep -qx 'import XCTest' "Tests/CyrinxTests/$file"; then cat "Tests/CyrinxTests/$file"; fi
 done | grep -cE '^ *func test' || true)"
 
-optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
+optimized=(-Xcc -O1)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
     build=".build/sanitize-$sanitizer"
