@@ -389,7 +389,7 @@ extension CyrinxSessionTextTests {
         }
         // Nor does it hear the peer again until it has spoken.
         let at = air.now
-        air.dropFrame = { from, _, _ in
+        air.dropFrame = { [unowned air] from, _, _ in  // or the air would keep itself alive
             from != node && !air.frames.contains { $0.sender == node && $0.start >= at }
         }
         let sent = link.send(node, [3], reliable: true).handle
