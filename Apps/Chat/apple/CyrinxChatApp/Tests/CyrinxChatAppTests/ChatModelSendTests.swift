@@ -43,7 +43,7 @@ struct ChatModelSendTests {
             disconnectCallCount += 1
         }
 
-        func send(body: String) async throws -> String {
+        func send(content: ChatContent) async throws -> String {
             sendCallCount += 1
             if let sendError { throw sendError }
             return nextSendMessageIdHex
@@ -229,5 +229,45 @@ struct ChatModelSendTests {
     func envelopeErrorDescription() {
         let description = ChatModel.composerErrorDescription(for: ChatEnvelopeError.oversizeBody)
         #expect(description.contains("too large") || description.contains("malformed"))
+    }
+
+    // MARK: - A status that overtakes send(_:)'s return
+
+    /// Reports the message as failed, and returns its id only after the model has read that.
+    final class OvertakingTransport: ChatTransportClient {
+        let events: AsyncStream<ChatEvent>
+        private let continuation: AsyncStream<ChatEvent>.Continuation
+        var statusWasRead: @MainActor @Sendable () -> Bool = { true }
+
+        init() { (events, continuation) = AsyncStream.makeStream(of: ChatEvent.self) }
+
+        func start() async throws {}
+        func stop() async {}
+        func connect(toPeer idHex: String) async throws {}
+        func disconnect() async {}
+        func cancelSend(messageIdHex: String) async {}
+
+        func send(content: ChatContent) async throws -> String {
+            let id = "0102030405060708090a0b0c0d0e0f10"
+            let failed = ChatEvent.Kind.messageStatusChanged(messageIdHex: id, status: .failed(reason: "rejected"))
+            let unknown = ChatEvent.Kind.messageStatusChanged(messageIdHex: "ff", status: .queued)
+            continuation.yield(ChatEvent(eventSeq: 0, kind: failed))
+            continuation.yield(ChatEvent(eventSeq: 1, kind: unknown))
+            while await !statusWasRead() { await Task.yield() }
+            return id
+        }
+    }
+
+    @Test("a failure reported before send returns is not lost", .timeLimit(.minutes(1)))
+    @MainActor
+    func statusBeforeSendReturns() async {
+        let transport = OvertakingTransport()
+        let model = ChatModel(transport: transport, now: { 0 })
+        transport.statusWasRead = { [weak model] in (model?.processedEventCount ?? 2) == 2 }
+        model.start()
+        await model.send("hello")
+        #expect(model.messages.map(\.status) == [.failed(reason: "rejected")])
+        #expect(model.droppedStatusUpdates == 1)
+        await model.teardown()
     }
 }

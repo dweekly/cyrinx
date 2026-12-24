@@ -3,6 +3,9 @@
 package com.dweekly.cyrinx.chat.app.live
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatContent
+import com.dweekly.cyrinx.chat.ChatEnvelope
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatEnvelopeCodec
 import com.dweekly.cyrinx.chat.app.ChatLaunchConfig
@@ -100,6 +103,29 @@ class LiveChatTransportClientTest {
         assertEquals(
             listOf("status:$id:queued", "status:$id:transmitting", "status:$id:delivered", "connection:disconnected(stopped)"),
             described(client).drop(3),
+        )
+    }
+
+    @Test
+    fun aContactCardCrossesInBothDirections() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val card = ChatContent.Contact(ChatContact("Ada", phones = listOf("+1 555 0100")))
+        client.send(card)
+        val payload = port.sent.single().second
+        assertEquals(card, ChatEnvelopeCodec.decode(payload).content)
+        assertThrows<ChatTransportError> { client.send(ChatContent.Contact(ChatContact(""))) }
+        assertEquals(1, port.sent.size)
+        val incoming =
+            ChatEnvelope(
+                ChatEnvelopeCodec.VERSION, ByteArray(16) { 9 }, null, LiveChatTransportClient.wireBytes(Script.PEER), 1L, card,
+            )
+        port.mailbox += 1L to ChatEnvelopeCodec.encode(incoming)
+        client.pumpOnce()
+        client.stop()
+        assertEquals(
+            listOf<ChatContent>(card),
+            allEvents(client).filterIsInstance<ChatEvent.MessageReceived>().map { it.message.content },
         )
     }
 
@@ -246,6 +272,28 @@ class LiveChatTransportClientTest {
     }
 
     @Test
+    fun theIdOfAShownMessageIsNeverAcceptedAgainHoweverManyFollow() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        fun envelope(sequence: Long, id: Long) =
+            ChatEnvelopeCodec.encode(
+                ChatEnvelope(
+                    ChatEnvelopeCodec.VERSION, java.nio.ByteBuffer.allocate(16).putLong(8, id).array(), null,
+                    Script.PEER_HEX.hexToByteArray(), sequence, ChatContent.Text("x"),
+                ),
+            )
+        // More than the 4,096 ids that were once remembered.
+        for (n in 1L..4_200L) {
+            port.mailbox += n to envelope(n, n)
+            client.pumpOnce()
+        }
+        port.mailbox += 5_000L to envelope(4_201, 1)
+        client.pumpOnce()
+        assertEquals(mapOf("duplicate" to 1), client.diagnostics().droppedEnvelopes)
+        client.stop()
+    }
+
+    @Test
     fun receivedEnvelopesAreDeliveredOnceInSequenceWithGaps() = runTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
@@ -297,7 +345,7 @@ class LiveChatTransportClientTest {
         fun below(n: Int) = ((next() ushr 33) % maxOf(n, 1)).toInt()
         val valid = Script.envelope(1, "seed message", id = 0x11)
         val expected = ArrayList<String>()
-        val seen = HashSet<String>()
+        val shown = HashSet<String>()
         var last = 0L
         for (round in 0 until 3000) {
             val bytes: ByteArray =
@@ -308,9 +356,10 @@ class LiveChatTransportClientTest {
                     else -> valid + ByteArray(1 + below(8)) { (next() ushr 40).toByte() }
                 }
             val decoded = try { ChatEnvelopeCodec.decode(bytes) } catch (e: Exception) { null }
-            if (decoded != null && decoded.senderId.toHexString() == Script.PEER_HEX && seen.add(decoded.messageId.toHexString())) {
+            if (decoded != null && decoded.senderId.toHexString() == Script.PEER_HEX && decoded.messageId.toHexString() !in shown) {
                 if (java.lang.Long.compareUnsigned(decoded.sequence, last) > 0 && java.lang.Long.compareUnsigned(decoded.sequence - last, 1024) <= 0) {
                     last = decoded.sequence
+                    shown += decoded.messageId.toHexString()
                     expected += decoded.body
                 }
             }

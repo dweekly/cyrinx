@@ -66,6 +66,23 @@ struct DecodedFieldsJSON: Codable, Sendable {
     /// `18446744073709551615` round-trips exactly.
     let sequence: UInt64
     let body: String
+    /// Present for a contact card only.
+    let contact: ContactFieldsJSON?
+}
+
+struct ContactFieldsJSON: Codable, Sendable {
+    let name: String
+    let phones: [String]
+    let emails: [String]
+    let organization: String?
+    let webAddresses: [String]
+    let note: String?
+
+    var value: ChatContact {
+        ChatContact(
+            name: name, phones: phones, emails: emails, organization: organization, webAddresses: webAddresses,
+            note: note)
+    }
 }
 
 enum GoldenFixture {

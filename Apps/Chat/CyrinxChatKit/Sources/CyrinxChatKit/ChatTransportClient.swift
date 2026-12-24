@@ -25,6 +25,13 @@ public protocol ChatTransportClient {
     /// Returns on queue acceptance, NOT delivery -- see
     /// `ChatMessageDisplayStatus`'s honest-delivery caveat (CONTRACT.md
     /// §1.5). The returned string is the new message's `messageIdHex`.
-    func send(body: String) async throws -> String
+    func send(content: ChatContent) async throws -> String
     func cancelSend(messageIdHex: String) async
+}
+
+extension ChatTransportClient {
+    /// Sends a text.
+    public func send(body: String) async throws -> String {
+        try await send(content: .text(body))
+    }
 }

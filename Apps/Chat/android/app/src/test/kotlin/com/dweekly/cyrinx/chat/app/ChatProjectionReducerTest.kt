@@ -1,6 +1,8 @@
 package com.dweekly.cyrinx.chat.app
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContact
+import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatEvent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
@@ -183,6 +185,20 @@ class ChatProjectionReducerTest {
 
         assertEquals(ChatMessageDisplayStatus.Transmitting, state.messages.single().status)
         assertEquals(0, state.droppedStatusUpdates)
+    }
+
+    @Test
+    fun aContactCardKeepsItsContentThroughEveryStatus() {
+        val msgIdHex = "aa".repeat(16)
+        val card = ChatContent.Contact(ChatContact("Ada", phones = listOf("+1 555 0100")))
+        var state = ChatUiState().withOutgoingQueuedIfAbsent(msgIdHex, 1L, card, peerA.id.toHexString(), 0)
+        val statuses =
+            listOf(ChatMessageDisplayStatus.Transmitting, ChatMessageDisplayStatus.Delivered, ChatMessageDisplayStatus.Failed("x"))
+        for ((seq, status) in statuses.withIndex()) {
+            state = ChatProjection.reduce(state, ChatEvent.MessageStatusChanged(seq.toLong(), msgIdHex, status))
+            assertEquals(status, state.messages.single().status)
+            assertEquals(card, state.messages.single().content)
+        }
     }
 
     @Test

@@ -14,10 +14,8 @@ import java.io.File
 private fun failTest(message: String): Nothing = throw AssertionError(message)
 
 /**
- * Every golden vector in ../fixtures/chat-envelope-golden.json (22 vectors: 6
- * `expect: "decode"`, 16 `expect: "error"` -- the C3-28 sequence amendment added
- * `sequence_max_u64_accepted`, `reject_sequence_zero`, and `truncated_mid_sequence`
- * to the pre-amendment 19), checked against [ChatEnvelopeCodec] per
+ * Every golden vector in ../fixtures/chat-envelope-golden.json (40 vectors: 10
+ * `expect: "decode"`, 30 `expect: "error"`), checked against [ChatEnvelopeCodec] per
  * ../../../ENVELOPE.md section 8's schema. For each `decode` vector: decoded
  * field values match (including `sequence`, compared via [JsonAccess.uLong] so
  * `sequence_max_u64_accepted`'s `18446744073709551615` round-trips exactly rather
@@ -35,12 +33,22 @@ class ChatEnvelopeCodecGoldenTest {
         return JsonAccess.arr(root["vectors"]).map { JsonAccess.obj(it) }
     }
 
+    private fun contactOrNull(json: Any?): ChatContact? {
+        if (json == null) return null
+        val fields = JsonAccess.obj(json)
+        fun list(key: String) = JsonAccess.arr(fields[key]).map { JsonAccess.str(it) }
+        return ChatContact(
+            JsonAccess.str(fields["name"]), list("phones"), list("emails"), JsonAccess.strOrNull(fields["organization"]),
+            list("webAddresses"), JsonAccess.strOrNull(fields["note"]),
+        )
+    }
+
     @Test
-    fun goldenVectorCountIs22() {
+    fun goldenVectorCountIs40() {
         val vectors = loadVectors()
-        assertEquals(22, vectors.size)
-        assertEquals(6, vectors.count { it["expect"] == "decode" })
-        assertEquals(16, vectors.count { it["expect"] == "error" })
+        assertEquals(40, vectors.size)
+        assertEquals(10, vectors.count { it["expect"] == "decode" })
+        assertEquals(30, vectors.count { it["expect"] == "error" })
     }
 
     @Test
@@ -74,6 +82,8 @@ class ChatEnvelopeCodecGoldenTest {
             assertEquals("[$name] senderIdHex", JsonAccess.str(decodedJson["senderIdHex"]), envelope.senderId.toHexString())
             assertEquals("[$name] sequence", JsonAccess.uLong(decodedJson["sequence"]), envelope.sequence)
             assertEquals("[$name] body", JsonAccess.str(decodedJson["body"]), envelope.body)
+
+            assertEquals("[$name] contact", contactOrNull(decodedJson["contact"]), (envelope.content as? ChatContent.Contact)?.contact)
 
             // ENVELOPE.md section 3: canonical encoding round-trip.
             val reencoded = ChatEnvelopeCodec.encode(envelope)
