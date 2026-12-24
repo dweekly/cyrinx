@@ -128,6 +128,15 @@ class RenderTests(unittest.TestCase):
     def test_a_failed_stream_fails(self):
         self.assertFalse(self.run_render(report={"state": "FAILED", "failure": "render"})[0])
 
+    def test_every_way_of_ending_but_a_clean_stop_fails(self):
+        self.assertEqual(gate.end_failures({"state": "STOPPED", "failure": None}), [])
+        for state, failure in (("CLOSED", None), ("FAILED", "write"), ("STOPPED", "write")):
+            self.assertTrue(gate.end_failures({"state": state, "failure": failure}))
+        # The file check compares samples, so numpy is needed to run it; here only that it asks.
+        source = (ROOT / "scripts/check-android-stream.py").read_text()
+        body = source[source.index("def part_txfile("):]
+        self.assertIn('end_failures(summary["report"])', body[:body.index("\ndef ")])
+
     def test_unread_counts_fail_and_stay_unread(self):
         ok, row = self.run_render(probe_available=False)
         self.assertFalse(ok)
