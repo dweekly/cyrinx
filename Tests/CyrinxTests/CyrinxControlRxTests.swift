@@ -347,10 +347,8 @@ extension CyrinxControlRxTests {
             }
             return Control.Piece(samples: Control.interleave(lanes), gapAfter: gap)
         }
-        let pieces = [
-            piece(silence + ack + beacon + silence + capability.prefix(20_000), gap: 12_345),
-            piece(silence + capability + silence + ack + silence, gap: nil)
-        ]
+        let first = piece(silence + ack + beacon + silence + capability.prefix(20_000), gap: 12_345)
+        let pieces = [first, piece(silence + capability + silence + ack + silence, gap: nil)]
         func events(chunk: (Int, Int) -> Int, processNow: () -> Bool) throws -> [[UInt8]] {
             let config = ControlReceiver.config(geometry: geometry, channels: channels, ingress: 1_440_000)
             let receiver = try ControlReceiver(config)
