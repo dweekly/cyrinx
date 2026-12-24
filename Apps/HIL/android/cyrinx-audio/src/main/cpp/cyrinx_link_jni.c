@@ -290,8 +290,6 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkPollEvent(JN
     return CYRINX_STATUS_OK;
 }
 
-/* Copy a received message out of the mailbox. out_length[0] receives its size, also when
- * `out` is too small (BUFFER_TOO_SMALL, the entry stays). */
 /* out: transfer, connection, peer, peer wire id, length of the oldest received message. */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkMailboxPeek(JNIEnv *env, jclass cls,
                                                                                jlong ptr, jlongArray out) {
@@ -311,6 +309,8 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkMailboxPeek(
     return CYRINX_STATUS_OK;
 }
 
+/* Copy a received message out of the mailbox. out_length[0] receives its size, also when
+ * `out` is too small (BUFFER_TOO_SMALL, the entry stays). */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkClaim(JNIEnv *env, jclass cls, jlong ptr,
                                                                          jlong transfer, jbyteArray out,
                                                                          jintArray out_length) {

@@ -107,8 +107,6 @@ versions.
 - Sequence scope is one link connection: a new connection restarts sequences
   at 1 at both ends (the Mac chat model still numbers its rows with its own
   counter; the Android rows take the wire sequence).
-- Android: the Kotlin binding has no `cyrinx_link_mailbox_peek`, so a message
-  whose events were lost to a full link event queue stays in the mailbox.
 - Android: leaving the app (not rotating) for 10 seconds ends the live session,
   or for 120 seconds when the app itself opened the contacts app or the photo
   picker;
@@ -189,6 +187,5 @@ directory) and `chat.live.seconds`.
 
 - The link: a way to ask for a connection to a chosen peer, a link-quality
   estimate the chat could show as its budget, and a liveness check.
-- cyrinx-audio: expose `cyrinx_link_mailbox_peek`.
 - The contract: a reason vocabulary that includes the link's endings, and a
   way to say "no budget known".

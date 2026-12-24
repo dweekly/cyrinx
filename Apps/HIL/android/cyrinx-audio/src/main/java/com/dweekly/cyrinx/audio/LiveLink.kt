@@ -214,10 +214,13 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
     /**
      * The oldest received message still in the mailbox, or null when there is none. It finds a message
      * even when the event that announced it was lost, so read the mailbox with this after each [service].
+     * Throws [CyrinxException] when the call failed.
      */
     fun mailboxPeek(): LinkMailboxEntry? {
         val v = LongArray(LinkNative.MAILBOX_LONGS)
-        if (LinkNative.linkMailboxPeek(handle, v) != CyrinxStatus.OK) return null
+        val status = LinkNative.linkMailboxPeek(handle, v)
+        if (status == CyrinxStatus.NOT_FOUND) return null
+        checkStatus(status, "link mailbox peek")
         return LinkMailboxEntry(v[0], v[1], v[2], v[3], v[4].toInt())
     }
 

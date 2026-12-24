@@ -32,7 +32,7 @@ struct CyrinxLinkConnectionTests {
         }
     }
 
-    private static func peekEntry(_ end: LinkEndpoint) -> (cyrinx_abi_status_t, cyrinx_link_mailbox_entry_t) {
+    static func peekEntry(_ end: LinkEndpoint) -> (cyrinx_abi_status_t, cyrinx_link_mailbox_entry_t) {
         var entry = cyrinx_link_mailbox_entry_t()
         entry.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE
         entry.abi_version = CYRINX_LINK_ABI_VERSION
@@ -85,8 +85,11 @@ struct CyrinxLinkConnectionTests {
         #expect(try Self.activeConnection(pair.a).connection != old)
         let started = pair.a.snapshot().transfers_started
         let stale = try Self.sendOn(pair.a, old, [2])
+        // The same low 32 bits as the active connection, but not its id.
+        let active = try Self.activeConnection(pair.a).connection
+        let wide = try Self.sendOn(pair.a, active + (1 << 32), [3])
         pair.run(seconds: 0.1)
-        #expect(Self.isRefused(pair.a, stale))
+        #expect(Self.isRefused(pair.a, stale) && Self.isRefused(pair.a, wide))
         #expect(pair.a.snapshot().transfers_started == started)
     }
 
@@ -100,6 +103,12 @@ struct CyrinxLinkConnectionTests {
         #expect(cyrinx_link_send_on(end.link, 1, [1], 1, 2, nil) == invalid)
         #expect(cyrinx_link_mailbox_peek_entry(end.link, nil) == invalid)
         var unversioned = cyrinx_link_mailbox_entry_t()
+        #expect(cyrinx_link_mailbox_peek_entry(end.link, &unversioned) == invalid)
+        unversioned.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE
+        unversioned.abi_version = CYRINX_LINK_ABI_VERSION + 1
+        #expect(cyrinx_link_mailbox_peek_entry(end.link, &unversioned) == invalid)
+        unversioned.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE - 1
+        unversioned.abi_version = CYRINX_LINK_ABI_VERSION
         #expect(cyrinx_link_mailbox_peek_entry(end.link, &unversioned) == invalid)
         #expect(Self.peekEntry(end).0 == CYRINX_STATUS_ERR_NOT_FOUND)
     }

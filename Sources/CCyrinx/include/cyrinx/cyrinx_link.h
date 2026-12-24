@@ -203,7 +203,7 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 /* Reasons for a terminal outcome, a rejection or a connection end. */
 #define CYRINX_LINK_REASON_NONE 0u
 #define CYRINX_LINK_REASON_TIMEOUT 1u           /* association, link silence or reassembly timeout */
-#define CYRINX_LINK_REASON_NOT_CONNECTED 2u     /* no active connection */
+#define CYRINX_LINK_REASON_NOT_CONNECTED 2u     /* no active connection, or the one asked for has ended */
 #define CYRINX_LINK_REASON_REMOTE_INCOMPLETE 3u /* not produced since the engine carries messages */
 #define CYRINX_LINK_REASON_REMOTE_REFUSED 4u    /* the peer's mailbox was full */
 #define CYRINX_LINK_REASON_STOPPED 5u           /* the transport stopped */
@@ -343,9 +343,11 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_send(cyrinx_link_t *link, const uint8
  * the CONNECTION event that reported it active). Connections change inside
  * service, so whether that one is still the active one is decided when service
  * applies the command: the send is rejected (ERR_STATE, NOT_CONNECTED) when it
- * has ended, also when another connection has taken its place. A program that
- * chose a recipient can therefore never reach a different one. Also
- * INVALID_ARGUMENT for connection 0. */
+ * has ended, also when another connection has taken its place, so this link
+ * never moves a message to a replacement. Connection ids belong to one link
+ * object: another object's id means nothing here. This does not prove who
+ * receives the sound: anyone can hear it, and frames name their connection only
+ * by an unauthenticated 24-bit number. Also INVALID_ARGUMENT for connection 0. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_send_on(cyrinx_link_t *link, uint64_t connection,
                                                    const uint8_t *payload, size_t length, uint32_t flags,
                                                    uint64_t *out_command);
@@ -388,7 +390,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_link_mailbox_peek(const cyrinx_link_t *lin
 #define CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE 80u
 
 /* A received message waiting to be claimed. The connection and peer are the
- * ones it arrived on, which may have ended or been replaced since. */
+ * ones this link recorded when it arrived, which may have ended or been
+ * replaced since. */
 typedef struct cyrinx_link_mailbox_entry {
     uint32_t struct_size;
     uint32_t abi_version;

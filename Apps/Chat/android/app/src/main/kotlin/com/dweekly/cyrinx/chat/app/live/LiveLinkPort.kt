@@ -17,16 +17,11 @@ import java.security.SecureRandom
 /**
  * A [LinkPort] over one cyrinx-audio [LiveLink]. [shutdown] runs [beforeDestroy] (stop the audio,
  * or detach from a simulated channel) and then closes the link.
- *
- * The Kotlin binding has no `cyrinx_link_mailbox_peek`, so [mailboxPeek] lists the transfers whose
- * `received` events this port has seen; a message whose events were lost to a full event queue
- * stays in the link's mailbox (Apps/Chat/LIVE.md lists this gap).
  */
 class LiveLinkPort(
     val link: LiveLink,
     private val beforeDestroy: () -> Unit = {},
 ) : LinkPort {
-    private val received = ArrayDeque<Pair<Long, Int>>()
     private var destroyed = false
 
     override val maxMessageBytes: Int = link.config.maxMessageBytes
@@ -48,22 +43,11 @@ class LiveLinkPort(
         link.service()
     }
 
-    override fun pollEvent(): LinkEvent? {
-        val event = link.pollEvent() ?: return null
-        if (event.kind == LinkCodes.EVENT_TRANSFER && event.direction == LinkCodes.DIRECTION_INBOUND &&
-            event.state == LinkCodes.TRANSFER_TERMINAL && event.outcome == LinkCodes.OUTCOME_RECEIVED
-        ) {
-            received.addLast(event.transfer to event.bytes.toInt())
-        }
-        return event
-    }
+    override fun pollEvent(): LinkEvent? = link.pollEvent()
 
-    override fun mailboxPeek(): Pair<Long, Int>? = received.firstOrNull()
+    override fun mailboxPeek(): Pair<Long, Int>? = link.mailboxPeek()?.let { it.transfer to it.length }
 
-    override fun claim(transfer: Long): ByteArray? {
-        received.removeAll { it.first == transfer }
-        return link.claim(transfer)
-    }
+    override fun claim(transfer: Long): ByteArray? = link.claim(transfer)
 
     override fun counters(): Map<String, Long> = link.snapshot()
 
