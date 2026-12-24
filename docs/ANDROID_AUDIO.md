@@ -15,9 +15,13 @@ this path.
 What has been measured is digital: the same recorded or generated audio, fed from a file
 through the phone's copy of this path, produces exactly the same frames as the Mac's C decoder,
 on a Pixel 7a and a Moto G (2026), and the phones decode faster than real time (figures below).
-No over-the-air transfer through this path has been run yet: the script for it exists, and the
-acoustic bench run is still to come. File-fed parity is replay evidence, not over-the-air
-evidence.
+That is replay evidence, not over-the-air evidence.
+
+Over the air, both phones have used this library on one desk. On 2026-12-01 each received three
+frames from a Mac and sent three to it, every block intact, on a branch that was not yet merged
+([desk session](research/desk-distance-2026-11-30.md)). On 2026-12-02 it carried the phone's side
+of the [cold-start study](research/cold-start-matrix-2026-12-02.md), run from `main`, in which 23
+of 30 attempts to exchange short texts passed. No other room or phone has been tried.
 
 The HIL commands that drive this library are a debug-build bench tool, not part of the SDK.
 
@@ -204,8 +208,9 @@ receive it back gives the same payloads.
 
 ## Not done
 
-- The acoustic smoke transfer (`scratch/garage/android_stream_smoke.py`, both directions):
-  written, not yet run on the bench.
+- The acoustic smoke transfer (`scratch/garage/android_stream_smoke.py`, both directions) ran
+  on 2026-12-01 on an integration branch and has not been repeated on `main`. The cold-start
+  runs of 2026-12-02 used the library on `main` through the live link instead.
 - Route change, permission denial on the device, source fallback on a phone that lacks
   `UNPROCESSED`, and duplicated stereo channels are not exercised on a phone. Permission denial,
   short reads, read errors, a dead route, a full event queue and restart are covered with fakes

@@ -10,13 +10,18 @@ the link's real progress: queued, then transmitting while its frames play
 (tens of seconds), then delivered only when the other side's receipt confirms
 it holds exactly those bytes, or failed with a reason.
 
-This is plan step C3-31 as a pre-packaging integration, stacked on the
-unmerged `feature/live-link` branch. It is not the C3-31 merge gate, which
-needs the packaged SDK (C3-27); the apps here link the repository's C core
-directly. Everything shown so far is without sound: a scripted fake link, and
-two real C links joined in one process. No chat message has crossed the air
-through this code yet; `scratch/garage/chat_smoke.py` is the bench run that
-would show it.
+One chat message each way has crossed the air, between the Mac chat client and
+each of two Android phones, on one desk on 2026-12-01. That was an earlier
+version of this code on a branch, before the link used its present protocol,
+and the Mac side ran without its window
+([record](../../docs/LAUNCH_PUSH_2026-11-30.md)). The chat apps have not been
+run over the air since the code merged. The link under them has: see
+[the cold-start study](../../docs/research/cold-start-matrix-2026-12-02.md).
+The tests here use no sound: a scripted fake link, and two real C links joined
+in one process.
+
+The apps use the repository's C code directly. Building them on a packaged SDK
+is a later step of the 3.0 plan (C3-31, after C3-27).
 
 ## What is connected
 

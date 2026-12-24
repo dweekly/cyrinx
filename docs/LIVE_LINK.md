@@ -23,20 +23,18 @@ It runs the same way on a Mac (`cyrinx-air-link`) and on an Android phone (the
 HIL app's `link` command), with all decoding and encoding on the device that
 plays or records the sound.
 
-What is shown so far is simulation and file-fed runs only. Two links joined by
-a simulated acoustic channel deliver messages both ways, still deliver
-reliably when one block of every frame is damaged, report partial delivery in
-best-effort mode, and give the same bytes every time for the same seed. On
-both bench phones, two links inside the app, with no audio, did the same. No
-message has crossed real air through the engine path yet;
-`scratch/garage/link_smoke.py` is the bench run that would show it. Nothing
-here is qualified.
+It has worked over real air, on one desk. On 2026-12-02 a Mac, a Pixel 7a and a
+Moto G, in pairs, ran 30 attempts from idle with the code then on `main`. In 23,
+both devices got the other's short text and a receipt within 90 seconds. It is
+slow: the median receipt took about 70 seconds. The Mac with the Pixel at about half volume
+passed only 1 of 5, and two phones needed a setting chosen by hand
+([cold-start study](research/cold-start-matrix-2026-12-02.md)).
 
-This builds on two stacks that are not merged: the live link
-(`feature/live-link`, #156 to #161) and the session engine's connections and
-messages (`feature/c3-22-arq`, #166, #170, #171, #172). The live link's
-original stand-in protocol for election, association and transfers is gone;
-`git log` on `feature/live-link` has it.
+The recovery behavior is shown in simulation only. Two links joined by a
+simulated acoustic channel still deliver reliably when one block of every
+frame is damaged, report partial delivery in best-effort mode, and give the
+same bytes every time for the same seed. Nothing here is qualified for general
+use: no second room, iPhone, pair of Macs or moving device has been tried.
 
 ## What is connected to what
 
@@ -323,7 +321,18 @@ since they need audio.
 
 ## What has and has not been shown
 
-Shown, in simulation and file-fed runs only:
+Shown over the air, on one desk and one evening (2026-12-02, `main` at `3a7e0cd`):
+
+- Discovery, connection and one short reliable text each way between a Mac and
+  two Android phones, in all three pairs: 14 of 15 attempts within 90 seconds at
+  the volume as found and 9 of 15 at about half volume, failures counted
+  ([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
+  The phone pair had both ends set to profile 14 by hand; on the default
+  settings two phones cannot reach each other (issue #230).
+- With the MFSK control bearer instead of whole frames, 0 of 20 attempts passed
+  on the same desk. The Mac rarely heard the phones.
+
+Shown in simulation and file-fed runs only:
 
 - Discovery, the engine's association and role election, reliable delivery
   with receipts in both directions, recovery from one damaged block per frame
@@ -344,11 +353,13 @@ Shown, in simulation and file-fed runs only:
 
 Not shown:
 
-- Any exchange over the air through the engine path. `link_smoke.py` has not
-  been run on it.
+- Any second room, an iPhone, two Macs, a moving device, or how a longer
+  transfer behaves over the air on `main`. One transfer of 20,000 bytes each way
+  completed on a branch before the merge (2026-12-01, PR #181).
 - Whether the computed airtimes, the 3,000-tick turn latency, carrier sense and
-  the self-gate margin suit real devices, whose capture and render clocks are
-  offset by an unknown latency.
+  the self-gate margin are good choices. The cold starts ran with them, but no
+  other values were tried and the devices' playback latency was not measured
+  (issue #236).
 - Block loss as the real decoder reports it on a real channel. The damage
   tests clear validity bytes after decoding; the PCM channel itself did not
   produce single-block losses (silencing up to 1,024 samples of a frame damaged

@@ -96,7 +96,7 @@ code does not change shape when that lands.
 | `fixtures/traces/` | Golden JSON-lines traces for the `happyPair` and `peerLoss` scenarios (`CONTRACT.md` §4), generated from the Swift implementation in the verify stage and checked byte-identical from Kotlin. | committed — seed 1; regenerate only together with a `CONTRACT.md` change |
 | `CyrinxChatKit/` | Standalone Swift package (Swift Testing tests). Must not depend on the Cyrinx SDK package. | implemented — `swift test --package-path Apps/Chat/CyrinxChatKit` |
 | `android/` | Gradle project, pure-JVM Kotlin module `chatkit` (JUnit tests), following `Apps/HIL/android`'s wrapper/toolchain conventions. Must not depend on Android APIs. | implemented — `cd Apps/Chat/android && ./gradlew check` |
-| [`LIVE.md`](LIVE.md) | Both apps on the experimental live link: what is connected, the event mapping, where it differs from the contract, how to run it. | pre-packaging integration on `feature/chat-live`; no over-the-air result yet |
+| [`LIVE.md`](LIVE.md) | Both apps on the experimental live link: what is connected, the event mapping, where it differs from the contract, how to run it. | merged, experimental; one message each way crossed the air on a branch before the merge (2026-12-01) |
 
 ### Live transport
 

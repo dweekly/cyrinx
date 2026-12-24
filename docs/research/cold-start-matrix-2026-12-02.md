@@ -2,14 +2,38 @@
 
 ## In plain English
 
-*Written as the session runs; this summary is replaced once the first block of attempts is
-scored.*
+Can two devices that have been sitting idle find each other by sound alone, and each send the
+other one short text with a receipt, within 90 seconds? This records an unattended bench session
+that tried it 30 times on the evening of 2026-12-02, using a Mac and two Android phones, in pairs,
+with the code exactly as merged on `main`. Every attempt is counted, with the stage at which each
+failure happened, and every microphone that could be recorded was recorded throughout.
 
-This records an unattended bench session on the evening of 2026-12-02. The question: with the
-code exactly as merged on `main`, do two devices that have been sitting idle find each other over
-sound and exchange one short text each way, each with a receipt, within 90 seconds, with nobody
-choosing anything by hand? Each attempt is counted, failures included, with the stage at which
-it failed, and every microphone that can be recorded is recorded for the whole attempt.
+**23 of the 30 attempts passed.**
+
+| Pair | Volume as found (near maximum) | About half volume |
+|---|---:|---:|
+| Mac with Pixel 7a | 5 of 5 | **1 of 5** |
+| Mac with Moto G | 5 of 5 | 4 of 5 |
+| Pixel 7a with Moto G | 4 of 5 | 4 of 5 |
+
+- **It is slow.** At the volume as found, half the receipts had arrived by about 70 seconds, for a
+  few words each way. Nearly every control message (a greeting, a turn, a receipt) is sent as a full
+  four-second burst of sound, and an exchange takes about thirteen bursts.
+- **Three failures were only late.** Both messages arrived with receipts, 1 to 7 seconds after the
+  deadline.
+- **The other four failures were the Mac with the Pixel at half volume.** The Pixel heard the Mac,
+  but the Mac did not decode a whole frame from the Pixel in three of them, and first did so after
+  104 seconds in the fourth. The room, the Mac's noisy microphone and the Pixel's lower level were
+  not separated as causes.
+- **The phone pair needed one setting chosen by hand.** Two phones on their default settings each
+  listen for a sound format the other does not send, so they cannot connect (issue #230).
+- **Two other ways to send the control messages were tried.** A slower tone-based one completed no
+  exchange in 20 attempts. A shorter burst, under one second, delivered every message sent, but as
+  separate recordings decoded afterwards, not in the live link.
+
+**What this does not show:** any other room, any iPhone, two Macs together, a device that moves, or
+a long transfer. The Mac was also running heavy unrelated work, so some lateness may belong to
+that evening and not to the modem.
 
 Everything here is **one room, one desk, one evening**, with the devices lying where they were
 left on 2026-11-30. Adding device pairs widens the device axis only; it does not make this a
@@ -141,7 +165,7 @@ Peer found at 4.9 to 35.2 s (median 15.1) and receipts at 51.0 to 91.6 s (median
 volume as found; at the lower volume, peer found at 5.4 to 104.0 s (median 16.8) and receipts at
 51.4 to 140.6 s (median 72.1), counting only the receipts that arrived.
 
-**Mac with Pixel at the lower volume is the one cell that mostly failed** (1 of 5). In every failure
+**Mac with Pixel at the lower volume is the one cell that mostly failed** (1 of 5). In D1, D2 and D3
 the Pixel found the Mac within 12 s, and the Mac never decoded a whole frame from the Pixel. The
 Pixel cannot connect without its own frames reaching the Mac, so the Mac-to-Pixel direction is
 marked `protocol` by the rule above; its cause is the other direction. Offline, the batch decoder
