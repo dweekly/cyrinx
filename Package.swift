@@ -72,6 +72,7 @@ let macCoreSupport = [
     "DiagFixture.swift",
     "DiagTestSupport.swift",
     "MeasureTestSupport.swift",
+    "ReleaseCheck.swift",
     "SessionEngineSupport.swift"
 ]
 
@@ -196,7 +197,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "ExampleAddToYourApp",
-            dependencies: ["CCyrinx", .target(name: "Cyrinx", condition: .when(platforms: [.macOS]))],
+            dependencies: ["CyrinxMessaging"],
             path: "Examples/AddToYourApp"
         ),
         .executableTarget(

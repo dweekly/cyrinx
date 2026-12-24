@@ -92,11 +92,14 @@ extern "C" {
  * by the bulk receiver. */
 #define CYRINX_LINK_BEARER_FRAME 1u
 /* The engine's control messages travel on the control bearer
- * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot, or
- * capability, 64-byte slot): a beacon is 1.13 s at S120_K45, 2.09 s at
- * S240_K165, 3.05 s at S360_K285 and 0.64 s at COMPACT, which is not MFSK but
- * is chosen the same way, by control_geometry.
- * Received by a control receiver; bulk frames are unchanged. */
+ * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot,
+ * capability, 64-byte slot, or at COMPACT one of the two text classes): a
+ * beacon is 1.13 s at S120_K45, 2.09 s at S240_K165, 3.05 s at S360_K285 and
+ * 0.64 s at COMPACT, which is not MFSK but is chosen the same way, by
+ * control_geometry. Received by a control receiver. Messages still travel in
+ * bulk frames, with one exception: at COMPACT a message of up to 238 bytes
+ * goes inside one control frame of 0.81 or 1.15 s, in place of an
+ * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts"). */
 #define CYRINX_LINK_BEARER_MFSK 2u
 
 /* ---------------- Allocator ---------------- */
@@ -295,7 +298,7 @@ typedef struct cyrinx_link_snapshot {
     uint64_t captured_samples; /* sample frames pushed or declared missing */
     uint64_t rendered_samples;
     uint64_t frames_received;    /* bulk frames found, each once whatever the number of receive profiles */
-    uint64_t control_received;   /* MFSK control messages delivered */
+    uint64_t control_received;   /* control messages the control receiver delivered */
     uint64_t self_frames_gated;  /* own frames dropped by the sample-position gate */
     uint64_t self_frames_by_id;  /* own frames that passed the gate and were dropped by sender id */
     uint64_t frames_unparsed;    /* frames with no valid header, or of a foreign format */
