@@ -11,7 +11,7 @@ idle find each other by sound alone, connect, and each sends the other a short
 message, and each is told whether its message arrived.
 
 It is a **developer preview**. It is for people who want to build on it or test
-it, not for shipping in a product. It works slowly, it has been tried in one
+it, not for shipping in a product. It is slow, it has been tried in one
 room, and its interfaces will change.
 
 ## The claim we want to make
@@ -28,7 +28,7 @@ room, and its interfaces will change.
 One desk, one evening (2026-12-02), a MacBook Pro, a Pixel 7a and a Moto G,
 running the code then on `main`. An attempt passes if both messages and both
 receipts arrive within 90 seconds
-([method, every attempt and limits](https://github.com/dweekly/cyrinx/pull/268)).
+([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
 
 | Pair | Volume as found | About half volume |
 |---|---:|---:|
@@ -39,9 +39,21 @@ receipts arrive within 90 seconds
 That is 23 of 30. The median receipt took about 70 seconds. The volume as found
 was near or at maximum on every device.
 
-These numbers describe that build. The changes below alter the signal and the
-timing, so **the release build needs its own run**, and these must not be quoted
-as 3.0 results.
+On 2026-12-24 the two phones ran again on the same bench, at full volume. With
+the shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
+are not on `main` yet and off by default there, every attempt passed:
+
+| Median (range), seconds | Shorter sounds, 12 starts | Default settings, 6 starts |
+|---|---:|---:|
+| Both messages confirmed, from the second phone's start | 19.0 (12.2 to 51.0) | 57.5 (53.2 to 63.6) |
+| One 40-byte message, from send to receipt | 5.3 (4.4 to 6.3) | 26.2 (18.9 to 37.8) |
+
+The three slowest starts were those in which both phones called at the same
+moment. The phones did not move, and the garage was quiet.
+
+These numbers describe those builds. The changes still open alter the signal and
+the timing, so **the release build needs its own run**, and these must not be
+quoted as 3.0 results.
 
 ## What is new since 2.0
 
@@ -64,11 +76,13 @@ On `main` now, all of it experimental:
 
 ## What is left before release
 
-| Item | Why it matters | State on 2026-12-24 |
+| Item | Why it matters | State on 2026-12-24, 19:00 UTC |
 |---|---|---|
-| Phones reach phones by default ([#230](https://github.com/dweekly/cyrinx/issues/230)) | Two phones on their defaults listen for a sound neither makes | OPEN. Each device will listen for both formats and send as it does today |
-| Short control frame ([#272](https://github.com/dweekly/cyrinx/pull/272)) | Most of the 70 seconds is 4-second control bursts. In simulation the exchange falls from about 69 s to about 30 s | OPEN. Written; needs review and a trial through air before it is the default |
-| iPhone audio ([#249](https://github.com/dweekly/cyrinx/pull/249), [#250](https://github.com/dweekly/cyrinx/pull/250), [#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | OPEN. Written; never run on an iPhone |
+| Two phones, or two Macs, connect by default ([#277](https://github.com/dweekly/cyrinx/pull/277)) | Each used to listen for a sound the other never makes | DONE. Every device listens for both formats. Tried with two phones; two Macs not yet |
+| Shorter waits while connecting ([#289](https://github.com/dweekly/cyrinx/pull/289)) and shorter sound queues on Android ([#293](https://github.com/dweekly/cyrinx/pull/293)) | Less silence between sounds | DONE |
+| Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | OPEN. Tried on two phones; final checks. Then it has to become the default in the library and the apps together |
+| Speak as soon as it is quiet ([#301](https://github.com/dweekly/cyrinx/pull/301)); receipt, text and turn in one sound ([#304](https://github.com/dweekly/cyrinx/pull/304)) | In an open conversation, one of the two devices waits about 14 s for its receipt | OPEN. Simulated only: about 3 s for either device |
+| iPhone audio ([#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | On `main`; never run on an iPhone |
 | Cold starts with an iPhone, both ways | the claim | OPEN. Needs someone at the bench, from January 4, 2027 |
 | Cold starts in a second room | the claim | OPEN. Needs someone to carry the devices, from January 4, 2027 |
 | Cold starts of the release build on the first desk | the changes above alter the signal | OPEN |
@@ -84,9 +98,10 @@ happened.
 - Two rooms are two rooms. Nothing predicts a third.
 - Volumes matter: at about half volume one pair mostly failed in the December
   study.
-- Moving devices are not supported. In simulation, one strong echo whose length
-  changes by 3 mm per second is enough to lose frames
-  ([#264](https://github.com/dweekly/cyrinx/pull/264)).
+- Moving devices are not supported, and none has been tried. In 100 simulated
+  random rooms the phones' data sound arrived whole 96 times with still devices,
+  79 times at 1 cm per second and 42 times at 3 cm per second
+  ([study](research/simulated-rooms-2026-12-24.md)).
 - Two Macs together have not been tried.
 - In one rare case a connection that could have recovered is ended: when the
   replies to 127 turns in a row are lost although other sound still gets
