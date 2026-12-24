@@ -29,7 +29,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,7 +116,8 @@ private val EMAIL_EXTRAS =
 @Composable
 fun ContactFormSheet(canSend: Boolean, onSend: (ChatContact) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var draft by remember { mutableStateOf(context.loadContactDraft()) }
+    // Saveable: turning the phone must not bring back the card as last sent.
+    var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf(context.loadContactDraft()) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState()).imePadding()) {
@@ -171,6 +173,12 @@ private fun CardField(
         modifier = modifier.fillMaxWidth().padding(top = 8.dp),
     )
 }
+
+private val DraftSaver =
+    listSaver<ChatContactDraft, String>(
+        save = { listOf(it.name, it.phone, it.email, it.organization, it.webAddress, it.note) },
+        restore = { ChatContactDraft(it[0], it[1], it[2], it[3], it[4], it[5]) },
+    )
 
 private fun Context.cardStore() = getSharedPreferences("contact-card", Context.MODE_PRIVATE)
 

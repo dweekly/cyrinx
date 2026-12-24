@@ -24,6 +24,8 @@ struct ChatContactDraftTests {
         #expect(draft.contact?.name == "Ada")
         draft.name = "\u{200B}"
         #expect(draft.contact?.name == "\u{200B}")
+        draft.name = "Ada\u{00A0}Lovelace"
+        #expect(draft.contact?.name == "Ada\u{00A0}Lovelace")
     }
 
     @Test("a sent card is remembered, and each line says what it is")

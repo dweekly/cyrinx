@@ -75,8 +75,8 @@ class LiveChatTransportClient(
     private var scopeConnection: Long? = null
     private var stopAccepted = false
     private val outgoing = ArrayList<Outgoing>()
-    private val seenIds = ArrayDeque<String>()
-    private val seenIdSet = HashSet<String>()
+    /** The ids of every message shown. Never forgotten: a repeat would make two rows with one key. */
+    private val deliveredIds = HashSet<String>()
     private val lastDelivered = HashMap<String, Long>()
     private val dropped = LinkedHashMap<String, Int>()
     private val inbound = ArrayList<InboundRecord>()
@@ -421,10 +421,9 @@ class LiveChatTransportClient(
         val peer = connectionPeer
         if (peer == null || !envelope.senderId.contentEquals(wireBytes(peer))) return drop("senderMismatch")
         val idHex = envelope.messageId.toHexString()
-        if (idHex in seenIdSet) return drop("duplicate")
+        if (idHex in deliveredIds) return drop("duplicate")
         // An id already used by one of our own messages would make two rows with one key.
         if (outgoing.any { it.idHex == idHex }) return drop("idCollision")
-        remember(idHex)
         val sender = envelope.senderId.toHexString()
         val last = lastDelivered[sender] ?: 0L
         // Sequences are unsigned 64-bit on the wire.
@@ -436,6 +435,7 @@ class LiveChatTransportClient(
             emit { ChatEvent.MessageGap(it, last + 1, envelope.sequence - 1) }
         }
         lastDelivered[sender] = envelope.sequence
+        deliveredIds += idHex
         inbound += InboundRecord(idHex, envelope.sequence, sender, sha256(bytes).toHexString(), bytes.size, transfer)
         val message =
             ChatMessage(
@@ -443,12 +443,6 @@ class LiveChatTransportClient(
                 nowWallClockMs(), ChatMessageDisplayStatus.Delivered,
             )
         emit { ChatEvent.MessageReceived(it, message) }
-    }
-
-    private fun remember(idHex: String) {
-        seenIds.addLast(idHex)
-        seenIdSet += idHex
-        if (seenIds.size > SEEN_ID_LIMIT) seenIdSet -= seenIds.removeFirst()
     }
 
     /** CONTRACT.md 2's terminal sweep, then the link stop; nothing is emitted afterwards. */
@@ -503,8 +497,6 @@ class LiveChatTransportClient(
     }
 
     companion object {
-        const val SEEN_ID_LIMIT = 4096
-
         /** The largest forward jump in a sender's sequence that is accepted (and shown as a gap). */
         const val MAX_SEQUENCE_JUMP = 1024L
 

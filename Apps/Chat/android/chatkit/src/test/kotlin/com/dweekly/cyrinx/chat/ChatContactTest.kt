@@ -50,11 +50,12 @@ class ChatContactTest {
     }
 
     @Test
-    fun aCardDoesNotChangeWithTheListItWasMadeFrom() {
-        val phones = mutableListOf("1")
+    fun aCardDoesNotChangeOnceMade() {
+        val phones = mutableListOf("1", "2")
         val contact = ChatContact("a", phones = phones)
-        phones += "2"
-        assertEquals(ChatContact("a", phones = listOf("1")), contact)
+        phones += "3"
+        assertThrows(UnsupportedOperationException::class.java) { (contact.phones as MutableList<String>)[0] = "4" }
+        assertEquals(ChatContact("a", phones = listOf("1", "2")), contact)
     }
 
     @Test

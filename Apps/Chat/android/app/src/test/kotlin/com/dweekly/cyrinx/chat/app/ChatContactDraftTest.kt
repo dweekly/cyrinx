@@ -23,6 +23,7 @@ class ChatContactDraftTest {
     fun spacesOfEveryKindAreTrimmedAndAZeroWidthSpaceIsNotASpace() {
         assertEquals("Ada", ChatContactDraft(name = "\u00A0Ada\u3000").contact?.name)
         assertEquals("\u200B", ChatContactDraft(name = "\u200B").contact?.name)
+        assertEquals("Ada\u00A0Lovelace", ChatContactDraft(name = "Ada\u00A0Lovelace").contact?.name)
     }
 
     @Test

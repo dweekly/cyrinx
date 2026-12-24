@@ -61,7 +61,8 @@ are unchanged. iOS runs the simulated transport only.
 | lifecycle `failed` | `clientFailed(reason)` |
 
 Received bytes are hostile: anything over 2,126 bytes, any decode error, a
-sender other than the connected peer, a repeated message id, an older
+sender other than the connected peer, the id of any message already in the
+conversation, an older
 sequence or one more than 1,024 ahead of the last is dropped and counted
 (diagnostics), never shown.
 

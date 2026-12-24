@@ -45,13 +45,17 @@ public struct ChatContactDraft: Codable, Equatable, Sendable {
     private static func clean(_ value: String) -> String {
         let scalars = value.unicodeScalars.map { scalar -> Unicode.Scalar in
             switch scalar.properties.generalCategory {
-            case .control, .lineSeparator, .paragraphSeparator, .spaceSeparator: return " "
+            case .control, .lineSeparator, .paragraphSeparator: return " "
             default: return scalar
             }
         }
-        // Only spaces are left to trim. `CharacterSet.whitespaces` would also take a zero-width space,
-        // which Kotlin keeps.
-        return String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: CharacterSet(charactersIn: " "))
+        // Spaces of every kind go from the ends only. `CharacterSet.whitespaces` would also take a
+        // zero-width space, which Kotlin keeps.
+        func isSpace(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.generalCategory == .spaceSeparator }
+        guard let first = scalars.firstIndex(where: { !isSpace($0) }),
+            let last = scalars.lastIndex(where: { !isSpace($0) })
+        else { return "" }
+        return String(String.UnicodeScalarView(scalars[first...last]))
     }
 }
 

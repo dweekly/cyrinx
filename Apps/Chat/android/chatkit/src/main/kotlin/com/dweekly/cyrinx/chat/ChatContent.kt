@@ -6,6 +6,7 @@ import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.util.Collections
 
 /** What a message carries. The envelope's `kind` byte says which (../../../ENVELOPE.md section 1.1). */
 sealed class ChatContent {
@@ -64,10 +65,10 @@ class ChatContact(
     webAddresses: List<String> = emptyList(),
     val note: String? = null,
 ) {
-    // Copies: a card in a message must not change with the caller's lists.
-    val phones: List<String> = phones.toList()
-    val emails: List<String> = emails.toList()
-    val webAddresses: List<String> = webAddresses.toList()
+    // Read-only copies: a card in a message must not change.
+    val phones: List<String> = Collections.unmodifiableList(ArrayList(phones))
+    val emails: List<String> = Collections.unmodifiableList(ArrayList(emails))
+    val webAddresses: List<String> = Collections.unmodifiableList(ArrayList(webAddresses))
 
     /** The fields in wire order. */
     private enum class Field(val tag: Int, val maxCount: Int) {
