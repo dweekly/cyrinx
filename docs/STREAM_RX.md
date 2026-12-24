@@ -151,25 +151,29 @@ up to four profiles that begin with the same chirp
 located frame is decoded as the shortest of them as soon as that much audio is
 in. If no block passes its CRC, it is decoded as the next longer one when that
 much is in, and so on, so each frame is reported at its own length and the
-event's `profile_id` says which profile it was. A frame of which nothing could
-be read is reported once, as the longest one, and only then: until that length
-is in, the receiver cannot know that nothing longer was coming. Until then it
-looks for nothing else, so a readable frame that begins behind an unreadable
-one is reported late: with profiles 14, 16, 17 and 18 up to three seconds. If
-audio is lost during that wait, the receiver first looks through what it has.
+event's `profile_id` says which profile it was. That holds for a frame with at
+least one valid block; one of which nothing could be read is reported once, as
+the longest profile, and only when that length is in: until then the receiver
+cannot know that nothing longer was coming. If a readable frame began inside
+that span, the unreadable one is not reported at all, because the report would
+come after its successor's.
 
-A chirp inside a delivered frame is most likely its echo. It is tried at that
-frame's length, and at a longer one only if the sound goes on: if, where the
-longer profile would have its next guard interval, the audio repeats itself
-with at least 0.4 of the power of the delivered frame's first guard. So a
-sender may cut a short frame off and start a long one. This takes 0.26 to 0.43
-seconds after the shorter frame's end with those four profiles.
+A frame that waits for a longer length does not stop the search. It goes on a
+list of at most 16, the faintest chirp dropping out when that is full, and the
+receiver goes on looking behind it. So neither an echo nor an unreadable chirp
+delays the next frame by more than a decode takes, and a sender may cut one
+frame off and start another, louder or quieter. What is decoded next depends
+on positions in the stream only: the decode that is due first goes first, and
+the search is held back to a fixed distance from it. Pushing the same audio in
+pieces of any size therefore gives the same events in the same order, as long
+as nothing overflows.
 
-The profiles' guard intervals must be equal or differ by at least a quarter:
-one block that passes its check names the profile, and with guards 2 samples
-apart a frame was read as the other profile. The buffers are sized for the
-longest frame and the largest payload; the extra cost is one failed decode for
-each shorter profile.
+One valid block names the profile, so the profiles must be ones that cannot be
+read as each other: guard intervals at least 1,024 samples apart, or equal ones
+with a different modulation, code rate or number of symbols. The receiver
+refuses others. The buffers are sized for the longest frame and the largest
+payload. The extra cost is one failed decode for each profile shorter than the
+frame, and for an echo or an unreadable chirp up to one for each profile.
 
 **Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
 Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
@@ -320,8 +324,11 @@ Five Swift Testing suites, all digital and deterministic:
   range, exhausted gap records, duplicated chunks, a full event queue.
 - `CyrinxStreamRXShapesTests`: four profiles in one receiver, in mixed order
   with and without silence between them, each reported at its own length; the
-  echo of a short frame; an unreadable frame; a gap just after a short frame;
-  and refusal of profiles that begin differently.
+  echo of a short frame, also with another frame close behind it; an unreadable
+  frame, alone and followed by a readable one; a frame cut off by a quieter
+  one; gaps; seeded mixtures of all these pushed in pieces of four sizes; and
+  refusal of profiles that begin differently or could be mistaken for each
+  other.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
   back, half after up to 3,000 samples of silence) with no duplicate, missing or
   reordered delivery, exactly one allocation of the declared size for the whole

@@ -23,15 +23,18 @@ import Testing
     struct Listened {
         var frames: [Heard] = []
         var awaiting: [Int] = []
+        /// How many frames had been reported before each gap was.
+        var gapsAfter: [Int] = []
         var snapshot = cyrinx_stream_rx_snapshot_t()
     }
 
-    /// Pushes `air` 480 samples at a time and collects frames, and the sample counts at which one was
+    /// Pushes `air` `chunk` samples at a time and collects frames, and the sample counts at which one was
     /// awaited.
-    static func listen(_ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil) throws
-        -> Listened
-    {
+    static func listen(
+        _ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil, chunk: Int = 480
+    ) throws -> Listened {
         var config = SRX.config(channels: 1)
+        config.ingress_capacity_frames = UInt64(max(chunk, 96_000))
         var handle: OpaquePointer?
         let status = cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
         #expect(status == CYRINX_STATUS_OK)
@@ -39,12 +42,13 @@ import Testing
         defer { cyrinx_stream_rx_destroy(rx) }
         var frames: [Heard] = []
         var awaiting: [Int] = []
+        var gapsAfter: [Int] = []
         var snapshot = cyrinx_stream_rx_snapshot_t()
         snapshot.struct_size = CYRINX_STREAM_RX_SNAPSHOT_V1_SIZE
         snapshot.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION
         var position = 0
         while position < air.count {
-            var end = min(position + 480, air.count)
+            var end = min(position + chunk, air.count)
             if let gapAt, position < gapAt { end = min(end, gapAt) }
             if position == gapAt {
                 #expect(cyrinx_stream_rx_declare_gap(rx, 100) == CYRINX_STATUS_OK)
@@ -69,7 +73,10 @@ import Testing
                 #expect(drained == CYRINX_STATUS_OK || drained == CYRINX_STATUS_ERR_NOT_FOUND)
                 guard drained == CYRINX_STATUS_OK else { break }
                 #expect(mask.reduce(0) { $0 + UInt32($1) } == event.blocks_ok)
-                guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else { continue }
+                guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else {
+                    gapsAfter.append(frames.count)
+                    continue
+                }
                 frames.append(
                     Heard(
                         profile: event.profile_id, start: Int(event.frame_start_sample),
@@ -77,7 +84,7 @@ import Testing
                         payload: Array(payload.prefix(Int(event.payload_bytes))), at: position))
             }
         }
-        return Listened(frames: frames, awaiting: awaiting, snapshot: snapshot)
+        return Listened(frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot)
     }
 
     struct Sent {
@@ -119,26 +126,74 @@ import Testing
         }
     }
 
+    static func echo(_ air: [Float], delay: Int, gain: Float) -> [Float] {
+        var out = air
+        for i in delay..<air.count { out[i] += gain * air[i - delay] }
+        return out
+    }
+
     /// The echo of a short frame must not keep the receiver waiting as long as the longest one lasts.
     @Test func theEchoOfAShortFrameIsGivenUpSoonAfterIt() throws {
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
-        var air = clean
         let delay = 5_200
-        for i in stride(from: air.count - 1, through: delay, by: -1) { air[i] += 0.35 * air[i - delay] }
-        let heard = try Self.listen(profiles, air)
+        let heard = try Self.listen(profiles, Self.echo(clean, delay: delay, gain: 0.35))
         #expect(heard.frames.map(\.payload) == sent.map(\.payload))
         #expect(heard.snapshot.suppressed_candidates + heard.snapshot.suppressed_duplicates > 0)
         let last = try #require(heard.awaiting.last)
-        let wait = 20_480  // until where profile 14's next guard interval would have been repeated
-        #expect(last <= sent[0].end + delay + wait + 480)
+        #expect(last <= sent[0].end + delay + Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
+    }
+
+    /// Nor may it delay the frames that follow.
+    @Test(arguments: [1, 3], [1_200, 3_600, 4_800, 7_200])
+    func anEchoDoesNotDelayTheNextShortFrame(index: Int, delay: Int) throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [index, index, index], silence: 9_600)
+        let gain: Float = delay > 5_000 ? 0.15 : 0.4
+        let frames = try Self.listen(profiles, Self.echo(clean, delay: delay, gain: gain)).frames
+        #expect(frames.map(\.payload) == sent.map(\.payload))
+        for (frame, sent) in zip(frames, sent) {
+            #expect(frame.at - sent.end <= Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 960)
+        }
+    }
+
+    /// What is reported, and in which order, depends on the sound and not on how it was handed over: cut
+    /// frames, quieter ones after louder, echoes, an unreadable frame and lost audio, in seeded mixtures.
+    @Test(arguments: 1...6)
+    func theSizeOfAPushMakesNoDifference(seed: Int) throws {
+        let profiles = try Self.family()
+        var rng = SRX.Rng(state: UInt64(seed))
+        func pick(_ choices: [Int]) -> Int { choices[Int(abs(rng.unit()) * 997) % choices.count] }
+        var (air, sent) = try Self.air(
+            profiles, order: (0..<4).map { _ in pick([1, 3, 1, 3, 2]) }, silence: pick([0, 9_600]))
+        for (turn, frame) in sent.enumerated() {
+            let gain = Float(pick([10, 10, 6, 3])) / 10
+            for i in frame.start..<frame.end { air[i] *= gain }
+            if turn == seed % 4 {
+                for i in (frame.start + 7_000)..<frame.end { air[i] = 0.05 * rng.unit() }
+            }
+        }
+        let cut = sent[0].end - pick([300, 20_000])
+        air.removeSubrange(cut..<sent[0].end)
+        air = Self.echo(air, delay: pick([300, 2_400, 7_200]), gain: 0.3)
+        for i in air.indices { air[i] += 0.002 * rng.unit() }
+        let gap = seed.isMultiple(of: 2) ? sent[3].start - pick([100, 5_000, 30_000]) : nil
+        func told(_ heard: Listened) -> [String] {
+            heard.frames.map { "\($0.profile) \($0.start) \($0.blocksOk) \($0.payload.hashValue)" }
+                + heard.gapsAfter.map { "gap \($0)" }
+        }
+        let small = try told(Self.listen(profiles, air, gapAt: gap))
+        #expect(small.count > 1)
+        for chunk in [7_919, 50_000, air.count] {
+            #expect(try told(Self.listen(profiles, air, gapAt: gap, chunk: chunk)) == small, "\(chunk)")
+        }
     }
 
     /// A chirp with nothing readable behind it is one lost frame, of the longest kind, and what follows
     /// is heard.
     @Test func anUnreadableFrameIsReportedOnceAsTheLongest() throws {
         let profiles = try Self.family()
-        let (clean, sent) = try Self.air(profiles, order: [1, 3], silence: 9_600)
+        let (clean, sent) = try Self.air(profiles, order: [1, 3], silence: 220_000)
         var air = clean
         var rng = SRX.Rng(state: 5)
         let training = sent[0].start + Int(CYRINX_BULK_CHIRP_LEN) + 1_000
@@ -149,6 +204,19 @@ import Testing
         #expect(frames.first?.blocksOk == 0)
         #expect(frames.last?.payload == sent[1].payload)
         #expect(frames.last?.profile == sent[1].profile)
+    }
+
+    /// A frame that starts behind a chirp with nothing readable is reported at its own length.
+    @Test func anUnreadableChirpDoesNotDelayWhatFollows() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1, 1, 3], silence: 0)
+        var air = clean
+        for i in (sent[0].start + Int(CYRINX_BULK_CHIRP_LEN))..<sent[0].end { air[i] = 0 }
+        let frames = try Self.listen(profiles, air).frames
+        #expect(frames.map(\.payload) == sent.dropFirst().map(\.payload))
+        for (frame, sent) in zip(frames, sent.dropFirst()) {
+            #expect(frame.at - sent.end <= Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
+        }
     }
 
     /// Audio lost right after a short frame, before the receiver's usual margin, does not cost the frame.
@@ -172,17 +240,17 @@ import Testing
         let frames = heard.frames
         #expect(frames.map(\.payload) == [sent[1].payload])
         #expect(frames.first?.start == sent[1].start)
-        #expect(heard.snapshot.declared_gaps == 1)
+        #expect(heard.gapsAfter == [1])
     }
 
     /// A sender may stop a frame early and start another. The new one starts inside the first one's span,
     /// where echoes are ignored, and is read whatever its length.
-    @Test(arguments: [0, 2, 3])
-    func aFrameThatCutsAShorterOneShortIsRead(index: Int) throws {
+    @Test(arguments: [0, 2, 3], [1, 0.5, 0.1] as [Float])
+    func aFrameThatCutsAShorterOneShortIsRead(index: Int, gain: Float) throws {
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [1, index], silence: 0)
         let cut = 300
-        let air = Array(clean[..<(sent[0].end - cut)] + clean[sent[0].end...])
+        let air = Array(clean[..<(sent[0].end - cut)] + clean[sent[0].end...].map { $0 * gain })
         let frames = try Self.listen(profiles, air).frames
         #expect(frames.map(\.payload) == sent.map(\.payload))
         #expect(frames.map(\.profile) == sent.map(\.profile))
@@ -198,19 +266,43 @@ import Testing
         #expect(try Self.listen(profiles, air).frames.map(\.profile) == [11, 12])
     }
 
-    /// Two guards a few samples apart could be read as each other.
-    @Test func nearlyEqualGuardsAreRefused() throws {
+    /// Two guards a few samples apart could be read as each other, and so could two profiles that differ
+    /// only in how loud they are.
+    @Test func profilesThatCouldBeMistakenForEachOtherAreRefused() throws {
         let short = try #require(SRX.profile(17))
-        var other = short
-        other.id = 19
-        other.cyclic_prefix -= 2
-        other.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
-        #expect(C3V2.restamp(&other) == CYRINX_STATUS_OK)
-        var config = SRX.config(channels: 1)
-        var handle: OpaquePointer?
-        #expect(
-            cyrinx_test_stream_rx_create_shapes([short, other], 2, &config, &handle)
-                == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        var close = short
+        close.cyclic_prefix -= 2
+        var loud = short
+        loud.amplitude *= 0.5
+        for var other in [close, loud] {
+            other.id = 19
+            other.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+            #expect(C3V2.restamp(&other) == CYRINX_STATUS_OK)
+            var config = SRX.config(channels: 1)
+            var handle: OpaquePointer?
+            #expect(
+                cyrinx_test_stream_rx_create_shapes([short, other], 2, &config, &handle)
+                    == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+        }
+    }
+
+    /// With the same guard and coding, one symbol more or less is enough to tell them apart.
+    @Test func aFrameOneSymbolLongerGoesByItsOwnName() throws {
+        let short = try #require(SRX.profile(17))
+        var longer = short
+        longer.id = 19
+        longer.symbol_count += 1
+        longer.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        let blocks = try #require((1...8).last { count in
+            longer.block_count = UInt32(count)
+            return C3V2.restamp(&longer) == CYRINX_STATUS_OK && cyrinx_profile_v2_validate(&longer) == CYRINX_STATUS_OK
+        })
+        longer.block_count = UInt32(blocks)
+        #expect(C3V2.restamp(&longer) == CYRINX_STATUS_OK)
+        let (air, sent) = try Self.air([short, longer], order: [1, 0, 1], silence: 0)
+        let frames = try Self.listen([short, longer], air).frames
+        #expect(frames.map(\.profile) == sent.map(\.profile))
+        #expect(frames.map(\.payload) == sent.map(\.payload))
     }
 
     @Test func profilesMustBeginAlikeAndBeFew() throws {

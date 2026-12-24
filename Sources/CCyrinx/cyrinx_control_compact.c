@@ -41,9 +41,6 @@ enum {
 /* Noise is never taken to be below 25 dB under the carrier's own power: clipping leaves distortion
  * near that level, which two training symbols cannot show. */
 #define NOISE_FLOOR_RATIO 0.0031622776601683794
-/* Squared coherence of two channels' noise above which one is a copy of the other. */
-#define SAME_NOISE 0.8
-
 static uint32_t packed_bit(const uint32_t *words, uint32_t i) {
     return (words[i / 32u] >> (i % 32u)) & 1u;
 }
@@ -400,22 +397,8 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
     }
 }
 
-/* Whether channel 1's noise, the change between its training symbols, is channel 0's: two microphones have
- * their own, a copied channel has the same one. */
-static bool same_noise(const compact_work_t *w) {
-    double power0 = 0.0, power1 = 0.0, re = 0.0, im = 0.0;
-    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
-        const double a = w->change_re[k], b = w->change_im[k];
-        const double c = w->channel_re[k] - w->first_re[k], d = w->channel_im[k] - w->first_im[k];
-        power0 += a * a + b * b;
-        power1 += c * c + d * d;
-        re += a * c + b * d;
-        im += a * d - b * c;
-    }
-    return re * re + im * im > SAME_NOISE * power0 * power1;
-}
-
-void compact_add_snr(compact_work_t *w, uint32_t channel, double *snr) {
+void compact_measure(compact_work_t *w, uint32_t channel) {
+    compact_path_t *path = &w->path[channel];
     /* estimate_channel left the mean of the two estimates; get the second one back. */
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
         w->channel_re[k] = 2.0 * w->channel_re[k] - w->first_re[k];
@@ -439,29 +422,70 @@ void compact_add_snr(compact_work_t *w, uint32_t channel, double *snr) {
         const double im = w->channel_im[k] * c - w->channel_re[k] * d;
         w->channel_re[k] = re;
         w->channel_im[k] = im;
-    }
-    if (channel == 0) {
-        for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
-            w->change_re[k] = w->channel_re[k] - w->first_re[k];
-            w->change_im[k] = w->channel_im[k] - w->first_im[k];
-        }
-    } else if (same_noise(w)) {
-        return;
+        path->change_re[k] = re - w->first_re[k];
+        path->change_im[k] = im - w->first_im[k];
     }
     estimate_channel(w);
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
-        /* The mean of two estimates still holds half of one's noise. */
         const double power = w->channel_re[k] * w->channel_re[k] + w->channel_im[k] * w->channel_im[k];
-        snr[k] += fmax(power - 0.5 * w->noise[k], 1e-3 * power) / w->noise[k];
+        const double root = fmax(sqrt(power), 1e-300);
+        path->re[k] = w->channel_re[k] / root;
+        path->im[k] = w->channel_im[k] / root;
+        /* The mean of two estimates still holds half of one's noise. */
+        path->snr[k] = fmax(power - 0.5 * w->noise[k], 1e-3 * power) / w->noise[k];
     }
 }
 
-double compact_effective_snr_db(const double *snr) {
+/* The flat channel's ratio that carries as much as these. */
+static double flat_snr(const double *snr) {
     double bits = 0.0;
     for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
         bits += log2(1.0 + snr[k]);
     }
-    return 10.0 * log10(fmax(exp2(bits / (double)COMPACT_CARRIERS) - 1.0, 1e-3));
+    return exp2(bits / (double)COMPACT_CARRIERS) - 1.0;
+}
+
+/* The ratios left when the two channels are added in proportion to their ratios, as the bulk receiver adds
+ * them. Independent noise adds up in power, and then so do the ratios; noise the channels share adds up
+ * like the signal. Noise that would cancel is not counted on. */
+static void add_paths(const compact_path_t *a, const compact_path_t *b, double *snr) {
+    const int half = NOISE_SPAN / 2;
+    for (int k = 0; k < COMPACT_CARRIERS; ++k) {
+        double power_a = 0.0, power_b = 0.0, re = 0.0, im = 0.0;
+        for (int j = k - half; j <= k + half; ++j) {
+            if (j >= 0 && j < COMPACT_CARRIERS) {
+                const double ar = a->change_re[j], ai = a->change_im[j];
+                const double br = b->change_re[j], bi = b->change_im[j];
+                power_a += ar * ar + ai * ai;
+                power_b += br * br + bi * bi;
+                re += ar * br + ai * bi; /* a times the conjugate of b */
+                im += ai * br - ar * bi;
+            }
+        }
+        const double both = sqrt(power_a) * sqrt(power_b);
+        /* the signals' phase, b over a */
+        const double c = a->re[k] * b->re[k] + a->im[k] * b->im[k];
+        const double d = a->re[k] * b->im[k] - a->im[k] * b->re[k];
+        /* Without any noise there is nothing to tell them apart by, so they count as one. */
+        const double shared = both > 0.0 ? fmin(fmax((re * c - im * d) / both, 0.0), 1.0) : 1.0;
+        const double sum = a->snr[k] + b->snr[k];
+        snr[k] = sum > 0.0 ? sum * sum / (sum + 2.0 * shared * sqrt(a->snr[k] * b->snr[k])) : 0.0;
+    }
+}
+
+double compact_effective_snr_db(const compact_work_t *w, uint32_t channels) {
+    double best = 0.0;
+    for (uint32_t c = 0; c < CYRINX_CONTROL_RX_MAX_CHANNELS; ++c) {
+        if ((channels & (1u << c)) != 0) {
+            best = fmax(best, flat_snr(w->path[c].snr));
+        }
+    }
+    if (channels == 3u) {
+        double snr[COMPACT_CARRIERS];
+        add_paths(&w->path[0], &w->path[1], snr);
+        best = fmax(best, flat_snr(snr));
+    }
+    return 10.0 * log10(fmax(best, 1e-3));
 }
 
 bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t *payload_len) {

@@ -138,13 +138,16 @@ classes through the same calls, and two text classes of its own.
   and 10 kHz. Whatever differs between the two training symbols counts as
   noise: noise itself, echoes longer than the guard, and movement; a steady
   stretch does not. Two microphones count together, because the bulk
-  receiver combines them. It reads at most 25 dB, or 28 with two microphones.
+  receiver combines them: noise that each has for itself averages out, noise
+  that they share does not, and the reading is never below the better one's
+  alone. It reads at most 25 dB, or 28 with two microphones.
   `cyrinx_bulk_choice` (internal, nothing calls it yet) uses it to choose
   between a sturdy signal (desk profiles 14 and 17) and a dense one (16 and 18)
   for the next bulk frame, and corrects itself from how many blocks arrive; the
   sender then picks the short or the long one from what it has left. Two
-  dense frames that mostly fail lead back to the sturdy signal, however good
-  the measurement. A second channel that only repeats the first, at any level,
+  dense frames in a row that mostly fail lead back to the sturdy signal, however
+  good the measurement and whatever arrived before. Below a measured 3 dB the
+  dense signal is never tried. A second channel that only repeats the first, at any level,
   adds nothing. The thresholds come from an exploratory simulation (SIMULATED,
   400 rooms, whose script and results are not in this repository): 44 blocks took 17.9 s
   on average with profiles 14 and 16 to choose from, and 23.9 s with 14 alone.

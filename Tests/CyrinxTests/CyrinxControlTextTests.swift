@@ -206,6 +206,40 @@ import Testing
         }
     }
 
+    /// Noise that both microphones share does not average out. Which of them comes first makes no
+    /// difference, and the poorer one never makes the reading worse than the better one alone.
+    @Test(arguments: [0.3, 0.7, -0.5])
+    func sharedNoiseReadsTheSameInEitherOrder(gain: Float) throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = Self.silence + frame + Self.silence
+        let noise = Control.noise(stream.count, rms: (power * 3).squareRoot() * pow(10, -12.0 / 20), seed: 21)
+        let near = Control.add(stream, noise)
+        let far = Control.add(stream.map { $0 * gain }, noise)
+        func read(_ channels: [[Float]]) throws -> Double {
+            let events = Control.run(
+                try Self.receiver(channels: UInt32(channels.count)),
+                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+            return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
+        }
+        let one = try read([near])
+        let (nearFirst, farFirst) = (try read([near, far]), try read([far, near]))
+        #expect(abs(nearFirst - farFirst) < 0.1, "\(nearFirst) and \(farFirst)")
+        #expect(nearFirst > one - 0.1 && nearFirst < one + 1.2, "\(nearFirst) of two, \(one) of one")
+    }
+
+    /// Exactly no noise at all is still a number, within the measure's range.
+    @Test func silenceBetweenTheSymbolsIsNotInfinite() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let stream = Self.silence + frame + Self.silence
+        let events = Control.run(
+            try Self.receiver(channels: 2),
+            [Control.Piece(samples: Control.interleave([stream, stream]))], chunk: { _, _ in 4_096 })
+        let read = try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
+        #expect(read > 20 && read < 28.1, "\(read)")
+    }
+
     /// A caller built before effective_snr_db was added gets the event it knows, and nothing past its end.
     @Test func aCallerWithTheOlderEventCanStillDrain() throws {
         let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))

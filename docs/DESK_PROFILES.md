@@ -42,8 +42,9 @@ lost none. Nothing uses it unless a caller asks for it by
 its number.
 
 Profiles 17 and 18 are the same kind of sound made short, for small messages and for sending a few
-lost pieces again. Profile 17 is about as sturdy as profile 14 in simulated rooms (table below) and
-carries 3 blocks (744 bytes) in 1.4 seconds. Profile 18 is profile 16 with 4 symbols instead of 15: 12 blocks (2,976 bytes) in 1.7
+lost pieces again. In simulated rooms a frame of profile 17 arrived whole about as often as one of
+profile 14, and more often with a phone held in the hand, but it carries 3 blocks and not 11 (table
+below): 744 bytes in 1.4 seconds. Profile 18 is profile 16 with 4 symbols instead of 15: 12 blocks (2,976 bytes) in 1.7
 seconds. Nothing uses them yet either.
 
 ## The profiles

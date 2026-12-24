@@ -43,9 +43,25 @@ import Testing
         #expect(asked == [Self.dense, Self.dense, Self.sturdy])
     }
 
+    /// Nor does a long run of whole frames before them.
+    @Test(arguments: [1, 5, 25, 60])
+    func twoLostFramesInARowOutweighEarlierSuccesses(whole: Int) {
+        let share = [Double](repeating: 1, count: whole) + [0, 0, 1]
+        let asked = Self.asked([Double](repeating: 28, count: share.count), share: share)
+        #expect(asked.dropLast().allSatisfy { $0 == Self.dense } && asked.last == Self.sturdy)
+    }
+
+    /// Whole sturdy frames earn the dense signal a try on most paths, but not on one this poor.
+    @Test func successOnAVeryPoorPathEarnsNothing() {
+        let rounds = 200
+        let whole = [Double](repeating: 1, count: rounds)
+        #expect(!Self.asked([Double](repeating: 2.9, count: rounds), share: whole).contains(Self.dense))
+        #expect(Self.asked([Double](repeating: 3.1, count: rounds), share: whole).contains(Self.dense))
+    }
+
     @Test func aMeasurementHoveringAtTheThresholdDoesNotFlap() {
         // Dense frames of which half arrives teach nothing, so only the measurement speaks.
-        let asked = Self.asked([15.1, 14.9, 15.1, 14.9, 13], share: [0.6, 0.6, 0.6, 0.6, 0.6])
+        let asked = Self.asked([15.1, 14.1, 15.1, 14.1, 13], share: [0.6, 0.6, 0.6, 0.6, 0.6])
         #expect(asked == [Self.dense, Self.dense, Self.dense, Self.dense, Self.sturdy])
     }
 

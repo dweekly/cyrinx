@@ -873,22 +873,19 @@ static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t 
     for (uint32_t c = 0; c < rx->channels; ++c) {
         frame[c] = rx->history[c] + (rx->start[c] - rx->hist_base);
     }
-    double snr[COMPACT_CARRIERS] = {0};
-    memset(w->change_re, 0, sizeof w->change_re);
-    memset(w->change_im, 0, sizeof w->change_im);
     const bool both = rx->channels == 2 && usable == 3u;
     for (uint32_t c = 0; c < rx->channels; ++c) {
         if ((usable & (1u << c)) == 0) {
             continue;
         }
         compact_soft_bits(w, rx->compact_rfft, frame[c], slot, w->llr[c]);
-        compact_add_snr(w, c, snr);
+        compact_measure(w, c);
         if (compact_decide(w->llr[c], slot, out->payload, &out->payload_len)) {
             if (c == 0 && both) {
                 compact_soft_bits(w, rx->compact_rfft, frame[1], slot, NULL);
-                compact_add_snr(w, 1, snr);
+                compact_measure(w, 1);
             }
-            out->effective_snr_db = compact_effective_snr_db(snr);
+            out->effective_snr_db = compact_effective_snr_db(w, usable);
             return c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
@@ -896,7 +893,7 @@ static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t 
         for (uint32_t i = 0; i < COMPACT_MAX_LLR; ++i) {
             w->combined[i] = w->llr[0][i] + w->llr[1][i];
         }
-        out->effective_snr_db = compact_effective_snr_db(snr);
+        out->effective_snr_db = compact_effective_snr_db(w, usable);
         if (compact_decide(w->combined, slot, out->payload, &out->payload_len)) {
             return CYRINX_CONTROL_RX_PATH_COMBINED;
         }

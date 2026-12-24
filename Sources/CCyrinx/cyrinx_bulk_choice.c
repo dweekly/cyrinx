@@ -6,10 +6,10 @@
  * phones in a garage lost nothing on the dense signal at 16 dB with one microphone, nor at 12 dB on each
  * of two, which together read about 15. */
 #define DENSE_FROM_DB 15.0
-/* Once dense, it stays so down to here: a measurement that hovers around the threshold is no news. */
-#define DENSE_DOWN_TO_DB 14.5
-/* A measurement above this counts as this, so that however good the path looks, two dense frames that
- * mostly fail lead back to the sturdy signal. */
+/* Once dense, it stays so down to here: a measurement that hovers around the threshold is no news. A frame
+ * that mostly fails is, and then the threshold is the one above again. */
+#define DENSE_DOWN_TO_DB 14.0
+/* A measurement above this counts as this: beyond it the dense signal has all it needs. */
 #define MOST_PATH_DB 20.0
 /* A dense frame beats a sturdy one with only a quarter of its blocks, but the rest then takes another
  * turn: in the same rooms stepping down below half was faster than below a third or a quarter. The step
@@ -17,6 +17,9 @@
 #define STEP_DOWN_DB 4.0
 #define STEP_UP_DB 0.5
 #define MOST_CORRECTION_DB 12.0
+/* So many dense frames in a row that mostly fail lead back to the sturdy signal, whatever was measured and
+ * whatever arrived before them. */
+#define FAILURES_THAT_SETTLE_IT 2u
 
 #define STURDY_LONG 14u
 #define STURDY_SHORT 17u
@@ -28,9 +31,13 @@
  * 4.5 s); three do not. */
 #define SHORTS_WORTH_A_LONG 2u
 
+static double path_db(const cyrinx_bulk_choice_t *choice) {
+    return fmin(choice->path_db, MOST_PATH_DB);
+}
+
 static void decide(cyrinx_bulk_choice_t *choice) {
     const double from = choice->dense ? DENSE_DOWN_TO_DB : DENSE_FROM_DB;
-    choice->dense = choice->measured && fmin(choice->path_db, MOST_PATH_DB) + choice->correction_db >= from;
+    choice->dense = choice->measured && path_db(choice) + choice->correction_db >= from;
 }
 
 void cyrinx_bulk_choice_heard(cyrinx_bulk_choice_t *choice, double effective_snr_db) {
@@ -52,11 +59,18 @@ void cyrinx_bulk_choice_received(cyrinx_bulk_choice_t *choice, uint32_t profile_
     }
     double step = 0.0;
     if (profile_id == DENSE_LONG || profile_id == DENSE_SHORT) {
-        step = ok == total ? STEP_UP_DB : 2u * (uint64_t)ok < total ? -STEP_DOWN_DB : 0.0;
+        const bool failed = 2u * (uint64_t)ok < total;
+        step = ok == total ? STEP_UP_DB : failed ? -STEP_DOWN_DB : 0.0;
+        choice->failures = failed ? choice->failures + 1u : 0u;
+        choice->dense = choice->dense && !failed;
     } else if ((profile_id == STURDY_LONG || profile_id == STURDY_SHORT) && ok == total) {
         step = STEP_UP_DB; /* so that a bad moment does not rule the dense signal out for good */
     }
     choice->correction_db = fmin(fmax(choice->correction_db + step, -MOST_CORRECTION_DB), MOST_CORRECTION_DB);
+    if (choice->failures >= FAILURES_THAT_SETTLE_IT) {
+        choice->failures = 0;
+        choice->correction_db = fmin(choice->correction_db, DENSE_FROM_DB - STEP_DOWN_DB - path_db(choice));
+    }
     decide(choice);
 }
 
