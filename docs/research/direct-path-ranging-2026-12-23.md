@@ -9,7 +9,7 @@ loudest" can pick the wrong one. This measures how loud the straight sound is ag
 bounce between a Mac, a Pixel 7a and a Moto G on one bench, how much that changes from one try to
 the next, and which test sound shows it best.
 
-**Status: method, written before any scored run.** Results are appended below it.
+**Status: measured once, one bench. The method was written and committed before the scored runs.** Results follow it.
 
 ## Question
 
@@ -92,3 +92,82 @@ both channels. The Mac was at 50 %, below the 94 % it is normally left at.
 .venv/bin/python scratch/garage/direct_path.py record --plan docs/research/direct-path-ranging-2026-12-23-plan.json --dir ~/dev/cyrinx-artifacts/garage/direct-path-20261223/scored
 .venv/bin/python scratch/garage/direct_path.py score ~/dev/cyrinx-artifacts/garage/direct-path-20261223/scored
 ```
+
+## Results, 2026-12-23 17:20 to 17:28 PST
+
+20 of 20 planned runs completed, none failed; every sweep was heard. Method commit `89a8826`, tree
+clean, load average 1.2 to 3.4, room tone about -83 dBFS (Pixel) and -77 dBFS (Moto), nothing
+clipped. Phones restored to 25 and 15 and read back; Mac 50 % throughout. Archive (this Mac only):
+`~/dev/cyrinx-artifacts/garage/direct-path-20261223/scored`, all tables in `../scored-summary.txt`.
+
+### Measured: 2 to 16 kHz, 4096 samples, both Mac speakers, both phone volumes pooled
+
+Median and range. For the Mac's paths each run gives three sweeps (the cell and two probes).
+
+| Path (microphone) | Sweeps | First / strongest later | Below 0.5 | Below 0.35 | Early group / echo after 2 ms | Codec early ratio | Took an echo: 0.5 rule / PR #231 / strongest |
+|---|---:|---|---:|---:|---|---|---|
+| Mac to Moto | 60 | 4.12 (4.04 to 4.26) | 0 | 0 | 14.7 (14.3 to 15.4) | 0.02 (first is strongest) | 0 / 0 / 0 |
+| Mac to Pixel (bottom, 0) | 60 | 0.70 (0.65 to 0.74) | 0 | 0 | 0.70 (0.65 to 0.74) | 0.72 (0.61 to 0.87) | 0 / 0 / **60** |
+| Mac to Pixel (back, 1) | 60 | **0.26 (0.25 to 0.27)** | **60** | **60** | 0.40 (0.38 to 0.43) | 0.59 (0.51 to 0.80) | 0 / 0 / **60** |
+| Moto to Pixel (0) | 20 | 1.21 (1.07 to 1.59) | 0 | 0 | 4.97 (4.11 to 6.34) | 0.06 (0.02 to 0.08) | 0 / 0 / 0 |
+| Moto to Pixel (1) | 20 | 0.67 (0.58 to 0.96) | 0 | 0 | 4.05 (3.12 to 4.46) | 0.62 (0.47 to 0.88) | 0 / 0 / 0 |
+| Pixel to Moto | 20 | 2.25 (1.98 to 2.28) | 0 | 0 | 11.4 (7.1 to 12.0) | 0.02 (0.01 to 0.04) | 0 / 0 / 0 |
+| Pixel to Mac, Moto to Mac | - | not measured | | | | | |
+
+- **Only Mac to Pixel has an echo louder than its direct sound**, 10.2 ms (bottom) and 10.3 ms (back)
+  after the first arrival, in every run.
+- **The codec's ratio is not the clean ratio.** At the back microphone the first arrival is 0.26 of the
+  echo, but the quantity PR #231 tests, the strongest early peak of the raw correlation, was 0.51 to 0.80.
+- **Left speaker alone** (20 sweeps per microphone): the codec ratio falls to 0.41 to 0.49 (bottom) and
+  0.24 to 0.38 (back). The 0.5 rule took the echo 40 of 40 times. No first arrival here was settled. At
+  the back microphone PR #231's rule was over 1.5 ms late in **14 of 20** against the 0.10 reference and
+  **20 of 20** against the 0.05 one; at the bottom in none. Right speaker alone: none, in 40.
+- **The usable early arrival comes from the right speaker.** With both playing, the first arrival at the
+  Pixel is within 0.1 sample of the right speaker's alone; the left's comes 7 to 14 samples later.
+- **Centimetres, not metres.** At the Pixel's bottom microphone PR #231's rule was 6.1 to 10.3 cm late on
+  all 20 Moto frame sweeps: the rule skips the last 24 samples before the peak by design.
+- **Sweeps.** `low` made the Mac to Pixel first arrival stronger than anything later (3.1 times at the bottom
+  microphone, 2.0 at the back), but smears arrivals: its phone distances ranged 30.5 to 48.1 cm. `frame` was steadiest. The
+  reversed sweep kept the same echo and similar ratios. Four times the length moved the frame band's
+  median ratio by at most 0.024 on the Mac's paths, but raised the codec's at the Pixel's bottom
+  microphone from 0.70 to 0.82. The Mac's paths were similar at both phone volumes.
+- **Distance, Pixel to Moto**, frame band: 36.2 to 36.9 cm (all runs, both microphones, both lengths).
+- **Mac to Pixel minus Mac to Moto**, frame band: 33.7 to 34.1 cm (bottom), 28.7 to 29.2 cm (back).
+  Taking the strongest peak gives 381.9 to 387.6 cm, rejected by the triangle check in all 80
+  comparisons. No other rule was rejected by it. No absolute Mac distance is available without its microphone.
+
+### Measured: the archived failure in issue #240
+
+Replaying `matrix-20261202/m1-20261202-210531`: moving the 0.5 fraction to 0.2 moves many Mac-to-Pixel
+picks earlier by 10.1 ms (bottom) and 10.25 ms (back), and the Pixel-to-Mac picks by at most 0.55 ms.
+So the echo was on one leg and about 10 ms late; the 2026-12-02 document's 5 ms is wrong. At 0.35
+the back microphone gives 83.6 cm with a spread of 0.6 mm: steady, and beyond the roughly 61 cm the
+other two distances allow.
+
+A guess that the harness's mono output had used the left speaker alone was tested (12 more sweeps,
+`../mono-check`) and is **wrong**: mono matches both speakers (shape correlation 0.99, level 0.99).
+
+### Measured: frames of 2026-12-02, Mac at 94 %
+
+The same coarse rule on the Mac's nine frames in that archive, whose preamble is this sweep: codec ratio
+at the Pixel 0.44 to 0.62 over both microphones, and no echo taken. The lowest, 0.441, is a profile 14
+frame at the back microphone. This check was added after the scored runs.
+
+### Interpretation
+
+- PR #231's 0.35 kept the coarse lock off the echo in all 240 frame sweeps with both Mac speakers, at
+  both guard lengths. The lowest eligible ratio on the Mac to Pixel path was 0.508 today and 0.441 on
+  2026-12-02, so 0.5 would have failed on some of those earlier frames. Only the coarse chirp step was
+  tested: not fine synchronization, streaming acquisition or decoding.
+- It is not a guarantee. It holds here because the right speaker reaches the Pixel well. Another
+  placement could block that speaker with both playing, and the left-only case shows what follows.
+- A small spread says nothing about a distance being right, and agreement between thresholds does not
+  prove the first arrival is direct. The triangle check rejected every echo taken in the geometry rows.
+- The echo keeps its delay to about 0.1 ms and was there on 2026-12-02, so it belongs to the bench. What
+  reflects it is not known.
+
+Astra reviewed the results once, reproduced the tables from the rows and corrected the claims above; its
+figures used here were recomputed. **Its suggested next experiment**: real frames of profiles 11, 12 and
+14 with the Pixel moved and turned through measured placements that block the right speaker, decoded with
+and without PR #231, to see whether 0.35 ever loses frames in an ordinary placement. It needs someone at
+the bench.
