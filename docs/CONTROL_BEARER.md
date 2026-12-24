@@ -181,14 +181,18 @@ delivered of 12, no echo, the same in both directions unless a range is given
 
 | SNR | 300 ppm (0.1 m/s) | 600 | 1,000 | 2,000 (0.7 m/s) | 2,900 (1 m/s) |
 |---|---:|---:|---:|---:|---:|
-| 20 dB | 12 | 12 | 12 | 12 | not reliable |
-| 0 dB | 12 | 12 | 12 | 9 to 12 | not reliable |
+| 20 dB | 12 | 12 | 12 | 12 | 0 |
+| 0 dB | 12 | 12 | 12 | 9 to 11 | 2 |
 
-Before the stretch was removed, frames were already lost at 600 ppm.
+Before the stretch was removed, frames were already lost at 600 ppm. Each
+carrier's say in measuring it is bounded, because a steady tone as strong as the
+signal otherwise passed for motion: 23 of 60 frames were then delivered, and 60
+of 60 now (simulated, 20 dB).
 
 **What is not established.** The falling chirp has not been sent through air.
 The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
-night's recordings at one desk. Moving devices have not been tested through
+night's recordings at one desk
+([study](research/cold-start-matrix-2026-12-02.md)). Moving devices have not been tested through
 air. The detection threshold is the tones' 0.12; it has not been set for the
 falling chirp.
 
