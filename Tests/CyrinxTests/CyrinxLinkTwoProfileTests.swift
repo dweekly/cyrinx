@@ -497,6 +497,40 @@ struct CyrinxLinkTwoProfileListenerTests {
         }
     }
 
+    /// Heard in the garage: what a phone took for the start of a long frame was the end of its own last
+    /// sound, just after the time in which it ignores that. It then kept quiet for the whole frame.
+    @Test("A false start is given up once the peer is heard to say something else")
+    func peerSpeaksAfterAFalseStart() throws {
+        func receiptSeconds(falseStart: Bool) throws -> Double {
+            let phone: (inout cyrinx_link_config_t) -> Void = { config in
+                let seed = config.random_seed
+                config = .defaults
+                config.random_seed = seed
+                config.tx_profile_id = 14
+                config.rx_profile_id = 12
+                config.second_rx_profile_id = 14
+                config.bearer = CYRINX_LINK_BEARER_MFSK
+                config.control_geometry = CYRINX_CONTROL_GEOMETRY_COMPACT
+            }
+            let pair = try makeLinkPair(seed: 81, configureA: phone, configureB: phone)
+            try #require(exchange(pair, fromA: [1], fromB: [2]))
+            pair.run(seconds: 1)
+            if falseStart { pair.injectIntoB = frame(14, seed: 7)[..<4096].map { $0 * 0.5 } }
+            pair.run(seconds: 0.3)
+            let start = pair.position
+            let before = pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
+            pair.a.send([3])
+            #expect(
+                pair.run(seconds: 30) {
+                    pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
+                })
+            return Double(pair.position - start) / 48_000
+        }
+        let (clean, disturbed) = (try receiptSeconds(falseStart: false), try receiptSeconds(falseStart: true))
+        print("false start: receipt after \(disturbed) s, \(clean) s without it")
+        #expect(disturbed < clean + 0.5)
+    }
+
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")
     func validation() {
         func status(_ edit: (inout cyrinx_link_config_t) -> Void) -> Int32 {

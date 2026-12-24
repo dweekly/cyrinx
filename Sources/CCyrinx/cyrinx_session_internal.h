@@ -179,6 +179,7 @@ typedef struct session_connection {
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
     bool spoke_up;              /* responder: this turn was taken that way */
+    uint64_t lent_at;           /* initiator: when the grant in force had gone out */
     uint8_t speak_ups;          /* responder: times it did since it last heard the peer */
     bool returned_idle;         /* responder: the last return said nothing is waiting */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
@@ -405,6 +406,8 @@ bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 /* A valid message under the current association arrived: the peer is alive. */
 void session_connection_heard(cyrinx_session_engine_t *session);
+/* The tick the connected peer was last heard at; 0 without a connection. */
+uint64_t session_peer_heard_at(const cyrinx_session_engine_t *session);
 /* Responder: the initiator showed that it heard our acceptance. */
 bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);

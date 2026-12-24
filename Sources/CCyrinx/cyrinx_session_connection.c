@@ -322,6 +322,10 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 
 /* ---------------- Received messages ---------------- */
 
+uint64_t session_peer_heard_at(const cyrinx_session_engine_t *session) {
+    return session_connection_live(session) ? session->conn.last_heard : 0;
+}
+
 void session_connection_heard(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     conn->last_heard = session->now;
@@ -618,6 +622,41 @@ static bool speaks_up(const cyrinx_session_engine_t *session) {
     return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
 }
 
+/* Initiator: the turn it lent is its own again, unanswered. */
+static void take_back(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    conn->turn = CYRINX_SESSION_TURN_LOCAL;
+    conn->turn_began = UINT64_MAX;
+    conn->reclaim_at = UINT64_MAX;
+    conn->next_poll_at = session->now;
+    session->turns_reclaimed++;
+    if (++conn->unanswered >= MAX_UNANSWERED_TURNS) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+        return;
+    }
+    /* Unanswered: the next grant lends the full lease. Where short leases
+     * are used, only if the return was lost rather than the grant (the
+     * peer was heard, and may have asked for more), or on the second
+     * loss in a row. */
+    if (session->text_max_bytes == 0 || conn->last_heard > conn->handed_at || conn->unanswered > 1u) {
+        conn->peer_pending = true;
+        conn->peer_short = false;
+    }
+    session_transfer_turn_started(session);
+}
+
+/* Initiator, waiting for the turn it lent: a responder that asks for a turn by
+ * repeating an older return never heard the grant, so waiting out its lease,
+ * up to half a minute, is pointless. Only when the request can have begun after
+ * the grant had ended; one that crossed it says nothing. */
+static bool missed_grant(const cyrinx_session_engine_t *session, const session_turn_t *turn) {
+    const session_connection_t *conn = &session->conn;
+    return speaks_up(session) && turn->type == SESSION_WIRE_RETURN &&
+           (turn->arg & SESSION_RETURN_PENDING) != 0 && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
+           conn->reclaim_at != UINT64_MAX && sequence_newer(conn->turn_sequence, turn->sequence) &&
+           session->now >= session_add_ticks(conn->lent_at, session->control_airtime_ticks);
+}
+
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
     session_connection_t *conn = &session->conn;
     /* Addressed: from the connection's peer, to us, under this association. */
@@ -656,6 +695,12 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
         }
         session_transfer_turn_started(session);
+        return;
+    }
+    if (missed_grant(session, turn)) {
+        take_back(session);
+        conn->peer_pending = true;
+        conn->peer_short = false;
         return;
     }
     /* Initiator: only a return of the grant in force counts. */
@@ -1221,6 +1266,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
          * latency) and its return ends inside the lease; the return is
          * decoded here by one more latency bound. Reclaiming earlier would
          * supersede a return still on its way. */
+        conn->lent_at = session->now;
         conn->reclaim_at = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
     } else if (message == SESSION_WIRE_CLOSE) {
@@ -1262,24 +1308,7 @@ void session_connection_timer(cyrinx_session_engine_t *session) {
         now >= conn->reclaim_at) {
         /* Lease plus latency are over: the responder is silent by its own
          * rule, so the turn is ours again. */
-        conn->turn = CYRINX_SESSION_TURN_LOCAL;
-        conn->turn_began = UINT64_MAX;
-        conn->reclaim_at = UINT64_MAX;
-        conn->next_poll_at = now;
-        session->turns_reclaimed++;
-        if (++conn->unanswered >= MAX_UNANSWERED_TURNS) {
-            set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
-            return;
-        }
-        /* Unanswered: the next grant lends the full lease. Where short leases
-         * are used, only if the return was lost rather than the grant (the
-         * peer was heard, and may have asked for more), or on the second
-         * loss in a row. */
-        if (session->text_max_bytes == 0 || conn->last_heard > conn->handed_at || conn->unanswered > 1u) {
-            conn->peer_pending = true;
-            conn->peer_short = false;
-        }
-        session_transfer_turn_started(session);
+        take_back(session);
     }
     take_floor(session);
 }
