@@ -34,6 +34,8 @@ public struct AudioDeviceDescription: Sendable, Equatable {
     public let stereoChannels: [Int]
     /// Core Audio transport type as text, for example "built-in" or "usb".
     public let transport: String
+    /// The microphone's data source and pattern (iOS), which the port's uid does not tell apart.
+    var source: String?
 
     public init(
         name: String, uid: String, sampleRate: Double, channelCount: Int, stereoChannels: [Int],
