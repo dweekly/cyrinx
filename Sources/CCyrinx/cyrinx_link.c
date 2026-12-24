@@ -2793,7 +2793,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         uint64_t text_air = samples_to_ticks(text_samples) + 1u + pad_ticks;
         sc.text_max_bytes = CYRINX_SESSION_TEXT_MAX;
         sc.text_airtime_ticks = text_air < bulk_air ? text_air : bulk_air;
-        sc.association_flags |= CYRINX_SESSION_SPEAK_UP;
+        sc.association_flags |= CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE;
     }
     if (has_alloc) {
         link->session_alloc.allocate = alloc.allocate;

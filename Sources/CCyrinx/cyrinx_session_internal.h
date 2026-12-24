@@ -27,6 +27,7 @@ typedef struct session_peer {
 #define SESSION_TX_BEACON 1u
 #define SESSION_TX_CONNECTION 2u
 #define SESSION_TX_TRANSFER 3u /* an announcement or a bulk frame (C3-19) */
+#define SESSION_TX_BUNDLE 4u   /* messages of both kinds in one frame */
 
 /* Segment bitmaps: one bit per segment of a message (SESSION_MAX_SEGMENTS). */
 #define SESSION_SEGMENT_WORDS 16u
@@ -94,6 +95,7 @@ typedef struct session_messages {
     /* The transmission in flight. */
     uint64_t tx_transfer;
     uint8_t tx_message; /* SESSION_WIRE_ANNOUNCE, _DATA, _TEXT or _ACK */
+    bool tx_receipt;    /* a bundle in flight: an acknowledgement is in it, beside tx_message */
     uint32_t tx_frame_length;
     /* Inbound: the announced message being reassembled. */
     bool rx_valid;
@@ -422,6 +424,22 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session);
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
 /* The head's rounds are spent and its peer is owed one more turn for a late
  * receipt: the initiator lends it in full. */
+/* The part of a bundle that belongs to messages, chosen without side effects:
+ * an acknowledgement, a short text, or both. `ends` says that the turn has
+ * nothing more to carry after them, so its hand-over may go in the same frame.
+ * All false when nothing here can be bundled. */
+typedef struct session_bundle {
+    bool ack;
+    bool text;
+    bool ends;
+} session_bundle_t;
+session_bundle_t session_transfer_bundle(cyrinx_session_engine_t *session, uint64_t budget);
+/* Writes what it chose, each message behind its length byte; returns the size. */
+uint32_t session_transfer_bundle_write(cyrinx_session_engine_t *session, const session_bundle_t *bundle,
+                                       uint8_t *out);
+/* Hands the frame, `length` bytes in frame storage, to the host. */
+void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t length);
+uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* Something is queued for the peer: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);

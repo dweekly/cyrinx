@@ -131,6 +131,10 @@ typedef struct cyrinx_session_allocator {
  * can now and then speak at once; the frames lost that way are sent again
  * (docs/SESSION_ENGINE.md, "Speaking up"). */
 #define CYRINX_SESSION_SPEAK_UP 2u
+/* Send a receipt, a short text and the change of turn in one control frame
+ * where they fit (docs/SESSION_MESSAGES.md, "Bundles"). Needs short texts, and
+ * a peer that knows bundles; one that arrives is always taken. */
+#define CYRINX_SESSION_BUNDLE 4u
 
 typedef struct cyrinx_session_config {
     uint32_t struct_size;
@@ -176,7 +180,7 @@ typedef struct cyrinx_session_config {
     uint64_t bulk_airtime_ticks;       /* upper bound on one bulk frame's airtime (C3-19) */
     uint64_t reassembly_timeout_ticks; /* inbound: no new block this long ends the transfer (C3-19) */
     uint32_t establish_attempts;       /* association requests before ASSOCIATION_TIMEOUT: 1 to 64 */
-    uint32_t association_flags;        /* CYRINX_SESSION_ACCEPT_INBOUND, _SPEAK_UP */
+    uint32_t association_flags;        /* CYRINX_SESSION_ACCEPT_INBOUND, _SPEAK_UP, _BUNDLE */
     uint32_t max_message_bytes;        /* 1 to CYRINX_SESSION_MAX_MESSAGE (C3-19) */
     uint32_t outbound_capacity;        /* accepted, nonterminal outbound messages: 1 to MAX_OUTBOUND */
     uint32_t mailbox_capacity;         /* received, unclaimed messages: 1 to MAX_OUTBOUND */
