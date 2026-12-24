@@ -269,7 +269,11 @@ zero). Connection ids are unique within an epoch.
   unit above `control_airtime_ticks`), so a lost grant costs
   about five seconds; it is never shorter than the responder's stated
   return time. A return flagged "more to send" earns the next grant
-  the full `turn_lease_ticks`. The initiator offers an idle turn every
+  the full `turn_lease_ticks`. Where short texts are on
+  ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Short texts"), an idle grant,
+  and one after a turn that carried only texts and receipts, also has room for
+  a receipt and one text, and a return says when no more than that is waiting.
+  The initiator offers an idle turn every
   `idle_poll_ticks`.
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
@@ -433,7 +437,7 @@ Turn grant (type 4), close (type 5) and turn return (type 6):
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 2, type |
-| 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, other bits zero. Close: 0 |
+| 1 | 1 | Grant: lease in units of 256 ticks (nonzero). Return: flags, bit 0 = more to send, bit 1 (only with bit 0) = a short lease holds it, other bits zero. Close: 0 |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id (never 0) |

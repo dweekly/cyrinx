@@ -36,14 +36,14 @@ used to make the checked-in file appear complete.
 ## Inventory totals
 
 <!-- inventory:generated:begin totals -->
-The 2915 classified identities comprise the complete surface emitted by the
+The 2916 classified identities comprise the complete surface emitted by the
 defined extraction policy.
 
 | Language | Retain | Deprecate | Experimental | Replace | Total |
 |---|---:|---:|---:|---:|---:|
 | Swift | 53 | 126 | 540 | 115 | 834 |
-| C | 45 | 99 | 1811 | 126 | 2081 |
-| **Total** | **98** | **225** | **2351** | **241** | **2915** |
+| C | 45 | 99 | 1812 | 126 | 2082 |
+| **Total** | **98** | **225** | **2352** | **241** | **2916** |
 <!-- inventory:generated:end totals -->
 
 <!-- inventory:generated:begin swift-surface -->
@@ -327,7 +327,7 @@ collision must add a reviewed discriminator based on external labels and
 canonical parameter types.
 
 <!-- inventory:generated:begin paths -->
-Current stable IDs are unique across all 2915 entries.
+Current stable IDs are unique across all 2916 entries.
 <!-- inventory:generated:end paths -->
 
 ## Validation and refresh workflow

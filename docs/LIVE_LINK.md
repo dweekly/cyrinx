@@ -139,7 +139,7 @@ not deliver phone-to-Mac at its 120 ms symbol in simulation on measured rooms
 |---|---|---|---|
 | `CYRINX_LINK_BEARER_FRAME` (default) | one frame of the transmit profile, zero-filled after the envelope | profile 12: 190,464 samples, 3.97 s; profile 14: 202,752 samples, 4.22 s; plus 0.1 s lead-in from idle and 0.05 s tail | the bulk receivers |
 | `CYRINX_LINK_BEARER_MFSK` | one control-bearer frame in the engine's class: beacon (16-byte slot) or capability (64-byte slot) | beacon: S120_K45 1.13 s, S240_K165 2.09 s, S360_K285 3.05 s (CONTROL_BEARER.md) plus the same padding | a control receiver beside the bulk receivers, both classes |
-| the same, with `control_geometry` `COMPACT` | one compact control frame (CONTROL_BEARER.md) | beacon 0.64 s, capability 0.81 s, plus the same padding | the same |
+| the same, with `control_geometry` `COMPACT` | one compact control frame (CONTROL_BEARER.md); a message of up to 238 bytes also goes whole in one | beacon 0.64 s, capability 0.81 s, text 1.15 s, plus the same padding | the same |
 
 **What the compact frame saves.** Most of a short exchange on the frame bearer
 is 4-second control frames. With two simulated links (profiles 12 and 14, a
@@ -148,6 +148,15 @@ both receipts took 69.4 s on the frame bearer (mean of 6 of 6) and 28.4 s with
 the compact frame (mean of 20 of 20, worst 34.5 s). 4,000-byte messages took
 72.8 s (2 of 2) and 30.7 s (4 of 4). The frame bearer stays the default until
 the compact frame has been tried over the air.
+
+**Short texts.** With the compact frame the link also sends a message of up to
+238 bytes whole in one 1.15-second control frame instead of an announcement and
+a 4-second data frame (docs/SESSION_MESSAGES.md, "Short texts"). For two
+simulated phones (both sending profile 14), 40 bytes each way took 13.6 s from
+a cold start to both receipts (mean of 20 of 20, worst 19.4 s), against 21.3 s
+with the compact frame alone and 53.4 s on the frame bearer. Of the 13.6 s,
+about 9 pass before the two are connected. Both ends must use the same
+`control_geometry`: a frame-bearer link does not hear these.
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them

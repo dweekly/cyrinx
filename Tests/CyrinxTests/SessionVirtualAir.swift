@@ -261,11 +261,7 @@ final class VirtualAir {
     }
 
     private func transmit(_ node: Int, _ effect: cyrinx_session_effect_t) {
-        let text = effect.control_class >= CYRINX_CONTROL_CLASS_TEXT
-        let bytes =
-            text
-            ? readTX(node, effect)
-            : withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
+        let bytes = controlBytes(node, effect)
         if sinkRefuses(node, false) {
             refuse(node, effect)
             return
@@ -274,11 +270,7 @@ final class VirtualAir {
         let held = holdBack(node, bytes, false)
         let wait = held + outputLatency
         let listeners = wait == 0 ? runningListeners(except: node) : [:]
-        let airtime =
-            text
-            ? textAirtime
-            : effect.control_class == CYRINX_CONTROL_CLASS_BEACON
-                ? faults.airtime : controlAirtimeTicks(effect.control_class)
+        let airtime = controlAirtime(effect.control_class)
         let start = now + wait
         frames.append(
             Frame(sender: node, start: start, end: start + airtime, bytes: bytes, listeners: listeners))
@@ -408,6 +400,18 @@ extension VirtualAir {
         refused.token = effect.token
         refused.status = CYRINX_STATUS_ERR_INTERNAL
         schedule(at: now, node: node, event: .input(refused))
+    }
+
+    /// The bytes of a control message: a short text's do not fit in the effect.
+    fileprivate func controlBytes(_ node: Int, _ effect: cyrinx_session_effect_t) -> [UInt8] {
+        effect.control_class >= CYRINX_CONTROL_CLASS_TEXT
+            ? readTX(node, effect)
+            : withUnsafeBytes(of: effect.control) { Array($0.prefix(Int(effect.length))) }
+    }
+
+    fileprivate func controlAirtime(_ messageClass: UInt32) -> UInt64 {
+        if messageClass >= CYRINX_CONTROL_CLASS_TEXT { return textAirtime }
+        return messageClass == CYRINX_CONTROL_CLASS_BEACON ? faults.airtime : controlAirtimeTicks(messageClass)
     }
 
     /// The bytes of the bulk frame or short text in flight.

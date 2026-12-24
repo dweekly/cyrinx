@@ -44,11 +44,9 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         #expect(link.transfer(0, first.handle)?.outcome == confirmed)
         #expect(link.transfer(1, second.handle)?.outcome == confirmed)
         let tag = link.nodes[0].snapshot().connection.tag
-        #expect(
-            frames(link, type: 11).map(\.bytes) == [
-                makeText(tag: tag, id: 0x8001, Array("hello".utf8)),
-                makeText(tag: tag, id: 0x0001, Array("hi there".utf8)),
-            ])
+        let hello = makeText(tag: tag, id: 0x8001, Array("hello".utf8))
+        let answer = makeText(tag: tag, id: 0x0001, Array("hi there".utf8))
+        #expect(frames(link, type: 11).map(\.bytes) == [hello, answer])
         #expect(frames(link, type: 7).isEmpty && link.air.bulkLog.isEmpty, "no announcement, no data frame")
     }
 
@@ -139,9 +137,7 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
             makeText(tag: tag, id: 0x8001, [1, 2], length: 3),
             makeText(tag: tag, id: 0x8001, [1], flags: 2),
             makeText(tag: tag, id: 0x8001, [1], service: 9),
-            makeText(tag: tag, id: 0x8000, [1]),
-            makeText(tag: 0, id: 0x8001, [1]),
-        ]
+        ] + [makeText(tag: tag, id: 0x8000, [1]), makeText(tag: 0, id: 0x8001, [1])]
         for bytes in malformed { link.inject(1, control: bytes) }
         #expect(
             link.nodes[1].snapshot().control_rejected == before.control_rejected + UInt64(malformed.count))

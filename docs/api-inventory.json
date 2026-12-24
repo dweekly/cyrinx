@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1811,
+   "experimental": 1812,
    "replace": 126,
    "retain": 45
   },
@@ -17627,6 +17627,28 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_SESSION_TEXT_MAX",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_SESSION_TEXT_MAX",
+   "declaration": "#define CYRINX_SESSION_TEXT_MAX 248u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "13b01ba804b0044f63e479fecf6cc3aed63a15b69d4fc8c855a065e87a1abd1d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"
@@ -37436,52 +37458,6 @@
    "replacement": "plan:C3-17"
   },
   {
-   "id": "c:CCyrinx:c.property:cyrinx_session_config.reserved2",
-   "language": "c",
-   "kind": "c.property",
-   "path": "cyrinx_session_config.reserved2",
-   "declaration": "uint32_t reserved2;",
-   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
-   "origin": "source",
-   "availability": [],
-   "conformances": [],
-   "attributes": [],
-   "ordinal": 29,
-   "fingerprint": "47e667d48c391eccfec89d9da139b2d10581881fe4f1db0ac9b7814ba200a7bf",
-   "present": true,
-   "reviewState": "reviewed",
-   "disposition": "experimental",
-   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
-   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
-   "platforms": [
-    "all"
-   ],
-   "replacement": "plan:C3-17"
-  },
-  {
-   "id": "c:CCyrinx:c.property:cyrinx_session_config.reserved3",
-   "language": "c",
-   "kind": "c.property",
-   "path": "cyrinx_session_config.reserved3",
-   "declaration": "uint64_t reserved3;",
-   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
-   "origin": "source",
-   "availability": [],
-   "conformances": [],
-   "attributes": [],
-   "ordinal": 30,
-   "fingerprint": "b0dea7f81d2937c8fc5017694e19479eebd38d322d0f8eb356f20a76323fcac9",
-   "present": true,
-   "reviewState": "reviewed",
-   "disposition": "experimental",
-   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
-   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
-   "platforms": [
-    "all"
-   ],
-   "replacement": "plan:C3-17"
-  },
-  {
    "id": "c:CCyrinx:c.property:cyrinx_session_config.service_id",
    "language": "c",
    "kind": "c.property",
@@ -37544,6 +37520,52 @@
    "reviewState": "reviewed",
    "disposition": "experimental",
    "decision": "C3-17/18/19 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_session_config.text_airtime_ticks",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_session_config.text_airtime_ticks",
+   "declaration": "uint64_t text_airtime_ticks;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 30,
+   "fingerprint": "677ec9eb139006d1bdbb657390beb1d42dd3f17ef32cdb9aecaa5aea84cdefad",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
+   "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-17"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_session_config.text_max_bytes",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_session_config.text_max_bytes",
+   "declaration": "uint32_t text_max_bytes;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_session.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 29,
+   "fingerprint": "ec17303055f48f8c7b2183d26534923962646e20367d3fae8bd92de4e27b5b92",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-17/18/19/22 serialized C session engine (docs/SESSION_ENGINE.md); experimental until the engine is attached to the bootstrap bearer and passes its plan merge gates.",
    "compatibility": "No compatibility promise: layouts are pinned by _Static_asserts and the session test suites but may change before the engine is promoted.",
    "platforms": [
     "all"

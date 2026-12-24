@@ -82,11 +82,12 @@ Experimental. The over-the-air results are from one desk in one room.
   whole 4-second bulk frame. In simulation a short message each way with receipts
   takes about 28 s from a cold start instead of about 69 s. Simulation only
   ([frame](docs/CONTROL_BEARER.md), [link](docs/LIVE_LINK.md)).
-- **One-burst texts** (not used by the link yet): the compact frame has two new
-  message classes that carry up to 140 or 248 bytes whole in 1.15 s, off unless
-  a receiver asks for them. In simulated rooms they survive motion and noise
-  better than a one-symbol bulk frame of the same size. Simulation only
-  ([frame](docs/CONTROL_BEARER.md)).
+- **Short texts in one sound**, with the compact control frame only: a message
+  of up to 238 bytes travels whole in 1.15 s instead of an announcement and a
+  4-second frame. In simulation two phones that start cold have a short text
+  each way and both receipts after about 14 s, against 53 s with default
+  settings. Simulation only ([rules](docs/SESSION_MESSAGES.md),
+  [frame](docs/CONTROL_BEARER.md)).
 - **Devices of the same kind can connect** (PR #277, issue #230): the live link
   can listen for two sound formats at once, and the Mac chat, `cyrinx-air-link`,
   the Android chat and the Android `link` command now listen for both that Macs
