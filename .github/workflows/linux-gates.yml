@@ -42,11 +42,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore downloaded tool archives (each is checked against its pin before use)
+      - name: Restore downloaded tool archives (each is checked against its pin before use) and the built swift-format
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/cyrinx-ci/downloads
-          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh') }}
+          path: |
+            ~/.cache/cyrinx-ci/downloads
+            ~/.cache/cyrinx-ci/built
+          key: cyrinx-tools-static-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.Package.resolved') }}
       - name: Install the pinned tools
         run: scripts/ci/toolchain.sh github swift static
       - name: Create the Python environment
