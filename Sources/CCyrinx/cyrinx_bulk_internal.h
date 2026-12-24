@@ -35,7 +35,9 @@ bool cyrinx_internal_receiver_supported(uint32_t receiver);
  *   total from its original samples; the released automatic two-input
  *   selection then runs with the coherent pilot timing fit in place of the
  *   released one. A capture with no frame to estimate from is demodulated as
- *   given.
+ *   given. If two different inputs leave blocks missing, `rx2` is decoded alone
+ *   and the missing blocks that are valid there are added; the error and the
+ *   diagnostics stay those of the first decode.
  *
  * CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL is accepted and treated as the
  * clock-corrected receiver; cyrinx_internal_bulk_demodulate_echo_following does the rest.

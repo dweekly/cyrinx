@@ -105,6 +105,11 @@ class Decode:
         return fine[-1] - CHIRP_TO_TRAINING if fine else None
 
 
+def cut(profile, symbols):
+    """A number that stands for `profile` with only this many data symbols, wherever a profile is asked for."""
+    return profile | symbols << 16
+
+
 class Core:
     def __init__(self, path):
         self.lib = C.CDLL(str(path))
