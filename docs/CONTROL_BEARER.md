@@ -151,6 +151,23 @@ tones' extra margin would only help two devices that can find each other but
 not exchange data. White noise is not room noise, which is mostly low-pitched;
 this ranks the signals and does not predict a range.
 
+**What it gains: motion.** A bulk frame holds one channel estimate for four
+seconds, and an echo whose length changes meanwhile breaks it. A shorter frame
+sees less change. Frames delivered of 10, with one echo beside a steady direct
+sound, the echo's path changing at a constant speed, almost no noise
+(simulated):
+
+| Signal | Echo strength | 0 mm/s | 3 | 10 | 30 | 100 | 300 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bulk frame, profile 14 | 0.4 | 10 | 10 | 3 | 9 | 10 | 10 |
+| Bulk frame, profile 14 | 0.8 | 10 | 0 | 0 | 0 | 0 | 0 |
+| Compact frame, beacon | 0.4 | 10 | 10 | 10 | 10 | 10 | 10 |
+| Compact frame, beacon | 0.8 | 10 | 10 | 10 | 10 | 9 | 10 |
+| `S240_K165`, beacon | 0.8 | 10 | 10 | 10 | 10 | 10 | 10 |
+
+This is one echo and a device that itself stands still; it is not a moving
+phone. The bulk frames that carry the messages keep their weakness.
+
 **What is not established.** The falling chirp has not been sent through air.
 The same frame with a rising chirp was: 116 of 116 decoded, offline, from one
 night's recordings at one desk. Moving devices have not been tested.
