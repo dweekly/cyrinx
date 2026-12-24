@@ -7,8 +7,10 @@ How long does that take, and how much of it is saved by using short sounds for t
 that run a connection ("I am here", "your turn", "got it")? This records a day of attempts between a
 Pixel 7a and a Moto G, both lying still in one garage.
 
-**Every one of the 43 cold starts below passed**, and so did all five conversations. A cold start
-means that both apps start from nothing, connect, and each sends one 40-byte text.
+**Every one of the 43 cold starts in the three main series passed**, and so did all five
+conversations. In smaller sets on earlier builds that morning, 3 of 21 came in after the 90-second
+limit ([below](#the-same-day-before-these-series)). A cold start means that both apps start from
+nothing, connect, and each sends one 40-byte text.
 
 | What ran | Starts | Both texts confirmed after, median (range) |
 |---|---:|---:|
