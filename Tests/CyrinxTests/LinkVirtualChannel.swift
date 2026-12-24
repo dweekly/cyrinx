@@ -41,8 +41,11 @@ final class LinkEndpoint {
     var channelCount = 1
     /// When false, events stay in the link's queue (to exercise its overflow).
     var pollsEvents = true
+    /// When true the worker is stalled: audio goes on, the link is not serviced.
+    var stalled = false
 
     func service() {
+        guard !stalled else { return }
         _ = cyrinx_link_service(link)
         guard pollsEvents else { return }
         var event = cyrinx_link_event_t()

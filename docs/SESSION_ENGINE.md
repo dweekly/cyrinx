@@ -48,6 +48,12 @@ experimental.
 | `DISARM_TIMER` | Cancel the wake | nothing; a late firing is stale |
 | `TX_CONTROL` | Send `control[0..length)` on the control bearer in message class `control_class` | `TX_DONE` with the epoch, token and status once the last sample is handed to the sink (it may still be playing: see "Playout against enqueue time") |
 
+For a responder's frame inside a granted turn, `TX_CONTROL` and `TX_BULK` carry
+the last tick at which the frame may start and still end inside the lease
+(`deadline`; 0 means any time). A host that waits for a quiet channel must not
+send it later than that: it reports `TX_DONE` with a failure status, and the
+engine plans again in its next turn.
+
 There is one session timer. The engine keeps its own deadlines and asks for a
 wake at the earliest one; each new arming replaces the previous token.
 

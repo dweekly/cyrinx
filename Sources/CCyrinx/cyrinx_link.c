@@ -144,6 +144,7 @@ typedef struct pending_tx {
     uint64_t epoch;
     uint64_t token;
     uint64_t connection;                       /* engine connection it was composed under, 0 for none */
+    uint64_t start_by;                         /* last tick it may start, 0 for any (the responder's lease) */
     bool obsolete;                             /* that connection has ended: never play it */
     uint8_t bytes[CYRINX_SESSION_CONTROL_MAX]; /* TX_ENGINE; a bulk frame is read when it is sent */
 } pending_tx_t;
@@ -154,6 +155,7 @@ typedef struct inflight {
     uint32_t reserved;
     uint64_t epoch;
     uint64_t token;
+    uint64_t transfer; /* TX_BULK: the link transfer whose segments it carries, 0 when that ended */
 } inflight_t;
 
 /* The link's view of one engine transfer record: what it needs to report the
@@ -177,6 +179,10 @@ typedef struct xfer {
     uint64_t bytes;
     uint64_t sample_first;
     uint64_t sample_end;
+    uint64_t connection; /* the connection it belongs to, which may have been replaced since */
+    uint64_t peer;
+    uint32_t peer_wire;
+    uint32_t on_air; /* one of its frames is playing: sample_end is still behind it */
     uint8_t sha[32];
 } xfer_t;
 
@@ -670,6 +676,7 @@ static void execute_effects(cyrinx_link_t *link, const cyrinx_session_step_resul
              * audio is the host's: opening is acknowledging. */
             link->epoch = fx->epoch;
             link->open_capture_pos = atomic_load_explicit(&link->captured, memory_order_acquire);
+            memset(&link->conn, 0, sizeof(link->conn)); /* the last run's connection is not this run's */
             input_init(&in, CYRINX_SESSION_INPUT_EFFECT_RESULT, link->now);
             in.epoch = fx->epoch;
             in.token = fx->token;
@@ -697,6 +704,10 @@ static void execute_effects(cyrinx_link_t *link, const cyrinx_session_step_resul
             item.epoch = fx->epoch;
             item.token = fx->token;
             item.connection = engine_snapshot(link, &snap) ? snap.connection.id : 0;
+            if (fx->deadline != 0) {
+                /* The airtime bounds the engine plans with include the guard. */
+                item.start_by = add_ticks(fx->deadline, link->cfg.turn_guard_ticks);
+            }
             if (fx->kind == CYRINX_SESSION_EFFECT_TX_CONTROL) {
                 item.kind = TX_ENGINE;
                 item.length =
@@ -819,13 +830,13 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
     cyrinx_link_event_t *e = event_new(link, CYRINX_LINK_EVENT_TRANSFER);
     e->transfer = x->id;
     e->command = x->command;
-    e->connection = link->conn.id;
+    e->connection = x->connection;
     e->direction = x->direction;
     e->state = x->state;
     e->outcome = x->outcome;
     e->reason = x->reason;
-    e->peer_wire_id = link->conn.peer_wire;
-    e->peer = link->conn.peer_handle;
+    e->peer_wire_id = x->peer_wire;
+    e->peer = x->peer;
     e->fragments_total = x->segments_total;
     e->fragments_valid = x->segments_done;
     if (x->segments_total > 0 && x->segments_total <= 32 && x->segments_done == x->segments_total) {
@@ -911,6 +922,9 @@ static void commit_transfer_info(cyrinx_link_t *link, const cyrinx_session_chang
         x->id = ++link->next_transfer_id;
         x->direction = c->state == CYRINX_SESSION_DIRECTION_OUTBOUND ? CYRINX_LINK_DIRECTION_OUTBOUND
                                                                      : CYRINX_LINK_DIRECTION_INBOUND;
+        x->connection = link->conn.id;
+        x->peer = link->conn.peer_handle;
+        x->peer_wire = link->conn.peer_wire;
         link->stats.transfers_started++;
         if (x->direction == CYRINX_LINK_DIRECTION_OUTBOUND && link->pending_send.active) {
             x->command = link->pending_send.command;
@@ -954,11 +968,12 @@ static void commit_transfer(cyrinx_link_t *link, const cyrinx_session_change_t *
         outcome = CYRINX_SESSION_OUTCOME_FAILED;
         x->reason = CYRINX_LINK_REASON_STOPPED;
     }
-    if (x->sample_first != 0 && x->sample_end <= x->sample_first) {
-        /* Ended while its first frame was still playing (a frame already
+    if (x->on_air) {
+        /* Ended while one of its frames was still playing (a frame already
          * handed to the sink is not cut): what had been rendered so far. */
         uint64_t rendered = atomic_load_explicit(&link->rendered, memory_order_acquire);
         x->sample_end = rendered > x->sample_first ? rendered : x->sample_first + 1u;
+        x->on_air = 0;
     }
     x->state = CYRINX_LINK_TRANSFER_TERMINAL;
     x->outcome = outcome;
@@ -1104,18 +1119,20 @@ static inflight_t *inflight_free_entry(cyrinx_link_t *link) {
     return NULL;
 }
 
-/* The outbound transfer whose frames are on the air: the engine sends one
- * outbound message at a time, oldest first. */
-static xfer_t *tx_owner(cyrinx_link_t *link) {
-    xfer_t *best = NULL;
+/* The outbound transfer a bulk frame carries, from the engine's own header on
+ * its first block. */
+static uint64_t frame_transfer(const cyrinx_link_t *link, const uint8_t *frame) {
+    session_block_t header;
+    if (session_block_decode(frame, &header) != SESSION_WIRE_DATA) {
+        return 0;
+    }
     for (uint32_t i = 0; i < MAX_XFERS; i++) {
-        xfer_t *x = &link->xfers[i];
-        if (x->used && x->direction == CYRINX_LINK_DIRECTION_OUTBOUND &&
-            x->state >= CYRINX_LINK_TRANSFER_RENDERING && (best == NULL || x->id < best->id)) {
-            best = x;
+        const xfer_t *x = &link->xfers[i];
+        if (x->used && x->direction == CYRINX_LINK_DIRECTION_OUTBOUND && x->message_id == header.message_id) {
+            return x->id;
         }
     }
-    return best;
+    return 0;
 }
 
 /* Hand one engine transmission to the bearer. */
@@ -1180,6 +1197,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     f->kind = item->kind;
     f->epoch = item->epoch;
     f->token = item->token;
+    f->transfer = item->kind == TX_BULK ? frame_transfer(link, p) : 0;
     return true;
 }
 
@@ -1200,10 +1218,14 @@ static bool channel_clear(const cyrinx_link_t *link) {
  * decides what to send and when (turns); the link only waits while a foreign
  * frame is being received or within the guard after one. */
 static void pump_transmit(cyrinx_link_t *link) {
-    while (link->pend_count > 0 && link->pending[link->pend_head].obsolete) {
+    while (link->pend_count > 0) {
         /* Dropped even while the channel is busy: the engine sends nothing
-         * else until this frame is reported done. */
+         * else until this frame is reported done. A responder's frame that
+         * waited past its lease would play in the initiator's turn. */
         pending_tx_t item = link->pending[link->pend_head];
+        if (!item.obsolete && (item.start_by == 0 || link->now <= item.start_by)) {
+            break;
+        }
         link->pend_head = (link->pend_head + 1u) % CYRINX_LINK_MAX_PENDING_TX;
         link->pend_count--;
         transmit_done(link, item.epoch, item.token, false);
@@ -1240,9 +1262,10 @@ static void handle_tx_event(cyrinx_link_t *link, const cyrinx_stream_tx_event_t 
     if (ev->kind == CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE) {
         uint64_t first = tx_to_link(link, ev->sample_index);
         history_open(link, first);
-        xfer_t *owner = f->kind == TX_BULK ? tx_owner(link) : NULL;
-        if (owner != NULL && owner->sample_first == 0) {
-            owner->sample_first = first;
+        xfer_t *owner = xfer_by_id(link, f->transfer);
+        if (owner != NULL) {
+            owner->sample_first = owner->sample_first == 0 ? first : owner->sample_first;
+            owner->on_air = 1;
         }
         return;
     }
@@ -1251,13 +1274,15 @@ static void handle_tx_event(cyrinx_link_t *link, const cyrinx_stream_tx_event_t 
     }
     bool ok = ev->kind == CYRINX_STREAM_TX_EVENT_COMPLETED;
     uint64_t first = tx_to_link(link, ev->rendered_first);
-    uint64_t end = first + ev->rendered_count;
+    /* A completed frame ends with its tail. */
+    uint64_t end = ok ? tx_to_link(link, ev->sample_index) : first + ev->rendered_count;
     if (ev->rendered_count > 0) {
-        history_close(link, first, ok ? tx_to_link(link, ev->sample_index) : end);
+        history_close(link, first, end);
         link->last_activity = link->now;
-        xfer_t *owner = f->kind == TX_BULK ? tx_owner(link) : NULL;
+        xfer_t *owner = xfer_by_id(link, f->transfer);
         if (owner != NULL) {
             owner->sample_end = end;
+            owner->on_air = 0;
         }
     }
     inflight_t entry = *f;
@@ -1574,8 +1599,6 @@ static void apply_cancel(cyrinx_link_t *link, command_t *cmd) {
  * for connections until the next start; the engine still answers a peer's
  * request. */
 static void apply_disconnect(cyrinx_link_t *link, command_t *cmd) {
-    link->auto_connect = 0;
-    link->connect_due = 0;
     if (!conn_live(link)) {
         emit_reject(link, cmd->id, CYRINX_STATUS_ERR_STATE, CYRINX_LINK_REASON_NOT_CONNECTED);
         return;
@@ -1588,7 +1611,10 @@ static void apply_disconnect(cyrinx_link_t *link, command_t *cmd) {
     cyrinx_abi_status_t st = engine_step(link, &in, &out);
     if (st != CYRINX_STATUS_OK) {
         emit_reject(link, cmd->id, st, map_reason(out.reason))->value = out.reason;
+        return;
     }
+    link->auto_connect = 0;
+    link->connect_due = 0;
 }
 
 /* Ask the engine to associate with the peer it reported, when there is no

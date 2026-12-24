@@ -354,6 +354,7 @@ void session_connection_pump(cyrinx_session_engine_t *session);
 uint64_t session_connection_deadline(const cyrinx_session_engine_t *session);
 /* A connection exists and is not terminal (identity renewal waits). */
 bool session_connection_live(const cyrinx_session_engine_t *session);
+uint64_t session_start_by(const cyrinx_session_engine_t *session, uint64_t airtime);
 /* Discovery beacons pause while a connection is live: requests already tell
  * the target this endpoint exists, and a beacon could cover an acceptance. */
 bool session_connection_quiet(const cyrinx_session_engine_t *session);

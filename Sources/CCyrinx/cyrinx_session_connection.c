@@ -675,6 +675,19 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
 
 /* ---------------- Transmissions ---------------- */
 
+/* The last tick a transmission of this airtime may start: 0 for any, or for a
+ * responder in its turn the one that still ends inside the lease. The host may
+ * hold a frame back while the channel is busy; after this the turn is the
+ * initiator's again. */
+uint64_t session_start_by(const cyrinx_session_engine_t *session, uint64_t airtime) {
+    const session_connection_t *conn = &session->conn;
+    if (conn->role != CYRINX_SESSION_ROLE_RESPONDER ||
+        conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING || conn->lease_end <= airtime) {
+        return 0;
+    }
+    return conn->lease_end - airtime;
+}
+
 static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     session_connection_t *conn = &session->conn;
     uint64_t timing = type == SESSION_WIRE_ASSOC_REQUEST ? session->turn_lease_ticks : return_ticks(session);
@@ -711,8 +724,11 @@ static void transmit_turn(cyrinx_session_engine_t *session, uint8_t type, uint8_
         conn->handed_at = session->now;
         conn->answers_after = session_add_ticks(conn->turn_began, session->turn_latency_ticks);
     }
+    /* A close says something true however late it is heard. */
+    uint64_t start_by =
+        type == SESSION_WIRE_CLOSE ? 0 : session_start_by(session, session->control_airtime_ticks);
     cyrinx_session_effect_t *effect =
-        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, start_by);
     effect->length = SESSION_WIRE_CONNECTION_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
     session_turn_encode(&turn, (uint16_t)session->service_id, effect->control);

@@ -724,7 +724,8 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
     session->msg.tx_transfer = transfer->id;
     session->msg.tx_message = SESSION_WIRE_ANNOUNCE;
     cyrinx_session_effect_t *effect =
-        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token,
+                     session_start_by(session, session->control_airtime_ticks));
     effect->length = SESSION_WIRE_ANNOUNCE_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
     session_announce_encode(&announce, (uint16_t)session->service_id, effect->control);
@@ -768,7 +769,8 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
-        session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token, 0);
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
+                     session_start_by(session, session->bulk_airtime_ticks));
     effect->length = msg->tx_frame_length;
     effect->profile_id = transfer->profile_id;
     effect->block_bytes = transfer->block_bytes;
@@ -863,7 +865,8 @@ static bool transmit_ack(cyrinx_session_engine_t *session) {
     session->tx_token = session_issue_token(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
-        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token, 0);
+        session_emit(session, CYRINX_SESSION_EFFECT_TX_CONTROL, 0, session->tx_token,
+                     session_start_by(session, session->control_airtime_ticks));
     effect->length = (uint32_t)session_ack_encode(&ack, (uint16_t)session->service_id, effect->control);
     effect->control_class = effect->length <= SESSION_WIRE_ANNOUNCE_SIZE ? CYRINX_CONTROL_CLASS_BEACON
                                                                          : CYRINX_CONTROL_CLASS_CAPABILITY;

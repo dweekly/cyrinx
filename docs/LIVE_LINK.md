@@ -71,7 +71,7 @@ How each engine interaction is carried out:
 | `PEER_FOUND` or `PEER_UPDATED` with no live connection | after the step, `CONNECT` with that peer handle. Both ends may ask; the engine elects (the endpoint whose request is answered is the initiator; on a crossing, the smaller wire id answers). A refused `CONNECT` is retried on the next report |
 | `cyrinx_link_send` | `SEND` with `arg0` = the transmit profile, `arg1` = `CYRINX_SESSION_SEND_RELIABLE` unless `CYRINX_LINK_SEND_BEST_EFFORT`, `value` = `256 << 32 \| blocks` (42 for profile 12, 11 for profile 14) |
 | `cyrinx_link_cancel` | `CANCEL` on the engine's transfer id |
-| `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks |
+| `cyrinx_link_disconnect` | `DISCONNECT` on the current connection: this end's open transfers end `cancelled`, and the connection is `closed` once the engine has told the peer (or after one turn lease). The link then stops asking for connections until the next start; the engine still answers a peer that asks. With no live connection it is rejected and changes nothing |
 | `TX_CONTROL` | queued in emission order; on the frame bearer sent as one frame with the control envelope below, on the MFSK bearer in the class the engine names (beacon or capability) |
 | `TX_BULK` | queued in emission order; when its turn comes the bytes are read with `cyrinx_session_read_tx` into a zeroed buffer, checked to be the transmit profile and its whole payload, and enqueued on the transmitter with that profile |
 | `TX_DONE` | reported when the transmitter says the frame's last sample was handed to the sink (completed), or with a failure when it was cancelled or could not be queued |
@@ -107,8 +107,12 @@ Half-duplex. The engine decides turns; the link adds only a guard: it starts
 nothing while a receiver has found a preamble that is not its own (carrier
 sense) or within `turn_guard_ticks` after a frame. A frame still waiting when its
 connection ends is dropped, except a beacon or a close message: played minutes
-later, it could be mistaken for part of the next connection. The link does not decode its
-own transmissions as a peer's: it remembers the sample ranges of its last 16
+later, it could be mistaken for part of the next connection. So is a
+responder's frame that waited until it could no longer end inside the turn it
+was lent: the initiator may already have taken the turn back. The engine plans
+again in the next turn.
+
+The link does not decode its own transmissions as a peer's: it remembers the sample ranges of its last 16
 transmissions and drops any received frame that overlaps one, widened by
 `self_gate_margin_samples` (default 9600, 200 ms) on each side
 (`self_frames_gated`). A beacon that escapes the position gate is dropped by
@@ -192,7 +196,12 @@ link transfer id is the link's own, never reused; `value` carries the engine's
 message id; `fragments_total` and `fragments_valid` are the engine's segment
 count and segments done (sent, or acknowledged when reliable, for outbound;
 held, for inbound); `fragment_mask` is all ones (up to 32 segments) when every
-segment is done and 0 otherwise.
+segment is done and 0 otherwise. `connection` and the peer are those of the
+connection the transfer belongs to, also when a later one has replaced it.
+`sample_first` and `sample_end` cover the message's bulk frames, each with its
+tail, but not its announcement. They are 0 in `rendering`, which says that the
+message is scheduled; the first position known is in the next event after its
+first frame has started.
 
 | Situation | Sender | Receiver |
 |---|---|---|
