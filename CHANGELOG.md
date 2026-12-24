@@ -81,6 +81,12 @@ Experimental. The over-the-air results are from one desk in one room.
   a bulk frame, wait a whole frame for it, and miss a real one. A 40-byte message
   each way with 240 ms tones takes 52 s in simulation instead of 77 s.
   Simulation only ([link](docs/LIVE_LINK.md)).
+- **Devices of the same kind can connect** (PR #277, issue #230): the live link
+  can listen for two sound formats at once, and the Mac chat, `cyrinx-air-link`,
+  the Android chat and the Android `link` command now listen for both that Macs
+  and phones send. Before, two Macs or two phones never heard each other. Two
+  phones then passed 7 of 8 timed attempts; two Macs are untested over the air.
+  No wire change ([rules](docs/LIVE_LINK.md)).
 - **An experimental receiver that follows changing echoes**, off unless a
   program asks for it. It takes over when the usual one leaves a frame
   unfinished. On 546 recorded frames, with no device moved on purpose, it read
