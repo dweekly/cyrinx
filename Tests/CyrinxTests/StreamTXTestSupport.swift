@@ -102,7 +102,9 @@ enum StreamTX {
     static func firstDifference(_ lhs: [Float], _ rhs: [Float]) -> Int? {
         if lhs.count == rhs.count {
             let same = lhs.withUnsafeBytes { left in
-                rhs.withUnsafeBytes { right in memcmp(left.baseAddress, right.baseAddress, left.count) == 0 }
+                rhs.withUnsafeBytes { right in
+                    memcmp(left.baseAddress!, right.baseAddress!, left.count) == 0
+                }
             }
             if same { return nil }
         }
