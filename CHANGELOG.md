@@ -5,7 +5,8 @@ by date. Forward-looking work lives in [ROADMAP.md](ROADMAP.md). The repository
 has public v1.0.0 and v2.0.0 releases; intervening research milestones remain
 date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
-commands or content hashes.
+commands or content hashes. Newer entries wait in [changelog.d](changelog.d/README.md),
+one file each, until a release collects them here.
 
 ## Unreleased — live messages between devices, 2026-12-02 to 2026-12-24
 
