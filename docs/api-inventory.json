@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1803,
+   "experimental": 1817,
    "replace": 126,
    "retain": 45
   },
@@ -6386,6 +6386,30 @@
    "replacement": "plan:C3-19"
   },
   {
+   "id": "c:CCyrinx:c.func:cyrinx_link_mailbox_peek_entry",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_link_mailbox_peek_entry",
+   "declaration": "cyrinx_abi_status_t cyrinx_link_mailbox_peek_entry(const cyrinx_link_t *link, cyrinx_link_mailbox_entry_t *out_entry);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "a1365280d7b30eebeffea350a74a991b41c0b2383b353dfd883bc1bf6dbec544",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "c:CCyrinx:c.func:cyrinx_link_poll_event",
    "language": "c",
    "kind": "c.func",
@@ -6471,6 +6495,30 @@
     "VisibilityAttr:{\"visibility\":\"default\"}"
    ],
    "fingerprint": "d23f7d2cb890e4dff6fcb0be0a5034b55272b60b1253ae4b43aaf9b9c8d76e34",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.func:cyrinx_link_send_on",
+   "language": "c",
+   "kind": "c.func",
+   "path": "cyrinx_link_send_on",
+   "declaration": "cyrinx_abi_status_t cyrinx_link_send_on(cyrinx_link_t *link, uint64_t connection, const uint8_t *payload, size_t length, uint32_t flags, uint64_t *out_command);",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [
+    "VisibilityAttr:{\"visibility\":\"default\"}"
+   ],
+   "fingerprint": "425c59f568eb19bccc3e2afe9e689d8c8e135575939c4c44e0573a80ba8a87db",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -13175,6 +13223,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "d343af90d856b715fb3a63f1a593d5eaeb81007c1532b0b6883ea1bd6ddda2db",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE",
+   "declaration": "#define CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE 80u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "048ed6b7b82955bb3584a0d4d2d3d0245450c0668287df1ed081d1a11d0e3483",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -30183,6 +30253,213 @@
    "replacement": "plan:C3-19"
   },
   {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.abi_version",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.abi_version",
+   "declaration": "uint32_t abi_version;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 1,
+   "fingerprint": "4966c123d5d699c78761e0de26902bdd25ac1cf7f656883976b1fa4d801224ae",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.connection",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.connection",
+   "declaration": "uint64_t connection;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 5,
+   "fingerprint": "527972419e5f0d81cb1b226d1f37e3e14f608d69d2f7a6dd28c6906d46649051",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.length",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.length",
+   "declaration": "uint64_t length;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 7,
+   "fingerprint": "95bcfbb4138100a7bb903079a9f85b5336ea06d8723b173932c1a9d4d3390db6",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.peer",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.peer",
+   "declaration": "uint64_t peer;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 6,
+   "fingerprint": "ae4b02b39999c3722af9e94f7d1800ac99410f7dc64384015a5ed01ba552c623",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.peer_wire_id",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.peer_wire_id",
+   "declaration": "uint32_t peer_wire_id;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 2,
+   "fingerprint": "ec508ce24b457f7edb0c2898e9b9c3ecdfb00522cf242e6326ae4cb7035c49fe",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.reserved0",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.reserved0",
+   "declaration": "uint32_t reserved0;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 3,
+   "fingerprint": "e372670e84f5eae646b713c66bef6a12321250688ebc66ed363a49cc88795265",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.sha256",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.sha256",
+   "declaration": "uint8_t sha256[32];",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 8,
+   "fingerprint": "d4e7296dcd65feaacb129fecdc80a1a31b4f968153ef250170da3dbcbdb6ff0a",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.struct_size",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.struct_size",
+   "declaration": "uint32_t struct_size;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 0,
+   "fingerprint": "4a7421a7f0a51742101bd25ecb8126b0c82bd5c108eaa6a3feeb2e167361692c",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_link_mailbox_entry.transfer",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_link_mailbox_entry.transfer",
+   "declaration": "uint64_t transfer;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 4,
+   "fingerprint": "9f92bc9e3db6bc050f8403dd6470c0b8ac307a1b779efad0511b19466aaebbc9",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "c:CCyrinx:c.property:cyrinx_link_snapshot.abi_version",
    "language": "c",
    "kind": "c.property",
@@ -44482,6 +44759,28 @@
    "replacement": "plan:C3-19"
   },
   {
+   "id": "c:CCyrinx:c.tag.struct:cyrinx_link_mailbox_entry",
+   "language": "c",
+   "kind": "c.tag.struct",
+   "path": "cyrinx_link_mailbox_entry",
+   "declaration": "struct cyrinx_link_mailbox_entry",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "8a6f4890c260455fa22b17197a12d18b4ee66e1f3f6e22814ca8dc5aeff8560f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
    "id": "c:CCyrinx:c.tag.struct:cyrinx_link_snapshot",
    "language": "c",
    "kind": "c.tag.struct",
@@ -46340,6 +46639,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "36e7f4c87b23b5c359fef1d247cd97929404d33a219b1aed77290c41439a725d",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "Live link (docs/LIVE_LINK.md): one context that executes the session engine's effects over the streaming transmitter and receivers and a bearer mapping; connections, turns and messages are the engine's. Experimental: nothing qualified over the air in this version.",
+   "compatibility": "No compatibility promise; the v1 layouts are pinned by _Static_asserts in cyrinx_link.c and CyrinxLinkContractTests.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-19"
+  },
+  {
+   "id": "c:CCyrinx:c.typealias:cyrinx_link_mailbox_entry_t",
+   "language": "c",
+   "kind": "c.typealias",
+   "path": "cyrinx_link_mailbox_entry_t",
+   "declaration": "typedef struct cyrinx_link_mailbox_entry cyrinx_link_mailbox_entry_t;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_link.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "1a503da2c511bf166364313caed314af42eb2b350200760b616adba95092127b",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",

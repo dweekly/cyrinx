@@ -43,6 +43,8 @@ _Static_assert(offsetof(cyrinx_link_event_t, sequence) == 56, "link event v1 lay
 _Static_assert(offsetof(cyrinx_link_event_t, sha256) == 136, "link event v1 layout");
 _Static_assert(sizeof(cyrinx_link_mailbox_entry_t) == CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE,
                "link mailbox entry v1 size");
+_Static_assert(offsetof(cyrinx_link_mailbox_entry_t, transfer) == 16, "link mailbox entry v1 layout");
+_Static_assert(offsetof(cyrinx_link_mailbox_entry_t, sha256) == 48, "link mailbox entry v1 layout");
 _Static_assert(sizeof(cyrinx_link_snapshot_t) == CYRINX_LINK_SNAPSHOT_V1_SIZE, "link snapshot v1 size");
 _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 layout");
 
