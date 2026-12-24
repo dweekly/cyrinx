@@ -7,17 +7,58 @@ date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
 commands or content hashes.
 
+## Unreleased — live messages between devices, 2026-12-02 to 2026-12-24
+
+Experimental. The over-the-air results are from one desk in one room.
+
+- **Idle devices find each other and exchange a message by sound.** A Mac and
+  two Android phones, in pairs, passed 23 of 30 timed attempts on 2026-12-02,
+  from `main`: 14 of 15 near full volume and 9 of 15 at about half. A repeat
+  series stopped early (3 passes, one attempt cut off), and the Mac was also
+  doing unrelated work. Half the
+  receipts took longer than about 70 seconds. A separate test build that sent
+  the control messages as sequences of tones completed 0 of 20, on a busy Mac
+  ([study](docs/research/cold-start-matrix-2026-12-02.md)).
+- **The live link** (PRs #156 to #161, #181), which joins listening, sending
+  and the conversation rules, with a Mac command-line tool and Android commands
+  ([docs/LIVE_LINK.md](docs/LIVE_LINK.md)).
+- **Streaming audio in** (PRs #135, #136, #217) and adapters for macOS (PR
+  #140) and Android (PRs #142, #199 to #201)
+  ([receiver](docs/STREAM_RX.md), [macOS](docs/APPLE_AUDIO.md),
+  [Android](docs/ANDROID_AUDIO.md)). From a file on a Pixel 7a, the receiver
+  processed at least 22.7 seconds of audio per second of processor time
+  (PR #224).
+- **Connections, turns and messages in the session engine** (PRs #166, #168,
+  #170 to #172): choosing which device leads, best-effort messages, and
+  reliable ones with receipts.
+- **Chat apps on the live link** (PRs #169, #175 to #179, #242) for macOS and
+  Android ([Apps/Chat/LIVE.md](Apps/Chat/LIVE.md)).
+- **Session engine repairs** (issue #220; PRs #232, #239, #244, #248, #253,
+  #255, #257, #258, #260). A pairing that could never carry a message is
+  refused at the start, a graceful disconnect tries to send a receipt it owes before closing, and internal
+  limits end the session cleanly where the library used to abort the program.
+  Simulation only.
+- **"Failed" now needs proof** (PR #262, decided 2026-12-24): a reliable
+  message that was sent whole and got neither a receipt nor a refusal ends
+  `unconfirmed`, unless an acknowledgement composed after every frame can have
+  been decoded names a missing part. Before, any acknowledgement after the last frame was enough,
+  and a delivered message could be reported lost. One rare way for that to
+  happen remained, and PR #270 fixed it in the live link (issue #263). No wire change. Simulation
+  only ([rules](docs/SESSION_MESSAGES.md)).
+- **Frames can be timed from an arrival earlier than the loudest** (PR #231),
+  if it is strong enough to trust. This matters when an echo is stronger than
+  the direct sound. This changes
+  the decoded results of some retained recordings.
+- **Decoding takes a half to a third of the processor time** (PR #271),
+  measured on Linux with simulated frames. The speeds quoted above are from
+  before this.
+- **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
+
 ## Unreleased — landing, 2026-12-01 to 2026-12-02
 
 Pull requests from the launch push that merged afterwards. All of it is
-experimental; none of this C code has been sent over the air from `main`.
-
-- **"Failed" now needs proof** (#220, decided 2026-12-24): a reliable message
-  that was sent whole and got no receipt ends `unconfirmed` unless an
-  acknowledgement composed after every frame can have been decoded names a
-  missing part. Before, any acknowledgement after the last frame was enough,
-  and a delivered message could be reported lost. No wire change. Simulation
-  only ([rules](docs/SESSION_MESSAGES.md)).
+experimental, and none of it had been sent over the air from `main` when it
+merged; the entry above records what has been since.
 
 - **Streaming control-bearer receiver** (PRs #148, #165):
   `cyrinx_control_rx_*`, mono or stereo, with limit, simulated-channel and
@@ -342,7 +383,7 @@ that session that is still in open pull requests is not listed here.
   reliability gate, +347-block same-capture receiver replay, separately classed
   69.652 kbps zero-gap result, rejected branches, calibration limitations,
   ultrasonic asymmetry, implementation drift, and evidence-availability gap.
-  The 28-page Cyrinx 1.0 paper remains a separate historical record.
+  The Cyrinx 1.0 paper remains a separate historical record.
 - **Cyrinx 2.0 reached 65.875 kbps in the accepted Pixel schedule class.**
   The prospective Mac-to-Pixel campaign used five 64-symbol frames with four
   250 ms gaps, CP 96, pilot spacing 16, 64-QAM rate 2/3, 48 kHz stereo
