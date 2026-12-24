@@ -1,6 +1,6 @@
 # The deterministic gates that need macOS, on GitHub-hosted macos-15 runners: the root package's
-# Swift and C tests with both FFT backends, the same tests under AddressSanitizer and
-# ThreadSanitizer, and the research suites. CONTRIBUTING.md lists what still runs only locally.
+# Swift and C tests with both FFT backends, the tests that need macOS under AddressSanitizer and
+# ThreadSanitizer (after a merge, all of them under AddressSanitizer), and the research suites. CONTRIBUTING.md lists what still runs only locally.
 #
 # Like linux-gates.yml, these jobs run for forks too: disposable hosted machines, no secrets, a
 # read-only token, and no pull_request_target trigger. Standard hosted runners cost nothing on a
@@ -69,7 +69,9 @@ jobs:
             exit 1
           fi
       - name: Accelerate FFT backend
-        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
+        # Only the C core is optimized here: these few suites spend their time in it, and compiling
+        # every test file with optimization takes far longer than running them.
+        run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh -Xcc -O2
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -79,13 +81,23 @@ jobs:
           retention-days: 14
 
   sanitizers:
-    name: Root package tests under the ${{ matrix.sanitizer }} sanitizer
+    name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 90
+    # A pull request runs the C core's tests under the sanitizers on Linux (linux-gates.yml) and
+    # here only the tests that need macOS, in one job: at most five macOS jobs run at once for the
+    # account. After a merge, and by hand, the whole suite also runs here under the address
+    # sanitizer, for memory errors that only this platform shows. A race does not depend on the
+    # platform, so the whole race check runs only on Linux.
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [address, thread]
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[
+          {"name":"macOS-only tests under both sanitizers","id":"apple-only","arguments":"--apple-only"}
+          ]' || '[
+          {"name":"Root package tests under the address sanitizer","id":"address","arguments":"address"},
+          {"name":"macOS-only tests under the thread sanitizer","id":"thread","arguments":"thread --apple-only"}
+          ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,12 +106,12 @@ jobs:
         env:
           # Written as the tests run, so a job that times out still leaves its log.
           CYRINX_SANITIZER_LOGS: ${{ github.workspace }}/artifacts/ci-logs
-        run: scripts/ci/step.sh "sanitizers-${{ matrix.sanitizer }}" ./scripts/test-sanitizers.sh "${{ matrix.sanitizer }}"
+        run: scripts/ci/step.sh "sanitizers-${{ matrix.id }}" ./scripts/test-sanitizers.sh ${{ matrix.arguments }}
       - name: Keep logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mac-sanitizer-${{ matrix.sanitizer }}-logs
+          name: mac-sanitizer-${{ matrix.id }}-logs
           path: artifacts/ci-logs/
           retention-days: 14
 
