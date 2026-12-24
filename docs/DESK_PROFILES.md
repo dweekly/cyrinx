@@ -142,7 +142,7 @@ The wider search was added on 2026-12-24. SIMULATED, with the random rooms of th
 | 69 cm/s | 2000 ppm | 0 | 0.89 |
 | 1.2 m/s | 3500 ppm | 0 | 0.16 |
 
-A capture that needs the wider search takes two to three times as long to decode. This covers only
+A capture that needs the wider search takes about twice as long to decode. This covers only
 movement that stretches the whole frame alike. Echoes that change length by different amounts, as they
 do around a hand-held device, are a separate problem that this does not solve. No moving device has
 been recorded yet.

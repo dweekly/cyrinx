@@ -626,7 +626,7 @@ final class CyrinxBulkPHYSyncTests: XCTestCase {
                 var rx = [Float](repeating: 0, count: lead) + wave + [Float](repeating: 0, count: 100)
                 rx[100] = bad
                 let decoded = try XCTUnwrap(phy.decode(rx), "\(bad), lead \(lead)")
-                XCTAssertTrue(decoded.isComplete, "\(bad), lead \(lead): \(decoded.blocksOK)/\(decoded.blockCount)")
+                XCTAssertEqual(decoded.blocksOK, decoded.blockCount, "\(bad), lead \(lead)")
                 XCTAssertEqual(decoded.payload, payload)
             }
         }
