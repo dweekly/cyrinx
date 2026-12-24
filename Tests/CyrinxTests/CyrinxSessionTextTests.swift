@@ -382,6 +382,49 @@ extension CyrinxSessionTextTests {
         #expect(after.first?.start == sent.at && after.dropFirst().first?.bytes[1] == 96)
     }
 
+    @Test("A lost grant costs one answer time, not the lease it lent", arguments: [true, false])
+    func aLostGrantIsNoticed(speaking: Bool) throws {
+        let link = speaking ? try speakingLink(seed: 18) : try textLink(seed: 18)
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        link.run(until: link.air.now + 60_000) { !frames(link, type: 6).isEmpty }
+        var lost = false
+        link.air.dropFrame = { sender, bytes, _ in
+            defer { lost = lost || (sender == node && wireType(bytes) == 4) }
+            return !lost && sender == node && wireType(bytes) == 4
+        }
+        // A bulk message, so that the grant behind it lends the full lease.
+        let id = link.send(node, [UInt8](repeating: 3, count: 2000), reliable: true).handle
+        link.run(until: link.air.now + 60_000) { lost }
+        let at = link.air.now
+        link.run(until: at + 120_000) { link.settled }
+        #expect(link.transfer(node, id)?.outcome == confirmed)
+        #expect(speaking ? link.air.now - at < 15_000 : link.air.now - at > 20_000)
+        #expect(link.claimed[1 - node].count == 1)
+    }
+
+    /// The peer may be using the turn after all, so the next must not end sooner.
+    @Test func aTurnLentAgainIsNoShorter() throws {
+        let link = try speakingLink(seed: 19)
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        link.run(until: link.air.now + 60_000) { !frames(link, type: 6).isEmpty }
+        // Best effort: once it is sent nothing is left that would ask for a long turn.
+        let at = link.air.now
+        _ = link.send(node, [UInt8](repeating: 3, count: 2000), reliable: false)
+        var leases: [UInt8] = []
+        link.air.dropFrame = { sender, bytes, _ in
+            guard sender == node, wireType(bytes) == 4 else { return false }
+            leases.append(bytes[1])
+            return leases.count == 1
+        }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        link.run(until: at + 60_000) { leases.count > 1 }
+        #expect(leases.count > 1 && leases[0] == leases[1], "\(leases)")
+    }
+
     @Test("Unheard, it speaks up twice and then waits for a grant, which still delivers the message once")
     func speaksUpTwice() throws {
         let link = try speakingLink(seed: 14)
@@ -434,6 +477,50 @@ extension CyrinxSessionTextTests {
         let after = air.frames.filter { $0.sender == node && $0.start >= at }.map { wireType($0.bytes) }
         #expect(owing && link.transfer(node, sent)?.outcome == confirmed)
         #expect(after.first == 11 && link.claimed[1 - node] == [[1], [3]] && link.claimed[node] == [[2]])
+    }
+
+    /// How long after a lost grant the initiator takes the turn back, with sound of 3 s heard at `sounds`.
+    private func reclaimDelay(sounds: [UInt64], speaking: Bool = true) throws -> UInt64 {
+        let link = try MessageLink(seed: 19) { _, config in
+            withTexts(&config)
+            config.text_airtime_ticks = 4500
+            if speaking { config.association_flags |= CYRINX_SESSION_SPEAK_UP }
+        }
+        try #require(link.establish())
+        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+        let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+        var lost = false
+        link.air.dropFrame = { sender, bytes, _ in
+            lost = lost || (sender == node && wireType(bytes) == 4)
+            return true
+        }
+        link.send(node, [UInt8](repeating: 3, count: 2000), reliable: true)
+        link.run(until: link.air.now + 60_000) { lost }
+        try #require(lost)
+        let (at, before) = (link.air.now, link.nodes[node].snapshot().turns_reclaimed)
+        let taken = { link.nodes[node].snapshot().turns_reclaimed > before }
+        for sound in sounds {
+            link.run(until: at + sound) { taken() }
+            if taken() { break }
+            let epoch = link.nodes[node].snapshot().epoch
+            link.air.command(node, CYRINX_SESSION_INPUT_CONTROL_RECEIVED) {
+                $0.epoch = epoch
+                $0.arg0 = 3_000
+            }
+        }
+        link.run(until: at + 60_000) { taken() }
+        try #require(taken())
+        return link.air.now - at
+    }
+
+    @Test("Sound puts off taking a lent turn back, never past the lease")
+    func soundPutsTheReclaimOff() throws {
+        let silent = try reclaimDelay(sounds: [])
+        let once = try reclaimDelay(sounds: [2_000])
+        let always = try reclaimDelay(sounds: (1...30).map { $0 * 2_000 })
+        let lease = try reclaimDelay(sounds: [], speaking: false)
+        #expect(once > silent && once < lease)
+        #expect(always > once && always <= lease + 250)  // it looks every 250 ticks
     }
 
     @Test("Sound that does not decode, heard while it speaks up, puts the second try off")
