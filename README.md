@@ -20,11 +20,11 @@ finished file-transfer product.
 | Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. **Messages move at about 2 kbps, in simulation:** a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
-devices take turns, and today every "your turn" and "got it" is a sound of about 4 seconds. The desk
+devices take turns, and with the default settings every "your turn" and "got it" is a sound of about 4 seconds. The desk
 formats also have long guard times for echoes and carry less in each sound.
-A faster setting for short texts, off by default so far, was tried between two still phones in one
-quiet garage on 2026-12-24: a 40-byte text was confirmed 5.3 seconds after sending (median), against 26
-with the default.
+A faster setting for short texts, off by default so far, was tried on 2026-12-24 between two still
+phones at full volume in one quiet garage. The first 40-byte text each way was confirmed 5.3 seconds after
+sending (median), against 26 with the default.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has the figures.
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer

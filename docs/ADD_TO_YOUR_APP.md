@@ -32,7 +32,8 @@ devices: the earlier file listened for one format only.
 
 Slower than the project's headline speed, by a lot. The 65.9 kbps benchmark is a phone resting on the laptop,
 sending one way without a pause for replies. Between devices apart on a desk, a 10,000-byte picture takes
-roughly 30 to 60 seconds once connected, or about 2 kbps, in simulation. A short text takes nearly as long.
+roughly 30 to 60 seconds once connected, or about 2 kbps, in simulation. With the default settings a short
+text takes nearly as long.
 
 | Once connected, until the message is confirmed | Mac to phone | Phone to Mac |
 |---|---|---|
@@ -45,25 +46,31 @@ be slower. Times with real sound have not been measured for a picture. Try a siz
 `swift run -c release cyrinx-example-add-to-your-app --time-message 10000`.
 
 Much of the wait is not the message: a contact card needs only 8 seconds of sound. The devices take turns, and
-today every "your turn" and "got it" is a
+with the default settings every "your turn" and "got it" is a
 sound of about 4 seconds, however little it says. The desk formats also carry less than the benchmark
 one, partly because they have long guard times for echoes: at most about 21 kbps from the Mac and 5 kbps from
 a phone.
 
 A faster way to send short texts is in the library, but **off by default**, so the example does not use it.
-"Your turn" and "got it" shrink to under a second, and a text of up to 238 bytes travels in one 1.15-second
-sound. This was measured with real sound on 2026-12-24, between two phones lying still in one quiet garage:
+"Your turn" and "got it" shrink to under a second, and a text of up to 238 bytes, counting anything your app
+adds, travels in one sound of about 1.2 seconds. This was measured with real sound on 2026-12-24, between two
+phones lying still at full volume in one quiet garage. Each sent one 40-byte text as soon as it connected:
 
 | Median (range), in seconds | Default settings, 6 starts | Faster setting, 12 starts |
 |---|---|---|
 | One 40-byte text, from sending to confirmed | 26 (19 to 38) | 5.3 (4.4 to 6.3) |
 | From starting the second phone until a text each way is confirmed | 58 (53 to 64) | 19 (12 to 51) |
 
-Every start in that trial passed. It has not been tried with a Mac, in another room or with moving devices.
-Longer messages and pictures still travel in the longer sounds; only the answers around them get shorter, and
-that has been simulated but not measured with real sound. Both devices must use the same setting, because
-nothing is negotiated. [Live link](LIVE_LINK.md#bearer-mapping-and-airtime) explains it, under
-`bearer` and `control_geometry` (`bearerMfsk` and `geometry` on Android).
+Every start in that trial passed. Later texts can take longer, because a phone may have to wait for its turn:
+in one conversation of ten more texts, the phone that opened the connection got its confirmations after 6.2
+seconds and the other after 13.8 (medians). The setting has not been tried with a Mac, in another room or with
+moving devices. Longer messages still travel in the longer sounds; that has been simulated with this setting,
+but not measured with real sound.
+
+To use it, choose it on both devices before connecting, because they do not negotiate it. In C or Swift, set
+`bearer` to `CYRINX_LINK_BEARER_MFSK` and `control_geometry` to `CYRINX_CONTROL_GEOMETRY_COMPACT`. On Android,
+set `bearerMfsk = true` and `geometry = 4` in `LinkConfig`.
+[Live link](LIVE_LINK.md#bearer-mapping-and-airtime) explains it.
 
 `SoundLink.swift` accepts messages of up to 4,096 bytes. For a picture, raise `maxMessageBytes` on both
 devices, to at most 65,536.
