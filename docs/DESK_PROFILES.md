@@ -76,6 +76,12 @@ The codec accepted every geometry as specified. Identity digests are in
   4. The released automatic two-input selection and demodulation run with a coherent pilot
      timing fit in place of the released fit: starting from the released estimate, it searches
      for the per-symbol timing slope at which all pilots add up in phase.
+  5. Each symbol's mean pilot error, a quarter of what decides how far its tones are trusted, is
+     taken with outliers limited: one pilot adds at most 8 times the symbol's median error, or 1
+     if that is more. Phone speakers put out almost nothing near the top of profiles 11 to 13, and
+     a single dead tone there could otherwise make the whole symbol untrusted. The error of nearby
+     pilots, the other three quarters, is not limited. Added on 2026-12-24
+     ([results](research/dead-tones-2026-12-24.md)).
 
   A capture with no frame to estimate from is demodulated as given. No single estimate leaves
   its search bound, and the coherent search never moves more than pi / pilot_every from the

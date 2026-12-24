@@ -40,6 +40,11 @@
     ((double)CYRINX_BULK_RECEIVER_LOCAL_WEIGHT_NUMERATOR_V1 /                                                \
      (double)CYRINX_BULK_RECEIVER_WEIGHT_DENOMINATOR_V1)
 
+/* The most one pilot adds to a symbol's mean residual in the clock-corrected receiver: this many times
+ * the symbol's median, or the floor if that is more. See cyrinx_limited_mean_residual. */
+#define CYRINX_PILOT_RESIDUAL_LIMIT_MEDIANS 8.0
+#define CYRINX_PILOT_RESIDUAL_LIMIT_FLOOR 1.0
+
 _Static_assert(sizeof(cyrinx_bulk_receiver_contract_v1) == 72,
                "receiver contract v1 must retain its fixed 72-byte layout");
 _Static_assert(offsetof(cyrinx_bulk_receiver_contract_v1, snr_floor) == 56,
@@ -308,6 +313,23 @@ static void cyrinx_pilot_fit(int coherent, double *ewr, double *ewi, const doubl
         cyrinx_fit_pilot_phase_coherent(ewr, ewi, weights, n, pilot_every, slope_out, cpe_out);
     else
         CYRINX_PILOT_PHASE_FIT(ewr, ewi, weights, n, pilot_every, slope_out, cpe_out);
+}
+
+/* A symbol's mean pilot residual with the outliers limited, for the clock-corrected receiver. A phone
+ * speaker puts out almost nothing near 21 kHz, so a pilot there is noise divided by a near-zero channel and
+ * its residual can reach thousands. In a plain mean one such tone makes every bin of the symbol untrusted,
+ * and a frame whose other tones are sound is lost. A burst raises most pilots, and so the median, and still
+ * counts nearly in full. A residual of 1 is that of a pilot that came out as zero: below that floor nothing
+ * is limited. `ordered` is scratch space for n values. */
+static double cyrinx_limited_mean_residual(const double *residual, int n, double *ordered) {
+    memcpy(ordered, residual, (size_t)n * sizeof(double));
+    qsort(ordered, (size_t)n, sizeof(double), cyrinx_compare_double);
+    double limit =
+        fmax(CYRINX_PILOT_RESIDUAL_LIMIT_MEDIANS * ordered[n / 2], CYRINX_PILOT_RESIDUAL_LIMIT_FLOOR);
+    double sum = 0.0;
+    for (int i = 0; i < n; ++i)
+        sum += fmin(residual[i], limit);
+    return sum / n;
 }
 
 /* Smooth residual power over nearby known pilots only. Replicate the endpoint
@@ -1932,6 +1954,8 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
             evm2 += residual;
         }
         evm2 /= np;
+        if (coherent_fit)
+            evm2 = cyrinx_limited_mean_residual(pilot_evm2, np, smoothed_pilot_evm2);
         evm_acc += sqrt(evm2);
         cyrinx_smooth_pilot_evm2(pilot_evm2, np, smoothed_pilot_evm2);
         /* demap data bins (positions k with k % pilot_every != 0) */
