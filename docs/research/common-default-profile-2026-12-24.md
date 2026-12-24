@@ -9,10 +9,15 @@ sends profile 12 and listens for 14. A phone does the opposite. That works for a
 phone. It cannot work for two phones or two Macs, because each listens for a format the other
 never sends.
 
-**Recommendation: make every app and tool send and listen for profile 14 by default, as an
-interim default for an experimental link.** It needs no change to the wire format or the public
-API. The cost is that a Mac sending a long transfer to a phone carries about a quarter as much
-per second as now. A chat message fits in one frame of either profile, so it costs little more.
+**Recommendation: every device listens for both formats and keeps sending what it sends today.**
+Two phones then meet on profile 14, which worked both ways between the two phones measured. Nothing
+that works today gets slower, and the wire format does not change. It does need a second bulk
+receiver in the C link and a way to configure it, and up to twice the decoding work, not yet
+measured on a phone. Two Macs would use profile 12 with each other, which nobody has tested.
+
+**Correction, 2026-12-24.** The first version of this proposal recommended profile 14 everywhere,
+which cuts what a Mac can send a phone to about a quarter per second. It dismissed listening for
+both because Pixel to Moto on 12 lost blocks. That reason was wrong: phones would still send 14.
 
 This fixes a configuration mistake. It does not show that profile 14 is robust. Every
 measurement below comes from one desk, and nothing has been measured while moving. In simulation, a
@@ -109,35 +114,37 @@ that rule also discards a real reply that overlaps, on 14 at both ends.
 |---|---|---|---|---|
 | **A. 14 and 14 everywhere** | none | none | yes | Mac to phone frames carry 667 payload bytes per second against 2,710 |
 | **B. Set by role** | none | none if set by hand | only when a person sets both ends correctly | the link elects roles only after discovery, which is what fails |
-| **C. Listen for both** | none | none if the set is fixed inside the library | not by itself | a phone still sends 14 and a Mac 12, and both directions must work: Pixel to Moto on 12 lost blocks. More decoding |
+| **C. Listen for both, send as today** | none | a second receive profile, or a fixed set inside the library | yes for phones, on 14; two Macs would use 12, untested | a second receiver on every device: up to twice the decoding, unmeasured on a phone |
 | **D. Choose from the peer's capability** | new messages | a way to state and report profiles | only on top of a format both ends hear first | most work; both ends must switch together and recover when one misses it |
 | **E. 14 for discovery and control, a faster profile for messages, set by hand** | none known; to be checked | separate control and message profiles | yes, while the message profile is 14 or works both ways | needs C's second receiver |
 | **F. Alternate profiles until a peer is heard** | none | none | perhaps | slower discovery, which already takes up to 31 s and causes the missed limits |
 
 **Why D cannot stand alone.** The beacon's capability field is a checksum of the wire version and
 security mechanism, so it names no profile. The beacon also travels in the sending profile: a
-device must hear its peer before it can read what the peer supports. A supplies that common start.
+device must hear its peer before it can read what the peer supports. A or C supplies that common start.
 A separate control format could too: MFSK passed none of 20 attempts on this desk, under load; the
 compact frame delivered 116 of 116 in offline decoding, also under load, and is not in the C
 library (#241, #256).
 
 **D is already in the 3.0 plan.** `docs/CYRINX_3_PLAN.md` lists "negotiate and activate a
 qualified bulk profile" in the release definition, with recovery when one end misses the switch
-(C3-21). A does not replace that work. It is the common start that work needs.
+(C3-21). C does not replace that work. It gives same-kind pairs the common start that work needs.
 
 ## Recommendation
 
-1. **Now: A**, in both chat apps, `cyrinx-air-link`, both test apps and the bench script, in one
-   change. Leave the C library without a default, so its callers still choose. Tools keep their
-   explicit profile options, so 12 from Mac to phone remains available there.
+1. **Now: C.** Add a second bulk receiver to the C link, and have both chat apps, `cyrinx-air-link`,
+   both test apps and the bench script listen for 12 and 14. Macs keep sending 12 and phones 14.
+   All these profiles share a chirp, so both receivers find every frame and one fails to decode it:
+   the link must not count that failure as a damaged frame. A stays the fallback if the second
+   receiver costs too much on a phone.
 2. **Keep D where the 3.0 plan has it.** Moving it out of 3.0 is a separate decision for the
    owner.
 3. **Do not call 14 the shipping default** until it has passed in simulated rooms with echo, noise
    and movement, and in at least one more real room. Compare it there with 15, which carries twice
    as much, using pass marks written down first.
 
-**Consequence to accept:** a device with the new defaults and one with the old cannot talk, in
-either pairing, unless the profiles are set by hand. Both ends need the update.
+**Old and new versions:** a new device can hear an old one of either kind. An old phone still cannot
+hear a new phone, nor an old Mac a new Mac, so both ends of those pairs need the update.
 
 ## How to check the change
 
@@ -151,18 +158,20 @@ always looks complementary.
   phones on 14 would pass that.
 - Require exact bytes both ways, each message delivered once, a confirmed receipt and a time limit,
   over many random seeds.
+- Send each profile to a link listening for both, and require one delivery and no damaged-frame count
+  from the receiver that could not read it. Measure decoding time and memory on a phone.
 - Repeat the self-hearing tests on 14, with a late echo, with both ends starting together, and
   with a real reply near the discard margin.
 - Movement needs a simulation that changes the sound itself during a frame. The tester in PR #264
   does. On `main`, the "moving phone" simulation only generates packet statistics, and the virtual
   channel only a steady clock error.
-- On the air, when someone can be at the bench: the Mac with each phone on 14 both ways, at both
+- On the air, when someone can be at the bench: two phones on the new defaults, and the Mac with each phone, at both
   volumes, and one iPhone.
 
 ## Not part of this proposal
 
 An exchange takes 60 to 90 s mostly because about eleven control messages each fill a 4 s frame.
-A adds about a quarter of a second to each frame the Mac sends and does not otherwise change that.
+C does not change that.
 The compact control frame is the candidate for it (#256).
 
 ## Review
@@ -172,3 +181,6 @@ comparison with profile 15, options E and F, the section on movement, the correc
 plan, and the stricter checks. One of its points was declined: the Mac recovered none of its own
 14 frames in the pair study, but the study traces that to the Mac's input losing the first frame
 as a capture opens, not to the profile.
+
+That review covered the first version. The recommendation changed to C afterwards, when the owner
+questioned the lost speed, and the new version has not been independently reviewed.
