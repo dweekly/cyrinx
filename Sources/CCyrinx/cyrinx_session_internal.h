@@ -179,10 +179,10 @@ typedef struct session_connection {
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
     bool spoke_up;              /* responder: this turn was taken that way */
-    uint64_t lent_at;           /* initiator: when the grant in force had gone out */
-    uint8_t speak_ups;          /* responder: times it did since it last heard the peer */
-    bool returned_idle;         /* responder: the last return said nothing is waiting */
-    bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
+    uint64_t reclaim_by; /* initiator: the latest reclaim_at can be put off to, when the lease is over */
+    uint8_t speak_ups;   /* responder: times it did since it last heard the peer */
+    bool returned_idle;  /* responder: the last return said nothing is waiting */
+    bool data_turn;      /* initiator: this turn carried a transfer: grant a full lease at once */
 } session_connection_t;
 
 /* An association attempt's lifetime, the same for every endpoint: a
@@ -461,6 +461,8 @@ bool session_transfer_queued(const cyrinx_session_engine_t *session);
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
+/* Something was heard on the channel, read or not (channel_heard). */
+void session_connection_sound(cyrinx_session_engine_t *session);
 /* Send the planned short text and nothing else; false when there is none. */
 bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
 /* Whether the oldest message waiting to be sent goes as a short text, with a

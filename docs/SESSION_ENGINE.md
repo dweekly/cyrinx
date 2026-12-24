@@ -314,6 +314,15 @@ zero). Connection ids are unique within an epoch.
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.
+- **A lost grant or return.** Where this endpoint speaks up, an initiator also
+  notices sooner that a turn it lent will not come back. A responder answers a
+  grant at once, so the initiator takes the turn back after one answer time
+  (`turn_latency_ticks` and `control_airtime_ticks`) without a sound, not after
+  the whole lease. Each sound it hears, read or not, puts that off by one more
+  answer time, never past the lease's own limit above. A responder that starts
+  later than that, though inside its lease, can meet the initiator's next frame;
+  the usual repeats then apply. In simulation with one sound in ten lost and
+  both sides sending 40-byte texts at random times, SIMNUMBERS
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
   expired connection. A responder keeps the association it adopted until it

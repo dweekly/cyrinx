@@ -128,7 +128,9 @@ typedef struct cyrinx_session_allocator {
 #define CYRINX_SESSION_ACCEPT_INBOUND 1u /* answer association requests from discovered peers */
 /* Set it on both endpoints, with short texts only: once the connection is
  * quiet, the responder sends without waiting for a grant. Quicker, but the two
- * can now and then speak at once; the frames lost that way are sent again
+ * can now and then speak at once; the frames lost that way are sent again. The
+ * initiator also takes back a turn that nobody uses, so a host must report
+ * sound it senses but cannot read yet, as an empty CONTROL_RECEIVED
  * (docs/SESSION_ENGINE.md, "Speaking up"). */
 #define CYRINX_SESSION_SPEAK_UP 2u
 /* Send a receipt, a short text and the change of turn in one control frame

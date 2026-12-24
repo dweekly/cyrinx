@@ -536,12 +536,7 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
         session->heard_in_tx = until;
     }
     session->greeted_by = 0;
-    if (session->conn.floor_from != 0) {
-        /* Perhaps the peer: leave room for the rest of its turn. Its own
-         * frame, once read, closes the channel until the next return. */
-        uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
-        session->conn.floor_from = quiet > session->conn.floor_from ? quiet : session->conn.floor_from;
-    }
+    session_connection_sound(session);
     expire_peers(session);             /* an overdue peer is lost before it can be refreshed */
     session_connection_timer(session); /* so is an overdue connection */
     session_transfer_expire(session);  /* and an overdue reassembly; completion waits for the timer */
