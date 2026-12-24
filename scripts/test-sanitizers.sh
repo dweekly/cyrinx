@@ -10,10 +10,11 @@
 # --apple-only, on macOS, runs the rest: the suites in the files Package.swift lists as Apple
 # only. A pull request's checks do both.
 #
-# --threaded-only runs just the tests that start threads or tasks: minutes instead of a quarter of
-# an hour under the thread sanitizer. The others use the C core from one thread at a time, so they
-# can race only through memory that all callers share, and scripts/check-shared-state.sh fails if
-# the core gains any. A pull request runs those two; the whole suite runs after a merge.
+# --threaded-only runs just the tests in files that start threads or tasks, or that use an object
+# all tests share (Swift makes that say `nonisolated(unsafe)`): minutes instead of a quarter of an
+# hour under the thread sanitizer. The others use their own objects from one thread, so inside the
+# C core they can race only through its global memory, and scripts/check-shared-state.sh fails if
+# that grows. A pull request runs those two; the whole suite runs after a merge.
 #
 # The C core is compiled into the Swift package, so `swift test --sanitize` instruments both.
 # A sanitizer report fails the run: AddressSanitizer aborts the process, ThreadSanitizer is told
@@ -25,8 +26,7 @@
 #
 # Each sanitizer builds into its own directory under .build, leaving the normal build alone.
 #
-# Optimized build. The C core is compiled at -O1; optimizing the Swift test code costs more time than
-# it saves.
+# Optimized build. The C core is compiled at -O1 and the Swift code at -O, with assertions kept.
 # A debug build spends most of its time in unoptimized signal-processing loops: on 2026-12-24 one
 # clock-offset test took 168 CPU seconds under ThreadSanitizer in a debug build and 17 in this one.
 #
@@ -140,7 +140,7 @@ else
 fi
 if [ "$threaded_only" -eq 1 ]; then
     files="$(cd Tests/CyrinxTests && echo "$files" |
-        xargs grep -lE '\bThread( \{|\()|DispatchQueue|pthread_create|withTaskGroup|withThrowingTaskGroup|async let|Task( \{|\.detached)')"
+        xargs grep -lE 'Thread\b|Dispatch|OperationQueue|pthread_create|TaskGroup|async let|\bTask\b|nonisolated\(unsafe\)|Measure\.(sounder|impulseResponse)')"
 fi
 
 # Their suites, as one --filter when this is not the whole target.
@@ -167,7 +167,7 @@ expected_xctest="$(for file in $files; do
     if grep -qx 'import XCTest' "Tests/CyrinxTests/$file"; then cat "Tests/CyrinxTests/$file"; fi
 done | grep -cE '^ *func test' || true)"
 
-optimized=(-Xcc -O1)
+optimized=(-Xcc -O1 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
     build=".build/sanitize-$sanitizer"

@@ -4,8 +4,11 @@
 #
 # Why. Two threads that each use their own Cyrinx objects can only race through such memory. The
 # thread sanitizer finds a race only if two tests happen to touch it at the same moment, and it is
-# slow, so a pull request's checks run it over just the tests that start threads. This check covers
-# the rest by construction. The whole suite still runs under the thread sanitizer after a merge.
+# slow, so a pull request's checks run it over just the tests that start threads or share an object
+# with another test. For the others this check looks for the memory itself. It does not prove that
+# there is no race: it reads names, not how an allowed variable is used, and it does not compile the
+# Accelerate path or the Apple audio bridge. The whole suite still runs under the thread sanitizer
+# after a merge.
 #
 # To add an entry to `allowed`, say here why it is safe:
 #   g_crc32_table, g_crc32_ready, g_crc32_init_lock  a table filled once, under the lock, before an
@@ -33,7 +36,7 @@ compile() {
 shared() {
     for object in "$@"; do
         nm "$object" | awk -v object="$(basename "$object")" -v stateful="^($stateful)\$" '
-            $(NF - 1) ~ /^[bBdDC]$/ { print object, $NF }
+            $(NF - 1) ~ /^[bBdDCuV]$/ { print object, $NF }
             $(NF - 1) == "U" && $NF ~ stateful { print object, $NF }'
     done
 }
@@ -42,6 +45,7 @@ shared() {
 cat >"$work/control.c" <<'EOF'
 #include <stdlib.h>
 static const char *const names[] = {"a", "b"};
+__attribute__((weak)) int weak_control;
 int control(int i) {
     static int calls;
     return ++calls + rand() + names[i & 1][0];
@@ -49,17 +53,19 @@ int control(int i) {
 EOF
 compile "$work/control.c"
 found="$(shared "$work/control.o" | sort | tr '\n' ' ')"
-if [ "$found" != "control.o control.calls control.o rand " ]; then
+if [ "$found" != "control.o control.calls control.o rand control.o weak_control " ]; then
     echo "self-check failed: found '$found'" >&2
     exit 1
 fi
 rm "$work/control.o"
 
-count=0
+find Sources/CCyrinx -name '*.c' | sort >"$work/sources"
+count="$(wc -l <"$work/sources")"
 while IFS= read -r source; do
     compile "$source"
-    count=$((count + 1))
-done < <(find Sources/CCyrinx -name '*.c' | sort)
+done <"$work/sources"
+# Objects are named after their files, so two files of one name would hide each other.
+[ "$(find "$work" -name '*.o' | wc -l)" -eq "$count" ] || { echo "two C files share a name" >&2; exit 1; }
 shared "$work"/*.o | sort >"$work/found"
 if ! diff <(echo "$allowed" | sort) "$work/found" >"$work/diff"; then
     echo "memory shared by every caller of the C core changed (< no longer there, > new):" >&2
