@@ -44,6 +44,12 @@ Experimental. The over-the-air results are from one desk in one room.
 - **Contact cards in the chat apps**, on macOS, iOS and Android, checked by
   shared test files and in simulation. Not yet sent over the air
   ([format](Apps/Chat/ENVELOPE.md)).
+- **Connecting without needless waits.** The first message follows the
+  acceptance at once, where 3 to 6 seconds of silence and an empty turn came
+  first, and a lone greeting is answered at once. In simulation a short text
+  each way between two phones, from the start of both to the second receipt,
+  takes 53 seconds instead of 72 (means of 10 and 20 runs, all completed). Not
+  yet tried over the air (PR #289).
 - **Small pictures in the chat apps**, with progress, stop and going on after a
   lost connection. Tested in simulation only
   ([format](Apps/Chat/ENVELOPE.md), [times](Apps/Chat/LIVE.md)).

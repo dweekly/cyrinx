@@ -120,6 +120,11 @@ typedef struct session_messages {
 
 /* The connection of this epoch (C3-18): at most one at a time, kept after it
  * becomes terminal until a new one replaces it. cyrinx_session_connection.c. */
+/* How much later than at once a repeated acceptance may start; its requester
+ * holds off that much longer. A busy channel and the time between two calls
+ * of the engine come out of it. */
+#define SESSION_ACCEPT_ROOM_TICKS 512u
+
 typedef struct session_connection {
     uint64_t id; /* 0 when none this epoch */
     uint32_t state;
@@ -137,6 +142,9 @@ typedef struct session_connection {
     bool peer_pending;     /* initiator: the responder's last return said it has more to send */
     uint8_t tx_message;    /* wire type of this connection's transmission in flight */
     uint32_t attempts;     /* association requests sent */
+    uint8_t answered;      /* the newest request taken to answer (responder) or answered (initiator) */
+    uint8_t accepting;     /* responder: the request our last acceptance answered */
+    bool accept_sent;      /* responder: an acceptance of this attempt was played: its initiator may speak */
     uint32_t deferrals;    /* consecutive listen-before-talk deferrals of a request */
     uint64_t next_request_at;
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
@@ -154,6 +162,7 @@ typedef struct session_connection {
     uint64_t numbers_from;      /* initiator: the next block of turn numbers starts no earlier */
     uint64_t last_heard;        /* last valid message from the peer under this association */
     uint64_t adopted_at;        /* responder: when it took on the current association */
+    uint64_t asked_for;         /* responder: when it took the newest request to answer */
     uint64_t asked_at;          /* requester: CONNECT, the start of the attempt's lifetime */
     uint64_t reply_by;          /* requester: the last request sent can be answered until here */
     uint64_t peer_return_ticks; /* initiator: the responder's return time, from its acceptance */
@@ -162,7 +171,6 @@ typedef struct session_connection {
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     bool data_turn;             /* initiator: this turn carried a transfer: grant a full lease at once */
-    bool confirmed;             /* initiator: a return proved the responder active; messages may go */
 } session_connection_t;
 
 /* An association attempt's lifetime, the same for every endpoint: a
@@ -221,10 +229,15 @@ struct cyrinx_session_engine {
     uint16_t local_nonce;
     uint64_t next_peer_handle; /* peer handles are unique within an epoch */
     uint64_t next_beacon_at;
-    uint64_t busy_until;       /* listen before talk: the channel was heard busy until here */
-    uint32_t deferrals;        /* consecutive beacon deferrals */
-    uint64_t tx_token;         /* the transmission in flight; ordinary, 0 when none */
-    uint32_t tx_kind;          /* SESSION_TX_*: what tx_token carries */
+    uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
+    uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
+                              nobody; else 0 */
+    bool greeting_crossed; /* that greeting may have crossed our own last one */
+    uint64_t
+        sought_until;   /* a greeting that crossed our own last one, sent knowing nobody, arrives by here */
+    uint32_t deferrals; /* consecutive beacon deferrals */
+    uint64_t tx_token;  /* the transmission in flight; ordinary, 0 when none */
+    uint32_t tx_kind;   /* SESSION_TX_*: what tx_token carries */
     uint32_t previous_wire_id; /* identity before the last renewal, to drop its echoes */
     uint16_t previous_nonce;
     uint32_t sent_wire_id[2]; /* identities of the last two beacons requested, newest first */
@@ -336,6 +349,7 @@ void session_commit(cyrinx_session_engine_t *session);
 cyrinx_abi_status_t session_reject(cyrinx_session_engine_t *session, cyrinx_abi_status_t status,
                                    uint32_t reason);
 session_peer_t *session_find_peer(cyrinx_session_engine_t *session, uint32_t wire_id);
+uint32_t session_peer_count(const cyrinx_session_engine_t *session);
 struct session_beacon;
 /* Admit a newcomer (PEER_FOUND) under the admission limit; NULL when refused. */
 session_peer_t *session_admit_peer(cyrinx_session_engine_t *session, const struct session_beacon *beacon);
@@ -372,6 +386,9 @@ bool session_connection_outcome_unseen(const cyrinx_session_engine_t *session);
 void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_session_snapshot_t *out);
 /* A valid message under the current association arrived: the peer is alive. */
 void session_connection_heard(cyrinx_session_engine_t *session);
+/* Responder: the initiator showed that it heard our acceptance. */
+bool session_connection_confirmable(const cyrinx_session_engine_t *session);
+void session_connection_confirm(cyrinx_session_engine_t *session);
 
 /* Messages, defined in cyrinx_session_transfer.c. */
 #define SESSION_MAX_FRAME_BYTES ((size_t)CYRINX_SESSION_MAX_BLOCKS * SESSION_MAX_BLOCK_BYTES)

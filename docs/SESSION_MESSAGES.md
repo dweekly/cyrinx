@@ -82,7 +82,7 @@ has no message framing of its own; the stand-in it once had was removed. It:
    reassembles nothing itself.
 5. Reads outcomes from the commit cursor and collects messages with `CLAIM`.
 
-## Wire formats (session wire version 1)
+## Wire formats (session wire version 2)
 
 Multi-byte fields are big-endian. The association id is the connection's
 24-bit id. Message ids are 15 bits (1 to 32767, per connection, per
@@ -95,9 +95,9 @@ Announcement, 16 bytes, beacon class:
 
 | Offset | Field |
 |---:|---|
-| 0 | version 1 (high nibble) \| type 7 |
+| 0 | version 2 (high nibble) \| type 7 |
 | 1 | association id, u24, never 0 |
-| 4 | message id, u16, never 0 |
+| 4 | message id, u16; its low 15 bits never 0 |
 | 6 | bit 23: reliable (a receipt is required); bits 0-22: length in bytes, never 0 |
 | 9 | segment bytes, u8, never 0: every segment but the last is this long |
 | 10 | the first four bytes of the SHA-256 of the whole message |
@@ -108,7 +108,7 @@ per-block CRC covers it, so it has no CRC of its own):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 1 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
+| 0 | version 2 \| type 9 (data) or 10 (fill: the rest of the block is filler) |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
@@ -123,7 +123,7 @@ Acknowledgement fragment, 13 to 64 bytes (C3-22):
 
 | Offset | Field |
 |---:|---|
-| 0 | version 1 \| type 8 |
+| 0 | version 2 \| type 8 |
 | 1 | association id, u24, never 0 |
 | 4 | the acknowledged message's id, u16 |
 | 6 | the first two bytes of its announced digest |
@@ -176,10 +176,10 @@ Sending:
   its peer's answer, and refuses a reliable one (`TIMING_INCOMPATIBLE`) when
   its lease cannot hold the responder's acknowledgement and return
   (docs/SESSION_ENGINE.md, lease admission).
-- The initiator sends no message before a return, or an admitted message
-  from the responder, proved its responder active; then it sends its
-  messages before granting the turn, and grants a full lease at once so the
-  responder can answer or send its own.
+- The initiator may send as soon as it is active: the responder accepted, and
+  an announcement under the accepted association makes it active as a first
+  grant would. It sends its messages before granting the turn, and grants a
+  full lease at once so the responder can answer or send its own.
 - `rendering` is committed when a message is planned for a turn (its first
   transmission is then scheduled, contract section 6.2); `rendered` when
   every segment's frame was handed to the sink, and `bestEffortComplete` in

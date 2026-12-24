@@ -229,7 +229,7 @@ private func runFinely(_ link: MessageLink, step: UInt64 = 10, for span: UInt64,
         var failedAt: UInt64 = 0
         for _ in 0..<8 where pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
             if let effect = pair.inFlight {
-                requests += withUnsafeBytes(of: effect.control) { $0[0] } == 0x12 ? 1 : 0
+                requests += withUnsafeBytes(of: effect.control) { $0[0] } == 0x22 ? 1 : 0
                 pair.done(at: pair.engine.now + 1130)
             } else {
                 pair.fire()
