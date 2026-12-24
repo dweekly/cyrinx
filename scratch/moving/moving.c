@@ -2,7 +2,7 @@
  * and the names here follow receiver.py. Research only. Everything lives in memory this call owns. */
 #include "core_entry.c"
 
-enum { MV_SYMBOLS = 40, MV_GROUP = 16, MV_ROUNDS = 24, MV_SPEEDS = 8, MV_NOISES = 3, MV_STARTS = 4 };
+enum { MV_SYMBOLS = 64, MV_GROUP = 16, MV_ROUNDS = 24, MV_SPEEDS = 8, MV_NOISES = 3, MV_STARTS = 4 };
 #define MV_ITERATIONS 6 /* of the solver, at most: more changed no result worth having */
 #define MV_RANKING 4    /* when only ranking speeds */
 #define MV_CLOSE 1e-3
@@ -637,6 +637,22 @@ typedef struct {
 static int mv_look(mv_room *m, mv_view *v, mv_complex sent, const uint8_t *near, double *line, double *line2,
                    double *sums) {
     const int N = m->N, n = m->n;
+    /* Speakers and microphones colour sound by tens of dB. Level that out first, so that one power per
+     * tap describes all bins and a weak bin's channel is not taken for noise. */
+    double most = 0.0;
+    for (int k = 0; k < n; ++k)
+        line[k] = 0.5 * (v->Y.re[k] * v->Y.re[k] + v->Y.im[k] * v->Y.im[k] + v->Y.re[n + k] * v->Y.re[n + k] +
+                         v->Y.im[n + k] * v->Y.im[n + k]);
+    mv_box(line, n, 129, line2, sums); /* about 750 Hz */
+    for (int k = 0; k < n; ++k)
+        most = fmax(most, line2[k]);
+    if (!(most > 0.0) || !isfinite(most))
+        return -1;
+    for (int k = 0; k < n; ++k) {
+        double scale = 1.0 / sqrt(fmax(line2[k], 1e-9 * most));
+        for (int s = 0; s < m->S; ++s)
+            v->Y.re[(size_t)s * n + k] *= scale, v->Y.im[(size_t)s * n + k] *= scale;
+    }
     memset(line, 0, (size_t)N * sizeof(double));
     v->level = 0.0;
     for (int s = 0; s < 2; ++s) {
@@ -654,7 +670,8 @@ static int mv_look(mv_room *m, mv_view *v, mv_complex sent, const uint8_t *near,
     }
     mv_box(line, N, 257, line2, sums);
     qsort(line2, (size_t)N, sizeof(double), mv_compare);
-    double floor_ = line2[N / 20], most = 0.0;
+    double floor_ = line2[N / 20];
+    most = 0.0;
     mv_box(line, N, 13, line2, sums);
     for (int t = 0; t < N; ++t) {
         line2[t] = fmax(line2[t] - floor_, 0.0);
