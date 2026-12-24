@@ -54,7 +54,7 @@ def oversampled(wave):
     return np.fft.irfft(spectrum, n * OVERSAMPLE) * OVERSAMPLE
 
 
-def _at(fine, position):
+def sample_at(fine, position):
     """`fine` (OVERSAMPLE times the audio rate) at fractional audio-rate positions, by cubic
     Lagrange interpolation; zero outside it."""
     q = position * OVERSAMPLE
@@ -68,6 +68,11 @@ def _at(fine, position):
     return out
 
 
+def resample(x, ppm):
+    """x as recorded by a clock that runs fast by `ppm`, starting together."""
+    return sample_at(oversampled(x), np.arange(len(x)) / (1.0 + ppm * 1e-6))
+
+
 def render(wave, channel):
     """The capture a receiver would hold. The frame's transmission starts at sample LEAD."""
     longest = max(p.delay for p in channel.paths)
@@ -76,7 +81,7 @@ def render(wave, channel):
     fine = oversampled(wave)
     out = np.zeros(n)
     for path in channel.paths:
-        out += path.gain * _at(fine, since - path.delay_at(np.maximum(since, 0.0) / SR))
+        out += path.gain * sample_at(fine, since - path.delay_at(np.maximum(since, 0.0) / SR))
     first = int(round(min(p.delay for p in channel.paths)))
     power = np.mean(out[LEAD + first:LEAD + first + len(wave)] ** 2)
     if power <= 1e-12 * np.mean(np.square(wave, dtype=float)):

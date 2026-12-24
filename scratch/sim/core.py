@@ -143,12 +143,15 @@ class Core:
                       good=tuple((good & same).tolist()))
 
     def batch(self, profile, x, payload, fraction=SHIPPED, force=None, receiver=None):
-        """Decode one capture. `force` is the sample to take as the frame's start."""
+        """Decode one capture, or two microphones' as columns, the first being the primary. `force` is
+        the sample to take as the frame's start."""
         _, size, blocks, *_ = self.sizes(profile)
-        x, out, mask, evm = _f32(x), np.zeros(size, np.uint8), np.zeros(blocks, np.uint8), C.c_double()
+        x = _f32(np.atleast_2d(np.asarray(x).T))
+        out, mask, evm = np.zeros(size, np.uint8), np.zeros(blocks, np.uint8), C.c_double()
         status = self.lib.sim_batch(
             C.c_uint32(profile), C.c_int(-1 if receiver is None else receiver), C.c_double(fraction),
-            C.c_int(-1 if force is None else int(force)), _p(x), C.c_size_t(len(x)), _p(out), C.c_size_t(size),
+            C.c_int(-1 if force is None else int(force)), _p(x), C.c_int(x.shape[0]), C.c_size_t(x.shape[1]),
+            _p(out), C.c_size_t(size),
             _p(mask), C.c_size_t(blocks), C.byref(evm))
         return self._score(status, payload, out, mask, evm.value, 1)
 

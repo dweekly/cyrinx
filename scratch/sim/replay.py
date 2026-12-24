@@ -15,12 +15,14 @@ What this cannot show: anything about movement (the response is one moment's), a
 nobody measured, or the speaker's distortion, which a sweep separates out rather than reproduces.
 """
 import argparse
+import itertools
 import json
 from pathlib import Path as File
 
 import numpy as np
 from scipy.signal import fftconvolve
 
+from channel import resample
 from core import core
 
 EVIDENCE = "simulated:measured-channel"
@@ -43,15 +45,6 @@ def sweep():
     env[:ramp] = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)
     env[-ramp:] = env[:ramp][::-1]
     return s * env * SWEEP["amp"]
-
-
-def stretch(x, ppm, n=None):
-    """x as heard by a clock that runs fast by `ppm`: its sample j is x at time j / (1 + ppm)."""
-    size = len(x) + 4096
-    size += size % 2
-    fine = np.fft.irfft(np.fft.rfft(x, size), 8 * size) * 8
-    at = np.arange(len(x) if n is None else n) / (1 + ppm * 1e-6) * 8
-    return np.interp(at, np.arange(len(fine)), fine, right=0.0)
 
 
 def refine(m, k):
@@ -94,7 +87,8 @@ def clock_ppm(found, frames):
 
 
 def response(heard, s):
-    """Impulse response such that the sweep convolved with it gives `heard`, by regularized division."""
+    """(h, sample of its strongest arrival): h convolved with the sweep gives `heard`. Regularized
+    division; anything before sample 0 is at the end."""
     n = 1 << int(np.ceil(np.log2(len(heard) + len(s))))
     source, got = np.fft.rfft(s, n), np.fft.rfft(heard, n)
     power = np.abs(source) ** 2
@@ -102,8 +96,7 @@ def response(heard, s):
     band = (f > 100) & (f < 21500)
     h = np.fft.irfft(np.where(band, got * np.conj(source) / (power + 1e-3 * np.median(power[band])), 0), n)
     peak = int(np.argmax(np.abs(h[:len(heard)])))
-    first = peak - BEFORE
-    return np.roll(h, -first)[:BEFORE + AFTER], first
+    return h, peak
 
 
 def quiet_tail(h):
@@ -127,7 +120,7 @@ def load(path):
 
 
 def links(folder):
-    """Every (transmitter, receiver, microphone) with its measured path and its real frames."""
+    """Every (transmitter, receiver) with its measured paths, one per microphone, and its real frames."""
     folder = File(folder)
     record = json.loads((folder / "record.json").read_text())
     for segment in record["segments"]:
@@ -139,11 +132,13 @@ def links(folder):
             if not path.exists():
                 continue
             heard = load(path)
-            for mic in range(heard.shape[1]):
-                yield measure(segment, waves, heard[:, mic]) | dict(tx=tx, rx=rx, mic=mic)
+            yield measure(segment, waves, heard) | dict(tx=tx, rx=rx)
 
 
-def measure(segment, waves, x):
+def measure(segment, waves, heard):
+    """The microphones share one clock and one time origin, so their arrivals keep their spacing."""
+    loud = heard[int((segment["idle_s"] + 1) * SR):]
+    x = heard[:, int(np.argmax(np.mean(loud ** 2, axis=0) / np.mean(heard[2 * SR:20 * SR] ** 2, axis=0)))]
     chirp = waves[0][:CHIRP, 0].astype(float)
     at, frames, offsets = int((segment["idle_s"] - 5) * SR), [], []
     for chunk, wave in zip(segment["chunks"], waves, strict=True):
@@ -160,21 +155,23 @@ def measure(segment, waves, x):
     ppm = sum(p * n for p, n in known) / sum(n for _, n in known) if known else 0.0
     s = sweep()
     both = chunk["offsets"][chunk["names"].index("both")]
-    played = stretch(waves[-1].astype(float).sum(axis=1), ppm)
+    played = resample(waves[-1].astype(float).sum(axis=1), ppm)
     begin = at + int(np.argmax(np.abs(fftconvolve(x[at:], played[::-1], mode="valid")))) + int(round(both * (1 + ppm * 1e-6)))
-    piece = x[max(0, begin - SR // 4):begin + len(s) + SR]
-    h, _ = response(stretch(piece, -ppm), s)
-    tone = x[2 * SR:int((segment["idle_s"] - 2) * SR)]
-    return dict(h=quiet_tail(h), ppm=ppm, clock_known=bool(known), tone=tone, frames=frames, heard=x)
+    begin = max(0, begin - SR // 4)
+    pairs = [response(resample(y[begin:begin + SR // 4 + len(s) + SR], -ppm), s) for y in heard.T]
+    first = min(peak for _, peak in pairs) - BEFORE
+    paths = np.stack([quiet_tail(np.roll(h, -first)[:BEFORE + AFTER]) for h, _ in pairs], axis=1)
+    tone = heard[2 * SR:int((segment["idle_s"] - 2) * SR)]
+    return dict(h=paths, ppm=ppm, clock_known=bool(known), tone=tone, frames=frames, heard=heard)
 
 
 def predict(link, wave, draw):
     """What the receiver would have recorded, from the measured path, clock and room tone alone."""
-    dry = np.concatenate([np.zeros(LEAD), fftconvolve(wave, link["h"]), np.zeros(TAIL)])
-    dry = stretch(dry, link["ppm"])
+    dry = np.stack([resample(np.concatenate([np.zeros(LEAD), fftconvolve(wave, h), np.zeros(TAIL)]), link["ppm"])
+                    for h in link["h"].T], axis=1)
     room = link["tone"]
     at = int(np.random.default_rng([71, draw]).integers(0, max(1, len(room) - len(dry))))
-    out = dry + np.resize(room[at:], len(dry))
+    out = dry + np.resize(room[at:], dry.shape)
     return np.clip(out, -1, 1).astype(np.float32)
 
 
@@ -183,12 +180,14 @@ def check(folder, out):
     with open(out, "w") as f:
         f.write(json.dumps(dict(evidence_class=EVIDENCE, recording=folder.name, works=WORKS, agree=AGREE)) + "\n")
         for link in links(folder):
-            for frame in link["frames"]:
+            mics = link["heard"].shape[1]
+            for frame, use in itertools.product(link["frames"], [[m] for m in range(mics)] + [[0, 1]] * (mics > 1)):
                 pid, start = frame["profile"], frame["start"]
-                real = link["heard"][max(0, start - 3072):start + len(frame["wave"]) + 8000]
+                real = link["heard"][max(0, start - 3072):start + len(frame["wave"]) + 8000, use]
                 got = core().batch(pid, real, frame["payload"])
-                guesses = [core().batch(pid, predict(link, frame["wave"], d), frame["payload"]) for d in range(DRAWS)]
-                row = dict(evidence_class=EVIDENCE, tx=link["tx"], rx=link["rx"], mic=link["mic"], profile=pid,
+                guesses = [core().batch(pid, predict(link, frame["wave"], d)[:, use], frame["payload"])
+                           for d in range(DRAWS)]
+                row = dict(evidence_class=EVIDENCE, tx=link["tx"], rx=link["rx"], mic="+".join(map(str, use)), profile=pid,
                            ppm=round(link["ppm"], 2), clock_known=link["clock_known"],
                            found=round(frame["quality"], 1), blocks=got.blocks, real=got.ok, real_evm=got.evm,
                            simulated=[g.ok for g in guesses], simulated_evm=[g.evm for g in guesses])

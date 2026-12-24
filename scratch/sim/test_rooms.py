@@ -25,15 +25,17 @@ class DirectOnly(Response):
         self.late, self.ways, self.late_gains = np.array([0.01]), np.zeros((1, 3)), np.zeros(1)
 
 
-@pytest.mark.parametrize("motion, speed", [("still", 0.0), ("line", 0.1), ("hand", 0.03)])
-def test_the_direct_sound_matches_the_two_path_channel(motion, speed):
+@pytest.mark.parametrize("motion, speed, ppm", [("still", 0.0, 0.0), ("still", 0.0, 60.0), ("line", 0.1, 0.0),
+                                               ("hand", 0.03, -60.0)])
+def test_the_direct_sound_matches_the_two_path_channel(motion, speed, ppm):
     """Two unrelated renderers: crossfaded impulse responses here, direct interpolation there."""
-    room = replace(ROOM, motion=motion, speed=speed, snr_db=300.0)
+    room = replace(ROOM, motion=motion, speed=speed, ppm=ppm, snr_db=300.0)
     wave = core().encode(12, 1)[0][:SR].astype(float)
     got = render(wave, room, DirectOnly(room)).astype(float)
-    t = (np.arange(len(got)) - LEAD) / SR
+    sent = np.arange(len(got)) / (1 + ppm * 1e-6) - LEAD
+    t = sent / SR
     flight = np.linalg.norm(np.array(room.source) - np.array(room.mic) - track(room, t), axis=1) / SPEED * SR
-    want = channel._at(channel.oversampled(wave), np.arange(len(got)) - LEAD - flight)
+    want = channel.sample_at(channel.oversampled(wave), sent - flight)
     assert band_error_db(got, want) < -45
 
 

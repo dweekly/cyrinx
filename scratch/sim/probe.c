@@ -70,8 +70,8 @@ int sim_encode(uint32_t id, const uint8_t *payload, size_t n, float *out, size_t
     return status != CYRINX_STATUS_OK ? status : cyrinx_batch_encode_v2(&p, payload, n, out, cap, &r);
 }
 
-int sim_batch(uint32_t id, int receiver, double fraction, int force, const float *x, size_t n, uint8_t *payload,
-              size_t payload_cap, uint8_t *mask, size_t mask_cap, double *evm) {
+int sim_batch(uint32_t id, int receiver, double fraction, int force, const float *x, int channels, size_t n,
+              uint8_t *payload, size_t payload_cap, uint8_t *mask, size_t mask_cap, double *evm) {
     cyrinx_profile_v2_t p;
     cyrinx_batch_result_t r;
     cyrinx_batch_input_t in;
@@ -82,10 +82,13 @@ int sim_batch(uint32_t id, int receiver, double fraction, int force, const float
     memset(&in, 0, sizeof in);
     in.struct_size = CYRINX_BATCH_INPUT_V1_SIZE;
     in.abi_version = CYRINX_BATCH_INPUT_ABI_VERSION;
-    in.channel_count = 1;
-    in.channels[0].samples = x;
-    in.channels[0].sample_count = n;
-    in.channels[0].stride = 1;
+    in.channel_count = (uint32_t)channels;
+    for (int c = 0; c < channels; ++c) { /* x holds one microphone after the other */
+        in.channels[c].samples = x + (size_t)c * n;
+        in.channels[c].sample_count = n;
+        in.channels[c].stride = 1;
+        in.channels[c].role = c == 0 ? CYRINX_BATCH_ROLE_PRIMARY : CYRINX_BATCH_ROLE_SECONDARY;
+    }
     sim_fraction = fraction, sim_force = force, sim_log_count = 0;
     status = cyrinx_batch_decode_v2(&p, &in, payload, payload_cap, mask, mask_cap, &r);
     sim_force = -1;

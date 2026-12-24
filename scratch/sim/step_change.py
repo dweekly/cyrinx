@@ -29,7 +29,7 @@ def capture(wave, at, mm, gain, seed=1, delay=480.0, snr_db=30.0):
     n = LEAD + len(wave) + TAIL + 600
     since, fine = np.arange(n) - LEAD, channel.oversampled(wave)
     moved = delay + mm / 1000 / SPEED * SR * np.clip((since - at) / RAMP, 0, 1)
-    x = channel._at(fine, since) + gain * channel._at(fine, since - moved)
+    x = channel.sample_at(fine, since) + gain * channel.sample_at(fine, since - moved)
     power = np.mean(x[LEAD:LEAD + len(wave)] ** 2)
     x += np.random.default_rng([18, seed]).normal(size=n) * np.sqrt(power) * 10 ** (-snr_db / 20)
     return (x * 0.5 / np.max(np.abs(x))).astype(np.float32)

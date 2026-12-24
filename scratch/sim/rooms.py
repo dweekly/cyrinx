@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from channel import LEAD, SPEED, SR, TAIL
+from channel import LEAD, SPEED, SR, TAIL, resample
 
 EARLY = 0.025          # seconds of reflections taken from the image sources
 TAIL_RATE = 4000       # later arrivals per second
@@ -187,7 +187,7 @@ def render(wave, room, response=None):
             if b > a:
                 dry[a:b] += fade * _filter(padded, response.at(spot), longest + early + a, b - a)
     if room.ppm:
-        dry = np.interp(np.arange(n) / (1 + room.ppm * 1e-6), np.arange(n), dry)
+        dry = resample(dry, room.ppm)
     first = LEAD + int(response.arrivals(np.zeros(3))[0].min())
     level = np.sqrt(band_power(dry[first:first + len(wave)])) * 10 ** (-room.snr_db / 20)
     out = dry + level * noise(room.noise, n, _rng(room, 33))

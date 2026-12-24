@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 
 import replay
+from channel import resample
 from core import core
-from replay import SR, WORKS, links, predict, stretch, sweep
+from replay import SR, WORKS, links, predict, sweep
 
 GAP = 12000
 PPM = 28.0
@@ -34,7 +35,7 @@ def folder(tmp_path_factory):
     chunks = {"chunk0": np.stack([mono, mono], 1), "chunk1": sweeps}
     np.savez(where / "tx-mac.npz", **{k: v.astype(np.float32) for k, v in chunks.items()})
     sent = np.concatenate([np.zeros(IDLE * SR + 777), mono, np.zeros(SR), sweeps.mean(axis=1), np.zeros(2 * SR)])
-    heard = stretch(np.convolve(sent, true_response()), PPM)
+    heard = resample(np.convolve(sent, true_response()), PPM)
     heard += 1e-3 * np.random.default_rng(1).normal(size=len(heard))
     np.stack([heard * 32767, heard * 32767], 1).astype("<i2").tofile(where / "seg-mac.rx-pixel.pcm")
     segment = dict(tx="mac", receivers=["pixel"], idle_s=IDLE, chunks=[
@@ -47,7 +48,8 @@ def folder(tmp_path_factory):
 def test_the_path_and_the_clock_are_recovered(folder):
     link = next(links(folder))
     assert link["ppm"] == pytest.approx(PPM, abs=1.0)
-    h, want = link["h"], true_response()
+    h, want = link["h"][:, 0], true_response()
+    assert link["h"].shape[1] == 2
     peak = int(np.argmax(np.abs(h)))
     assert peak == pytest.approx(replay.BEFORE, abs=1)
     for echo in (100, 580, 1500):
@@ -61,6 +63,7 @@ def test_the_prediction_has_the_level_of_the_recording(folder):
     frame = link["frames"][1]
     real = link["heard"][frame["start"]:frame["start"] + len(frame["wave"])]
     guess = predict(link, frame["wave"], 0)[replay.LEAD:replay.LEAD + len(frame["wave"])]
+    assert guess.shape == real.shape == (len(frame["wave"]), 2)
     assert 20 * np.log10(np.std(guess) / np.std(real)) == pytest.approx(0, abs=0.5)
 
 
@@ -68,6 +71,6 @@ def test_simulated_and_recorded_frames_agree(folder, tmp_path):
     out = tmp_path / "rows.jsonl"
     replay.check(folder, out)
     rows = [json.loads(line) for line in out.read_text().splitlines()[1:]]
-    assert len(rows) == 4 and all(r["evidence_class"] == "simulated:measured-channel" for r in rows)
+    assert len(rows) == 6 and all(r["evidence_class"] == "simulated:measured-channel" for r in rows)
     for r in rows:
         assert r["real"] == r["blocks"] and np.mean(r["simulated"]) >= WORKS * r["blocks"]
