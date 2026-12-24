@@ -198,7 +198,7 @@ extension CyrinxLinkHostileTests {
             return first.map { pair.b.rendered.count > $0 + size + 4_800 } ?? false
         }
         let start = try #require(first)
-        let profile = try #require(CyrinxDeskProfileTests.deskProfile(14))
+        let profile = try #require(C3V2.registered(14))
         let window = Array(pair.b.rendered[max(0, start - 2_400)..<(start + size + 4_800)])
         let decision = try #require(SRX.batch(profile, primary: window, secondary: nil))
         try #require(decision.mask.first == 1)
@@ -209,7 +209,7 @@ extension CyrinxLinkHostileTests {
     /// A frame of a third station, without silence around it.
     private func foreignFrame(profile id: UInt32, gain: Float) -> [Float] {
         let payload = linkTestPayload(linkProfileSizes(id).payloadBytes, seed: 99)
-        guard let profile = CyrinxDeskProfileTests.deskProfile(id) else { return [] }
+        guard let profile = C3V2.registered(id) else { return [] }
         return C3V2.encode(profile, payload: payload)?.map { $0 * gain } ?? []
     }
 }

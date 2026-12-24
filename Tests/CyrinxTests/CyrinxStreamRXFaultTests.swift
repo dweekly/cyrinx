@@ -236,7 +236,7 @@ extension CyrinxStreamRXFaultTests {
             .appendingPathComponent("Fixtures/conformance/registered-13-clock-offset.f32")
         let data = try Data(contentsOf: url)
         let samples = Array(data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }.prefix(204_243))
-        let profile = try #require(CyrinxDeskProfileTests.deskProfile(13))
+        let profile = try #require(C3V2.registered(13))
         let reference = try #require(SRX.batch(profile, primary: samples, secondary: nil))
         #expect(reference.blocksOk == UInt32(reference.mask.count))
         let capture = SRX.Capture(
