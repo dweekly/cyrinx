@@ -28,13 +28,15 @@ public final class JoinedLinkPair: @unchecked Sendable {
     /// Simulated seconds so far.
     public var simulatedSeconds: Double { lock.withLock { Double(position) / 48_000 } }
 
-    public init(seed: UInt64 = 1) throws(CLinkPortError) {
+    public init(seed: UInt64 = 1, a profilesA: ChatLinkProfiles = .mac, b profilesB: ChatLinkProfiles = .phone)
+        throws(CLinkPortError)
+    {
         let seedA = seed &* 2 &+ 1
         let seedB = seedA &+ 1 == 0 ? 2 : seedA &+ 1
         a = try CLinkPort(
-            config: CLinkPort.chatConfig(txProfile: 12, rxProfile: 14, channels: 1, seed: seedA))
+            config: CLinkPort.chatConfig(profiles: profilesA, channels: 1, seed: seedA))
         b = try CLinkPort(
-            config: CLinkPort.chatConfig(txProfile: 14, rxProfile: 12, channels: 1, seed: seedB))
+            config: CLinkPort.chatConfig(profiles: profilesB, channels: 1, seed: seedB))
         noise = seed
         a.onShutdown { [weak self] in self?.detach(0) }
         b.onShutdown { [weak self] in self?.detach(1) }

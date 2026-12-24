@@ -39,17 +39,19 @@ static link_handle_t *from(jlong ptr) {
 }
 
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkCreate(
-    JNIEnv *env, jclass cls, jint bearer, jint tx_profile, jint rx_profile, jint channels, jint geometry,
+    JNIEnv *env, jclass cls, jint bearer, jint tx_profile, jint rx_profile, jint second_rx_profile,
+    jint channels, jint geometry,
     jlong seed, jint max_message, jlongArray out_handle) {
     (void)cls;
     if (!out_handle || (*env)->GetArrayLength(env, out_handle) < 1 || tx_profile < 0 || rx_profile < 0 ||
-        channels < 1 || channels > 2 || max_message <= 0 || bearer < 0 || geometry < 0 || seed == 0)
+        second_rx_profile < 0 || channels < 1 || channels > 2 || max_message <= 0 || bearer < 0 || geometry < 0 || seed == 0)
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     cyrinx_link_config_t config;
     cyrinx_link_config_init(&config);
     config.bearer = (uint32_t)bearer;
     config.tx_profile_id = (uint32_t)tx_profile;
     config.rx_profile_id = (uint32_t)rx_profile;
+    config.second_rx_profile_id = (uint32_t)second_rx_profile;
     config.channel_count = (uint32_t)channels;
     if (geometry > 0)
         config.control_geometry = (uint32_t)geometry;
