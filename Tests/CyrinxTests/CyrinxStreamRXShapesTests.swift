@@ -20,11 +20,17 @@ import Testing
         var at: Int
     }
 
+    struct Listened {
+        var frames: [Heard] = []
+        var awaiting: [Int] = []
+        var snapshot = cyrinx_stream_rx_snapshot_t()
+    }
+
     /// Pushes `air` 480 samples at a time and collects frames, and the sample counts at which one was
     /// awaited.
-    static func listen(_ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil) throws -> (
-        frames: [Heard], awaiting: [Int], snapshot: cyrinx_stream_rx_snapshot_t
-    ) {
+    static func listen(_ profiles: [cyrinx_profile_v2_t], _ air: [Float], gapAt: Int? = nil) throws
+        -> Listened
+    {
         var config = SRX.config(channels: 1)
         var handle: OpaquePointer?
         let status = cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
@@ -71,7 +77,7 @@ import Testing
                         payload: Array(payload.prefix(Int(event.payload_bytes))), at: position))
             }
         }
-        return (frames, awaiting, snapshot)
+        return Listened(frames: frames, awaiting: awaiting, snapshot: snapshot)
     }
 
     struct Sent {
@@ -120,10 +126,10 @@ import Testing
         var air = clean
         let delay = 5_200
         for i in stride(from: air.count - 1, through: delay, by: -1) { air[i] += 0.35 * air[i - delay] }
-        let (frames, awaiting, snapshot) = try Self.listen(profiles, air)
-        #expect(frames.map(\.payload) == sent.map(\.payload))
-        #expect(snapshot.suppressed_candidates + snapshot.suppressed_duplicates > 0)
-        let last = try #require(awaiting.last)
+        let heard = try Self.listen(profiles, air)
+        #expect(heard.frames.map(\.payload) == sent.map(\.payload))
+        #expect(heard.snapshot.suppressed_candidates + heard.snapshot.suppressed_duplicates > 0)
+        let last = try #require(heard.awaiting.last)
         let wait = 20_480  // until where profile 14's next guard interval would have been repeated
         #expect(last <= sent[0].end + delay + wait + 480)
     }
@@ -162,10 +168,11 @@ import Testing
         let (clean, sent) = try Self.air(profiles, order: [1, 1], silence: 0)
         var air = clean
         for i in (sent[0].start + Int(CYRINX_BULK_CHIRP_LEN))..<sent[0].end { air[i] = 0 }
-        let (frames, _, snapshot) = try Self.listen(profiles, air, gapAt: sent[1].end + 512)
+        let heard = try Self.listen(profiles, air, gapAt: sent[1].end + 512)
+        let frames = heard.frames
         #expect(frames.map(\.payload) == [sent[1].payload])
         #expect(frames.first?.start == sent[1].start)
-        #expect(snapshot.declared_gaps == 1)
+        #expect(heard.snapshot.declared_gaps == 1)
     }
 
     /// A sender may stop a frame early and start another. The new one starts inside the first one's span,
