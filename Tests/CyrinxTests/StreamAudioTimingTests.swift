@@ -2,7 +2,6 @@ import CCyrinx
 import CCyrinxAudioBridge
 import Foundation
 import Testing
-import os
 
 @testable import Cyrinx
 
@@ -133,7 +132,7 @@ import os
         let address = Int(bitPattern: pump.bridge)
         let done = Atomicish()
         // The number of render calls in the latest anchor the reader has read.
-        let seen = OSAllocatedUnfairLock(initialState: UInt64(0))
+        let seen = LatestCount()
         async let writer: Void = Fixture.onAudioThread {
             let bridge = OpaquePointer(bitPattern: address)!
             let buffer = UnsafeMutablePointer<Float>.allocate(capacity: 1_000)
@@ -151,7 +150,7 @@ import os
                 calls += 1
                 // Now and then, wait until the reader has seen this call's anchor, so reads fall
                 // among the writes whatever the scheduler does.
-                if calls % 1_000 == 1 { while seen.withLock({ $0 }) < UInt64(calls) {} }
+                if calls % 1_000 == 1 { while seen.get() < UInt64(calls) {} }
             }
             done.set()
         }
@@ -167,7 +166,7 @@ import os
                     torn += 1
                 }
                 reads += 1
-                seen.withLock { $0 = r.calls }
+                seen.set(r.calls)
                 if positions.count < 64 { positions.insert(r.position) }
             }
         }

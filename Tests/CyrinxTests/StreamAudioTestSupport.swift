@@ -232,6 +232,13 @@ final class OutputBox: Sendable {
     func get() -> [[Float]] { lock.withLock { $0 } }
 }
 
+/// A count one thread updates and another polls.
+final class LatestCount: Sendable {
+    private let count = OSAllocatedUnfairLock(initialState: UInt64(0))
+    func set(_ value: UInt64) { count.withLock { $0 = value } }
+    func get() -> UInt64 { count.withLock { $0 } }
+}
+
 /// A flag one thread sets once and another polls.
 final class Atomicish: Sendable {
     private let flag = OSAllocatedUnfairLock(initialState: false)
