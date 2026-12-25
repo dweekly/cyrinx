@@ -1388,21 +1388,50 @@ static int srx_keeps_time(const cyrinx_stream_rx_t *rx, const srx_located *frame
     return inside > 0.0 && outside <= SRX_OUTSIDE_SHARE * inside;
 }
 
+/* What the audio up to `end` shows of a frame being tried as shape `index`, when longer ones are left: whose
+ * guard intervals are where that shape has them. */
+typedef enum srx_kind {
+    SRX_KIND_OPEN,  /* nothing sure: both this shape and a longer one, or neither */
+    SRX_KIND_THIS,  /* this shape and no longer one */
+    SRX_KIND_LONGER /* a longer shape and not this one */
+} srx_kind;
+
+static srx_kind srx_tell_kind(const cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index,
+                              uint64_t end) {
+    int longer = 0;
+    for (uint32_t i = index + 1; i < rx->shape_count && !longer; ++i) {
+        longer = srx_keeps_time(rx, frame, &rx->shapes[i], end);
+    }
+    if (srx_keeps_time(rx, frame, &rx->shapes[index], end) == longer) {
+        return SRX_KIND_OPEN;
+    }
+    return longer ? SRX_KIND_LONGER : SRX_KIND_THIS;
+}
+
 /* Decode a located frame as shape `index` over [peak - LEAD, end) and queue the FRAME event. With
  * `follow` only the echo-following receiver is tried; otherwise the profile's own, and after it the
  * echo-following one if the shape asks for that and either some blocks were read, so that this is the right
  * shape, or there is no longer one to wait for and the guard intervals are where this shape has them.
- * *out_settled is 0, and nothing is queued, when no block is valid and either a longer shape is left to
- * try or, with `cut_short`, the audio ended before the frame's nominal length (only a CRC-valid block
- * proves a frame then). *out_valid is the number of valid blocks.
- * A status other than OK or ERR_DECODE (the decoder could not run, for example
- * for want of memory) is returned without queuing anything, so the caller can
- * retry the same frame. */
+ * A frame seen to be a longer shape is not tried as this one: the decoder would search for what is not there,
+ * which takes longer than reading a frame. One seen to be this shape does not wait for a longer one.
+ * *out_settled is 0, and nothing is queued, for the former, or when no block is valid and either a longer
+ * shape is left to try or, with `cut_short`, the audio ended before the frame's nominal length (only a
+ * CRC-valid block proves a frame then). *out_valid is the number of valid blocks. A status other than OK or
+ * ERR_DECODE (the decoder could not run, for example for want of memory) is returned without queuing
+ * anything, so the caller can retry the same frame. */
 static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index,
                                             int follow, uint64_t end, int cut_short, int *out_settled,
                                             uint32_t *out_valid) {
     *out_settled = 0;
     *out_valid = 0;
+    int last = index + 1 == rx->shape_count;
+    if (!last && !cut_short) {
+        const srx_kind kind = srx_tell_kind(rx, frame, index, end);
+        if (kind == SRX_KIND_LONGER && !follow) {
+            return CYRINX_STATUS_OK;
+        }
+        last = kind == SRX_KIND_THIS;
+    }
     uint64_t start = srx_window_start(rx, frame);
     uint32_t slot = 0;
     const srx_shape *shape = &rx->shapes[index];
@@ -1413,7 +1442,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     cyrinx_abi_status_t status = srx_run_decoder(rx, index, follow, start, end, slot, &result);
     const uint32_t own = result.blocks_ok;
     if (!follow && shape->follow && own < shape->n_blocks && !frame->quiet &&
-        !srx_inside_last(rx, frame->peak) && (own > 0 || index + 1 == rx->shape_count) &&
+        !srx_inside_last(rx, frame->peak) && (own > 0 || last) &&
         (own > 0 || srx_keeps_time(rx, frame, shape, end)) &&
         (status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE)) {
         status = srx_run_decoder(rx, index, 1, start, end, slot, &result);
@@ -1426,7 +1455,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     }
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
     *out_valid = valid;
-    if (valid == 0 && (follow || cut_short || index + 1 < rx->shape_count)) {
+    if (valid == 0 && (cut_short || !last)) {
         return CYRINX_STATUS_OK;
     }
     *out_settled = 1;

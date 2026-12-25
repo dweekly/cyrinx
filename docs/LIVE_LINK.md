@@ -205,6 +205,24 @@ frame"). One receiver reads both, with the same memory. When it finds the start 
 sound, the channel is held for the short one's length at first and then a little at a
 time, because the start does not say which of the two it is.
 
+**The dense data sound between phones.** Such a link listens for profile 16 as well, which
+has profile 14's band and length but 47 blocks where that has 11. A link that sends
+profile 14 sends what does not fit in one of those in profile 16, but only
+
+- to a peer that said it listens for the short sound. (Development builds that knew only the
+  short one say the same. To them the first dense sound is lost, and 14 follows);
+- while it hears the peer's control sounds at 16 dB or more (`effective_snr_db`). Below
+  that, a message starts in profile 14;
+- as long as it arrives: after a break, the rest of the message and the next one go in
+  profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+
+The sender measures the wrong direction: the listener's noise and the difference between the
+two devices' speakers are not in it. What limits the dense sound in a room is mostly the
+echo, and that is much the same both ways. SIMULATED, 57 dense sounds in random rooms: the two
+directions differed by 0.7 dB on average. Below 13 dB none of 17 arrived whole, from 18 dB on
+19 of 25 did, and a third in between. Devices as unlike as a Pixel 7a and a Moto G may differ more; that
+has not been measured.
+
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
 it (2,728 bytes), and for the rest of a message after its own sound brought little
