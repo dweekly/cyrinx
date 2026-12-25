@@ -111,8 +111,10 @@ Each CI step and its local equivalent, from the repository root:
 | android | Chat envelope oracle | `.venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test` |
 | android | Chat Gradle | `cd Apps/Chat/android && ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug` |
 | android | HIL Gradle | `cd Apps/HIL/android && ./gradlew --no-daemon testDebugUnitTest assembleDebug` |
+| android | Kotlin against the real C code: the message library and the chat's live link, two at a time | part of the two lines above. They build the JNI library for your computer first, with its C compiler |
 | android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
+| chatkit-swift | CyrinxChatApp and CyrinxChatLive on Linux, with stand-ins for Apple's CryptoKit and ImageIO | `swift test --package-path Apps/Chat/apple/CyrinxChatApp`, and the same with `CyrinxChatLive` |
 | chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
 | core-tests | The tests of the C core with every seed, on arm64 | `./scripts/test-package.sh` (needs the locales below; arm64 needs only `toolchain.sh shell swift`) |
 | core-sanitizers | The tests of the C core under the address sanitizer, with leak checks (arm64 on pull requests, x86_64 on `main`) | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |

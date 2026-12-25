@@ -39,6 +39,27 @@ class LiveChatRobustnessTest {
         assertEquals(listOf("a1", "a2", "b1"), received)
     }
 
+    @Test
+    fun aLinkThatFailsIsReportedOnceAfterTheMessagesItCanNoLongerSend() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        val id = client.send("hello")
+        // In the order of the C link: the message, the connection, then the link.
+        port.events += Script.outbound(port.sent[0].first, LinkCodes.TRANSFER_TERMINAL, outcome = 5, reason = 6)
+        port.events += Script.connection(LinkCodes.CONNECTION_FAILED, reason = 6)
+        port.events += Script.event(LinkCodes.EVENT_LIFECYCLE, state = LinkCodes.LIFECYCLE_FAILED)
+        client.pumpOnce()
+        assertTrue(runCatching { client.send("more") }.exceptionOrNull() is ChatTransportError)
+        client.stop()
+        assertEquals(1 to 1, port.stopCount to port.shutDownCount)
+        val why = LinkCodes.reasonName(6)
+        val events = allEvents(client).drop(4) // found, connecting, connected, queued
+        assertEquals(3, events.size)
+        assertEquals(id to ChatMessageDisplayStatus.Failed(why), (events[0] as ChatEvent.MessageStatusChanged).let { it.messageIdHex to it.status })
+        assertEquals(ChatConnectionState.Disconnected(why), (events[1] as ChatEvent.ConnectionChanged).state)
+        assertEquals(LinkCodes.sessionReasonName(0), (events[2] as ChatEvent.ClientFailed).reason)
+    }
+
     /** Its high sequence number would otherwise make the new connection's first messages stale. */
     @Test
     fun aMessageLeftOverFromAReplacedConnectionDoesNotMakeTheNewOnesLookStale() = runTest {

@@ -210,7 +210,7 @@ jobs:
           retention-days: 14
 
   chatkit-swift:
-    name: CyrinxChatKit on Linux (Swift Testing, strict concurrency)
+    name: The Apple chat apps' packages on Linux (Swift Testing)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -245,6 +245,16 @@ jobs:
           scripts/ci/step.sh chatkit-swift-test swift test --package-path Apps/Chat/CyrinxChatKit
           -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
           --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml
+      # The chat's screen logic and its live connection, two real links joined in memory included. Their
+      # manifests leave out what needs Apple's frameworks.
+      - name: swift test (CyrinxChatApp)
+        run: >-
+          scripts/ci/step.sh chatapp-swift-test swift test --package-path Apps/Chat/apple/CyrinxChatApp
+          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatapp.xml
+      - name: swift test (CyrinxChatLive)
+        run: >-
+          scripts/ci/step.sh chatlive-swift-test swift test --package-path Apps/Chat/apple/CyrinxChatLive
+          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatlive.xml
       # Read outcomes from Swift's own report (an explicit <skipped> element), not from how the
       # console happens to print test names.
       - name: No skipped or missing tests

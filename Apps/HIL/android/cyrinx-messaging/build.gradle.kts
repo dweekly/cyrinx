@@ -15,6 +15,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Tests with the real C code run in the unit tests and on a phone.
+    sourceSets {
+        getByName("test").kotlin.directories += "src/sharedTest/java"
+        getByName("androidTest").kotlin.directories += "src/sharedTest/java"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -36,4 +42,12 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
+}
+
+tasks.withType<Test>().configureEach {
+    // The C code and its JNI layer, built for this computer: cyrinx-audio/build.gradle.kts.
+    val library = project(":cyrinx-audio").layout.buildDirectory.dir("host-native/lib")
+    dependsOn(":cyrinx-audio:hostNative")
+    inputs.dir(library)
+    jvmArgs("-Djava.library.path=${library.get().asFile}", "-Xcheck:jni")
 }

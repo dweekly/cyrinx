@@ -64,3 +64,29 @@ kotlin {
 dependencies {
     testImplementation("junit:junit:4.13.2")
 }
+
+// The JNI library with the C core, for the computer that runs the unit tests. Without it nothing between
+// the Kotlin code and the C code would be tested before a phone runs it. Needs a C compiler, and cmake from
+// the Android SDK or the PATH. cyrinx-messaging and the chat app use it too.
+val hostNative = tasks.register<Exec>("hostNative") {
+    val source = file("src/main/cpp")
+    val build = layout.buildDirectory.dir("host-native").get().asFile
+    val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
+    inputs.dir(source)
+    inputs.dir(file("../../../../Sources/CCyrinx"))
+    outputs.dir(build.resolve("lib"))
+    environment("PATH", "$sdk/cmake/4.1.2/bin:${System.getenv("PATH")}")
+    commandLine(
+        "sh", "-c", "cmake -S \"\$1\" -B \"\$2\" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=\"\$2/lib\"" +
+            " -DCYRINX_JAVA_HOME=\"\$3\" && cmake --build \"\$2\" --parallel",
+        "sh", source, build, System.getProperty("java.home"),
+    )
+}
+
+tasks.withType<Test>().configureEach {
+    val library = layout.buildDirectory.dir("host-native/lib")
+    dependsOn(hostNative)
+    inputs.dir(library) // a change to the C code must rerun the tests
+    // The JVM's own check of every JNI call: a wrong one ends the run instead of passing by luck.
+    jvmArgs("-Djava.library.path=${library.get().asFile}", "-Xcheck:jni")
+}

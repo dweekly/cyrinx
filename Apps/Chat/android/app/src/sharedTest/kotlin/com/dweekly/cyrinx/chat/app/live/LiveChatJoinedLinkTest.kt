@@ -1,26 +1,24 @@
-package com.dweekly.cyrinx.chat.app
+package com.dweekly.cyrinx.chat.app.live
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dweekly.cyrinx.audio.LinkConfig
 import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.PcmEncoding
 import com.dweekly.cyrinx.chat.ChatConnectionState
 import com.dweekly.cyrinx.chat.ChatEvent
-import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
-import com.dweekly.cyrinx.chat.app.live.LiveLinkPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -30,11 +28,10 @@ import java.nio.ByteOrder
  * half amplitude, a 25 ms echo, itself, and a little noise) exchange a chat envelope each way with
  * receipts. Opens no microphone and no speaker. Simulation only, not over-the-air evidence.
  *
- *   adb shell am instrument -w -e class com.dweekly.cyrinx.chat.app.LiveChatJoinedLinkInstrumentedTest \
+ *   adb shell am instrument -w -e class com.dweekly.cyrinx.chat.app.live.LiveChatJoinedLinkTest \
  *       com.dweekly.cyrinx.chat.app.test/androidx.test.runner.AndroidJUnitRunner
  */
-@RunWith(AndroidJUnit4::class)
-class LiveChatJoinedLinkInstrumentedTest {
+class LiveChatJoinedLinkTest {
     private class End(val link: LiveLink) {
         val capture: ByteBuffer = ByteBuffer.allocateDirect(CHUNK * 4).order(ByteOrder.nativeOrder())
         val render: ByteBuffer = ByteBuffer.allocateDirect(CHUNK * 4).order(ByteOrder.nativeOrder())
@@ -122,16 +119,19 @@ class LiveChatJoinedLinkInstrumentedTest {
         }
         val da = clientA.diagnostics()
         val db = clientB.diagnostics()
-        // stop() keeps servicing until each link reports stopped; run the channel meanwhile.
-        val stopping = scope.async {
-            clientA.stop()
-            clientB.stop()
+        // One end stops. The channel runs on meanwhile, because the goodbye is a sound too: the other end hears
+        // it and then ends by itself.
+        val stopping = scope.async { clientA.stop() }
+        withTimeout(60_000) {
+            while (!stopping.isCompleted || clientB.connectionState == ChatConnectionState.Connected) {
+                step(position)
+                position += CHUNK
+                clientB.pumpOnce()
+                delay(2) // stop() serves its link in its own time: faster sound would leave it behind
+            }
         }
-        while (!stopping.isCompleted && position + CHUNK <= total) {
-            step(position)
-            position += CHUNK
-        }
-        stopping.await()
+        assertEquals(ChatConnectionState.Disconnected("remoteClose"), clientB.connectionState)
+        clientB.stop()
         assertEquals(listOf("delivered"), da.outbound.map { it.status })
         assertEquals(listOf("delivered"), db.outbound.map { it.status })
         assertEquals(da.outbound.map { it.envelopeSha256 }, db.inbound.map { it.envelopeSha256 })

@@ -19,7 +19,8 @@ import org.junit.Test
 
 /**
  * Two real C links through JNI, joined by perfect and silent air. SIMULATED: no microphone or speaker, and
- * it says nothing about real rooms. Needs a device or an emulator, for the native library.
+ * it says nothing about real rooms. The unit tests run it with the C code built for this computer; it also runs
+ * on a phone.
  */
 class SoundMessengerPairTest {
     /** Reads one messenger's events, and hands out the ones a test waits for. */
@@ -82,6 +83,23 @@ class SoundMessengerPairTest {
         assertEquals(Outcome.Delivered, atA.outcomes.receive())
         a.stop(goodbyeWithinSeconds = 0)
         assertEquals(Event.Stopped, atA.all.await().last())
+    }
+
+    @Test
+    fun aMessageGivenUpWhileAnotherPlaysIsNeverHeard() = joined { a, b, atA, atB ->
+        val toB = atA.connections.receive()
+        val (long, short) = ByteArray(3_000) { 7 } to "and this".toByteArray()
+        val first = a.send(long, toB)
+        val second = a.send("never mind".toByteArray(), toB)
+        a.cancel(second)
+        val third = a.send(short, toB)
+        repeat(3) { atA.outcomes.receive() }
+        assertArrayEquals(long, atB.messages.receive())
+        assertArrayEquals(short, atB.messages.receive())
+        listOf(async { a.stop(goodbyeWithinSeconds = 0) }, async { b.stop(goodbyeWithinSeconds = 0) }).awaitAll()
+        val ended = atA.all.await().filterIsInstance<Event.Sent>().associate { it.id to it.outcome }
+        assertEquals(mapOf(first to Outcome.Delivered, second to Outcome.Cancelled, third to Outcome.Delivered), ended)
+        assertEquals(2, atB.all.await().count { it is Event.Received })
     }
 
     @Test
