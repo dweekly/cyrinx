@@ -71,6 +71,8 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
 
     public func stop() -> Bool { cyrinx_link_stop(link, nil) == CYRINX_STATUS_OK }
 
+    public func disconnect() -> Bool { cyrinx_link_disconnect(link, nil) == CYRINX_STATUS_OK }
+
     public func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult {
         var command: UInt64 = 0
         let status = payload.withUnsafeBufferPointer {

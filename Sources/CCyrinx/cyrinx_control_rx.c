@@ -1259,6 +1259,11 @@ bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_
     return true;
 }
 
+bool cyrinx_internal_control_rx_clear(const cyrinx_control_rx_t *rx) {
+    return rx->state != CYRINX_CONTROL_RX_STATE_SEARCHING && rx->state != CYRINX_CONTROL_RX_STATE_REFINING &&
+           rx->detect_peak >= 2.0 * rx->threshold;
+}
+
 cyrinx_abi_status_t cyrinx_control_rx_snapshot(const cyrinx_control_rx_t *rx,
                                                cyrinx_control_rx_snapshot_t *out_snapshot) {
     if (rx == NULL || !cyrinx_abi_accepts(out_snapshot, CYRINX_CONTROL_RX_SNAPSHOT_V1_SIZE,

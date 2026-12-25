@@ -49,7 +49,7 @@ struct ChatPictureCodecTests {
 
     @Test("one turn of a phone and of a Mac hold exactly the planned parts")
     func partSizes() throws {
-        for (data, segments) in [(10_817, 44), (20_737, 84)] {
+        for (data, segments) in [(10_817, 44), (10_321, 42), (20_737, 84), (31_153, 126)] {
             var part = Self.part
             part.totalLength = 65_536
             part.data = Data(count: data)
