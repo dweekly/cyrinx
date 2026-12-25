@@ -3,30 +3,30 @@ import Testing
 
 private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
 
+/// A quiet connection, both ends idle.
+struct Quiet {
+    let link: MessageLink
+    let opener: Int
+    /// When the opener will next offer a turn, with nothing to say.
+    let offer: UInt64
+}
+
+func quietLink() throws -> Quiet {
+    let link = try flaggedLink(seed: 20, flags: CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)
+    try #require(link.establish())
+    let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
+    let opener = link.nodes[0].snapshot().connection.role == role ? 0 : 1
+    let offers = { link.air.frames.filter { wireType($0.bytes) == 4 }.map(\.start) }
+    let seen = offers().count
+    link.run(until: link.air.now + 60_000) { offers().count >= seen + 3 }
+    let last = Array(offers().suffix(2))
+    try #require(last.count == 2)
+    return Quiet(link: link, opener: opener, offer: last[1] + (last[1] - last[0]))
+}
+
 /// An endpoint that speaks up decides what to send once the sound it hears is over.
 @Suite struct CyrinxSessionListeningTests {
     private func parts(_ frame: VirtualAir.Frame) -> [UInt8] { bundleParts(frame.bytes).map(wireType) }
-
-    /// A quiet connection, both ends idle.
-    private struct Quiet {
-        let link: MessageLink
-        let opener: Int
-        /// When the opener will next offer a turn, with nothing to say.
-        let offer: UInt64
-    }
-
-    private func quietLink() throws -> Quiet {
-        let link = try flaggedLink(seed: 20, flags: CYRINX_SESSION_SPEAK_UP | CYRINX_SESSION_BUNDLE)
-        try #require(link.establish())
-        let role = UInt32(CYRINX_SESSION_ROLE_INITIATOR)
-        let opener = link.nodes[0].snapshot().connection.role == role ? 0 : 1
-        let offers = { link.air.frames.filter { wireType($0.bytes) == 4 }.map(\.start) }
-        let seen = offers().count
-        link.run(until: link.air.now + 60_000) { offers().count >= seen + 3 }
-        let last = Array(offers().suffix(2))
-        try #require(last.count == 2)
-        return Quiet(link: link, opener: opener, offer: last[1] + (last[1] - last[0]))
-    }
 
     /// Sound that `node` hears from now on for `airtime`, and that never turns into a frame.
     private func noise(_ link: MessageLink, _ node: Int, at tick: UInt64, _ airtime: UInt64) {

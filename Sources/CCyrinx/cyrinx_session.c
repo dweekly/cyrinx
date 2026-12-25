@@ -555,7 +555,8 @@ static void run_connection_timer(cyrinx_session_engine_t *session) {
 
 /* A frame the bearer decoded shows the channel was in use, ours or not.
  * Overdue timeouts apply before the frame is looked at. */
-static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
+/* `read`: a frame that has been read, so it is over. */
+static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime, bool read) {
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     uint64_t busy = airtime > session->lbt_guard_ticks ? airtime : session->lbt_guard_ticks;
     uint64_t until = session_add_ticks(
@@ -565,7 +566,7 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
         session->heard_in_tx = until;
     }
     session->greeted_by = 0;
-    session_connection_sound(session);
+    session_connection_sound(session, read);
     expire_peers(session);            /* an overdue peer is lost before it can be refreshed */
     run_connection_timer(session);    /* so is an overdue connection */
     session_transfer_expire(session); /* and an overdue reassembly; completion waits for the timer */
@@ -600,7 +601,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
-    channel_heard(session, input->arg0);
+    channel_heard(session, input->arg0, input->data_len != 0);
     /* Sound it cannot read yet, or the frame that sound turned out to be. */
     bool listened = session->sensed_until != 0;
     session_connection_sensed(session, input->data_len == 0 ? input->arg0 : 0);
@@ -647,7 +648,7 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
     if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return discard_stale(session); /* heard by another run's bearer */
     }
-    channel_heard(session, input->arg0);
+    channel_heard(session, input->arg0, true);
     bool listened = session->sensed_until != 0;
     session_connection_sensed(session, 0);
     session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,

@@ -187,8 +187,11 @@ typedef struct session_connection {
     uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
-    bool returned_idle;    /* responder: the last return said nothing is waiting */
-    bool data_turn;        /* initiator: this turn carried a transfer: grant a full lease at once */
+    uint64_t lent_at;      /* initiator: when the last grant had gone out */
+    uint64_t answered_at;  /* the first sound after that, 0 before it */
+    uint64_t peer_answers_in; /* initiator: about the longest this peer took to begin, 0 if unknown */
+    bool returned_idle;       /* responder: the last return said nothing is waiting */
+    bool data_turn;           /* initiator: this turn carried a transfer: grant a full lease at once */
 } session_connection_t;
 
 /* An association attempt's lifetime, the same for every endpoint: a
@@ -478,7 +481,7 @@ bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
 /* Something was heard on the channel, read or not (channel_heard). */
-void session_connection_sound(cyrinx_session_engine_t *session);
+void session_connection_sound(cyrinx_session_engine_t *session, bool read);
 /* `airtime` of sound still coming in that cannot be read yet, or 0: a frame was read. */
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime);
 /* What was heard has been read, or is over: plan what waited for that. */

@@ -629,6 +629,18 @@ static bool speaks_up(const cyrinx_session_engine_t *session) {
     return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
 }
 
+/* The turn lent came back. Remember the slowest answer, fading by an eighth of
+ * the difference with each quicker one. */
+static void learn_answer_time(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->lent_at == 0 || conn->answered_at <= conn->lent_at || session->msg.turn_bulk) {
+        return;
+    }
+    uint64_t took = conn->answered_at - conn->lent_at;
+    uint64_t known = conn->peer_answers_in;
+    conn->peer_answers_in = took >= known ? took : known - (known - took) / 8u;
+}
+
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
     session_connection_t *conn = &session->conn;
     /* Addressed: from the connection's peer, to us, under this association. */
@@ -693,6 +705,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         return;
     }
     session_connection_heard(session);
+    learn_answer_time(session);
     conn->turn = CYRINX_SESSION_TURN_LOCAL;
     conn->turn_began = session->now;
     conn->unanswered = 0;
@@ -1085,18 +1098,42 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     }
 }
 
+/* Initiator: how long after a turn was lent, or after a sound in it, silence means
+ * that something was lost. A quarter more than this peer takes to begin its answer,
+ * as far as that is known, so that a slow one is not talked over; between half the
+ * bound it promised and that bound. Longer the second time in a row, or after bulk frames, which
+ * take long to decode: until an answer would have been read. */
+static uint64_t silence(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    if (conn->unanswered > 0 || session->msg.turn_bulk) {
+        return session_answer_ticks(session);
+    }
+    uint64_t most = session->turn_latency_ticks;
+    uint64_t least = most / 2u;
+    uint64_t usual = conn->peer_answers_in + conn->peer_answers_in / 4u;
+    return usual == 0 || usual > most ? most : (usual < least ? least : usual);
+}
+
 /* Sound was heard, read or not. It may be the peer's: leave room for the rest of
  * its turn. For a responder, the peer's own frame, once read, then closes the
  * channel until the next return. */
-void session_connection_sound(cyrinx_session_engine_t *session) {
+void session_connection_sound(cyrinx_session_engine_t *session, bool read) {
     session_connection_t *conn = &session->conn;
+    if (conn->answered_at == 0) {
+        conn->answered_at = session->now;
+    }
     uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
     if (conn->floor_from != 0 && quiet > conn->floor_from) {
         conn->floor_from = quiet;
     }
     if (speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_REMOTE && conn->reclaim_at != UINT64_MAX &&
-        quiet > conn->reclaim_at) {
-        conn->reclaim_at = quiet < conn->reclaim_by ? quiet : conn->reclaim_by;
+        conn->reclaim_at < conn->reclaim_by) {
+        /* A frame that has been read is over. Any other sound may go on for as
+         * long as the host said. A peer with more to say then goes on as soon as
+         * it would have answered. */
+        uint64_t silent = session_add_ticks(read ? session->now : session->busy_until, silence(session));
+        silent = read || silent > conn->reclaim_at ? silent : conn->reclaim_at;
+        conn->reclaim_at = silent < conn->reclaim_by ? silent : conn->reclaim_by;
     }
 }
 
@@ -1330,15 +1367,13 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
         conn->reclaim_by = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
         conn->reclaim_at = conn->reclaim_by;
+        conn->lent_at = session->now;
+        conn->answered_at = 0;
         if (speaks_up(session)) {
             /* A responder begins to answer as soon as it has read the grant, so
-             * silence until then means that the grant or the answer was lost
-             * (session_connection_sound). Twice in a row, or after bulk frames,
-             * which take long to decode, wait until the answer would have been
-             * read: a slow peer must not be talked over each time. */
-            bool brief = conn->unanswered == 0 && !session->msg.turn_bulk;
-            uint64_t silent =
-                floor_after(session, brief ? session->turn_latency_ticks : session_answer_ticks(session));
+             * silence until then means that the grant or the answer was lost.
+             * Sound puts this off (session_connection_sound). */
+            uint64_t silent = floor_after(session, silence(session));
             conn->reclaim_at = silent < conn->reclaim_by ? silent : conn->reclaim_by;
         }
     } else if (message == SESSION_WIRE_CLOSE) {

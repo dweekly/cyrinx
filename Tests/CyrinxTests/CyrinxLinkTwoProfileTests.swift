@@ -537,7 +537,7 @@ struct CyrinxLinkTwoProfileListenerTests {
         #expect(disturbed < clean + 0.5)
     }
 
-    @Test("The opener sends a lost text again after three seconds without any sound of an answer")
+    @Test("The opener sends a lost text again soon, since the other side is known to answer quickly")
     func aLostTextGoesAgainSoon() throws {
         func receiptSeconds(lost: Bool) throws -> Double {
             let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
@@ -558,7 +558,7 @@ struct CyrinxLinkTwoProfileListenerTests {
         }
         let (clean, repeated) = (try receiptSeconds(lost: false), try receiptSeconds(lost: true))
         print("lost text: receipt after \(repeated) s, \(clean) s without the loss")
-        #expect(repeated > clean + 3 && repeated < clean + 4.5)
+        #expect(repeated > clean + 1.5 && repeated < clean + 3)
     }
 
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")

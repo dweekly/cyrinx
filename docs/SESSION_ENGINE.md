@@ -330,13 +330,19 @@ zero). Connection ids are unique within an epoch.
   endpoint silent as long as it lasts; the link timeout still applies.
 - **A lost grant or return.** Where this endpoint speaks up, an initiator also
   notices sooner that a turn it lent will not come back. A responder answers as
-  soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the
-  initiator takes the turn back, not after the whole lease. It waits one answer
-  time (`control_airtime_ticks` more) when that happens twice in a row, so that a
-  slow device is not talked over each time, and after bulk frames, which take
-  longer to decode. With the live link's settings that is 3.0 or 4.4 seconds.
-  Each sound it is told of, read or not, puts the moment off to one answer time
-  after that sound, if that is later, but never past the lease's own limit above.
+  soon as it has read the grant and the channel is quiet, so after some silence the
+  initiator takes the turn back, not after the whole lease. How much silence depends
+  on the peer: a quarter more than the time from the end of a grant to the first
+  sound of its answer, as measured on this connection, but at least half of
+  `turn_latency_ticks` and at most all of it, which is also the wait before anything
+  was measured. The slowest answer counts, and fades by an eighth of the difference
+  with each quicker one. The initiator waits one full answer time
+  (`turn_latency_ticks` and `control_airtime_ticks`) when the last turn went
+  unanswered too, so that a slow device is not talked over each time, and after bulk
+  frames, which take longer to decode. With the live link's settings that is 1.5 to
+  3.0 seconds, or 4.4. A sound it is told of puts the moment off until as long after
+  the sound ends, but never past the lease's own limit above. A frame that has been
+  read is over.
   So the host must report sound as soon as it senses it, as the live link does.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules
