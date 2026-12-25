@@ -164,6 +164,12 @@ data class ChatUiState(
             connection !is ChatConnectionState.Disconnected ||
                 (liveTransport && (messages.isNotEmpty() || pictureRows.isNotEmpty()))
 
+    /** Whether "back" first ends the chat and keeps it on the screen, rather than leave and lose it. Also after
+     * the other device ended it, while this one still listens. */
+    val leavingEndsChat: Boolean
+        get() =
+            connection !is ChatConnectionState.Disconnected || (liveTransport && showsConversation && !liveEnded)
+
     /** The devices to offer: none once the session has ended, because connecting could only fail. */
     val offeredPeers: List<ChatPeer>
         get() = if (liveEnded) emptyList() else peers

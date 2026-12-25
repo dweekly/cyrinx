@@ -70,7 +70,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
     SideEffect { view.keepScreenOn = keepScreenOn }
 
     // As the arrow does: end the chat, and keep the messages on the screen until the next "back".
-    BackHandler(enabled = isOpen) { viewModel.disconnect() }
+    BackHandler(enabled = uiState.leavingEndsChat) { viewModel.disconnect() }
 
     Scaffold(
         modifier = modifier,
@@ -78,7 +78,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
             TopAppBar(
                 title = { Text("Cyrinx Chat") },
                 navigationIcon = {
-                    if (isOpen) {
+                    if (uiState.leavingEndsChat) {
                         IconButton(onClick = { viewModel.disconnect() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "End this chat")
                         }

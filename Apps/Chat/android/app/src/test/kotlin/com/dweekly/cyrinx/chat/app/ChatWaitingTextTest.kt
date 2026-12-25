@@ -64,6 +64,18 @@ class ChatWaitingTextTest {
     }
 
     @Test
+    fun leavingFirstEndsAChatThatIsStillOnTheScreen() {
+        val running = ChatUiState(liveTransport = true, connection = ChatConnectionState.Connected)
+        assertTrue(running.leavingEndsChat)
+        assertTrue(live("remoteClose").copy(messages = listOf(message)).leavingEndsChat)
+        assertFalse(live("remoteClose").leavingEndsChat) // nothing to lose
+        assertFalse(live("userInitiated").copy(messages = listOf(message)).leavingEndsChat)
+        val failed = live("remoteClose").copy(messages = listOf(message), clientFailedReason = "audio")
+        assertFalse(failed.leavingEndsChat)
+        assertFalse(running.copy(liveTransport = false, connection = ChatConnectionState.Disconnected("stopped")).leavingEndsChat)
+    }
+
+    @Test
     fun theDemonstrationKeepsItsText() {
         val ended = live("stopped").copy(liveTransport = false)
         assertFalse(ended.liveEnded)

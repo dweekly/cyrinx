@@ -30,7 +30,10 @@ fun StartScreen(
     // The buttons are always in sight, also when large text fills the screen.
     Scaffold(
         bottomBar = {
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Column(
+                Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(onClick = onSound, enabled = soundSupported, modifier = Modifier.fillMaxWidth()) {
                     Text("Chat by sound")
                 }
