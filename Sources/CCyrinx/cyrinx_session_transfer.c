@@ -1394,6 +1394,12 @@ static bool from_peer(const cyrinx_session_engine_t *session, uint32_t associati
     return ((message_id & MESSAGE_FROM_INITIATOR) != 0) == peer_initiator;
 }
 
+bool session_transfer_from_peer(const cyrinx_session_engine_t *session, const uint8_t *block) {
+    session_block_t header;
+    return session_block_decode(block, &header) == SESSION_WIRE_DATA &&
+           from_peer(session, header.association, header.message_id);
+}
+
 /* A 15-bit message id at or up to 1,023 behind the newest one announced:
  * a repeat or a late copy of an earlier message. Anything else is newer, so
  * however many ids the receiver missed, the next message is never mistaken

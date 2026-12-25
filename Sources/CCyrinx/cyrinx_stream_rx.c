@@ -1945,20 +1945,14 @@ cyrinx_abi_status_t cyrinx_stream_rx_drain(cyrinx_stream_rx_t *rx, cyrinx_stream
     return CYRINX_STATUS_OK;
 }
 
-/* The earliest frame that is listed and not known to be part of another: the sound may still be arriving. */
-static int srx_awaits_longer(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
-    int found = 0;
+bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t index, uint64_t *out_start) {
     for (uint32_t i = 0; i < rx->waiting_count; ++i) {
-        if (rx->waiting[i].quiet != SRX_QUIET && (!found || rx->waiting[i].peak < *out_start)) {
+        if (rx->waiting[i].quiet != SRX_QUIET && index-- == 0) { /* else known to be part of another */
             *out_start = rx->waiting[i].peak;
-            found = 1;
+            return true;
         }
     }
-    return found;
-}
-
-bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
-    return srx_awaits_longer(rx, out_start) || srx_scan_candidate(rx, out_start);
+    return index == 0 && srx_scan_candidate(rx, out_start);
 }
 
 bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
@@ -2005,9 +1999,10 @@ cyrinx_abi_status_t cyrinx_stream_rx_snapshot(const cyrinx_stream_rx_t *rx,
     s.struct_size = out_snapshot->struct_size;
     s.abi_version = CYRINX_STREAM_RX_SNAPSHOT_ABI_VERSION;
     uint64_t awaited = 0;
-    s.acquisition_state = rx->state == CYRINX_STREAM_RX_STATE_SEARCHING && srx_awaits_longer(rx, &awaited)
-                              ? CYRINX_STREAM_RX_STATE_FRAME_PENDING
-                              : rx->state;
+    s.acquisition_state =
+        rx->state == CYRINX_STREAM_RX_STATE_SEARCHING && cyrinx_internal_stream_rx_candidate(rx, 0, &awaited)
+            ? CYRINX_STREAM_RX_STATE_FRAME_PENDING
+            : rx->state;
     s.reacquiring = rx->reacquiring;
     s.channel_count = rx->channels;
     s.generation = rx->generation;
