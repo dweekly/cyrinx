@@ -289,7 +289,7 @@ signal: of 40 texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and
 without (SIMULATED). A short frame is read later this way, because the receiver
 first waits for the longest class it tries: up to 0.5 s for a beacon with the text
 classes on. If the recording has a gap before that length has passed, there is no
-second attempt. A sound that starts within up to 40 ms of the end of one read this
+second attempt. A sound that starts within some 50 ms of the end of one read this
 way can be missed if the first sound's loudest path was an echo more than 10 ms
 late. The receiver has the same fault after a sound the first attempt reads
 (SIMULATED). How far a phone is taken to have moved by each symbol was measured on
