@@ -1,5 +1,8 @@
 # Bulk-PHY golden vectors
 
+These files hold known inputs and the exact or nearly exact outputs that every version of the fast modem (C,
+Swift, Kotlin) must reproduce. The tests compare against them, so that the versions cannot drift apart.
+
 Fresh as of 2026-11-22. The cross-implementation **contract** for the wideband
 bulk PHY (docs/PUBLICATION.md PR 1.1). The Python modem
 (`scratch/hw20k/modem.py`) is the semantic oracle; the portable-C core and the
