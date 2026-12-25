@@ -85,7 +85,6 @@ typedef struct session_messages {
     bool sturdy;                            /* the host's own frames bring too little: no more of them */
     uint32_t own_frames;                    /* the host's own frames sent since that was last judged, */
     uint32_t judged_acked;                  /* and the segments confirmed by then */
-    bool judge;                             /* an acknowledgement since says what those frames brought */
     uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */

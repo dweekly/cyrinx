@@ -174,7 +174,6 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->sturdy = false;
     msg->own_frames = 0;
     msg->judged_acked = 0;
-    msg->judge = false;
     memset(msg->acked, 0, sizeof(msg->acked));
     memset(msg->owed, 0, sizeof(msg->owed));
     msg->repair_next = 0;
@@ -449,10 +448,11 @@ static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const trans
 }
 
 /* Once an acknowledgement says what the host's own frames brought: less than as many sturdy ones would have,
- * and the rest goes in those, if the rounds left can carry it. */
+ * and the rest goes in those, if the rounds left can carry it. It need not prove the loss: one that was
+ * composed too early only makes the rest slower. */
 static void judge_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
     session_messages_t *msg = &session->msg;
-    if (!msg->judge || msg->own_frames == 0) {
+    if (!msg->ack_seen || msg->own_frames == 0) {
         return;
     }
     const uint32_t acked = bit_count(msg->acked);
@@ -462,7 +462,6 @@ static void judge_frames(cyrinx_session_engine_t *session, const transfer_t *tra
                                   transfer->segments - acked <= room);
     msg->own_frames = 0;
     msg->judged_acked = acked;
-    msg->judge = false;
 }
 
 /* Segments sent that no acknowledgement confirmed. */
@@ -1593,9 +1592,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         }
     }
     session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
-    const bool early = (ack->flags & SESSION_ACK_EARLY) != 0;
-    bool proof = !early && composed_after_data(session);
-    msg->judge = msg->judge || early || proof;
+    bool proof = (ack->flags & SESSION_ACK_EARLY) == 0 && composed_after_data(session);
     msg->loss_proven = msg->loss_proven || (gap && proof);
     msg->acks_conflicting += conflict ? 1u : 0u;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {

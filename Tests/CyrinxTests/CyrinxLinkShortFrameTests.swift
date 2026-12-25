@@ -23,10 +23,12 @@ struct CyrinxLinkShortFrameTests {
             seed: 5,
             configureA: {
                 ControlSound.byDefault.apply(&$0)
+                $0.max_message_bytes = 8_192
                 if !toMac { ($0.tx_profile_id, $0.rx_profile_id) = (14, 14) }
             },
             configureB: {
                 ControlSound.byDefault.apply(&$0)
+                $0.max_message_bytes = 8_192
                 if !toMac { $0.rx_profile_id = 14 }
                 $0.second_rx_profile_id = secondRx
             })
@@ -110,9 +112,11 @@ struct CyrinxLinkShortFrameTests {
     @Test("A Mac sends in the phones' sound what fits in one, to a device that listens for both")
     func aMacsSmallMessage() throws {
         let small = try send(2_500, from: 0, toMac: true, secondRx: 14)
-        #expect(small.arrived && small.data.count == 1 && Self.sturdy.contains(small.data[0]), "\(small.data)")
-        let photo = try send(9_000, from: 0, toMac: true, secondRx: 14)
-        #expect(photo.arrived && photo.data.count == 1 && Self.dense.contains(photo.data[0]), "\(photo.data)")
+        #expect(
+            small.arrived && small.data.count == 1 && Self.sturdy.contains(small.data[0]), "\(small.data)")
+        let photo = try send(5_000, from: 0, toMac: true, secondRx: 14)
+        #expect(
+            photo.arrived && photo.data.count == 1 && Self.dense.contains(photo.data[0]), "\(photo.data)")
     }
 
     @Test("A Mac's sound that brought nothing is followed by the phones' sound, to such a device only")
