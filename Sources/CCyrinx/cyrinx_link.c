@@ -142,7 +142,7 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  * about equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first
  * is this one. In 22 simulated rooms, 68 of the 77 sounds these limits allow arrived with most of their
  * blocks, and 17 of the 54 others. With 15 and 0.6 dB it was 49 of 52, but a phone lying still in a garage,
- * whose measurement wavered by up to 0.9 dB, never sent one. */
+ * which heard the other at 14.5 to 15.2 dB, seldom sent one, though every one it sent since arrived whole. */
 #define FAST_FROM_DB 14.0
 #define FAST_STEADY_DB 1.5
 #define FAST_HEARD 4u

@@ -236,8 +236,11 @@ echo, and that is much the same both ways: in simulated rooms the directions dif
 68 of the 77 that these rules allow arrived with most of their blocks, and 17 of the 54 others.
 Until December 25, 2026 the limits were 15 and 0.6 dB, which allowed 52, of which 49 arrived. REAL, a Pixel
 7a and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
-about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel,
-which with the old limits chose the slower sound for all 20 long sounds of a later trial.
+about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel.
+In later trials there the Pixel heard the Moto G at 14.5 to 15.1 dB, wavering by at most 0.7 dB, so with the old
+limits it chose the dense sound in 1 of 7 connections. With the new ones both phones chose it in 7 of 7, no long
+sound was damaged, and pictures from the Pixel were confirmed sooner: 5,078 bytes after 9.4 to 9.5 s (before
+9.5 to 17.0), 21,318 bytes after 17.6 and 17.7 s (before 44.8). Two phones in one place, no more than that.
 SIMULATED in 46 rooms, sending to confirmed with the old and the new limits: 10,800 bytes between still phones
 14.1 and 13.5 s on average (7 of 92 faster, 1 slower), between held ones 19.4 and 19.0 s (10 faster,
 8 slower, those by about 7 s); 5,000 bytes 8.6 and 8.3 s, and 10.7 and 10.1 s.
