@@ -332,6 +332,7 @@ void session_connection_heard(cyrinx_session_engine_t *session) {
     session->peer_heard++;
     conn->last_heard = session->now;
     conn->floor_from = 0;
+    conn->unread = false;
     conn->speak_ups = 0;
     /* The peer does not beacon while connected: keep its observation alive. */
     session_peer_t *peer = session_find_peer(session, conn->peer_wire_id);
@@ -622,6 +623,11 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     session_transfer_turn_started(session);
 }
 
+/* The turn number before this one: 0 is never used (lend_turn). */
+static uint8_t sequence_before(uint8_t sequence) {
+    return sequence == 1u ? UINT8_MAX : (uint8_t)(sequence - 1u);
+}
+
 /* Serial-number comparison of 8-bit grant sequences. */
 static bool sequence_newer(uint8_t candidate, uint8_t current) {
     return (int8_t)(uint8_t)(candidate - current) > 0;
@@ -655,6 +661,9 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             session->turn_rejected++; /* a return is never ours to receive; a grant is used once */
             return;
         }
+        if (conn->speak_ups > 0) {
+            session_transfer_broken(session); /* what we said without a turn got no answer but this */
+        }
         session_connection_heard(session);
         uint64_t first = session_add_ticks(session->now, first_moment(session));
         /* The initiator missed that this turn was in use, and lends it anew: go on where we are. */
@@ -676,6 +685,16 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             /* It came with a receipt: the application's next message may follow at once. */
             conn->hold_until = session_transfer_settled(session) ? first : conn->hold_until;
         }
+        return;
+    }
+    if (turn->type == SESSION_WIRE_RETURN && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
+        session->follows_ticks != 0 && speaks_up(session) && (turn->arg & SESSION_RETURN_PENDING) != 0 &&
+        turn->sequence == sequence_before(conn->turn_sequence)) {
+        /* It could not read the frame that lent it this turn (session_connection_unread), or this is an old
+         * copy: then its answer begins now. So only wait less for one. */
+        const uint64_t silent = session_add_ticks(session->now, session->follows_ticks);
+        session_transfer_broken(session);
+        conn->reclaim_at = silent < conn->reclaim_at ? silent : conn->reclaim_at;
         return;
     }
     /* Initiator: only a return of the grant in force counts. */
@@ -1136,6 +1155,23 @@ void session_connection_frame_read(cyrinx_session_engine_t *session, bool more) 
     }
 }
 
+void session_connection_unread(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->state != CYRINX_SESSION_CONNECTION_ACTIVE || !conn->peer_reads_short || !speaks_up(session)) {
+        return;
+    }
+    const uint64_t due = session_add_ticks(session->now, session->follows_ticks);
+    if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
+        if (conn->turn == CYRINX_SESSION_TURN_LOCAL && due < conn->next_poll_at) {
+            conn->next_poll_at = due;
+        }
+    } else if (conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->speak_ups < MAX_SPEAK_UPS) {
+        conn->unread = true;
+        conn->floor_from = due;
+        conn->puts = 0;
+    }
+}
+
 static void pump_initiator(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->turn != CYRINX_SESSION_TURN_LOCAL || session->now < session_connection_held_until(conn)) {
@@ -1270,7 +1306,7 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
     return conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
            conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->floor_from != 0 &&
            session->now >= conn->floor_from && !conn->close_pending && session->tx_token == 0 &&
-           session_transfer_pending(session);
+           (session_transfer_pending(session) || conn->unread);
 }
 
 /* The same for ending the connection: CLOSE needs no answer, and waiting for the
@@ -1300,7 +1336,7 @@ static uint64_t floor_after(cyrinx_session_engine_t *session, uint64_t wait) {
 static void take_floor(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     uint64_t airtime = 0;
-    if (!floor_open(session) || !session_transfer_floor_first(session, &airtime)) {
+    if (!floor_open(session) || conn->unread || !session_transfer_floor_first(session, &airtime)) {
         return;
     }
     conn->floor_from = 0; /* set again when this has gone out */
@@ -1315,6 +1351,7 @@ static void take_floor(cyrinx_session_engine_t *session) {
 static void ask_for_turn(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     conn->floor_from = 0;
+    conn->unread = false;
     conn->speak_ups++;
     conn->returned_idle = false;
     /* The last lease is long over: this has a latest start of its own. */
@@ -1357,7 +1394,7 @@ static void pump_responder(cyrinx_session_engine_t *session) {
             return;
         }
         uint64_t airtime = 0;
-        if (floor_open(session) && !session_transfer_floor_first(session, &airtime)) {
+        if (floor_open(session) && (conn->unread || !session_transfer_floor_first(session, &airtime))) {
             ask_for_turn(session);
         }
         return;
@@ -1654,7 +1691,7 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     }
     deadline = earliest(deadline, act);
     if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->floor_from != 0 && idle &&
-        !conn->close_pending && session_transfer_pending(session)) {
+        !conn->close_pending && (session_transfer_pending(session) || conn->unread)) {
         deadline = earliest(deadline, conn->floor_from);
     }
     if (floor_open_to_close(session) && idle) {

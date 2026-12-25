@@ -181,6 +181,7 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->short_sent = false;
     msg->short_lost = false;
     msg->sturdy = false;
+    msg->broken = false;
     start_judging(msg);
     memset(msg->acked, 0, sizeof(msg->acked));
     memset(msg->owed, 0, sizeof(msg->owed));
@@ -455,6 +456,12 @@ static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const trans
     return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
 }
 
+/* Whether `rounds` rounds carry so many segments in sturdy frames, so that one of them may be lost. */
+static bool sturdy_carries(const cyrinx_session_engine_t *session, uint32_t segments, uint32_t rounds) {
+    return rounds > 1u &&
+           segments <= (uint64_t)(rounds - 1u) * frames_per_round(session) * session->sturdy_blocks;
+}
+
 /* A new message goes in sturdy frames from the start if the host prefers that or its own ones broke lately,
  * provided the rounds suffice for it with one to spare. */
 static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
@@ -467,8 +474,7 @@ static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *tr
         }
         session->conn.own_skip--;
     }
-    session->msg.sturdy = transfer->segments <= (uint64_t)(session->max_rounds - 1u) *
-                                                    frames_per_round(session) * session->sturdy_blocks;
+    session->msg.sturdy = sturdy_carries(session, transfer->segments, session->max_rounds);
 }
 
 /* The host's own frames brought a message through, or broke. After a break the next message goes without
@@ -622,8 +628,11 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         }
         /* The same for the last few blocks of a longer message: a short frame lasts no longer than
          * the answer to an announcement alone would take. */
+        const bool broken = msg->broken && !msg->ack_seen;
+        msg->broken = false;
+        msg->tail = transfer->rounds == 0 || broken;
         msg->unasked = reliable && !msg->ack_seen && plan_empty(msg) &&
-                       fits_short_frame(session, transfer, unconfirmed(msg, transfer->segments));
+                       (broken || fits_short_frame(session, transfer, unconfirmed(msg, transfer->segments)));
         if (msg->unasked) {
             plan_repairs(msg, msg->sent, transfer->segments, &room);
         }
@@ -715,6 +724,22 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session) {
         }
     }
     return false;
+}
+
+void session_transfer_broken(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
+    const transfer_t *transfer = find_transfer(session, msg->head);
+    if (transfer == NULL || terminal(transfer) || transfer->text || msg->ack_seen) {
+        return;
+    }
+    msg->broken = true;
+    msg->short_lost = msg->short_lost || msg->short_sent;
+    if (msg->own_frames != 0 && !msg->sturdy) {
+        note_own_frames(session, true);
+        msg->sturdy = sturdy_carries(session, transfer->segments - bit_count(msg->acked),
+                                     session->max_rounds - transfer->rounds);
+        start_judging(msg);
+    }
 }
 
 bool session_transfer_queued(const cyrinx_session_engine_t *session) {
@@ -974,10 +999,11 @@ static frame_shape_t next_frame(cyrinx_session_engine_t *session, const transfer
 }
 
 /* Whether the padding after the message's last segment holds `count` messages, for a peer that reads them
- * there. Only in a message's first round: a peer that turns out not to reads the next one as before. */
+ * there. Only in a message's first round, or after a frame the peer said it could not read: one that does not
+ * know such frames reads the next round as before. */
 static bool tail_holds(const cyrinx_session_engine_t *session, const transfer_t *transfer, uint32_t count) {
     const uint32_t last = segment_length(transfer->length, transfer->segment_bytes, transfer->segments - 1u);
-    return session->conn.peer_reads_short && transfer->rounds == 1u && !transfer->text &&
+    return session->conn.peer_reads_short && session->msg.tail && !transfer->text &&
            transfer->segment_bytes - last >= SESSION_WIRE_TAIL(count);
 }
 

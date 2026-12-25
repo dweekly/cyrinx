@@ -1767,8 +1767,13 @@ void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks) {
 }
 
 void session_frame_unread(cyrinx_session_engine_t *session) {
-    if (session->follows_ticks != 0 && session->conn.expect_until != 0) {
+    if (session->follows_ticks == 0) {
+        return;
+    }
+    if (session->conn.expect_until != 0) {
         session_connection_frame_read(session, true);
+    } else {
+        session_connection_unread(session);
     }
 }
 
