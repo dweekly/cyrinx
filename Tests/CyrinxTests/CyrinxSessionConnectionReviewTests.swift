@@ -186,13 +186,14 @@ import Testing
         #expect(third?.first == 0x23 && third?[1] == 3, "the next retry is answered, by its number")
     }
 
-    @Test func aRequestNumberMustBeOneTo64() throws {
-        let pair = try HandPair(heard: false)
-        for number: UInt8 in [0, 65, 127] {
-            #expect(sentControl(pair.hear(request(pair, 0x78, number: number))) == nil)
+    /// The low six bits count from 1 to 64, which is sent as 0. The bit above them says that the sender
+    /// reads the short bulk frame; this engine was not told of one, so it never sets it.
+    @Test func aRequestNumberHasSixBits() throws {
+        for (byte, answer): (UInt8, UInt8) in [(1, 1), (63, 63), (0, 0), (64, 0), (65, 1), (127, 63)] {
+            let pair = try HandPair(heard: false)
+            #expect(sentControl(pair.hear(request(pair, 0x78, number: byte)))?[1] == answer)
+            #expect(pair.engine.snapshot().control_rejected == 0)
         }
-        #expect(pair.engine.snapshot().control_rejected == 3)
-        #expect(sentControl(pair.hear(request(pair, 0x78, number: 64)))?[1] == 64)
     }
 
     @Test func aRepeatCannotChangeTheTimingOfItsAttempt() throws {

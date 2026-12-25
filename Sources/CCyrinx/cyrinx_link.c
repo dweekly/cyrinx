@@ -117,6 +117,10 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define OWN_DELAY_STEP 48u
 #define MAX_PENDING_INPUTS 8u
 #define MAX_BULK_RX 2u
+/* A link that listens for STURDY_PROFILE also listens for SHORT_PROFILE, the same signal a third as long,
+ * and sends the last few blocks of a message in it to a peer that does too. */
+#define STURDY_PROFILE 14u
+#define SHORT_PROFILE 17u
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
@@ -310,9 +314,11 @@ struct cyrinx_link {
     cyrinx_stream_rx_allocator_t rx_alloc;
 
     cyrinx_profile_v2_t tx_profile;
+    cyrinx_profile_v2_t short_profile; /* SHORT_PROFILE, when short_payload is not 0 */
+    uint32_t short_payload;            /* its frame's bytes; 0: not used by this link */
     uint64_t tx_frame_samples;
     uint64_t rx_frame_samples; /* the longest receive profile's */
-    uint64_t rx_least_samples; /* the shortest one's */
+    uint64_t rx_least_samples; /* the shortest one's, SHORT_PROFILE included */
     uint32_t tx_payload_cap;
     uint32_t rx_payload_cap; /* the largest receive profile's, as is rx_blocks */
     uint32_t rx_blocks;
@@ -1419,6 +1425,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     }
     uint8_t *p = link->frame_buf;
     size_t length;
+    const cyrinx_profile_v2_t *profile = &link->tx_profile;
     memset(p, 0, link->tx_payload_cap);
     if (item->kind == TX_ENGINE) {
         p[0] = ENVELOPE_MAGIC;
@@ -1431,17 +1438,24 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         /* The engine's frame for this profile, read while its effect is in
          * flight; its length must be this profile's whole payload. */
         uint64_t got = 0;
-        if (item->profile_id != link->cfg.tx_profile_id || item->length != link->tx_payload_cap ||
+        uint32_t payload = link->tx_payload_cap;
+        if (link->short_payload != 0 && item->profile_id == SHORT_PROFILE) {
+            profile = &link->short_profile;
+            payload = link->short_payload;
+        } else if (item->profile_id != link->cfg.tx_profile_id) {
+            return false;
+        }
+        if (item->length != payload ||
             cyrinx_session_read_tx(link->engine, item->epoch, item->token, p, link->tx_payload_cap, &got) !=
                 CYRINX_STATUS_OK ||
-            got != link->tx_payload_cap) {
+            got != payload) {
             return false;
         }
         length = (size_t)got;
     }
     uint64_t handle = 0;
-    if (cyrinx_internal_stream_tx_enqueue(link->tx, &link->tx_profile, p, length, last_start(item),
-                                          &handle) != CYRINX_STATUS_OK) {
+    if (cyrinx_internal_stream_tx_enqueue(link->tx, profile, p, length, last_start(item), &handle) !=
+        CYRINX_STATUS_OK) {
         return false;
     }
     memset(f, 0, sizeof(*f));
@@ -2237,6 +2251,8 @@ static void sense_carrier(cyrinx_link_t *link) {
     bool bulk = false;    /* a preamble was found: being located or awaiting its frame */
     bool settled = false; /* one of them has outlasted any control frame */
     uint64_t end = 0;     /* where the last such frame ends */
+    /* A frame may be a short one: so long at first, and then a little at a time. */
+    const uint64_t awaited_bulk = link->short_payload != 0 ? link->rx_least_samples : link->rx_frame_samples;
     uint64_t control_chirp = 0, awaited = 0;
     bool control =
         link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp, &awaited);
@@ -2257,7 +2273,7 @@ static void sense_carrier(cyrinx_link_t *link) {
         last = chirp > last ? chirp : last;
         if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
             settled = true;
-            end = chirp + link->rx_frame_samples > end ? chirp + link->rx_frame_samples : end;
+            end = chirp + awaited_bulk > end ? chirp + awaited_bulk : end;
         }
     }
     uint32_t sensed = settled ? CARRIER_LONG : (bulk || control ? CARRIER_SHORT : CARRIER_NONE);
@@ -2956,6 +2972,16 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     if (!sizes_ok) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
     }
+    cyrinx_profile_v2_t short_profile;
+    uint64_t short_frame = 0, short_payload = 0;
+    if (config->bearer == CYRINX_LINK_BEARER_MFSK &&
+        (config->rx_profile_id == STURDY_PROFILE || config->second_rx_profile_id == STURDY_PROFILE)) {
+        st = lookup_profile(SHORT_PROFILE, &short_profile);
+        if (st != CYRINX_STATUS_OK || !link_sizes(&short_profile, &short_frame, &short_payload)) {
+            return CYRINX_STATUS_ERR_INTERNAL;
+        }
+        rx_least = short_frame < rx_least ? short_frame : rx_least;
+    }
     uint64_t control_samples = 0;
     uint64_t control_max_samples = 0;
     if (config->bearer == CYRINX_LINK_BEARER_MFSK &&
@@ -2991,6 +3017,10 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     link->cfg = *config;
     link->cfg.allocator = NULL;
     link->tx_profile = tx_profile;
+    if (short_payload != 0) {
+        link->short_profile = short_profile;
+        link->short_payload = (uint32_t)short_payload;
+    }
     memcpy(link->bulk, bulk, sizeof(bulk));
     link->bulk_count = bulk_count;
     link->tx_frame_samples = tx_frame;
@@ -3100,6 +3130,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         return st == CYRINX_STATUS_ERR_INVALID_ARGUMENT ? CYRINX_STATUS_ERR_INVALID_ARGUMENT
                                                         : CYRINX_STATUS_ERR_INTERNAL;
     }
+    if (short_payload != 0) {
+        session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
+    }
 
     /* Transmitter. */
     cyrinx_stream_tx_config_t tc;
@@ -3140,8 +3173,10 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         link->rx_alloc.user = &link->alloc;
     }
     for (uint32_t r = 0; r < bulk_count; r++) {
-        st = cyrinx_stream_rx_create(&rx_profile[r], &rc, has_alloc ? &link->rx_alloc : NULL,
-                                     &link->bulk[r].rx);
+        const cyrinx_profile_v2_t *listen[2] = {&rx_profile[r], &link->short_profile};
+        const bool both = link->short_payload != 0 && bulk[r].profile_id == STURDY_PROFILE;
+        st = cyrinx_internal_stream_rx_create_shapes(listen, both ? 2u : 1u, &rc,
+                                                     has_alloc ? &link->rx_alloc : NULL, &link->bulk[r].rx);
         if (st != CYRINX_STATUS_OK) {
             cyrinx_link_destroy(link);
             return st;

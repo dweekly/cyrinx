@@ -317,6 +317,10 @@ zero). Connection ids are unique within an epoch.
   ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Short texts"), an idle grant,
   and one after a turn that carried only texts and receipts, also has room for
   a receipt and one text, and a return says when no more than that is waiting.
+  An endpoint that speaks up (below) always lends the full lease: it notices a lost
+  grant by the silence, long before either lease is over, and a peer with a longer
+  message need not hand the turn back to ask for more. In simulation that saved a
+  second phone 1.8 seconds on a message sent right after a receipt.
   The initiator offers an idle turn every
   `idle_poll_ticks`.
 - **A moment for the application.** It learns of a connection, or of the receipt
@@ -373,16 +377,12 @@ zero). Connection ids are unique within an epoch.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules
   keep the rest as it was:
-  - The turn is not taken back before the lease's own limit while the initiator owes
-    a list of what is missing of a reliable message, or while the turn is the one
-    left for the receipt of its own message, whose rounds are spent.
-  - If a message begins to arrive only after an early take-back, the list of what is
-    missing waits until that limit or the return of the turn taken back. Before, the
-    responder may still be sending those parts, and the list would seem to prove them
-    lost.
-    Once the list has gone out with a turn, that turn is taken back early like any
-    other. If the responder answers it later than that wait and a part is lost in
-    the same turn, the list for it comes a round later.
+  - The turn is not taken back before the lease's own limit while it is the one
+    left for the receipt of the initiator's own message, whose rounds are spent.
+  - A list of what is missing goes out as usual, but until that limit or the return of
+    the turn taken back it is marked early: the responder may still be sending those
+    parts. It says what to send again, and proves nothing lost
+    ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), wire format).
   - A turn lent after an unanswered one is never shorter than that one.
   - A responder lent a turn it is still using goes on with its plan.
 
@@ -566,7 +566,7 @@ Association request (type 2) and acceptance (type 3):
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 2 (high nibble), type (low nibble) |
-| 1 | 1 | Bit 7: the sender requires security. Bits 0 to 6: the request's number within its attempt, 1 to 64; in an acceptance, the number of the request it answers |
+| 1 | 1 | Bit 7: the sender requires security. Bit 6: the sender also reads the short data frame ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data frame"). Bits 0 to 5: the request's number within its attempt, 1 to 64, with 64 sent as 0; in an acceptance, the number of the request it answers |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |

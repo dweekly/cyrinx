@@ -402,6 +402,7 @@ static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t
  * an acknowledgement the initiator can see: it refuses reliable sends then. */
 static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     session_connection_t *conn = &session->conn;
+    conn->peer_reads_short = request->reads_short;
     uint64_t lent = (uint64_t)request->timing * SESSION_WIRE_LEASE_UNIT;
     uint64_t lease = lent < session->turn_lease_ticks ? lent : session->turn_lease_ticks;
     uint64_t silence = lease + CYRINX_SESSION_MAX_IDLE_POLL_TICKS + 2u * session->turn_latency_ticks +
@@ -591,6 +592,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
     }
+    conn->peer_reads_short = accept->reads_short;
     conn->peer_return_ticks = (uint64_t)accept->timing * SESSION_WIRE_LEASE_UNIT;
     if (conn->peer_return_ticks > session->turn_lease_ticks ||
         accept->timing == SESSION_WIRE_TIMING_REFUSED) {
@@ -879,8 +881,14 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
         units = SESSION_WIRE_TIMING_REFUSED;
     }
     uint8_t number = type == SESSION_WIRE_ASSOC_REQUEST ? (uint8_t)conn->attempts : conn->answered;
-    session_assoc_t assoc = {
-        type, false, number, session->local_wire_id, conn->peer_wire_id, conn->association, units};
+    session_assoc_t assoc = {type,
+                             false,
+                             number,
+                             session->local_wire_id,
+                             conn->peer_wire_id,
+                             conn->association,
+                             units,
+                             session->short_profile_id != 0};
     session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
@@ -1017,8 +1025,11 @@ static uint8_t lend_turn(cyrinx_session_engine_t *session) {
     conn->reclaim_at = UINT64_MAX;           /* set when the grant has gone out */
     /* An idle poll, or a turn that carried only receipts and short
      * texts, lends a short lease, so a lost grant costs little; a peer
-     * that said it has more than that to send gets the full lease. */
-    bool full = (conn->peer_pending && !conn->peer_short) || session_transfer_grace(session) ||
+     * that said it has more than that to send gets the full lease. Where we
+     * speak up, silence tells of a lost grant long before either lease ends:
+     * then always the full one, which saves asking for it. */
+    bool full = speaks_up(session) || (conn->peer_pending && !conn->peer_short) ||
+                session_transfer_grace(session) ||
                 (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
     uint64_t lease = full ? session->turn_lease_ticks : short_lease(session);
     /* The peer may still be using an unanswered turn: never cut that one short. */
@@ -1474,10 +1485,8 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
         return NULL;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
-        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_waits(session)) {
-        /* Not early while a list of what is missing is owed, which after an early
-         * take-back would have to wait (partial_from); nor when the peer has this
-         * turn for its receipt, after which the message is given up. */
+        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_grace(session)) {
+        /* Not early when the peer has this turn for its receipt, after which the message is given up. */
         conn->reclaim_at = conn->reclaim_by;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&

@@ -94,6 +94,24 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
         #expect(ending.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
     }
 
+    /// The same answers, marked as sent early, prove nothing.
+    @Test(arguments: [0, 1])
+    func earlyListsProveNoLoss(sender: Int) throws {
+        let ending = try send(from: sender, rounds: 3) { link in
+            link.air.dropFrame = { [unowned link] from, bytes, bulk in
+                guard !bulk, from != sender, wireType(bytes) == ackType else { return bulk }
+                var early = bytes
+                early[8] |= 0x08
+                let (node, air) = (link.air.nodes[sender], link.air)
+                air.schedule(
+                    at: air.now, node: sender,
+                    event: .deliver(early.recrc(), epoch: node.snapshot().epoch, airtime: 1_130))
+                return true
+            }
+        }
+        #expect(!ending.received && ending.outcome == unconfirmed)
+    }
+
     /// The same with the first of two segments always lost: partial.
     @Test(arguments: [0, 1])
     func aMessageHalfOfWhichWasLostIsReportedPartial(sender: Int) throws {
@@ -442,10 +460,11 @@ extension CyrinxSessionLossProofTests {
     /// The initiator took its turn back early, just before the responder's
     /// announcement, held up, arrives. A list of what is missing could name
     /// parts on their way, and seem to answer a later handover if it was
-    /// held up itself. It goes on with its own message and lends the turn.
-    @Test func anEarlyTakeBackListsNothingMissing() throws {
+    /// held up itself: so it is marked early.
+    @Test func anEarlyTakeBackMarksItsList() throws {
         var (held, own): (Bool, UInt64?) = (false, nil)
         var types: [UInt8] = []
+        var lists: [UInt8] = []
         let ending = try send(from: 1, segments: 2, rounds: 3, speaking: true) { link in
             let before = link.nodes[0].snapshot().turns_reclaimed
             link.air.afterEvent = { [unowned link] _ in
@@ -456,6 +475,7 @@ extension CyrinxSessionLossProofTests {
             link.air.holdBack = { from, bytes, bulk in
                 if from == 0, held, link.nodes[0].snapshot().turns_reclaimed > before {
                     types.append(bulk ? 0 : wireType(bytes))
+                    if !bulk, wireType(bytes) == ackType { lists.append(bytes[8]) }
                     return types.count == 1 ? 4_500 : 0
                 }
                 guard from == 1, !bulk, wireType(bytes) != returnType, !held else { return 0 }
@@ -463,16 +483,15 @@ extension CyrinxSessionLossProofTests {
                 return 4_500
             }
         }
-        let grant = try #require(types.firstIndex(of: grantType))
-        let list = try #require(types.firstIndex(of: ackType))
-        #expect(types.first == 7 && grant < list, "\(types.prefix(8))")
+        #expect(types.prefix(2) == [7, ackType], "\(types.prefix(8))")
+        #expect(lists.first.map { $0 & 0x08 } == 0x08, "\(lists)")
         #expect(ending.received && ending.outcome == confirmed)
     }
 
     /// The initiator holds half a message when the turn does not come back.
-    /// It waits for the whole lease, so that it may then say what is missing
-    /// and the sender does not spend round after round on asking.
-    @Test func halfAMessageWaitsForTheWholeLease() throws {
+    /// It takes the turn back early and says what is missing at once, so that
+    /// the sender does not spend round after round on asking.
+    @Test func halfAMessageIsListedSoon() throws {
         var (blocks, lost): (Int, UInt64?) = (0, nil)
         var first: (at: UInt64, type: UInt8)?
         let ending = try send(from: 1, segments: 2, rounds: 2, speaking: true) { link in
@@ -486,7 +505,7 @@ extension CyrinxSessionLossProofTests {
             }
         }
         let (at, next) = (try #require(lost), try #require(first))
-        #expect(next.at > at + 10_000 && next.type == ackType, "\(at) \(next)")
+        #expect(next.at < at + 8_000 && next.type == ackType, "\(at) \(next)")
         #expect(ending.received && ending.outcome == confirmed)
     }
 
