@@ -1,14 +1,15 @@
 /* Cyrinx 3.0 control (bootstrap) bearer (C3-12). Experimental.
  *
  * The signals that two devices use to find each other and exchange short
- * control messages. control_geometry chooses one, the same at both ends:
+ * control messages. The geometry chooses one; both ends must use the same:
  *   - CYRINX_CONTROL_GEOMETRY_COMPACT: one short coded frame of 0.64 to
  *     1.15 s, which the live link (cyrinx_link.h) uses by default. It also
- *     has two classes for short texts.
+ *     has two classes for short texts, which a receiver tries only when its
+ *     class_mask names them (the live link does so).
  *   - the three S... geometries: slower sequences of tones, the RS-coded MFSK
  *     floor of the Python research modem (scratch/hw20k/mfsk.py), selected by
- *     the C3-11 spike. In 20 desk attempts over the air no exchange that used
- *     them was completed.
+ *     the C3-11 spike. In 20 desk attempts over the air with the first two,
+ *     the Mac under heavy load, no exchange was completed within 90 s.
  * docs/CONTROL_BEARER.md has the full description, timing tables and what is
  * and is not established.
  *
@@ -43,8 +44,8 @@
  *   frame   = linear chirp of 4096 samples, falling from 10 to 2 kHz (the bulk
  *             profiles' chirps rise, so neither receiver often takes one for
  *             the other), 2048 samples of silence, two known training
- *             symbols, then one data symbol (8- and 16-byte slots) or two
- *             (64-byte slot);
+ *             symbols, then one data symbol (8- and 16-byte slots), two
+ *             (64-byte slot) or four (140- and 248-byte slots);
  *   symbol  = a 4096-point OFDM symbol after a 4096-sample cyclic prefix, on
  *             the 683 carriers from 2 to 10 kHz; every eighth is a known pilot;
  *   body    = [0xC2][payload length, 1 byte][payload, zero-padded to the class
@@ -52,8 +53,10 @@
  *   coding  = body bits scrambled, K=7 rate-1/2 convolutional code (133, 171)
  *             with six tail bits, repeated to fill every data carrier,
  *             interleaved over all of them, QPSK.
- * The fixed sequences are in cyrinx_control_compact_tables.h. The classes,
- * slots and class search are those of version 1.
+ * The fixed sequences are in cyrinx_control_compact_tables.h. The first three
+ * classes and their slots are those of version 1; TEXT and LONG_TEXT exist only
+ * here. Some classes share a frame length, so the receiver tries the enabled
+ * ones in order of slot size.
  */
 #ifndef CYRINX_CONTROL_H
 #define CYRINX_CONTROL_H
@@ -103,7 +106,7 @@ typedef struct cyrinx_control_geometry {
     uint32_t struct_size;
     uint32_t abi_version;
     uint32_t id;                  /* CYRINX_CONTROL_GEOMETRY_* */
-    uint32_t wire_version;        /* CYRINX_CONTROL_WIRE_VERSION */
+    uint32_t wire_version;        /* CYRINX_CONTROL_WIRE_VERSION; COMPACT: _COMPACT */
     uint32_t sample_rate;         /* CYRINX_CONTROL_SAMPLE_RATE */
     uint32_t symbol_samples;      /* symbol duration */
     uint32_t skip_samples;        /* receiver ignores this much of each symbol */
@@ -137,7 +140,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_frame_samples(uint32_t geometry_id
  * Write one frame of mono PCM at 48 kHz: exactly the frame_samples of the
  * class, sample-identical within float rounding to the Python reference
  * (mfsk.modulate with this geometry's symbol duration, trailing pad removed;
- * for COMPACT compact_ofdm.encode, within 1e-6).
+ * for COMPACT compact_ofdm.encode with a falling chirp, the same slot and half
+ * the amplitude, within 1e-6; the reference has no 8-byte slot).
  * payload_len is 0..the class slot (shorter payloads are zero-padded, with
  * the true length in the length field); payload may be NULL only when
  * payload_len is 0. Returns INVALID_ARGUMENT for an unknown class, a text
@@ -201,8 +205,9 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_encode(uint32_t geometry_id, uint3
 /* Matched-filter block: FFT size, and the lags each block evaluates
  * (FFT size - chirp samples + 1). */
 #define CYRINX_CONTROL_RX_CORRELATION_FFT 16384u
-/* Frame-start refinement: the start is the largest |correlation| at lags
- * within [detection - BEFORE, detection + AFTER]. */
+/* Frame-start refinement: each channel's start is its largest |correlation|
+ * within [detection - BEFORE, detection + AFTER], among the lags that pass the
+ * detection threshold. */
 #define CYRINX_CONTROL_RX_REFINE_BEFORE 480u
 #define CYRINX_CONTROL_RX_REFINE_AFTER 2400u
 /* After a detection that decodes as no class, the search resumes this many
@@ -312,7 +317,7 @@ typedef struct cyrinx_control_rx_snapshot {
     uint64_t ingress_capacity_frames;
     uint64_t ingress_high_water_frames;
     uint64_t history_capacity_frames;
-    uint64_t context_bytes;   /* bytes allocated at create, excluding the two FFT plans */
+    uint64_t context_bytes;   /* bytes allocated at create, excluding FFT plans: two, or three for COMPACT */
     uint64_t process_blocked; /* process calls that stopped on a full event queue */
     double detection_threshold;
 } cyrinx_control_rx_snapshot_t;
