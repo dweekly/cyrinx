@@ -19,10 +19,13 @@ struct CyrinxLinkShortFrameTests {
     /// `bytes` from one end of a new pair to the other, each with the default control sound. `lost` is silence
     /// for the receiver.
     private func send(
-        _ bytes: Int, from sender: Int, toMac: Bool = false, secondRx: UInt32 = 0, lost: Range<Int>? = nil
+        _ bytes: Int, from sender: Int, toMac: Bool = false, secondRx: UInt32 = 0, lost: Range<Int>? = nil,
+        noise: Float = 0.002
     ) throws -> Sent {
+        var options = LinkVirtualChannel.Options()
+        options.noiseRMS = noise
         let pair = try makeLinkPair(
-            seed: 5,
+            seed: 5, options: options,
             configureA: {
                 ControlSound.byDefault.apply(&$0)
                 $0.max_message_bytes = 16_384
@@ -139,6 +142,15 @@ struct CyrinxLinkShortFrameTests {
         let photo = try send(5_000, from: 0, toMac: true, secondRx: 14)
         #expect(
             photo.arrived && photo.data.count == 1 && Self.dense.contains(photo.data[0]), "\(photo.data)")
+    }
+
+    @Test("A Mac that hears a phone poorly sends in the phones' sound from the start, to such a phone only")
+    func aMacOnAPoorPath() throws {
+        for secondRx: UInt32 in [14, 0] {
+            let sent = try send(5_000, from: 0, toMac: true, secondRx: secondRx, noise: 0.05)
+            let first = try #require(sent.data.first)
+            #expect((secondRx == 14 ? Self.sturdy : Self.dense).contains(first), "\(sent.data)")
+        }
     }
 
     /// 53 blocks: 42 in the Mac's sound, which is lost, and 11 in the phones', which is not.
