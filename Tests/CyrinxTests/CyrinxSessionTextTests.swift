@@ -394,7 +394,8 @@ extension CyrinxSessionTextTests {
         #expect(link.air.frames.first { $0.start >= at }.map { $0.start - at } ?? 99_999 < 2_000)
     }
 
-    @Test("A longer message goes at once too: announcement, all its frames, receipt", arguments: [2000, 9000])
+    @Test(
+        "A longer message goes at once too: announcement, all its frames, receipt", arguments: [2000, 9000])
     func sendsAWholeMessageAtOnce(length: Int) throws {
         let link = try speakingLink(seed: 16)
         let message = [UInt8](repeating: 9, count: length)
@@ -453,7 +454,9 @@ extension CyrinxSessionTextTests {
         #expect(next.contains { $0.sender != sent.node && wireType($0.bytes) == 4 })
     }
 
-    @Test("For a message that does not fit in one turn it repeats its return with the pending flag, and is granted a full turn")
+    @Test(
+        "For more than one turn holds it repeats its return, now pending, and is granted a full turn"
+    )
     func asksForATurn() throws {
         let link = try speakingLink(seed: 13)
         let message = [UInt8](repeating: 9, count: 12_000)

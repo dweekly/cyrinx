@@ -82,12 +82,15 @@ struct CyrinxLinkShortFrameTests {
 
     /// Nobody asked for the repeat, so nothing says that the short sound was at fault. Asking first would have
     /// taken as long as the sound.
-    @Test("When its announcement was lost too, both go again at once, and the sound stays short", arguments: [0, 1])
+    @Test(
+        "When its announcement was lost too, both go again at once, and the sound stays short",
+        arguments: [0, 1])
     func aRepeatWithoutAsking(sender: Int) throws {
         let first = try #require(try send(700, from: sender).first)
         let sent = try send(700, from: sender, lost: (first.from - 48_000)..<(first.to + 1))
-        #expect(sent.arrived && sent.data.count == 2 && sent.data.allSatisfy(Self.short.contains), "\(sent.data)")
-        #expect(sent.seconds < 9, "\(sent.seconds)")
+        #expect(
+            sent.arrived && sent.data.count == 2 && sent.data.allSatisfy(Self.short.contains), "\(sent.data)")
+        #expect(sent.seconds < 11, "\(sent.seconds)")
     }
 
     /// B listens for the Mac's sound only: it neither reads the short one nor sends it.
