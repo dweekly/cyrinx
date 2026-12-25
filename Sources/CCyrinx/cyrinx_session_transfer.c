@@ -456,18 +456,18 @@ static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const trans
     return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
 }
 
-/* Whether `rounds` rounds carry so many segments in sturdy frames, with one round to spare. */
+/* Whether `rounds` rounds carry so many segments in sturdy frames. */
 static bool sturdy_carries(const cyrinx_session_engine_t *session, uint32_t segments, uint32_t rounds) {
-    return rounds > 1u &&
-           segments <= (uint64_t)(rounds - 1u) * frames_per_round(session) * session->sturdy_blocks;
+    return segments <= (uint64_t)rounds * frames_per_round(session) * session->sturdy_blocks;
 }
 
-/* A new message goes in sturdy frames from the start if the host prefers that or its own ones broke lately,
- * and so many rounds can carry it that one of them may be lost. */
+/* A new message goes in sturdy frames from the start if the host prefers that and the rounds can carry it, or
+ * if its own ones broke lately and one of those rounds may be lost. */
 static bool begins_sturdy(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
     return sends_sturdy(session, transfer) && transfer->segments > session->sturdy_blocks &&
            (session->prefer_sturdy || session->conn.own_skip > 0) &&
-           sturdy_carries(session, transfer->segments, session->max_rounds);
+           sturdy_carries(session, transfer->segments,
+                          session->max_rounds - (session->prefer_sturdy ? 0u : 1u));
 }
 
 static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
@@ -512,11 +512,9 @@ static void judge_frames(cyrinx_session_engine_t *session, const transfer_t *tra
         note_own_frames(session, broke); /* each message counts as one break at most */
     }
     msg->own_broke = msg->own_broke || broke;
-    /* Sturdy frames that may not suffice are still better than others that bring nothing. */
-    msg->sturdy =
-        msg->sturdy ||
-        (broke &&
-         (arrived == 0 || sturdy_carries(session, transfer->segments - bit_count(msg->acked), later + 1u)));
+    /* When the others brought nothing at all, no round needs to be left over. */
+    msg->sturdy = msg->sturdy || (broke && sturdy_carries(session, transfer->segments - bit_count(msg->acked),
+                                                          later + (arrived == 0 ? 1u : 0u)));
     start_judging(msg);
 }
 

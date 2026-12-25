@@ -462,6 +462,8 @@ void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_sess
 void session_connection_heard(cyrinx_session_engine_t *session);
 /* Counts the frames taken as the connected peer's. */
 uint64_t session_peer_heard(const cyrinx_session_engine_t *session);
+/* Whether a control message, not handled yet, is the connected peer's. */
+bool session_from_peer(const cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
 /* Responder: the initiator showed that it heard our acceptance. */
 bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);

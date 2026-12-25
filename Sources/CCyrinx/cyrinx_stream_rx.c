@@ -96,6 +96,7 @@ _Static_assert(offsetof(cyrinx_stream_rx_snapshot_t, suppressed_duplicates) == 2
 #define SRX_TRAINING (SRX_CHIRP_LEN + (uint64_t)CYRINX_BULK_GUARD)
 /* Frames on the list of those waiting for a longer shape. Echoes take places too, so when it is full the
  * faintest chirp goes: the quietest one received, however clean. */
+#define SRX_LITTLE_LONGER 24000u /* srx_looks_longer: half a second */
 #define SRX_WAITING 16u
 /* The scan stops this far before the sample a listed decode is due at. Enough that a chirp triggered on
  * before that point has been located (the peak search on both channels) by the time the decode is due, and
@@ -1406,17 +1407,37 @@ static int srx_keeps_time(const cyrinx_stream_rx_t *rx, const srx_located *frame
     return inside > 0.0 && outside <= SRX_OUTSIDE_SHARE * inside;
 }
 
-/* Whether the audio up to `end` shows that a frame about to be tried as shape `index` is a longer one: guard
- * intervals where a longer shape has them, and not where this one does. The decoder would search for what is
- * not there, which takes longer than reading a frame. Only a reason to try the longer ones first: a loud
- * tone beside the frame can look the same. */
+/* Whether the audio up to `end` shows that a frame about to be tried as shape `index` is one a little longer:
+ * guard intervals where that shape has them, and not where this one does. The decoder would search for what
+ * is not there, which takes longer than reading a frame. Only a reason to try the longer one first: a loud
+ * tone beside the frame can look the same. So what is much longer does not count, as it would keep the frame
+ * waiting. */
 static int srx_looks_longer(const cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index,
                             uint64_t end) {
+    const srx_shape *shape = &rx->shapes[index];
     int longer = 0;
     for (uint32_t i = index + 1; i < rx->shape_count && !longer; ++i) {
-        longer = srx_keeps_time(rx, frame, &rx->shapes[i], end);
+        longer = rx->shapes[i].frame_samples - shape->frame_samples <= SRX_LITTLE_LONGER &&
+                 srx_keeps_time(rx, frame, &rx->shapes[i], end);
     }
-    return longer && !srx_keeps_time(rx, frame, &rx->shapes[index], end);
+    return longer && !srx_keeps_time(rx, frame, shape, end);
+}
+
+/* Where a frame ends of which nothing could be read, not even as shape `index`, the last one tried: with the
+ * longest shape before it that has its guard intervals where the frame has them, if this one has not. The
+ * next frame may start before this one would have ended. */
+static uint64_t srx_unread_end(const cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index,
+                               uint64_t end) {
+    uint32_t fits = index;
+    if (!srx_keeps_time(rx, frame, &rx->shapes[index], end)) {
+        while (fits > 0 && (fits == index || !srx_keeps_time(rx, frame, &rx->shapes[fits], end))) {
+            fits -= 1;
+        }
+        if (!srx_keeps_time(rx, frame, &rx->shapes[fits], end)) {
+            fits = index;
+        }
+    }
+    return frame->peak + rx->shapes[fits].frame_samples;
 }
 
 /* Decode a located frame as shape `index` over [peak - LEAD, end) and queue the FRAME event. With
@@ -1473,8 +1494,9 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, srx_located 
     }
     *out_settled = 1;
     /* A frame recovered from audio that was cut short ends where the audio does. */
-    uint64_t frame_end =
-        cut_short && end - frame->peak < shape->frame_samples ? end : frame->peak + shape->frame_samples;
+    uint64_t frame_end = cut_short && end - frame->peak < shape->frame_samples ? end
+                         : valid == 0 ? srx_unread_end(rx, frame, index, end)
+                                      : frame->peak + shape->frame_samples;
     const int inside_last = frame->quiet || srx_inside_last(rx, frame->peak);
     if (inside_last) {
         if (valid == 0) {
@@ -1547,12 +1569,8 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     int settled = 0;
     uint32_t valid = 0;
     *out_moved_on = 0;
-    const int waits = !cut_short && !srx_listed_nearby(rx, rx->found.peak); /* or this is its only try */
-    rx->found.skipped = waits && srx_looks_longer(rx, &rx->found, 0, end) ? 1u : 0u;
     const cyrinx_abi_status_t status =
-        rx->found.skipped != 0
-            ? CYRINX_STATUS_OK
-            : srx_decode_frame(rx, &rx->found, 0, 0, end, cut_short, rx->shape_count > 1, &settled, &valid);
+        srx_decode_frame(rx, &rx->found, 0, 0, end, cut_short, rx->shape_count > 1, &settled, &valid);
     if (status != CYRINX_STATUS_OK) {
         return status;
     }
@@ -1567,7 +1585,7 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
             if (srx_inside_last(rx, rx->found.peak)) {
                 rx->found.quiet = srx_quieter(rx, rx->found.quiet);
             }
-            rx->found.unread = rx->shapes[0].follow && !rx->found.quiet && rx->found.skipped == 0 ? 1 : 0;
+            rx->found.unread = rx->shapes[0].follow && !rx->found.quiet ? 1 : 0;
             srx_list(rx, &rx->found);
         }
     }
@@ -2043,10 +2061,16 @@ bool cyrinx_internal_stream_rx_dismiss_waiting(cyrinx_stream_rx_t *rx, uint64_t 
     const uint64_t longest = rx->shapes[rx->shape_count - 1].frame_samples;
     bool dismissed = false;
     for (uint32_t i = rx->waiting_count; i-- > 0;) {
-        const uint64_t peak = rx->waiting[i].peak;
-        if (peak < until && peak + longest >= reaches) {
+        srx_located *listed = &rx->waiting[i];
+        const uint64_t peak = listed->peak;
+        if (peak < until && peak + longest >= reaches && !listed->back) {
+            listed->untried = 1;
+            if (srx_go_back(listed)) { /* the shape passed over may have ended before */
+                dismissed = true;
+                continue;
+            }
             rx->frames_abandoned += 1;
-            srx_unlist(rx, &rx->waiting[i]);
+            srx_unlist(rx, listed);
             dismissed = true;
         }
     }

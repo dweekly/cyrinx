@@ -333,6 +333,11 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 
 /* ---------------- Received messages ---------------- */
 
+bool session_from_peer(const cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
+    return session_connection_live(session) &&
+           session_wire_from(data, length, session->conn.peer_wire_id, session->conn.association);
+}
+
 uint64_t session_peer_heard(const cyrinx_session_engine_t *session) {
     return session->peer_heard;
 }

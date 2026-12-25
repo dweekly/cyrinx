@@ -2048,8 +2048,7 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
         uint64_t heard = session_peer_heard(link->engine);
         /* Before the message is handled, since what goes out in answer is chosen there. */
         const bool connected = link->conn.state == CYRINX_LINK_CONNECTION_ACTIVE;
-        const double replaced = link->heard_db[link->heard_count % FAST_HEARD];
-        if (connected) {
+        if (connected && session_from_peer(link->engine, cev->payload, len)) {
             note_clarity(link, cev->effective_snr_db);
         }
         engine_message(link, cev->payload, len,
@@ -2067,9 +2066,6 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
             if (!connected) {
                 note_clarity(link, cev->effective_snr_db);
             }
-        } else if (connected && link->heard_count > 0) {
-            link->heard_db[--link->heard_count % FAST_HEARD] = replaced; /* somebody else's */
-            session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
         }
     }
 }
