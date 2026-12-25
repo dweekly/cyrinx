@@ -3188,7 +3188,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     for (uint32_t r = 0; r < bulk_count; r++) {
         const cyrinx_profile_v2_t *listen[2] = {&rx_profile[r], &link->short_profile};
         const bool both = link->short_payload != 0 && bulk[r].profile_id == STURDY_PROFILE;
-        st = cyrinx_internal_stream_rx_create_shapes(listen, both ? 2u : 1u, &rc,
+        st = cyrinx_internal_stream_rx_create_shapes(listen, both ? 2u : 1u, 0, &rc,
                                                      has_alloc ? &link->rx_alloc : NULL, &link->bulk[r].rx);
         if (st != CYRINX_STATUS_OK) {
             cyrinx_link_destroy(link);
