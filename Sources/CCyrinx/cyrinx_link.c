@@ -117,6 +117,9 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* The latest a device may play what it was handed and still have its own sound told from a peer's by
  * carrier sense: half a second. */
 #define MAX_PLAYOUT_DELAY 24000u
+/* A located chirp from 20 ms before the place of our own data frame to this long after it is that frame's, or
+ * its echo's. A peer's that began there would lie under our own for nearly all its length. */
+#define OWN_DATA_SPAN 9600u
 /* How far from where it is expected a chirp may start and still be our own: what a receiver's first
  * estimate of the start can be off by, and 20 ms for a delay that has changed since it was measured. */
 #define OWN_SOUND_SLACK (CYRINX_STREAM_RX_PEAK_SEARCH_LAGS + 960u)
@@ -270,6 +273,8 @@ typedef struct interval {
     uint64_t sound; /* own transmissions: where the chirp was handed out, NO_END if only silence was */
     uint32_t used;
     uint32_t content; /* own transmissions: content_of its control message or its frame's first block */
+    uint32_t bulk;    /* own transmissions: a data frame, not a control one */
+    uint32_t reserved;
 } interval_t;
 
 typedef struct connection {
@@ -1276,12 +1281,13 @@ static uint64_t as_captured(const cyrinx_link_t *link, uint64_t rendered) {
     return at > 0 ? (uint64_t)at : 0;
 }
 
-static void history_open(cyrinx_link_t *link, uint64_t first, uint32_t content) {
+static void history_open(cyrinx_link_t *link, uint64_t first, const inflight_t *f) {
     link->history[link->hist_next].first = first;
     link->history[link->hist_next].end = NO_END;
     link->history[link->hist_next].sound = first; /* the transmitter reports the frame, not its lead-in */
     link->history[link->hist_next].used = 1;
-    link->history[link->hist_next].content = content;
+    link->history[link->hist_next].content = f->content;
+    link->history[link->hist_next].bulk = f->kind == TX_BULK ? 1u : 0u;
     link->hist_next = (link->hist_next + 1u) % CYRINX_LINK_TX_HISTORY;
 }
 
@@ -1298,6 +1304,7 @@ static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end, uin
     link->history[link->hist_next].sound = sound;
     link->history[link->hist_next].used = 1;
     link->history[link->hist_next].content = content;
+    link->history[link->hist_next].bulk = 0; /* a data frame was opened when it began */
     link->hist_next = (link->hist_next + 1u) % CYRINX_LINK_TX_HISTORY;
 }
 
@@ -1613,7 +1620,7 @@ static void handle_tx_event(cyrinx_link_t *link, const cyrinx_stream_tx_event_t 
     }
     if (ev->kind == CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE) {
         uint64_t first = tx_to_link(link, ev->sample_index);
-        history_open(link, first, f->content);
+        history_open(link, first, f);
         xfer_t *owner = xfer_by_id(link, f->transfer);
         if (owner != NULL) {
             owner->sample_first = owner->sample_first == 0 ? first : owner->sample_first;
@@ -2257,14 +2264,35 @@ static bool known_chirp(const cyrinx_link_t *link, uint32_t r, uint64_t start) {
     return false;
 }
 
+/* Whether the chirp located at `chirp` is that of our own data frame, heard back. Decoding it would take a
+ * phone up to half a second, just when its next frame is due. For a peer's to be taken for it, more audio
+ * must have been lost since our last control frame was heard than the data frame is long, and by the right
+ * amount. */
+static bool own_data_chirp(const cyrinx_link_t *link, uint64_t chirp, uint64_t *out_resume) {
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY && link->own_delay != NO_END; i++) {
+        const interval_t *h = &link->history[i];
+        if (!h->used || h->bulk == 0 || h->sound == NO_END) {
+            continue;
+        }
+        const uint64_t heard = as_captured(link, h->sound) + link->own_delay;
+        if (chirp + 960u >= heard && chirp <= heard + OWN_DATA_SPAN) {
+            *out_resume = chirp + CYRINX_BULK_CHIRP_LEN;
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Where to search on from when the bulk chirp that `bulk` found at `chirp` is known not to be a bulk frame:
  * it lies in a control frame that was read, whoever sent it, or the peer has sent one since. False when it
  * may be one. It may not have been tried yet even as the shortest frame, which the peer can have sent before
- * the control frame. And lying where we expect our own sound shows nothing: the place can be wrong, and the
- * frame would be lost. An own control frame that nobody could read only costs time. */
+ * the control frame. And lying where we expect our own sound shows nothing in general: the place can be wrong
+ * by as much audio as was lost, and the frame would be lost. An own control frame that nobody could read only
+ * costs time. Only at the start of our own data frame does the place count (own_data_chirp). */
 static bool false_chirp(const bulk_rx_t *bulk, uint64_t chirp, uint64_t *out_resume) {
     return in_heard_control(bulk->link, chirp, out_resume) ||
-           peer_spoke_since(bulk->link, chirp, bulk->least_samples, out_resume);
+           peer_spoke_since(bulk->link, chirp, bulk->least_samples, out_resume) ||
+           own_data_chirp(bulk->link, chirp, out_resume);
 }
 
 /* The bulk receiver, before it gives up a frame that a gap in the capture cut off. A false chirp is
