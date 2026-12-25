@@ -94,7 +94,11 @@ struct PictureButton: View {
         Menu {
             Button("Small picture") { pick(.small) }
             Button("Medium picture, up to twice the sound") { pick(.medium) }
-            Button("Large picture, up to 6 times the sound") { pick(.large) }
+            #if os(macOS)
+                Button("Large picture, up to 3 times the sound") { pick(.large) }
+            #else
+                Button("Large picture, up to 6 times the sound") { pick(.large) }
+            #endif
         } label: {
             Image(systemName: "photo").accessibilityHidden(true)
         }
