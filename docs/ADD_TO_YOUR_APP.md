@@ -126,7 +126,7 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
             do {
                 try await messenger.send(myCard, on: connection)
             } catch SoundMessenger.SendError.notConnected {
-                // It has left already. What it sent still arrives, and then `disconnected`.
+                // The connection has ended already. Read on: what the device sent can still arrive.
             }
         case .received(let message, let connection) where connection == partner:
             guard message.starts(with: mark) else { break }  // not from your app
@@ -328,8 +328,11 @@ const val MARK = "MYAPP1 " // your own: every card begins with it
 /** How a swap ended: the [card] that arrived, and what became of [mine], which is null if it was not sent. */
 class Swap(val card: ByteArray?, val mine: SoundMessenger.Outcome?, val failure: SoundMessenger.Failure?)
 
-/** Swaps cards with the first device that connects, and stops the messenger, after two minutes at the latest. */
-suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray, onConnected: () -> Unit): Swap =
+/**
+ * Swaps cards with the first device that connects, and stops the messenger. After two minutes it stops in any
+ * case, which can take 40 seconds more. [tell] is given what to show the person meanwhile.
+ */
+suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray, tell: (String) -> Unit): Swap =
     coroutineScope {
         var partner: SoundMessenger.Connection? = null // the one connection that this swap belongs to
         var card: ByteArray? = null
@@ -337,6 +340,7 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray, onConnected:
         var failure: SoundMessenger.Failure? = null
         val limit = launch {
             delay(120_000)
+            tell("Time is up. Stopping.")
             messenger.stop() // the events that are left still arrive below
         }
         try {
@@ -345,11 +349,11 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray, onConnected:
                 when (event) {
                     is SoundMessenger.Event.Connected -> if (partner == null) {
                         partner = event.connection
-                        onConnected()
+                        tell("Connected. Swapping cards.")
                         try {
                             messenger.send(myCard, event.connection)
                         } catch (e: SoundMessenger.SendException) {
-                            // It has left already. What it sent still arrives, and then `Disconnected`.
+                            // The connection has ended already. Read on: what the device sent can still arrive.
                             if (e.reason != SoundMessenger.SendException.Reason.NOT_CONNECTED) throw e
                         }
                     }
@@ -424,7 +428,7 @@ object CardSwap {
         state.value = State("Looking for the other phone. This can take a while.", running = true)
         scope.launch {
             val text = try {
-                describe(swapCards(current, myCard, ::connected))
+                describe(swapCards(current, myCard, ::progress))
             } catch (e: SoundMessenger.StartException) {
                 if (state.value.stopping) "Stopped." else "The sound can't start: ${e.message}"
             } catch (e: SoundMessenger.SendException) {
@@ -443,9 +447,15 @@ object CardSwap {
         scope.launch { which.stop() }
     }
 
+    /** Tells the person something while no swap runs. */
     @Synchronized
-    private fun connected() {
-        if (!state.value.stopping) state.value = State("Connected. Swapping cards.", running = true)
+    fun say(text: String) {
+        if (messenger == null) state.value = State(text)
+    }
+
+    @Synchronized
+    private fun progress(text: String) {
+        if (!state.value.stopping) state.value = State(text, running = true)
     }
 
     @Synchronized
@@ -463,7 +473,7 @@ object CardSwap {
             is SoundMessenger.Outcome.NotDelivered -> "Yours was not delivered."
             SoundMessenger.Outcome.Cancelled, null -> "Yours was not sent."
         }
-        val problem = swap.failure?.let { " The sound stopped working: $it" } ?: ""
+        val problem = swap.failure?.let { " Something went wrong: $it" } ?: ""
         return "$theirs $mine$problem"
     }
 }
@@ -473,6 +483,7 @@ class SwapActivity : Activity() {
     private val scope = CoroutineScope(Dispatchers.Default)
     private var watching: Job? = null // while this screen is in front
     private var swap: SoundMessenger? = null
+    private var shown = CardSwap.state.value // what the button says and does goes by this
     private lateinit var button: Button
     private lateinit var status: TextView
     private lateinit var column: LinearLayout
@@ -480,7 +491,7 @@ class SwapActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         button = Button(this)
-        button.setOnClickListener { if (CardSwap.state.value.running) CardSwap.stop(swap) else begin() }
+        button.setOnClickListener { if (shown.running) CardSwap.stop(swap) else begin() }
         status = TextView(this)
         column = LinearLayout(this)
         column.orientation = LinearLayout.VERTICAL
@@ -491,6 +502,7 @@ class SwapActivity : Activity() {
     }
 
     private fun show(state: CardSwap.State) {
+        shown = state
         status.text = state.text
         button.text = if (state.running) "Stop" else "Swap cards"
         button.isEnabled = !state.stopping
@@ -499,7 +511,7 @@ class SwapActivity : Activity() {
 
     private fun begin() {
         if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) {
-            swap = CardSwap.start(this, "${MARK}Sam Example, sam@example.com".toByteArray())
+            CardSwap.start(this, "${MARK}Sam Example, sam@example.com".toByteArray())?.let { swap = it }
         } else {
             requestPermissions(arrayOf(RECORD_AUDIO), microphoneRequest) // the answer arrives below
         }
@@ -509,7 +521,7 @@ class SwapActivity : Activity() {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code != microphoneRequest || results.isEmpty()) return // empty when the question was interrupted
         if (results[0] != PERMISSION_GRANTED) {
-            status.text = "This needs the microphone. You can allow it in the phone's settings."
+            CardSwap.say("This needs the microphone. You can allow it in the phone's settings.")
         } else if (watching != null) {
             begin()
         }

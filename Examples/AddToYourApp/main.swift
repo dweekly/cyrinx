@@ -35,7 +35,7 @@ func swapCards(_ messenger: SoundMessenger, name: String, myCard: Data) async th
             do {
                 try await messenger.send(myCard, on: connection)
             } catch SoundMessenger.SendError.notConnected {
-                // It has left already. What it sent still arrives, and then `disconnected`.
+                // The connection has ended already. Read on: what the device sent can still arrive.
             }
         case .received(let message, let connection) where connection == partner && received == nil:
             // A stranger sent this. A real app checks that it is a card, limits its size and asks the
