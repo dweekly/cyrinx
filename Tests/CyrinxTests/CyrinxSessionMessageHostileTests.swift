@@ -114,21 +114,21 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         let (link, (tag, dir)) = try link(35)
         let message = messageBytes(300, seed: 5)
         let before = link.nodes[1].snapshot().messages_rejected
-        link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 1, message: message))  // never announced
+        link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 1, message: message))  // never announced: kept, not reported
         // Our own direction: what endpoint 1 itself would send, heard back.
         link.inject(
             1,
             control: makeAnnounce(
                 tag: tag, id: (dir ^ 0x8000) | 1, length: 300, digest: digestPrefix(message)))
         link.inject(1, blocks: makeBlocks(tag: tag, id: (dir ^ 0x8000) | 1, message: message))
-        #expect(link.nodes[1].snapshot().messages_rejected == before + 5)
+        #expect(link.nodes[1].snapshot().messages_rejected == before + 3)
         #expect(inbound(link).isEmpty)
         // Announced under the live association, the same blocks under another
         // association make no progress; under the live one they deliver.
         link.inject(
             1, control: makeAnnounce(tag: tag, id: dir | 2, length: 300, digest: digestPrefix(message)))
         link.inject(1, blocks: makeBlocks(tag: tag ^ 1, id: dir | 2, message: message))
-        #expect(link.nodes[1].snapshot().messages_rejected == before + 7)
+        #expect(link.nodes[1].snapshot().messages_rejected == before + 5)
         #expect(inbound(link).isEmpty)
         link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 2, message: message))
         link.drainMailboxes()
