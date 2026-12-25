@@ -22,6 +22,27 @@
  * flag clears itself. */
 #define CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE 8u
 
+/* Most kinds of frame one receiver listens for. */
+#define CYRINX_INTERNAL_STREAM_RX_MAX_SHAPES 4u
+
+/* cyrinx_stream_rx_create for a receiver that listens for any of `count` profiles. They must have the same
+ * sample rate and preamble chirp, and be impossible to mistake for each other: guard intervals at least
+ * 1,024 samples apart, or equal ones with another modulation, code rate or symbol count. They must also
+ * have the same transform size and different numbers (ERR_INVALID_ARGUMENT otherwise). A frame with a valid
+ * block is reported as soon as its own length is in and that decode has run, and the event's profile_id says
+ * which profile it was. A frame of which no block could be read is reported as the longest one, once that
+ * length is in, unless a readable frame that began inside it has been reported by then. The caller's buffers
+ * for drain must fit the largest profile. Bit i of `follow`: when profiles[i]'s own receiver leaves a frame
+ * of it unfinished, decode it again following echoes (CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL), which
+ * takes most of a second of processor time or more. A frame of which nothing was read may be the start of a
+ * longer one; then this waits until the sound has ended. The longest profile and one other can be marked, no
+ * more (ERR_INVALID_ARGUMENT). */
+cyrinx_abi_status_t cyrinx_internal_stream_rx_create_shapes(const cyrinx_profile_v2_t *const *profiles,
+                                                            uint32_t count, uint32_t follow,
+                                                            const cyrinx_stream_rx_config_t *config,
+                                                            const cyrinx_stream_rx_allocator_t *allocator,
+                                                            cyrinx_stream_rx_t **out_rx);
+
 /* Set the fault flags read by the next producer calls. Exclusive, like reset. */
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
 
@@ -47,11 +68,14 @@ bool cyrinx_internal_stream_rx_may_read(const cyrinx_stream_rx_t *rx, uint64_t s
  * block). No effect when this receiver has delivered a later frame. */
 void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t start, uint64_t end);
 
-/* Worker. Where the chirp of the frame now being located or awaited starts. False while the receiver
- * is only searching. */
-bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
+/* Worker. Where the chirp of a frame starts whose sound may still be arriving; ask for index 0, 1, ...
+ * until false. With several profiles, those come first that were not readable at a shorter length and may
+ * still be longer; the echo of a delivered frame does not count. The last is the one being located or
+ * awaited. None while the receiver is only searching. */
+bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t index, uint64_t *out_start);
 
-/* Worker. The same, only once the start is final: the frame is awaited, not being located. */
+/* Worker. The frame the search has stopped at, only once its start is final: it is awaited, not being
+ * located. With several profiles that is until the shortest one's length is in. */
 bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
 
 /* Worker. Give up that frame, which the caller knows is something else, and search again from `resume`
@@ -59,9 +83,17 @@ bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *o
  * until the false one's whole length had been received. The audio since then is still held. */
 void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume);
 
+/* Worker. With several profiles: give up the frames that were not readable at a shorter length and still
+ * wait for a longer one, if their chirp starts before `until` and the longest would last at least to
+ * `reaches`. The caller knows of something else in that time. True when there was one. */
+bool cyrinx_internal_stream_rx_dismiss_waiting(cyrinx_stream_rx_t *rx, uint64_t until, uint64_t reaches);
+
 /* Called in process(), before a gap makes the receiver give up the frame whose chirp starts at `start`;
  * `located` is as in cyrinx_internal_stream_rx_located. Returning true says that it is no frame: the
- * receiver dismisses it and searches the audio before the gap on from *out_resume. */
+ * receiver dismisses it and searches the audio before the gap on from *out_resume. With several profiles it
+ * is also called for each frame that waited for a longer one when the gap came. That is only a notice: the
+ * search has long gone on behind such a frame, so the answer is ignored. No call is made for one that would
+ * not have been reported either, such as an echo inside a frame that was. */
 typedef bool (*cyrinx_internal_stream_rx_cut_fn)(void *context, uint64_t start, bool located,
                                                  uint64_t *out_resume);
 

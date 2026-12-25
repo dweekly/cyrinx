@@ -9,16 +9,37 @@ import UniformTypeIdentifiers
 /// Slow; not for the main actor.
 public enum ChatPictureImages {
     /// How much sound a picture may cost, by the bytes of it that fit (ENVELOPE.md §12).
-    public enum Size: Int, Sendable {
-        /// Half a turn of a phone's sending format: two sound frames.
-        case small = 5_361
-        case medium = 10_817
-        case large = 32_451
+    public enum Size: Sendable {
+        case small, medium, large
+
+        #if os(macOS)
+            /// One, two or three sound frames of a Mac's sending format.
+            public var maxLength: Int {
+                switch self {
+                case .small: 10_321
+                case .medium: 20_737
+                case .large: 31_153
+                }
+            }
+        #else
+            /// Two, four or twelve sound frames of a phone's sending format.
+            public var maxLength: Int {
+                switch self {
+                case .small: 5_361
+                case .medium: 10_817
+                case .large: 32_451
+                }
+            }
+        #endif
     }
 
-    /// The picture data that fills one turn of a phone's sending format, and of a Mac's (ENVELOPE.md §12).
-    static let phonePartLength = 10_817
-    static let macPartLength = 20_737
+    /// The most picture data to send in one message: three sound frames from a Mac, four from a phone
+    /// (ENVELOPE.md §12).
+    #if os(macOS)
+        static let partLength = 31_153
+    #else
+        static let partLength = 10_817
+    #endif
 
     /// Longest side in pixels, then JPEG quality; the first that fits is sent.
     private static let sides = [640, 512, 384, 288, 192, 128]
@@ -41,7 +62,7 @@ public enum ChatPictureImages {
             guard let drawn = onWhite(image, scale: Double(side) / Double(longest)) else { return nil }
             for quality in qualities {
                 guard let data = jpeg(drawn, quality: quality).flatMap(ChatJPEG.stripped) else { return nil }
-                guard data.count <= size.rawValue else { continue }
+                guard data.count <= size.maxLength else { continue }
                 var generator = SystemRandomNumberGenerator()
                 let id = Data((0..<ChatPicture.idLength).map { _ in UInt8.random(in: 0...255, using: &generator) })
                 return ChatPicture(id: id, digest: sha256(data), width: drawn.width, height: drawn.height, data: data)

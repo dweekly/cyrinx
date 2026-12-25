@@ -5,11 +5,11 @@ import Testing
 
 @testable import Cyrinx
 
-/// Desk profiles 11 to 16 and the clock-corrected receiver (docs/DESK_PROFILES.md): the views
+/// Desk profiles 11 to 18 and the clock-corrected receiver (docs/DESK_PROFILES.md): the views
 /// that hold them, their identity, a consumer built against the header from before receivers
 /// were named, and decoding through a synthetic desk channel with both receivers.
 @Suite struct CyrinxDeskProfileTests {
-    static let deskIDs = Array(UInt32(11)...16)
+    static let deskIDs = Array(UInt32(11)...18)
 
     static func deskProfile(_ id: UInt32) -> cyrinx_profile_v2_t? {
         var profile = C3V2.emptyProfile()
@@ -29,8 +29,8 @@ import Testing
     @Test func existingViewsKeepTheirCountsAndTheAllViewAddsTheDeskProfiles() throws {
         #expect(cyrinx_profile_get_count() == 5)
         #expect(cyrinx_profile_v2_get_count() == 10)
-        #expect(cyrinx_profile_v2_get_count_all() == 16)
-        for index in 0..<16 {
+        #expect(cyrinx_profile_v2_get_count_all() == 18)
+        for index in 0..<18 {
             var all = C3V2.emptyProfile()
             #expect(cyrinx_profile_v2_get_by_index_all(index, &all) == CYRINX_STATUS_OK)
             #expect(cyrinx_profile_v2_validate(&all) == CYRINX_STATUS_OK, "profile \(all.id)")
@@ -58,10 +58,10 @@ import Testing
             #expect(v1.status == CYRINX_STATUS_ERR_NOT_FOUND)
             #expect(v1.untouched)
         }
-        let pastEnd = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_index_all(16, C3V2.v2($0)) }
+        let pastEnd = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_index_all(18, C3V2.v2($0)) }
         #expect(pastEnd.status == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(pastEnd.untouched)
-        let unknown = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_id_all(17, C3V2.v2($0)) }
+        let unknown = C3V2.sentinel(bytes: 136, .v2) { cyrinx_profile_v2_get_by_id_all(19, C3V2.v2($0)) }
         #expect(unknown.status == CYRINX_STATUS_ERR_NOT_FOUND)
         #expect(unknown.untouched)
         let v1Header = C3V2.sentinel(bytes: 136, C3V2.Header(structSize: 136, version: 1)) {
@@ -103,6 +103,12 @@ import Testing
         expected[16] = Cell(
             modulation: CYRINX_MODULATION_16QAM, highHz: 17000, cyclicPrefix: 4096, symbols: 15,
             blocks: 47, payloadBytes: 12032, frameSamples: 215_040, codeRate: CYRINX_CODE_RATE_2_3)
+        expected[17] = Cell(
+            modulation: CYRINX_MODULATION_QPSK, highHz: 17000, cyclicPrefix: 4096, symbols: 3,
+            blocks: 3, payloadBytes: 768, frameSamples: 67_584)
+        expected[18] = Cell(
+            modulation: CYRINX_MODULATION_16QAM, highHz: 17000, cyclicPrefix: 4096, symbols: 4,
+            blocks: 12, payloadBytes: 3072, frameSamples: 79_872, codeRate: CYRINX_CODE_RATE_2_3)
         for id in Self.deskIDs {
             let profile = try #require(Self.deskProfile(id))
             let want = try #require(expected[id])
@@ -225,10 +231,10 @@ import Testing
         #expect(try BatchPHY.Profile.registered().map(\.id) == [1, 2, 3, 4, 5])
         #expect(try BatchPHY.Profile.registeredIncludingScrambled().map(\.id) == Array(1...10))
         let all = try BatchPHY.Profile.allRegistered()
-        #expect(all.map(\.id) == Array(1...16))
+        #expect(all.map(\.id) == Array(1...18))
         #expect(all.prefix(10).allSatisfy { !$0.isClockCorrected && $0.receiver == 0 })
-        #expect(all.suffix(6).allSatisfy { $0.isClockCorrected && $0.isScrambled })
-        #expect(Set(all.map(\.identitySHA256)).count == 16)
+        #expect(all.suffix(8).allSatisfy { $0.isClockCorrected && $0.isScrambled })
+        #expect(Set(all.map(\.identitySHA256)).count == 18)
         let desk = try BatchPHY.Profile(id: 12)
         #expect(desk.receiver == CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1.rawValue)
         #expect(desk.payloadByteCount == 10752 && desk.frameSampleCount == 190_464)
@@ -393,108 +399,5 @@ import Testing
         #expect(decoded.blockValidity.allSatisfy { $0 == 1 })
         #expect(decoded.payload == payload)
         #expect(decoded.metrics.profileIdentitySHA256 == profile.identitySHA256)
-    }
-}
-
-/// A synthetic desk channel: an exponentially decaying echo tail reaching 30 ms, a sample-clock
-/// offset, and white noise. Written here, independent of the library's resampler.
-enum DeskChannel {
-    static let leadIn = 3000
-    static let tail = 6000
-    /// Echo arrivals: delays from 1 to 30 ms, amplitudes 0.2 exp(-delay / 10 ms) with random sign.
-    static let echoTaps = 48
-    static let snrDB = 25.0
-
-    struct SplitMix {
-        var state: UInt64
-        init(_ seed: UInt64) { state = seed }
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-        mutating func uniform() -> Double { Double(next() >> 11) / Double(1 << 53) }
-        mutating func gaussian() -> Double {
-            let u = max(uniform(), 1e-300)
-            return (-2 * log(u)).squareRoot() * cos(2 * Double.pi * uniform())
-        }
-    }
-
-    static func apply(_ wave: [Float], ppm: Double, seed: UInt64) -> [Float] {
-        var rng = SplitMix(seed &+ 0xD35C)
-        let padded = [Float](repeating: 0, count: leadIn) + wave + [Float](repeating: 0, count: tail)
-        // Echo: direct path plus the decaying tail.
-        var echoed = padded
-        for _ in 0..<echoTaps {
-            let delay = 48 + Int(rng.uniform() * Double(1440 - 48))
-            let sign: Float = rng.next() & 1 == 0 ? 1 : -1
-            let gain = sign * Float(0.2 * exp(-Double(delay) / 480))
-            padded.withUnsafeBufferPointer { source in
-                echoed.withUnsafeMutableBufferPointer { target in
-                    for index in delay..<source.count { target[index] += gain * source[index - delay] }
-                }
-            }
-        }
-        let shifted = resample(echoed, ppm: ppm)
-        let power = wave.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(wave.count)
-        let sigma = (power / pow(10, snrDB / 10)).squareRoot()
-        return shifted.map { $0 + Float(sigma * rng.gaussian()) }
-    }
-
-    /// The direct sound, one echo 7 ms later at 0.6 of its strength whose path grows at this speed,
-    /// and white noise 30 dB down. Straight lines between samples are accurate enough for an echo.
-    static func addMovingEcho(_ wave: [Float], metresPerSecond: Double, seed: UInt64) -> [Float] {
-        var rng = SplitMix(seed &+ 0xEC40)
-        let x = [Float](repeating: 0, count: leadIn) + wave + [Float](repeating: 0, count: tail)
-        let power = wave.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(wave.count)
-        let sigma = (power / 1000).squareRoot()
-        return x.indices.map { index in
-            let at = Double(index) * (1 - metresPerSecond / 343) - 336
-            var sample = Double(x[index]) + sigma * rng.gaussian()
-            if at >= 0 {
-                let base = Int(at)
-                let part = at - Double(base)
-                sample += 0.6 * (Double(x[base]) * (1 - part) + Double(x[base + 1]) * part)
-            }
-            return Float(sample)
-        }
-    }
-
-    /// out[i] = x(i * (1 + ppm * 1e-6)), windowed-sinc interpolation over 64 taps. A capture made
-    /// this way needs resampling by about +ppm to undo.
-    static func resample(_ x: [Float], ppm: Double) -> [Float] {
-        if ppm == 0 { return x }
-        let half = 32
-        let scale = 1 + ppm * 1e-6
-        var out = [Float](repeating: 0, count: x.count)
-        x.withUnsafeBufferPointer { source in
-            out.withUnsafeMutableBufferPointer { target in
-                for index in 0..<source.count {
-                    let time = Double(index) * scale
-                    let base = Int(time.rounded(.down))
-                    let fraction = time - Double(base)
-                    if fraction < 1e-12 {
-                        if base < source.count { target[index] = source[base] }
-                        continue
-                    }
-                    // sin(pi (fraction - j)) = (-1)^j sin(pi fraction) for integer j.
-                    let sine = sin(Double.pi * fraction) / Double.pi
-                    var sum = 0.0
-                    for offset in (1 - half)...half {
-                        let tap = base + offset
-                        if tap < 0 || tap >= source.count { continue }
-                        let distance = fraction - Double(offset)
-                        let ratio = distance / Double(half)
-                        let window = (1 - ratio * ratio) * (1 - ratio * ratio)
-                        let sign = offset & 1 == 0 ? 1.0 : -1.0
-                        sum += Double(source[tap]) * sign * sine / distance * window
-                    }
-                    target[index] = Float(sum)
-                }
-            }
-        }
-        return out
     }
 }

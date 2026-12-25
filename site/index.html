@@ -53,8 +53,9 @@
   <nav aria-label="Primary navigation">
     <a href="#results">Results</a>
     <a href="#how">How it works</a>
+    <a href="#uses">Uses</a>
     <a href="#compare">Comparison</a>
-    <a href="#use">Use it</a>
+    <a href="#use">Add it</a>
     <a href="#status">Status</a>
     <a href="https://github.com/dweekly/cyrinx">GitHub</a>
   </nav>
@@ -84,18 +85,18 @@
     </div>
   </div>
 
-  <dl class="headline-metrics" aria-label="Benchmark speed with a phone resting on a laptop, and simulated message speed with the devices apart">
+  <dl class="headline-metrics" aria-label="Measured with real sound">
     <div>
       <dt>One-way benchmark, touching</dt>
-      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, one way, with the phone resting on the laptop. Decoded afterwards</small></dd>
+      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, with the phone resting on the laptop. Decoded afterwards, not while listening. 98.5% of the data blocks arrived, with nothing sent twice</small></dd>
     </div>
     <div>
-      <dt>Messages, apart on a desk</dt>
-      <dd>About 2 <span>kbps</span><small>a 10 KB picture takes roughly 30 to 60 seconds once connected, with a confirmation. Simulated, not yet timed with real sound</small></dd>
+      <dt>Confirmed message, phones apart</dt>
+      <dd><span class="about">about</span> 3 <span>kbps</span><small>worked out from 5,000 bytes, the size of a small picture, confirmed after about 12 seconds between two connected phones lying still in a garage</small></dd>
     </div>
     <div>
-      <dt>Recovered in that benchmark</dt>
-      <dd>98.5<span>%</span><small>4,215 of 4,280 data blocks, with nothing sent twice</small></dd>
+      <dt>Short text, phones apart</dt>
+      <dd><span class="about">about</span> 3 <span>seconds</span><small>from sending 40 bytes to knowing that they arrived, between the same two phones</small></dd>
     </div>
   </dl>
 </section>
@@ -139,13 +140,13 @@
         14 of 15 near full volume and 9 of 15 at about half volume. A repeat series
         stopped early, after 3 passes and one attempt that was cut off.
         The two phones needed one setting changed by hand then. That is fixed, and on
-        24 December they passed 7 of 8.
-
+        24 December 2026 they passed 7 of 8.
       </p>
       <p>
-        Each device did its own decoding. It is slow: half of the receipts took
-        longer than about 70 seconds. This is newer code than the 2.0 release and still
-        experimental.
+        Each device did its own decoding. These attempts used the 4-second control
+        sounds of that time, and half of the receipts took longer than about 70
+        seconds. The shorter sounds used now are described below. This is newer code
+        than the 2.0 release and still experimental.
       </p>
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/cold-start-matrix-2026-12-02.md">See every attempt, failures included</a>
     </article>
@@ -155,17 +156,22 @@
     <h3>Why the two speeds are so far apart</h3>
     <p>
       In the benchmark’s format a 10 KB picture fits in one 3-second sound.
-      Across a desk it takes roughly 30 to 60 seconds once the devices have
-      connected, and today a short text takes nearly as long. There are two reasons:
+      As a message, even in a simulation without echo or noise, it takes about 7
+      seconds from a Mac and 21 from a phone, once the devices have connected.
+      There are two reasons:
     </p>
     <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns, and with today’s default settings every “your turn” and “got it” is a sound of about 4 seconds, however little it says. A 90-byte contact card needs 8 seconds of sound, but in simulation takes 30 to 45 to be confirmed. A faster setting, off by default so far, was <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">tried on 24 December</a> between two phones lying still in a quiet garage. A 40-byte text each way was confirmed about 12 seconds after the second phone started, against 58 with the default (medians of 6 starts each, at half volume). In a conversation with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.</li>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns. A “your turn” or “got it” on its own is a sound of less than a second, and it can share a sound with a short text. On 25 December 2026, <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-quick-turns-2026-12-25.md">two phones lying still in a garage</a> typically confirmed a 40-byte text about 3 seconds after sending, 700 bytes in 4 to 5 seconds and 5,000 bytes in about 12, when nothing else was being sent. For the phone that did not open the connection, the two longer times come from a build of later that day; before, they were about 7 and 15 seconds. All 176 messages of that trial were confirmed.</li>
       <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
     </ul>
     <p>
-      The picture and contact card times come from a simulation without echo or noise, so expect
-      real rooms to be slower. They will be replaced by measured times.
-      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How they were worked out</a>
+      Expect real rooms to be slower than that simulation, which also leaves out
+      the time an app needs to check the picture. With real sound, the sample chat app sent pictures
+      between the same two phones in 14 of 14 tries. They were
+      <a href="https://github.com/dweekly/cyrinx/blob/main/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25">confirmed</a>
+      after 13 to 15 seconds at 5 KB (ten pictures), 19 at 8 KB (two) and 43
+      at 21 KB (two).
+      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How it was worked out</a>
     </p>
   </div>
 
@@ -480,6 +486,78 @@
   </div>
 </section>
 
+<section class="section" id="uses">
+  <div class="section-heading">
+    <p class="eyebrow">Uses</p>
+    <h2>What could you do with it?</h2>
+    <p>
+      Sound can put data inside a recording, or send it through a microphone
+      and its wiring, using equipment that is already there. Cyrinx is not
+      always the best tool for that, so here is the open source package we
+      would try first.
+    </p>
+  </div>
+
+  <div class="comparison-wrap">
+    <table role="table" class="comparison uses-table">
+      <caption>Which package for which use</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">Use</th>
+          <th role="columnheader" scope="col">Our first choice</th>
+          <th role="columnheader" scope="col">Where Cyrinx stands</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row">
+          <th role="rowheader" scope="row">Put the scene, date or place inside every recording in a room</th>
+          <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a>, or provisionally Cyrinx in a good recording</strong></td>
+          <td role="cell">Provisionally first for short labels if the recording is kept at 64 kbit/s or better: 16 bytes took 0.64 seconds of sound and ggwave’s 1.83, and in one garage it was read more often under speech or music. Third if you cannot choose the compression: nothing could be read after heavy speech compression</td>
+        </tr>
+        <tr role="row">
+          <th role="rowheader" scope="row">Label a mixing desk by sending a code through each microphone</th>
+          <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a> or Cyrinx</strong></td>
+          <td role="cell">Shared first. Shorter sounds, sturdier under speech or music, but ggwave has more examples to start from</td>
+        </tr>
+        <tr role="row" class="cyrinx-row">
+          <th role="rowheader" scope="row">Teach a class networking that it can hear</th>
+          <td role="cell"><strong>Cyrinx</strong></td>
+          <td role="cell">First. Connecting, taking turns and receipts are built in</td>
+        </tr>
+        <tr role="row" class="cyrinx-row">
+          <th role="rowheader" scope="row">Keep a synthesizer’s settings inside the recording of a performance</th>
+          <td role="cell"><strong>Cyrinx, provisionally</strong></td>
+          <td role="cell">Up to about 2,800 bytes in a recording kept as MP3 at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64</td>
+        </tr>
+        <tr role="row">
+          <th role="rowheader" scope="row">Send text through an old lift’s intercom or a walkie-talkie</th>
+          <td role="cell"><strong>None tested</strong></td>
+          <td role="cell">Not suitable. <a href="https://github.com/aicodix/rattlegram">Rattlegram</a> and <a href="https://github.com/aicodix/modem">aicodix modem</a> are designed for narrow voice channels. Do not rely on any of them in an emergency</td>
+        </tr>
+        <tr role="row" class="cyrinx-row">
+          <th role="rowheader" scope="row">Swap messages and small pictures between two devices</th>
+          <td role="cell"><strong>Cyrinx</strong></td>
+          <td role="cell">First. Measured with real sound between two phones in a garage</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="use-note">
+    <strong>Only the last use has been shown working with Cyrinx.</strong> The
+    rest are ideas. The ranks are our judgment, from two tests of our
+    own. In simulation, we ran Cyrinx and five other packages through the same 24
+    made-up rooms, which came from Cyrinx’s own simulator. With real sound, two phones lying still in one garage played
+    messages from Cyrinx, ggwave and aicodix modem to each other. Cyrinx did
+    poorly there too: its largest message, 5,376 bytes in one sound, arrived whole
+    in 14 of 32 tries. The packages met different passages of speech and music, and
+    recordings were compressed on a computer afterwards, not by a phone’s own
+    recorder. For sound that
+    people should not hear, for a web page or for a small chip, choose ggwave.
+    <a href="https://github.com/dweekly/cyrinx/blob/main/docs/COMPARISON.md">See every rank, number and doubt</a>
+  </p>
+</section>
+
 <section class="section" id="compare">
   <div class="section-heading">
     <p class="eyebrow">Comparison</p>
@@ -490,55 +568,55 @@
     </p>
   </div>
 
-  <div class="comparison-wrap" tabindex="0" role="region" aria-label="Published acoustic-modem results, scrollable">
-    <table class="comparison">
+  <div class="comparison-wrap">
+    <table role="table" class="comparison results-table">
       <caption>Published acoustic-modem results</caption>
-      <thead>
-        <tr>
-          <th scope="col">System</th>
-          <th scope="col">Reported rate</th>
-          <th scope="col">Test setup</th>
-          <th scope="col">What differs</th>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">System</th>
+          <th role="columnheader" scope="col">Reported rate</th>
+          <th role="columnheader" scope="col">Test setup</th>
+          <th role="columnheader" scope="col">What differs</th>
         </tr>
       </thead>
-      <tbody>
-        <tr class="cyrinx-row">
-          <th scope="row">Cyrinx 2.0</th>
-          <td><strong>65.9 kbps</strong></td>
-          <td>Built-in MacBook speaker to built-in Pixel microphones; phone resting on the laptop</td>
-          <td>Audible. Counts only data that arrived correct, pauses included</td>
+      <tbody role="rowgroup">
+        <tr role="row" class="cyrinx-row">
+          <th role="rowheader" scope="row">Cyrinx 2.0</th>
+          <td role="cell"><strong>65.9 kbps</strong></td>
+          <td role="cell">Built-in MacBook speaker to built-in Pixel microphones; phone resting on the laptop</td>
+          <td role="cell">Audible. Counts only data that arrived correct, pauses included</td>
         </tr>
-        <tr>
-          <th scope="row">
+        <tr role="row">
+          <th role="rowheader" scope="row">
             <a href="https://ken.ieice.org/ken/paper/20220120aCHx/eng/">Yamamoto &amp; Kubo, January 2022</a>
           </th>
-          <td><strong>72 kbps</strong></td>
-          <td>Commercial audio equipment; 1 m, hand-held</td>
-          <td>A higher rate at a greater distance than the Cyrinx benchmark, counted differently: the abstract, all we have read, gives an information bit rate, not data checked on arrival</td>
+          <td role="cell"><strong>72 kbps</strong></td>
+          <td role="cell">Commercial audio equipment; 1 m, hand-held</td>
+          <td role="cell">A higher rate at a greater distance than the Cyrinx benchmark, counted differently: the abstract, all we have read, gives an information bit rate, not data checked on arrival</td>
         </tr>
-        <tr>
-          <th scope="row">
+        <tr role="row">
+          <th role="rowheader" scope="row">
             <a href="https://web.eecs.utk.edu/~jliu/publications/bai2020batcomm.pdf">BatComm, 2020</a>
           </th>
-          <td><strong>47.5 kbps</strong></td>
-          <td>Separate ultrasonic speaker to a phone or tablet microphone; a few centimetres</td>
-          <td>Inaudible. 4.3% of bits wrong at that rate; 17.8 kbps at 2.3 m</td>
+          <td role="cell"><strong>47.5 kbps</strong></td>
+          <td role="cell">Separate ultrasonic speaker to a phone or tablet microphone; a few centimetres</td>
+          <td role="cell">Inaudible. 4.3% of bits wrong at that rate; 17.8 kbps at 2.3 m</td>
         </tr>
-        <tr>
-          <th scope="row">
+        <tr role="row">
+          <th role="rowheader" scope="row">
             <a href="https://www.jstage.jst.go.jp/article/comex/11/3/11_2021XBL0206/_article/-char/en">Yamamoto &amp; Kubo, March 2022</a>
           </th>
-          <td><strong>32 kbps</strong></td>
-          <td>Yamaha speaker to an Olympus audio recorder, hand-held; up to 1.5 m</td>
-          <td>Information bit rate. The highest rate listed in a <a href="https://arxiv.org/abs/2602.02249">2026 review</a> of 31 systems for ordinary devices published from 2000 to 2022</td>
+          <td role="cell"><strong>32 kbps</strong></td>
+          <td role="cell">Yamaha speaker to an Olympus audio recorder, hand-held; up to 1.5 m</td>
+          <td role="cell">Information bit rate. The highest rate listed in a <a href="https://arxiv.org/abs/2602.02249">2026 review</a> of 31 systems for ordinary devices published from 2000 to 2022</td>
         </tr>
-        <tr>
-          <th scope="row">
+        <tr role="row">
+          <th role="rowheader" scope="row">
             <a href="https://arxiv.org/abs/2103.11261">Tabak, Lin &amp; Singer, 2021</a>
           </th>
-          <td><strong>4 kbps</strong></td>
-          <td>Built-in laptop speakers and microphones; up to 5 m</td>
-          <td>Near-ultrasonic, at 18 to 20 kHz, and much longer range. A signalling rate: bit errors depended on distance, direction and volume</td>
+          <td role="cell"><strong>4 kbps</strong></td>
+          <td role="cell">Built-in laptop speakers and microphones; up to 5 m</td>
+          <td role="cell">Near-ultrasonic, at 18 to 20 kHz, and much longer range. A signalling rate: bit errors depended on distance, direction and volume</td>
         </tr>
       </tbody>
     </table>
@@ -594,14 +672,14 @@
     small library, <code>SoundMessenger</code>, does this on a Mac and on Android.
     It is new and was tested in simulation only. With real sound, the parts below
     it linked a Mac with each of two Android phones on one desk, and the phones
-    with each other. Live sound on an iPhone is not ready.
+    with each other. The iPhone sound code has run only in Apple’s simulator, never on an iPhone.
   </p>
 
   <div class="integration-grid">
     <article class="integration-card">
       <p class="label">Swift · Mac</p>
       <h3>Connect and send</h3>
-      <pre><code>import CyrinxMessaging
+      <pre tabindex="0" role="region" aria-label="Swift code: connect and send"><code>import CyrinxMessaging
 
 let messenger = SoundMessenger()
 try await messenger.start()
@@ -615,7 +693,8 @@ for await event in messenger.events {
             myCard, on: connection)
         partner = connection
     case .received(let message, let from)
-        where from == partner:
+        where from == partner
+        &amp;&amp; message.starts(with: mark):
         show(message)
     case .sent(_, let outcome):
         // delivered, notDelivered,
@@ -627,24 +706,33 @@ for await event in messenger.events {
       <p class="code-note">
         The library opens the microphone and speaker, finds the other device and
         connects. The same calls exist in Kotlin for Android. <code>show</code>
-        and <code>tell</code> are yours to write. The guide adds permissions,
-        errors and how to stop.
+        and <code>tell</code> are yours to write. <code>mark</code> is a few bytes
+        that all of your app’s messages, <code>myCard</code> too, begin with. Check
+        the rest of a message as well: anyone can send one. The guide adds
+        permissions, errors and how to stop.
       </p>
     </article>
 
     <article class="integration-card">
       <p class="label">What to expect</p>
-      <h3>Slow to connect, and audible</h3>
+      <h3>Seconds, not instant, and audible</h3>
       <ul class="check-list">
         <li>
-          On one desk, a Mac and a phone found each other and swapped a short
-          text each way, both confirmed, within 90 seconds in 15 of 20 tries. A
-          confirmation typically came about 70 seconds after the start.
+          Two phones lying still in a garage connected and swapped a short
+          text each way, both confirmed, about 10.5 seconds after the second one
+          started (median of 6 starts). In separate conversations a text took
+          about 3 seconds.
         </li>
         <li>
-          Once connected, a contact card takes 30 to 45 seconds to arrive and be
-          confirmed, and a 10 KB picture 30 to 60 seconds. These are simulated
-          without echo or noise.
+          A Mac and a phone were last timed with an older, slower control
+          sound: 15 of 20 tries were done within 90 seconds. No Mac
+          has exchanged messages with the new one yet.
+        </li>
+        <li>
+          A message of 5,000 bytes, the size of a small picture, took about 12
+          seconds to be confirmed between those phones. In a simulation
+          without echo or noise, 10 KB takes about 7 seconds from a Mac and 21
+          from a phone.
         </li>
       </ul>
       <h3>Know before you ship</h3>
@@ -673,7 +761,7 @@ for await event in messenger.events {
     <article class="integration-card">
       <p class="label">Swift · macOS 13+ and iOS 17+</p>
       <h3>Add the Swift package</h3>
-      <pre><code>dependencies: [
+      <pre tabindex="0" role="region" aria-label="Swift code: add the package"><code>dependencies: [
     .package(
         url: "https://github.com/dweekly/cyrinx.git",
         from: "2.0.0"
@@ -688,7 +776,7 @@ targets: [
     )
 ]</code></pre>
       <h3>Encode and decode a frame</h3>
-      <pre><code>import Cyrinx
+      <pre tabindex="0" role="region" aria-label="Swift code: encode and decode a frame"><code>import Cyrinx
 import Foundation
 
 let config = BulkPHY.Configuration

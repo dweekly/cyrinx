@@ -71,6 +71,9 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
     public var startRequested = false
     /// Peers the link has reported and not lost.
     public var peersHeard = 0
+    /// `LinkPort.audioReport`, and what `LinkPort.audioProblem` ended the session with.
+    public var audioReport: String?
+    public var audioProblem: String?
 }
 
 /// `ChatTransportClient` over the C live link (`cyrinx_link.h`, through a `LinkPort`).
@@ -102,6 +105,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     private let continuation: AsyncStream<ChatEvent>.Continuation
     private let pumpInterval: Duration?
     private let stopTimeout: Duration
+    private let goodbyeTimeout: Duration
     private let nowWallClockMs: @Sendable () -> Int64
     private let randomBytes: @Sendable (Int) -> [UInt8]
 
@@ -123,6 +127,9 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     /// scoped to one connection).
     private var scopeConnection: UInt64?
     private var stopAccepted = false
+    /// The session has ended here, and the other device is still to be told: for `goodbyeTimeout` at most.
+    private var goodbye = false
+    private var goodbyeAccepted = false
     private var outgoing: [Outgoing] = []
     /// The ids of every message shown. Never forgotten: a repeat would make two rows with one key.
     private var deliveredIds: Set<Data> = []
@@ -158,6 +165,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         port: LinkPort,
         pumpInterval: Duration? = .milliseconds(10),
         stopTimeout: Duration = .seconds(10),
+        goodbyeTimeout: Duration = .seconds(8),
         nowWallClockMs: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) },
         randomBytes: @escaping @Sendable (Int) -> [UInt8] = { count in
             var generator = SystemRandomNumberGenerator()
@@ -167,6 +175,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         self.port = port
         self.pumpInterval = pumpInterval
         self.stopTimeout = stopTimeout
+        self.goodbyeTimeout = goodbyeTimeout
         self.nowWallClockMs = nowWallClockMs
         self.randomBytes = randomBytes
         var captured: AsyncStream<ChatEvent>.Continuation?
@@ -203,7 +212,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             return false
         }
         if alreadyTerminal { return }
-        await drainAndShutDown()
+        await drained()
         lock.withLock {
             finished = true
             pumpTask?.cancel()
@@ -235,7 +244,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             terminate(statusReason: "disconnected", connectionReason: "userInitiated")
             return true
         }
-        if needsDrain { await drainAndShutDown() }
+        if needsDrain { await drained() }
     }
 
     public func send(content: ChatContent) async throws -> String {
@@ -324,6 +333,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             snapshot.localWireIdHex = localWireId.map { String(format: "%08x", $0) }
             snapshot.connectionPeerIdHex = connectionPeer.map { String(format: "%08x", $0) }
             snapshot.peersHeard = presentPeers.count
+            snapshot.audioReport = port.audioReport
             snapshot.outbound = outgoing.map { message in
                 var status = "queued"
                 var reason: String?
@@ -371,7 +381,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         // Complete messages whose events were lost to a full event queue.
         while let entry = port.mailboxPeek() {
             guard let bytes = port.claim(transfer: entry.transfer) else { break }
-            deliver(bytes, transfer: entry.transfer, from: connectionPeer, over: scopeConnection)
+            deliver(bytes, transfer: entry.transfer, from: entry.peerWireId, over: entry.connection)
         }
         // A lost event may have said that the connection changed, and the link does not repeat it. Going on
         // could mean refusing every message, so the session ends; what had arrived was handed over above.
@@ -381,6 +391,13 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             }
             terminate(statusReason: "linkEventsLost", connectionReason: "linkEventsLost")
         }
+        // Without sound the link's clock stands still, and no timeout of its own would ever end the session.
+        if diagnosticsState.audioProblem == nil, let why = port.audioProblem() {
+            diagnosticsState.audioProblem = why
+            guard !terminal else { return }
+            emit(.clientFailed(reason: why))
+            terminate(statusReason: "audioStopped", connectionReason: "audioStopped")
+        }
     }
 
     private func handle(_ e: LinkPortEvent) {
@@ -389,6 +406,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             diagnosticsState.linkLifecycle = e.state
             diagnosticsState.linkLifecycleReason = LinkConstants.sessionReasonName(e.reason)
             if e.state == LinkConstants.lifecycleFailed {
+                goodbye = false
                 failureShown = true
                 emit(.clientFailed(reason: LinkConstants.sessionReasonName(e.reason)))
             }
@@ -412,6 +430,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             if let index = outgoing.firstIndex(where: { $0.command == e.command && $0.command != 0 }) {
                 finish(index, .failed(reason: LinkConstants.reasonName(e.reason)), linkOutcome: "rejected")
             } else {
+                if e.reason == LinkConstants.reasonNotConnected { goodbye = false }  // nobody to tell
                 diagnosticsState.linkRejections.append(
                     "command \(e.command): \(LinkConstants.reasonName(e.reason)) status \(e.status)")
             }
@@ -453,6 +472,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             setConnection(.connected)
         case LinkConstants.connectionClosed, LinkConstants.connectionFailed:
             connectionPeer = nil
+            goodbye = false
             let reason = LinkConstants.reasonName(e.reason)
             setConnection(.disconnected(reason: e.reason == 0 ? "transportFault" : reason))
         default:
@@ -581,13 +601,14 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         emit(.messageReceived(message))
     }
 
-    /// The contract's terminal sweep (CONTRACT.md 2, "Lifecycle cancellation"), then the link stop.
+    /// The contract's terminal sweep (CONTRACT.md 2, "Lifecycle cancellation"), then the link's goodbye or stop.
     /// Emits the sweep and the terminal connection state; nothing is emitted after it.
     private func terminate(statusReason: String, connectionReason: String) {
         for index in outgoing.indices where !outgoing[index].isTerminal {
             finish(
                 index, .failed(reason: statusReason), linkOutcome: outgoing[index].linkOutcome ?? "abandoned")
         }
+        let connected = connection == .connected
         let alreadyDisconnected: Bool
         if case .disconnected = connection { alreadyDisconnected = true } else { alreadyDisconnected = false }
         // stop() emits its state only when not already disconnected; disconnect() always does.
@@ -595,20 +616,39 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             setConnection(.disconnected(reason: connectionReason))
         }
         terminal = true
-        if started { stopAccepted = port.stop() }
+        goodbye = started && connected
+        askLinkToEnd()
     }
 
-    /// Keeps servicing the link (emitting nothing) until it reports stopped or the timeout runs
+    /// Without the goodbye the other device shows this one as connected until it has heard nothing for minutes.
+    /// A command that a full queue refused is given again by the next call.
+    private func askLinkToEnd() {
+        guard started else { return }
+        if goodbye {
+            if !goodbyeAccepted { goodbyeAccepted = port.disconnect() }
+        } else if !stopAccepted {
+            stopAccepted = port.stop()
+        }
+    }
+
+    /// In a task of its own: in one that was cancelled, the pauses would return at once.
+    private func drained() async {
+        await Task.detached { await self.drainAndShutDown() }.value
+    }
+
+    /// Keeps servicing the link (emitting nothing) until it reports stopped or the timeouts run
     /// out, then shuts the port down. The audio keeps running meanwhile, so the transmitter drains.
     private func drainAndShutDown() async {
         let clock = ContinuousClock()
-        let deadline = clock.now + stopTimeout
+        let goodbyeDeadline = clock.now + goodbyeTimeout
+        var deadline = goodbyeDeadline + stopTimeout
         while clock.now < deadline {
             let done: Bool = lock.withLock {
                 guard !portShutDown else { return true }
-                guard started else { return true }
-                // A full command queue refused the stop: ask again once servicing frees a slot.
-                if !stopAccepted { stopAccepted = port.stop() }
+                guard started, diagnosticsState.audioProblem == nil else { return true }
+                if clock.now >= goodbyeDeadline { goodbye = false }
+                if !goodbye { deadline = min(deadline, clock.now + stopTimeout) }
+                askLinkToEnd()
                 serviceLocked()
                 return port.lifecycle() == LinkConstants.lifecycleStopped
             }
@@ -623,6 +663,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     }
 
     private func setConnection(_ state: ChatConnectionState) {
+        if terminal { return }
         connection = state
         emit(.connectionChanged(state))
     }

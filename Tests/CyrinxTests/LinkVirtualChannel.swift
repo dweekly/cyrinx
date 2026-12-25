@@ -4,6 +4,7 @@ import Foundation
 
 /// One `cyrinx_link_t` and everything a test needs to read from it.
 final class LinkEndpoint {
+    private let releaseCheck = ReleaseCheck("LinkEndpoint")
     let link: OpaquePointer
     let name: String
     private(set) var events: [cyrinx_link_event_t] = []
@@ -36,6 +37,7 @@ final class LinkEndpoint {
     }
 
     func capture(_ samples: [Float]) {
+        guard !microphoneStalled else { return }
         samples.withUnsafeBufferPointer { buffer in
             _ = cyrinx_link_push_capture(link, buffer.baseAddress, buffer.count / channelCount)
         }
@@ -48,6 +50,12 @@ final class LinkEndpoint {
     var stalled = false
     /// When true the speaker asks for nothing (silence is heard) while the microphone goes on.
     var speakerStalled = false
+    /// When true what the microphone hears is lost, and the link is not told how much that was.
+    var microphoneStalled = false {
+        didSet {
+            if oldValue && !microphoneStalled { _ = cyrinx_link_declare_gap(link, 0) }
+        }
+    }
 
     func service() {
         guard !stalled else { return }
@@ -268,6 +276,29 @@ final class LinkVirtualChannel {
             if done() { return true }
         }
         return done()
+    }
+}
+
+/// One sound an end has played: 0 for A and 1 for B, and its first and last sample.
+struct PlayedSound {
+    let end: Int
+    let from: Int
+    var to: Int
+}
+
+extension LinkVirtualChannel {
+    /// What both ends have played so far, in order. A silence of 0.1 s separates two sounds.
+    var sounds: [PlayedSound] {
+        var found: [PlayedSound] = []
+        for (end, samples) in [a.rendered, b.rendered].enumerated() {
+            var last = -48_000
+            for index in samples.indices where samples[index] != 0 {
+                if index > last + 4_800 { found.append(PlayedSound(end: end, from: index, to: index)) }
+                found[found.count - 1].to = index
+                last = index
+            }
+        }
+        return found.sorted { $0.from < $1.from }
     }
 }
 

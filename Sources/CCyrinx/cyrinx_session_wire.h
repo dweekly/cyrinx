@@ -28,7 +28,8 @@
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 #define SESSION_WIRE_ASSOC_SECURITY 0x80u
-#define SESSION_WIRE_MAX_REQUESTS 64u /* requests in one attempt, so the highest request number */
+#define SESSION_WIRE_ASSOC_SHORT 0x40u /* the sender also reads the short bulk frame */
+#define SESSION_WIRE_MAX_REQUESTS 64u  /* requests in one attempt, so the highest request number */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
 #define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
@@ -71,6 +72,7 @@
 #define SESSION_ACK_COMPLETE 0x01u   /* receipt: the whole message is in the receiver's mailbox */
 #define SESSION_ACK_REFUSED 0x02u    /* the receiver ended the message without admitting it */
 #define SESSION_ACK_CUMULATIVE 0x04u /* every segment below `start` is held */
+#define SESSION_ACK_EARLY 0x08u      /* sent while parts may be on their way: what it lacks is not lost */
 
 /* A bundle: its type byte, then each message behind its length byte. */
 #define SESSION_BUNDLE_PARTS 3u
@@ -103,6 +105,7 @@ typedef struct session_assoc {
      * requester's longest turn lease (what it lends if it leads). ACCEPT: the
      * responder's return time (the shortest lease it can hand a turn back in). */
     uint8_t timing;
+    bool reads_short; /* the sender also reads the short bulk frame (session_set_short_frame) */
 } session_assoc_t;
 
 /* Turn grant, turn return or close: addressed like an association message. */

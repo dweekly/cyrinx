@@ -92,8 +92,13 @@ a:hover {
 
 :focus-visible {
   border-radius: 0.15rem;
-  outline: 3px solid var(--amber);
+  outline: 3px solid var(--violet);
   outline-offset: 3px;
+}
+
+.section-dark :focus-visible,
+.same-bench :focus-visible {
+  outline-color: var(--amber);
 }
 
 .skip-link {
@@ -301,9 +306,8 @@ p {
   font-size: 0.48em;
 }
 
-.headline-metrics .metric-words {
-  color: var(--ink);
-  font-size: clamp(2rem, 3.5vw, 3rem);
+.headline-metrics dd .about {
+  margin-left: 0;
 }
 
 .headline-metrics dd small {
@@ -432,6 +436,109 @@ p {
   min-width: 8.5rem;
   font-family: var(--mono);
   white-space: nowrap;
+}
+
+.uses-table {
+  min-width: 34rem;
+}
+
+.uses-table tbody td:nth-child(2) {
+  white-space: normal;
+}
+
+/* Too narrow for the columns: each row becomes a short block, with the column
+   names in front. */
+@media (max-width: 40rem) {
+  .uses-table {
+    min-width: 0;
+  }
+
+  .uses-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .uses-table,
+  .uses-table caption,
+  .uses-table tbody,
+  .uses-table tr,
+  .uses-table tbody th,
+  .uses-table tbody td {
+    display: block;
+  }
+
+  .uses-table tbody tr {
+    padding: 0.9rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .uses-table tbody th,
+  .uses-table tbody td {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+
+  .uses-table tbody td:nth-child(2)::before {
+    content: "First choice: ";
+    content: "First choice: " / ""; /* silent for screen readers, which read the column heading */
+  }
+
+  .uses-table tbody td:nth-child(3)::before {
+    content: "Cyrinx: ";
+    content: "Cyrinx: " / ""; /* silent for screen readers, which read the column heading */
+  }
+}
+
+@media (max-width: 60rem) {
+  .results-table {
+    min-width: 0;
+  }
+
+  .results-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .results-table,
+  .results-table caption,
+  .results-table tbody,
+  .results-table tr,
+  .results-table tbody th,
+  .results-table tbody td {
+    display: block;
+  }
+
+  .results-table tbody tr {
+    padding: 0.9rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .results-table tbody th,
+  .results-table tbody td {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+
+  .results-table tbody td:nth-child(3)::before {
+    content: "Setup: ";
+    content: "Setup: " / ""; /* silent for screen readers, which read the column heading */
+  }
+
+  .results-table tbody td:nth-child(4)::before {
+    content: "What differs: ";
+    content: "What differs: " / ""; /* silent for screen readers, which read the column heading */
+  }
+}
+
+.use-note {
+  max-width: var(--measure);
+  color: var(--ink-soft);
 }
 
 .comparison .cyrinx-row {

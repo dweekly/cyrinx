@@ -72,6 +72,7 @@ let macCoreSupport = [
     "DiagFixture.swift",
     "DiagTestSupport.swift",
     "MeasureTestSupport.swift",
+    "ReleaseCheck.swift",
     "SessionEngineSupport.swift"
 ]
 
@@ -81,6 +82,7 @@ let sharedTestSupport = [
     "C3V2Support.swift",
     "ControlRxSupport.swift",
     "ControlTestSupport.swift",
+    "DeskChannel.swift",
     "GoldenVectors.swift",
     "SanitizerRunSupport.swift",
     "StreamRXSupport.swift",

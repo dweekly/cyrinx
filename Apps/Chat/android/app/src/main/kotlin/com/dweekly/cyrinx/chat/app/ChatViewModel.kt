@@ -18,6 +18,7 @@ import com.dweekly.cyrinx.chat.VirtualTimeSource
 import com.dweekly.cyrinx.chat.app.live.LiveChatBench
 import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
 import com.dweekly.cyrinx.chat.toHexString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -101,7 +102,7 @@ class ChatViewModel(
      * is granted ([startLive]). Null without a trusted launch: live mode then only shows
      * [LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON]. Apps/Chat/LIVE.md.
      */
-    private val liveTransportFactory: ((CoroutineScope) -> LiveChatTransportClient)? = null,
+    private val liveTransportFactory: (suspend (CoroutineScope) -> LiveChatTransportClient)? = null,
     /** Bench automation for live mode, from intent extras; see [LiveChatBench]. */
     private val liveBench: LiveChatBench? = null,
     private val liveResultWriter: (name: String, json: String) -> Boolean = { _, _ -> false },
@@ -191,7 +192,7 @@ class ChatViewModel(
             // Waits for startLive() (microphone permission) or liveUnavailable().
             transportClient = null
             localPeerIdHex = null
-            _uiState.value = ChatUiState(liveTransport = true)
+            _uiState.value = ChatUiState(liveTransport = true, gettingReady = true)
         } else {
             transportClient = null
             localPeerIdHex = null
@@ -221,6 +222,9 @@ class ChatViewModel(
      * `MutableStateFlow.update`'s retry loop), never once per retry. */
     private fun applyEvent(event: ChatEvent) {
         val onlyPictures = pictures.handle(event)
+        val peer = pictures.peer
+        val isAnother = peer != null && lastPeer != null && peer != lastPeer
+        if (peer != null) lastPeer = peer
         var committed: ChatUiState? = null
         _uiState.update { current ->
             val reduced = ChatProjection.reduce(current, event)
@@ -231,8 +235,9 @@ class ChatViewModel(
                 } else {
                     reduced
                 }
-            committed = next
-            next
+            val withPeer = next.withPeer(peer, isAnother)
+            committed = withPeer
+            withPeer
         }
         modelTraceRecorder?.record(requireNotNull(committed), event.eventSeq)
         // The live link elects its peer itself (no Connect tap): record it for peer-loss guidance.
@@ -242,6 +247,22 @@ class ChatViewModel(
             }
         }
     }
+
+    /** The last connected device. Only [applyEvent] uses it. */
+    private var lastPeer: String? = null
+
+    private fun ChatUiState.withPeer(peer: String?, isAnother: Boolean): ChatUiState {
+        val now = copy(currentPeerIdHex = peer, chatPeerIdHex = chatPeerIdHex ?: peer)
+        if (!isAnother || (messages.isEmpty() && pictureRows.isEmpty())) return now
+        val caption = ChatMessageGapNotice(ChatBanner.OTHER_DEVICE_CAPTION, messages.size)
+        return now.copy(messageGapNotices = messageGapNotices + caption)
+    }
+
+    /** The person wants to write to [peerIdHex], the device that they were asked about. */
+    fun writeTo(peerIdHex: String) = _uiState.update { it.copy(chatPeerIdHex = peerIdHex) }
+
+    /** Whom a text or card is for: never a device that the person was not told of. */
+    private val recipient: String? get() = pictures.peer?.let { _uiState.value.chatPeerIdHex ?: it }
 
     /**
      * Design brief: "Send failures thrown synchronously from send() (...)
@@ -262,13 +283,13 @@ class ChatViewModel(
      */
     fun sendMessage(body: String) {
         if (body.isEmpty()) return
-        val recipient = pictures.peer
+        val recipient = recipient
         ownedScope.launch { send(ChatContent.Text(body), recipient) }
     }
 
     /** Sends the person's own contact card; same rules as [sendMessage]. */
     fun sendContact(contact: ChatContact) {
-        val recipient = pictures.peer
+        val recipient = recipient
         ownedScope.launch { send(ChatContent.Contact(contact), recipient) }
     }
 
@@ -406,6 +427,7 @@ class ChatViewModel(
     @Volatile private var liveClient: LiveChatTransportClient? = null
     private var liveStarted = false
     private var liveEnded = false
+    @Volatile private var liveStart: kotlinx.coroutines.Job? = null
 
     /**
      * Live mode, after the microphone permission was granted: opens the audio and the link and
@@ -414,13 +436,15 @@ class ChatViewModel(
     fun startLive() {
         val factory = liveTransportFactory ?: return
         synchronized(this) {
-            if (liveStarted) return
+            if (liveStarted || liveEnded) return
             liveStarted = true
         }
-        ownedScope.launch(Dispatchers.IO) {
+        liveStart = ownedScope.launch(Dispatchers.IO) {
             val client =
                 try {
                     factory(ownedScope)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                     return@launch
@@ -442,6 +466,7 @@ class ChatViewModel(
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
             }
+            _uiState.update { it.copy(gettingReady = false) }
             liveBench?.run(uiState, client, benchSender, { pictures.command.withLock { client.disconnect() } }, liveResultWriter, liveLog)
         }
     }
@@ -484,6 +509,7 @@ class ChatViewModel(
                     kotlinx.coroutines.delay(graceMs)
                     val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient }
                     if (client == null) {
+                        liveStart?.cancel() // or it would still open the microphone
                         // Still opening the audio, or it never opened: nothing else will say it ended.
                         _uiState.update {
                             if (it.liveEnded) return@update it

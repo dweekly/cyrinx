@@ -30,7 +30,7 @@ not finished: the decoder still allocates memory in a way its rules forbid
 ## What it is
 
 `Sources/CCyrinx/include/cyrinx/cyrinx_stream_rx.h` declares an opaque
-`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 16, or any
+`cyrinx_stream_rx_t` for one v2 profile (registered profiles 1 to 18, or any
 profile that passes `cyrinx_profile_v2_validate`).
 
 | Call | Side | What it does |
@@ -144,6 +144,80 @@ Known limit (issue #192): when a reflection is stronger than the direct path
 and the direct-path decode fails, the failed frame is reported before the
 stronger chirp is considered, so one transmission gives a failed FRAME event
 and then a valid one.
+
+**Several profiles at once.** Inside the library, one receiver can listen for
+up to four profiles that begin with the same chirp
+(`cyrinx_internal_stream_rx_create_shapes`; the public call takes one). A
+located frame is decoded as the shortest of them as soon as that much audio is
+in. If no block passes its CRC, it is decoded as the next longer one when that
+much is in, and so on, so each frame is reported at its own length and the
+event's `profile_id` says which profile it was. That holds for a frame with at
+least one valid block; one of which nothing could be read is reported once, as
+the longest profile, and only when that length is in: until then the receiver
+cannot know that nothing longer was coming. If a readable frame that began
+inside that span has been reported by then, the unreadable one is not reported
+at all. One that began so late in the span that it is still coming in does not
+prevent the report. Nor does an unreadable frame hide what begins inside its
+span: the live link's carrier sensing still counts such a chirp as a sound that
+is coming in, also when a gap in the recording ends the attempt to read it. A
+chirp inside a frame that was read counts only if something in it can be read.
+Events come in the order in which frames are settled, so of
+two that overlap the later one can come first.
+
+A frame that waits for a longer length does not stop the search. It goes on a
+list of at most 16, the quietest chirp dropping out when that is full, and the
+receiver goes on looking behind it. So neither an echo nor an unreadable chirp
+delays the next frame by more than a decode takes, and a sender may cut one
+frame off and start another, louder or quieter. What is decoded next depends
+on positions in the stream only: the decode that is due first goes first, and
+the search is held back to a fixed distance from it. Pushing the same audio in
+pieces of any size therefore gives the same events in the same order, as long
+as nothing overflows. One rare case is left, as in the receiver for one
+profile: a chirp exactly on the detection threshold. Audio is searched up to a
+gap: a frame that a gap cuts off right after its chirp cannot be read, but the
+live link has to keep silent while the rest of it is sent.
+
+A chirp just after a frame's own (within its preamble) is dropped as its echo
+if every block of that frame was valid. Two devices that send less than 0.17 s
+apart, each heard by one microphone, can lose the second frame that way. After
+one that was read in part it is decoded too, because another microphone may hold
+a cleaner copy.
+
+The caller can mark profiles whose frames are to be decoded again with the
+echo-following receiver (`docs/DESK_PROFILES.md`) when their own leaves blocks
+missing. If some blocks were read, that happens at once. If none was, it may
+not be a frame of this profile at all, and trying would waste a second or more
+of processor time. So the receiver first compares the audio with itself one
+transform length later. A guard interval repeats its symbol's end, so in a frame
+of this profile that agrees inside the guard intervals and not outside them; in
+one with other guard intervals it agrees as much outside as inside. In a
+receiver for several profiles, a shorter frame may also be the start of a longer
+one. There the receiver also listens whether the sound goes on: whether, where
+a longer profile would have its next guard interval, the audio repeats itself
+with at least 0.15 of the power of the frame's first guard, and only after the
+transform length, as a steady tone does not. It tries only if not. The longest
+profile and one other can be marked. Nothing marks a profile yet.
+
+A live link's audio waits while a frame is decoded, so here the echo-following
+receiver goes on from what the profile's own gave, with a fixed amount of work:
+55 estimates of the channel over a frame of profile 14, both microphones
+together, with one search for a starting point for the two. It then keeps the
+blocks it has. A decode of a recording has no
+such limit.
+
+A wrong guess never costs a frame that the profile's own receiver reads, but it
+can cost one that only echo-following would. Known cases: a tone louder than the
+frame, a frame that starts inside the nominal length of one that was broken off,
+and a quieter frame that starts inside a louder one tried in vain. When the
+audio itself stops after a frame, the second try waits until more arrives or a
+gap is declared.
+
+One valid block names the profile, so the profiles must be ones that cannot be
+read as each other: guard intervals at least 1,024 samples apart, or equal ones
+with a different modulation, code rate or number of symbols, all with the same
+transform size and each with its own number. The receiver refuses others. The buffers are sized for the longest frame and the largest
+payload. The extra cost is one failed decode for each profile shorter than the
+frame, and for an echo or an unreadable chirp up to one for each profile.
 
 **Duplicates.** A valid block alone does not make a new frame. On 2026-12-01 a
 Pixel 7a decoding desk profile 12 on the device at 63 cm (a 4,096-sample cyclic
@@ -271,12 +345,12 @@ of either kind to guard.
 
 ## Tests
 
-Four Swift Testing suites, all digital and deterministic:
+Five Swift Testing suites, all digital and deterministic:
 
 - `CyrinxStreamRXEquivalenceTests`: whole capture in one push for profiles 1 to
   16 in mono and two channels; one-sample pushes; splits on both sides of the
   chirp start and end, guard end, first cyclic prefix, symbol ends, frame end
-  and tail margin; 32 seeded chunk schedules, one for each of the 32
+  and tail margin; 36 seeded chunk schedules, one for each of the 36
   profile/layout pairs, with zero-length pushes and extra process and drain
   calls; zero-gap frames; inserted silence; the retained profile 8 replay
   fixture, plain and with periodic dropout; the retained two-microphone golden
@@ -292,6 +366,13 @@ Four Swift Testing suites, all digital and deterministic:
   seeded stereo delays; and producer and worker index limits.
 - `CyrinxStreamRXFaultTests`: declared gaps, overflow with an exact dropped
   range, exhausted gap records, duplicated chunks, a full event queue.
+- `CyrinxStreamRXShapesTests`: four profiles in one receiver, in mixed order
+  with and without silence between them, each reported at its own length; the
+  echo of a short frame, also with another frame close behind it; an unreadable
+  frame, alone and followed by a readable one; a frame cut off by a quieter
+  one; gaps; seeded mixtures of all these pushed in pieces of four sizes; and
+  refusal of profiles that begin differently or could be mistaken for each
+  other.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
   back, half after up to 3,000 samples of silence) with no duplicate, missing or
   reordered delivery, exactly one allocation of the declared size for the whole
@@ -334,7 +415,7 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
 - Clock skew between the two devices, and caller-supplied timestamps: indices
   are receiver sample counts only, and no test feeds skewed audio. What it
   would take: the clock-corrected receiver (`CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`,
-  used by profiles 11 to 16) estimates and removes the
+  used by profiles 11 to 18) estimates and removes the
   offset inside each batch decode, and this receiver decodes every frame
   through `cyrinx_batch_decode_v2`, so a profile that selects it gets per-frame
   correction with no change here. The receiver's own parts are skew-tolerant
@@ -344,8 +425,8 @@ acoustic link. A later and larger set, on the Mac and both phones, is in the
   one sample, which the correlation peak absorbs. Still needed: a test suite
   that resamples generated frames by a known offset (for example +/-100 ppm)
   and checks frame starts and decisions against batch on the same resampled
-  audio; the equivalence suite, which covers profiles 1 to 16, extended to the
-  registered clock-corrected profiles 11 to 16; and, for long sessions, a running offset
+  audio; the equivalence suite, which covers profiles 1 to 18, extended to the
+  registered clock-corrected profiles 11 to 18; and, for long sessions, a running offset
   estimate across frames so frame indices can be mapped to the sender's clock
   and the tail margin sized from the measured offset rather than a constant.
 - The nightly tier's 1,000 seeded schedules and integration with the C3-08

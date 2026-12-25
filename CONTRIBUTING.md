@@ -1,7 +1,7 @@
 # Contributing to Cyrinx
 
-Thanks for your interest. Cyrinx is a research prototype exploring
-data-over-sound for close-range desktop-to-phone links; see
+Thanks for your interest. Cyrinx is a research prototype that sends data
+between nearby devices with sound; see
 [README.md](README.md) for scope and measured results, and
 [ROADMAP.md](ROADMAP.md) for the active post-2.0 engineering priorities.
 
@@ -14,14 +14,16 @@ data-over-sound for close-range desktop-to-phone links; see
   ends — please don't make us rediscover them.
 - **Ship the spike.** Standalone validators (e.g. `scratch/fft/`) stay in the
   repo as reproducible diagnostics rather than being deleted after they pay off.
-- **Cross-implementation parity.** The DSP has Python, Swift, Kotlin, and (in
-  progress) portable-C implementations. Changes to one should be checked against
-  the golden vectors so the others stay in agreement.
+- **Cross-implementation parity.** The portable C in `Sources/CCyrinx` is the
+  modem that apps use; Swift and Kotlin call it. The Python modem is the
+  reference that the golden vectors come from. Older Swift and Kotlin versions
+  remain for research and for the test apps. Check a change to one against the [golden vectors](Tests/Fixtures/golden/README.md)
+  (saved input with a known right answer) so that the others stay in agreement.
 
 ## Development
 
 ```bash
-swift test            # Swift + C unit tests
+swift test            # Swift + C unit tests (on Linux: ./scripts/test-package.sh)
 ./scripts/check.sh    # format-check + lint + tests (the full gate)
 ```
 
@@ -75,8 +77,9 @@ plain text.
 ## Continuous integration
 
 `.github/workflows/linux-gates.yml` runs the Linux gates on GitHub-hosted `ubuntu-24.04`
-runners, on every pull request (forks included) and every push to `main`, and on demand. The
-jobs use no secrets and get a read-only token.
+runners, on every pull request (forks included) and every push to `main`, and on demand. A change
+that touches only Markdown files, `docs/` or `site/` skips it; the `static` job, in
+`.github/workflows/static-gates.yml`, always runs. The jobs use no secrets and get a read-only token.
 
 The jobs run on hosted runners rather than on a maintainer's own machine because this repository
 is public: a runner registered to it serves any workflow that asks for its labels, including one
@@ -103,6 +106,7 @@ Each CI step and its local equivalent, from the repository root:
 | static | No writable global or `static` variable in the C core | `./scripts/check-shared-state.sh` (Linux) |
 | c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
 | c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
+| c-core | A refused memory request is reported or does no harm (ASan/UBSan) | `.venv/bin/python Tests/BatchReplay/check-memory-failures.py` |
 | c-core | C layout on four Android ABIs (NDK 27.2) | `.venv/bin/python scripts/check-abi-layout.py` |
 | android | Chat envelope oracle | `.venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test` |
 | android | Chat Gradle | `cd Apps/Chat/android && ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug` |
@@ -130,9 +134,12 @@ mkdir -p "$GRADLE_USER_HOME" && printf '%s\n' org.gradle.java.installations.auto
 
 The tools go under `~/.cache/cyrinx-ci`. On macOS use the tools named above.
 
-Three other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
-macOS with both FFT backends when the C core or the replay changes, and `chat-c3-28.yml` runs a
-Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change.
+Five other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
+macOS with both FFT backends when the C core or the replay changes, `chat-c3-28.yml` runs a
+Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change, `research.yml` runs the
+research suites that need no Mac (`./scripts/test-research.sh --portable`), and after a merge
+that changes the C core `message-speed.yml` plays simulated conversations between two phones and
+fails if messages got clearly slower or were lost (a held phone may still lose some long ones).
 
 `.github/workflows/mac-gates.yml` runs the gates that need macOS on standard `macos-15` runners
 (3 cores, 7 GB), when the sources, tests, examples, scripts or `scratch/` change. At most five
@@ -144,7 +151,8 @@ macOS jobs run at once for the account, so work that can run on Linux belongs th
 | swift-test | `./scripts/test-package.sh` | `main`, or by hand |
 | sanitizers | `./scripts/test-sanitizers.sh --apple-only` | pull requests |
 | sanitizers | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread --apple-only` | `main`, or by hand |
-| research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | pull requests, `main` |
+| research | `./scripts/test-research.sh --mac-only`, then `./scripts/test-accelerate.sh` | pull requests |
+| research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | `main`, or by hand |
 
 The Swift library imports CryptoKit and Accelerate, which do not exist on Linux, so there the
 package's test target leaves out the files `Package.swift` lists in `appleOnlyTests`. Add a new

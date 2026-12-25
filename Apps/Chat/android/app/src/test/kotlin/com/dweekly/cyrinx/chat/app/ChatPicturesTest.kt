@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -243,6 +244,31 @@ class ChatPicturesTest {
         assertTrue(pair.transportA.sent.isEmpty())
         assertTrue(pair.a.uiState.value.messages.isEmpty())
         assertEquals("A different device is connected now.", pair.a.uiState.value.transientError)
+    }
+
+    @Test
+    fun aDraftDoesNotGoToAnotherDeviceUnasked() = runTest {
+        val pair = Two(this)
+        advanceTimeBy(10)
+        pair.a.sendMessage("for b")
+        advanceTimeBy(2_000)
+        pair.transportA.connection(ChatConnectionState.Disconnected("remoteClose"))
+        advanceTimeBy(10)
+        assertFalse(pair.a.uiState.value.otherDeviceConnected)
+        pair.transportA.peer = "cccccccc"
+        pair.transportA.connection(ChatConnectionState.Connected)
+        advanceTimeBy(10)
+        assertTrue(pair.a.uiState.value.otherDeviceConnected)
+        val caption = pair.a.uiState.value.messageGapNotices.single()
+        assertEquals(ChatMessageGapNotice(ChatBanner.OTHER_DEVICE_CAPTION, 1), caption)
+        pair.a.sendMessage("still for b")
+        advanceTimeBy(10)
+        assertEquals(1, pair.transportA.sent.size)
+        pair.a.writeTo("cccccccc")
+        assertFalse(pair.a.uiState.value.otherDeviceConnected)
+        pair.a.sendMessage("for c")
+        advanceTimeBy(10)
+        assertEquals(ChatContent.Text("for c"), pair.transportA.sent.last())
     }
 
     @Test

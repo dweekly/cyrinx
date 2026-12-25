@@ -104,6 +104,22 @@ asks for at most one transmission at a time.
   after the busy period, at most three times in a row; the fourth time it is
   sent anyway. The engine only knows about frames it was given; carrier sense
   below the decoder is the bearer's business.
+- **Bystanders.** A grant or a return from one other endpoint to another, and
+  then one back within 35 seconds, show that the two are connected. (One side
+  alone does not: a device that restarted hears its old peer go on offering
+  turns to its old wire id.) Neither can answer a beacon, and a beacon may cover
+  one of their messages. So for 35 seconds after each such answer, a wait for the
+  next beacon that starts then is four times as long as drawn, but at most a third
+  of `peer_expiry_ticks`, unless what was drawn is longer. With the live link's
+  compact sound that is 8 to 30 seconds instead of 2 to 8. Beacons never stop: a
+  fourth endpoint may be looking for this one. A `CLOSE` between the two ends this
+  from the next beacon on. Only one such pair is remembered. An
+  endpoint that was asking the sender of that answer for a connection
+  sends no further request. A request already sent can still be accepted for
+  the time two control messages and their decoding take, or
+  `establish_retry_ticks` if longer; then, or at once if none was sent, the attempt fails
+  (`ASSOCIATION_TIMEOUT`), and the host learns of the sender again from its next
+  beacon.
 - **Peers.** A beacon with this endpoint's service id from another wire id
   adds a peer (`PEER_FOUND`). Later beacons refresh its liveness silently and
   publish `PEER_UPDATED` only when an advertised field (nonce, capability
@@ -140,10 +156,11 @@ they do not stop spoofing.
 |---|---|---|
 | Filling the peer table with invented ids | At most four new peers admitted per beacon interval (the rest counted in `peers_ignored`); when the table of eight is full a newcomer evicts the peer silent longest, preferring one heard only once (`PEER_LOST`, `PEER_EVICTED`, counted in `peers_evicted`) | A sustained flood still churns the table at four peers per interval and can evict a real peer that has been silent longer than the invented ones |
 | Forcing identity renewal with our wire id | Renewal only after two collision reports within `peer_expiry_ticks` (so a genuine twin, heard once per transmit cycle, still triggers it), and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
-| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails by silence, which takes at least the reply window of a request, or `link_timeout_ticks`, or the limit on unanswered turns | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
+| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails by silence, which takes at least the reply window of a request, or `link_timeout_ticks`, or the limit on unanswered turns, unless an attempt is given up sooner because of turn messages or another beacon (rows below) | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
+| Slowing our beacons, or ending our attempt to connect, with invented turn messages between two others | The wait between beacons is drawn anew, up to four times as long but not past a third of the peer expiry, unless the ordinary wait is longer; the host may ask again | Finding a peer takes up to four times as long, and an attempt whose target's wire id the sender knows can be ended |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
-| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
+| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began, or by the peer's own id | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Beacon wire format
@@ -205,7 +222,11 @@ zero). Connection ids are unique within an epoch.
   longest beacon intervals. The same commit then reports the peer heard
   (`PEER_UPDATED`), so the host can turn to it. A device that restarts comes
   back under a new wire id, so this is how the other side stops calling the
-  old one. The last request must be older than `establish_retry_ticks` and
+  old one. A request from another device, addressed to this endpoint, does the
+  same: a device that is itself asking sends no beacons. That request is then
+  answered at once, or, when the host has yet to acknowledge the end, right after it
+  does, if that takes no longer than `turn_latency_ticks`; after that its next retry
+  is. The last request must be older than `establish_retry_ticks` and
   than two control messages with their latency. That covers an acceptance sent
   at once by a peer whose control messages are no longer than this endpoint's,
   even if it had one on the air first. This is an exception to the full reply
@@ -262,7 +283,8 @@ zero). Connection ids are unique within an epoch.
   accepted), so a duplicated or delayed grant cannot extend a lease, and a
   grant never lends more than the responder's own `turn_lease_ticks`. Only
   the initiator may reclaim the turn, at the grant's `TX_DONE` plus the lease
-  plus twice `turn_latency_ticks`: the responder's lease started when it
+  plus twice `turn_latency_ticks` (sooner where it speaks up, see "A lost grant or
+  return" below): the responder's lease started when it
   decoded the grant, no earlier than that `TX_DONE`, so as long as delivery
   takes at most `turn_latency_ticks` the responder is silent by its own rule
   before the initiator speaks again, and a return sent at the end of the
@@ -299,23 +321,90 @@ zero). Connection ids are unique within an epoch.
   ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "Short texts"), an idle grant,
   and one after a turn that carried only texts and receipts, also has room for
   a receipt and one text, and a return says when no more than that is waiting.
+  An endpoint that speaks up (below) always lends the full lease: it notices a lost
+  grant by the silence, long before either lease is over, and a peer with a longer
+  message need not hand the turn back to ask for more. In simulation that saved a
+  second phone 1.8 seconds on a message sent right after a receipt.
   The initiator offers an idle turn every
   `idle_poll_ticks`.
+- **A moment for the application.** It learns of a connection, or of the receipt
+  (or refusal) for its message, when the engine does, and may send something at that very
+  moment. So a responder with nothing to send holds its first transmission after
+  the acceptance (where bundles are on), and the return of a turn that came with a
+  receipt, for `lbt_guard_ticks`. A message given to it meanwhile goes at once, in
+  that turn. An acknowledgement it owes is not held back after a receipt.
 - **Speaking up.** Off by default. `CYRINX_SESSION_SPEAK_UP`, which needs short
   texts, governs what this endpoint does; nothing is negotiated, so set it on
   both. After a return that said nothing is waiting, a
   responder that is then given a message does not wait for the next grant. From
   half a `turn_latency_ticks` after that return has ended, if nothing was
-  heard since it began, it sends the short text at once, and nothing with it, not even an
-  acknowledgement it owes. For anything else, and for a text with only one
-  round left, it repeats the return with the pending flag, which the initiator
+  heard since it began, it sends the message at once, and nothing with it, not even an
+  acknowledgement it owes: a short text, or the first time a longer message whose
+  frames all fit in one turn, with its announcement. The initiator
+  then holds its answer back until the last of those frames has come, or for one bulk
+  airtime and `turn_latency_ticks` after the announcement or the last frame with something of
+  the message in it, and never longer than a full turn's frames take. For anything else, and
+  for a message with only one round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
-  sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`); a frame
+  sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`), unless it turns
+  out to be the beacon or the turn message of a third endpoint (sound
+  reported before that message began, by its airtime, still counts); a frame
   from the initiator ends it until the next idle return. Without an answer it
-  tries once more after the same time, then waits for a grant. The price is
+  tries once more after the same time and half a `turn_latency_ticks`, so that
+  a peer that spoke at the same moment tries first, then waits for a grant. The price is
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.
+- **Listening first.** Where this endpoint speaks up, it starts nothing on a
+  connection while the host reports sound that cannot be read yet, for the airtime
+  the host gives with it. The frame would have to wait for a quiet channel anyway,
+  and one put together before the peer's text has been read leaves out the receipt,
+  which then costs another turn. Whether or not a frame comes of it, the timer looks
+  again when that airtime is over, so in its own turn a false alarm holds a message back no longer
+  than the sound, though a short turn may then have no room left for it. Nothing is
+  planned meanwhile, so no round is spent and no message id given out. Any frame that
+  is read ends the wait, even one that has nothing to do with the sound reported; the
+  receipt may then go a turn later. Sound reported again and again keeps the
+  endpoint silent as long as it lasts; the link timeout still applies.
+- **A lost grant or return.** Where this endpoint speaks up, an initiator also
+  notices sooner that a turn it lent will not come back. A responder answers as
+  soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the
+  initiator takes the turn back, not after the whole lease. It waits one answer
+  time (`control_airtime_ticks` more) when that happens twice in a row, so that a
+  slow device is not talked over each time, and after bulk frames, which take
+  longer to decode. With the live link's settings that is 3.0 or 4.4 seconds.
+  Each sound it is told of, read or not, puts the moment off to one answer time
+  after that sound, if that is later, but never past the lease's own limit above.
+  So the host must report sound as soon as it senses it, as the live link does.
+  A sound that turns out to be the beacon or the turn message of a third endpoint
+  counts no more than for speaking up (see above), except that the peer is left half a
+  `turn_latency_ticks` to begin an answer that waited for it to end. When a short text of
+  the peer's, or the last data frame of a longer message, is read, the turn comes back after half a `turn_latency_ticks` of silence: a
+  peer that has the turn sends something right behind it, at least the return, so
+  one that falls silent probably never got the grant. Both hold only for the first turn
+  that goes unanswered. The return may have ended and still be on its way to the
+  initiator, and then a turn is wasted; the next wait is a full one, so a peer that is
+  there gets a return through.
+  *Known limit (2026-12-25):* a turn taken back early counts as one of the two
+  unanswered turns after which a newly heard device can end the connection ("A connected
+  peer that restarted", below). That still takes a second one, waited for in full, and a
+  peer unheard for as long as said there.
+  The two may now speak at once here too, because a responder can have been held up.
+  The usual repeats then apply, but a best-effort message may be lost. Some rules
+  keep the rest as it was:
+  - The turn is not taken back before the lease's own limit while it is the one
+    left for the receipt of the initiator's own message, whose rounds are spent.
+  - A list of what is missing goes out as usual, but until that limit or the return of
+    the turn taken back it is marked early: the responder may still be sending those
+    parts. It says what to send again, and proves nothing lost
+    ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), wire format).
+  - A turn lent after an unanswered one is never shorter than that one.
+  - A responder lent a turn it is still using goes on with its plan.
+
+  In simulation with one sound in ten lost and both sides sending 40-byte
+  texts at random times, the mean time from send to receipt fell from 9.1 to 5.6
+  seconds and the slowest tenth from 16.4 to 13.0 (216 texts); for 2,000 bytes the
+  mean fell from 24.5 to 16.1 seconds (144 messages).
 - **Order of checks.** Every received frame first applies any overdue
   association or link timeout, so a late timer cannot let a frame revive an
   expired connection. A responder keeps the association it adopted until it
@@ -382,19 +471,24 @@ zero). Connection ids are unique within an epoch.
   announcement does not prove the responder active.
 - **A connected peer that restarted.** A device that dies without a `CLOSE`
   comes back under a new wire id, and waiting for the old one until
-  `link_timeout_ticks` keeps it out. So the connection fails sooner, with the
-  same reason (`LINK_TIMEOUT`), on the beacon of another peer when all of this
-  holds: that peer accepts connections and shares our version and security; it
-  was first heard after the connected peer was last heard (the last 8 devices
-  to leave the peer table are remembered for this); and the connected
-  peer has been silent for two of the longest beacon intervals and for one
-  `turn_lease_ticks`, two `turn_latency_ticks`, one `control_airtime_ticks` (or
-  `text_airtime_ticks`, when longer) and one idle poll together. The idle poll is an initiator's own
+  `link_timeout_ticks` keeps it out. The same goes for a requester that
+  restarts after it was answered and before its first grant, and for a peer
+  that ended the connection when its `CLOSE` was lost, or gave up its request
+  when the answer was: it beacons again under its own wire id, which a
+  connected device does not do. So the connection fails sooner, with the
+  reason its time limit would give, on such a beacon when all of this holds:
+  its sender accepts connections and shares our version and security; the
+  connected peer was last heard in the connection before that (for a new wire
+  id, before its first beacon; the last 8 devices to leave the peer table are
+  remembered for this); and the connected peer has been silent for two of the
+  longest beacon intervals and for one `turn_lease_ticks`, two
+  `turn_latency_ticks`, one `control_airtime_ticks` (or `text_airtime_ticks`,
+  when longer) and one idle poll together. The idle poll is an initiator's own
   `idle_poll_ticks`; a responder is not told its peer's and allows for the
   longest, 30,000. An initiator must also have reclaimed two turns since the
   last return, and hold the turn: a device heard while the peer may still be
   answering is acted on when that turn is reclaimed. The same commit reports the new peer
-  (`PEER_UPDATED`), so the host can turn to it. This is a rule of thumb, not a
+  (`PEER_UPDATED`; of several the one heard last), so the host can turn to it. This is a rule of thumb, not a
   proof: a peer whose control messages last longer than ours, or one that waits
   for a busy channel, can be silent for longer. Nothing says that it is the
   same device: a stranger that arrives while the peer cannot be heard for that
@@ -440,7 +534,9 @@ zero). Connection ids are unique within an epoch.
   its `TX_DONE`; a responder whose `CLOSE` was not sent (its `TX_DONE` has an
   error status, for example because the lease ran out first) sends it in its
   next turn; if no turn comes within one lease plus latency plus two
-  control airtimes, it commits `closed` without telling the peer. A receipt
+  control airtimes, it commits `closed` without telling the peer. A responder that
+  may speak up (see "Speaking up") sends `CLOSE` without a turn, once, when it could
+  send a text that way and owes no receipt. A receipt
   owed goes first and `CLOSE` waits until it can have been decoded, with a
   longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt
   owed at a graceful close"). A received
@@ -492,7 +588,7 @@ Association request (type 2) and acceptance (type 3):
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 2 (high nibble), type (low nibble) |
-| 1 | 1 | Bit 7: the sender requires security. Bits 0 to 6: the request's number within its attempt, 1 to 64; in an acceptance, the number of the request it answers |
+| 1 | 1 | Bit 7: the sender requires security. Bit 6: the sender also reads the short data frame ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data frame"). Bits 0 to 5: the request's number within its attempt, 1 to 64, with 64 sent as 0; in an acceptance, the number of the request it answers |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |
@@ -600,7 +696,7 @@ single cursor:
 | Peer observations | 8 (`CYRINX_SESSION_MAX_PEERS`) | The peer silent longest is evicted; new peers are admitted at most four per beacon interval |
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
-| Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored (a retry opens them later) |
+| Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; an inbound request is kept for up to `turn_latency_ticks` and answered after the acknowledgement; after that a retry opens it |
 | Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`, or whose `idle_poll_ticks` exceeds `CYRINX_SESSION_MAX_IDLE_POLL_TICKS` (30,000). Should it fill, the attempt is refused and counted in `retired_table_full` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 

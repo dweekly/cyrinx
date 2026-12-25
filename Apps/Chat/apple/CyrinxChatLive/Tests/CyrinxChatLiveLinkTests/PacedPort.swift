@@ -29,12 +29,13 @@ final class PacedPort: LinkPort, @unchecked Sendable {
     var maxMessageBytes: Int { inner.maxMessageBytes }
     func start() -> Bool { inner.start() }
     func stop() -> Bool { inner.stop() }
+    func disconnect() -> Bool { inner.disconnect() }
     func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult {
         inner.send(payload, on: connection)
     }
     func cancel(transfer: UInt64) -> Bool { inner.cancel(transfer: transfer) }
     func pollEvent() -> LinkPortEvent? { inner.pollEvent() }
-    func mailboxPeek() -> (transfer: UInt64, length: Int)? { inner.mailboxPeek() }
+    func mailboxPeek() -> LinkMailboxEntry? { inner.mailboxPeek() }
     func claim(transfer: UInt64) -> [UInt8]? { inner.claim(transfer: transfer) }
     func lifecycle() -> UInt32 { inner.lifecycle() }
     func counters() -> [String: UInt64] { inner.counters() }

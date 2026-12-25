@@ -1,5 +1,6 @@
 import CCyrinx
 import Foundation
+import Testing
 
 /// Seeded fault settings for `VirtualAir`, in parts per thousand.
 struct AirFaults {
@@ -28,6 +29,7 @@ final class VirtualAir {
         case frameEnd(Int)
         /// A buffered frame's first sample plays: who can hear it is decided now.
         case frameStart(Int)
+        case sound(Int)
         case deliver([UInt8], epoch: UInt64, airtime: UInt64)
         case deliverBulk(BulkDelivery)
     }
@@ -96,6 +98,9 @@ final class VirtualAir {
     /// The sink refuses a frame (bulk, or a control message when `bulk` is
     /// false): TX_DONE reports a failure and nothing is sent.
     var sinkRefuses: (_ sender: Int, _ bulk: Bool) -> Bool = { _, _ in false }
+    /// With a value, a host reports a frame of another this long after it began, before it can be read,
+    /// as the live link does; unless it is itself transmitting.
+    var soundSensedAfter: UInt64?
     /// Every bulk frame delivered, with its receiver, in delivery order.
     private(set) var bulkLog: [(node: Int, delivery: BulkDelivery)] = []
     /// Sink buffering: a frame's first sample plays this long after the
@@ -143,11 +148,6 @@ final class VirtualAir {
         random = TestRandom(state: seed ^ 0xA5A5_5A5A)
     }
 
-    /// Schedule START (and an immediate successful bearer open) for a node.
-    func start(_ node: Int, at tick: UInt64) {
-        schedule(at: tick, node: node, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)))
-    }
-
     func schedule(at tick: UInt64, node: Int, event: Event, first: Bool? = nil) {
         order += 1
         let rank = first.map { $0 ? 0 : UInt64.max } ?? order
@@ -156,18 +156,17 @@ final class VirtualAir {
 
     /// Process every event up to and including `tick`.
     func run(until tick: UInt64) {
+        var atOnce = 0
         while let index = nextIndex(), queue[index].at <= tick {
             let item = queue.remove(at: index)
+            atOnce = item.at == now ? atOnce + 1 : 0
+            guard atOnce < 10_000 else { return standsStill() }
             now = item.at
             nodes[item.node].now = max(nodes[item.node].now, clock(item.node).local(item.at))
             handle(item.node, item.event)
             afterEvent(item.node)
         }
         now = tick
-    }
-
-    private func nextIndex() -> Int? {
-        queue.indices.min { (queue[$0].at, queue[$0].order) < (queue[$1].at, queue[$1].order) }
     }
 
     private func handle(_ node: Int, _ event: Event) {
@@ -182,6 +181,8 @@ final class VirtualAir {
             execute(node, outcome)
         case .frameStart(let index):
             frames[index].listeners = runningListeners(except: frames[index].sender)
+        case .sound(let index):
+            sense(index, node)
         case .frameEnd(let index):
             endFrame(index)
         case .deliver(let bytes, let epoch, let airtime):
@@ -277,6 +278,7 @@ final class VirtualAir {
         frames.append(
             Frame(sender: node, start: start, end: start + airtime, bytes: bytes, listeners: listeners))
         if wait > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
+        scheduleSound(from: start)
         schedule(at: start + airtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch
@@ -335,6 +337,39 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    /// Schedule START (and an immediate successful bearer open) for a node.
+    func start(_ node: Int, at tick: UInt64) {
+        schedule(at: tick, node: node, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)))
+    }
+
+    /// Ends the run of an engine that keeps setting its timer for a moment already due.
+    fileprivate func standsStill() {
+        Issue.record("time stands still at \(now): a timer is set again for a moment already due")
+        queue.removeAll()
+    }
+
+    fileprivate func nextIndex() -> Int? {
+        queue.indices.min { (queue[$0].at, queue[$0].order) < (queue[$1].at, queue[$1].order) }
+    }
+
+    /// The newest frame begins at `start`: every other node is to sense it.
+    fileprivate func scheduleSound(from start: UInt64) {
+        guard let after = soundSensedAfter, let sender = frames.last?.sender else { return }
+        for node in nodes.indices where node != sender {
+            schedule(at: start + after, node: node, event: .sound(frames.count - 1))
+        }
+    }
+
+    fileprivate func sense(_ index: Int, _ node: Int) {
+        let frame = frames[index]
+        guard now < frame.end,
+            !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
+        else { return }
+        let epoch = nodes[node].snapshot().epoch
+        // A host learns the length only by reading the frame: it reports a little more.
+        execute(node, nodes[node].receive([], airtime: frame.end - now + 100, epoch: epoch))
+    }
+
     fileprivate func cancelTimer(_ node: Int) {
         queue.removeAll { item in
             if item.node == node, case .input(let input) = item.event {
@@ -445,6 +480,7 @@ extension VirtualAir {
                 sender: node, start: start, end: start + bulkAirtime, bytes: bytes,
                 bulk: (effect.block_bytes, effect.profile_id), listeners: listeners))
         if wait > 0 { schedule(at: start, node: node, event: .frameStart(frames.count - 1)) }
+        scheduleSound(from: start)
         schedule(at: start + bulkAirtime, node: node, event: .frameEnd(frames.count - 1))
         var done = SessionEngine.emptyInput(CYRINX_SESSION_INPUT_TX_DONE)
         done.epoch = effect.epoch

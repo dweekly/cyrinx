@@ -247,7 +247,7 @@ struct CyrinxLinkShippedPairTests {
         #expect(try beacons(secondRx: 14) == beacons(secondRx: 0))
     }
 
-    @Test("A late echo of an own frame is recognised by sender id, not taken for a peer or for damage")
+    @Test("A late echo of an own frame is recognised by its bytes, not taken for a peer or for damage")
     func lateOwnEcho() throws {
         for shipped in [ShippedLinkEndpoint.macChat, .androidChat] {
             let profiles = try shipped.profiles()
@@ -265,7 +265,7 @@ struct CyrinxLinkShippedPairTests {
                 end.service()
             }
             let s = end.snapshot()
-            #expect(s.self_frames_by_id >= 1, "\(profiles)")
+            #expect(s.self_frames_gated >= 1, "\(profiles)")
             #expect(s.frames_unparsed == 0 && s.fragments_damaged == 0, "\(profiles)")
             #expect(!end.events.contains { $0.kind == CYRINX_LINK_EVENT_PEER_FOUND }, "\(profiles)")
         }
@@ -455,12 +455,13 @@ struct CyrinxLinkTwoProfileListenerTests {
         #expect(try listen(rx: 12, second: 14, to: audio, gapAt: gapAt) == alone)
     }
 
-    /// Every push fits the ring of two seconds, but only when the pushes before it have left it, also
+    /// Every push fits the ring of three seconds, but only when the pushes before it have left it, also
     /// for the receiver that waits at that moment.
     @Test("A receiver that waits for the other loses no audio")
     func waitingKeepsUp() throws {
         let audio = frame(14, seed: 1) + [Float](repeating: 0, count: 2400) + frame(12, seed: 2)
-        let sizes = [96000, 96000, 8000] + [Int](repeating: 96000, count: 5)
+        // The second push ends after the shorter format's frame would have and before the longer one's.
+        let sizes = [144_000, 54_000] + [Int](repeating: 144_000, count: 3)
         let heard = try listen(rx: 14, second: 12, to: audio, pushes: sizes)
         #expect(heard.bulk == [[11, 11], [42, 42]], "\(heard)")
     }
@@ -515,14 +516,17 @@ struct CyrinxLinkTwoProfileListenerTests {
 
     /// Heard in the garage: what a phone took for the start of a long frame was the end of its own last
     /// sound, just after the time in which it ignores that. It then kept quiet for the whole frame.
-    @Test("A false start is given up once the peer is heard to say something else")
-    func peerSpeaksAfterAFalseStart() throws {
+    /// Or the end of a greeting, and what the peer said came later than a short frame would have ended.
+    @Test(
+        "A false start is given up once the peer is heard to say something else",
+        arguments: [0.3, 1.4, 2.0])
+    func peerSpeaksAfterAFalseStart(later: Double) throws {
         func receiptSeconds(falseStart: Bool) throws -> Double {
             let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
             try #require(exchange(pair, fromA: [1], fromB: [2]))
             pair.run(seconds: 2.5)  // clear of B's own last sound, which it ignores
             if falseStart { pair.injectIntoB = frame(14, seed: 7)[..<4096].map { $0 * 0.5 } }
-            pair.run(seconds: 0.3)
+            pair.run(seconds: later)
             let start = pair.position
             let before = pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
             pair.a.send([3])
@@ -535,6 +539,30 @@ struct CyrinxLinkTwoProfileListenerTests {
         let (clean, disturbed) = (try receiptSeconds(falseStart: false), try receiptSeconds(falseStart: true))
         print("false start: receipt after \(disturbed) s, \(clean) s without it")
         #expect(disturbed < clean + 0.5)
+    }
+
+    @Test("The opener sends a lost text again after three seconds without any sound of an answer")
+    func aLostTextGoesAgainSoon() throws {
+        func receiptSeconds(lost: Bool) throws -> Double {
+            let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
+            try #require(exchange(pair, fromA: [1], fromB: [2]))
+            pair.run(seconds: 2.8)
+            let start = pair.position
+            #expect(pair.b.snapshot().role == CYRINX_LINK_ROLE_INITIATOR)
+            let before = pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
+            if lost { pair.lostSpansFromB = [start..<start + 48_000] }  // its first sound
+            pair.b.send([3])
+            #expect(
+                pair.run(seconds: 30) {
+                    pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
+                })
+            let last = pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last
+            #expect(last?.outcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED)
+            return Double(pair.position - start) / 48_000
+        }
+        let (clean, repeated) = (try receiptSeconds(lost: false), try receiptSeconds(lost: true))
+        print("lost text: receipt after \(repeated) s, \(clean) s without the loss")
+        #expect(repeated > clean + 3 && repeated < clean + 4.5)
     }
 
     @Test("Create refuses the same format twice, an unknown one, and what was reserved")

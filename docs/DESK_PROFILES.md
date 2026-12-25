@@ -41,9 +41,16 @@ raise their limit. It needs a better path: with one of two microphones it lost b
 lost none. Nothing uses it unless a caller asks for it by
 its number.
 
+Profiles 17 and 18 are the same kind of sound made short, for small messages and for sending a few
+lost pieces again. In simulated rooms a frame of profile 17 arrived whole about as often as one of
+profile 14, and more often with a phone held in the hand, but it carries 3 blocks and not 11 (table
+below): 744 bytes in 1.4 seconds. Profile 18 is profile 16 with 4 symbols instead of 15: 12 blocks (2,976 bytes) in 1.7
+seconds. The live link sends the last few blocks of a message in profile 17 to a device that listens
+for profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data frame"); nothing uses 18 yet.
+
 ## The profiles
 
-All six are scrambled (`CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1`), rate 1/2 except profile 16 (2/3), 48 kHz, 8192-point
+All eight are scrambled (`CYRINX_PAYLOAD_SCRAMBLER_FRAMED_BITS_V1`), rate 1/2 except profiles 16 and 18 (2/3), 48 kHz, 8192-point
 FFT, a pilot every 8 bins, amplitude 0.5, clip 3.3 sigma, chirp 2000 to 16000 Hz, classification
 experimental, and name `CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1`. Profiles 11 to 15 each take the geometry,
 amplitude, clip and chirp of one cell of `scratch/garage/ladder.py` as sent on 2026-11-30
@@ -57,6 +64,8 @@ amplitude, clip and chirp of one cell of `scratch/garage/ladder.py` as sent on 2
 | 14 | Desk QPSK, narrow band | QPSK | 300 to 17000 | 8192, 170.7 | 10 | 202752, 4.224 | 2816 | 11 | `qpsk-full-g171` (uplink, `UP2`) |
 | 15 | Desk 16-QAM, narrow band | 16-QAM | 300 to 17000 | 8192, 170.7 | 10 | 202752, 4.224 | 5888 | 23 | `16qam-full-g171` (uplink, `UP2`) |
 | 16 | Desk 16-QAM, narrow band, fast | 16-QAM | 300 to 17000 | 4096, 85.3 | 15 | 215040, 4.480 | 12032 | 47 | none (seven signals, below) |
+| 17 | Desk QPSK, narrow band, short | QPSK | 300 to 17000 | 4096, 85.3 | 3 | 67584, 1.408 | 768 | 3 | none (short signals, below) |
+| 18 | Desk 16-QAM, narrow band, short | 16-QAM | 300 to 17000 | 4096, 85.3 | 4 | 79872, 1.664 | 3072 | 12 | none (short signals, below) |
 
 The codec accepted every geometry as specified. Identity digests are in
 `Tests/Fixtures/profiles/cyrinx_profiles_v2.json`, computed outside the C library by
@@ -145,18 +154,18 @@ in a half to a third of the CPU time on x86-64 Linux; see
 - Views: `cyrinx_profile_get_count` (5) and `cyrinx_profile_v2_get_count` (10) and their
   lookups return exactly what they did. A third view, `cyrinx_profile_v2_get_count_all`,
   `cyrinx_profile_v2_get_by_index_all` and `cyrinx_profile_v2_get_by_id_all`, holds all
-  sixteen, with the v2 view as its first ten. A consumer compiled against the header from
-  before this change still enumerates the ten it knew and does not find 11 to 16
+  eighteen, with the v2 view as its first ten. A consumer compiled against the header from
+  before this change still enumerates the ten it knew and does not find 11 to 18
   (`Tests/CV1HeaderConsumer/consumer_v2.c`).
 - `cyrinx_batch_decode_v2` decodes with the profile's receiver. Encoding does not depend on it.
   The streaming transmitter (`cyrinx_stream_tx`) accepts every profile in the whole registry.
 - The API inventory keeps `cyrinx_profile_v2.reserved0` as a reviewed removal: source that names
   it must name `receiver` instead; binaries are unaffected.
-- Swift: `BatchPHY.Profile.receiver`, `isClockCorrected`, and `allRegistered()` (sixteen);
+- Swift: `BatchPHY.Profile.receiver`, `isClockCorrected`, and `allRegistered()` (eighteen);
   `Profile(id:)` finds every registered profile; `registered()` and
   `registeredIncludingScrambled()` keep their five and ten.
-- Kotlin/JNI probe: `everyProfileID()` lists sixteen beside the earlier five and ten, and the
-  registry round trip covers all sixteen.
+- Kotlin/JNI probe: `everyProfileID()` lists eighteen beside the earlier five and ten, and the
+  registry round trip covers all eighteen.
 
 ## Evidence
 
@@ -303,6 +312,50 @@ together: 132 of 132 for profile 14, 440 of 564 for profile 16 (242 and 198 of 2
 that is why profile 16 was registered and not 64-QAM. This is one room, one placement and two
 phones. The recordings are in `~/dev/cyrinx-artifacts/garage/rungs-20261224/`.
 
+### Short signals between the same two phones, 2026-12-24
+
+The same evening's second recording held ten signals, five times each in changing order, played twice in
+each direction, with everything else as above. All use the band 300 to 17000 Hz, and all but profile 14 a
+guard of 85 ms. Seconds are the length of one frame.
+
+| Signal | Seconds | Blocks a frame | Pixel to Moto (one microphone) | Moto to Pixel (both microphones) |
+|---|---:|---:|---:|---:|
+| QPSK 1/2, 1 symbol | 0.90 | 1 | 10 of 10 | 10 of 10 |
+| QPSK 1/2, 3 symbols (profile 17) | 1.41 | 3 | 27 of 30 | 30 of 30 |
+| 16-QAM 1/2, 2 symbols | 1.15 | 4 | 36 of 40 | 40 of 40 |
+| 16-QAM 1/2, 3 symbols | 1.41 | 7 | 70 of 70 | 70 of 70 |
+| 16-QAM 2/3, 1 symbol | 0.90 | 3 | 30 of 30 | 30 of 30 |
+| 16-QAM 2/3, 2 symbols | 1.15 | 6 | 60 of 60 | 60 of 60 |
+| 16-QAM 2/3, 4 symbols (profile 18) | 1.66 | 12 | 120 of 120 | 120 of 120 |
+| 16-QAM 2/3, 6 symbols | 2.18 | 19 | 189 of 190 | 190 of 190 |
+| profile 14 | 4.22 | 11 | 110 of 110 | 110 of 110 |
+| profile 16 | 4.48 | 47 | 470 of 470 | 470 of 470 |
+
+No block was read wrongly. The 3 and 4 blocks lost in the second and third rows were one whole frame
+each, under about four seconds of outside noise as loud as the signal. With one of the Pixel's
+microphones at a time, profile 17 still read 60 of 60, profile 18 189 of 240 and profile 16 650 of
+940.
+
+Which two to register was decided by simulated time until the last block had arrived, repairs and 1.7
+seconds of turn-taking a round included (SIMULATED, 147 rooms with the phones 1 cm to a few metres
+apart, some moving): 3 blocks took 3.6 seconds with profile 17 and 6.0 with profile 14; 12 blocks took 8.0
+with profile 18 where the path measured 15 dB or more, and 12.3 with profile 14 alone. That was an
+exploratory comparison; its script and results are not in this repository, so take it as the reason
+for the choice and not as evidence. The recordings are in
+`~/dev/cyrinx-artifacts/garage/short-rungs-20261224/`.
+
+Afterwards the four were compared in 100 simulated rooms that had not been used for choosing them
+(SIMULATED, seeds 52000 to 52099 of `scratch/sim`, one microphone / two microphones). Whole frames of 100:
+
+| Profile | Still | Held in a hand | Moving at 3 cm/s |
+|---|---:|---:|---:|
+| 14 | 99 / 100 | 56 / 80 | 43 / 76 |
+| 16 | 58 / 76 | 22 / 32 | 8 / 18 |
+| 17 | 96 / 100 | 78 / 96 | 47 / 72 |
+| 18 | 61 / 79 | 30 / 52 | 10 / 21 |
+
+So 18 needs a good path, as 16 does. No block was wrong in these 2,400 frames.
+
 ### The screen
 
 `scratch/garage/scrambler_air_screen.py` now screens a desk profile too. A desk profile has no
@@ -320,12 +373,12 @@ phones, every control in full, and both records in block 0:
 ## Limits and open items
 
 - The clock offset a decode estimated is not reported: the batch result has no field for it.
-- No desk profile is qualified; all six are experimental until the ROADMAP's qualification
+- No desk profile is qualified; all eight are experimental until the ROADMAP's qualification
   criteria are met. Passing the screen above, once, at one desk, for profiles 11 to 13, is not
-  qualification, and profiles 14 to 16 have not been screened.
+  qualification, and profiles 14 to 18 have not been screened.
 - The Android and iOS test apps accept desk profiles in their streaming commands, which use the C
-  receiver. Their older one-shot commands have demodulators of their own and do not. Profile 16 has
-  been decoded only on a computer, from recordings.
+  receiver. Their older one-shot commands have demodulators of their own and do not. Profiles 16 to
+  18 have been decoded only on a computer, from recordings.
 - The synthetic channel's echo stays inside the guard, so it does not measure what the long
   guard buys. On 2026-11-30 only profiles 2 and 7 were sent over the air; what longer guards buy
   over profiles 1 to 10 as a group has not been measured.

@@ -11,7 +11,10 @@ Swift and Android run the same C decoder. The Mac and two Android phones can lis
 continuously. Idle devices find each other, connect and swap a short message each way with receipts,
 which worked in 23 of 30 timed attempts on one desk: 15 of 20 between a Mac and a phone, and 8 of 10
 between two phones whose formats were set by hand
-([study](docs/research/cold-start-matrix-2026-12-02.md)). None of the four has passed all of its own
+([study](docs/research/cold-start-matrix-2026-12-02.md)). Since then a shorter control sound, now the
+default, faster turns and answers that share a sound brought that swap down to a median of 12.4 seconds
+between two still phones in one garage (six starts at about half volume, each phone listening for phones
+only; [study](docs/research/garage-short-sounds-2026-12-24.md)). None of the four has passed all of its own
 tests yet.
 
 **What comes next.** The nearest goal is a developer preview of version 3.0: short messages both ways
@@ -163,7 +166,7 @@ referee, not a second shipping modem.
 |---:|---|---|---|---|
 | 1 | One canonical DSP/metrics contract | INTEGRATION-GAP: Swift and a test JNI binding use the C decoder; sign-off open | none | Swift/JNI use the same C bulk PHY |
 | 2 | Streaming bulk/bootstrap PHY | QUALIFICATION-GAP: receiver, transmitter and control signal merged; decoder memory use and live timing open | 1 | bounded continuous PCM processing |
-| 3 | On-device Apple and Android audio paths | INTEGRATION-GAP: Mac and Android merged and used over the air; iPhone in open pull requests, never run on one | 1–2 | no host DSP in the accepted path |
+| 3 | On-device Apple and Android audio paths | INTEGRATION-GAP: Mac and Android merged and used over the air; iPhone code merged, never run on one | 1–2 | no host DSP in the accepted path |
 | 4 | Burst session/event envelope | QUALIFICATION-GAP: discovery, connections and messages merged; 23 of 30 attempts on one desk, all with receipts, so best effort is untested by them | 2–3 | manual-profile best-effort messages |
 | 5 | Sounding and negotiation | INTEGRATION-GAP: some measurements are in the C library; nothing negotiates with them | 5a: 1,3; 5c: 4,5a/b | bidirectional measured setup |
 | 6 | Public API, adaptation, and ARQ | INTEGRATION-GAP: resending lost pieces is merged; adaptation and a stable interface not started | 4–5 | peer transport across changing cells |
@@ -234,7 +237,7 @@ digital loopback
 ([NEGATIVE_FINDINGS entry 26](docs/NEGATIVE_FINDINGS.md)). The cause is measured: an all-zero fill concentrates the data bins on one
 constellation point and the transmitter's amplitude clip removes the resulting
 peaks. David chose on 2026-11-22 to add scrambled profiles under new IDs
-beside the existing five, which stay as released. Profiles 6 to 16 are
+beside the existing five, which stay as released. Profiles 6 to 18 are
 scrambled and accept a payload of any length up to a full frame
 ([docs/SCRAMBLER_PLAN.md](docs/SCRAMBLER_PLAN.md)). On the five released
 profiles the caller should still fill a frame with varied bytes, because one

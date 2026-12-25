@@ -153,7 +153,7 @@ struct CyrinxLinkExchangeTests {
         for end in [pair.a, pair.b] {
             let s = end.snapshot()
             #expect(s.self_frames_gated > 0, "\(end.name) heard itself and the gate dropped it")
-            #expect(s.self_frames_by_id == 0, "\(end.name): nothing of its own got past the position gate")
+            #expect(s.self_frames_by_id == 0, "\(end.name): nothing of its own got past that gate")
             #expect(!end.events.contains { $0.kind == CYRINX_LINK_EVENT_COMMAND_REJECTED })
         }
     }

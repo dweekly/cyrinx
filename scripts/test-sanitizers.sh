@@ -181,6 +181,20 @@ fi
 counts="$(scripts/ci/expected-tests.sh $files)" # on its own line, so that its failure stops this
 read -r expected expected_xctest <<<"$counts"
 
+# Tests with a time limit run by themselves, not in a queue with all the others.
+# shellcheck disable=SC2086 # one word per file
+timed="$(scripts/ci/timed-suites.sh $files)"
+[ -z "$timed" ] || filter+=(--skip "$timed")
+
+# run_suites <flag>...: the run, or both.
+run_suites() {
+    export TSAN_OPTIONS="halt_on_error=1"
+    if [ -n "$timed" ]; then
+        swift test --skip-build "$@" --filter "$timed" || return
+    fi
+    swift test --skip-build "$@" ${filter[@]+"${filter[@]}"}
+}
+
 optimized=(-Xcc "$c_level" -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 for sanitizer in "${sanitizers[@]}"; do
     log="$logs/$sanitizer.log"
@@ -190,7 +204,7 @@ for sanitizer in "${sanitizers[@]}"; do
     echo "== swift test --sanitize=$sanitizer"
     # Building only the test product leaves out the example programs.
     if ! { swift build --product cyrinxPackageTests "${flags[@]}" &&
-        TSAN_OPTIONS="halt_on_error=1" swift test --skip-build "${flags[@]}" ${filter[@]+"${filter[@]}"}; } \
+        run_suites "${flags[@]}"; } \
         >"$log" 2>&1; then
         # The whole log: the failing assertion can be far above the last lines, and the log is
         # deleted when this script exits unless CYRINX_SANITIZER_LOGS keeps it.
@@ -202,15 +216,16 @@ for sanitizer in "${sanitizers[@]}"; do
         echo "the $sanitizer sanitizer reported a defect" >&2
         exit 1
     fi
-    grep -E "Executed [0-9]+ tests|Test run with" "$log" | tail -2
-    # One line for each test target, or one for all.
+    grep -E "Test run with|Executed $expected_xctest tests" "$log" | uniq
+    # One line for each run and test target.
     ran="$(sed -nE 's/.*Test run with ([0-9]+) tests.*/\1/p' "$log" | awk '{ sum += $1 } END { print sum + 0 }')"
     if [ "$ran" -ne "$expected" ]; then
         echo "expected $expected Swift Testing tests to run (@Test in Tests), found $ran" >&2
         exit 1
     fi
-    # Swift Testing counts a skipped test as run.
-    if grep -E '(Test|Suite) .* skipped' "$log" >&2; then
+    # Swift Testing counts a skipped or cancelled test as run. A symbol outside ASCII precedes "Test" or
+    # "Suite" in its lines, not in a test's own output, which may say "skipped" too.
+    if LC_ALL=C grep -E '[^[:alnum:][:space:][:punct:]] +(Test|Suite) .* (skipped[.:]|was cancelled after)' "$log" >&2; then
         echo "a skipped test has not passed" >&2
         exit 1
     fi

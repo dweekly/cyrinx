@@ -17,18 +17,24 @@ finished file-transfer product.
 | Situation | What was measured | Where the code is |
 |---|---|---|
 | Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
-| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. **Messages move at about 2 kbps, in simulation:** a 10,000-byte picture takes roughly 30 to 60 seconds once connected; it has not been timed with real sound. | On `main`, experimental, not released |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. | On `main`, experimental, not released |
+
+**How long does a message take?** Between two phones lying still in one garage, both at full volume, all 176 messages of a
+trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/garage-quick-turns-2026-12-25.md). On a
+free channel a 40-byte text took about 3 seconds from sending to confirmed, 700 bytes 4 to 5 seconds and 5,000 bytes
+about 12. In separate runs, a text each way was confirmed about 10.5 seconds after the second app started (median
+of 6 starts). When both phones sent at once it took longer.
+The phones ran the live link, the layer below `SoundMessenger`. No Mac has exchanged messages with the short control
+sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
+that uses the new.
+The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
+picture between those phones in each of 14 runs. All 42 were confirmed: ten pictures of about 5 kilobytes in
+13 to 15 seconds each, and two of 21 kilobytes in 43. Whether the phones were moved was not recorded.
+In simulation, a message of 10,000 bytes takes about 7 seconds from a Mac to a phone and 21 the other way, once connected.
+[How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
-devices take turns, and with the default settings every "your turn" and "got it" is a sound of about 4
-seconds. The desk formats also have long guard times for echoes and carry less in each sound.
-
-A faster setting for short texts, off by default so far, was
-[tried on 2026-12-24](docs/research/garage-short-sounds-2026-12-24.md) between two still phones in one quiet
-garage. A 40-byte text each way was confirmed about 12 seconds after the second phone started, against 58 with
-the default (medians of 6 starts each, at half volume). In a conversation with a 3-second pause before each
-answer, a text was confirmed about 3 seconds after sending.
-[How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has the figures.
+devices take turns. The desk formats also have long guard times for echoes and carry less in each sound.
 
 **Not shown yet:** any second room for the desk results, any moving device, an iPhone on the newer
 two-way link, or two Macs together. The older formats tried
@@ -51,6 +57,27 @@ notes](docs/releases/v2.0.0.md#scope-and-limitations) list the limits.
 A new claim to be faster than something else needs recordings, decoder and a replay command that
 anyone can run.
 
+## What it could be used for, and what to use instead
+
+These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment, from two
+tests of our own: Cyrinx and five other packages in the same 24 **simulated** rooms, and Cyrinx, ggwave and aicodix modem
+in **real sound** between two still phones in one garage. Cyrinx's largest message there, 5,376 bytes in one sound,
+arrived whole in only 14 of 32 tries. The packages met different passages of speech and music there, and the recordings
+were compressed on a computer, not by a phone's own recorder.
+[COMPARISON.md](docs/COMPARISON.md) gives the reasons, the numbers and what the test cannot show.
+
+| Use | First choice | Where Cyrinx stands |
+|---|---|---|
+| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave) when you cannot choose the compression; provisionally Cyrinx for short labels when the recording is kept at 64 kbit/s or better | Third in the first case, behind [aicodix modem](https://github.com/aicodix/modem): not readable after a 16 kbit/s speech setting. In the second, 16 bytes took 0.64 s of sound and ggwave's 1.83, and in one garage it was read more often under speech or music |
+| Send a code through each microphone to label a mixing desk | ggwave or Cyrinx | Shared first. Shorter sounds, but ggwave has more examples to start from |
+| Teach a class networking that it can hear | Cyrinx | Connecting, taking turns and receipts are built in |
+| Keep a synthesizer's settings inside a recording | Cyrinx, provisionally | Up to about 2,800 bytes in a recording kept at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64 |
+| Send text through an old lift's intercom or a walkie-talkie | None tested. [Rattlegram](https://github.com/aicodix/rattlegram) and aicodix modem are designed for narrow voice channels | Not suitable. Do not rely on any of these in an emergency |
+| Swap messages and small pictures between two devices | Cyrinx | First. Measured between two phones in a garage |
+
+For sound that people should not hear, for a web page, or for a small chip, use ggwave. Cyrinx has no
+version for browsers or small chips, and its messaging is audible.
+
 ## Choose where to start
 
 | You want to | Start with |
@@ -59,7 +86,7 @@ anyone can run.
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
-| See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (simulated only) and Android |
+| See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (tried in Apple's simulator only) and Android |
 | Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). The download needs a GitHub sign-in. The app has a silent demo. To chat by sound, the other device can be a second Android phone with a build of the same age, or a Mac running this repository's chat app. An experiment: the test build itself has only been tried on an emulator without sound |
 | Understand how the signal works | [ACOUSTIC_BULK_PHY.md](docs/ACOUSTIC_BULK_PHY.md) and the [glossary](docs/GLOSSARY.md) |
 | Repeat a measurement | [BENCH.md](docs/BENCH.md) |
@@ -98,7 +125,7 @@ Two things that catch people out:
 
 Newer code on `main`, all experimental and not in 2.0:
 
-- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including six
+- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including eight
   for devices apart on a desk.
 - [Streaming on a Mac](docs/APPLE_AUDIO.md) and [on Android](docs/ANDROID_AUDIO.md): sending and
   listening continuously. Android runs the same C code as the Mac. (The Android test app also keeps an
@@ -137,7 +164,7 @@ code with Apple's Accelerate library instead.
 | `Sources/CCyrinx` | The C core: codec, streaming, sessions and messages. The one implementation meant to ship |
 | `Sources/Cyrinx` | Swift API and Mac audio |
 | `Sources/CyrinxMessaging` | `SoundMessenger`, the messaging library for apps, in Swift. The Kotlin one is in `Apps/HIL/android/cyrinx-messaging` |
-| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has only a simulated chat, and pictures have only been sent in simulation so far |
+| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has the code for live sound, but it has run only in Apple's simulator, never on an iPhone. Two Android phones have exchanged all three with real sound; a Mac has not sent or received a picture that way |
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
 | `Tests` | Automated tests and their reference data |
@@ -150,7 +177,7 @@ The techniques are standard ones from radio: many parallel tones (OFDM), known r
 error-correcting codes and checksums. Sending data by sound is also well explored, for example by
 minimodem, ggwave, Quiet, Google Nearby Messages, Chirp, LISNR and BatNet. What this project adds is
 measured end-to-end results on ordinary devices, the methods used to diagnose failures, and a record
-of what did not work.
+of what did not work. [How it compares](docs/COMPARISON.md) with the open source ones, use by use.
 
 AI agents wrote and reviewed most of the code, website and papers under human direction.
 [AI_DISCLOSURE.md](AI_DISCLOSURE.md) says who did what.
@@ -162,6 +189,7 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
 
 - [Glossary](docs/GLOSSARY.md): plain explanations of the signal terms, the numbered profiles and the plan's labels used in this repository. (updated 2026-12-24; update when: a profile, label or term is added)
 - [Measured results in detail](docs/RESULTS.md): the main touching-distance speeds, how they were counted, what changed in 2.0, and how strong the evidence is. (updated 2026-12-24; update when: a result is added, corrected or repeated)
+- [Cyrinx and other open source packages](docs/COMPARISON.md): which package suits which use, with what was measured, simulated or only claimed. (updated 2026-12-25; update when: a package is tested again, tested with real sound, or gains a feature named there)
 - [Running measurements over the air](docs/BENCH.md): volumes, placements and commands for the touching-distance bench. (updated 2026-12-24; update when: the bench Mac, phones or scripts change)
 - [The original transport API](docs/LEGACY_TRANSPORT.md): the slow near-ultrasonic protocol behind `CyrinxSession`, its streams, settings and status codes. (updated 2026-12-24; update when: that API changes or is removed)
 - [ROADMAP.md](ROADMAP.md) — the single forward-looking, stack-ranked plan
@@ -235,6 +263,17 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   of measured channels; simulated numbers only (fresh as of 2026-12-24; revisit
   when a moving phone is recorded, or when the receiver tracks the channel
   within a frame).
+- [docs/research/audio-compression-2026-12-25.md](docs/research/audio-compression-2026-12-25.md)
+  — whether each signal can still be read after MP3, AAC or Opus compression, clean and in 24 simulated
+  rooms, compared with ggwave (fresh as of 2026-12-25; revisit when a signal is recorded by a real phone
+  or camera, or a signal changes).
+- [docs/research/side-by-side-garage-2026-12-25.md](docs/research/side-by-side-garage-2026-12-25.md)
+  — Cyrinx, ggwave and aicodix/modem in real sound between two still phones in one garage, alone, under
+  speech or music, and after compressing the recordings (fresh as of 2026-12-25; revisit when a signal or phone changes, or in another room).
+- [docs/research/open-source-modems-2026-12-25.md](docs/research/open-source-modems-2026-12-25.md)
+  — Cyrinx, ggwave, aicodix/modem, Quiet, minimodem and amodem in the same 24 simulated rooms; simulated
+  numbers only (fresh as of 2026-12-25; revisit when a package or a signal changes, or when they are
+  compared with real sound).
 - [docs/research/simulated-rooms-2026-12-24.md](docs/research/simulated-rooms-2026-12-24.md)
   — replaying one measured garage session and comparing it with what really
   decoded, and what noise and movement do in 100 made-up rooms (fresh as of
@@ -250,12 +289,16 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   frame, how the desk receiver now uses the second one alone, and how it avoids
   mixing two senders; mostly simulated (fresh as of 2026-12-24; revisit when a
   real recording has a microphone that turns noisy).
+- [docs/research/garage-quick-turns-2026-12-25.md](docs/research/garage-quick-turns-2026-12-25.md)
+  — how long 40 to 5,000 bytes take from sending to confirmed between two still phones in one
+  garage, before and after the second phone may send a longer message at once, and what echoes
+  still cost (fresh as of 2026-12-25; revisit with other rooms or moving phones).
 - [docs/research/garage-short-sounds-2026-12-24.md](docs/research/garage-short-sounds-2026-12-24.md)
   — every attempt of a day of short texts between two still phones in one garage:
-  the short control sounds against the default settings, two quicker ways of taking
+  the short control sounds against the defaults of that day, two quicker ways of taking
   turns, five conversations, about half volume, how soon a phone answers, and one
-  slow text replayed (fresh as of 2026-12-24; revisit when the short sounds become
-  the default, or are tried in a second room, with a moving phone or an iPhone).
+  slow text replayed (fresh as of 2026-12-24; revisit when the short sounds
+  are tried in a second room, with a moving phone or an iPhone).
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Cold starts and a device-pair matrix, 2026-12-02](docs/research/cold-start-matrix-2026-12-02.md): the method, fixed in advance, and every scored attempt of two idle bench devices (a Mac and two Android phones, in pairs) finding each other over sound and exchanging a short text each way with receipts by a deadline, with the stage of each failure; per-pair ranging, sweeps and known-frame recordings. One room. (updated 2026-12-02; update when: the attempts are repeated on a later `main`, in another room, or with an iPhone)
@@ -264,7 +307,7 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
 - [C3-11 bootstrap bearer spike](docs/spikes/c3-11-bootstrap-bearer-20261130.md): offline, preregistered comparison of the legacy D-CSS chirp bearer and the RS(15,11) MFSK floor for discovery, acknowledgement and capability messages in simulated and recorded desk rooms; neither met the bar and the MFSK floor is selected as the conservative incumbent, by a run on the harness as merged that is compared with the earlier run. (updated 2026-12-02; update when: C3-12 implements the selected bearer, a Rank 12 symbol-duration spike reports, or the comparison is repeated over the air)
 - [C3-11 spike harness](scratch/spikes/bootstrap_bearer_c3_11/README.md): the preregistration, the D-CSS port, the MFSK streaming wrapper, the campaign, its retained and control runs, and how to rerun and compare them. (updated 2026-12-02; update when: the harness or its retained results change)
 - [Plan: scrambled profiles for payload-independent decoding](docs/SCRAMBLER_PLAN.md): why sparse or constant payloads fail, the decisions made, the scrambler design, its pass-or-fail gates, what is out of scope, and what has been built so far. (updated 2026-11-22; update when: another part of the design lands, the design changes, or a scrambled profile is measured over the air)
-- [Desk profiles and the clock-corrected receiver](docs/DESK_PROFILES.md): registered profiles 11 to 16 for a phone across a desk, the receiver that removes the devices' clock offset before decoding, how the profile type, identity and registry views carry it, digital and retained-replay measurements, and the over-the-air screen command. (updated 2026-12-02; update when: a desk profile is screened over the air again, a desk profile's classification or the receiver changes, or another receiver is added)
+- [Desk profiles and the clock-corrected receiver](docs/DESK_PROFILES.md): registered profiles 11 to 18 for a phone across a desk, the receiver that removes the devices' clock offset before decoding, how the profile type, identity and registry views carry it, digital and retained-replay measurements, and the over-the-air screen command. (updated 2026-12-02; update when: a desk profile is screened over the air again, a desk profile's classification or the receiver changes, or another receiver is added)
 - [Using the Swift batch PHY](docs/BATCH_PHY.md): how to encode and decode one frame with `BatchPHY`, the move from `BulkPHY`, payload size and content rules, raw C codes and channel layouts. (updated 2026-11-30; update when: the `BatchPHY` surface changes, a scrambled profile is qualified over the air, or C3-06 passes its merge gate)
 - [The C session engine](docs/SESSION_ENGINE.md): how the serialized session reducer takes one input at a time and returns commits and effects, its lifecycle, observation cursor, discovery, control-message wire format, limits, executor contract, and where the semantic contract needed an interpretation. (updated 2026-11-30; update when: an input, effect, wire format or limit changes, or the engine is attached to a real bearer)
 - [Session engine messages](docs/SESSION_MESSAGES.md): how the session engine segments, announces, sends and reassembles application messages over bulk frames, the inputs and effects a host uses, the announcement and data-block wire formats, limits, what an unauthenticated peer can still do, and contract interpretations. (updated 2026-12-02; update when: a message wire format, limit or delivery mode changes, or messages cross a real bearer)

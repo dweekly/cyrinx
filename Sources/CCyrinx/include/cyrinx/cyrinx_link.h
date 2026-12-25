@@ -3,7 +3,27 @@
  * the streaming receiver (cyrinx_stream_rx.h) and, for the MFSK bearer, the
  * control receiver (cyrinx_control.h), and executes the engine's effects.
  * docs/LIVE_LINK.md has the full description, the bearer airtimes and what
- * has and has not been shown.
+ * has and has not been shown. An app on a Mac or on Android can use the
+ * SoundMessenger library instead (docs/MESSAGING.md), which wraps this.
+ *
+ * First use. scratch/message_times/message_times.c is a small whole program.
+ *   1. cyrinx_link_config_init, then set tx_profile_id, rx_profile_id and
+ *      random_seed, which have no default. A Mac sends 12 and a phone 14. Set
+ *      second_rx_profile_id too, so that this end hears both.
+ *   2. cyrinx_link_create, then cyrinx_link_start. Start only queues a command.
+ *   3. From the audio callbacks, all the time: cyrinx_link_push_capture with
+ *      what the microphone heard and cyrinx_link_render for the speaker. The
+ *      link's clock counts these samples, so without them nothing happens.
+ *   4. On one other thread, about every 10 ms: cyrinx_link_service, then
+ *      cyrinx_link_poll_event until it returns CYRINX_STATUS_ERR_NOT_FOUND.
+ *   5. The link finds another device and connects by itself. After a
+ *      CONNECTION event with state ACTIVE, call cyrinx_link_send.
+ *   6. A TRANSFER event with state TERMINAL ends each message. When its
+ *      outcome is RECEIVED, take the bytes with cyrinx_link_claim. When it is
+ *      RECEIPT_CONFIRMED, a receipt said that the other device holds the
+ *      message you sent. Receipts can be forged.
+ * Both ends must use the same bearer and control_geometry. They do not
+ * negotiate them, and the default changed on 2026-12-24.
  *
  * What it does. The engine owns the protocol: the transport lifecycle,
  * discovery, association and role election, half-duplex turns, message
@@ -89,7 +109,8 @@ extern "C" {
 /* The engine's control messages (beacons, association, turns,
  * announcements, acknowledgements) each travel as one frame of the transmit
  * profile: 3.97 s of airtime with desk profile 12, 4.22 s with 14. Received
- * by the bulk receiver. */
+ * by the bulk receiver. This was the default until 2026-12-24. An end that
+ * uses it does not hear the control messages of one that uses MFSK. */
 #define CYRINX_LINK_BEARER_FRAME 1u
 /* The engine's control messages travel on the control bearer
  * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot,
@@ -99,7 +120,8 @@ extern "C" {
  * control_geometry. Received by a control receiver. Messages still travel in
  * bulk frames, with one exception: at COMPACT a message of up to 238 bytes
  * goes inside one control frame of 0.81 or 1.15 s, in place of an
- * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts"). */
+ * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts").
+ * Which profile the bulk frames use: see tx_profile_id. */
 #define CYRINX_LINK_BEARER_MFSK 2u
 
 /* ---------------- Allocator ---------------- */
@@ -126,12 +148,15 @@ typedef struct cyrinx_link_allocator {
 typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;
-    uint32_t bearer;                   /* CYRINX_LINK_BEARER_* */
-    uint32_t tx_profile_id;            /* registered v2 profile this endpoint transmits */
+    uint32_t bearer; /* CYRINX_LINK_BEARER_* */
+    /* The registered v2 profile this endpoint sends data with. With the MFSK bearer, and if it listens for
+     * profile 14, it also sends some of a message with the shorter 17 or the sturdier 14, to a
+     * peer that says it reads them (docs/SESSION_MESSAGES.md, "The short data frame"). */
+    uint32_t tx_profile_id;
     uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives; a second one can be
                                         * set in second_rx_profile_id */
     uint32_t channel_count;            /* capture channels: 1, or 2 interleaved (primary first) */
-    uint32_t control_geometry;         /* CYRINX_CONTROL_GEOMETRY_* (MFSK bearer only) */
+    uint32_t control_geometry;         /* CYRINX_CONTROL_GEOMETRY_* (used only by the MFSK bearer) */
     uint32_t service_id;               /* 16-bit service id carried in beacons */
     uint64_t random_seed;              /* nonzero; distinct per endpoint (engine identity) */
     uint32_t max_message_bytes;        /* 1..CYRINX_LINK_MAX_MESSAGE_BYTES; the engine also refuses a
@@ -147,13 +172,13 @@ typedef struct cyrinx_link_config {
     uint64_t connect_timeout_ticks;    /* engine establish_retry_ticks: spacing of association requests */
     uint64_t establish_timeout_ticks;  /* engine link_timeout_ticks: silence that fails a connection */
     uint64_t receipt_timeout_ticks;    /* unused since the engine carries messages; must be nonzero */
-    uint64_t reassembly_timeout_ticks; /* engine reassembly_timeout_ticks: no new block this long ends an
-                                        * inbound message */
+    uint64_t reassembly_timeout_ticks; /* engine reassembly_timeout_ticks: no new block, nor a repeated
+                                        * announcement, this long ends an inbound message */
     uint64_t turn_guard_ticks;         /* quiet time after channel activity before any transmission; also
                                         * the engine's lbt_guard_ticks */
     uint64_t
         responder_holdoff_ticks; /* engine idle_poll_ticks: how often the initiator offers an idle turn */
-    uint32_t self_gate_margin_samples; /* receive gate around own transmissions, each side */
+    uint32_t self_gate_margin_samples; /* around own transmissions, each side: unreadable frames are ours */
     uint32_t lead_in_samples;          /* transmitter silence before a frame from idle */
     uint32_t gap_samples;              /* transmitter silence between back-to-back frames */
     uint32_t tail_samples;             /* transmitter silence after every frame */
@@ -191,7 +216,9 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 #define CYRINX_LINK_ROLE_NONE 0u
 #define CYRINX_LINK_ROLE_INITIATOR 1u /* the engine's initiator: holds the turn first */
-#define CYRINX_LINK_ROLE_RESPONDER 2u /* the engine's responder: transmits inside granted turns */
+/* The engine's responder: transmits inside granted turns, and with the COMPACT control frame also without
+ * one on a quiet channel (docs/SESSION_ENGINE.md, "Speaking up"). */
+#define CYRINX_LINK_ROLE_RESPONDER 2u
 
 #define CYRINX_LINK_DIRECTION_OUTBOUND 1u
 #define CYRINX_LINK_DIRECTION_INBOUND 2u
@@ -299,7 +326,7 @@ typedef struct cyrinx_link_snapshot {
     uint64_t rendered_samples;
     uint64_t frames_received;    /* bulk frames found, each once whatever the number of receive profiles */
     uint64_t control_received;   /* control messages the control receiver delivered */
-    uint64_t self_frames_gated;  /* own frames dropped by the sample-position gate */
+    uint64_t self_frames_gated;  /* own frames dropped: known by their bytes, or place if unreadable */
     uint64_t self_frames_by_id;  /* own frames that passed the gate and were dropped by sender id */
     uint64_t frames_unparsed;    /* frames with no valid header, or of a foreign format */
     uint64_t fragments_damaged;  /* bulk frames with at least one block that failed its CRC */

@@ -40,11 +40,15 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
     /// One message, by default of one-block frames, from `sender`, run until it ends.
     private func send(
         from sender: Int, segments: Int = 1, geometry: BulkGeometry = oneBlock, rounds: UInt32,
-        receiverTimeout: UInt64 = 90_000, seed: UInt64 = 190,
+        receiverTimeout: UInt64 = 90_000, seed: UInt64 = 190, speaking: Bool = false,
         _ setUp: (MessageLink) -> Void
     ) throws -> Ending {
         let link = try MessageLink(seed: seed) { node, config in
             config.max_rounds = rounds
+            if speaking {
+                withTexts(&config)
+                config.association_flags |= CYRINX_SESSION_SPEAK_UP
+            }
             if node != sender {
                 config.link_timeout_ticks = receiverTimeout
                 config.reassembly_timeout_ticks = receiverTimeout
@@ -58,6 +62,7 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
             link.air.dropFrame = { _, _, _ in false }
             link.air.holdBack = { _, _, _ in 0 }
             link.air.tamper = { _, _ in }
+            link.air.afterEvent = { _ in }
         }
         let bytes = messageBytes(segments * geometry.segmentBytes, seed: seed)
         let sent = link.send(sender, bytes, geometry: geometry, reliable: true)
@@ -87,6 +92,24 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
         #expect(!ending.received)
         #expect(ending.outcome == failed)
         #expect(ending.reason == CYRINX_SESSION_REASON_RETRIES_EXHAUSTED.rawValue)
+    }
+
+    /// The same answers, marked as sent early, prove nothing.
+    @Test(arguments: [0, 1])
+    func earlyListsProveNoLoss(sender: Int) throws {
+        let ending = try send(from: sender, rounds: 3) { link in
+            link.air.dropFrame = { [unowned link] from, bytes, bulk in
+                guard !bulk, from != sender, wireType(bytes) == ackType else { return bulk }
+                var early = bytes
+                early[8] |= 0x08
+                let (node, air) = (link.air.nodes[sender], link.air)
+                air.schedule(
+                    at: air.now, node: sender,
+                    event: .deliver(early.recrc(), epoch: node.snapshot().epoch, airtime: 1_130))
+                return true
+            }
+        }
+        #expect(!ending.received && ending.outcome == unconfirmed)
     }
 
     /// The same with the first of two segments always lost: partial.
@@ -429,5 +452,161 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
         #expect(grants.count > 600)
         let spans = zip(grants, grants.dropFirst(127)).map { $1.start - $0.end }
         #expect(spans.allSatisfy { $0 > latency }, "shortest \(spans.min() ?? 0)")
+    }
+}
+
+/// What an early take-back (`CYRINX_SESSION_SPEAK_UP`) must leave as it was.
+extension CyrinxSessionLossProofTests {
+    /// The initiator took its turn back early, just before the responder's
+    /// announcement, held up, arrives. A list of what is missing could name
+    /// parts on their way, and seem to answer a later handover if it was
+    /// held up itself: so it is marked early.
+    @Test func anEarlyTakeBackMarksItsList() throws {
+        var (held, own): (Bool, UInt64?) = (false, nil)
+        var types: [UInt8] = []
+        var lists: [UInt8] = []
+        let ending = try send(from: 1, segments: 2, rounds: 3, speaking: true) { link in
+            let before = link.nodes[0].snapshot().turns_reclaimed
+            link.air.afterEvent = { [unowned link] _ in
+                guard own == nil, held else { return }
+                own = 0
+                own = link.send(0, messageBytes(900, seed: 5), geometry: oneBlock, reliable: true).handle
+            }
+            link.air.holdBack = { from, bytes, bulk in
+                if from == 0, held, link.nodes[0].snapshot().turns_reclaimed > before {
+                    types.append(bulk ? 0 : wireType(bytes))
+                    if !bulk, wireType(bytes) == ackType { lists.append(bytes[8]) }
+                    return types.count == 1 ? 4_500 : 0
+                }
+                guard from == 1, !bulk, wireType(bytes) != returnType, !held else { return 0 }
+                held = true
+                return 4_500
+            }
+        }
+        #expect(types.prefix(2) == [7, ackType], "\(types.prefix(8))")
+        #expect(lists.first.map { $0 & 0x08 } == 0x08, "\(lists)")
+        #expect(ending.received && ending.outcome == confirmed)
+    }
+
+    /// The initiator holds half a message when the turn does not come back.
+    /// It takes the turn back early and says what is missing at once, so that
+    /// the sender does not spend round after round on asking.
+    @Test func halfAMessageIsListedSoon() throws {
+        var (blocks, lost): (Int, UInt64?) = (0, nil)
+        var first: (at: UInt64, type: UInt8)?
+        let ending = try send(from: 1, segments: 2, rounds: 2, speaking: true) { link in
+            link.air.dropFrame = { from, bytes, bulk in
+                if from == 0, lost != nil, first == nil { first = (link.air.now, wireType(bytes)) }
+                if bulk { blocks += 1 }
+                if bulk { return blocks == 2 }
+                guard from == 1, blocks == 2, wireType(bytes) == returnType, lost == nil else { return false }
+                lost = link.air.now
+                return true
+            }
+        }
+        let (at, next) = (try #require(lost), try #require(first))
+        #expect(next.at < at + 8_000 && next.type == ackType, "\(at) \(next)")
+        #expect(ending.received && ending.outcome == confirmed)
+    }
+
+    /// The same, but the responder's return gets through before the initiator speaks: nothing more of
+    /// that turn can follow, so the list of what is missing goes out at once, not a turn later.
+    @Test func aLateReturnReleasesTheList() throws {
+        var (held, blocks) = (false, 0)
+        var own: UInt64?
+        var types: [UInt8] = []
+        let ending = try send(from: 1, segments: 2, rounds: 2, speaking: true) { link in
+            let before = link.nodes[0].snapshot().turns_reclaimed
+            link.air.afterEvent = { [unowned link] _ in
+                guard own == nil, held else { return }
+                own = 0
+                own = link.send(0, messageBytes(900, seed: 5), geometry: oneBlock, reliable: true).handle
+            }
+            link.air.dropFrame = { from, _, bulk in
+                if from == 1, bulk { blocks += 1 }
+                return from == 1 && bulk && blocks == 2
+            }
+            link.air.holdBack = { from, bytes, bulk in
+                if from == 0, held, link.nodes[0].snapshot().turns_reclaimed > before {
+                    types.append(bulk ? 0 : wireType(bytes))
+                    return types.count == 1 ? 16_000 : 0
+                }
+                guard from == 1, !bulk, wireType(bytes) != returnType, !held else { return 0 }
+                held = true
+                return 4_500
+            }
+        }
+        #expect(types.prefix(2) == [7, ackType], "\(types.prefix(8))")
+        #expect(ending.received && ending.outcome == confirmed)
+    }
+
+    /// The rounds are spent, and the responder has one more turn for its
+    /// receipt, which waits for a quiet channel. It is not taken back early:
+    /// the message would be given up although its receipt comes.
+    @Test func theTurnForAReceiptIsNotCutShort() throws {
+        var answers = 0
+        let ending = try send(from: 0, rounds: 1, speaking: true) { link in
+            let air = link.air
+            // Read only after the responder has handed back its first turn.
+            air.deliveryOverride = { index, _ in
+                (air.frames[index].end + (air.frames[index].bulk != nil ? 3_000 : 0), false)
+            }
+            air.holdBack = { from, bytes, bulk in
+                guard from == 1, !bulk, wireType(bytes) == ackType else { return 0 }
+                answers += 1
+                return answers == 2 ? 7_000 : 0
+            }
+        }
+        #expect(answers > 1 && ending.received && ending.outcome == confirmed)
+    }
+
+    /// The responder's announcement waits for a quiet channel. Hearing
+    /// nothing, the initiator takes the turn back and lends it again. The
+    /// message still goes out in the only round it has.
+    @Test func aTurnLentAgainKeepsItsPlan() throws {
+        var (held, grants): (Bool, Int) = (false, 0)
+        let ending = try send(from: 1, segments: 2, rounds: 1, speaking: true) { link in
+            link.air.holdBack = { from, bytes, bulk in
+                if from == 0, !bulk, wireType(bytes) == grantType, held { grants += 1 }
+                guard from == 1, !bulk, wireType(bytes) != returnType, !held else { return 0 }
+                held = true
+                return 6_500
+            }
+        }
+        #expect(held && grants > 0 && ending.received)
+        #expect(ending.outcome == confirmed)
+    }
+
+    /// Nothing but announcements gets through for longer than the receiver waits for a new block. They
+    /// show that the sender is still trying, so the message is not given up.
+    @Test func repeatedAnnouncementsKeepAMessageAlive() throws {
+        let link = try MessageLink(seed: 191) { _, config in
+            config.reassembly_timeout_ticks = 30_000
+        }
+        #expect(link.establish())
+        let until = link.air.now + 50_000
+        link.air.dropFrame = { from, bytes, bulk in
+            link.air.now < until && (bulk || (from == 1 && wireType(bytes) == ackType))
+        }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        let sent = link.send(0, messageBytes(200, seed: 3), geometry: oneBlock, reliable: true)
+        link.run(until: link.air.now + 300_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.air.now > until && received(link, 1))
+        #expect(link.transfer(0, sent.handle)?.outcome == confirmed)
+    }
+
+    /// They do not keep the receiver's one buffer without end: it counts
+    /// them against its own rounds, here fewer than the sender's.
+    @Test func repeatedAnnouncementsRunOut() throws {
+        let link = try MessageLink(seed: 193) { node, config in
+            config.reassembly_timeout_ticks = 15_000
+            config.max_rounds = node == 0 ? 16 : 3
+        }
+        #expect(link.establish())
+        link.air.dropFrame = { _, _, bulk in bulk }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        let sent = link.send(0, messageBytes(200, seed: 3), geometry: oneBlock, reliable: true)
+        link.run(until: link.air.now + 300_000) { link.transfer(0, sent.handle)?.state == terminal }
+        #expect(link.transfer(0, sent.handle)?.reason == CYRINX_SESSION_REASON_REMOTE_REFUSED.rawValue)
     }
 }

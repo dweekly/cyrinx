@@ -874,9 +874,37 @@ long cyrinx_internal_bulk_modulate(const cyrinx_bulk_config *cfg, uint32_t paylo
     const int nfft = cfg->nfft, cp = cfg->cp, sym = nfft + cp;
     const int n_used = g.n_used, cap = g.cap;
 
+    /* ---- work buffers, all requested before any is used ---- */
+    const int half = nfft / 2 + 1;
+    const int total_syms = 2 + cfg->n_sym;
+    const size_t coded_len = (size_t)(2 * (g.info_bits + 6)); /* the encoder adds six tail bits */
+    long written = -1;                                        /* samples, or -1 */
+    uint8_t *bits = (uint8_t *)malloc((size_t)g.info_bits + 16);
+    uint8_t *coded = (uint8_t *)malloc(coded_len + 16);
+    uint8_t *punc = (uint8_t *)malloc(coded_len + 16);
+    uint8_t *filled = (uint8_t *)malloc((size_t)cap + 16);
+    int64_t *perm = (int64_t *)malloc((size_t)cap * sizeof(int64_t));
+    uint8_t *inter = (uint8_t *)malloc((size_t)cap);
+    double *pilot_re = (double *)malloc((size_t)g.n_pilots * sizeof(double));
+    double *pilot_im = (double *)malloc((size_t)g.n_pilots * sizeof(double));
+    cyrinx_irfft_plan *plan = cyrinx_irfft_create(nfft);
+    double *spec_re = (double *)malloc((size_t)half * sizeof(double));
+    double *spec_im = (double *)malloc((size_t)half * sizeof(double));
+    double *tbuf = (double *)malloc((size_t)nfft * sizeof(double));
+    double *fv_re = (double *)malloc((size_t)n_used * sizeof(double));
+    double *fv_im = (double *)malloc((size_t)n_used * sizeof(double));
+    double *x = (double *)malloc((size_t)total_syms * (size_t)sym * sizeof(double));
+    double *sync_re = (double *)malloc((size_t)n_used * sizeof(double));
+    double *sync_im = (double *)malloc((size_t)n_used * sizeof(double));
+    double *chirp = (double *)malloc((size_t)CYRINX_BULK_CHIRP_LEN * sizeof(double));
+    if (bits == NULL || coded == NULL || punc == NULL || filled == NULL || perm == NULL || inter == NULL ||
+        pilot_re == NULL || pilot_im == NULL || plan == NULL || spec_re == NULL || spec_im == NULL ||
+        tbuf == NULL || fv_re == NULL || fv_im == NULL || x == NULL || sync_re == NULL || sync_im == NULL ||
+        chirp == NULL)
+        goto release;
+
     /* ---- bits: blocks + CRC -> stream -> info bits (+ seed-7 pad) ---- */
     int stream_bytes = g.n_blocks * (CYRINX_BULK_CRC_BLOCK + 4);
-    uint8_t *bits = (uint8_t *)malloc((size_t)g.info_bits + 16);
     int nbit = 0;
     for (int blk = 0; blk < g.n_blocks; ++blk) {
         const uint8_t *src = payload + blk * CYRINX_BULK_CRC_BLOCK;
@@ -901,47 +929,26 @@ long cyrinx_internal_bulk_modulate(const cyrinx_bulk_config *cfg, uint32_t paylo
     }
 
     /* ---- conv encode + puncture + seed-8 capacity fill ---- */
-    uint8_t *coded = (uint8_t *)malloc((size_t)(2 * (g.info_bits + 6)) + 16);
     size_t coded_n = cyrinx_conv_encode(bits, (size_t)g.info_bits, coded);
     const uint8_t *pat = NULL;
     size_t patlen = cyrinx_puncture_pattern(cfg->rate, &pat);
-    uint8_t *punc = (uint8_t *)malloc(coded_n + 16);
     size_t punc_n = cyrinx_puncture(coded, coded_n, pat, patlen, punc);
-    uint8_t *filled = (uint8_t *)malloc((size_t)cap + 16);
     memcpy(filled, punc, punc_n < (size_t)cap ? punc_n : (size_t)cap);
     if (punc_n < (size_t)cap) {
         cyrinx_prbs_bits(filled + punc_n, (size_t)cap - punc_n, 8);
     }
 
     /* ---- interleave: inter[perm[i]] = filled[i] ---- */
-    int64_t *perm = (int64_t *)malloc((size_t)cap * sizeof(int64_t));
     cyrinx_detrng_permutation(0x1EAF, perm, (size_t)cap);
-    uint8_t *inter = (uint8_t *)malloc((size_t)cap);
     for (int i = 0; i < cap; ++i) {
         inter[perm[i]] = filled[i];
     }
 
     /* ---- pilots and pilot positions within `used` ---- */
-    double *pilot_re = (double *)malloc((size_t)g.n_pilots * sizeof(double));
-    double *pilot_im = (double *)malloc((size_t)g.n_pilots * sizeof(double));
     cyrinx_phase_symbols(0xBEEF, g.n_pilots, pilot_re, pilot_im);
     /* used position is a pilot iff (position % pilot_every) == 0 */
 
-    /* ---- FFT plan + scratch ---- */
-    cyrinx_irfft_plan *plan = cyrinx_irfft_create(nfft);
-    int half = nfft / 2 + 1;
-    double *spec_re = (double *)malloc((size_t)half * sizeof(double));
-    double *spec_im = (double *)malloc((size_t)half * sizeof(double));
-    double *tbuf = (double *)malloc((size_t)nfft * sizeof(double));
-    double *fv_re = (double *)malloc((size_t)n_used * sizeof(double));
-    double *fv_im = (double *)malloc((size_t)n_used * sizeof(double));
-
-    int total_syms = 2 + cfg->n_sym;
-    double *x = (double *)malloc((size_t)total_syms * (size_t)sym * sizeof(double));
-
     /* ---- 2 sync symbols ---- */
-    double *sync_re = (double *)malloc((size_t)n_used * sizeof(double));
-    double *sync_im = (double *)malloc((size_t)n_used * sizeof(double));
     for (int w = 0; w < 2; ++w) {
         cyrinx_phase_symbols(0x5EED + (uint64_t)w, n_used, sync_re, sync_im);
         cyrinx_ofdm_mod_symbol(plan, nfft, cp, g.bin_lo, n_used, sync_re, sync_im, spec_re, spec_im, tbuf,
@@ -1004,7 +1011,6 @@ long cyrinx_internal_bulk_modulate(const cyrinx_bulk_config *cfg, uint32_t paylo
     double scale = (peak > 0.0) ? (cfg->amp / peak) : 0.0;
 
     /* ---- assemble wave: chirp*amp, GUARD zeros, normalized x ---- */
-    double *chirp = (double *)malloc((size_t)CYRINX_BULK_CHIRP_LEN * sizeof(double));
     double cf0 = cfg->chirp_f0 > 0 ? cfg->chirp_f0 : CYRINX_BULK_CHIRP_F0;
     double cf1 = cfg->chirp_f1 > 0 ? cfg->chirp_f1 : CYRINX_BULK_CHIRP_F1;
     cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
@@ -1018,7 +1024,9 @@ long cyrinx_internal_bulk_modulate(const cyrinx_bulk_config *cfg, uint32_t paylo
     for (int i = 0; i < xn; ++i) {
         wave_out[w++] = (float)(x[i] * scale);
     }
+    written = w;
 
+release:
     free(bits);
     free(coded);
     free(punc);
@@ -1037,7 +1045,7 @@ long cyrinx_internal_bulk_modulate(const cyrinx_bulk_config *cfg, uint32_t paylo
     free(sync_im);
     free(chirp);
     cyrinx_irfft_destroy(plan);
-    return w;
+    return written;
 }
 
 /* ================= RX ================= */
@@ -1692,81 +1700,18 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     const int half = nfft / 2 + 1;
     const int nch = rx2 ? 2 : 1;
 
-    double *sig = (double *)malloc(rx_len * sizeof(double));
-    for (size_t i = 0; i < rx_len; ++i)
-        sig[i] = (double)rx[i];
-    double *sig1 = NULL;
-    if (rx2) {
-        sig1 = (double *)malloc(rx2_len * sizeof(double));
-        for (size_t i = 0; i < rx2_len; ++i)
-            sig1[i] = (double)rx2[i];
-    }
-
-    /* ---- coarse sync: chirp matched filter ---- */
-    double *chirp = (double *)malloc((size_t)CYRINX_BULK_CHIRP_LEN * sizeof(double));
-    double cf0 = cfg->chirp_f0 > 0 ? cfg->chirp_f0 : CYRINX_BULK_CHIRP_F0;
-    double cf1 = cfg->chirp_f1 > 0 ? cfg->chirp_f1 : CYRINX_BULK_CHIRP_F1;
-    cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
-    int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
-    start = cyrinx_earliest_arrival(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, start, start - cp);
-    int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
-
-    /* ---- fine sync: correlate against the first sync OFDM symbol ---- */
+    /* ---- work buffers for everything up to the demapper, all requested before any is used ---- */
     cyrinx_irfft_plan *iplan = cyrinx_irfft_create(nfft);
+    cyrinx_rfft_plan *fplan = cyrinx_rfft_create(nfft);
+    double *sig = (double *)malloc(rx_len * sizeof(double));
+    double *sig1 = rx2 ? (double *)malloc(rx2_len * sizeof(double)) : NULL;
+    double *chirp = (double *)malloc((size_t)CYRINX_BULK_CHIRP_LEN * sizeof(double));
     double *spec_re = (double *)malloc((size_t)half * sizeof(double));
     double *spec_im = (double *)malloc((size_t)half * sizeof(double));
     double *tbuf = (double *)malloc((size_t)nfft * sizeof(double));
     double *sync0_re = (double *)malloc((size_t)n_used * sizeof(double));
     double *sync0_im = (double *)malloc((size_t)n_used * sizeof(double));
     double *ref = (double *)malloc((size_t)sym * sizeof(double));
-    cyrinx_phase_symbols(0x5EED, n_used, sync0_re, sync0_im);
-    cyrinx_ofdm_mod_symbol(iplan, nfft, cp, g.bin_lo, n_used, sync0_re, sync0_im, spec_re, spec_im, tbuf,
-                           ref);
-    int fine_window = 400;
-    int64_t lo64 = coarse_base - fine_window;
-    if (lo64 < 0)
-        lo64 = 0;
-    if (coarse_base > INT_MAX || lo64 > INT_MAX || lo64 + sym > (int64_t)rx_len) {
-        cyrinx_irfft_destroy(iplan);
-        free(sig);
-        free(sig1);
-        free(chirp);
-        free(spec_re);
-        free(spec_im);
-        free(tbuf);
-        free(sync0_re);
-        free(sync0_im);
-        free(ref);
-        return -1;
-    }
-    int lo = (int)lo64;
-    int64_t desired_stop = coarse_base + fine_window + sym;
-    int stop = desired_stop < (int64_t)rx_len ? (int)desired_stop : (int)rx_len;
-    int seg_len = stop - lo;
-    int off = cyrinx_matched_filter(sig + lo, seg_len, ref, sym, 0);
-    int base = cyrinx_earliest_arrival(sig, stop, ref, sym, lo + off, lo);
-    base -= 24; /* bias early so pre-cursor taps stay in the CP */
-    cyrinx_irfft_destroy(iplan);
-
-    int64_t required_stop = (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym;
-    if (base < 0 || required_stop > (int64_t)rx_len || (rx2 != NULL && required_stop > (int64_t)rx2_len)) {
-        free(sig);
-        free(sig1);
-        free(chirp);
-        free(spec_re);
-        free(spec_im);
-        free(tbuf);
-        free(sync0_re);
-        free(sync0_im);
-        free(ref);
-        return -1;
-    }
-
-    if (base_out != NULL)
-        *base_out = base;
-
-    /* ---- channel estimation from the 2 sync symbols, per microphone ---- */
-    cyrinx_rfft_plan *fplan = cyrinx_rfft_create(nfft);
     double *Yr = (double *)malloc((size_t)half * sizeof(double));
     double *Yi = (double *)malloc((size_t)half * sizeof(double));
     double *Hr = (double *)malloc((size_t)(nch * n_used) * sizeof(double));
@@ -1777,6 +1722,62 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     double *sre = (double *)malloc((size_t)n_used * sizeof(double));
     double *sim = (double *)malloc((size_t)n_used * sizeof(double));
     double *nraw = (double *)malloc((size_t)n_used * sizeof(double));
+    double *pil_re = (double *)malloc((size_t)g.n_pilots * sizeof(double));
+    double *pil_im = (double *)malloc((size_t)g.n_pilots * sizeof(double));
+    double *snr = (double *)malloc((size_t)n_used * sizeof(double));
+    double *pilot_snr = (double *)malloc((size_t)g.n_pilots * sizeof(double));
+    double *pilot_weights = (double *)malloc((size_t)g.n_pilots * sizeof(double));
+    double *nv_mrc = nv; /* a buffer of its own where both noise estimates are needed */
+    if (iplan == NULL || fplan == NULL || sig == NULL || chirp == NULL || spec_re == NULL ||
+        spec_im == NULL || tbuf == NULL || sync0_re == NULL || sync0_im == NULL || ref == NULL ||
+        Yr == NULL || Yi == NULL || Hr == NULL || Hi == NULL || nv == NULL || dre == NULL || dim == NULL ||
+        sre == NULL || sim == NULL || nraw == NULL || pil_re == NULL || pil_im == NULL || snr == NULL ||
+        pilot_snr == NULL || pilot_weights == NULL || (rx2 != NULL && sig1 == NULL))
+        goto resource_failure;
+
+    for (size_t i = 0; i < rx_len; ++i)
+        sig[i] = (double)rx[i];
+    if (rx2) {
+        for (size_t i = 0; i < rx2_len; ++i)
+            sig1[i] = (double)rx2[i];
+    }
+
+    /* ---- coarse sync: chirp matched filter ---- */
+    double cf0 = cfg->chirp_f0 > 0 ? cfg->chirp_f0 : CYRINX_BULK_CHIRP_F0;
+    double cf1 = cfg->chirp_f1 > 0 ? cfg->chirp_f1 : CYRINX_BULK_CHIRP_F1;
+    cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
+    int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
+    start = cyrinx_earliest_arrival(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, start, start - cp);
+    int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
+
+    /* ---- fine sync: correlate against the first sync OFDM symbol ---- */
+    cyrinx_phase_symbols(0x5EED, n_used, sync0_re, sync0_im);
+    cyrinx_ofdm_mod_symbol(iplan, nfft, cp, g.bin_lo, n_used, sync0_re, sync0_im, spec_re, spec_im, tbuf,
+                           ref);
+    int fine_window = 400;
+    int64_t lo64 = coarse_base - fine_window;
+    if (lo64 < 0)
+        lo64 = 0;
+    if (coarse_base > INT_MAX || lo64 > INT_MAX || lo64 + sym > (int64_t)rx_len) {
+        goto release;
+    }
+    int lo = (int)lo64;
+    int64_t desired_stop = coarse_base + fine_window + sym;
+    int stop = desired_stop < (int64_t)rx_len ? (int)desired_stop : (int)rx_len;
+    int seg_len = stop - lo;
+    int off = cyrinx_matched_filter(sig + lo, seg_len, ref, sym, 0);
+    int base = cyrinx_earliest_arrival(sig, stop, ref, sym, lo + off, lo);
+    base -= 24; /* bias early so pre-cursor taps stay in the CP */
+
+    int64_t required_stop = (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym;
+    if (base < 0 || required_stop > (int64_t)rx_len || (rx2 != NULL && required_stop > (int64_t)rx2_len)) {
+        goto release;
+    }
+
+    if (base_out != NULL)
+        *base_out = base;
+
+    /* ---- channel estimation from the 2 sync symbols, per microphone ---- */
     cyrinx_phase_symbols(0x5EED + 1, n_used, sre, sim);
     for (int ch = 0; ch < nch; ++ch) {
         const double *csig = ch ? sig1 : sig;
@@ -1819,14 +1820,11 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
         }
     }
     /* ---- pilots ---- */
-    double *pil_re = (double *)malloc((size_t)g.n_pilots * sizeof(double));
-    double *pil_im = (double *)malloc((size_t)g.n_pilots * sizeof(double));
     cyrinx_phase_symbols(0xBEEF, g.n_pilots, pil_re, pil_im);
 
     /* Raw MRC keeps its historical in-place floor and arithmetic. Auto-v1
      * diversity preserves the original primary variance separately, so a
      * primary selection is bit-identical to the mono decoder. */
-    double *nv_mrc = nv;
     if (nch == 2 && auto_v1) {
         nv_mrc = (double *)malloc((size_t)2 * (size_t)n_used * sizeof(double));
         if (nv_mrc != NULL) {
@@ -1850,16 +1848,11 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     const double *decode_nv = use_mrc ? nv_mrc : nv;
 
     /* Per-bin effective SNR belongs to the selected receiver. */
-    double *snr = (double *)malloc((size_t)n_used * sizeof(double));
-    double *pilot_snr = (double *)malloc((size_t)g.n_pilots * sizeof(double));
-    double *pilot_weights = (double *)malloc((size_t)g.n_pilots * sizeof(double));
-    if (snr == NULL || pilot_snr == NULL || pilot_weights == NULL)
-        goto pilot_weight_resource_failure;
     cyrinx_snr_for_receiver(Hr, Hi, decode_nv, n_used, use_mrc, snr);
     for (int m = 0; m < g.n_pilots; ++m)
         pilot_snr[m] = snr[m * cfg->pilot_every];
     if (cyrinx_pilot_phase_weights(pilot_snr, g.n_pilots, pilot_weights) != 0)
-        goto pilot_weight_resource_failure;
+        goto resource_failure;
 
     /* ---- per-symbol demap ---- */
     double *llr_stream = (double *)malloc((size_t)cap * sizeof(double));
@@ -2037,6 +2030,7 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     if (blocks_total)
         *blocks_total = g.n_blocks;
 
+    cyrinx_irfft_destroy(iplan);
     cyrinx_rfft_destroy(fplan);
     free(sig);
     free(sig1);
@@ -2100,11 +2094,13 @@ demap_resource_failure:
     free(ewi);
     free(pilot_evm2);
     free(smoothed_pilot_evm2);
-pilot_weight_resource_failure:
+resource_failure:
     if (auto_v1 && diagnostics != NULL) {
         cyrinx_init_diversity_diagnostics(diagnostics);
         diagnostics->selection_reason = CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE;
     }
+release:
+    cyrinx_irfft_destroy(iplan);
     cyrinx_rfft_destroy(fplan);
     free(sig);
     free(sig1);

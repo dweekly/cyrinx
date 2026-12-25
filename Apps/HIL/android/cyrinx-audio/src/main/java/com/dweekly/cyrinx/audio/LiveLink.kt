@@ -93,16 +93,31 @@ data class LinkMailboxEntry(
     val length: Int,
 )
 
-/** Settings of one link; zero or null selects the C default. */
+/**
+ * Settings of one link. Both devices need the same [bearerMfsk] and [geometry]: they do not negotiate them,
+ * and two that differ do not hear each other's greetings. Leave both alone unless you need another sound.
+ */
 data class LinkConfig(
+    /**
+     * The signal format this device prefers for long data sounds: 14 on a phone, 12 on a Mac. The link may also
+     * send a shorter or a sturdier one that the other device listens for.
+     */
     val txProfile: Int,
+    /** A format to listen for. Name the other of the two in [secondRxProfile], to hear Macs and phones. */
     val rxProfile: Int,
+    /** Microphone channels: 1, or 2 with the primary first. */
     val channels: Int,
+    /** Any number but 0, drawn at random for each link: it decides how this device identifies itself. */
     val seed: Long,
-    /** Control messages on the control bearer (true) or in whole frames (false). */
+    /**
+     * How greetings, turns and receipts travel: null for the C library's default, the control bearer, whose
+     * default sound takes 0.6 to 1.2 seconds. False is the default used until 2026-12-24, whole frames of about
+     * 4 seconds. True names the control bearer explicitly.
+     */
     val bearerMfsk: Boolean? = null,
-    /** The control bearer's sound, by its number in cyrinx_control.h. */
+    /** The control bearer's sound, by its number in cyrinx_control.h, or 0 for the C library's default. */
     val geometry: Int = 0,
+    /** The largest message to send or accept, from 1 to 65,536 bytes. */
     val maxMessageBytes: Int = 32768,
     /** A second profile to listen for, or 0 for none. */
     val secondRxProfile: Int = 0,
@@ -176,7 +191,7 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
     /** Asks to stop. The other device may not be told and can go on waiting until it times out. */
     fun stop(): Int = LinkNative.linkStop(handle)
 
-    /** Close the connection after this end's next turn, which carries any receipt still owed. */
+    /** Asks to close the connection once this end may speak and has sent any receipt it still owes. */
     fun disconnect(): Int = LinkNative.linkDisconnect(handle)
 
     /**

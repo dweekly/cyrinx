@@ -42,7 +42,7 @@ typedef struct tx_handle {
     float *scratch;
 } tx_handle_t;
 
-/* The whole registry, so desk profiles 11 to 16 (outside the v2 view) are reachable. */
+/* The whole registry, so desk profiles 11 to 18 (outside the v2 view) are reachable. */
 static int lookup_profile(jint id, cyrinx_profile_v2_t *profile) {
     *profile = (cyrinx_profile_v2_t){.struct_size = CYRINX_PROFILE_V2_SIZE,
                                      .abi_version = CYRINX_PROFILE_V2_ABI_VERSION};
@@ -210,7 +210,7 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_rxProcess(JNIE
     return handle ? cyrinx_stream_rx_process(handle->rx) : CYRINX_STATUS_ERR_INVALID_ARGUMENT;
 }
 
-/* Worker. meta (16 longs): kind, status, profile id, selected receiver, selection reason,
+/* Worker. meta (19 longs): kind, status, profile id, selected receiver, selection reason,
  * blocks total, blocks ok, gap causes, generation, sequence, frame start, frame end, window
  * start, window end, gap start, gap end; payload bytes, clipping, nonfinite at 16..18.
  * metrics: evm, primary holdout, mrc holdout. identity: 32 bytes. */
@@ -486,7 +486,7 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_txFlush(JNIEnv
     return handle ? cyrinx_stream_tx_flush(handle->tx, NULL) : CYRINX_STATUS_ERR_INVALID_ARGUMENT;
 }
 
-/* Control thread. out (13 longs): kind, profile id, message, sequence, sample index, rendered
+/* Control thread. out (12 longs): kind, profile id, message, sequence, sample index, rendered
  * first, rendered count, frame samples, pre kind, pre samples, preamble samples, tail samples. */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_CyrinxNative_txPollEvent(JNIEnv *env, jclass cls,
                                                                              jlong ptr, jlongArray out) {

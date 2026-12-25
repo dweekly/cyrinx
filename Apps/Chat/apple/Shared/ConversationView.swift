@@ -21,6 +21,8 @@ struct ConversationView: View {
     /// Live mode hides the budget badge until the transport reports a budget (the live link
     /// reports none); the simulated scenarios always show it.
     var isLive = false
+    /// The session is over: nothing connects any more.
+    var isOver = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -81,6 +83,29 @@ struct ConversationView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
                     .accessibilityIdentifier(ChatAccessibilityID.errorBanner)
+            }
+
+            if let device = model.otherDeviceIdHex {
+                HStack {
+                    Text(
+                        "Another device is connected now, or the same one after a restart. Do you want to write to it?"
+                    )
+                    .font(.callout)
+                    Spacer()
+                    Button("Write to it") { model.write(to: device) }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 6)
+            }
+
+            if isLive, !isOver, case .disconnected(let reason) = model.connection,
+                reason != "userInitiated", reason != "stopped"
+            {
+                Text("Listening for a nearby device. It connects by itself.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
             }
 
             Divider()

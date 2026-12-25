@@ -263,6 +263,17 @@ extension CyrinxLinkEventTests {
         #expect(responder.snapshot().transmissions == sent)
     }
 
+    @Test("Nothing heard is lost while the worker is held up for almost three seconds")
+    func heldUpWorkerLosesNoSound() throws {
+        let pair = try makeLinkPair(seed: 11)
+        try #require(Self.connect(pair))
+        pair.b.stalled = true
+        pair.run(seconds: 2.9)
+        pair.b.stalled = false
+        pair.run(seconds: 1)
+        #expect(pair.b.snapshot().receiver_overflows == 0)
+    }
+
     @Test(
         "A frame handed to the transmitter in time does not start after the turn is over",
         arguments: [CYRINX_LINK_BEARER_FRAME, CYRINX_LINK_BEARER_MFSK], [false, true])

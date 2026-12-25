@@ -24,7 +24,10 @@ failure; both have since been fixed
 ([desk session](research/desk-distance-2026-11-30.md)). On 2026-12-02, from `main`, it carried the
 phone's side of the [cold-start study](research/cold-start-matrix-2026-12-02.md): both devices got
 the other's text and a receipt within 90 seconds in 23 of 30 attempts, but in only 1 of 5 between the
-Mac and the Pixel at half volume. These results cover one room and these two phones.
+Mac and the Pixel at half volume. On 2026-12-24 the two phones, lying still on the same desk, exchanged and
+confirmed a short text each way in all 43 cold starts of the
+[garage study's](research/garage-short-sounds-2026-12-24.md) three main series, over several builds. All
+of this is one desk in one room, with these two phones.
 
 The HIL commands that drive this library are a debug-build bench tool, not part of the SDK.
 
@@ -279,4 +282,4 @@ receive it back gives the same payloads.
 - Allocation on the capture and writer loops is argued from the code, not measured with an
   allocation tracker.
 - Profile ID is a parameter everywhere, and IDs are looked up in the whole registry, so desk
-  profiles 11 to 16 are accepted; the defaults are still profile 8.
+  profiles 11 to 18 are accepted; the defaults are still profile 8.

@@ -109,11 +109,58 @@ The settings govern sending only; a short text that arrives is always taken.
   spends a round each time.
 - A turn that carried only texts and receipts is followed by a grant of a
   short lease, enough for a receipt, one text and the return, so with the live
-  link's settings a lost grant costs about 12 seconds instead of 32. A return
+  link's settings a lost grant costs about 11 seconds instead of 30, or 3 to 4.4
+  where both speak up (SESSION_ENGINE.md, "A lost grant or return"). A return
   whose sender has more than one text waiting, or could not fit what it owed,
   asks for the full lease. So does silence where a return was due, if the peer
   was heard in that turn or on the second time in a row
   ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Turns").
+
+## The short data frame
+
+A data frame lasts as long however little it carries: 4.22 seconds with profile 14,
+also for the 300 bytes of a few sentences. A host can offer a second, short frame with
+the same block size. The live link does so where the compact control frame is used and
+the link listens for profile 14: profile 17 is the same kind of sound with 3 blocks (744
+bytes of a message) in 1.41 seconds ([DESK_PROFILES.md](DESK_PROFILES.md)). It then
+listens for both and says so in its association request or acceptance.
+
+To a peer that said so, whatever profile the message was given for:
+
+- When what is left of a message in this turn fits in one short frame, it goes in one;
+  when it needs two and the turn has room for two frames, in two. Everything before
+  that goes in long frames.
+- Once a block has to be sent again after a short frame carried part of the message,
+  the rest of the message goes in long ones. Those carry a few blocks several times
+  over, so they survive more.
+- The announcement, receipts, rounds and outcomes are the same as before.
+
+In simulation, two phones with nothing lost, a text sent at a random moment was confirmed
+after 6.7 seconds and not 10.1 (300 bytes), 7.2 and not 11.2 (700 bytes) and 8.8 and not
+10.5 (1,400 bytes), on average. With one sound in ten lost, 700 bytes took 9.9 and not
+15.5 seconds (120 texts each). Between two still phones in a garage, 300 or 700 bytes were
+confirmed after 4.9 seconds from the initiator and 7.2 from the responder (medians, free channel).
+
+## The sturdy data frame
+
+A Mac sends profile 12: 42 blocks in 3.97 seconds, but in 16-QAM, which breaks more easily
+than profile 14's QPSK (11 blocks in 4.22 seconds) when one of the devices moves. Both have
+the same block size, and a peer that reads the short data frame listens for profile 14 too.
+So a host whose own frames carry more can offer profile 14 as well
+(`session_set_sturdy_frame`; the live link does), and to such a peer:
+
+- What is left of a message in this turn goes in one sturdy frame when it fits in one.
+- When an acknowledgement shows that fewer segments of the host's own frames arrived than as
+  many sturdy frames could have carried, the rest of the message goes in sturdy frames,
+  provided that the rounds left can carry it with one to spare. The next message starts with
+  the host's own again.
+
+Short frames come first where both would do. SIMULATED, two devices that both send profile
+12 and listen for both, one of them held in a hand (random rooms, `scratch/sim/conversation.py`):
+2,500 bytes were confirmed within two minutes in 44 of 50 rooms and not 25. With three photos of
+10,800 bytes in each of 40 other rooms, 82 of 120 and not 45 were; a conversation ended at its
+first failure. With both devices still, nothing got slower. Waiting for a second bad round
+before the change made photos slower. Not yet tried on real devices.
 
 ## Bundles
 
@@ -210,7 +257,7 @@ Acknowledgement fragment, 13 to 64 bytes (C3-22):
 | 1 | association id, u24, never 0 |
 | 4 | the acknowledged message's id, u16 |
 | 6 | the first two bytes of its announced digest |
-| 8 | flags: bit 0 complete (a receipt), bit 1 refused, bit 2 cumulative; complete and refused exclude each other and carry no bitmap |
+| 8 | flags: bit 0 complete (a receipt), bit 1 refused, bit 2 cumulative, bit 3 early (what the list lacks may still be on its way); complete and refused exclude each other, go without the other bits and carry no bitmap |
 | 9 | start, u16: the segment that bit 0 of the bitmap describes; with the cumulative bit, every segment below it is held |
 | 11 | bitmap, 0 to 51 bytes: bit k (least significant first) of byte j is set when segment start + 8j + k is held |
 | 11 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |
@@ -310,8 +357,12 @@ Receiving:
   copy (`failed`, `MAILBOX_FULL` if none); only then is the transfer
   `received`. The reassembly buffer is zeroed when a message starts and when
   it ends, and a mailbox slot is zeroed before use and after its claim.
-- No new block for `reassembly_timeout_ticks` ends the message `partial` or
-  `failed` with `REASSEMBLY_TIMEOUT`. The connection ending ends every
+- No new block, and no repeat of its announcement, for
+  `reassembly_timeout_ticks` ends the message `partial` or `failed` with
+  `REASSEMBLY_TIMEOUT`. A repeat shows that its sender still tries, but
+  only the receiver's own `max_rounds` of them count between two new blocks, so
+  that a message cannot hold the buffer without end. A receiver with fewer rounds than
+  its peer may therefore give up first. The connection ending ends every
   nonterminal transfer with `CONNECTION_ENDED`.
 
 Reliable delivery (C3-22):
@@ -364,7 +415,8 @@ Reliable delivery (C3-22):
   acknowledgement can ask for it once more. The segments chosen leave in
   index order. When
   nothing is left to send but no receipt has come, the round is the
-  announcement alone. After `max_rounds` rounds the message ends `partial`
+  announcement alone, or with it every unconfirmed segment where those fit in one short data
+  frame, which lasts no longer than an answer would take. After `max_rounds` rounds the message ends `partial`
   (some segments acknowledged) or `failed`, `RETRIES_EXHAUSTED`, but only
   `turn_latency_ticks` after its last round would have been planned, so a
   receipt sent just before the turn came back still counts. Planning
@@ -379,8 +431,7 @@ Reliable delivery (C3-22):
   `REMOTE_REFUSED`; `CANCEL` while awaiting is `cancelled`,
   `CANCEL_AFTER_RENDER`.
 - **Receiver.** It owes an acknowledgement after any announcement or valid
-  block of a reliable message, and sends it first in its next turn: a
-  cumulative fragment from the first missing segment, then bitmaps up to
+  block of a reliable message, and sends it first in its next turn: a cumulative fragment from the first missing segment, then bitmaps up to
   the last held one. When the message is admitted to the mailbox it owes a
   receipt; when it ends any other way (`INTEGRITY`, `MAILBOX_FULL`,
   `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
@@ -420,7 +471,8 @@ Reliable delivery (C3-22):
   - this endpoint requested its own handover more than one
     `turn_latency_ticks` after the `TX_DONE` of the message's last data frame,
     so every frame that will ever be decoded had been;
-  - it marks as missing a segment that no acknowledgement ever confirmed, and
+  - it is not marked early, and marks as missing a segment that no acknowledgement ever
+    confirmed, and
     no data frame of the message is on the air.
 
   A later data frame of the message withdraws the proof, also one the sink

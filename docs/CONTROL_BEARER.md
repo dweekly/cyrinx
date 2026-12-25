@@ -133,6 +133,26 @@ classes through the same calls, and two text classes of its own.
   frame, from motion or a clock offset, shows as a delay between the two
   training symbols; one of a quarter sample or more (30 parts per million) is
   removed by resampling before the channel is estimated.
+- **How good the path is**: a MESSAGE event's `effective_snr_db` is the
+  signal-to-noise ratio of a flat channel that could carry as much between 2
+  and 10 kHz. Whatever differs between the two training symbols counts as
+  noise: noise itself, echoes longer than the guard, and movement; a steady
+  stretch does not. Two microphones count together, because the bulk
+  receiver combines them: noise that each has for itself averages out, noise
+  that they share does not, and the reading is never below the better one's
+  alone. It reads at most 25 dB, or 28 with two microphones.
+  `cyrinx_bulk_choice` (internal, nothing calls it yet) uses it to choose
+  between a sturdy signal (desk profiles 14 and 17) and a dense one (16 and 18)
+  for the next bulk frame, and corrects itself from how many blocks arrive; the
+  sender then picks the short or the long one from what it has left. Two
+  dense frames in a row that mostly fail lead back to the sturdy signal, however
+  good the measurement and whatever arrived before. Below a measured 3 dB the
+  dense signal is never started, though a run of good frames can keep it a
+  little longer. A second channel that only repeats the first, at any level,
+  adds nothing. The thresholds come from an exploratory simulation (SIMULATED,
+  400 rooms, whose script and results are not in this repository): 44 blocks took 17.9 s
+  on average with profiles 14 and 16 to choose from, and 23.9 s with 14 alone.
+  The measure has been compared with only a few real recordings.
 
 **Where it comes from.** A comparison of short control signals on recorded
 rooms selected it (`scratch/spikes/control_frame_c2`); the C code is a port of
@@ -214,7 +234,7 @@ Whole messages of 40, in random simulated rooms through a measured
 phone-to-Mac response, every signal at the same level against the room's noise,
 by the phone's speed; and of 24 in white noise in simulated rooms, the phone
 still (SIMULATED; the compact frames through the streaming receiver with every
-class on, no wrong message accepted):
+class on and before the second attempt below was added, no wrong message accepted):
 
 | Frame | Time | still | 3 cm/s | 10 cm/s | 0 dB | 3 dB | 6 dB |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -223,6 +243,57 @@ class on, no wrong message accepted):
 | Text, 140 bytes | 1.15 s | 40 | 40 | 25 | 18 | 24 | 24 |
 | Long text, 248 bytes | 1.15 s | 40 | 37 | 15 | 0 | 17 | 23 |
 | One-symbol bulk frame, announced | 1.69 s | 35 | 16 | 3 | 0 | 0 | 7 |
+
+**A second attempt for a phone that moves fast.** The first attempt takes the
+channel from the training symbols and lets it change by one delay and one phase
+per symbol. At 10 cm/s each echo changes at its own rate, and by the last symbols
+little of that channel is left. When every class has failed, the receiver works
+the channel out anew for each data symbol. It uses that symbol's own pilots, and
+the delays at which the training symbols heard sound tell it how to fill in the
+carriers between them (a Wiener filter). Then it decides each enabled class once
+more. With two microphones it does so on both together, and then on each alone,
+because a knock on one can spoil the sum. Sound is looked for from 8.3 ms before
+the located start, because the loudest path that sets the start can be an echo.
+The frame itself did not change. Texts and other full slots read, in random
+simulated rooms, through the streaming receiver with every class on, one
+microphone / two (SIMULATED, no wrong message accepted):
+
+| Slot | Phone's speed | Sounds | First attempt only | With the second |
+|---|---|---:|---:|---:|
+| 140 bytes | still, held or 3 cm/s | 160 | 160 / 160 | 160 / 160 |
+| 140 bytes | 10 cm/s | 240 | 181 / 209 | 220 / 236 |
+| 140 bytes | 20 cm/s | 80 | 27 / 37 | 60 / 75 |
+| 16 bytes | 10 cm/s | 80 | 76 / 80 | 79 / 80 |
+| 64 bytes | 10 cm/s | 80 | 62 / 75 | 77 / 79 |
+| 248 bytes | 10 cm/s | 80 | 33 / 52 | 56 / 73 |
+
+In whole conversations at 10 cm/s with one microphone it matters more, because a
+lost sound costs seconds. In 40 rooms that the method was not tuned on, 39 cold
+starts succeeded instead of 35; no room got worse. Of 320 planned texts, 23 were
+lost, late (over 5 seconds) or never sent instead of 95. A text is never sent
+when the phones have not connected or an earlier step stalled: that was 53 of the
+95 and 8 of the 23. Of the texts that were sent, 15 of 312 were lost or late
+instead of 42 of 267 (SIMULATED, rows
+`conversation-fast-before` and `-after` in `scratch/sim/results/`). Messages of 600
+bytes and more did not gain, because the data sounds that carry them break first.
+
+It costs about 4 ms of processor time for each microphone, in a cloud container
+and on an M4 Mac, about 6 ms on a Moto G and usually 3 to 6 ms on a Pixel 7a, and
+only after a chirp whose frame could not be read. With two microphones the extra
+decisions add up to about 4 ms more on the Mac. With sound arriving at its normal
+pace, the longest single processing call was 162 ms on the Moto and 143 ms on the
+Pixel, against 94 and 117 ms without a second attempt. That was before each
+microphone was also tried alone, with sounds made up like those of the tests and
+not played. It does not help while a steady tone inside the band is as loud as the
+signal: of 40 texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and
+without (SIMULATED). A short frame is read later this way, because the receiver
+first waits for the longest class it tries: up to 0.5 s for a beacon with the text
+classes on. If the recording has a gap before that length has passed, there is no
+second attempt. A sound that starts within some 50 ms of the end of one read this
+way can be missed if the first sound's loudest path was an echo more than 10 ms
+late. The receiver has the same fault after a sound the first attempt reads
+(SIMULATED). How far a phone is taken to have moved by each symbol was measured on
+the simulator's own 10 cm/s movement, so the numbers may flatter it.
 
 **What was sent through air.** Beacons, capabilities and 140-byte texts, between
 two still phones in one quiet garage: 12 of 12 cold starts passed on 2026-12-24
@@ -279,7 +350,9 @@ How it decides, all on absolute sample positions:
    gap ends the segment first, a channel whose own frame lies wholly before
    it is still decoded alone; the combined path needs both. Only a channel
    whose own correlation reaches the threshold near the detection is decoded
-   (alone or combined), so a reported start is always a located chirp.
+   (alone or combined), so a reported start is always a located chirp. The compact
+   frame's own steps, and its second attempt after every class has failed, are
+   described [above](#the-compact-frame-wire-format-version-2).
 4. **Resume.** After a delivery the search resumes 480 samples before the
    frame's end, so a frame sent back to back is not stepped over; after a
    detection that decodes as nothing, 2,400 samples after the detection.

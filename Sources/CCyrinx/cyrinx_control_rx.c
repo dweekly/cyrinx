@@ -42,7 +42,9 @@ _Static_assert(sizeof(cyrinx_control_rx_config_t) == CYRINX_CONTROL_RX_CONFIG_V1
 _Static_assert(offsetof(cyrinx_control_rx_config_t, ingress_capacity_frames) == 24, "config v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_config_t, detection_threshold) == 32, "config v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_config_t, reserved1) == 44, "config v1 layout");
-_Static_assert(sizeof(cyrinx_control_rx_event_t) == CYRINX_CONTROL_RX_EVENT_V1_SIZE, "event v1 size");
+_Static_assert(offsetof(cyrinx_control_rx_event_t, effective_snr_db) == CYRINX_CONTROL_RX_EVENT_V1_SIZE,
+               "event v1 size");
+_Static_assert(sizeof(cyrinx_control_rx_event_t) == CYRINX_CONTROL_RX_EVENT_SIZE, "event size");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, sequence) == 48, "event v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, channel_start_sample) == 80, "event v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, detection_peak) == 112, "event v1 layout");
@@ -768,6 +770,7 @@ typedef struct decode_result {
     uint32_t corrected;
     uint32_t erasure_decodes;
     uint32_t failed_codewords;
+    double effective_snr_db;
 } decode_result_t;
 
 /* Hard decisions, RS and CRC on one energy matrix (mfsk._decide,
@@ -860,27 +863,84 @@ static bool decode_energies(const double *energy, const layout_t *l, uint32_t sl
 }
 
 /* The compact geometry's counterpart of the energy path below: channel 0, channel 1, then the sum of
- * their soft bits. Returns the path that decoded, or 0. */
+ * their soft bits. Returns the path that decoded, or 0. The path's measure counts every usable channel,
+ * because the bulk receiver combines them, but a second channel that only repeats the first, at whatever
+ * level, counts once. */
 static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t usable,
                                decode_result_t *out) {
     memset(out, 0, sizeof *out);
     compact_work_t *w = rx->compact;
+    const float *frame[CYRINX_CONTROL_RX_MAX_CHANNELS] = {NULL};
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        frame[c] = rx->history[c] + (rx->start[c] - rx->hist_base);
+    }
+    const bool both = rx->channels == 2 && usable == 3u;
     for (uint32_t c = 0; c < rx->channels; ++c) {
         if ((usable & (1u << c)) == 0) {
             continue;
         }
-        compact_soft_bits(w, rx->compact_rfft, rx->history[c] + (rx->start[c] - rx->hist_base), slot,
-                          w->llr[c]);
+        compact_soft_bits(w, rx->compact_rfft, frame[c], slot, w->llr[c]);
+        compact_measure(w, c);
         if (compact_decide(w->llr[c], slot, out->payload, &out->payload_len)) {
+            if (c == 0 && both) {
+                compact_soft_bits(w, rx->compact_rfft, frame[1], slot, NULL);
+                compact_measure(w, 1);
+            }
+            out->effective_snr_db = compact_effective_snr_db(w, usable);
             return c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
-    if (rx->channels == 2 && usable == 3u) {
+    if (both) {
         for (uint32_t i = 0; i < COMPACT_MAX_LLR; ++i) {
             w->combined[i] = w->llr[0][i] + w->llr[1][i];
         }
+        out->effective_snr_db = compact_effective_snr_db(w, usable);
         if (compact_decide(w->combined, slot, out->payload, &out->payload_len)) {
             return CYRINX_CONTROL_RX_PATH_COMBINED;
+        }
+    }
+    return 0;
+}
+
+/* The channels in `usable` once more, after every class has failed: soft bits that allow for a device moving
+ * fast, one set for all classes, and one decision for each. With two channels that is done on their sum and
+ * then on each alone, since a knock on one can spoil the sum. Returns the path, or 0, and sets *index to
+ * the class that decoded. */
+static uint32_t rescue_compact(cyrinx_control_rx_t *rx, uint32_t usable, uint32_t *index,
+                               decode_result_t *out) {
+    memset(out, 0, sizeof *out);
+    compact_work_t *w = rx->compact;
+    uint32_t symbols = 0, read = 0;
+    for (uint32_t k = 0; k < rx->class_count; ++k) {
+        const uint32_t n = compact_data_symbols(class_slot(rx->geometry, rx->class_id[k]));
+        symbols = n > symbols ? n : symbols;
+    }
+    memset(w->llr, 0, sizeof w->llr);
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        const float *frame = rx->history[c] + (rx->start[c] - rx->hist_base);
+        if ((usable & (1u << c)) != 0 &&
+            compact_rescue_bits(w, rx->compact_rfft, frame, symbols, w->llr[c])) {
+            read |= 1u << c;
+        }
+    }
+    for (uint32_t i = 0; read == 3u && i < COMPACT_MAX_LLR; ++i) {
+        w->combined[i] = w->llr[0][i] + w->llr[1][i];
+    }
+    const struct {
+        const double *llr;
+        uint32_t needs, path;
+    } ways[] = {{w->combined, 3u, CYRINX_CONTROL_RX_PATH_COMBINED},
+                {w->llr[0], 1u, CYRINX_CONTROL_RX_PATH_CHANNEL0},
+                {w->llr[1], 2u, CYRINX_CONTROL_RX_PATH_CHANNEL1}};
+    for (uint32_t i = 0; i < 3; ++i) {
+        for (uint32_t k = 0; (read & ways[i].needs) == ways[i].needs && k < rx->class_count; ++k) {
+            rx->decode_attempts++;
+            if (compact_decide(ways[i].llr, class_slot(rx->geometry, rx->class_id[k]), out->payload,
+                               &out->payload_len)) {
+                out->effective_snr_db = compact_effective_snr_db(w, usable); /* measured by decode_compact */
+                *index = k;
+                return ways[i].path;
+            }
         }
     }
     return 0;
@@ -890,7 +950,7 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
     cyrinx_control_rx_event_t *e = &rx->events[(rx->event_head + rx->event_count) % rx->max_events];
     rx->event_count++;
     memset(e, 0, sizeof *e);
-    e->struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE;
+    e->struct_size = CYRINX_CONTROL_RX_EVENT_SIZE;
     e->abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION;
     e->kind = kind;
     e->generation = rx->generation;
@@ -898,12 +958,30 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
     return e;
 }
 
+/* Queue the message of class k that decoded over `path`. */
+static void push_message(cyrinx_control_rx_t *rx, uint32_t k, uint32_t path, const decode_result_t *r) {
+    cyrinx_control_rx_event_t *e = push_event(rx, CYRINX_CONTROL_RX_EVENT_MESSAGE);
+    e->message_class = rx->class_id[k];
+    e->payload_len = r->payload_len;
+    e->decode_path = path;
+    e->rs_corrected = r->corrected;
+    e->rs_erasure_decodes = r->erasure_decodes;
+    e->rs_failed_codewords = r->failed_codewords;
+    e->detect_sample = rx->detect;
+    e->frame_start_sample = path == CYRINX_CONTROL_RX_PATH_CHANNEL1 ? rx->start[1] : rx->start[0];
+    e->frame_end_sample = e->frame_start_sample + rx->class_frame[k];
+    e->channel_start_sample[0] = rx->start[0];
+    e->channel_start_sample[1] = rx->channels == 2 ? rx->start[1] : 0;
+    e->detection_peak = rx->detect_peak;
+    memcpy(e->payload, r->payload, r->payload_len);
+    e->effective_snr_db = r->effective_snr_db;
+}
+
 /* Try class k on the channels in `usable` (bit c: channel c's frame is
  * wholly present), then on the combined energies when both channels are. */
 static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usable) {
     const layout_t *l = &rx->class_layout[k];
-    const uint32_t cls = rx->class_id[k];
-    const uint32_t slot = class_slot(rx->geometry, cls);
+    const uint32_t slot = class_slot(rx->geometry, rx->class_id[k]);
     const bool compact = rx->geometry->compact;
     decode_result_t r;
     uint32_t path = compact ? decode_compact(rx, slot, usable, &r) : 0;
@@ -934,26 +1012,32 @@ static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usabl
     if (path == 0) {
         return false;
     }
-    cyrinx_control_rx_event_t *e = push_event(rx, CYRINX_CONTROL_RX_EVENT_MESSAGE);
-    e->message_class = cls;
-    e->payload_len = r.payload_len;
-    e->decode_path = path;
-    e->rs_corrected = r.corrected;
-    e->rs_erasure_decodes = r.erasure_decodes;
-    e->rs_failed_codewords = r.failed_codewords;
-    e->detect_sample = rx->detect;
-    e->frame_start_sample = path == CYRINX_CONTROL_RX_PATH_CHANNEL1 ? rx->start[1] : rx->start[0];
-    e->frame_end_sample = e->frame_start_sample + rx->class_frame[k];
-    e->channel_start_sample[0] = rx->start[0];
-    e->channel_start_sample[1] = rx->channels == 2 ? rx->start[1] : 0;
-    e->detection_peak = rx->detect_peak;
-    memcpy(e->payload, r.payload, r.payload_len);
+    push_message(rx, k, path, &r);
     return true;
 }
 
 static void to_search(cyrinx_control_rx_t *rx, uint64_t from) {
     rx->state = CYRINX_CONTROL_RX_STATE_SEARCHING;
     rx->search_position = from;
+}
+
+/* The channels to decode for a frame this long. Only a channel timed by its own chirp is, so a reported start
+ * is always a located chirp; the detection guarantees one exists. When the segment has ended (a gap), a
+ * channel whose own frame lies wholly before the gap is still decoded alone. */
+static uint32_t usable_channels(const cyrinx_control_rx_t *rx, uint64_t frame) {
+    uint32_t usable = rx->timed;
+    for (uint32_t c = 0; rx->seg_end_known && c < rx->channels; ++c) {
+        if (rx->start[c] + frame > rx->seg_end) {
+            usable &= ~(1u << c);
+        }
+    }
+    return usable;
+}
+
+/* Class k decoded: count it and search on from just before its end. */
+static void after_message(cyrinx_control_rx_t *rx, uint32_t k) {
+    rx->delivered++;
+    to_search(rx, candidate_min_start(rx) + rx->class_frame[k] - CYRINX_CONTROL_RX_RESUME_BEFORE_END);
 }
 
 /* One step of the acquisition state machine. */
@@ -1045,30 +1129,35 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
     }
     /* DECODING */
     if (rx->class_index >= rx->class_count) {
+        /* Every class was tried, on samples that are still here, so the rescue waits for nothing more. */
+        uint32_t k = 0;
+        decode_result_t r;
+        if (rx->geometry->compact) {
+            if (rx->event_count >= rx->max_events) {
+                return STEP_BLOCKED;
+            }
+            /* the classes go from short to long */
+            const uint32_t usable = usable_channels(rx, rx->class_frame[rx->class_count - 1u]);
+            const uint32_t path = rescue_compact(rx, usable, &k, &r);
+            if (path != 0) {
+                push_message(rx, k, path, &r);
+                after_message(rx, k);
+                return STEP_PROGRESS;
+            }
+        }
         rx->rejected++;
         to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
         return STEP_PROGRESS;
     }
-    /* Normally every channel's frame is awaited. When the segment has ended
-     * (a gap), a channel whose own frame lies wholly before the gap is still
-     * decoded alone; the combined path needs both. */
+    /* Normally every channel's frame is awaited. */
     const uint64_t frame = rx->class_frame[rx->class_index];
-    /* Only a channel timed by its own chirp is decoded, so a reported start
-     * is always a located chirp; the detection guarantees one exists. */
-    uint32_t usable = rx->timed;
-    if (rx->seg_end_known) {
-        usable = 0;
-        for (uint32_t c = 0; c < rx->channels; ++c) {
-            if ((rx->timed & (1u << c)) != 0 && rx->start[c] + frame <= rx->seg_end) {
-                usable |= 1u << c;
-            }
-        }
-        if (usable == 0) {
-            rx->abandoned++;
-            to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
-            return STEP_PROGRESS;
-        }
-    } else if (hist_end(rx) < candidate_max_start(rx) + frame) {
+    const uint32_t usable = usable_channels(rx, frame);
+    if (usable == 0) {
+        rx->abandoned++;
+        to_search(rx, rx->detect + CYRINX_CONTROL_RX_RESUME_AFTER_FAIL);
+        return STEP_PROGRESS;
+    }
+    if (!rx->seg_end_known && hist_end(rx) < candidate_max_start(rx) + frame) {
         return STEP_WAIT;
     }
     if (candidate_min_start(rx) < rx->hist_base) {
@@ -1081,8 +1170,7 @@ static int dsp_step(cyrinx_control_rx_t *rx) {
     rx->decode_attempts++;
     const uint32_t k = rx->class_index;
     if (decode_candidate(rx, k, usable)) {
-        rx->delivered++;
-        to_search(rx, candidate_min_start(rx) + rx->class_frame[k] - CYRINX_CONTROL_RX_RESUME_BEFORE_END);
+        after_message(rx, k);
     } else {
         rx->class_index++;
     }
@@ -1152,7 +1240,11 @@ cyrinx_abi_status_t cyrinx_control_rx_drain(cyrinx_control_rx_t *rx, cyrinx_cont
     if (rx->event_count == 0) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
     }
-    memcpy(out_event, &rx->events[rx->event_head], sizeof *out_event);
+    const uint32_t size = out_event->struct_size < CYRINX_CONTROL_RX_EVENT_SIZE
+                              ? CYRINX_CONTROL_RX_EVENT_V1_SIZE
+                              : CYRINX_CONTROL_RX_EVENT_SIZE;
+    memcpy(out_event, &rx->events[rx->event_head], size);
+    out_event->struct_size = size;
     rx->event_head = (rx->event_head + 1u) % rx->max_events;
     rx->event_count--;
     return CYRINX_STATUS_OK;
@@ -1175,6 +1267,11 @@ bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_
     }
     *out_start = start;
     return true;
+}
+
+bool cyrinx_internal_control_rx_clear(const cyrinx_control_rx_t *rx) {
+    return rx->state != CYRINX_CONTROL_RX_STATE_SEARCHING && rx->state != CYRINX_CONTROL_RX_STATE_REFINING &&
+           rx->detect_peak >= 2.0 * rx->threshold;
 }
 
 cyrinx_abi_status_t cyrinx_control_rx_snapshot(const cyrinx_control_rx_t *rx,

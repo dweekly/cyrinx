@@ -13,6 +13,10 @@ public protocol LinkPort: AnyObject {
     func start() -> Bool
     /// `cyrinx_link_stop`; false when the command could not be queued.
     func stop() -> Bool
+    /// `cyrinx_link_disconnect`: ends the connection and tells the other device, with a receipt still owed to
+    /// it, at this end's next turn; the connection's closed event follows. False when the command could not
+    /// be queued.
+    func disconnect() -> Bool
     /// `cyrinx_link_send_on` with no flags (a receipt is requested): sent only over that connection.
     func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult
     /// `cyrinx_link_cancel`; false when the command could not be queued (try again later).
@@ -21,8 +25,8 @@ public protocol LinkPort: AnyObject {
     func service()
     /// `cyrinx_link_poll_event`, nil when there is none.
     func pollEvent() -> LinkPortEvent?
-    /// `cyrinx_link_mailbox_peek`: the oldest received message, nil when the mailbox is empty.
-    func mailboxPeek() -> (transfer: UInt64, length: Int)?
+    /// `cyrinx_link_mailbox_peek_entry`: the oldest received message, nil when the mailbox is empty.
+    func mailboxPeek() -> LinkMailboxEntry?
     /// `cyrinx_link_claim`: the message's bytes, removing it from the mailbox; nil when the claim
     /// failed (the entry is then gone or was never there).
     func claim(transfer: UInt64) -> [UInt8]?
@@ -31,6 +35,11 @@ public protocol LinkPort: AnyObject {
     /// `cyrinx_link_snapshot`'s counters by name (captured_samples, rendered_samples,
     /// frames_received, transmissions, ...), for diagnostics; empty when unavailable.
     func counters() -> [String: UInt64]
+    /// Why this device's sound has stopped for good, in words for the person; nil while it goes on. Asked
+    /// after every `service`.
+    func audioProblem() -> String?
+    /// What the system granted when the audio started, in one line, for diagnostics.
+    var audioReport: String? { get }
     /// Stop the audio or channel and destroy the link. Called once, after the link stopped or a
     /// stop timed out. No other call follows.
     func shutdown()
@@ -38,6 +47,22 @@ public protocol LinkPort: AnyObject {
 
 extension LinkPort {
     public func counters() -> [String: UInt64] { [:] }
+    public func audioProblem() -> String? { nil }
+    public var audioReport: String? { nil }
+}
+
+/// A received message that waits in the link's mailbox, with the connection and device that it came from:
+/// that connection may have ended since.
+public struct LinkMailboxEntry: Equatable, Sendable {
+    public var transfer: UInt64
+    public var connection: UInt64
+    public var peerWireId: UInt32
+
+    public init(transfer: UInt64, connection: UInt64, peerWireId: UInt32) {
+        self.transfer = transfer
+        self.connection = connection
+        self.peerWireId = peerWireId
+    }
 }
 
 public enum LinkSendResult: Equatable, Sendable {
@@ -88,6 +113,9 @@ public enum LinkConstants {
     public static let eventTransfer: UInt32 = 5
     public static let eventCommandRejected: UInt32 = 6
     public static let eventEventsLost: UInt32 = 7
+
+    /// Of a refused command: there is no such connection, or no longer.
+    public static let reasonNotConnected: UInt32 = 2
 
     public static let connectionEstablishing: UInt32 = 1
     public static let connectionActive: UInt32 = 2

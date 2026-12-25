@@ -113,8 +113,9 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
 
 /* Association request or acceptance, 16 bytes, beacon class:
  *   0  version | type (2 request, 3 accept)
- *   1  bit 7: the sender requires security; bits 0-6: the request's number in
- *      its attempt, 1 to 64, or in an acceptance the number it answers
+ *   1  bit 7: the sender requires security; bit 6: it also reads the short
+ *      bulk frame; bits 0-5: the request's number in its attempt, 1 to 64 (64
+ *      travels as 0), or in an acceptance the number it answers
  *   2  sender's wire id, u32
  *   6  target's wire id, u32 (never the sender's)
  *  10  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
@@ -124,7 +125,9 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
  *  14  CRC-16 of the service id (u16, not sent) then bytes 0..13 */
 void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_t *out) {
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (assoc->type & 0x0Fu));
-    out[1] = (uint8_t)((assoc->security ? SESSION_WIRE_ASSOC_SECURITY : 0u) | assoc->number);
+    out[1] = (uint8_t)((assoc->security ? SESSION_WIRE_ASSOC_SECURITY : 0u) |
+                       (assoc->reads_short ? SESSION_WIRE_ASSOC_SHORT : 0u) |
+                       assoc->number % SESSION_WIRE_MAX_REQUESTS); /* 64 travels as 0 */
     put32(out + 2, assoc->sender);
     put32(out + 6, assoc->target);
     put24(out + 10, assoc->association);
@@ -141,15 +144,16 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
     memset(out, 0, sizeof(*out));
     out->type = type;
     out->security = (data[1] & SESSION_WIRE_ASSOC_SECURITY) != 0;
-    out->number = (uint8_t)(data[1] & ~SESSION_WIRE_ASSOC_SECURITY);
+    out->reads_short = (data[1] & SESSION_WIRE_ASSOC_SHORT) != 0;
+    out->number = (uint8_t)(data[1] % SESSION_WIRE_MAX_REQUESTS);
+    out->number = out->number == 0 ? (uint8_t)SESSION_WIRE_MAX_REQUESTS : out->number;
     out->sender = get32(data + 2);
     out->target = get32(data + 6);
     out->association = get24(data + 10);
     out->timing = data[13];
     /* Timing 0 is valid only in an acceptance, where it refuses the pairing. */
     return (out->timing != 0 || type == SESSION_WIRE_ASSOC_ACCEPT) && out->sender != 0 && out->target != 0 &&
-           out->sender != out->target && out->association != 0 && out->number != 0 &&
-           out->number <= SESSION_WIRE_MAX_REQUESTS;
+           out->sender != out->target && out->association != 0;
 }
 
 /* Turn grant, turn return or close, 16 bytes, beacon class:
@@ -399,9 +403,9 @@ bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, se
     out->bitmap_bytes = (uint8_t)(length - SESSION_WIRE_ACK_OVERHEAD);
     memcpy(out->bitmap, data + 11, out->bitmap_bytes);
     uint8_t final = out->flags & (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED);
-    bool flags_valid =
-        (out->flags & ~(SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED | SESSION_ACK_CUMULATIVE)) == 0 &&
-        final != (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED) &&
-        (final == 0 || (out->bitmap_bytes == 0 && (out->flags & SESSION_ACK_CUMULATIVE) == 0));
+    bool flags_valid = (out->flags & ~(SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED | SESSION_ACK_CUMULATIVE |
+                                       SESSION_ACK_EARLY)) == 0 &&
+                       final != (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED) &&
+                       (final == 0 || (out->bitmap_bytes == 0 && out->flags == final));
     return flags_valid && out->association != 0 && out->message_id != 0;
 }

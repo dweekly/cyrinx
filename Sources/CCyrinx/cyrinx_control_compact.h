@@ -44,6 +44,28 @@ uint64_t compact_frame_samples(uint32_t slot);
 void compact_encode_symbols(const uint8_t *payload, uint32_t payload_len, uint32_t slot, double amplitude,
                             float *out);
 
+/* How good one channel's path is, carrier by carrier. */
+typedef struct compact_path {
+    double snr[COMPACT_CARRIERS];
+    double re[COMPACT_CARRIERS]; /* the signal's phase, as a unit vector */
+    double im[COMPACT_CARRIERS];
+    double change_re[COMPACT_CARRIERS]; /* between the two training symbols: mostly noise */
+    double change_im[COMPACT_CARRIERS];
+} compact_path_t;
+
+/* What the second attempt at a frame needs (compact_rescue_bits). */
+typedef struct compact_rescue {
+    double profile[COMPACT_FFT];       /* how much sound arrives at each delay */
+    double agree_re[COMPACT_CARRIERS]; /* how alike the channel is on two carriers this far apart */
+    double agree_im[COMPACT_CARRIERS];
+    double gain[COMPACT_CARRIERS]; /* the room's and devices' smooth response */
+    double factor_re[COMPACT_PILOTS][COMPACT_PILOTS];
+    double factor_im[COMPACT_PILOTS][COMPACT_PILOTS];
+    double unsure[COMPACT_CARRIERS]; /* channel power that the pilots leave open */
+    double spare_re[COMPACT_FFT / 2 + 1];
+    double spare_im[COMPACT_FFT / 2 + 1];
+} compact_rescue_t;
+
 /* Receiver working memory, allocated once. */
 typedef struct compact_work {
     double time[COMPACT_FFT];
@@ -55,16 +77,37 @@ typedef struct compact_work {
     double noise[COMPACT_CARRIERS];
     double first_re[COMPACT_CARRIERS]; /* the first training symbol's channel estimate */
     double first_im[COMPACT_CARRIERS];
+    compact_path_t path[CYRINX_CONTROL_RX_MAX_CHANNELS]; /* set by compact_measure */
     float resampled[COMPACT_MAX_BODY];
     double llr[CYRINX_CONTROL_RX_MAX_CHANNELS][COMPACT_MAX_LLR];
     double combined[COMPACT_MAX_LLR];
+    compact_rescue_t rescue;
 } compact_work_t;
 
 /* Soft bits of one channel's frame. frame points at the located chirp start, with
  * compact_frame_samples(slot) samples readable. A steady stretch or squeeze of the frame, from motion
- * or a clock offset, is measured between the training symbols and removed. */
+ * or a clock offset, is measured between the training symbols and removed. With llr NULL only the channel
+ * is measured, for compact_measure. */
 void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
                        double *llr);
+
+/* Soft bits for a frame that compact_soft_bits could not get through, because the device moved too far
+ * while it lasted: the channel is worked out anew for each data symbol. Adds them to llr, so that a second
+ * channel's can be put on top. They are on another scale than compact_soft_bits', so never add those.
+ * False, with llr unchanged, when the training symbols are silent; noise gets soft bits that mean nothing,
+ * and the message's checks refuse it. Overwrites the work of compact_soft_bits
+ * but not path. */
+bool compact_rescue_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame,
+                         uint32_t data_symbols, double *llr);
+
+/* Measure the path of `channel`, the one compact_soft_bits read last. */
+void compact_measure(compact_work_t *work, uint32_t channel);
+
+/* The event's effective_snr_db, from the measured channels in `channels` (bit c: channel c). Of two, the
+ * better one alone or both together, whichever is more. Together, noise that they share does not average
+ * out, so a channel that repeats the other, at whatever level, adds nothing. The order of the channels
+ * makes no difference. */
+double compact_effective_snr_db(const compact_work_t *work, uint32_t channels);
 
 /* Decode soft bits. True when the CRC, type, length and padding are all right. */
 bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t *payload_len);

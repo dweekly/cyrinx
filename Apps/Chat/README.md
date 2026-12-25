@@ -63,8 +63,8 @@ Conversation state is in-memory only for 3.0.
 Accounts, cloud sync, background delivery, push notifications, read receipts,
 typing indicators, contact identity, attachments other than small pictures, and
 encryption. A contact card
-is whatever its sender typed; it identifies nobody. Live audio on iOS is not
-built yet.
+is whatever its sender typed; it identifies nobody. The iPhone app
+has not chatted by sound on a phone yet ([LIVE.md](LIVE.md)).
 
 ## Why the simulated version comes first
 
@@ -93,11 +93,11 @@ end without any audio hardware. The live version sits behind the same
 | `fixtures/traces/` | Golden JSON-lines traces for the `happyPair` and `peerLoss` scenarios (`CONTRACT.md` §4), generated from the Swift implementation and checked byte-identical from Kotlin. | committed — seed 1; regenerate only together with a `CONTRACT.md` change |
 | `CyrinxChatKit/` | Standalone Swift package (Swift Testing tests). Must not depend on the Cyrinx SDK package. | implemented — `swift test --package-path Apps/Chat/CyrinxChatKit` |
 | `android/` | Gradle project, pure-JVM Kotlin module `chatkit` (JUnit tests), following `Apps/HIL/android`'s wrapper/toolchain conventions. Must not depend on Android APIs. | implemented — `cd Apps/Chat/android && ./gradlew check` |
-| [`LIVE.md`](LIVE.md) | Both apps on the experimental live link: what is connected, the event mapping, where it differs from the contract, how to run it. | merged, experimental; an earlier version sent one message each way over the air (2026-12-01); no over-the-air run of the current one is recorded |
+| [`LIVE.md`](LIVE.md) | Both apps on the experimental live link: what is connected, the event mapping, where it differs from the contract, how to run it. | merged, experimental; two Android phones have chatted over the air (2026-12-25); the Mac app has no recorded over-the-air run in its present form |
 
 ### Live transport
 
-- [The chat sample on the live link](LIVE.md): which pieces connect the Mac and Android chat apps to the C live link, how link events map to chat states, where the link and the contract differ, and the test and bench commands. (updated 2026-12-01; update when: the live link's protocol moves into the session engine, the packaged SDK (C3-27) replaces the repository-internal link, or a bench run crosses the air)
+- [The chat sample on the live link](LIVE.md): which pieces connect the Mac and Android chat apps to the C live link, how link events map to chat states, where the link and the contract differ, and the test and bench commands. (updated 2026-12-25; update when: the live link's protocol moves into the session engine, the packaged SDK (C3-27) replaces the repository-internal link, or another pair of devices is tried over the air)
 
 ## Test commands
 
@@ -120,7 +120,7 @@ python3 -m venv .venv
 
 In CI, the Swift suites run on a Mac when files under `Apps/Chat/` change
 (`chat-c3-28.yml`). The `CyrinxChatKit` suite also runs on Linux, with the Kotlin
-suite and the generator's self-test, on every pull request (`linux-gates.yml`).
+suite and the generator's self-test, on every pull request that changes more than documents (`linux-gates.yml`).
 
 See `ENVELOPE.md` §9 for the full regeneration policy (regeneration is
 permitted only alongside a spec change, and the resulting JSON is
@@ -148,7 +148,9 @@ The apps follow the same specification but look native, so some things differ:
 | Diagnostics | a modal sheet | a bottom sheet |
 
 On both, some buttons show only an icon, with a label for screen readers. While
-disconnected, both show the list of nearby devices and keep an unsent draft.
+disconnected, both show the list of nearby devices and keep an unsent draft. By
+sound, a conversation stays on the screen instead once something was said. If
+another device than the first connects, the app asks before you write to it.
 
 The Apple app also takes a launch argument of its own, `-chat.attachTo a` or
 `-chat.attachTo b`, which picks the simulated device it shows. Its simulated

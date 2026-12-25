@@ -114,36 +114,66 @@ which a full event queue can drop.
 
 Half-duplex. The engine decides turns; the link adds only a guard: it starts
 nothing while a receiver has found a preamble that is not its own (carrier
-sense) or within `turn_guard_ticks` after a frame. A frame still waiting when its
+sense) or within `turn_guard_ticks` after a frame. The engine is told of such a
+preamble and of about how long the frame will still take, and on a connection it
+decides what to send only after that ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Listening first"). A frame
+still waiting when its
 connection ends is dropped, except a beacon or a close message: played minutes
 later, it could be mistaken for part of the next connection. So is a
 responder's frame that waited until it could no longer end inside the turn it
 was lent: the initiator may already have taken the turn back. The engine plans
 again in the next turn.
 
-The link does not decode its own transmissions as a peer's: it remembers the sample ranges of its last 16
-transmissions and drops any received frame that overlaps one, widened by
-`self_gate_margin_samples` (default 9600, 200 ms) on each side
-(`self_frames_gated`). A beacon that escapes the position gate is dropped by
-sender id and nonce (`self_frames_by_id`); other own messages that escape it
-are refused by the engine (message ids carry the sender's direction, and
-association messages name their sender).
+The link hears its own transmissions too, and does not take them for a peer's. It
+remembers a checksum of what was in each of its last 16. A frame that was read is
+its own when its bytes match one of them (`self_frames_gated`). Two devices do not send
+the same bytes, because a message carries its sender or its direction; that the 32-bit
+checksums of different bytes agree by chance is possible but rare, and costs that frame. Only for a
+frame whose bytes could not be read does its place decide: it is dropped when it
+overlaps an own transmission, widened by `self_gate_margin_samples` (default 9600,
+200 ms) on each side. An older own beacon is dropped by sender id and nonce
+(`self_frames_by_id`), and any other own message by the engine.
+
+The place is a position in the capture. It is worked out from the position in the
+render stream by comparing how many samples were captured (with the declared gaps)
+and rendered. The two drift apart when samples are lost that nobody could count: a
+capture gap declared with length 0, or an output that stopped asking for sound. The
+link follows such a change after one to two seconds, so that capture which only comes
+late, and catches up, does not count. Until December 2026 the two were taken as equal,
+and the place alone decided whose a frame was. After a loss of 0.8 to 2 seconds of
+recording, a link then dropped its peer's answers as its own sounds, and messages
+all but stopped (simulated, two links, 48 messages for each length).
 
 A device plays sound some time after it was handed over, so it hears its own
-frame late. The link measures that delay each time it decodes one of its own
-beacons, for delays up to half a second (or `self_gate_margin_samples`, if
-longer), and starts afresh at each `START`; between beacons, other messages
-heard where its own are expected move the measurement by at most 1 ms each, to
-follow the two sample clocks. Carrier sense then ignores a pending chirp, of
-either receiver or of the control receiver, that starts within about 30 ms of
-where the link's own sound is expected, and a bulk receiver's chirp inside its
-own control frame as heard. Any other chirp may be another station's, also one
+frame late. The link measures that delay each time it reads one of its own frames,
+for delays up to half a second (or `self_gate_margin_samples`, if longer). A frame
+heard later than that is still its own, but measures nothing: it may be an echo or
+a recording of an earlier sound.
+
+Carrier sense ignores a pending chirp, of either receiver or of the control receiver, that
+starts within about 30 ms of where the link's own sound is expected, and a bulk receiver's
+chirp inside its own control frame as heard. It also ignores a chirp inside a control
+frame it has just decoded or soon after its end, up to about 90 ms for a bulk receiver's
+chirp and 140 ms for a faint one of the control receiver: that is an echo of the frame. A
+faint one of the control receiver in or right after a data frame it has just read is ignored
+too, but only once it is located, at most about 0.3 s later: another device may have started
+during so long a frame. In 51 recorded runs with two phones in one garage, the control receiver took such an echo for
+a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next sound
+began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
+(the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
+the threshold is taken for a device that had not heard the frame, and holds the channel.
+(A chirp that is ignored may prove to begin a little later than that, up to about 190 ms
+after the frame, because finding its exact start takes longer.)
+The start of a sound holds the channel for as long as the sound may last. Once
+the frame that began there has been read, that hold is over and only the guard is
+left, counted from the frame's end; what the channel is held for on account of any
+other sound stays. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.
-Until the first own beacon has been decoded, a late own frame holds the channel
+Until the first own frame has been read, a late own frame holds the channel
 too: with playback more than about 200 ms late, the next transmission waits for
-a frame that nobody is sending. A device that never decodes its own beacons,
+a frame that nobody is sending. A device that never reads its own frames,
 because it listens for another format only or hardly hears its own speaker,
 keeps that behavior.
 
@@ -178,12 +208,26 @@ with the compact frame alone and 53.4 s on the frame bearer. Of the 13.6 s,
 about 9 pass before the two are connected. Both ends must use the same
 `control_geometry`: a frame-bearer link does not hear these.
 
+**The short data sound.** A link with a control receiver that listens for profile 14 also
+listens for profile 17, the same kind of sound a third as long, and tells the peer so.
+Between two such links the last 744 bytes of a message, or up to 1,488, travel in one or
+two sounds of 1.41 seconds ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data
+frame"). One receiver reads both, with the same memory. When it finds the start of a data
+sound, the channel is held for the short one's length at first and then a little at a
+time, because the start does not say which of the two it is.
+
+**The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
+does, and listens for profile 14 uses that one towards such a peer for messages that fit in
+it (2,728 bytes), and for the rest of a message after its own sound brought little
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
 have finished by then is handled in the order the frames ended. With two bulk receivers each is treated this way. A bulk chirp found inside a
-control frame the link has heard, or is playing, is dismissed, and the bulk
+control frame the link has read, a peer's or its own, is dismissed, and the bulk
 receiver goes back to searching, so a real bulk frame just behind the control
-frame is still found. A bulk chirp that no control frame has explained yet
+frame is still found. One that only lies where the link expects its own sound is not
+dismissed: that place can be wrong, and a peer's frame would be lost. A bulk chirp that no control frame has explained yet
 holds the channel only for as long as a control frame could last; after that
 it is taken for a bulk frame. If the audio system reports lost samples in the
 middle of a bulk frame, the frame cannot be decoded, but the link still keeps
@@ -259,9 +303,11 @@ worker thread:
   endpoint's own transmission heard back. Any other pending chirp of either
   receiver holds the channel.
 - A pending chirp is given up once the connected peer has sent a whole control
-  frame that began after it and ended before a bulk frame from that chirp could
-  have. The peer cannot send both at once, so the chirp was something else, most
-  often the end of this endpoint's own last sound, heard late.
+  frame that began after it and ended before a bulk frame from that chirp could have:
+  the shortest one its receiver reads, or the longest once the chirp could not be read
+  as a shorter one. The peer cannot send both at once, so the chirp was something else, most
+  often the end of this endpoint's own last sound, heard late. A third device's long frame
+  is given up too, and the channel may then read as free before it ends.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
 once. The capture callback copies its samples into a second ring; it still does
@@ -296,7 +342,8 @@ is due first and decodes it in vain. A frame of 12 is read before the receiver
 for 14 is due, so that one only looks for chirps.
 
 - **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
-  peak from about 26 to 30 MB.
+  peak from about 26 to 30 MB. (Since then each receiver keeps three seconds of
+  input, not two: 0.2 MB more per receiver and microphone.)
 - **Held on the four slow cores:** at most 16% of real time for one format and
   34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes
@@ -397,6 +444,13 @@ worker, as their own documents say. The engine's message memory is
 `max_message_bytes * (1 + outbound + mailbox)` plus 16,832 bytes, allocated
 twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
+
+Captured audio waits in each receiver while a service call runs. There is room for
+three seconds, the engine's turn latency. If one call takes longer than that, the sound
+that did not fit is lost and counted in `receiver_overflows`. That is room, not an age
+limit: after several slow calls in a row, older sound may still be read. More room would do harm: a
+turn offered longer ago than the turn latency may have been taken back, and answering it
+could cover the peer's next sound.
 
 ## Tests
 
