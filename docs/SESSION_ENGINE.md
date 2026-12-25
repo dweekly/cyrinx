@@ -485,7 +485,9 @@ zero). Connection ids are unique within an epoch.
   `turn_latency_ticks`, one `control_airtime_ticks` (or `text_airtime_ticks`,
   when longer) and one idle poll together. The idle poll is an initiator's own
   `idle_poll_ticks`; a responder is not told its peer's and allows for the
-  longest, 30,000. An initiator must also have reclaimed two turns since the
+  longest, 30,000. Where this endpoint speaks up it asks instead, and the idle
+  poll, the lease and the rest need not pass once the questions are spent (see
+  "Asking a doubted peer"). An initiator must also have reclaimed two turns since the
   last return, and hold the turn: a device heard while the peer may still be
   answering is acted on when that turn is reclaimed. The same commit reports the new peer
   (`PEER_UPDATED`; of several the one heard last), so the host can turn to it. This is a rule of thumb, not a
@@ -494,6 +496,20 @@ zero). Connection ids are unique within an epoch.
   same device: a stranger that arrives while the peer cannot be heard for that
   long ends the connection too. For a responder one lost grant can be enough,
   if a stranger appears just then.
+- **Asking a doubted peer.** Where this endpoint speaks up, a beacon that could be
+  the restarted peer's (as above: a device that accepts connections, first heard
+  since the peer was, or the peer's own beacon) makes it ask. An initiator that holds the turn
+  lends it at once instead of at the next idle poll. A responder repeats its
+  return with the pending flag, but only one answer time and half a
+  `turn_latency_ticks` later, so that the two do not ask at the same moment when both
+  heard the beacon, and again after each such time without an answer. Three
+  questions without an answer (for an initiator, turns taken back) and two of the
+  longest beacon intervals of silence end the connection. What a responder said
+  without a turn counts as a question too. A peer that is there answers the
+  first, so a stranger costs one exchange. With the live link's settings the next
+  message after a restart was confirmed after 36 to 39 seconds on average instead of
+  about 60 (simulated). A live peer that cannot be heard for that long while a
+  stranger appears is given up sooner too.
 - **Turn numbers (the rule since #220).** They run from 1 to 255 and then
   repeat, and a responder tells newer from older over half of them, 127. Two
   rules keep an old frame from passing for a current turn. An initiator that

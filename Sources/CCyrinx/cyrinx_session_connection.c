@@ -34,6 +34,8 @@
 #define MAX_UNANSWERED_TURNS 127u
 /* Of a responder in a row, without hearing the peer (speak_up). */
 #define MAX_SPEAK_UPS 2u
+/* Unanswered questions in a row after which a peer seems gone, when a new device is heard. */
+#define MAX_QUESTIONS 3u
 /* The responder tells newer from older over half the numbers. A late copy
  * arrives within one latency bound, so each block of numbers takes longer
  * than that, and 127 turns always span a whole block. Real turns take over a
@@ -831,9 +833,72 @@ static bool candidate(const session_peer_t *other) {
            version_compatible(other);
 }
 
+static uint64_t earliest(uint64_t a, uint64_t b) {
+    return a == 0 || (b != 0 && b < a) ? b : a;
+}
+
+/* When `other` was heard as the connected peer's successor would be: first, for a new wire id; last, for the
+ * peer's own, because a device in a connection sends no beacons and so has ended this one. */
+static uint64_t back_at(const session_connection_t *conn, const session_peer_t *other) {
+    return other->wire_id == conn->peer_wire_id ? other->last_heard : other->first_heard;
+}
+
+/* When a device was first heard since the connected peer was that may be this peer, restarted, 0 for never: a
+ * reason to ask whether the peer is still there. A stranger costs one question, which the peer answers. */
+static uint64_t doubted_since(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    uint64_t since = 0;
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS && speaks_up(session); i++) {
+        const session_peer_t *other = &session->peers[i];
+        if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && other->used && candidate(other) &&
+            back_at(conn, other) > conn->last_heard) {
+            since = earliest(since, back_at(conn, other));
+        }
+    }
+    return since;
+}
+
+/* Whether the peer has left enough questions unanswered: an initiator's turns, or what a responder said
+ * without one. */
+static bool questions_spent(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    if (!speaks_up(session)) {
+        return false;
+    }
+    return conn->role == CYRINX_SESSION_ROLE_INITIATOR
+               ? conn->unanswered >= MAX_QUESTIONS
+               : conn->speak_ups >= MAX_QUESTIONS && session->now >= conn->answer_by;
+}
+
+/* The peer cannot have been silent for less than this and be gone: two of the longest beacon intervals. */
+static uint64_t least_silence(const cyrinx_session_engine_t *session) {
+    return 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+}
+
+/* Responder without a turn: when to ask next whether a doubted peer is there or, once that was asked often
+ * enough, when to give it up; 0 for never. */
+static uint64_t question_due(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    if (conn->role != CYRINX_SESSION_ROLE_RESPONDER || conn->turn == CYRINX_SESSION_TURN_LOCAL ||
+        conn->close_pending || session->tx_token != 0) {
+        return 0;
+    }
+    const uint64_t since = doubted_since(session);
+    if (since == 0) {
+        return 0;
+    }
+    /* An initiator that heard the same device asks at once, so leave it the time for that. */
+    uint64_t due =
+        conn->speak_ups >= MAX_QUESTIONS
+            ? session_add_ticks(conn->last_heard, least_silence(session) + 1u)
+            : session_add_ticks(since, session_answer_ticks(session) + session->turn_latency_ticks / 2u);
+    return due > conn->answer_by ? due : conn->answer_by;
+}
+
 /* Whether the connected peer may have restarted as `other`, or, when `other` is that peer, have ended the
  * connection without our hearing it: it went silent before `other` was first heard, and has been silent for
- * two of the longest beacon intervals and for longer than a turn, its answer and the poll after it take. The
+ * two of the longest beacon intervals and, unless it left enough questions unanswered, for longer than a
+ * turn, its answer and the poll after it take. The
  * initiator chooses when to poll and does not say, so a responder allows for the longest wait there is. An
  * initiator must also have had two turns go unanswered, so that its own long turn is not taken for the peer's
  * silence, and must hold the turn: while the peer may, its answer can still come. */
@@ -841,15 +906,14 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
     const session_connection_t *conn = &session->conn;
     bool initiator = conn->role == CYRINX_SESSION_ROLE_INITIATOR;
     uint64_t idle_poll = initiator ? session->idle_poll_ticks : CYRINX_SESSION_MAX_IDLE_POLL_TICKS;
-    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+    uint64_t silence = least_silence(session);
     uint64_t airtime = session->text_airtime_ticks > session->control_airtime_ticks
                            ? session->text_airtime_ticks
                            : session->control_airtime_ticks; /* of the first frame after the poll's wait */
     uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
-    silence = turn > silence ? turn : silence;
-    /* A device in a connection sends no beacons: one of the peer's own says that it ended this one. */
-    uint64_t back = other->wire_id == conn->peer_wire_id ? other->last_heard : other->first_heard;
-    return back > conn->last_heard && session->now > session_add_ticks(conn->last_heard, silence) &&
+    silence = turn > silence && !questions_spent(session) ? turn : silence;
+    return back_at(conn, other) > conn->last_heard &&
+           session->now > session_add_ticks(conn->last_heard, silence) &&
            (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
 }
 
@@ -888,7 +952,12 @@ static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
 }
 
 bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
-    const session_connection_t *conn = &session->conn;
+    session_connection_t *conn = &session->conn;
+    if (session_connection_live(session) && conn->role == CYRINX_SESSION_ROLE_INITIATOR &&
+        conn->turn == CYRINX_SESSION_TURN_LOCAL && conn->next_poll_at > session->now &&
+        doubted_since(session) != 0) {
+        conn->next_poll_at = session->now; /* ask the peer at once instead of at the next idle poll */
+    }
     if (!session_connection_live(session) || session->tx_token != 0 || !candidate(other)) {
         return false;
     }
@@ -1356,6 +1425,12 @@ static void ask_for_turn(cyrinx_session_engine_t *session) {
     conn->answers_after = answers_after;
 }
 
+/* Our transmission has gone out: when to ask again if no answer comes (question_due). */
+static void expect_answer(cyrinx_session_engine_t *session) {
+    session->conn.answer_by =
+        session_add_ticks(session->now, session_answer_ticks(session) + session->turn_latency_ticks / 2u);
+}
+
 /* The turn take_floor began: its message, then silence. An acknowledgement never
  * goes out here: the peer takes one to answer the turn it handed over last
  * (composed_after_data), and nobody handed this one over. */
@@ -1372,6 +1447,7 @@ static void pump_floor(cyrinx_session_engine_t *session) {
     bool again = conn->speak_ups > 0 && conn->speak_ups < MAX_SPEAK_UPS;
     conn->floor_from =
         again ? floor_after(session, session_answer_ticks(session) + session->turn_latency_ticks / 2u) : 0;
+    expect_answer(session);
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {
@@ -1386,7 +1462,9 @@ static void pump_responder(cyrinx_session_engine_t *session) {
             return;
         }
         uint64_t airtime = 0;
-        if (floor_open(session) && !session_transfer_floor_first(session, &airtime)) {
+        const uint64_t question = question_due(session);
+        if ((floor_open(session) && !session_transfer_floor_first(session, &airtime)) ||
+            (question != 0 && session->now >= question && conn->speak_ups < MAX_QUESTIONS)) {
             ask_for_turn(session);
         }
         return;
@@ -1531,11 +1609,15 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
     } else if (message == SESSION_WIRE_RETURN) {
         /* The initiator answers at once if it has anything to say; after
          * that the channel is anyone's until somebody speaks. */
+        if (status != CYRINX_STATUS_OK && conn->speak_ups > 0) {
+            conn->speak_ups--; /* never played, as on a busy channel: nobody could answer it */
+        }
         bool open = speaks_up(session) && status == CYRINX_STATUS_OK &&
                     (conn->returned_idle || conn->speak_ups > 0) && conn->speak_ups < MAX_SPEAK_UPS;
         uint64_t wait =
             conn->speak_ups > 0 ? session_answer_ticks(session) : session->turn_latency_ticks / 2u;
         conn->floor_from = open ? floor_after(session, wait) : 0;
+        expect_answer(session);
     } else if (message == SESSION_WIRE_GRANT && conn->turn == CYRINX_SESSION_TURN_REMOTE) {
         /* The responder's lease began when it decoded the grant (by now +
          * latency) and its return ends inside the lease; the return is
@@ -1644,12 +1726,15 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
         }
         session_transfer_turn_started(session);
     }
+    const uint64_t question = question_due(session);
+    if (question != 0 && now >= question && questions_spent(session)) {
+        session_peer_t *restarted = turn_to_restarted(session);
+        if (restarted != NULL) {
+            return restarted;
+        }
+    }
     take_floor(session);
     return NULL;
-}
-
-static uint64_t earliest(uint64_t a, uint64_t b) {
-    return a == 0 || (b != 0 && b < a) ? b : a;
 }
 
 uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
@@ -1708,6 +1793,7 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
         !conn->close_pending && session_transfer_pending(session)) {
         deadline = earliest(deadline, conn->floor_from);
     }
+    deadline = earliest(deadline, question_due(session));
     if (floor_open_to_close(session) && idle) {
         deadline =
             earliest(deadline, conn->floor_from > conn->close_after ? conn->floor_from : conn->close_after);
