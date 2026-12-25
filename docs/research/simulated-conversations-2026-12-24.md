@@ -99,8 +99,8 @@ the rooms that failed, come from `conversation.py table` on the `conversation-*.
 With the shorter sound, one photo between still phones failed too, in room 18.
 
 **What happens when a photo stalls.** The link keeps sending the same 4.2-second sound. In one room of an earlier
-run, 20 of them brought 3 blocks. The receiver gives up 60 s after the last new block, the sender is told "remote refused",
-and an application that sends again starts from nothing.
+run, 20 of them brought 3 blocks. The receiver gives up 60 s after the last new block, the sender is told
+"remote refused", and an application that sends again starts from nothing.
 
 ## Following the echoes
 
@@ -119,7 +119,7 @@ within 2 minutes, of 40:
 
 The slowest photos took 62 s with one phone held, 32 s with both and 97 s at 3 cm/s. The one conversation that
 failed was room 36 with both held, at 2,000 bytes. No message arrived wrong. At 3 cm/s the 40th conversation, room
-18, is missing: it had not finished after 10 minutes of processor time.
+18, was left out: in an earlier run it had not finished after 23 minutes of processor time.
 
 **What it costs.** When the ordinary decode finds every block, one receiver does nothing more: 0.06 to 0.09 s of
 processor time per frame in the cloud container. Rescuing a held frame took 0.6 to 1.0 s, and a frame it could not
