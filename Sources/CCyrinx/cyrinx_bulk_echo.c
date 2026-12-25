@@ -39,9 +39,10 @@ enum {
     /* When to stop. Of the 246 simulated frames to which 24 rounds a start added blocks, 235 got their first
      * new one within four rounds. Most of the time went into frames that never got any. */
     ECHO_ROUNDS = 20, /* of all starts together */
-    ECHO_FIRST = 6,   /* without any valid block */
+    ECHO_QUICK = 3,   /* of the quick start, without any valid block */
+    ECHO_FIRST = 9,   /* without any valid block */
     ECHO_STALE = 4,   /* without a new one, once settled: another start may still find it */
-    ECHO_STARTS = 4,
+    ECHO_STARTS = 5,
     ECHO_SPEEDS = 8,
     ECHO_NOISES = 3,
     ECHO_NEAR = 10,   /* taps either side of the direct sound that count as it */
@@ -630,6 +631,7 @@ typedef struct {
     long len;
     echo_view view[2]; /* the direct sound held still, and as heard */
     int better;        /* view */
+    int top;           /* the direct sound's tap */
     const echo_view *use;
     int speed, warm;
     echo_complex H;              /* the channel, S by n */
@@ -1121,25 +1123,35 @@ static void echo_demap(const echo_work *q, const echo_ear *ear, int ears, double
 
 /* ---- One frame ---- */
 
-/* Both views of a capture, and where each does best to start. Returns -1 when there is nothing in it. */
-static int echo_listen(echo_work *q, echo_ear *e) {
+/* Open a capture as it is, for the start that usually serves: a phone held in a hand, whose echoes change at
+ * about a centimetre a second. Returns -1 when there is nothing in it. */
+static int echo_open(echo_work *q, echo_ear *e) {
+    const size_t size = (size_t)q->room.S * q->room.n * sizeof(double);
+    const double still[ECHO_SYMBOLS] = {0.0};
+    echo_view *v = &e->view[1];
+    echo_hear(q, e, still, v->Y);
+    e->top = echo_direct(q, v->Y);
+    memcpy(e->view[0].Y.re, v->Y.re, size); /* as heard: echo_look levels its own */
+    memcpy(e->view[0].Y.im, v->Y.im, size);
+    v->share = echo_noises[0], v->speed = 4, e->better = 1;
+    return echo_look(q, v, -1);
+}
+
+/* The other view, with the direct sound held in place, and where each of the two does best to start. This
+ * takes as long as ten rounds or more. */
+static void echo_rank(echo_work *q, echo_ear *e) {
     const echo_room *m = &q->room;
     double slide[ECHO_SYMBOLS] = {0.0}, move[ECHO_SYMBOLS];
-    echo_hear(q, e, slide, e->view[1].Y);
-    const int top = echo_direct(q, e->view[1].Y);
-    const size_t size = (size_t)m->S * m->n * sizeof(double);
-    memcpy(e->view[0].Y.re, e->view[1].Y.re, size);
-    memcpy(e->view[0].Y.im, e->view[1].Y.im, size);
     for (int wide = 1; wide >= 0; --wide) {
-        echo_follow(q, e->view[0].Y, top, wide, move);
+        echo_follow(q, e->view[0].Y, e->top, wide, move);
         for (int s = 0; s < m->S; ++s)
             slide[s] += move[s];
         echo_hear(q, e, slide, e->view[0].Y);
     }
+    if (echo_look(q, &e->view[0], e->top) != 0)
+        e->view[0] = e->view[1];
     for (int i = 0; i < 2; ++i) {
         echo_view *v = &e->view[i];
-        if (echo_look(q, v, i == 0 ? top : -1) != 0)
-            return -1;
         v->score = INFINITY;
         for (int a = 0; a < ECHO_NOISES; ++a) {
             v->share = echo_noises[a];
@@ -1153,7 +1165,6 @@ static int echo_listen(echo_work *q, echo_ear *e) {
         v->share = echo_noises[v->speed / 10], v->speed %= 10;
     }
     e->better = e->view[1].score < e->view[0].score;
-    return 0;
 }
 
 /* The rounds. payload and valid hold what the first receiver verified. Returns blocks valid. */
@@ -1191,11 +1202,8 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             q->normal[(size_t)t * m->lanes + s] = (float)echo_normal(&rng);
     for (size_t i = 0; i < size; ++i)
         q->hiss.re[i] = echo_normal(&rng), q->hiss.im[i] = echo_normal(&rng);
-    for (int s = 2; s < S; ++s)
-        for (int k = 0; k < n; k += every)
-            q->hide[(size_t)s * n + k] = echo_uniform(&rng) < 0.2;
     for (int i = 0; i < ears;) {
-        if (echo_listen(q, &ear[i]) == 0)
+        if (echo_open(q, &ear[i]) == 0)
             ++i;
         else if (i < --ears) { /* nothing in this one */
             const echo_ear last = ear[ears];
@@ -1211,13 +1219,21 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
         double doubt[ECHO_ROUNDS + 1] = {INFINITY};
         int gained = 0; /* the round that brought the last new block */
         ++report->starts;
-        for (int i = 0; i < ears; ++i) {
-            const int view = t == 1 ? !ear[i].better : ear[i].better, best = ear[i].view[view].speed;
-            echo_take(q, &ear[i], view, t < 2 ? best : t == 2 ? (best < 4 ? 5 : 2) : (best < 4 ? 7 : 4));
-        }
         for (int i = 0; i < cap; ++i)
             sure[i] = KNOWN(i) ? CERTAIN(i) : 0.0;
         echo_expect(q, sure);
+        if (t == 1) { /* the quick start did not do */
+            memset(q->hide, 0, size);
+            for (int s = 2; s < S; ++s)
+                for (int k = 0; k < n; k += every)
+                    q->hide[(size_t)s * n + k] = echo_uniform(&rng) < 0.2;
+            for (int i = 0; i < ears; ++i)
+                echo_rank(q, &ear[i]);
+        }
+        for (int i = 0; i < ears; ++i) {
+            const int view = t == 2 ? !ear[i].better : ear[i].better, best = ear[i].view[view].speed;
+            echo_take(q, &ear[i], view, t < 3 ? best : t == 3 ? (best < 4 ? 5 : 2) : (best < 4 ? 7 : 4));
+        }
         for (int r = 0;; ++r) {
             const int retune = r == 1 || r == 3 || r == 7 || r == 13;
             if (retune) /* now that data points can be predicted too */
@@ -1240,7 +1256,7 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             const int fresh = echo_check(code, plain, payload, valid);
             total += fresh;
             stop = report->rounds >= ECHO_ROUNDS || (total == 0 && report->rounds >= ECHO_FIRST);
-            if (total == g->n_blocks || stop)
+            if (total == g->n_blocks || stop || (t == 0 && total == 0 && r + 1 == ECHO_QUICK))
                 break;
             if (fresh) {
                 echo_encode(code, payload, value);
