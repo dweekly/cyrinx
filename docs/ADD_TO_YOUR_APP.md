@@ -325,8 +325,13 @@ import kotlinx.coroutines.launch
 
 const val MARK = "MYAPP1 " // your own: every card begins with it
 
-/** How a swap ended: the [card] that arrived, and what became of [mine], which is null if it was not sent. */
-class Swap(val card: ByteArray?, val mine: SoundMessenger.Outcome?, val failure: SoundMessenger.Failure?)
+/** How a swap ended: whether a phone was [found], the [card] that arrived, and what became of [mine], if sent. */
+class Swap(
+    val found: Boolean,
+    val card: ByteArray?,
+    val mine: SoundMessenger.Outcome?,
+    val failure: SoundMessenger.Failure?,
+)
 
 /**
  * Swaps cards with the first device that connects, and stops the messenger. After two minutes it stops in any
@@ -375,7 +380,7 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray, tell: (Strin
             limit.cancel()
             messenger.stop() // also after an error or when cancelled; does nothing if it has stopped already
         }
-        Swap(card, mine, failure)
+        Swap(partner != null, card, mine, failure)
     }
 
 /** Whether a message begins as your app's do. That does not make it a good card: check the rest as well. */
@@ -466,6 +471,8 @@ object CardSwap {
 
     /** A real app checks the card, shows it, and asks before it saves anything. Here its bytes are counted. */
     private fun describe(swap: Swap): String {
+        val problem = swap.failure?.let { " Something went wrong: $it" } ?: ""
+        if (!swap.found) return "No other phone was found.$problem"
         val theirs = swap.card?.let { "A card of ${it.size} bytes arrived." } ?: "No card arrived."
         val mine = when (swap.mine) {
             SoundMessenger.Outcome.Delivered -> "The other phone confirmed yours."
@@ -473,7 +480,6 @@ object CardSwap {
             is SoundMessenger.Outcome.NotDelivered -> "Yours was not delivered."
             SoundMessenger.Outcome.Cancelled, null -> "Yours was not sent."
         }
-        val problem = swap.failure?.let { " Something went wrong: $it" } ?: ""
         return "$theirs $mine$problem"
     }
 }
