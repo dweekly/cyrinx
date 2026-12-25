@@ -662,6 +662,9 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
         return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
     channel_heard(session, input->arg0);
+    /* Sound it cannot read yet, or the frame that sound turned out to be. */
+    bool listened = session->sensed_until != 0;
+    session_connection_sensed(session, input->data_len == 0 ? input->arg0 : 0);
     session_beacon_t beacon;
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */
@@ -681,6 +684,9 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
         observe_beacon(session, &beacon);
         session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
         session->greeting_crossed = session->now < session->sought_until;
+    }
+    if (listened) {
+        session_transfer_replan(session);
     }
     if (session->pending.change_count > 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
@@ -704,8 +710,13 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
         return discard_stale(session); /* heard by another run's bearer */
     }
     channel_heard(session, input->arg0);
+    bool listened = session->sensed_until != 0;
+    session_connection_sensed(session, 0);
     session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
                                   (uint32_t)blocks, (uint32_t)block_bytes, (uint32_t)input->value);
+    if (listened) {
+        session_transfer_replan(session);
+    }
     if (session->pending.change_count > 0) {
         session->result->disposition = CYRINX_SESSION_DISPOSITION_APPLIED;
         session_commit(session);
@@ -1078,6 +1089,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
+            session->sensed_until = 0;
             session->greeted_by = 0;
             session->sought_until = 0;
             session->deferrals = 0;
@@ -1136,6 +1148,9 @@ static cyrinx_abi_status_t handle_timer(cyrinx_session_engine_t *session,
         return CYRINX_STATUS_OK;
     }
     if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        if (session->now >= session->sensed_until) {
+            session->sensed_until = 0; /* heard out: session_transfer_timer plans */
+        }
         expire_peers(session);
         run_connection_timer(session);
         session_transfer_timer(session);

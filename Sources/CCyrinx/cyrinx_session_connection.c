@@ -1237,6 +1237,14 @@ static void pump_responder(cyrinx_session_engine_t *session) {
     transmit_turn(session, SESSION_WIRE_RETURN, flags, conn->turn_sequence);
 }
 
+/* The peer is being heard but not read yet. What we send now would wait for the
+ * channel anyway, and could not answer what is just coming in: decide after it.
+ * Nothing is planned meanwhile either, since a plan spends a round and a wire id.
+ * Whether or not it is ever read, the timer looks again when it ends. */
+void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime) {
+    session->sensed_until = speaks_up(session) && airtime > 0 ? session_add_ticks(session->now, airtime) : 0;
+}
+
 void session_connection_pump(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING || session->tx_token != 0 ||
@@ -1245,6 +1253,8 @@ void session_connection_pump(cyrinx_session_engine_t *session) {
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING) {
         pump_establishing(session);
+    } else if (session->sensed_until != 0) {
+        return; /* listening: also at that very tick, until the timer has planned */
     } else if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
         pump_initiator(session);
     } else if (conn->role == CYRINX_SESSION_ROLE_RESPONDER) {
@@ -1428,6 +1438,7 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     }
     bool idle = session->tx_token == 0;
     uint64_t deadline = 0;
+    uint64_t act = 0; /* when this side may do something in its own turn */
     switch (conn->state) {
     case CYRINX_SESSION_CONNECTION_ESTABLISHING:
         if (conn->requesting && idle) {
@@ -1454,16 +1465,20 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
             if (session->now < conn->hold_until && session_transfer_pending(session)) {
                 next = conn->hold_until; /* a waiting message goes as soon as the hold-off ends */
             }
-            deadline = earliest(deadline, next > conn->hold_until ? next : conn->hold_until);
+            act = next > conn->hold_until ? next : conn->hold_until;
         }
     } else if (conn->close_pending && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
          * armed: a stale callback at that tick transmits nothing. */
-        deadline = earliest(deadline, conn->close_after);
+        act = conn->close_after;
     } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && conn->hold_until != 0) {
         /* first_moment: a tick already due stays armed here too. */
-        deadline = earliest(deadline, conn->hold_until);
+        act = conn->hold_until;
     }
+    if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && session->sensed_until != 0) {
+        act = session->sensed_until; /* until then the pump does nothing, whatever is due or waiting */
+    }
+    deadline = earliest(deadline, act);
     if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->floor_from != 0 && idle &&
         !conn->close_pending && session_transfer_pending(session)) {
         deadline = earliest(deadline, conn->floor_from);

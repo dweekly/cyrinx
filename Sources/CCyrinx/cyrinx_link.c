@@ -1659,14 +1659,15 @@ static void engine_message(cyrinx_link_t *link, const uint8_t *body, size_t len,
         link->stats.self_frames_by_id++;
         return;
     }
-    engine_control_received(link, body, len, airtime_ticks);
+    /* An empty message would read as sound still to come. */
+    engine_control_received(link, body, len, len > 0 ? airtime_ticks : 0);
 }
 
-/* A frame that carries nothing for this link: still channel activity. */
-static void foreign_frame(cyrinx_link_t *link, uint64_t *counter, uint64_t airtime_ticks) {
+/* A frame that carries nothing for this link: still channel activity, and over. */
+static void foreign_frame(cyrinx_link_t *link, uint64_t *counter) {
     (*counter)++;
     channel_activity(link, 0);
-    engine_control_received(link, NULL, 0, airtime_ticks);
+    engine_control_received(link, NULL, 0, 0);
 }
 
 /* An engine bulk frame: every block with its CRC result, bounded before the
@@ -1758,12 +1759,12 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         return;
     }
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
-        foreign_frame(link, &link->stats.frames_unparsed, air);
+        foreign_frame(link, &link->stats.frames_unparsed);
         return;
     }
     if (envelope) {
         if (!message) {
-            foreign_frame(link, &link->stats.frames_unparsed, air);
+            foreign_frame(link, &link->stats.frames_unparsed);
             return;
         }
         channel_activity(link, 0);

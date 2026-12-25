@@ -3,7 +3,27 @@
  * the streaming receiver (cyrinx_stream_rx.h) and, for the MFSK bearer, the
  * control receiver (cyrinx_control.h), and executes the engine's effects.
  * docs/LIVE_LINK.md has the full description, the bearer airtimes and what
- * has and has not been shown.
+ * has and has not been shown. An app on a Mac or on Android can use the
+ * SoundMessenger library instead (docs/MESSAGING.md), which wraps this.
+ *
+ * First use. scratch/message_times/message_times.c is a small whole program.
+ *   1. cyrinx_link_config_init, then set tx_profile_id, rx_profile_id and
+ *      random_seed, which have no default. A Mac sends 12 and a phone 14. Set
+ *      second_rx_profile_id too, so that this end hears both.
+ *   2. cyrinx_link_create, then cyrinx_link_start. Start only queues a command.
+ *   3. From the audio callbacks, all the time: cyrinx_link_push_capture with
+ *      what the microphone heard and cyrinx_link_render for the speaker. The
+ *      link's clock counts these samples, so without them nothing happens.
+ *   4. On one other thread, about every 10 ms: cyrinx_link_service, then
+ *      cyrinx_link_poll_event until it returns CYRINX_STATUS_ERR_NOT_FOUND.
+ *   5. The link finds another device and connects by itself. After a
+ *      CONNECTION event with state ACTIVE, call cyrinx_link_send.
+ *   6. A TRANSFER event with state TERMINAL ends each message. When its
+ *      outcome is RECEIVED, take the bytes with cyrinx_link_claim. When it is
+ *      RECEIPT_CONFIRMED, a receipt said that the other device holds the
+ *      message you sent. Receipts can be forged.
+ * Both ends must use the same bearer and control_geometry. They do not
+ * negotiate them, and the default changed on 2026-12-24.
  *
  * What it does. The engine owns the protocol: the transport lifecycle,
  * discovery, association and role election, half-duplex turns, message
@@ -89,7 +109,8 @@ extern "C" {
 /* The engine's control messages (beacons, association, turns,
  * announcements, acknowledgements) each travel as one frame of the transmit
  * profile: 3.97 s of airtime with desk profile 12, 4.22 s with 14. Received
- * by the bulk receiver. */
+ * by the bulk receiver. This was the default until 2026-12-24. An end that
+ * uses it does not hear the control messages of one that uses MFSK. */
 #define CYRINX_LINK_BEARER_FRAME 1u
 /* The engine's control messages travel on the control bearer
  * (cyrinx_control.h), in the class the engine names (beacon, 16-byte slot,
@@ -131,7 +152,7 @@ typedef struct cyrinx_link_config {
     uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives; a second one can be
                                         * set in second_rx_profile_id */
     uint32_t channel_count;            /* capture channels: 1, or 2 interleaved (primary first) */
-    uint32_t control_geometry;         /* CYRINX_CONTROL_GEOMETRY_* (MFSK bearer only) */
+    uint32_t control_geometry;         /* CYRINX_CONTROL_GEOMETRY_* (used only by the MFSK bearer) */
     uint32_t service_id;               /* 16-bit service id carried in beacons */
     uint64_t random_seed;              /* nonzero; distinct per endpoint (engine identity) */
     uint32_t max_message_bytes;        /* 1..CYRINX_LINK_MAX_MESSAGE_BYTES; the engine also refuses a
