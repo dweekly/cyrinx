@@ -159,6 +159,7 @@ struct CyrinxLinkCarrierTests {
 
     /// Sensed late, a sound was thought to last for longer than it did: up to 0.15 s here. An answer comes
     /// 250 ms (the way of the sound) and 150 ms (the guard) after a sound, and a little more to read it.
+    /// A phone with nothing to say waits 200 ms, not 150, for its application after a receipt.
     @Test("Once a frame has been read, only the guard after it is left of the time it was given")
     func aFrameThatWasReadHoldsNoLonger() throws {
         var options = LinkVirtualChannel.Options()
@@ -180,7 +181,7 @@ struct CyrinxLinkCarrierTests {
         let sounds = pair.sounds
         let answers = zip(sounds, sounds.dropFirst()).filter { $0.end != $1.end }
         let delays = answers.map { ($1.from - $0.to) / 48 }
-        #expect(delays.count > 20 && delays.allSatisfy { $0 < 560 }, "\(delays)")
+        #expect(delays.count > 20 && delays.allSatisfy { $0 < 610 }, "\(delays)")
     }
 
     /// So close together that the start cannot tell them apart, but the other one lasts longer.
