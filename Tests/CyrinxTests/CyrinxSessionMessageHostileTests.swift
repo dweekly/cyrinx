@@ -114,7 +114,8 @@ private let terminal = CYRINX_SESSION_TRANSFER_TERMINAL.rawValue
         let (link, (tag, dir)) = try link(35)
         let message = messageBytes(300, seed: 5)
         let before = link.nodes[1].snapshot().messages_rejected
-        link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 1, message: message))  // never announced: kept, not reported
+        // Never announced: kept, not reported.
+        link.inject(1, blocks: makeBlocks(tag: tag, id: dir | 1, message: message))
         // Our own direction: what endpoint 1 itself would send, heard back.
         link.inject(
             1,
