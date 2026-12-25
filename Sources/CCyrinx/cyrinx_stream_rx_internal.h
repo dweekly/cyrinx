@@ -36,8 +36,9 @@
  * for drain must fit the largest profile. Bit i of `follow`: when profiles[i]'s own receiver leaves a frame
  * of it unfinished, decode it again following echoes (CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL), which
  * takes most of a second of processor time or more. A frame of which nothing was read may be the start of a
- * longer one; then this waits until the sound has ended. The longest profile and one other can be marked, no
- * more (ERR_INVALID_ARGUMENT). */
+ * longer one; then this waits until the sound has ended. Of two marked profiles
+ * that are both shorter than a third, the longer must last long enough to hear, before it is tried, whether
+ * the sound ended with the shorter (ERR_INVALID_ARGUMENT). */
 cyrinx_abi_status_t cyrinx_internal_stream_rx_create_shapes(const cyrinx_profile_v2_t *const *profiles,
                                                             uint32_t count, uint32_t follow,
                                                             const cyrinx_stream_rx_config_t *config,
@@ -77,9 +78,14 @@ void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t s
 
 /* Worker. Where the chirp of a frame starts whose sound may still be arriving; ask for index 0, 1, ...
  * until false. With several profiles, those come first that were not readable at a shorter length and may
- * still be longer; the echo of a delivered frame does not count. The last is the one being located or
- * awaited. None while the receiver is only searching. */
+ * still be longer, without those known to be echoes of a delivered frame. The last is the one being located
+ * or awaited, whatever it is. None while the receiver is only searching. */
 bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t index, uint64_t *out_start);
+
+/* Worker. Whether the sound that begins with the chirp at `start`, a candidate, goes on with symbols of one
+ * of the profiles: 1 or 0, or -1 while that takes more audio, at most the chirp and two symbols. An echo or a
+ * knock that was taken for a chirp does not. */
+int cyrinx_internal_stream_rx_has_symbols(const cyrinx_stream_rx_t *rx, uint64_t start);
 
 /* Worker. The frame the search has stopped at, only once its start is final: it is awaited, not being
  * located. With several profiles that is until the shortest one's length is in. */

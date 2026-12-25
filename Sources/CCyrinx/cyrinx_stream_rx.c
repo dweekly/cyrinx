@@ -113,6 +113,10 @@ _Static_assert(SRX_SCAN_BEHIND >= SRX_CHIRP_LEN + 2u * SRX_PEAK_LAGS, "the peak 
  * repeats inside them. Being wrong costs computing time, or a frame that only following echoes would read. */
 #define SRX_OUTSIDE_SHARE 0.5
 
+/* There are symbols when at least this share of the power received in what should be guard intervals repeats.
+ * In noise 7 dB louder than the sound that much still does. */
+#define SRX_SYMBOL_SHARE 0.15
+
 typedef struct {
     uint64_t stored_index; /* ring frames stored before the gap */
     uint64_t start;        /* first missing absolute index */
@@ -376,6 +380,35 @@ static int srx_told_apart(const cyrinx_profile_v2_t *a, const cyrinx_profile_v2_
            a->symbol_count != b->symbol_count;
 }
 
+/* Where the first symbol of `longer` that starts after the end of `ended` starts, counted from the chirp. */
+static uint64_t srx_next_symbol(const srx_shape *ended, const srx_shape *longer) {
+    const uint64_t symbol = (uint64_t)longer->profile.cyclic_prefix + longer->profile.fft_size;
+    const uint64_t span = ended->frame_samples - SRX_TRAINING;
+    return SRX_TRAINING + (span + symbol - 1) / symbol * symbol;
+}
+
+/* Samples from its chirp to the end of its decode window, for a frame of this shape. An unconfirmed
+ * secondary peak can precede the primary's frame by up to the peak search span, so its tail is that much
+ * longer. */
+static uint64_t srx_shape_window(const srx_shape *shape, uint64_t preroll) {
+    return shape->frame_samples + SRX_TAIL + (preroll > 0 ? SRX_PEAK_LAGS : 0);
+}
+
+/* Samples after the chirp's start that srx_goes_on needs, to see whether a frame ended as `ended` does. */
+static uint64_t srx_shape_ended(const srx_shape *shapes, uint32_t count, const srx_shape *ended,
+                                uint64_t preroll) {
+    uint64_t needs = srx_shape_window(ended, preroll);
+    for (uint32_t i = 0; i < count; ++i) {
+        const srx_shape *longer = &shapes[i];
+        if (longer->frame_samples > ended->frame_samples) {
+            const uint64_t end =
+                srx_next_symbol(ended, longer) + longer->profile.cyclic_prefix + longer->profile.fft_size;
+            needs = end > needs && end <= longer->frame_samples ? end : needs;
+        }
+    }
+    return needs;
+}
+
 static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *profiles, uint32_t count,
                                            uint32_t follow, const cyrinx_stream_rx_config_t *config,
                                            srx_plan *plan) {
@@ -417,12 +450,14 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *pro
             plan->block_stride = shape.n_blocks;
         }
     }
-    uint32_t waits = 0; /* a listed frame remembers one shape to try again */
-    for (uint32_t i = 0; i + 1 < count; ++i) {
-        waits += (uint32_t)plan->shapes[i].follow;
-    }
-    if (waits > 1) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    /* A listed frame remembers one shape to try again, so whether it ended as that one must be known by the
+     * time the next is tried. Only the longest needs no remembering. */
+    for (uint32_t i = 0; i + 2 < count; ++i) {
+        if (plan->shapes[i].follow && plan->shapes[i + 1].follow &&
+            srx_shape_ended(plan->shapes, count, &plan->shapes[i], 0) >
+                srx_shape_window(&plan->shapes[i + 1], 0)) {
+            return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+        }
     }
     if (!cyrinx_abi_accepts(config, CYRINX_STREAM_RX_CONFIG_V1_SIZE, CYRINX_STREAM_RX_CONFIG_ABI_VERSION) ||
         config->reserved0 != 0 || config->reserved1 != 0 || config->channel_count < 1 ||
@@ -953,33 +988,15 @@ static uint64_t srx_window_start(const cyrinx_stream_rx_t *rx, const srx_located
     return start < rx->hist_start ? rx->hist_start : start;
 }
 
-/* Where the first symbol of `longer` that starts after the end of `ended` starts, counted from the chirp. */
-static uint64_t srx_next_symbol(const srx_shape *ended, const srx_shape *longer) {
-    const uint64_t symbol = (uint64_t)longer->profile.cyclic_prefix + longer->profile.fft_size;
-    const uint64_t span = ended->frame_samples - SRX_TRAINING;
-    return SRX_TRAINING + (span + symbol - 1) / symbol * symbol;
-}
-
-/* Samples from its chirp to the end of its decode window, for shape `index`. An unconfirmed
- * secondary peak can precede the primary's frame by up to the peak search span, so its tail is that much
- * longer. */
+/* srx_shape_window for a located frame. */
 static uint64_t srx_window(const cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index) {
-    return rx->shapes[index].frame_samples + SRX_TAIL + (frame->preroll > 0 ? SRX_PEAK_LAGS : 0);
+    return srx_shape_window(&rx->shapes[index], frame->preroll);
 }
 
-/* Samples after the chirp's start that srx_goes_on needs. */
+/* srx_shape_ended for a located frame. */
 static uint64_t srx_goes_on_needs(const cyrinx_stream_rx_t *rx, const srx_located *frame,
                                   const srx_shape *ended) {
-    uint64_t needs = srx_window(rx, frame, (uint32_t)(ended - rx->shapes));
-    for (uint32_t i = 0; i < rx->shape_count; ++i) {
-        const srx_shape *longer = &rx->shapes[i];
-        if (longer->frame_samples > ended->frame_samples) {
-            const uint64_t end =
-                srx_next_symbol(ended, longer) + longer->profile.cyclic_prefix + longer->profile.fft_size;
-            needs = end > needs && end <= longer->frame_samples ? end : needs;
-        }
-    }
-    return needs;
+    return srx_shape_ended(rx->shapes, rx->shape_count, ended, frame->preroll);
 }
 
 /* Whether the next thing to do with a frame is to see if the sound ended with the shape it was last tried
@@ -1621,15 +1638,18 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     return CYRINX_STATUS_OK;
 }
 
+/* At one of these many samples more or less, any tone from 50 Hz to 20 kHz still agrees with itself to 0.7.
+ */
+static const uint32_t srx_sooner[] = {103, 157, 206, 260, 363};
+
 /* Whether what looks like a guard interval of this power is a steady tone, which repeats after any time that
  * holds a whole number of its waves. A guard interval repeats after the transform length alone. */
 static int srx_is_hum(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *profile,
                       double power) {
-    /* At one of these or more, any tone from 50 Hz to 20 kHz still agrees to 0.7. */
-    static const uint32_t sooner[] = {103, 157, 206, 260, 363};
-    for (size_t i = 0; i < sizeof(sooner) / sizeof(sooner[0]); ++i) {
-        if (sooner[i] < profile->fft_size &&
-            fabs(srx_repeated(rx, at, profile->cyclic_prefix, profile->fft_size - sooner[i])) > 0.5 * power) {
+    for (size_t i = 0; i < sizeof(srx_sooner) / sizeof(srx_sooner[0]); ++i) {
+        if (srx_sooner[i] < profile->fft_size &&
+            fabs(srx_repeated(rx, at, profile->cyclic_prefix, profile->fft_size - srx_sooner[i])) >
+                0.5 * power) {
             return 1;
         }
     }
@@ -2058,6 +2078,59 @@ bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t 
         }
     }
     return index == 0 && srx_scan_candidate(rx, out_start);
+}
+
+/* What `count` samples from `at` have in common with those `later` samples on, and *out_power, what they
+ * would have if both were the same. Of the differences between neighbouring samples, so that rumble below the
+ * profiles' band counts for little. */
+static double srx_likeness(const cyrinx_stream_rx_t *rx, uint64_t at, uint32_t count, uint32_t later,
+                           double *out_power) {
+    double sum = 0.0;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        const float *x = rx->hist[c] + (at - rx->hist_start);
+        for (uint32_t i = 0; i < count; ++i) {
+            const double a = srx_finite(x[i + 1]) - srx_finite(x[i]);
+            const double b = srx_finite(x[i + later + 1]) - srx_finite(x[i + later]);
+            sum += a * b;
+            *out_power += 0.5 * (a * a + b * b);
+        }
+    }
+    return sum;
+}
+
+/* Whether a guard interval of this profile starts at `at`: it repeats after the transform length, and unlike
+ * a steady tone not sooner too (srx_is_hum). */
+static int srx_is_guard(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *p) {
+    double power = 0.0, unused = 0.0;
+    const double same = srx_likeness(rx, at, p->cyclic_prefix, p->fft_size, &power);
+    if (same <= SRX_SYMBOL_SHARE * power) {
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof(srx_sooner) / sizeof(srx_sooner[0]); ++i) {
+        if (srx_sooner[i] < p->fft_size &&
+            fabs(srx_likeness(rx, at, p->cyclic_prefix, p->fft_size - srx_sooner[i], &unused)) > 0.5 * same) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int cyrinx_internal_stream_rx_has_symbols(const cyrinx_stream_rx_t *rx, uint64_t start) {
+    int answer = start < rx->hist_start ? 1 : 0; /* too long ago to tell */
+    for (uint32_t s = 0; s < rx->shape_count && answer <= 0; ++s) {
+        const cyrinx_profile_v2_t *p = &rx->shapes[s].profile;
+        const uint64_t symbol = (uint64_t)p->cyclic_prefix + p->fft_size;
+        /* The first can lie under the end of a loud sound of this device's own. */
+        for (uint32_t i = 0; i < 2 && answer <= 0; ++i) {
+            const uint64_t at = start + SRX_TRAINING + i * symbol;
+            if (srx_hist_end(rx) < at + symbol + 1) {
+                answer = -1;
+            } else if (srx_is_guard(rx, at, p)) {
+                answer = 1;
+            }
+        }
+    }
+    return answer;
 }
 
 bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
