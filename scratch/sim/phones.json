@@ -1,0 +1,15 @@
+{
+  "note": "Strength at each pitch between a Pixel 7a and a Moto G on one desk, 36 to 37 cm apart, and from each phone's speaker to its own microphones, both at full media volume. Mean in dB per 1 kHz band (the first is 0.3 to 1 kHz) over 20 linear sweeps from 0.3 to 18 kHz recorded on 2026-12-23, relative to that path's mean from 2 to 17 kHz. The last two bands are from one sweep to 22 kHz of 2026-12-02, moved to agree with the first at 17 to 18 kHz. loudness_db is recorded over played, both against full scale, at 0 dB. The room is in the numbers. The Pixel's speaker played 341 ms sweeps 4 to 5 dB weaker from 3 to 8 kHz than 85 ms ones; these are the mean of both. One list per microphone; the Moto has one.",
+  "bands_khz": [0.65, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5],
+  "metres": 0.365,
+  "pixel2moto": [
+    {"loudness_db": -24.0, "db": [-7.5, -1.7, 0.5, 1.3, 2.6, 4.2, -0.3, 0.1, 0.0, 3.8, 2.9, -4.2, -13.5, -10.1, -7.2, -12.3, -20.9, -31.1, -46.3, -47.6]}],
+  "moto2pixel": [
+    {"loudness_db": -33.3, "db": [-8.3, -4.1, -4.4, 0.9, 7.1, 5.3, 3.5, -8.4, -5.8, -3.5, -2.8, -0.3, -5.0, -13.1, -19.2, -21.6, -23.0, -25.7, -30.3, -37.0]},
+    {"loudness_db": -29.2, "db": [-6.3, -4.6, -1.7, -3.4, 8.3, 2.3, -1.6, -9.4, -8.9, -3.7, 0.4, 3.5, -3.4, -6.3, -15.5, -19.7, -23.9, -28.6, -37.2, -45.8]}],
+  "pixel2pixel": [
+    {"loudness_db": -19.6, "db": [-7.6, -0.1, 4.6, 4.3, 6.9, 2.6, -3.7, -7.7, -5.8, -5.8, -1.2, -4.4, -7.2, -10.5, -8.3, -10.9, -14.8, -18.4, -35.8, -36.6]},
+    {"loudness_db": -9.4, "db": [-8.1, 0.0, 3.7, 2.1, 2.0, -8.8, -7.4, -10.4, -8.8, -1.2, 6.5, 4.2, -0.6, -10.9, -13.8, -19.8, -32.0, -31.9, -39.3, -42.0]}],
+  "moto2moto": [
+    {"loudness_db": -7.4, "db": [-10.0, -4.7, -4.1, 0.3, 7.9, 5.8, 0.3, -4.5, -6.9, -2.7, -3.1, -0.9, -13.7, -17.2, -20.8, -31.8, -29.3, -29.0, -30.9, -33.9]}]
+}

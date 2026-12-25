@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,6 +31,7 @@ import com.dweekly.cyrinx.chat.ChatContent
 import com.dweekly.cyrinx.chat.ChatMessage
 import com.dweekly.cyrinx.chat.ChatPictureExchange
 import com.dweekly.cyrinx.chat.ChatTestTags
+import com.dweekly.cyrinx.chat.app.ChatBanner
 import com.dweekly.cyrinx.chat.app.ChatDisplayText
 import com.dweekly.cyrinx.chat.app.ChatMessageGapNotice
 import com.dweekly.cyrinx.chat.app.ChatMessageListRow
@@ -70,6 +73,15 @@ fun MessageList(
     val listState = rememberLazyListState()
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty()) listState.animateScrollToItem(rows.size - 1)
+    }
+    // When the keyboard or a notice takes room, the messages at the lower edge stay in sight. No scroll of its
+    // own, which would end the one above.
+    LaunchedEffect(listState) {
+        var height = 0
+        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect {
+            if (it < height) listState.dispatchRawDelta((height - it).toFloat())
+            height = it
+        }
     }
     LazyColumn(
         state = listState,
@@ -113,7 +125,7 @@ private fun GapNoticeRow(notice: ChatMessageGapNotice) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                Icons.Filled.Warning,
+                if (notice.text == ChatBanner.OTHER_DEVICE_CAPTION) Icons.Filled.Info else Icons.Filled.Warning,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 2.dp),
