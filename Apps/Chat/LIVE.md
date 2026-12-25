@@ -304,8 +304,23 @@ Pictures, seconds from sending to seen on the other phone, and to confirmed:
 
 The Moto used the dense sound in all seven runs, the Pixel in one of seven; which sound it was is read from the number of
 sounds. Confirming a picture took 4.1 to 4.3 s after it was complete, about 1.8 s longer than before.
-Why the Pixel seldom chose it is not known. A missing second microphone is not the reason: the Pixel's two channels are different
-microphones ([ANDROID_AUDIO.md](../../docs/ANDROID_AUDIO.md#audio-source-and-format-choice)).
+The Pixel heard the Moto just below the clarity of 15 dB that the dense sound then needed (next paragraph).
+
+**14 runs with a lower limit** (f4e6f671: 14 dB, and at most 1.5 dB between the last four short sounds instead of 0.6): all
+42 messages arrived once and were confirmed. Both phones used the dense sound every time. Before a picture the Pixel's least
+value was 14.5 to 15.1 dB, the Moto's 15.2 to 15.6. **Eight more runs with small pictures** (b167b4c2) added a wait of up to 0.2 s in which
+the receiving app can answer: the receipt and the app's "picture is good" then go in one sound. All 24 messages were confirmed, and a picture
+was confirmed 1.6 s after it was complete instead of 4.1 to 4.3. Seconds from sending to confirmed:
+
+| Picture | From the Moto G | From the Pixel 7a | With the wait, both ways |
+|---|---:|---:|---:|
+| 5,078 bytes | 9.4 to 9.5 (3 runs) | 9.4 to 9.5 (3 runs) | 6.8 to 6.9 (5 runs), 9.2 to 9.3 (3 runs) |
+| 8,461 bytes | 9.4 and 9.5 | 6.8 and 11.9 | not tried |
+| 21,318 bytes | 17.5 and 17.6 | 17.6 and 17.7 | not tried |
+
+The three slower runs, and the 11.9, began one turn late: the Pixel sent a short sound first, on a connection that the Moto had opened. The 6.8 of the
+medium picture came without the wait, because the app's answer happened to be in time. In three of these 22 runs the text also went one turn
+late, 5.2 to 5.3 s instead of 3.0 to 3.2. One goodbye was not heard and one is uncertain.
 
 **A rehearsal of the test planned for January, with the same commit:** both apps started fresh, one short text each way, 10
 runs with the rule fixed beforehand that 9 must have both texts confirmed within 60 s of the second app's start, and
