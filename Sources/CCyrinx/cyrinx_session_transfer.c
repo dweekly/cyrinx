@@ -699,15 +699,20 @@ void session_transfer_turn_renewed(cyrinx_session_engine_t *session) {
 }
 
 /* A turn that arrives while a reliable message is incomplete, with nothing heard of it since our
- * last acknowledgement: what came before the turn was lost. Say again what is missing, or its
- * sender has to spend a turn on asking. Not without end: the sender may have dropped the message. */
+ * last acknowledgement: what came before the turn was probably lost. Say again what is missing, or
+ * its sender has to spend a turn on asking. It counts like that announcement and keeps the
+ * message as long, but not without end: the sender may have dropped it. A turn taken without a grant carries
+ * no acknowledgement. */
 static void remind_missing(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
-    if (!msg->rx_valid || msg->ack_due) {
-        msg->rx_reminders = 0;
-    } else if (msg->rx.reliable && msg->rx_reminders < REMINDERS_MAX) {
+    if (msg->rx_valid && msg->rx.reliable && !msg->ack_due && !session->conn.spoke_up &&
+        msg->rx_reminders < REMINDERS_MAX) {
         msg->rx_reminders++;
         msg->ack_due = true;
+        if (msg->rx_repeats < session->max_rounds) {
+            msg->rx_repeats++;
+            msg->rx_last_at = session->now;
+        }
     }
 }
 
@@ -1496,6 +1501,7 @@ static void rx_clear(cyrinx_session_engine_t *session) {
     msg->rx_segments = 0;
     msg->rx_transfer = 0;
     msg->rx_last_at = 0;
+    msg->rx_reminders = 0;
 }
 
 /* End the inbound message in progress, if it has a record. */
@@ -1537,6 +1543,7 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
             /* Its sender still tries. Not without end: a sender that never gets a
              * block through runs out of rounds, and this must not outlast it. */
             msg->rx_repeats++;
+            msg->rx_reminders = 0;
             msg->rx_last_at = session->now;
             tries = true;
         }
@@ -1575,6 +1582,7 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
     msg->rx_segments = segments;
     msg->rx_last_at = session->now;
     msg->rx_repeats = 0;
+    msg->rx_reminders = 0;
     msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
     return true;
@@ -1929,6 +1937,7 @@ static void rx_progressed(cyrinx_session_engine_t *session) {
     }
     msg->rx_last_at = session->now;
     msg->rx_repeats = 0;
+    msg->rx_reminders = 0;
     if (transfer->done < transfer->segments) {
         publish(session, transfer); /* receiving, with progress */
         return;

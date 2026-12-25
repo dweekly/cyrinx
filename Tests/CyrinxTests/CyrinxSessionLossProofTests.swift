@@ -82,8 +82,8 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
 
     // MARK: Really lost: still reported
 
-    /// Every data frame is lost and the acknowledgements arrive. The last
-    /// round only asks, and its answer says that nothing was held.
+    /// Every data frame is lost and the acknowledgements arrive. The answer
+    /// to the grace turn says that nothing was held.
     @Test(arguments: [0, 1])
     func aMessageThatWasLostIsReportedFailed(sender: Int) throws {
         let ending = try send(from: sender, rounds: 3) { link in
