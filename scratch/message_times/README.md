@@ -20,8 +20,12 @@ The arguments are the message's bytes, the sender (`mac` or `phone`), the number
 sound (`default`, or `frame` for the 4-second one used until 2026-12-24) and the delay each way in milliseconds.
 Each output line is one run.
 
-[`results-2026-12-25-one-sound.csv`](results-2026-12-25-one-sound.csv), at commit `e893fa74`, is behind the table: 30
-runs for each size and sender with a 250 ms delay. There the 300-byte and 10,000-byte messages carry their
+[`results-2026-12-25-answer.csv`](results-2026-12-25-answer.csv), at commit `54b35f68`, is behind the table: 30 runs
+for each size and sender with a 250 ms delay. A receipt there waits up to 0.2 seconds for the app's own answer, so that
+both can share a sound. No app answers in this program, and 300 and 10,000 bytes are confirmed 0.06 to 0.07 seconds later than
+just before.
+
+[`results-2026-12-25-one-sound.csv`](results-2026-12-25-one-sound.csv), at commit `e893fa74`, holds the same runs before that. There the 300-byte and 10,000-byte messages carry their
 announcement and the turn in their one data sound. 300 bytes were confirmed after 3.2 seconds instead of 4.8, and 10,000 after
 5.8 from a Mac instead of 7.4 and 6.3 from a phone instead of 7.9. The 90-byte rows and the connecting times did not
 change.
