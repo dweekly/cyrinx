@@ -23,6 +23,8 @@ import kotlinx.coroutines.sync.Semaphore
  */
 class LiveLinkPort(
     val link: LiveLink,
+    private val lostFrames: (() -> Long)? = null,
+    private val describeMicrophone: () -> Map<String, String> = { emptyMap() },
     private val beforeDestroy: () -> Unit = {},
 ) : LinkPort {
     private var destroyed = false
@@ -54,7 +56,10 @@ class LiveLinkPort(
 
     override fun claim(transfer: Long): ByteArray? = link.claim(transfer)
 
-    override fun counters(): Map<String, Long> = link.snapshot()
+    override fun counters(): Map<String, Long> =
+        lostFrames?.let { link.snapshot() + (LinkCodes.LOST_FRAMES to it()) } ?: link.snapshot()
+
+    override fun microphone(): Map<String, String> = describeMicrophone()
 
     override fun lifecycle(): Int = link.snapshot()["lifecycle"]?.toInt() ?: LinkCodes.LIFECYCLE_FAILED
 
@@ -138,7 +143,7 @@ class LiveLinkPort(
                     try {
                         val audio = LiveLinkAudio(link, capture, render)
                         audio.start()
-                        return LiveLinkPort(link) {
+                        return LiveLinkPort(link, { audio.framesLost }, capture::describe) {
                             try {
                                 audio.stop()
                                 render.release()

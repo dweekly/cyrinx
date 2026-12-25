@@ -278,6 +278,8 @@ class LiveChatTransportClient(
     val connectionState: ChatConnectionState
         get() = synchronized(lock) { connection }
 
+    fun microphone(): Map<String, String> = synchronized(lock) { if (portShutDown) emptyMap() else port.microphone() }
+
     fun diagnostics(): Diagnostics =
         synchronized(lock) {
             Diagnostics(

@@ -112,6 +112,13 @@ PCM16 is the fallback, converted to float in C. The sample rate and channel coun
 changed: a realized rate or channel count different from the request is an error, not a silent
 resample or downmix. Two channels are interleaved, the first channel is the receiver's primary.
 
+On the Pixel 7a and the Moto G of the garage bench the property is false, so both use `VOICE_RECOGNITION`.
+REAL SOUND, 2026-12-25, two 12-second recordings per phone and source with the other phone playing noise (made with the
+test app at 48 kHz, two channels): the Pixel's channels were two different microphones with either source, 0.40 ms apart, and the
+sound stood 48 to 49 dB above the background from 3 to 20 kHz with either; `UNPROCESSED` was only about 16.5 dB quieter.
+The Moto's two channels were one and the same microphone with either source, and `VOICE_RECOGNITION` stood
+about 4 dB further above the background. One position in a quiet garage; echo and distortion were not compared.
+
 Recorded with each stream: realized source, encoding, rate, channel mask and index mask, buffer
 size in frames, audio session, routed device at start and now, the platform frame position
 (`AudioRecord.getTimestamp`), and every discontinuity: short reads, read errors, routing
@@ -274,8 +281,7 @@ receive it back gives the same payloads.
 - The acoustic smoke transfer (`scratch/garage/android_stream_smoke.py`, both directions) ran
   on 2026-12-01 on an integration branch; no repeat on `main` is recorded. The cold-start
   runs of 2026-12-02 used the library on `main` through the live link instead.
-- Route change, permission denial on the device, source fallback on a phone that lacks
-  `UNPROCESSED`, and duplicated stereo channels are not exercised on a phone. Permission denial,
+- Route change and permission denial are not exercised on a phone. Permission denial,
   short reads, read errors, a dead route, a full event queue and restart are covered with fakes
   in the JVM tests, and short reads, restart and a one-slot queue on the phones with files.
 - The overrun estimate has not been observed to fire: it needs a real capture stall.
