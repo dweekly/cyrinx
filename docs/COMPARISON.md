@@ -10,7 +10,8 @@ the ranks. Signal terms and the numbered Cyrinx profiles are in the [glossary](G
 
 Three kinds of evidence appear here, and they are not worth the same:
 
-- **Measured** means real sound, with the package named, on devices we or the cited authors describe.
+- **Measured** means real sound, with the package named, on devices we or the cited authors describe. *Measured in
+  the garage* means [one test](#the-same-test-with-real-sound) with two phones lying still in one room.
 - **Simulated** means that we ran the real package on made-up rooms and real audio compression. No sound was
   played. A pass does not show that it works in a real room.
 - **Claimed** means that the package's own page says so. We have not checked it.
@@ -46,14 +47,23 @@ If you cannot choose how the recording is compressed:
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | ggwave | The sturdiest. *Simulated:* 140 bytes, 9.26 s of sound, read in 24 of 24 rooms after MP3 at 64 and in 20 after the speech setting |
-| 2 | aicodix modem | *Simulated:* 128 bytes, 1.09 s, 22 of 24 after MP3 at 64 and 11 after the speech setting |
-| 3 | Cyrinx | *Simulated:* 140 bytes, 1.15 s, 24 of 24 after MP3 at 64, but **0 of 24** after the speech setting |
+| 1 | ggwave | The sturdiest under compression. *Simulated:* 140 bytes, 9.26 s of sound, read in 24 of 24 rooms after MP3 at 64 and in 20 after the speech setting. *Measured in the garage:* 31 and 6 of 32; with 16 bytes, 32 and 17 |
+| 2 | aicodix modem | *Simulated:* 128 bytes, 1.09 s, 22 of 24 after MP3 at 64 and 11 after the speech setting. *Measured in the garage:* 32 and 9 of 32 |
+| 3 | Cyrinx | *Simulated:* 140 bytes, 1.15 s, 24 of 24 after MP3 at 64, but **0 of 24** after the speech setting. *Measured in the garage:* 32 and **0** of 32; with 16 bytes, also 32 and 0 |
 
-If the recording is kept at 64 kbit/s or better, all three are candidates, and Cyrinx and aicodix need far less sound.
-For a 16-byte label Cyrinx took 0.64 s and ggwave 1.83 s, both read in 24 of 24 rooms after MP3 at 64.
+If you know that the recording is kept at 64 kbit/s or better:
 
-Cyrinx has no ready-made labelling tool. Nobody has tried any of them under speech or music, or with a real recorder.
+| Rank | Package | Why |
+|---|---|---|
+| 1 | Cyrinx | Short sounds, and the sturdiest when people talk or music plays over them. *Measured in the garage,* after MP3 at 64: 16 bytes in 0.64 s, read in 32 of 32 tries alone, and in 13 of 16 with speech or music about 10 dB louder than the label |
+| 2 | ggwave | As dependable alone, but longer: 1.83 s for 16 bytes. *Measured in the garage,* after MP3 at 64: 32 of 32 alone, and 7 of 16 under the louder speech or music. It has far more to start from |
+| 3 | aicodix modem | Not tried below 128 bytes, in 1.09 s. *Measured in the garage,* after MP3 at 64: 32 of 32 alone, and 3 of 16 under the louder speech or music |
+
+With the label about 20 dB quieter than the speech or music, none of them was dependable. So play a label in a pause if
+you can.
+
+Cyrinx has no ready-made labelling tool. The recordings were compressed on a computer afterwards. Nobody has tried a
+phone's own voice memo app, which also processes the sound.
 
 ### 2. Label the channels of a mixing desk
 
@@ -61,9 +71,9 @@ A phone plays a different code into each microphone, and the desk names its chan
 
 | Rank | Package | Why |
 |---|---|---|
-| 1, shared | ggwave | *Simulated:* 16 bytes in 1.83 s, read in 24 of 24 rooms. Its page lists examples for phones, browsers and small chips to start from |
-| 1, shared | Cyrinx | *Simulated:* 16 bytes in 0.64 s, also 24 of 24. Quicker for each microphone, but with less to start from |
-| 3 | aicodix modem | Not tried below 128 bytes, where it was read in 22 of 24 |
+| 1, shared | ggwave | *Simulated:* 16 bytes in 1.83 s, read in 24 of 24 rooms. *Measured in the garage:* 28 of 32, with all four misses at the loudest setting. Its page lists examples for phones, browsers and small chips to start from |
+| 1, shared | Cyrinx | *Simulated:* 16 bytes in 0.64 s, also 24 of 24. *Measured in the garage:* 32 of 32, and sturdier than ggwave under speech or music. Quicker for each microphone, but with less to start from |
+| 3 | aicodix modem | Not tried below 128 bytes. There it was read in 22 of 24 simulated rooms, and in 32 of 32 tries in the garage |
 
 Neither has a tool for this. None has been tried with a mixing desk, or with several microphones hearing the same code.
 
@@ -87,8 +97,8 @@ A burst before the music holds all the settings of a sound, perhaps a few kiloby
 
 | Rank | Package | Why |
 |---|---|---|
-| 1, provisionally | Cyrinx | For settings of up to about 2,800 bytes in a good recording. *Simulated:* 2,816 bytes were read in 23 of 24 rooms after MP3 at 128 kbit/s. Larger pieces did worse: 5,376 bytes in 15, 12,032 bytes in 6. **At MP3 64 none were read** |
-| 2 | aicodix modem | Smaller pieces but sturdier: *simulated,* 1,024 bytes were read in 11 of 24 rooms, and still in 11 after MP3 at 64 |
+| 1, provisionally | Cyrinx | For settings of up to about 2,800 bytes in a good recording. *Simulated:* 2,816 bytes were read in 23 of 24 rooms after MP3 at 128 kbit/s. Larger pieces did worse: 5,376 bytes in 15, 12,032 bytes in 6. *Measured in the garage:* 2,816 bytes in 26 of 32 tries, and 5,376 bytes in none. **At MP3 64 none were read,** in either test |
+| 2 | aicodix modem | Smaller pieces but sturdier: *simulated,* 1,024 bytes were read in 11 of 24 rooms, and still in 11 after MP3 at 64. *Measured in the garage:* 16 of 32 for both, every time from one phone and never from the other |
 | 3 | Quiet | It *claims* 64 kbps by cable, which would suit this. We have not tested that mode |
 
 This is the weakest ranking here. Nobody has restored a synthesizer this way with any of them, and none was tried over a
@@ -106,7 +116,7 @@ emergency.** These are candidates, from how they are designed:
 | Rattlegram and aicodix modem | Made for narrow voice channels, 1.6 and 2.4 kHz wide. We did not run Rattlegram. *Simulated:* aicodix modem's sturdiest size was read in 11 of 24 rooms after the speech setting |
 | ggwave | *Simulated:* 19 of 24 with 16 bytes after the speech setting. But that setting passes higher tones than an old telephone line does, and the ggwave modes that we tried reach above 6 kHz. It has lower ones that we did not try |
 | minimodem | Its tones come from telephone modems, but it has no error correction or checksum, so it can show garbled text |
-| Cyrinx | **Not a candidate.** 0 of 24 after the speech setting. Its signals are far wider than a voice line |
+| Cyrinx | **Not a candidate.** Nothing was read after the speech setting, simulated or in the garage. Its signals are far wider than a voice line |
 
 ### 6. Swap messages and small pictures between two devices
 
@@ -114,7 +124,7 @@ This is what Cyrinx is being built for, so we would expect it to come first.
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | Cyrinx | It is the only one here for which we have evidence. *Measured* between two still phones in a garage: 176 of 176 messages of 40 to 5,000 bytes confirmed, a text in about 3 s and 5,000 bytes in about 12 s. *Simulated:* 5,376 bytes one way were read in 22 of 24 rooms. Not shown with a moving device |
+| 1 | Cyrinx | It is the only one here for which we have evidence. *Measured* between two still phones in a garage: 176 of 176 messages of 40 to 5,000 bytes confirmed, a text in about 3 s and 5,000 bytes in about 12 s. A single large sound is less certain than that: 5,376 bytes one way were read whole in 22 of 24 *simulated* rooms, but in only 14 of 32 tries *in the garage,* so resending what is missing matters. Not shown with a moving device |
 | Not ranked | ggwave | Good for short texts. A picture must be cut into messages of at most 140 bytes, and your app must find and resend the missing ones. At the 16 bytes a second it *claims*, 5,000 bytes are over five minutes of sound |
 | Not ranked | Quiet | It *claims* 7 kbps and has Android code for connections. *Simulated:* 5,000 bytes were read whole in 3 of 24 rooms. Its resending was not tested |
 
@@ -163,6 +173,46 @@ Read it with these in mind:
 [Every setting, version and result](research/open-source-modems-2026-12-25.md) ·
 [more kinds of compression](research/audio-compression-2026-12-25.md)
 
+## The same test with real sound
+
+**Measured, by Cyrinx's own developers, in one garage.** On 2026-12-25 a Pixel 7a and a Moto G, both lying still, played
+the same kinds of messages to each other with three of the packages, set equally loud in the sound files. The numbers
+are messages read whole, at the main microphone, over four loudness settings and both directions.
+
+| Package and setting | Bytes | Sound | No compression | After MP3 at 64 kbit/s | After Opus at 16 kbit/s, speech |
+|---|---:|---:|---:|---:|---:|
+| Cyrinx, short control sound | 16 | 0.64 s | 32 of 32 | 32 | 0 |
+| ggwave, fast | 16 | 1.83 s | 28 of 32 | 32 | 17 |
+| Cyrinx, short control sound | 140 | 1.15 s | 32 of 32 | 32 | 0 |
+| ggwave, fast | 140 | 9.26 s | 30 of 32 | 31 | 6 |
+| aicodix, QPSK 1/2 short | 128 | 1.09 s | 32 of 32 | 32 | 9 |
+| aicodix, QAM16 1/2 normal | 1,024 | 2.73 s | 16 of 32 | 16 | 0 |
+| Cyrinx, profile 14 | 2,816 | 4.22 s | 28 of 32 | 0 | 0 |
+| Cyrinx, profile 11 | 5,376 | 3.97 s | 14 of 32 | 0 | 0 |
+| aicodix, QAM1024 2/3 normal | 5,472 | 4.10 s | 0 of 16 | 0 | 0 |
+
+With speech or music playing over the message, from the same phone:
+
+| Package and setting | Bytes | As loud as the speech or music | About 10 dB quieter | About 20 dB quieter |
+|---|---:|---:|---:|---:|
+| Cyrinx, short control sound | 16 | 16 of 16 | 16 | 13 |
+| ggwave, fast | 16 | 15 of 16 | 3 | 1 |
+| Cyrinx, short control sound | 140 | 16 of 16 | 15 | 7 |
+| aicodix, QPSK 1/2 short | 128 | 10 of 16 | 3 | 0 |
+
+**Where Cyrinx did poorly:** nothing it sent survived the speech setting; none of its larger messages survived MP3 at
+64; and its largest arrived whole in fewer than half of the tries, mostly failing at the quieter settings.
+
+- **One room, one placement, two phones, no movement.** Differences of one or two tries mean nothing.
+- **The levels against speech and music are nominal,** and the packages did not all meet the same passages of it.
+- **The garage was too quiet** to find where the short messages stop working.
+- **aicodix arrived 1 to 10 dB weaker** than Cyrinx's short sound, perhaps because phone speakers are weak at the low
+  pitches it uses. Other devices may suit it better.
+- **ggwave read slightly more after light compression** than without it. We don't know why.
+- None of the three gave out a wrong message.
+
+[Every setting, number and doubt](research/side-by-side-garage-2026-12-25.md)
+
 ## What independent testers found
 
 The best outside evidence is about ggwave. [Putz and others](https://arxiv.org/abs/2602.02249) tested eight ways of
@@ -172,9 +222,10 @@ sending data by sound between phones in 2026, two of them ggwave's. They did not
 - Its audible mode worked only up to 1 m in the distance test, and ambient noise made it unusable (the same sections).
 
 **That is a warning about our own table.** In our simulated rooms the audible mode was read nearly every time, at up
-to 2.8 m. So real places can be harder than our rooms, for Cyrinx too.
+to 2.8 m, and in our garage too. So real places can be harder than ours, for Cyrinx as well.
 
-With real sound we have compared Cyrinx only with ggwave and minimodem, in the summer of 2026.
+Before [the garage test](#the-same-test-with-real-sound) we had compared Cyrinx with real sound only with ggwave and
+minimodem, in the summer of 2026.
 
 **With the phone touching the laptop:** on a MacBook and an iPhone, Cyrinx 1.0 moved 36.47 kbps and ggwave's fastest
 mode 0.267, but one sent large frames and the other a single 32-byte message. The recordings are not public.
@@ -183,7 +234,7 @@ still failed. The [Cyrinx 1.0 paper](whitepaper/cyrinx-acoustic-link.pdf) has th
 
 **With the phone on the desk beside the laptop, ggwave won.** It worked at 89, 133 and 267 bits a second, and the
 fast Cyrinx formats tried there recovered nothing ([entry 13](NEGATIVE_FINDINGS.md)). Cyrinx's newer desk formats and
-its short control sound were made after that. They have not been tried side by side with ggwave with real sound.
+its short control sound were made after that, and are the ones in the garage test.
 
 ## The packages
 

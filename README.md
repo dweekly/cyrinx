@@ -59,13 +59,15 @@ anyone can run.
 
 ## What it could be used for, and what to use instead
 
-These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment. We ran
-Cyrinx and five other packages through the same 24 **simulated** rooms; no sound was played.
+These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment, from two
+tests of our own: Cyrinx and five other packages in the same 24 **simulated** rooms, and Cyrinx, ggwave and aicodix modem
+in **real sound** between two still phones in one garage. Cyrinx's largest message there, 5,376 bytes in one sound,
+arrived whole in only 14 of 32 tries.
 [COMPARISON.md](docs/COMPARISON.md) gives the reasons, the numbers and what the test cannot show.
 
 | Use | First choice | Where Cyrinx stands |
 |---|---|---|
-| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave), when you cannot choose the compression | Third then, behind [aicodix modem](https://github.com/aicodix/modem): not readable after a 16 kbit/s speech setting. A good candidate at 64 kbit/s or better, where 140 bytes took 1.15 s of sound and ggwave's took 9.26 |
+| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave) when you cannot choose the compression; Cyrinx when the recording is kept at 64 kbit/s or better | Third in the first case, behind [aicodix modem](https://github.com/aicodix/modem): not readable after a 16 kbit/s speech setting. First in the second: 16 bytes took 0.64 s of sound and ggwave's 1.83, and it was read more often under speech or music |
 | Send a code through each microphone to label a mixing desk | ggwave or Cyrinx | Shared first. Shorter sounds, but ggwave has more examples to start from |
 | Teach a class networking that it can hear | Cyrinx | Connecting, taking turns and receipts are built in |
 | Keep a synthesizer's settings inside a recording | Cyrinx, provisionally | Up to about 2,800 bytes in a recording kept at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64 |

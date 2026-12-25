@@ -511,13 +511,13 @@
       <tbody role="rowgroup">
         <tr role="row">
           <th role="rowheader" scope="row">Put the scene, date or place inside every recording in a room</th>
-          <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a></strong></td>
-          <td role="cell">In simulation, third if you cannot choose the compression: it could not be read after heavy speech compression. A good candidate at 64 kbit/s or better, where 140 bytes took 1.15 seconds of sound and ggwave’s took 9.26</td>
+          <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a>, or Cyrinx in a good recording</strong></td>
+          <td role="cell">First if the recording is kept at 64 kbit/s or better: 16 bytes took 0.64 seconds of sound and ggwave’s 1.83, and it was read more often under speech or music. Third if you cannot choose the compression: nothing could be read after heavy speech compression</td>
         </tr>
         <tr role="row">
           <th role="rowheader" scope="row">Label a mixing desk by sending a code through each microphone</th>
           <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a> or Cyrinx</strong></td>
-          <td role="cell">Shared first. Shorter sounds, but ggwave has more examples to start from</td>
+          <td role="cell">Shared first. Shorter sounds, sturdier under speech or music, but ggwave has more examples to start from</td>
         </tr>
         <tr role="row" class="cyrinx-row">
           <th role="rowheader" scope="row">Teach a class networking that it can hear</th>
@@ -527,7 +527,7 @@
         <tr role="row" class="cyrinx-row">
           <th role="rowheader" scope="row">Keep a synthesizer’s settings inside the recording of a performance</th>
           <td role="cell"><strong>Cyrinx, provisionally</strong></td>
-          <td role="cell">In simulation, up to about 2,800 bytes in a recording kept as MP3 at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64</td>
+          <td role="cell">Up to about 2,800 bytes in a recording kept as MP3 at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64</td>
         </tr>
         <tr role="row">
           <th role="rowheader" scope="row">Send text through an old lift’s intercom or a walkie-talkie</th>
@@ -545,9 +545,12 @@
 
   <p class="use-note">
     <strong>Only the last use has been shown working with Cyrinx.</strong> The
-    rest are ideas. The ranks are our judgment, mostly from a simulation: we
-    ran Cyrinx and five other packages through the same 24 made-up rooms, which
-    came from Cyrinx’s own simulator. No sound was played. For sound that
+    rest are ideas. The ranks are our judgment, from two tests of our
+    own. In simulation, we ran Cyrinx and five other packages through the same 24
+    made-up rooms. With real sound, two phones lying still in one garage played
+    messages from Cyrinx, ggwave and aicodix modem to each other. Cyrinx did
+    poorly there too: its largest message, 5,376 bytes in one sound, arrived whole
+    in 14 of 32 tries. For sound that
     people should not hear, for a web page or for a small chip, choose ggwave.
     <a href="https://github.com/dweekly/cyrinx/blob/main/docs/COMPARISON.md">See every rank, number and doubt</a>
   </p>
