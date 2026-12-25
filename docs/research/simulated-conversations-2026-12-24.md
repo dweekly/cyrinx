@@ -18,13 +18,14 @@ seeing the message confirmed.
 - **A second microphone helps**: 6 of 40 failed with today's sound, 1 of 40 with the shorter one.
 - **A receiver that follows moving echoes solves it here.** The library already has one, switched off because
   it takes more computing. With it, all 40 photos from a held phone arrived, and 39 of 40 with both phones
-  held, typically in 21 to 23 seconds, as fast as with both phones still. That held for decoding times up to 1.9
-  seconds per sound and not for 2. Nobody has timed it on a phone in a conversation yet.
+  held, typically in 21 to 23 seconds, as fast as with both phones still. In 20 rooms with one phone held it stayed
+  that fast while a phone needed up to 1.9 seconds to decode each sound. At 2 seconds the photos still arrived, but
+  took about a minute. Nobody has timed it on a phone in a conversation yet.
 - **Some slow texts have nothing to do with the room.** When both phones speak at the same moment, or one while
   the other is still being heard, a text took 5 to 13 seconds. That was 16 of 480 texts sent at random moments,
   with both phones still. Two changes to the link brought it to 9.
 - **Waving a phone about breaks it.** At 10 cm/s, 7 of 40 pairs never finished their first exchange, and one text
-  in three took over 5 seconds or never arrived.
+  in three took over 5 seconds or was never confirmed.
 
 A failure here is a reason to look closer. A success is not evidence about a real room.
 
@@ -36,7 +37,7 @@ The garage trials of the same day used two still phones in one quiet room.
 |---|---:|---:|
 | A text, sent by the phone that opened the connection | 3.0 s | 3.0 s |
 | A text, sent by the other phone | 2.7 s | 2.5 s |
-| Cold start to a text each way with both receipts | 12.6 s | 11.1 s |
+| Cold start to a text each way with both receipts | 12.6 s | 11.3 s |
 
 This checks the timing of the conversation, and the 0.25 s playback delay it assumes. It says nothing about
 whether the rooms or the movement are right, because the garage phones did not move.
@@ -61,8 +62,13 @@ the compact control sound, data frames in profile 14 (or 17), listening for 12 (
 - A conversation is also cut off after 400 seconds, and what it had not confirmed by then counts as failed.
 - An application sends again when a message ends without a receipt.
 
-Unless a table says otherwise, the core is main at `35f9bbfe`. Every row names the core, the settings and a hash
-of all the code that made it, and a run does not continue a file made otherwise.
+Unless a table says otherwise, the core is main at `35f9bbfe`. Main has changed since: the link keeps three
+seconds of sound instead of two while a phone decodes, and sends the last few blocks of a message in the short
+sound of profile 17. "Today's sound" and the limit on decoding time below are those of `35f9bbfe`.
+
+Every row names the core, the settings and a hash of the code that made it, except those of the first three
+lines under "Two phones speaking at once". The core named `basefollow` is `35f9bbfe` with one line changed: in
+`cyrinx_profiles.c`, `CLOCK_CORRECTED` is defined as `CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL`.
 
 ## Results
 
