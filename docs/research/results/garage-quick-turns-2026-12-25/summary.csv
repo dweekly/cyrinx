@@ -1,0 +1,32 @@
+part,build,kind,role,bytes,other_message_under_way,messages,confirmed,receipt_median_s,receipt_min_s,receipt_max_s,arrived_median_s,arrived_min_s,arrived_max_s
+1 conversations,7c51bb8c,message,opener,40,no,18,18,2.95,2.91,3.03,1.62,1.35,1.73
+1 conversations,7c51bb8c,message,second,40,no,18,18,2.60,2.57,2.69,1.24,1.15,1.54
+1 conversations,7c51bb8c,opening,opener,40,yes,6,6,3.41,3.21,3.42,1.69,1.46,1.76
+1 conversations,7c51bb8c,opening,second,40,yes,6,6,3.04,3.02,3.04,1.65,1.55,1.88
+2 after a receipt,7c51bb8c,message,opener,40,no,16,16,3.05,2.94,3.10,1.67,1.53,1.82
+2 after a receipt,7c51bb8c,message,second,40,no,16,16,3.07,3.01,4.47,1.75,1.61,3.09
+2 after a receipt,7c51bb8c,opening,opener,40,yes,2,2,3.33,3.32,3.35,1.66,1.60,1.71
+2 after a receipt,7c51bb8c,opening,second,40,yes,2,2,3.02,3.01,3.03,1.64,1.57,1.71
+3 300 and 700 bytes,7c51bb8c,message,opener,300,no,5,5,4.92,4.87,5.05,2.66,2.61,2.80
+3 300 and 700 bytes,7c51bb8c,message,opener,300,yes,3,3,7.69,4.90,8.10,5.29,2.71,5.94
+3 300 and 700 bytes,7c51bb8c,message,opener,700,no,3,3,4.84,4.81,4.98,2.61,2.58,2.61
+3 300 and 700 bytes,7c51bb8c,message,opener,700,yes,5,5,5.95,4.69,7.04,3.72,2.60,4.86
+3 300 and 700 bytes,7c51bb8c,message,second,300,no,4,4,7.19,7.15,7.31,5.01,4.95,5.08
+3 300 and 700 bytes,7c51bb8c,message,second,300,yes,4,4,7.96,7.13,10.50,5.73,5.03,8.23
+3 300 and 700 bytes,7c51bb8c,message,second,700,no,4,4,7.30,7.14,7.35,5.08,4.95,5.10
+3 300 and 700 bytes,7c51bb8c,message,second,700,yes,4,4,9.90,6.02,10.56,7.41,3.75,8.27
+3 300 and 700 bytes,7c51bb8c,opening,opener,40,yes,2,2,3.36,3.35,3.37,1.67,1.65,1.70
+3 300 and 700 bytes,7c51bb8c,opening,second,40,yes,2,2,2.96,2.96,2.96,1.62,1.61,1.63
+4 5000 bytes,7c51bb8c,message,opener,5000,no,4,4,12.11,12.06,12.73,9.88,9.84,10.45
+4 5000 bytes,7c51bb8c,message,second,5000,no,4,4,14.48,14.45,14.63,12.29,12.20,12.40
+4 5000 bytes,7c51bb8c,opening,opener,40,yes,2,2,3.34,3.34,3.35,1.65,1.63,1.67
+4 5000 bytes,7c51bb8c,opening,second,40,yes,2,2,3.45,2.95,3.94,1.63,1.62,1.64
+5 cold starts,7c51bb8c,opening,opener,40,yes,6,6,3.42,3.36,5.34,1.69,1.64,3.67
+5 cold starts,7c51bb8c,opening,second,40,yes,6,6,3.03,2.99,3.07,1.65,1.63,1.71
+6 PR 350,77296a0f,message,opener,40,no,6,6,2.96,2.92,3.04,1.65,1.62,1.73
+6 PR 350,77296a0f,message,opener,700,no,4,4,4.91,4.86,4.93,2.70,2.64,2.77
+6 PR 350,77296a0f,message,second,40,no,6,6,2.62,2.53,2.62,1.20,1.19,1.23
+6 PR 350,77296a0f,message,second,700,no,8,8,4.02,3.99,5.48,2.61,2.57,2.63
+6 PR 350,77296a0f,message,second,5000,no,4,4,11.29,11.25,12.45,9.84,9.82,9.86
+6 PR 350,77296a0f,opening,opener,40,yes,2,2,3.40,3.39,3.40,1.72,1.72,1.72
+6 PR 350,77296a0f,opening,second,40,yes,2,2,3.03,3.02,3.04,1.63,1.63,1.64

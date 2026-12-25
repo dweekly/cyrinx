@@ -1598,7 +1598,11 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
     session_announce_t announce;
     session_ack_t ack;
     if (session_text_decode(data, length, (uint16_t)session->service_id, &announce)) {
+        uint64_t heard = session_peer_heard(session);
         receive_text(session, &announce, data);
+        if (session_peer_heard(session) != heard) { /* not refused */
+            session_connection_text_read(session);
+        }
         return true;
     }
     if (session_announce_decode(data, length, (uint16_t)session->service_id, &announce)) {

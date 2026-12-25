@@ -20,6 +20,8 @@ The arguments are the message's bytes, the sender (`mac` or `phone`), the number
 sound (`default`, or `frame` for the 4-second one used until 2026-12-24) and the delay each way in milliseconds.
 Each output line is one run.
 
-[`results-2026-12-24.csv`](results-2026-12-24.csv) holds 30 runs for each size and sender with a 250 ms delay.
+[`results-2026-12-25.csv`](results-2026-12-25.csv), at commit `4174124e`, holds 30 runs for each size and sender with
+a 250 ms delay. [`results-2026-12-24.csv`](results-2026-12-24.csv) is the same before the 1.4-second data sound and
+the quicker turns: 10,000 bytes then took a median 10.2 seconds from a Mac and 23.5 from a phone.
 The seed was 7000 plus the bytes for a Mac, and one more for a phone. `connect_s` counts from when the second
 end started. `arrive_s` and `confirm_s` count from when the sender was connected, which is when it sent.
