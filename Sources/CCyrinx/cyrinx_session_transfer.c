@@ -620,6 +620,10 @@ bool session_transfer_queued(const cyrinx_session_engine_t *session) {
     return open_outbound(session) > 0;
 }
 
+bool session_transfer_settled(const cyrinx_session_engine_t *session) {
+    return session->msg.settled_at != 0 && session->msg.settled_at == session->now && !session->msg.ack_due;
+}
+
 bool session_transfer_pending(const cyrinx_session_engine_t *session) {
     return session_transfer_queued(session) || session->msg.ack_due;
 }
@@ -1442,6 +1446,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         } else {
             finish(session, transfer, evidence_outcome(transfer), CYRINX_SESSION_REASON_REMOTE_REFUSED);
         }
+        msg->settled_at = session->now;
         ensure_plan(session);
         return;
     }

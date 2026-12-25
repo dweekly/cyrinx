@@ -148,7 +148,12 @@ for a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender'
 sound began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
 (the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
 the threshold is taken for a device that had not heard the frame, and holds the
-channel. Any other chirp may be another station's, also one
+channel. (A chirp that is ignored may prove to begin a little later than that, up to
+about 190 ms after the frame, because finding its exact start takes longer.)
+The start of a sound holds the channel for as long as the sound may last. Once
+the frame that began there has been read, that hold is over and only the guard is
+left, counted from the frame's end; what the channel is held for on account of any
+other sound stays. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.
@@ -412,7 +417,8 @@ mailbox buffers, each `max_message_bytes`. The total has not been measured.
 
 Captured audio waits in each receiver while a service call runs. There is room for
 three seconds, the engine's turn latency. If one call takes longer than that, the sound
-that did not fit is lost and counted in `receiver_overflows`. More room would do harm: a
+that did not fit is lost and counted in `receiver_overflows`. That is room, not an age
+limit: after several slow calls in a row, older sound may still be read. More room would do harm: a
 turn offered longer ago than the turn latency may have been taken back, and answering it
 could cover the peer's next sound.
 
