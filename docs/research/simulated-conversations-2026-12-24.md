@@ -26,6 +26,10 @@ seeing the message confirmed.
   with both phones still. Two changes to the link brought it to 9.
 - **Waving a phone about breaks it.** At 10 cm/s, 7 of 40 pairs never finished their first exchange, and one text
   in three took over 5 seconds or was never confirmed.
+- **Later: a quicker echo-following receiver helps a fast phone too, and sudden noise hardly hurts.** In 40 other
+  rooms with a phone moving at 10 cm/s, 28 photos arrived instead of 14. A second attempt at the control sound got
+  38 of 40 pairs connected instead of 34 ([details](#moving-phones-with-both-changes)). Loud knocks,
+  slams and shouts delayed messages between still phones, and lost none ([details](#sudden-loud-sounds)).
 
 A failure here is a reason to look closer. A success is not evidence about a real room.
 
@@ -173,6 +177,50 @@ phone that opened the connection offers the other a turn every 20 seconds when n
 within 0.2 s of the other phone's text. Neither phone can hear the other until the playback delay has passed, so
 both sounds are lost. The text is sent again after about 5 seconds, and the receipt can wait another 5.
 
+## Moving phones with both changes
+
+Added on 2026-12-25, in rooms not used for anything above. "Today" is main at f728b56f. "Following" is the quicker
+echo-following receiver of [#331](https://github.com/dweekly/cyrinx/pull/331), switched on for the data sounds of
+profiles 14 and 17 by a change of one line in `cyrinx_link.c` that is not on main. "And second attempt" adds the
+[second attempt at the control sound](../CONTROL_BEARER.md#the-compact-frame-wire-format-version-2) of
+[#351](https://github.com/dweekly/cyrinx/pull/351). One microphone, two texts between the cold start and the longer
+messages. The number is how many of 40 conversations got as far as a confirmed message of that size.
+
+| Second phone | Receiver | 600 bytes | 2,000 bytes | 10,800 bytes | Slowest 10,800 (s) |
+|---|---|---:|---:|---:|---:|
+| still | Today | 40 | 40 | 40 | 28.5 |
+| still | Following | 40 | 40 | 40 | 23.0 |
+| one held | Today | 38 | 35 | 32 | 107.7 |
+| one held | Following | 40 | 40 | 40 | 41.7 |
+| both held | Today | 32 | 25 | 21 | 99.3 |
+| both held | Following | 40 | 40 | 40 | 53.0 |
+| moved 3 cm/s | Today | 28 | 24 | 21 | 75.2 |
+| moved 3 cm/s | Following | 40 | 40 | 39 | 49.9 |
+| moved 10 cm/s | Today | 17 | 17 | 14 | 105.7 |
+| moved 10 cm/s | Following | 32 | 29 | 28 | 43.2 |
+| moved 10 cm/s | Following and second attempt | 32 | 30 | 28 | 43.2 |
+
+Rooms 200 to 239, and 240 to 279 for 10 cm/s. The following receiver alone already brings most of the gain for long
+messages. The second attempt gets more pairs connected at all: 38 of 40 cold starts at 10 cm/s, against 34 with
+either of the others. Decoding takes no time in these runs. On a phone the following receiver needs a second or
+more for a damaged sound, so the times are the best case.
+
+## Sudden loud sounds
+
+Added on 2026-12-25. `--knocks 20` and `--knocks 7` play a sudden sound every 20 or 7 seconds on average, at random
+moments: 0.03 to 3 seconds long, starting 0 to 20 dB above a data frame between 2 and 20 kHz, and dying away by
+40 dB over its length. Both phones hear it. Rooms 300 to 339, both phones still, 8 texts and 3 longer messages at
+random moments, with today's receiver and the second attempt.
+
+| Sudden sounds | Texts confirmed | Texts over 5 s | Slowest text (s) | 10.8 KB photo, median (s) | 9 in 10 within | Slowest |
+|---|---:|---:|---:|---:|---:|---:|
+| none | 320 of 320 | 1 | 15.8 | 20.7 | 20.7 | 26.1 |
+| one in 20 s | 320 of 320 | 5 | 16.8 | 20.7 | 25.7 | 30.5 |
+| one in 7 s | 320 of 320 | 12 | 16.1 | 21.2 | 34.5 | 53.0 |
+
+Nothing was lost. The link repeats what the noise covered. The loudness, lengths and
+rates are guesses, not recordings, and steady loud noise or music is a different and harder case.
+
 ## Limits
 
 - 40 rooms from ranges we chose. With 40 conversations, a difference of a few between rows can be chance.
@@ -181,5 +229,5 @@ both sounds are lost. The text is sent again after about 5 seconds, and the rece
 - Decoding times are good to about 0.04 s.
 - The held movement was fitted to recordings of up to 2 seconds. Over minutes it is a guess.
 - Except in the table above, decoding takes no time. On a phone it does, and it adds to every wait.
-- No speaker distortion or measured speaker response, no audio processing by the phone, and noise that does
-  not change during a conversation.
+- No speaker distortion or measured speaker response, and no audio processing by the phone. The background noise
+  does not change during a conversation, except for the sudden sounds above.
