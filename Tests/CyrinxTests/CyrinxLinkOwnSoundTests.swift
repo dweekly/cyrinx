@@ -115,8 +115,8 @@ struct CyrinxLinkOwnSoundTests {
     /// turn back idle used to keep silent for 14 seconds then.
     @Test(
         "What sounds like a start right after our own short sound does not keep us quiet",
-        arguments: [1, 3, 5, 6])
-    func aFalseStartBehindOurOwn(seed: UInt64) throws {
+        arguments: [1, 3, 5, 6], [7_200, 19_200])
+    func aFalseStartBehindOurOwn(seed: UInt64, later: Int) throws {
         var waits: [Double] = []
         for falseStart in [false, true] {
             var options = LinkVirtualChannel.Options()
@@ -134,11 +134,11 @@ struct CyrinxLinkOwnSoundTests {
             pair.b.send([UInt8](repeating: 1, count: 600))
             pair.run(seconds: 60) { !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty }
             let data = try #require(pair.sounds.last { $0.end == 1 && $0.to - $0.from > 48_000 })
-            // Its idle return, and then 0.15 s after the end of that was heard here.
+            // Its idle return, and then 0.15 or 0.4 s after the end of that was heard here.
             let received = pair.position
             let over = pair.run(seconds: 5) {
                 guard let last = pair.sounds.last, last.end == 1, last.from > received else { return false }
-                return pair.position >= last.to + options.selfDelay + 7_200
+                return pair.position >= last.to + options.selfDelay + later
             }
             try #require(over)
             if falseStart {

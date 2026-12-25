@@ -120,9 +120,10 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* A located chirp from 20 ms before the place of our own data frame to this long after it is that frame's, or
  * its echo's. A peer's that began there would lie under our own for nearly all its length. */
 #define OWN_DATA_SPAN 9600u
-/* How long after our own control frame a bulk chirp may still come from it: 0.2 s. Between two phones echoes
- * of a frame were found up to 189 ms after its end. */
-#define OWN_RINGING 9600u
+/* How long after our own control frame a bulk chirp may still come from it: half a second. Between two phones
+ * echoes of a frame were found up to 189 ms after its end. A peer can begin so soon too, so what follows the
+ * chirp is looked at (follows_own_control). */
+#define OWN_RINGING 24000u
 /* How far from where it is expected a chirp may start and still be our own: what a receiver's first
  * estimate of the start can be off by, and 20 ms for a delay that has changed since it was measured. */
 #define OWN_SOUND_SLACK (CYRINX_STREAM_RX_PEAK_SEARCH_LAGS + 960u)
@@ -417,8 +418,9 @@ struct cyrinx_link {
     interval_t history[CYRINX_LINK_TX_HISTORY];
     uint32_t hist_next;
     interval_t heard[HEARD_CONTROL]; /* control frames read, our own heard back too */
-    interval_t peer_control;         /* the last one that was the connected peer's */
-    interval_t read_bulk;            /* the last bulk frame read, in part or whole */
+    interval_t rung;         /* follows_own_control: the last chirp asked about, `bulk` if a frame follows */
+    interval_t peer_control; /* the last one that was the connected peer's */
+    interval_t read_bulk;    /* the last bulk frame read, in part or whole */
     uint32_t heard_next;
     /* Control events waiting to be handled in order with the bulk frames. */
     cyrinx_control_rx_event_t reports[CONTROL_REPORTS];
@@ -1911,6 +1913,41 @@ static bool mistaken_control(const cyrinx_link_t *link, const cyrinx_stream_rx_e
             in_heard_control(link, ev->frame_start_sample, &control_end));
 }
 
+/* Whether a bulk chirp found at `chirp` lies in our own control frame as heard back, or in what the room
+ * makes of it for OWN_RINGING after that. Taken for a peer's data frame, that would keep us quiet for as long
+ * as one lasts. */
+static bool rings_after_own_control(const cyrinx_link_t *link, uint64_t chirp) {
+    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY && link->own_delay != NO_END; i++) {
+        const interval_t *h = &link->history[i];
+        if (!h->used || h->bulk != 0 || h->sound == NO_END || h->end == NO_END) {
+            continue;
+        }
+        const uint64_t from = as_captured(link, h->sound) + link->own_delay;
+        const uint64_t end = as_captured(link, h->end) + link->own_delay - link->cfg.tail_samples;
+        if (chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= from && chirp < end + OWN_RINGING) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* What to make of such a chirp: 0 if nothing but it was heard, 1 if a data frame follows it, whose sender had
+ * not heard our frame, and -1 as long as that is not known. It is tried as a frame in any case. */
+static int follows_own_control(cyrinx_link_t *link, uint32_t r, uint64_t chirp) {
+    if (link->rung.used == 0 || link->rung.first != chirp || link->rung.content != r) {
+        const int found = cyrinx_internal_stream_rx_has_symbols(link->bulk[r].rx, chirp);
+        if (found < 0) {
+            return found;
+        }
+        memset(&link->rung, 0, sizeof(link->rung));
+        link->rung.used = 1;
+        link->rung.first = chirp;
+        link->rung.content = r;
+        link->rung.bulk = (uint32_t)found;
+    }
+    return (int)link->rung.bulk;
+}
+
 /* A frame receiver `r` found, with its payload and validity in the link's buffers. `control`: without a
  * valid block it is taken for a control frame. */
 static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_event_t *ev, bool control) {
@@ -1971,6 +2008,10 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         channel_read(link, ev->frame_start_sample, ev->frame_end_sample);
         engine_message(link, p + 4, len, air);
         return;
+    }
+    if (valid == 0 && rings_after_own_control(link, ev->frame_start_sample) &&
+        follows_own_control(link, r, ev->frame_start_sample) == 0) {
+        return; /* nobody sent one */
     }
     /* Nothing to read may be no frame at all, so it does not hold the channel for as long again. If it was
      * the peer's and another follows, that one is sensed. */
@@ -2424,27 +2465,11 @@ static void poll_receivers(cyrinx_link_t *link) {
  * receiver finds may prove to be a control frame. Until the control receiver
  * has had time to say so, the channel is held for a control frame's length and
  * then a little at a time; after that it is taken for a bulk frame. */
-/* Whether a bulk chirp found at `chirp` lies in our own control frame as heard back, or in what the room
- * makes of it for OWN_RINGING after that. The peer needs longer to answer. Taken for its data frame, it would
- * keep us quiet for as long as that lasts. It is still tried as one. */
-static bool rings_after_own_control(const cyrinx_link_t *link, uint64_t chirp) {
-    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY && link->own_delay != NO_END; i++) {
-        const interval_t *h = &link->history[i];
-        if (!h->used || h->bulk != 0 || h->sound == NO_END || h->end == NO_END) {
-            continue;
-        }
-        const uint64_t from = as_captured(link, h->sound) + link->own_delay;
-        const uint64_t end = as_captured(link, h->end) + link->own_delay - link->cfg.tail_samples;
-        if (chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= from && chirp < end + OWN_RINGING) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static void sense_carrier(cyrinx_link_t *link) {
     const uint64_t pos = atomic_load_explicit(&link->captured, memory_order_acquire);
     bool bulk = false;    /* a preamble was found: being located or awaiting its frame */
+    bool sure = false;    /* a preamble that is no echo, as far as can be told */
+    bool ringing = false; /* one that may be what follows_own_control is about */
     bool settled = false; /* one of them has outlasted any control frame */
     uint64_t end = 0;     /* where the last such frame ends */
     /* A frame may be a short one: so long at first, and then a little at a time. */
@@ -2456,16 +2481,25 @@ static void sense_carrier(cyrinx_link_t *link) {
     /* Taken for a new sound, an echo would hold back the answer to the frame it follows. */
     bool unsure = false;
     control = control && own_end == 0 && !echo_of_heard_frame(link, control_chirp, awaited != 0, &unsure);
+    sure = control && !unsure;
     uint64_t first = control ? control_chirp : NO_END, last = control ? control_chirp : 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t chirp = 0;
         /* Every one the receiver knows of: a real frame may have begun behind a false start. */
         for (uint32_t i = 0; cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, i, &chirp); i++) {
             if (surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
-                rings_after_own_control(link, chirp) || (chirp >= control_chirp && chirp < own_end) ||
+                (chirp >= control_chirp && chirp < own_end) ||
                 (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
                 continue;
             }
+            const int follows =
+                rings_after_own_control(link, chirp) ? follows_own_control(link, r, chirp) : 1;
+            if (follows == 0) {
+                continue;
+            }
+            unsure = unsure || follows < 0;
+            ringing = ringing || follows < 0;
+            sure = sure || follows > 0;
             bulk = true;
             first = chirp < first ? chirp : first;
             last = chirp > last ? chirp : last;
@@ -2475,7 +2509,7 @@ static void sense_carrier(cyrinx_link_t *link) {
             }
         }
     }
-    unsure = unsure && !bulk;
+    unsure = unsure && !sure;
     uint32_t sensed = settled ? CARRIER_LONG : (bulk || control ? CARRIER_SHORT : CARRIER_NONE);
     if (sensed != CARRIER_NONE && (transmitter_busy(link) || self_gated(link, pos, pos + 1u))) {
         sensed = CARRIER_NONE; /* our own signal, or too close to it to tell */
@@ -2506,7 +2540,10 @@ static void sense_carrier(cyrinx_link_t *link) {
             air = air > link->cfg.turn_guard_ticks ? air : link->cfg.turn_guard_ticks;
             channel_activity(link, air);
         }
-        engine_control_received(link, NULL, 0, air);
+        /* What may only be our own frame ringing: the engine would wait for the peer once more. */
+        if (!ringing || sure) {
+            engine_control_received(link, NULL, 0, air);
+        }
     }
     if (sensed != CARRIER_NONE) {
         link->last_activity = link->now;

@@ -81,6 +81,11 @@ void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t s
  * or awaited, whatever it is. None while the receiver is only searching. */
 bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t index, uint64_t *out_start);
 
+/* Worker. Whether the sound that begins with the chirp at `start`, a candidate, goes on with symbols of one
+ * of the profiles: 1 or 0, or -1 while that takes more audio, at most the chirp and two symbols. An echo or a
+ * knock that was taken for a chirp does not. */
+int cyrinx_internal_stream_rx_has_symbols(const cyrinx_stream_rx_t *rx, uint64_t start);
+
 /* Worker. The frame the search has stopped at, only once its start is final: it is awaited, not being
  * located. With several profiles that is until the shortest one's length is in. */
 bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
