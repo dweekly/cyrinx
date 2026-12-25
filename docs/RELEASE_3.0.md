@@ -125,9 +125,10 @@ described below. Nothing else was being sent:
 - **With another message still waiting for its confirmation**, 300 or 700 bytes took 4.7 to 10.6 s, with the earlier
   build.
 - **The Android chat app**, between the same two phones in one garage, as of December 25: every message of each trial was
-  confirmed. In the last two, 66 of 66, texts took 3.0 to 3.2 s until confirmed, and 5.2 to 5.3 s in 3 of 22 runs. A
-  picture of 5,078 bytes took 6.8 to 6.9 s in five runs and 9.2 to 9.3 s in three; the first trial that day took 12.6
-  to 14.8. Pictures of 8,461 bytes took 6.8 to 11.9 s and of 21,318 bytes 17.5 to 17.7 s, with code a little older.
+  confirmed. In the last three, 90 of 90, texts took 3.0 to 3.2 s until confirmed, and about 5.3 s in 5 of 30 runs.
+  With the newest code a picture of 5,078 bytes took 6.8 to 6.9 s in all eight runs; with builds from earlier that day
+  6.8 to 9.5 s in 14 runs, and before those 12.6 to 14.8. Pictures of 8,461 bytes took 6.8 to 11.9 s and of 21,318
+  bytes 17.5 to 17.7 s, four runs each, with code a little older.
   These include the app's own check of the picture. This is one pair of phones in one place; a held or moving phone is
   slower and has only been simulated. Distance and noise were not recorded
   ([every trial](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
