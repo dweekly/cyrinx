@@ -121,4 +121,16 @@ struct CyrinxSessionEarlyBlocksTests {
         end.hear(Array(blocks[1...]))
         #expect(end.claimed == [first])
     }
+
+    @Test("Without the announcement they are forgotten after the reassembly timeout")
+    func neverAnnounced() throws {
+        let end = try receiver(48)
+        let message = messageBytes(700, seed: 12)
+        end.hear(end.blocks(1, message))
+        end.link.run(until: end.link.air.now + 70_000)
+        end.announce(1, message)
+        #expect(end.inbound.isEmpty)
+        end.hear(end.blocks(1, message))
+        #expect(end.claimed == [message])
+    }
 }

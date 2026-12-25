@@ -121,6 +121,7 @@ typedef struct session_messages {
     uint64_t rx_held[SESSION_SEGMENT_WORDS];
     bool early; /* none is, but the buffer and rx_held have blocks of early_message (keep_early) */
     uint16_t early_message;
+    uint64_t early_at; /* the newest of them */
     uint32_t early_block_bytes;
     uint32_t early_profile;
     uint64_t rx_transfer;     /* its record, 0 until a block was admitted */

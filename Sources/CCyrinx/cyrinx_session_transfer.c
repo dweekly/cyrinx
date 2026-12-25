@@ -1662,6 +1662,12 @@ static transfer_t *rx_record(cyrinx_session_engine_t *session, uint32_t block_by
     return transfer;
 }
 
+/* Whether the blocks kept early waited for their announcement as long as a message may for its next block. */
+static bool early_overdue(const cyrinx_session_engine_t *session) {
+    return session->msg.early &&
+           session->now >= session_add_ticks(session->msg.early_at, session->reassembly_timeout_ticks);
+}
+
 /* A block of a newer message whose announcement was lost. While no other message is being received it is
  * kept, so that its sender, asked to announce it again, need not send the block again. The digest in the
  * announcement still decides. Whether the block is held now. */
@@ -1672,6 +1678,9 @@ static bool keep_early(cyrinx_session_engine_t *session, const session_block_t *
     const uint64_t start = (uint64_t)header->index * bytes;
     if (msg->rx_valid || header->index >= SESSION_MAX_SEGMENTS || start >= session->max_message_bytes) {
         return false;
+    }
+    if (early_overdue(session)) {
+        rx_clear(session);
     }
     if (msg->early && (header->message_id != msg->early_message || block_bytes != msg->early_block_bytes)) {
         if (header->message_id != msg->early_message &&
@@ -1691,6 +1700,7 @@ static bool keep_early(cyrinx_session_engine_t *session, const session_block_t *
     memcpy(place, payload, length);
     bit_set(msg->rx_held, header->index);
     msg->early = true;
+    msg->early_at = session->now;
     msg->early_message = header->message_id;
     msg->early_block_bytes = block_bytes;
     msg->early_profile = profile;
@@ -1765,7 +1775,7 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
     session_connection_confirm(session);
     session_connection_heard(session);
     /* A newer message supersedes the one in progress. */
-    const bool early = msg->early && msg->early_message == announce->message_id &&
+    const bool early = msg->early && !early_overdue(session) && msg->early_message == announce->message_id &&
                        msg->early_block_bytes == announce->segment_bytes + SESSION_WIRE_BLOCK_HEADER;
     if (!early) {
         transfer_t *previous = find_transfer(session, msg->rx_transfer);
@@ -1968,6 +1978,11 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
             session_connection_announced(session);
             if (new_one) {
                 rx_progressed(session); /* with blocks that came before it */
+            }
+            if (new_one && !session->msg.rx_valid) {
+                /* Complete: a frame may still follow, but if none begins, the receipt does not wait for it.
+                 */
+                session_connection_frame_read(session, true);
             }
         }
         return true;
