@@ -146,6 +146,12 @@ data class ChatUiState(
             liveTransport &&
                 (clientFailedReason != null || (connection as? ChatConnectionState.Disconnected)?.reason in ENDED)
 
+    /** The person ended the chat: nothing to warn about. */
+    val endedByPerson: Boolean
+        get() =
+            clientFailedReason == null &&
+                (connection as? ChatConnectionState.Disconnected)?.reason == ChatReasonStrings.USER_INITIATED
+
     /** Another device than the one the person was writing to has connected. A message begun before must not
      * go there unasked. A device whose app was started anew counts as another. */
     val otherDeviceConnected: Boolean
@@ -157,6 +163,12 @@ data class ChatUiState(
         get() =
             connection !is ChatConnectionState.Disconnected ||
                 (liveTransport && (messages.isNotEmpty() || pictureRows.isNotEmpty()))
+
+    /** Whether "back" first ends the chat and keeps it on the screen, rather than leave and lose it. Also after
+     * the other device ended it, while this one still listens. */
+    val leavingEndsChat: Boolean
+        get() =
+            connection !is ChatConnectionState.Disconnected || (liveTransport && showsConversation && !liveEnded)
 
     /** The devices to offer: none once the session has ended, because connecting could only fail. */
     val offeredPeers: List<ChatPeer>

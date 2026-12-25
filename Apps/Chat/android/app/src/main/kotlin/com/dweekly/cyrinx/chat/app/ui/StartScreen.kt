@@ -3,6 +3,7 @@ package com.dweekly.cyrinx.chat.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +27,22 @@ fun StartScreen(
     onDemo: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    Scaffold { innerPadding ->
+    // The buttons are always in sight, also when large text fills the screen.
+    Scaffold(
+        bottomBar = {
+            Column(
+                Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onSound, enabled = soundSupported, modifier = Modifier.fillMaxWidth()) {
+                    Text("Chat by sound")
+                }
+                OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth()) {
+                    Text("Try a demo without sound")
+                }
+            }
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier.padding(innerPadding).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -38,8 +54,9 @@ fun StartScreen(
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                "The other device needs Cyrinx Chat too: an Android phone with this same version, or a Mac in " +
-                    "live mode. Both have to be chatting by sound at the same time.",
+                "The other device needs Cyrinx Chat too: an Android phone with this same version, a Mac in " +
+                    "live mode, or an iPhone, which nobody has tried yet. Both have to be chatting by sound at " +
+                    "the same time.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
@@ -53,9 +70,6 @@ fun StartScreen(
                     "Don't send secrets.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(onClick = onSound, enabled = soundSupported, modifier = Modifier.fillMaxWidth()) {
-                Text("Chat by sound")
-            }
             if (!soundSupported) {
                 Text("Chat by sound needs Android 9 or newer.", style = MaterialTheme.typography.bodyMedium)
             }
@@ -67,9 +81,6 @@ fun StartScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
                 TextButton(onClick = onOpenSettings) { Text("Open settings") }
-            }
-            OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth()) {
-                Text("Try a demo without sound")
             }
             Text(
                 "This is an experiment. It has been tried on few devices.",
