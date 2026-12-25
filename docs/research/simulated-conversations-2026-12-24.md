@@ -26,10 +26,12 @@ seeing the message confirmed.
   with both phones still. Two changes to the link brought it to 9.
 - **Waving a phone about breaks it.** At 10 cm/s, 7 of 40 pairs never finished their first exchange, and one text
   in three took over 5 seconds or was never confirmed.
-- **Later: a quicker echo-following receiver helps a fast phone too, and sudden noise hardly hurts.** In 40 other
-  rooms with a phone moving at 10 cm/s, 28 photos arrived instead of 14. A second attempt at the control sound got
-  38 of 40 pairs connected instead of 34 ([details](#moving-phones-with-both-changes)). Loud knocks,
-  slams and shouts delayed messages between still phones, and lost none ([details](#sudden-loud-sounds)).
+- **Later: a quicker echo-following receiver helps a fast phone too.** It is not switched on in the link yet. With it,
+  28 photos arrived instead of 14 in 40 other rooms with a phone moving at 10 cm/s. A second attempt at the control
+  sound let 38 of 40 pairs finish their first exchange of texts instead of 34
+  ([details](#moving-phones-with-both-changes)).
+- **Later: sudden noise delays messages and lost none** between still phones. With a short burst about every 7 seconds,
+  17 of 40 photos took over 25 seconds instead of 2 ([details](#sudden-loud-sounds)).
 
 A failure here is a reason to look closer. A success is not evidence about a real room.
 
@@ -184,42 +186,52 @@ echo-following receiver of [#331](https://github.com/dweekly/cyrinx/pull/331), s
 profiles 14 and 17 by a change of one line in `cyrinx_link.c` that is not on main. "And second attempt" adds the
 [second attempt at the control sound](../CONTROL_BEARER.md#the-compact-frame-wire-format-version-2) of
 [#351](https://github.com/dweekly/cyrinx/pull/351). One microphone, two texts between the cold start and the longer
-messages. The number is how many of 40 conversations got as far as a confirmed message of that size.
+messages. The number is how many of 40 conversations got as far as a confirmed message of that size, and the last two
+columns are about the 10,800 bytes.
 
-| Second phone | Receiver | 600 bytes | 2,000 bytes | 10,800 bytes | Slowest 10,800 (s) |
-|---|---|---:|---:|---:|---:|
-| still | Today | 40 | 40 | 40 | 28.5 |
-| still | Following | 40 | 40 | 40 | 23.0 |
-| one held | Today | 38 | 35 | 32 | 107.7 |
-| one held | Following | 40 | 40 | 40 | 41.7 |
-| both held | Today | 32 | 25 | 21 | 99.3 |
-| both held | Following | 40 | 40 | 40 | 53.0 |
-| moved 3 cm/s | Today | 28 | 24 | 21 | 75.2 |
-| moved 3 cm/s | Following | 40 | 40 | 39 | 49.9 |
-| moved 10 cm/s | Today | 17 | 17 | 14 | 105.7 |
-| moved 10 cm/s | Following | 32 | 29 | 28 | 43.2 |
-| moved 10 cm/s | Following and second attempt | 32 | 30 | 28 | 43.2 |
+| Second phone | Receiver | 600 bytes | 2,000 bytes | 10,800 bytes | within 25 s | Slowest confirmed (s) |
+|---|---|---:|---:|---:|---:|---:|
+| still | Today | 40 | 40 | 40 | 38 | 28.5 |
+| still | Following | 40 | 40 | 40 | 40 | 23.0 |
+| one held | Today | 38 | 35 | 32 | 16 | 107.7 |
+| one held | Following | 40 | 40 | 40 | 38 | 41.7 |
+| both held | Today | 32 | 25 | 21 | 11 | 99.3 |
+| both held | Following | 40 | 40 | 40 | 37 | 53.0 |
+| moved 3 cm/s | Today | 28 | 24 | 21 | 14 | 75.2 |
+| moved 3 cm/s | Following | 40 | 40 | 39 | 35 | 49.9 |
+| moved 10 cm/s | Today | 17 | 17 | 14 | 1 | 105.7 |
+| moved 10 cm/s | Following | 32 | 29 | 28 | 18 | 43.2 |
+| moved 10 cm/s | Following and second attempt | 32 | 30 | 28 | 18 | 43.2 |
 
-Rooms 200 to 239, and 240 to 279 for 10 cm/s. The following receiver alone already brings most of the gain for long
-messages. The second attempt gets more pairs connected at all: 38 of 40 cold starts at 10 cm/s, against 34 with
-either of the others. Decoding takes no time in these runs. On a phone the following receiver needs a second or
-more for a damaged sound, so the times are the best case.
+Rooms 200 to 239, and 240 to 279 for 10 cm/s. The following receiver alone brings the gain for long messages. At 10
+cm/s, 11 of the 14 extra photos are in rooms where today's receiver never got as far as the photo. All pairs
+connected with every receiver. With the second attempt 38 of 40 finished the first exchange of texts at 10 cm/s,
+and 34 with either of the others: four rooms better and none worse, which can still be chance. Decoding takes no
+time in these runs. On a phone the following receiver needs a second or more for a damaged sound, so the times are
+the best case.
+
+The rows name builds that exist nowhere else. `follow331` is #331 at 84260343 with `both ? 3u : 1u` in place of the 0
+that `cyrinx_link.c` gives `cyrinx_internal_stream_rx_create_shapes` as `follow`. `both331` is that with #351 at
+f62fa2c2 merged in. `bursts`, in the next section, has the C core of #351 and today's receiver for data sounds.
 
 ## Sudden loud sounds
 
 Added on 2026-12-25. `--knocks 20` and `--knocks 7` play a sudden sound every 20 or 7 seconds on average, at random
-moments: 0.03 to 3 seconds long, starting 0 to 20 dB above a data frame between 2 and 20 kHz, and dying away by
-40 dB over its length. Both phones hear it. Rooms 300 to 339, both phones still, 8 texts and 3 longer messages at
+moments. They are short fading bursts of noise, standing in for knocks, slams and shouts: 0.03 to 3 seconds long, half
+of them under 0.3, starting 3 dB below to 23 dB above a data frame between 2 and 20 kHz, and dying away by 40 dB over
+their length. So each is louder than a data frame for only about 0.16 seconds on average, and a real shout stays loud
+for longer. Both phones hear it at once. Rooms 300 to 339, both phones still, 8 texts and 3 longer messages at
 random moments, with today's receiver and the second attempt.
 
 | Sudden sounds | Texts confirmed | Texts over 5 s | Slowest text (s) | 10.8 KB photo, median (s) | 9 in 10 within | Slowest |
 |---|---:|---:|---:|---:|---:|---:|
 | none | 320 of 320 | 1 | 15.8 | 20.7 | 20.7 | 26.1 |
-| one in 20 s | 320 of 320 | 5 | 16.8 | 20.7 | 25.7 | 30.5 |
+| one in 20 s | 320 of 320 | 5 | 16.8 | 20.7 | 25.8 | 30.5 |
 | one in 7 s | 320 of 320 | 12 | 16.1 | 21.2 | 34.5 | 53.0 |
 
-Nothing was lost. The link repeats what the noise covered. The loudness, lengths and
-rates are guesses, not recordings, and steady loud noise or music is a different and harder case.
+Nothing was lost, because the link repeats what the noise covered, but that takes time: with a burst about every 7
+seconds the photo took longer in 20 of 40 rooms and was faster in none. The loudness, lengths and rates are
+guesses, not recordings, and steady loud noise or music is a different and harder case.
 
 ## Limits
 
@@ -230,4 +242,5 @@ rates are guesses, not recordings, and steady loud noise or music is a different
 - The held movement was fitted to recordings of up to 2 seconds. Over minutes it is a guess.
 - Except in the table above, decoding takes no time. On a phone it does, and it adds to every wait.
 - No speaker distortion or measured speaker response, and no audio processing by the phone. The background noise
-  does not change during a conversation, except for the sudden sounds above.
+  does not change during a conversation, except for the sudden sounds above. Those have no echo, and the loudest are
+  cut off at the microphone's limit as they start.
