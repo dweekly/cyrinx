@@ -24,7 +24,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "Sources/CCyrinx"
 ADAPTERS = ROOT / "Tests/BatchReplay"
-SOURCES = ["cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c", "cyrinx_fft.c",
+SOURCES = ["cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c", "cyrinx_bulk_echo.c", "cyrinx_fft.c",
            "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c"]
 IMAGE = "i386/debian:bookworm-slim"
 # Inside the container: confirm it is 32-bit, build with the Android x86 ABI's SSE arithmetic, decode.

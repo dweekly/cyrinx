@@ -372,7 +372,13 @@
             var names: [String] = []
             if options.contains(.mixWithOthers) { names.append("mixWithOthers") }
             if options.contains(.duckOthers) { names.append("duckOthers") }
-            if options.contains(.allowBluetoothHFP) { names.append("allowBluetoothHFP") }
+            // The same option: Xcode 26 (Swift 6.2) gave it a new name.
+            #if compiler(>=6.2)
+                let handsFree = AVAudioSession.CategoryOptions.allowBluetoothHFP
+            #else
+                let handsFree = AVAudioSession.CategoryOptions.allowBluetooth
+            #endif
+            if options.contains(handsFree) { names.append("allowBluetoothHFP") }
             if options.contains(.defaultToSpeaker) { names.append("defaultToSpeaker") }
             if options.contains(.interruptSpokenAudioAndMixWithOthers) {
                 names.append("interruptSpokenAudioAndMixWithOthers")

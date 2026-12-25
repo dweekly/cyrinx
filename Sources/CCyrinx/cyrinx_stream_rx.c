@@ -167,6 +167,7 @@ struct cyrinx_stream_rx {
     float *hist[2];
     cyrinx_stream_rx_event_t *events;
     uint8_t *event_payload;
+    cyrinx_combine_store *store; /* the caller's, or NULL */
     uint8_t *event_validity;
     uint8_t *last_payload;  /* payload of the frame delivered last */
     uint8_t *last_validity; /* its ordered validity mask */
@@ -698,8 +699,16 @@ cyrinx_abi_status_t cyrinx_stream_rx_reset(cyrinx_stream_rx_t *rx) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     srx_reset_state(rx);
+    cyrinx_internal_stream_rx_set_store(rx, rx->store);
     rx->generation += 1;
     return CYRINX_STATUS_OK;
+}
+
+void cyrinx_internal_stream_rx_set_store(cyrinx_stream_rx_t *rx, cyrinx_combine_store *store) {
+    rx->store = store;
+    if (store != NULL) {
+        memset(store, 0, sizeof(*store));
+    }
 }
 
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags) {
@@ -1257,6 +1266,13 @@ static int srx_quieter(const cyrinx_stream_rx_t *rx, int quiet) {
     return quiet == SRX_QUIET || rx->last_readable ? SRX_QUIET : SRX_QUIET_UNSURE;
 }
 
+/* Whether the frame just reported, with `valid` valid blocks, was read whole, and none of it only by adding
+ * up copies: then its echoes have nothing to add. */
+static int srx_whole(const cyrinx_stream_rx_t *rx, uint32_t valid) {
+    const uint32_t blocks = rx->shapes[rx->last_shape].n_blocks;
+    return valid == blocks && memchr(rx->last_validity, CYRINX_COMBINE_ADDED, blocks) == NULL;
+}
+
 /* The frame rx->last_* was just reported. What that says about the others that are located. */
 static void srx_mark_others(cyrinx_stream_rx_t *rx, int readable, int whole) {
     if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
@@ -1285,7 +1301,9 @@ static void srx_mark_others(cyrinx_stream_rx_t *rx, int readable, int whole) {
  * its CRC-valid blocks (at least one) was also valid there and carries the same
  * bytes. A candidate with a valid block the delivered frame lacked brings data
  * the caller has not had, so it is not a duplicate and is delivered, even if
- * that means an echo is occasionally reported twice. Payload bytes are compared
+ * that means an echo is occasionally reported twice. The same goes for one it
+ * lacked in part: read there only by adding up copies, and now by itself, which
+ * also says that this sound is of that block. Payload bytes are compared
  * after descrambling, as the decoder returns them. */
 static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, uint32_t index, const uint8_t *payload,
                                const uint8_t *validity) {
@@ -1297,7 +1315,8 @@ static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, uint32_t index, con
         if (validity[b] == 0) {
             continue;
         }
-        if (rx->last_validity[b] == 0) {
+        if (rx->last_validity[b] == 0 ||
+            (validity[b] != CYRINX_COMBINE_ADDED && rx->last_validity[b] == CYRINX_COMBINE_ADDED)) {
             return 0;
         }
         size_t offset = (size_t)b * CYRINX_BULK_CRC_BLOCK;
@@ -1328,8 +1347,9 @@ static cyrinx_batch_input_t srx_batch_input(const cyrinx_stream_rx_t *rx, uint64
 
 /* Decode [start, end) as shape `index` into the event slot's buffers. A status other than OK or ERR_DECODE
  * means that the decoder could not run, for example for want of memory; that says nothing about the frame. */
-static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t index, uint64_t start,
-                                           uint64_t end, uint32_t slot, cyrinx_batch_result_t *result) {
+static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t index, uint64_t peak,
+                                           uint64_t start, uint64_t end, uint32_t slot,
+                                           cyrinx_batch_result_t *result) {
     srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
     const srx_shape *shape = &rx->shapes[index];
     uint8_t *payload = rx->event_payload + (size_t)slot * rx->payload_stride;
@@ -1339,8 +1359,9 @@ static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t inde
     result->struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
     result->abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
     memset(validity, 0, shape->n_blocks);
-    cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
-        &shape->profile, &input, payload, (size_t)shape->payload_bytes, validity, shape->n_blocks, result);
+    cyrinx_abi_status_t status = cyrinx_internal_batch_decode_combining(
+        &shape->profile, rx->store, peak, &input, payload, (size_t)shape->payload_bytes, validity,
+        shape->n_blocks, result);
     if ((atomic_load_explicit(&rx->fault_flags, memory_order_relaxed) &
          CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE) != 0) {
         atomic_fetch_and_explicit(&rx->fault_flags, ~CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE,
@@ -1469,7 +1490,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, srx_located 
         memset(payload, 0, (size_t)shape->payload_bytes);
         memset(validity, 0, shape->n_blocks);
     } else {
-        status = srx_run_decoder(rx, index, start, end, slot, &result);
+        status = srx_run_decoder(rx, index, frame->peak, start, end, slot, &result);
     }
     const uint32_t own = result.blocks_ok;
     if (follow || (status == CYRINX_STATUS_OK && shape->follow && own < shape->n_blocks && !frame->quiet &&
@@ -1595,7 +1616,7 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     srx_resume_after(rx, rx->found.peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
     *out_moved_on = 1;
     if (settled) {
-        srx_mark_others(rx, valid > 0, valid == rx->shapes[rx->last_shape].n_blocks);
+        srx_mark_others(rx, valid > 0, srx_whole(rx, valid));
     }
     return CYRINX_STATUS_OK;
 }
@@ -1674,7 +1695,7 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     }
     if (settled) {
         srx_unlist(rx, listed);
-        srx_mark_others(rx, valid > 0, valid == rx->shapes[rx->last_shape].n_blocks);
+        srx_mark_others(rx, valid > 0, srx_whole(rx, valid));
     } else if (asks) {
         listed->unread = 0;
         rx->vain = *listed;

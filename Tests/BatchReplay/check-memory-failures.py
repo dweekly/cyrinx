@@ -15,8 +15,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "Sources/CCyrinx"
-CODEC = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c",
-         "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
+CODEC = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c",
+         "cyrinx_bulk_echo.c", "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
 LINK = (*CODEC, "cyrinx_bulk_choice.c", "cyrinx_stream_rx.c", "cyrinx_stream_tx.c", "cyrinx_link.c",
         "cyrinx_session.c", "cyrinx_session_wire.c", "cyrinx_session_connection.c",
         "cyrinx_session_transfer.c", "cyrinx_control.c", "cyrinx_control_compact.c", "cyrinx_control_rx.c",

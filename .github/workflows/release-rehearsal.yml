@@ -1,0 +1,92 @@
+# Can the present main be released, and can somebody else's project use it? Publishes nothing: the version
+# and its tag exist only on these machines, the token can only read, and there are no secrets.
+# docs/RELEASING.md has the steps of a real release.
+#
+# Start it by hand before a release. It also runs when a pull request changes the rehearsal, or the parts of
+# the guide and the build files that it follows.
+name: release-rehearsal
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-rehearsal.yml'
+      - 'scripts/release/**'
+      - 'Package.swift'
+      - 'README.md'
+      - 'docs/ADD_TO_YOUR_APP.md'
+      - 'Examples/AddToYourApp/**'
+      - 'Sources/CCyrinx/cyrinx_version_internal.h'
+      - 'Apps/HIL/android/gradle/wrapper/**'
+      - 'Apps/HIL/android/cyrinx-*/build.gradle.kts'
+      - 'Apps/HIL/android/cyrinx-audio/src/main/cpp/CMakeLists.txt'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to rehearse, such as 3.0.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rehearsal-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  VERSION: ${{ inputs.version }} # empty on a pull request, which may prepare a release itself
+  GIT_AUTHOR_NAME: rehearsal
+  GIT_AUTHOR_EMAIL: rehearsal@example.invalid
+  GIT_COMMITTER_NAME: rehearsal
+  GIT_COMMITTER_EMAIL: rehearsal@example.invalid
+
+jobs:
+  apple:
+    name: Outside Swift project (Xcode ${{ matrix.xcode }})
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ['16.4', '26.3']
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set the version and collect the changelog
+        run: &prepare |
+          VERSION="${VERSION:-$(python3 scripts/release/prepare.py next)}"
+          echo "VERSION=$VERSION" >>"$GITHUB_ENV"
+          python3 scripts/release/prepare.py collect "$VERSION"
+          git add --all && git commit --quiet --allow-empty --message "Rehearse $VERSION"
+      - name: Use the package from an outside project, on a Mac and for iPhone
+        run: python3 scripts/release/outside_projects.py swift "$VERSION"
+
+  other:
+    name: Outside Swift and Android projects on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift jdk android
+      - name: Set the version and collect the changelog
+        run: *prepare
+      - name: Write the diagnostic file that names the version anew
+        run: |
+          swift build --product cyrinxPackageTests # on Linux not everything in the package builds
+          CYRINX_DIAG_WRITE_FIXTURES=1 swift test --skip-build --filter exportMatchesTheCommittedFixture
+          git add --all && git commit --quiet --allow-empty --message "Rehearse its diagnostic file"
+      - name: Use the package from an outside project
+        run: python3 scripts/release/outside_projects.py swift "$VERSION"
+      - name: Use the Android libraries from an outside project
+        # With the Java version that the guide names, and no other help from this repository.
+        run: JAVA_HOME="$JAVA_HOME_17_X64" python3 scripts/release/outside_projects.py android "$VERSION"
+      - name: What a person still has to do # status 3 is a list, not a failure of the rehearsal
+        shell: bash # with pipefail, so that a crash shows
+        run: python3 scripts/release/prepare.py check "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY" || [ $? -eq 3 ]
