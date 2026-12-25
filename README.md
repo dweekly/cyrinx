@@ -29,7 +29,7 @@ uses the old default, a longer control sound, cannot connect to one that uses th
 On 2026-12-25 the [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) sent a text, a contact
 card and a small picture between the same two phones in each of six runs in a garage, at full volume and with nobody
 handling them. All 18 messages were confirmed, each picture 13 to 18 seconds after sending. The app keeps such pictures to at most 5,361 bytes. In simulation, a
-message of 10,000 bytes takes about 10 seconds from a Mac to a phone and 24 the other way, once connected.
+message of 10,000 bytes takes about 7 seconds from a Mac to a phone and 21 the other way, once connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
