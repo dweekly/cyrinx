@@ -81,6 +81,20 @@ import Testing
         #expect(frames.last?.profile == sent[1].profile)
     }
 
+    /// Nothing of it can be read for noise, but its guard intervals can still be made out.
+    @Test func aNoisyFrameIsReportedAsWhatItIsAtItsOwnLength() throws {
+        let profiles = try Self.family()
+        let index = try #require(profiles.firstIndex { $0.id == 14 })
+        let (clean, sent) = try Self.air(profiles, order: [index], silence: 9_600)
+        var air = clean + [Float](repeating: 0, count: 48_000)
+        var rng = SRX.Rng(state: 5)
+        for i in (sent[0].start + 6_144)..<sent[0].end { air[i] += 0.3 * rng.unit() }
+        let frames = try Self.listen(profiles, air).frames
+        let frame = try #require(frames.first)
+        #expect(frames.count == 1 && frame.profile == 14 && frame.blocksOk == 0)
+        #expect(frame.at - sent[0].end <= Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
+    }
+
     /// A frame that starts behind a chirp with nothing readable is reported at its own length.
     @Test func anUnreadableChirpDoesNotDelayWhatFollows() throws {
         let profiles = try Self.family()
