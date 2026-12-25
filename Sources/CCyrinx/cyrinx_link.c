@@ -139,12 +139,12 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  * to such a peer, if STURDY_PROFILE is its own, what does not fit in one of those. */
 #define FAST_PROFILE 16u
 /* It does so only while it hears the peer's control frames this clearly, and the last FAST_HEARD of them
- * equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first is
- * this one. In simulated rooms all 68 frames sent under both rules arrived, and 28 of 80 others; judged by
- * the last two alone, about 9 in 10 of those allowed. Two still phones in a garage heard each other at 15.2
- * to 16.3 dB and lost no block. */
-#define FAST_FROM_DB 15.0
-#define FAST_STEADY_DB 0.6
+ * about equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first
+ * is this one. In 22 simulated rooms, 68 of the 77 sounds these limits allow arrived with most of their
+ * blocks, and 17 of the 54 others. With 15 and 0.6 dB it was 49 of 52, but a phone lying still in a garage,
+ * whose measurement wavered by up to 0.9 dB, never sent one. */
+#define FAST_FROM_DB 14.0
+#define FAST_STEADY_DB 1.5
 #define FAST_HEARD 4u
 #define FAST_HEARD_MIN 2u
 #define READ_HISTORY 8u

@@ -222,8 +222,8 @@ profile 14 sends what does not fit in one of those in profile 16, but only
 
 - to a peer that said, when they connected, that it reads that sound;
 - while it hears the peer clearly and steadily: each of the peer's last four control sounds
-  (or the two or three heard so far, its greeting included) measures 15 dB or more
-  (`effective_snr_db`), and they lie within 0.6 dB of each other. The measurement moves when a
+  (or the two or three heard so far, its greeting included) measures 14 dB or more
+  (`effective_snr_db`), and they lie within 1.5 dB of each other. The measurement moves when a
   device does. Otherwise a message starts in profile 14;
 - as long as it arrives: after a break, the rest of the message and the next one go in
   profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
@@ -231,13 +231,15 @@ profile 14 sends what does not fit in one of those in profile 16, but only
 The sender measures the wrong direction: the listener's noise and the difference between the
 two devices' speakers are not in it. What limits the dense sound in a room is mostly the
 echo, and that is much the same both ways: in simulated rooms the directions differed by
-1 dB on average. SIMULATED, 148 dense sounds between phones lying still or held in random rooms,
-two or so per pair of phones: all 68 that these rules would have allowed arrived with most of their
-blocks, and 28 of the 80 others did. Judged by the
-last two control sounds alone, 75 of 85 allowed ones did. The limits were chosen on those sounds. REAL, a Pixel 7a
-and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
+1 dB on average. SIMULATED, 131 dense sounds between phones lying still or held in 22 random rooms:
+68 of the 77 that these rules allow arrived with most of their blocks, and 17 of the 54 others.
+Until December 25, 2026 the limits were 15 and 0.6 dB, which allowed 52, of which 49 arrived. REAL, a Pixel
+7a and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
 about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel,
-so the Pixel may now and then choose the slower sound.
+which with the old limits chose the slower sound for all 20 long sounds of a later trial.
+SIMULATED in 46 rooms, sending to confirmed with the old and the new limits: 10,800 bytes between still phones
+14.1 and 13.5 s on average (7 of 92 faster, 1 slower), between held ones 19.4 and 19.0 s (10 faster,
+8 slower, those by about 7 s); 5,000 bytes 8.6 and 8.3 s, and 10.7 and 10.1 s.
 
 SIMULATED, 20 other rooms, from sending to the receipt, before this sound and with it. Phones lying still:
 10,800 bytes 20.4 and 12.5 s on average (median 20.7 and 7.8; 27 of 40 faster, 6 slower, by about 3 s), 5,000
