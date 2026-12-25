@@ -46,9 +46,9 @@ enum {
 /* For the second attempt at a frame. Delays are in samples after the located start; echoes are looked for
  * from RESCUE_EARLY before it to RESCUE_LATE after, and noise where no sound can arrive. */
 enum {
-    RESCUE_EARLY = 64,
+    RESCUE_EARLY = 400, /* 8.3 ms: the start can be timed by an echo louder than the direct sound */
     RESCUE_LATE = 3584,
-    RESCUE_NOISE = 450, /* noise is measured from this long before the start to RESCUE_EARLY before it */
+    RESCUE_NOISE = 500, /* noise is measured from this long before the start to RESCUE_EARLY before it */
     RESCUE_SMOOTH = 129 /* carriers averaged for the smooth response */
 };
 #define MEDIAN_OF_TWO 0.839 /* median over mean of the average of two noise powers */
