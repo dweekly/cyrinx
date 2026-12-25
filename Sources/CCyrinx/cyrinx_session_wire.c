@@ -260,7 +260,8 @@ uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
     if (data[0] == ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_FILL)) {
         return SESSION_WIRE_FILL;
     }
-    if (data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_DATA)) {
+    if (data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_DATA) &&
+        data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_LAST)) {
         return 0;
     }
     out->association = get24(data + 1);
@@ -356,6 +357,70 @@ uint32_t session_bundle_decode(const uint8_t *data, size_t length,
         at += 1u + size;
     }
     return count >= 2u ? count : 0;
+}
+
+/* The tail of a data block of type 13, whose bytes would otherwise pad a message's last segment:
+ *   0  length of the first message, u8, then its bytes; the second likewise
+ *   n  how many bytes that was, u8: the block's last byte
+ * The bulk frame checks the block, and each message has its own CRC. */
+void session_tail_encode(const session_part_t *parts, uint32_t count, uint8_t *block, uint32_t block_bytes) {
+    uint32_t bytes = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        bytes += 1u + (uint32_t)parts[i].length;
+    }
+    uint8_t *out = block + block_bytes - 1u - bytes;
+    for (uint32_t i = 0; i < count; i++) {
+        *out++ = (uint8_t)parts[i].length;
+        memcpy(out, parts[i].data, parts[i].length);
+        out += parts[i].length;
+    }
+    *out = (uint8_t)bytes;
+    block[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_LAST);
+}
+
+static uint32_t tail_rank(const uint8_t *part) {
+    if (part[0] >> 4 != SESSION_WIRE_VERSION) {
+        return 0;
+    }
+    switch (part[0] & 0x0Fu) {
+    case SESSION_WIRE_ANNOUNCE:
+        return 1;
+    case SESSION_WIRE_GRANT:
+    case SESSION_WIRE_RETURN:
+        return 2;
+    default:
+        return 0;
+    }
+}
+
+uint32_t session_tail_decode(const uint8_t *block, uint32_t block_bytes,
+                             session_part_t parts[SESSION_TAIL_PARTS]) {
+    if (block[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_LAST)) {
+        return 0;
+    }
+    const size_t bytes = block[block_bytes - 1u];
+    if (bytes > block_bytes - 1u - SESSION_WIRE_BLOCK_HEADER) {
+        return 0;
+    }
+    const uint8_t *data = block + block_bytes - 1u - bytes;
+    uint32_t count = 0;
+    uint32_t last = 0;
+    for (size_t at = 0; at < bytes;) {
+        const size_t size = data[at];
+        if (size == 0 || size > bytes - at - 1u) {
+            return 0;
+        }
+        const uint32_t rank = tail_rank(data + at + 1u);
+        if (rank <= last) {
+            return 0; /* nothing twice, so never more than two */
+        }
+        last = rank;
+        parts[count].data = data + at + 1u;
+        parts[count].length = size;
+        count++;
+        at += 1u + size;
+    }
+    return count;
 }
 
 /* Acknowledgement fragment, 13 to 64 bytes (C3-22):

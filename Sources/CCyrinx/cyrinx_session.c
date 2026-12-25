@@ -715,8 +715,24 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
     channel_heard(session, input->arg0);
     bool listened = session->sensed_until != 0;
     session_connection_sensed(session, 0);
-    session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
-                                  (uint32_t)blocks, (uint32_t)block_bytes, (uint32_t)input->value);
+    const uint8_t *data = (const uint8_t *)input->data;
+    const uint8_t *valid = (const uint8_t *)input->aux;
+    session_part_t tail[SESSION_TAIL_PARTS];
+    uint32_t parts = 0;
+    for (uint32_t i = 0; i < blocks && parts == 0; i++) {
+        parts = valid[i] != 0 ? session_tail_decode(data + i * block_bytes, (uint32_t)block_bytes, tail) : 0;
+    }
+    /* As if each had come alone: the announcement before the message, the change of turn after it. */
+    const bool announced = parts != 0 && (tail[0].data[0] & 0x0Fu) == SESSION_WIRE_ANNOUNCE;
+    if (announced && !receive_message(session, tail[0].data, tail[0].length, input->arg0)) {
+        session->control_rejected++;
+    }
+    session_transfer_receive_bulk(session, data, valid, (uint32_t)blocks, (uint32_t)block_bytes,
+                                  (uint32_t)input->value);
+    if (parts > (announced ? 1u : 0u) &&
+        !receive_message(session, tail[parts - 1u].data, tail[parts - 1u].length, input->arg0)) {
+        session->control_rejected++;
+    }
     if (listened) {
         session_transfer_replan(session);
     }

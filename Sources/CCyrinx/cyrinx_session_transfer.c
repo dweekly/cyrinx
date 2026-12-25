@@ -911,7 +911,7 @@ static void fill(uint8_t *out, uint32_t length, uint32_t seed) {
     }
 }
 
-static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t *transfer) {
+static void write_announce(const cyrinx_session_engine_t *session, const transfer_t *transfer, uint8_t *out) {
     session_announce_t announce;
     memset(&announce, 0, sizeof(announce));
     announce.association = session->conn.association;
@@ -920,6 +920,10 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
     announce.length = transfer->length;
     announce.segment_bytes = (uint8_t)transfer->segment_bytes;
     memcpy(announce.digest, transfer->digest, 4);
+    session_announce_encode(&announce, (uint16_t)session->service_id, out);
+}
+
+static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t *transfer) {
     session_begin_tx(session);
     session->tx_kind = SESSION_TX_TRANSFER;
     session->msg.tx_transfer = transfer->id;
@@ -929,7 +933,7 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
                      session_start_by(session, session->control_airtime_ticks));
     effect->length = SESSION_WIRE_ANNOUNCE_SIZE;
     effect->control_class = CYRINX_CONTROL_CLASS_BEACON;
-    session_announce_encode(&announce, (uint16_t)session->service_id, effect->control);
+    write_announce(session, transfer, effect->control);
 }
 
 /* Whether the next frame is a short one: what is planned fits in one of them, or in two while the turn has
@@ -951,18 +955,80 @@ static bool short_frame(cyrinx_session_engine_t *session, const transfer_t *tran
     return planned != 0 && !msg->short_lost && bit_count(msg->plan) <= shorts * session->short_blocks;
 }
 
+/* The kind of the next bulk frame, for a turn with room for `frames` of them, and its blocks. */
+typedef struct frame_shape {
+    bool is_short;
+    bool is_sturdy;
+    uint32_t capacity;
+} frame_shape_t;
+
+static frame_shape_t next_frame(cyrinx_session_engine_t *session, const transfer_t *transfer,
+                                uint64_t frames) {
+    frame_shape_t shape = {short_frame(session, transfer, frames), false, 0};
+    shape.is_sturdy = !shape.is_short && sends_sturdy(session, transfer) &&
+                      (session->msg.sturdy || bit_count(session->msg.plan) <= session->sturdy_blocks);
+    shape.capacity = shape.is_short    ? session->short_blocks
+                     : shape.is_sturdy ? session->sturdy_blocks
+                                       : transfer->blocks_per_frame;
+    return shape;
+}
+
+/* Whether the padding after the message's last segment holds `count` messages, for a peer that reads them
+ * there. Only in a message's first round: a peer that turns out not to reads the next one as before. */
+static bool tail_holds(const cyrinx_session_engine_t *session, const transfer_t *transfer, uint32_t count) {
+    const uint32_t last = segment_length(transfer->length, transfer->segment_bytes, transfer->segments - 1u);
+    return session->conn.peer_reads_short && transfer->rounds == 1u && !transfer->text &&
+           transfer->segment_bytes - last >= SESSION_WIRE_TAIL(count);
+}
+
+/* Whether the announcement can go in the data frame: it carries the message whole. */
+static bool announces_itself(cyrinx_session_engine_t *session, const transfer_t *transfer, uint64_t frames) {
+    const uint32_t planned = bit_count(session->msg.plan);
+    return frames > 0 && planned == transfer->segments && tail_holds(session, transfer, 1u) &&
+           planned <= next_frame(session, transfer, frames).capacity;
+}
+
+/* Write what goes with the message's last segment, if that is the last of the `blocks` written: see
+ * transmit_frame. True when the turn changes with this frame. */
+static bool transmit_tail(cyrinx_session_engine_t *session, const transfer_t *transfer, uint8_t *frame,
+                          uint32_t blocks, bool announce) {
+    session_messages_t *msg = &session->msg;
+    uint8_t announcement[SESSION_WIRE_ANNOUNCE_SIZE];
+    uint8_t turn[SESSION_WIRE_CONNECTION_SIZE];
+    session_part_t parts[SESSION_TAIL_PARTS];
+    uint32_t count = 0;
+    if (announce) {
+        write_announce(session, transfer, announcement);
+        parts[count++] = (session_part_t){announcement, sizeof(announcement)};
+    }
+    /* No best-effort message could follow at once, as it could follow no reliable one. */
+    const bool ends = bit_get(msg->flight, transfer->segments - 1u) && plan_empty(msg) && !msg->refill &&
+                      ((transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0 || open_outbound(session) == 1u);
+    const bool turned =
+        ends && tail_holds(session, transfer, count + 1u) && session_connection_pass_turn(session, turn);
+    if (turned) {
+        parts[count++] = (session_part_t){turn, sizeof(turn)};
+    }
+    if (count > 0) {
+        session_tail_encode(parts, count, frame + (size_t)(blocks - 1u) * transfer->block_bytes,
+                            transfer->block_bytes);
+    }
+    return turned;
+}
+
 /* One bulk frame: the lowest planned segments, one per block, padded to the
  * profile's frame capacity with copies of them. The bytes are copied into the
  * frame buffer now, so cancelling the message cannot change a frame on the air.
- * The turn has room for `frames`, this one included. */
-static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer, uint64_t frames) {
+ * The turn has room for `frames`, this one included. After the message's last
+ * segment go its announcement, if `announce`, and the change of turn, if nothing
+ * else is left to send. */
+static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer, uint64_t frames,
+                           bool announce) {
     session_messages_t *msg = &session->msg;
-    const bool is_short = short_frame(session, transfer, frames);
-    const bool is_sturdy = !is_short && sends_sturdy(session, transfer) &&
-                           (msg->sturdy || bit_count(msg->plan) <= session->sturdy_blocks);
-    const uint32_t capacity = is_short    ? session->short_blocks
-                              : is_sturdy ? session->sturdy_blocks
-                                          : transfer->blocks_per_frame;
+    const frame_shape_t shape = next_frame(session, transfer, frames);
+    const bool is_short = shape.is_short;
+    const bool is_sturdy = shape.is_sturdy;
+    const uint32_t capacity = shape.capacity;
     msg->short_sent = msg->short_sent || is_short;
     msg->own_flight = !is_short && !is_sturdy && sends_sturdy(session, transfer);
     const uint8_t *message = outbound_bytes(session, transfer->slot);
@@ -984,6 +1050,7 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
              ((uint32_t)transfer->message_id << 16) ^ index ^ session->conn.association);
         block++;
     }
+    const bool turned = transmit_tail(session, transfer, frame, block, announce);
     /* The frame lasts as long however few blocks it needs, so the rest of it carries them again: a
      * receiver that loses one copy may have another. The caller planned at least one segment. */
     for (const size_t cycle = (size_t)block * transfer->block_bytes; block < capacity; block++) {
@@ -997,7 +1064,7 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     msg->turn_frames++;
     msg->announce_only = false; /* an acknowledgement from here on is for the next round */
     session_begin_tx(session);
-    session->tx_kind = SESSION_TX_TRANSFER;
+    session->tx_kind = turned ? SESSION_TX_BUNDLE : SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
                      session_start_by(session, session->bulk_airtime_ticks));
@@ -1280,7 +1347,14 @@ bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_
     if (!msg->planned || transfer == NULL || terminal(transfer)) {
         return false;
     }
-    if (msg->announce_due) {
+    uint64_t slots = plan_budget(session) / session->bulk_airtime_ticks;
+    const uint64_t left = session->frames_per_turn - msg->turn_frames;
+    slots = slots < left ? slots : left;
+    const bool announce = msg->announce_due && !msg->refill && budget >= session->bulk_airtime_ticks &&
+                          announces_itself(session, transfer, slots);
+    if (announce) {
+        msg->announce_due = false;
+    } else if (msg->announce_due) {
         if (budget < session->control_airtime_ticks) {
             return false;
         }
@@ -1293,9 +1367,6 @@ bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_
     if (transfer->text) {
         return transmit_planned_text(session, budget);
     }
-    uint64_t slots = plan_budget(session) / session->bulk_airtime_ticks;
-    uint64_t left = session->frames_per_turn - msg->turn_frames;
-    slots = slots < left ? slots : left;
     if (msg->refill && slots > 0) {
         /* The acknowledgement this round asks for came while the announcement
          * was on the air: what it names as missing goes out now, in the
@@ -1319,7 +1390,7 @@ bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_
     }
     msg->turn_traffic = true;
     msg->turn_bulk = true;
-    transmit_frame(session, transfer, slots);
+    transmit_frame(session, transfer, slots, announce);
     return true;
 }
 

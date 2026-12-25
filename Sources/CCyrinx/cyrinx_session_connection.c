@@ -1087,6 +1087,18 @@ static bool transmit_bundle(cyrinx_session_engine_t *session, uint64_t budget) {
     return true;
 }
 
+bool session_connection_pass_turn(cyrinx_session_engine_t *session, uint8_t *out) {
+    session_connection_t *conn = &session->conn;
+    const bool initiator = conn->role == CYRINX_SESSION_ROLE_INITIATOR;
+    if (conn->close_pending || conn->spoke_up || (initiator && !number_ready(session))) {
+        return false; /* spoke_up: nothing was lent, so nothing goes back */
+    }
+    conn->data_turn = initiator; /* a message goes out in it */
+    const uint8_t arg = initiator ? lend_turn(session) : hand_back(session);
+    write_turn(session, initiator ? SESSION_WIRE_GRANT : SESSION_WIRE_RETURN, arg, conn->turn_sequence, out);
+    return true;
+}
+
 /* Initiator, in its turn: until when it sends nothing. */
 uint64_t session_connection_held_until(const session_connection_t *conn) {
     return conn->expect_until > conn->hold_until ? conn->expect_until : conn->hold_until;
@@ -1146,7 +1158,7 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && session_transfer_transmit(session, UINT64_MAX)) {
         /* Messages go first in our turn; then the peer gets a full turn at
          * once, to answer or to send its own. */
-        conn->data_turn = true;
+        conn->data_turn = conn->turn == CYRINX_SESSION_TURN_LOCAL; /* or it went along with them */
         return;
     }
     if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&

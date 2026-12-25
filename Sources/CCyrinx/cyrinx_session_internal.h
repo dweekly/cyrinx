@@ -491,6 +491,10 @@ void session_transfer_turn_renewed(cyrinx_session_engine_t *session);
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
 /* The head's rounds are spent and its peer is owed one more turn for a late
  * receipt: the initiator lends it in full. */
+/* A bulk frame that ends this turn hands it over itself: write the grant or the return to `out`
+ * (SESSION_WIRE_CONNECTION_SIZE bytes). False, with nothing written, when the turn stays. The frame then goes
+ * out as SESSION_TX_BUNDLE. */
+bool session_connection_pass_turn(cyrinx_session_engine_t *session, uint8_t *out);
 /* The part of a bundle that belongs to messages, chosen without side effects:
  * an acknowledgement, a short text, or both. `ends` says that the turn has
  * nothing more to carry after them, so its hand-over may go in the same frame.

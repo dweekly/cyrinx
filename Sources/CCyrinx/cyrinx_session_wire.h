@@ -25,6 +25,7 @@
 #define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame: earlier senders (C3-19) */
 #define SESSION_WIRE_TEXT 11u    /* a short message whole, with its announcement */
 #define SESSION_WIRE_BUNDLE 12u  /* two or three of ACK, TEXT and GRANT or RETURN in one frame */
+#define SESSION_WIRE_LAST 13u    /* header of a data block with an ANNOUNCE, a GRANT or a RETURN at its end */
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 #define SESSION_WIRE_ASSOC_SECURITY 0x80u
@@ -180,6 +181,14 @@ bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, s
  * it exactly. Each message still has to pass its own decoder. */
 uint32_t session_bundle_decode(const uint8_t *data, size_t length,
                                session_part_t parts[SESSION_BUNDLE_PARTS]);
+/* The messages at the end of a data block: an ANNOUNCE, a GRANT or RETURN, or both in this order. Their
+ * lengths, bytes and total take the block's last SESSION_WIRE_TAIL(count) bytes. Encoding also marks the
+ * block's header; decoding returns 0 for a block without them. */
+#define SESSION_TAIL_PARTS 2u
+#define SESSION_WIRE_TAIL(count) (1u + (count) * (1u + SESSION_WIRE_CONNECTION_SIZE))
+void session_tail_encode(const session_part_t *parts, uint32_t count, uint8_t *block, uint32_t block_bytes);
+uint32_t session_tail_decode(const uint8_t *block, uint32_t block_bytes,
+                             session_part_t parts[SESSION_TAIL_PARTS]);
 /* Write SESSION_WIRE_ACK_OVERHEAD + bitmap_bytes bytes; returns that length. */
 size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out);
 bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out);
