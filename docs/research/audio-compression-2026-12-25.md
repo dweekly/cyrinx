@@ -25,7 +25,7 @@ better: profile 14 got through 23 of 24 rooms there, and 16 or 17 at 96.
 
 ## What was done
 
-[`scratch/sim/audio_compression.py`](../../scratch/sim/audio_compression.py) encodes a message, optionally sends it through a room,
+[`scratch/sim/compression.py`](../../scratch/sim/compression.py) encodes a message, optionally sends it through a room,
 compresses and decompresses it, and decodes it with the C core at commit `e2ef5cd`. All audio is mono at
 48 kHz. "Clean" is the bare signal with half a second of silence each side. The rooms are numbers 300 to 323
 of the [simulated rooms](simulated-rooms-2026-12-24.md), not used for tuning anything: one still microphone,
@@ -92,8 +92,8 @@ in a room. That is the likely reason, not a tested one.
 
 ```sh
 .venv/bin/pip install ggwave   # optional
-.venv/bin/python scratch/sim/audio_compression.py run /tmp/codecs.jsonl --payloads 5 --rooms 24
-.venv/bin/python scratch/sim/audio_compression.py report /tmp/codecs.jsonl
+.venv/bin/python scratch/sim/compression.py run /tmp/codecs.jsonl --payloads 5 --rooms 24
+.venv/bin/python scratch/sim/compression.py report /tmp/codecs.jsonl
 ```
 
 The rows are in `scratch/sim/results/codecs.jsonl.gz`. All signals together take about half an hour on four

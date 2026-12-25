@@ -32,7 +32,7 @@ What it found on 2026-12-24 is in the write-ups on
 | `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices`, `mics`, `held`, `speaker` and `length`, and their tables |
 | `conversation.py` | Two phones holding a conversation in a random room, and its tables |
 | `compare.py` | Decodes the same simulated sound with two versions of the receiver, with and without a loud burst |
-| `audio_compression.py` | Compresses each signal as MP3, AAC or Opus, clean or after a room, and decodes it; compares ggwave. Needs ffmpeg ([results](../../docs/research/audio-compression-2026-12-25.md)) |
+| `compression.py` | Compresses each signal as MP3, AAC or Opus, clean or after a room, and decodes it; compares ggwave. Needs ffmpeg ([results](../../docs/research/audio-compression-2026-12-25.md)) |
 | `packages.py` | Sends messages with aicodix/modem, Quiet, minimodem, amodem, ggwave and Cyrinx through the same rooms ([results](../../docs/research/open-source-modems-2026-12-25.md)) |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |

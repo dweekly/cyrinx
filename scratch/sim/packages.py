@@ -1,4 +1,4 @@
-"""Other open source sound modems through the same rooms and compression as audio_compression.py. SIMULATED: no sound.
+"""Other open source sound modems through the same rooms and compression as compression.py. SIMULATED: no sound.
 
     .venv/bin/python scratch/sim/packages.py run /tmp/packages.jsonl [--signals x,y] [--rooms 24] [--payloads 3]
     .venv/bin/python scratch/sim/packages.py report /tmp/packages.jsonl
@@ -25,7 +25,7 @@ import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import audio_compression as codecs
+import compression as codecs
 import numpy as np
 import rooms
 from core import core

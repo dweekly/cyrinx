@@ -5,8 +5,8 @@ decompressed by ffmpeg, and decoded by the C core from this checkout. The questi
 could be left inside an ordinary recording and read later from a compressed copy. Every condition is
 also run uncompressed ("none"), so a loss can be blamed on the compression or on the room.
 
-    .venv/bin/python scratch/sim/audio_compression.py run /tmp/codecs.jsonl [--rooms 12] [--payloads 4] [--signals p14,c16]
-    .venv/bin/python scratch/sim/audio_compression.py report /tmp/codecs.jsonl
+    .venv/bin/python scratch/sim/compression.py run /tmp/codecs.jsonl [--rooms 12] [--payloads 4] [--signals p14,c16]
+    .venv/bin/python scratch/sim/compression.py report /tmp/codecs.jsonl
 
 Needs ffmpeg with libmp3lame and libopus. ggwave (`pip install ggwave`) is compared if it is installed.
 """
