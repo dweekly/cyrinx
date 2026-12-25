@@ -266,6 +266,9 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   — whether each signal can still be read after MP3, AAC or Opus compression, clean and in 24 simulated
   rooms, compared with ggwave (fresh as of 2026-12-25; revisit when a signal is recorded by a real phone
   or camera, or a signal changes).
+- [docs/research/side-by-side-garage-2026-12-25.md](docs/research/side-by-side-garage-2026-12-25.md)
+  — Cyrinx, ggwave and aicodix/modem in real sound between two still phones in one garage, alone, under
+  speech or music, and after compressing the recordings (fresh as of 2026-12-25; revisit when a signal or phone changes, or in another room).
 - [docs/research/open-source-modems-2026-12-25.md](docs/research/open-source-modems-2026-12-25.md)
   — Cyrinx, ggwave, aicodix/modem, Quiet, minimodem and amodem in the same 24 simulated rooms; simulated
   numbers only (fresh as of 2026-12-25; revisit when a package or a signal changes, or when they are

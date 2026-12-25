@@ -903,8 +903,9 @@ static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t 
 }
 
 /* The channels in `usable` once more, after every class has failed: soft bits that allow for a device moving
- * fast, one set for all classes, and one decision for each. Returns the path, or 0, and sets *index to the
- * class that decoded. */
+ * fast, one set for all classes, and one decision for each. With two channels that is done on their sum and
+ * then on each alone, since a knock on one can spoil the sum. Returns the path, or 0, and sets *index to
+ * the class that decoded. */
 static uint32_t rescue_compact(cyrinx_control_rx_t *rx, uint32_t usable, uint32_t *index,
                                decode_result_t *out) {
     memset(out, 0, sizeof *out);
@@ -914,23 +915,32 @@ static uint32_t rescue_compact(cyrinx_control_rx_t *rx, uint32_t usable, uint32_
         const uint32_t n = compact_data_symbols(class_slot(rx->geometry, rx->class_id[k]));
         symbols = n > symbols ? n : symbols;
     }
-    memset(w->combined, 0, sizeof w->combined);
+    memset(w->llr, 0, sizeof w->llr);
     for (uint32_t c = 0; c < rx->channels; ++c) {
         const float *frame = rx->history[c] + (rx->start[c] - rx->hist_base);
         if ((usable & (1u << c)) != 0 &&
-            compact_rescue_bits(w, rx->compact_rfft, frame, symbols, w->combined)) {
+            compact_rescue_bits(w, rx->compact_rfft, frame, symbols, w->llr[c])) {
             read |= 1u << c;
         }
     }
-    for (uint32_t k = 0; read != 0 && k < rx->class_count; ++k) {
-        rx->decode_attempts++;
-        if (compact_decide(w->combined, class_slot(rx->geometry, rx->class_id[k]), out->payload,
-                           &out->payload_len)) {
-            out->effective_snr_db = compact_effective_snr_db(w, usable); /* measured by decode_compact */
-            *index = k;
-            return read == 3u   ? CYRINX_CONTROL_RX_PATH_COMBINED
-                   : read == 1u ? CYRINX_CONTROL_RX_PATH_CHANNEL0
-                                : CYRINX_CONTROL_RX_PATH_CHANNEL1;
+    for (uint32_t i = 0; read == 3u && i < COMPACT_MAX_LLR; ++i) {
+        w->combined[i] = w->llr[0][i] + w->llr[1][i];
+    }
+    const struct {
+        const double *llr;
+        uint32_t needs, path;
+    } ways[] = {{w->combined, 3u, CYRINX_CONTROL_RX_PATH_COMBINED},
+                {w->llr[0], 1u, CYRINX_CONTROL_RX_PATH_CHANNEL0},
+                {w->llr[1], 2u, CYRINX_CONTROL_RX_PATH_CHANNEL1}};
+    for (uint32_t i = 0; i < 3; ++i) {
+        for (uint32_t k = 0; (read & ways[i].needs) == ways[i].needs && k < rx->class_count; ++k) {
+            rx->decode_attempts++;
+            if (compact_decide(ways[i].llr, class_slot(rx->geometry, rx->class_id[k]), out->payload,
+                               &out->payload_len)) {
+                out->effective_snr_db = compact_effective_snr_db(w, usable); /* measured by decode_compact */
+                *index = k;
+                return ways[i].path;
+            }
         }
     }
     return 0;

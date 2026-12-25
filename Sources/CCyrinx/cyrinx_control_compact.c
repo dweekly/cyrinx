@@ -44,11 +44,14 @@ enum {
 #define NOISE_FLOOR_RATIO 0.0031622776601683794
 
 /* For the second attempt at a frame. Delays are in samples after the located start; echoes are looked for
- * from RESCUE_EARLY before it to RESCUE_LATE after, and noise where no sound can arrive. */
+ * from RESCUE_EARLY before it to RESCUE_LATE after, and noise where little sound can arrive. */
 enum {
-    RESCUE_EARLY = 64,
+    RESCUE_EARLY = 400, /* 8.3 ms: the start can be timed by an echo louder than the direct sound */
     RESCUE_LATE = 3584,
-    RESCUE_NOISE = 450, /* noise is measured from this long before the start to RESCUE_EARLY before it */
+    /* Noise is measured from RESCUE_NOISE to RESCUE_QUIET before the start. An early direct sound falls in
+     * there on few delays, and the median passes over them. */
+    RESCUE_NOISE = 500,
+    RESCUE_QUIET = 64,
     RESCUE_SMOOTH = 129 /* carriers averaged for the smooth response */
 };
 #define MEDIAN_OF_TWO 0.839 /* median over mean of the average of two noise powers */
@@ -646,8 +649,8 @@ static double delay_profile(compact_work_t *w, cyrinx_rfft_plan *plan) {
             r->profile[d] += (re * re + im * im) / (2.0 * (double)COMPACT_FFT * (double)COMPACT_CARRIERS);
         }
     }
-    double quiet[RESCUE_NOISE - RESCUE_EARLY];
-    const uint32_t count = RESCUE_NOISE - RESCUE_EARLY;
+    double quiet[RESCUE_NOISE - RESCUE_QUIET];
+    const uint32_t count = RESCUE_NOISE - RESCUE_QUIET;
     memcpy(quiet, r->profile + COMPACT_FFT - RESCUE_NOISE, sizeof quiet);
     qsort(quiet, count, sizeof quiet[0], by_value);
     const double noise = 0.5 * (quiet[count / 2 - 1] + quiet[count / 2]) / MEDIAN_OF_TWO;

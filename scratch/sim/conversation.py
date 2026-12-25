@@ -410,10 +410,12 @@ def open_core(path):
 
 def one(job):
     seed, hold, made_by = job
-    names = ("sound", "texts", "sizes", "pause", "decode", "knocks")
-    sound, texts, sizes, pause, decode, knocks = (made_by[k] for k in names)
+    names = ("sound", "texts", "sizes", "pause", "decode", "knocks", "noise")
+    sound, texts, sizes, pause, decode, knocks, noise = (made_by[k] for k in names)
     motion, speed, mics = HOLDS[hold]
     room = replace(room_for(seed), motion=motion, speed=speed, mics=mics, both=hold.startswith("both"))
+    if noise is not None:
+        room = replace(room, snr_db=noise)
     settings = {} if sound == 14 else dict(tx_profile_id=sound, rx_profile_id=sound)
     result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode, knocks)
     return dict(evidence_class=EVIDENCE, seed=seed, hold=hold, made_by=made_by, room=room.describe(),
@@ -432,7 +434,7 @@ def code_version(source):
 def run(args):
     done = set()
     made_by = dict(core=args.commit or "checkout", sound=args.sound, texts=args.texts, sizes=list(args.sizes),
-                   pause=list(args.pause), decode=args.decode, knocks=args.knocks)
+                   pause=list(args.pause), decode=args.decode, knocks=args.knocks, noise=args.noise)
     with tempfile.TemporaryDirectory(prefix="cyrinx-conversation-") as folder:
         source = at_commit(args.commit, folder) if args.commit else CORE
         made_by["code"] = code_version(source)
@@ -513,6 +515,8 @@ def main():
     parser.add_argument("--decode", type=float, default=0.0, help="seconds a phone needs to decode a data frame")
     parser.add_argument("--knocks", type=float, default=0.0,
                         help="seconds between sudden loud sounds on average, 0 for none")
+    parser.add_argument("--noise", type=float, metavar="DB",
+                        help="how far the steady noise lies below a data frame; without it each room has its own")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
     if args.what == "run":
