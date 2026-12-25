@@ -1,0 +1,87 @@
+# The checks that read the repository's text: claims in the documents, format, lint, shared state and the
+# API inventory. They run on every pull request, also one that changes only documents, for which
+# linux-gates.yml does not start its six other machines. That file explains the tools, the caches and why
+# running for forks is safe.
+name: static-gates
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # As in linux-gates.yml.
+  group: >-
+    static-gates-${{ github.event.pull_request.number
+    || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PIP_NO_CACHE_DIR: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  static:
+    name: Claims, format, lint, API inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the Swift toolchain's archive (checked against its pin before use)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/downloads
+          key: cyrinx-swift-${{ runner.arch }}-${{ hashFiles('scripts/ci/toolchain.sh') }}
+      - name: Restore the built swift-format
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cyrinx-ci/built
+          key: cyrinx-swift-format-${{ hashFiles('scripts/ci/toolchain.sh', 'scripts/ci/*.Package.resolved') }}
+          # An older cache still holds the built swift-format, which toolchain.sh uses only if all it
+          # was built from is unchanged.
+          restore-keys: cyrinx-swift-format-
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift static
+      - name: Create the Python environment
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements.txt
+      - name: Report tool versions
+        run: |
+          uname -srm
+          scripts/ci/toolchain.sh versions swift static
+          .venv/bin/python --version
+          .venv/bin/clang-format --version
+          echo "PATH=$PATH"
+      - name: Claims gate negative fixtures
+        run: scripts/ci/step.sh claims-self-test ./scripts/check-claims.sh --self-test
+      - name: Claims gate
+        run: scripts/ci/step.sh claims ./scripts/check-claims.sh
+      - name: Format and vendored-source integrity
+        run: PATH="$PWD/.venv/bin:$PATH" scripts/ci/step.sh format ./scripts/format-check.sh
+      - name: No memory shared by every caller of the C core
+        run: scripts/ci/step.sh shared-state ./scripts/check-shared-state.sh
+      - name: SwiftLint baseline and ShellCheck
+        run: scripts/ci/step.sh lint ./scripts/lint.sh
+      - name: API inventory checker tests and structure
+        run: |
+          scripts/ci/step.sh api-inventory-tests ./scripts/check-api-inventory.sh --test
+          scripts/ci/step.sh api-inventory-test-results .venv/bin/python scripts/ci/check-test-results.py \
+            unittest-log artifacts/ci-logs/api-inventory-tests.log
+          scripts/ci/step.sh api-inventory-structure ./scripts/check-api-inventory.sh --structural-only
+      - name: Skipped-test detector negative controls
+        run: scripts/ci/step.sh test-results-self-test .venv/bin/python scripts/ci/check-test-results.py --self-test
+      - name: Keep logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-logs
+          path: artifacts/ci-logs/
+          retention-days: 14

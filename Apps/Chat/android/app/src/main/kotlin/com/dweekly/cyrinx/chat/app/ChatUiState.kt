@@ -128,6 +128,9 @@ data class ChatUiState(
     val budgetObserved: Boolean = false,
     /** Live mode (`chat.simulated false`): the live link, not the simulated pair. */
     val liveTransport: Boolean = false,
+    /** Live mode before the microphone and speaker are open: nothing is heard yet. An earlier session may
+     * still be using them. */
+    val gettingReady: Boolean = false,
     /** Pictures of this conversation, sent and received, in the order they appeared; not part of
      * [messages] because one picture is many messages. See [ChatPictures]. */
     val pictureRows: List<ChatPictureExchange.Row> = emptyList(),
@@ -149,6 +152,7 @@ data class ChatUiState(
             when {
                 !liveTransport -> "Searching for nearby peers…"
                 liveEnded -> "This session has ended. Go back to start a new one."
+                gettingReady -> "Getting ready…"
                 else -> "Listening for a nearby device. It connects by itself, usually within half a minute."
             }
 

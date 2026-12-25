@@ -98,15 +98,17 @@ struct CyrinxLinkCarrierTests {
     /// to the start of its sixth. From the fifth on it hears `sound` instead, whose first sample
     /// arrives with the fifth's own.
     static func sixthAfterFifth(
-        delayMs: Int, sound: [Float], configure: (inout cyrinx_link_config_t) -> Void
+        delayMs: Int, sound: [Float], seconds: Int = 12, gapAtMs: Int? = nil,
+        configure: (inout cyrinx_link_config_t) -> Void
     ) throws -> Int {
         let end = try link(seed: 5, configure: configure)
         let delay = delayMs * 48
-        let starts = run(end, seconds: 12) { index, starts in
+        let starts = run(end, seconds: seconds) { index, starts in
             guard starts.count >= 5, index >= starts[4] + delay else {
                 return index >= delay ? 0.4 * end.rendered[index - delay] : 0
             }
             let at = index - starts[4] - delay
+            if at == gapAtMs.map({ $0 * 48 }) { _ = cyrinx_link_declare_gap(end.link, 0) }
             return at < sound.count ? 0.4 * sound[at] : 0
         }
         try #require(starts.count >= 6)
@@ -117,6 +119,15 @@ struct CyrinxLinkCarrierTests {
         try #require(Control.encode(CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass, [1, 2, 3, 4]))
     }
 
+    /// The start of a sound under noise six times as strong: a receiver only just finds it.
+    static func faintChirp(_ sound: [Float]) -> [Float] {
+        let chirp = sound.prefix(4_096)
+        let power = chirp.reduce(0) { $0 + $1 * $1 } / Float(chirp.count)
+        let noise = 6 * power.squareRoot()
+        var random = Control.Random(state: 11)
+        return chirp.map { 0.2 * ($0 + noise * Float(random.gaussian())) }
+    }
+
     static func silence(ms: Int) -> [Float] { [Float](repeating: 0, count: ms * 48) }
 
     @Test("Another device that starts soon after this one is not taken for its own late sound")
@@ -125,6 +136,51 @@ struct CyrinxLinkCarrierTests {
         let gap = try Self.sixthAfterFifth(
             delayMs: 200, sound: Self.silence(ms: 280) + beacon, configure: Self.busyCompact)
         #expect(gap >= 200 + 280 + 640)
+    }
+
+    /// Soon after the other device's sound comes what a receiver takes for the start of another: an echo
+    /// of its end. Nobody who heard it begins so soon. What begins 160 ms later is a new sound.
+    @Test("A faint echo of the end of another device's sound does not hold the channel")
+    func theTailOfAPeerHoldsNothing() throws {
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        func gap(chirpAfterMs: Int?, faint: Bool = true) throws -> Int {
+            let start = faint ? Self.faintChirp(beacon) : Array(beacon.prefix(6_144))
+            let chirp = chirpAfterMs.map { Self.silence(ms: $0) + start } ?? []
+            return try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 280) + beacon + chirp, configure: Self.busyCompact)
+        }
+        let quiet = try gap(chirpAfterMs: nil)
+        for afterMs in [20, 60, 133] {
+            #expect(try gap(chirpAfterMs: afterMs) <= quiet + 100, "\(afterMs) ms")
+        }
+        #expect(try gap(chirpAfterMs: 160) > quiet + 400)
+        #expect(try gap(chirpAfterMs: 60, faint: false) > quiet + 400, "a device that has not heard it")
+    }
+
+    /// Sensed late, a sound was thought to last for longer than it did: up to 0.15 s here. An answer comes
+    /// 250 ms (the way of the sound) and 150 ms (the guard) after a sound, and a little more to read it.
+    @Test("Once a frame has been read, only the guard after it is left of the time it was given")
+    func aFrameThatWasReadHoldsNoLonger() throws {
+        var options = LinkVirtualChannel.Options()
+        (options.delay, options.selfDelay) = (12_000, 12_000)
+        let pair = try makeLinkPair(
+            seed: 3, options: options, configureA: ControlSound.byDefault.apply,
+            configureB: ControlSound.byDefault.apply)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 30) { pair.a.isConnected && pair.b.isConnected })
+        for turn in 0..<12 {
+            let end = turn % 2 == 0 ? pair.a : pair.b
+            end.send([UInt8](repeating: 7, count: 30 + 12 * turn))
+            let confirmed = pair.run(seconds: 30) {
+                end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > turn / 2
+            }
+            #expect(confirmed)
+        }
+        let sounds = pair.sounds
+        let answers = zip(sounds, sounds.dropFirst()).filter { $0.end != $1.end }
+        let delays = answers.map { ($1.from - $0.to) / 48 }
+        #expect(delays.count > 20 && delays.allSatisfy { $0 < 560 }, "\(delays)")
     }
 
     /// So close together that the start cannot tell them apart, but the other one lasts longer.
@@ -152,6 +208,51 @@ struct CyrinxLinkCarrierTests {
             $0.beacon_jitter_ticks = 150
         }
         #expect(gap >= 490 + 650 + 3_900)
+    }
+
+    /// A third device sends a long data frame, and in the middle of it a louder short sound can be read.
+    @Test("Reading one device's frame does not end the hold for another device's longer sound")
+    func aFrameReadInsideALongerSoundReleasesNothing() throws {
+        let sender = try Self.link(seed: 9) { _ in }
+        let first = try #require(Self.run(sender, seconds: 8) { _, _ in 0 }.first)
+        let data = sender.rendered[first..<(first + 3_900 * 48)].map { 0.1 * $0 }
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        for beaconMs in [600, 1_000, 1_800] {
+            var sound = Self.silence(ms: 900) + data
+            for (index, value) in beacon.enumerated() { sound[(900 + beaconMs) * 48 + index] += value }
+            let gap = try Self.sixthAfterFifth(delayMs: 200, sound: sound, seconds: 30) {
+                Self.busyCompact(&$0)
+                $0.beacon_interval_ticks = 1_000
+                $0.beacon_jitter_ticks = 250
+            }
+            #expect(gap >= 200 + 900 + 3_900, "\(beaconMs) ms")
+        }
+    }
+
+    /// Something like the start of a data sound, then a real one before the first could have ended. The
+    /// receiver tries the first as a short and as a long sound, in vain, while the real one is still on. With
+    /// `cut`, some of the real one is missing from the recording: it can't be read, but is still on.
+    @Test("A false start does not hide the real sound that begins after it", arguments: [false, true])
+    func aFalseStartHidesNothing(cut: Bool) throws {
+        let long: UInt32 = 14
+        let sender = try LinkEndpoint(name: "sender") {
+            liveLinkConfig(&$0, seed: 9, txProfile: long, rxProfile: long)
+        }
+        let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
+        let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
+        for laterMs in [1_000, 2_000, 3_000] {
+            let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
+            let gap = try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 40,
+                gapAtMs: cut ? 900 + laterMs + 2_500 : nil
+            ) {
+                Self.busyCompact(&$0)
+                ($0.tx_profile_id, $0.rx_profile_id) = (long, long)
+                $0.beacon_interval_ticks = 1_000
+                $0.beacon_jitter_ticks = 250
+            }
+            #expect(gap >= 200 + 900 + laterMs + 4_224, "\(laterMs) ms later")
+        }
     }
 
     /// Two receive formats, and the delay is not known yet. With these seeds the first beacon after the

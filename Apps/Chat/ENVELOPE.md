@@ -431,9 +431,9 @@ still sees "Delivered", because the receipt covers bytes, not understanding.
 
 ## 12. Picture part body (`kind` `0x03`)
 
-In plain English: a picture is too long for one message, so it goes as a few
-large pieces, in order. Each piece says which picture it belongs to and where it
-goes, so a transfer can stop and go on later.
+In plain English: a picture goes as one large piece, or as a few in order. Each piece
+says which picture it belongs to and where it goes, so a transfer can stop and go on
+later.
 
 All integers are big-endian.
 
@@ -454,10 +454,12 @@ not the picture's last, which limits a picture to 64 parts.
 
 **How much goes in one part.** The link sends up to four sound frames before the
 other device answers, and all four belong to one message. A part that fills a turn
-exactly wastes nothing: 10,817 bytes from a phone and 20,737 from a Mac. Small
-parts are slow. In simulation, 32,400 bytes from phone to phone took 61 seconds as
-three parts and 87 as twelve. Half a turn from a phone, two of its frames, holds
-5,361 bytes: that is the sample's "small" picture.
+exactly wastes nothing: 10,817 bytes from a phone. A Mac's sound frame holds more,
+and the sample puts up to three of them in a part, 31,153 bytes; a fourth would not
+fit the limit of 32,000. Small parts are slow. In simulation, 32,400 bytes from phone to phone took 61 seconds as
+three parts and 87 as twelve. The sample's
+"small" picture is 5,361 bytes from a phone, which is two frames, and 10,321 from a
+Mac, which is one.
 
 **The receiver puts parts together** by sender and `pictureId`, and:
 
@@ -505,6 +507,11 @@ what its link has taken, and `complete` only with the picture's own length.
 
 - `holding` moves the sender forward or back. It goes back three times at most; at
   the fourth it gives up.
+- A receiver sends `complete` or `refused` again when its link could not deliver it,
+  also over the next connection with the same device: ten times at most, and it keeps
+  at most 16 such answers. It does not repeat `holding`, which may be out of date.
+- `complete` and `refused` also count when they are read just after the connection
+  they came over has ended.
 - With no answer 60 seconds after the last part, the sender sends that part again,
   which makes the receiver answer. After two of those it shows "Sent, not
   confirmed". A small picture sent to an app from before this kind existed ends that

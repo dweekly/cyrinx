@@ -113,7 +113,8 @@ struct ChatRootView: View {
                             UserDefaults.standard.set(choice.rawValue, forKey: ChatLiveLaunchArgs.speakersKey)
                             Task {
                                 await session.stop()
-                                self.session = nil  // the placeholder's task creates the new session
+                                // The placeholder's task creates the new session.
+                                if self.session === session { self.session = nil }
                             }
                         })
                 ) {

@@ -65,6 +65,7 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         link.run(until: at + 250) { false }
         let text = link.send(opener, [8], reliable: true)
         noise(link, opener, at: at + 600, 500)
+        noise(link, opener, at: at + 650, 100)  // over sooner: the wait stays
         link.run(until: at + 60_000) { link.settled }
         let first = try #require(link.air.frames.first { $0.start >= at })
         #expect(first.sender == opener && (at + 1_100...at + 1_102).contains(first.start))
@@ -90,6 +91,23 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         let sent = try #require(link.transfer(opener, kept.handle))
         #expect(sent.outcome == confirmed && sent.rounds == 1 && sent.message_id == id + 1)
         #expect(link.claimed[1 - opener] == [[1], [3]])
+    }
+
+    /// The turn lent does not come back. Sound begins at the very tick at which it is taken back: the
+    /// message waiting for the turn is not planned either.
+    @Test func aTurnTakenBackIntoSoundPlansNothing() throws {
+        let quiet = try quietLink()
+        let (link, opener) = (quiet.link, quiet.opener)
+        link.air.dropFrame = { from, _, _ in from == opener }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        link.air.run(until: quiet.offer + 1_500)
+        let text = link.send(opener, [5], reliable: true)
+        let due = link.nodes[opener].snapshot().turns_reclaimed
+        // Told of the sound after the latest moment for that, before its timer has run.
+        link.nodes[opener].now += 27_500
+        link.nodes[opener].receive([], airtime: 3_000)
+        #expect(link.nodes[opener].snapshot().turns_reclaimed == due + 1)
+        #expect(link.transfer(opener, text.handle)?.rounds == 0)
     }
 
     /// An outdated callback just as the sound ends: the wake-up stays, with nothing else to bring one about.
@@ -137,5 +155,50 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         let reply = try #require(air.frames.first { $0.sender == 1 && $0.start >= began && began > 0 })
         #expect((began + 740...began + 742).contains(reply.start))
         #expect((link.nodes[1].snapshot().stale_results > 0) == outdated)
+    }
+
+    /// The other side sends one text; `answer`, if any, is given to it `late` ticks after its receipt.
+    /// Returns what the frames after that receipt carry and how long after it the first one starts.
+    private func afterReceipt(_ answer: [UInt8]?, late: UInt64 = 0) throws -> (types: [[UInt8]], wait: UInt64)
+    {
+        let link = try flaggedLink(seed: 31, flags: CYRINX_SESSION_BUNDLE)
+        try #require(link.establish())
+        let first = link.send(1, [1], reliable: true).handle
+        for _ in 0..<60_000 where link.transfer(1, first)?.outcome != confirmed {
+            link.air.run(until: link.air.now + 1)
+            link.drainMailboxes()
+        }
+        try #require(link.transfer(1, first)?.outcome == confirmed)
+        let (told, before) = (link.air.now, link.air.frames.count)
+        link.air.run(until: told + late)
+        let second = answer.map { link.send(1, $0, reliable: true).handle }
+        link.run(until: told + 60_000) { link.air.frames.count > before + 1 && link.settled }
+        if let second { #expect(link.transfer(1, second)?.outcome == confirmed) }
+        let next = try #require(link.air.frames.dropFirst(before).first)
+        return (link.air.frames[before...].map(parts), next.start - told)
+    }
+
+    @Test("Where both speak up, a turn has room for a long message without asking for it")
+    func theFullLease() throws {
+        let quiet = try quietLink()
+        let (link, other) = (quiet.link, 1 - quiet.opener)
+        link.air.run(until: quiet.offer - 1)
+        let before = link.air.frames.count
+        let sent = link.send(other, [UInt8](repeating: 5, count: 2_000), reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(other, sent.handle)?.outcome == confirmed)
+        let grant = try #require(link.air.frames[before...].first { wireType($0.bytes) == 4 })
+        let answer = link.air.frames.first { $0.start > grant.start && $0.sender == other }
+        #expect(grant.bytes[1] == 96 && answer.map { parts($0) } == [7], "the announcement, no return")
+    }
+
+    @Test("A turn that comes with a receipt is kept a moment for the application's next message")
+    func theNextMessageGoesAlong() throws {
+        let idle = try afterReceipt(nil)
+        #expect(idle.types.first == [6] && idle.wait == 300)
+        for late: UInt64 in [0, 299] {
+            let next = try afterReceipt([2], late: late)
+            #expect(next.types.first == [11, 6] && next.wait == late, "\(late) ticks after the receipt")
+        }
     }
 }

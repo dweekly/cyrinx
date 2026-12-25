@@ -18,6 +18,10 @@ interface LinkPort {
 
     fun stop(): Boolean
 
+    /** Ends the connection and tells the other device, with a receipt still owed to it, at this end's next
+     * turn; the connection's closed event follows. False when the command queue was full. */
+    fun disconnect(): Boolean
+
     /** Queue a message with a receipt requested, to be sent only over [connection]. */
     fun send(payload: ByteArray, connection: Long): LinkSendResult
 
@@ -61,6 +65,9 @@ object LinkCodes {
     const val EVENT_TRANSFER = 5
     const val EVENT_COMMAND_REJECTED = 6
     const val EVENT_EVENTS_LOST = 7
+
+    /** Of a refused command: there is no such connection, or no longer. */
+    const val REASON_NOT_CONNECTED = 2
 
     const val CONNECTION_ESTABLISHING = 1
     const val CONNECTION_ACTIVE = 2
