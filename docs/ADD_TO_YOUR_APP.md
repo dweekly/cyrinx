@@ -155,9 +155,10 @@ The loop ends when the messenger has stopped, by your button, by itself, or beca
 
 **4. Look at how each message ended.** Every message that `send` accepts gets exactly one outcome:
 
-- `delivered`: the other device confirmed that it has the whole message. That does not say that its app saved
+- `delivered`: the other device confirmed that it accepted the whole message. That does not say that its app saved
   it or that anybody saw it, and a confirmation can be faked.
-- `notDelivered`: the other device does not have all of it. You can send it again.
+- `notDelivered`: delivery failed, as far as this device can tell. You can send it again, but if the connection
+  has ended, the next one may be with somebody else.
 - `unconfirmed`: it may have arrived. Sending it again could deliver it twice, so put an identifier in your
   messages if that would matter.
 - `cancelled`: it was given up before any of it was played.
