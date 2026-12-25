@@ -202,11 +202,57 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
         a.exchange.resume(a.exchange.rows[0].id)
         while a.turn(to: &b) {}
         #expect(b.exchange.rows[0].state == .received)
-        // An answer is given up; the sender's question brings it again.
+        // An answer is sent again, in case it was lost too.
         expect(b.exchange.nextMessage(personWaiting: false, nowMs: 0) != nil)
         expect(!b.exchange.accepted(messageIdHex: "n1"))
         b.exchange.eventsLost()
-        #expect(!b.exchange.isActive)
+        expect(b.turn(to: &a))
+        #expect(a.exchange.rows[0].state == .sending(.confirmed))
+    }
+
+    @Test func anAnswerOutlivesTheConnectionButOnlyForItsDevice() {
+        for lost in ["waiting", "on its way", "failed", "not decoded yet"] {
+            var (a, b) = Self.pair()
+            expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
+            if lost == "not decoded yet" {
+                var whole: ChatPictureReceiver.Assembled?
+                while whole == nil, let next = a.exchange.nextMessage(personWaiting: false, nowMs: 0) {
+                    expect(!a.exchange.accepted(messageIdHex: "m"))
+                    b.exchange.received(next.content, from: a.id, at: .init(messages: 0))
+                    expect(a.exchange.ended(messageIdHex: "m", delivered: true))
+                    whole = b.exchange.nextUndecoded()
+                }
+                b.exchange.disconnected()
+                if let whole { b.exchange.decoded(whole, shown: true) }
+            } else {
+                while a.turn(to: &b) {}
+                if lost != "waiting" {
+                    expect(b.exchange.nextMessage(personWaiting: false, nowMs: 0) != nil)
+                    expect(!b.exchange.accepted(messageIdHex: "n1"))
+                }
+                if lost == "failed" { expect(b.exchange.ended(messageIdHex: "n1", delivered: false)) }
+                b.exchange.disconnected()
+            }
+            a.exchange.disconnected()
+            #expect(!b.exchange.isActive)
+            b.exchange.connected(to: "cccccccc")
+            #expect(!b.exchange.isActive)
+            expect(b.exchange.nextMessage(personWaiting: false, nowMs: 0) == nil)
+            a.exchange.connected(to: b.id)
+            b.exchange.connected(to: a.id)
+            expect(b.turn(to: &a))
+            #expect(a.exchange.rows[0].state == .sending(.confirmed), "\(lost)")
+            #expect(!b.exchange.isActive)
+        }
+    }
+
+    @Test func anAnswerThatNeverGetsThroughIsGivenUp() {
+        var (a, b) = Self.pair()
+        expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
+        while a.turn(to: &b) {}
+        var tries = 0
+        while b.turn(to: &a, delivered: false) { tries += 1 }
+        #expect(tries == ChatPictureExchange.maxRefusals)
     }
 
     @Test func onlyConnectedSilenceCounts() {

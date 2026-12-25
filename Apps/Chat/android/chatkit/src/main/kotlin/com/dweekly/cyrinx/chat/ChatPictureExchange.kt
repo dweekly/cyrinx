@@ -59,7 +59,10 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
     private sealed class Message {
         class Part(val row: String) : Message()
 
-        class Answer(val status: ChatPictureStatus, val refusals: Int = 0) : Message()
+        /** [failures]: how often the link did not take or deliver it. */
+        class Answer(val status: ChatPictureStatus, val peerIdHex: String, val failures: Int = 0) : Message() {
+            fun isAbout(other: Answer) = status.pictureId == other.status.pictureId && peerIdHex == other.peerIdHex
+        }
     }
 
     /** A new list after every change. */
@@ -69,7 +72,8 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
     private val senders = LinkedHashMap<String, ChatPictureSender>()
     private val receiver = ChatPictureReceiver(sha256)
 
-    /** Owed to [peer], the newest last. */
+    /** Owed to the devices they name, the newest last. They outlive a connection: otherwise a picture whose
+     * last part arrived just before it broke would stay unconfirmed until its sender asks again. */
     private val answers = ArrayList<Message.Answer>()
 
     /** The peer of the connection as the exchange knows it. */
@@ -92,7 +96,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         get() =
             peer != null &&
                 (
-                    answers.isNotEmpty() ||
+                    answers.any { it.peerIdHex == peer } ||
                         senders.values.any {
                             it.state == ChatPictureSender.State.SENDING ||
                                 it.state == ChatPictureSender.State.AWAITING_CONFIRMATION
@@ -109,22 +113,25 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
 
     fun disconnected() {
         peer = null
+        (outstanding as? Message.Answer)?.let(::tryAgain)
         outstanding = null
         outstandingId = null
-        answers.clear()
         // Only silence while connected counts.
         silentSince.clear()
         senders.keys.toList().forEach { id -> change(id) { it.disconnected() } }
     }
 
     /** Some of the transport's events were lost, perhaps the end of the message on its way. Its picture
-     * waits for the person to go on; an answer is given up, because the sender asks again. */
+     * waits for the person to go on; an answer is sent again, which does no harm if it had arrived. */
     fun eventsLost() {
         val message = outstanding
         if (message == null || outstandingId == null) return
         outstanding = null
         outstandingId = null
-        if (message is Message.Part) change(message.row) { it.partEnded(delivered = false) }
+        when (message) {
+            is Message.Part -> change(message.row) { it.partEnded(delivered = false) }
+            is Message.Answer -> tryAgain(message)
+        }
     }
 
     /** Queues a picture for the peer that was connected when the person chose it. Any other peer gets it
@@ -175,8 +182,9 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         val peer = peer
         if (peer == null || outstanding != null) return null
         // Answers are short, and the other device stands still without them.
-        if (answers.isNotEmpty()) {
-            val answer = answers.removeAt(0)
+        val answer = answers.firstOrNull { it.peerIdHex == peer }
+        if (answer != null) {
+            answers.remove(answer)
             outstanding = answer
             return Outgoing(ChatContent.PictureStatus(answer.status), peer)
         }
@@ -212,12 +220,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
                     if (count < MAX_REFUSALS) it.resume()
                 }
             }
-            is Message.Answer -> {
-                val again = Message.Answer(message.status, message.refusals + 1)
-                // A newer word on the same picture replaces it.
-                val isOutdated = answers.any { it.status.pictureId == again.status.pictureId }
-                if (again.refusals < MAX_REFUSALS && !isOutdated && answers.size < MAX_ANSWERS) answers.add(0, again)
-            }
+            is Message.Answer -> tryAgain(message)
         }
     }
 
@@ -227,8 +230,10 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         if (message == null || outstandingId != messageIdHex) return false
         outstanding = null
         outstandingId = null
-        // An answer that got lost is not repeated: the sender asks again.
-        if (message is Message.Part) change(message.row) { it.partEnded(delivered) }
+        when (message) {
+            is Message.Part -> change(message.row) { it.partEnded(delivered) }
+            is Message.Answer -> if (!delivered) tryAgain(message)
+        }
         return true
     }
 
@@ -304,11 +309,18 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
     private fun incomingRowId(key: ChatPictureReceiver.Key) = "picture-in-${key.senderIdHex}-${key.pictureId.hex}"
 
     private fun owe(status: ChatPictureStatus, peerIdHex: String) {
-        if (peerIdHex != peer) return
+        val answer = Message.Answer(status, peerIdHex)
         // Only the newest word on each picture matters.
-        answers.removeAll { it.status.pictureId == status.pictureId }
-        answers += Message.Answer(status)
+        answers.removeAll { it.isAbout(answer) }
+        answers += answer
         if (answers.size > MAX_ANSWERS) answers.removeAt(0)
+    }
+
+    /** Puts an answer that did not get through first in line, unless there is newer word on its picture. */
+    private fun tryAgain(failed: Message.Answer) {
+        val answer = Message.Answer(failed.status, failed.peerIdHex, failed.failures + 1)
+        if (answer.failures >= MAX_REFUSALS || answers.size >= MAX_ANSWERS || answers.any { it.isAbout(answer) }) return
+        answers.add(0, answer)
     }
 
     private fun update(key: ChatPictureReceiver.Key, change: (Row) -> Row) {
@@ -350,7 +362,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         /** Connected silence after the last part before asking the other app again. */
         const val CONFIRMATION_TIMEOUT_MS: Long = 60_000
 
-        /** How often in a row the link may turn a message away before a picture stops by itself. */
+        /** How often in a row the link may turn a message away, or fail an answer, before it is given up. */
         const val MAX_REFUSALS: Int = 10
 
         /** Answers waiting for the link; one for each picture, oldest dropped. */

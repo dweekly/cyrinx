@@ -218,12 +218,7 @@ public final class ChatModel {
         self.transport = transport
         self.now = now
         self.canDecodePicture = canDecodePicture
-        #if os(macOS)
-            let partLength = ChatPictureImages.macPartLength
-        #else
-            let partLength = ChatPictureImages.phonePartLength
-        #endif
-        pictures = ChatPictureExchange(partLength: partLength, sha256: ChatPictureImages.sha256)
+        pictures = ChatPictureExchange(partLength: ChatPictureImages.partLength, sha256: ChatPictureImages.sha256)
     }
 
     // MARK: - Event consumption

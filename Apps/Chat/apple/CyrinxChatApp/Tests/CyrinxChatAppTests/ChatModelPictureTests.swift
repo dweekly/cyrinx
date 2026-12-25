@@ -347,7 +347,7 @@ struct ChatModelPictureTests {
             #expect(CGImageDestinationFinalize(destination))
             for size in [ChatPictureImages.Size.small, .medium, .large] {
                 let picture = try #require(ChatPictureImages.encode(png as Data, size: size))
-                #expect(picture.data.count <= size.rawValue)
+                #expect(picture.data.count <= size.maxLength)
                 #expect(ChatJPEG.check(picture.data)! == (picture.width, picture.height))
                 #expect(ChatPictureImages.decode(picture) != nil)
                 #expect(abs(picture.width - 2 * picture.height) <= 1)
