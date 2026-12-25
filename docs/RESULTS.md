@@ -12,7 +12,9 @@ Three things matter most when reading it:
   apart on a desk see the
   [desk session](research/desk-distance-2026-11-30.md) and the
   [cold-start study](research/cold-start-matrix-2026-12-02.md), and for how long short messages take
-  between two still phones the [garage study](research/garage-short-sounds-2026-12-24.md).
+  between two still phones the [garage study](research/garage-short-sounds-2026-12-24.md) and,
+  with later changes and longer messages, the
+  [quick-turns study](research/garage-quick-turns-2026-12-25.md).
 - **"Goodput" counts only data that arrived correct**, divided by the whole time on the air,
   including synchronization, error correction and, where stated, the pauses between bursts. It leaves
   out setup and sending lost data again.

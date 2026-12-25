@@ -19,19 +19,7 @@ import Testing
         }
     }
 
-    /// The echo of a short frame must not keep the receiver waiting as long as the longest one lasts.
-    @Test func theEchoOfAShortFrameIsGivenUpSoonAfterIt() throws {
-        let profiles = try Self.family()
-        let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
-        let delay = 5_200
-        let heard = try Self.listen(profiles, Self.echo(clean, delay: delay, gain: 0.35))
-        #expect(heard.frames.map(\.payload) == sent.map(\.payload))
-        #expect(heard.snapshot.suppressed_candidates + heard.snapshot.suppressed_duplicates > 0)
-        let last = try #require(heard.awaiting.last)
-        #expect(last <= sent[0].end + delay + Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
-    }
-
-    /// Nor may it delay the frames that follow.
+    /// An echo does not delay the frames that follow.
     @Test(arguments: [1, 3], [1_200, 3_600, 4_800, 7_200])
     func anEchoDoesNotDelayTheNextShortFrame(index: Int, delay: Int) throws {
         let profiles = try Self.family()
@@ -153,6 +141,25 @@ import Testing
         #expect(try Self.listen(profiles, air).frames.map(\.profile) == [11, 12])
     }
 
+    /// A short frame whose echo moves, too much for its own receiver, is read by following the echo once the
+    /// sound has ended. The start of a longer frame is not mistaken for one, and a gap ends the wait early.
+    @Test func aShortFrameWithAMovingEchoIsReadWhenEchoesAreFollowed() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1, 0], silence: 9_600)
+        let air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.1)
+        let without = try Self.listen(profiles, air).frames
+        #expect(without.first?.payload != sent[0].payload, "the echo is meant to be too much")
+        let frames = try Self.listen(profiles, air, follow: 0b10).frames
+        #expect(frames.map(\.payload) == sent.map(\.payload))
+        #expect(frames.map(\.profile) == sent.map(\.profile))
+        #expect(try #require(frames.first).at - sent[0].end <= 24_576 + 960)
+        #expect(
+            try Self.listen(profiles, air, chunk: air.count, follow: 0b10).frames.map(\.start)
+                == frames.map(\.start))
+        let cut = try Self.listen(profiles, air, gapAt: sent[0].end + 600, follow: 0b10).frames
+        #expect(cut.map(\.payload) == sent.map(\.payload))
+    }
+
     /// One microphone hears a frame badly, the other whole but later. What the first one gives is no reason
     /// to pass over the second one's copy.
     @Test func aCleanerCopyAfterOneReadInPartIsRead() throws {
@@ -224,7 +231,7 @@ import Testing
             var config = SRX.config(channels: 1)
             var handle: OpaquePointer?
             #expect(
-                cyrinx_test_stream_rx_create_shapes([short, other], 2, &config, &handle)
+                cyrinx_test_stream_rx_create_shapes([short, other], 2, 0, &config, &handle)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
         }
     }
@@ -239,7 +246,7 @@ import Testing
         var config = SRX.config(channels: 1)
         var handle: OpaquePointer?
         #expect(
-            cyrinx_test_stream_rx_create_shapes([short, other], 2, &config, &handle)
+            cyrinx_test_stream_rx_create_shapes([short, other], 2, 0, &config, &handle)
                 == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
     }
 
@@ -269,10 +276,132 @@ import Testing
         var handle: OpaquePointer?
         for profiles in [[], [desk, other], [cyrinx_profile_v2_t](repeating: desk, count: 5)] {
             #expect(
-                cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
+                cyrinx_test_stream_rx_create_shapes(
+                    profiles, UInt32(profiles.count), 0, &config, &handle)
                     == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
             #expect(handle == nil)
         }
+    }
+}
+
+extension CyrinxStreamRXShapesTests {
+    /// A receiver of one format follows echoes on its own frames. A frame of another format, which has its
+    /// guard intervals elsewhere, is reported unread as it would be without.
+    @Test(arguments: [(12, 0.04), (14, 0.03)] as [(UInt32, Double)])
+    func aFrameOfItsOwnFormatIsFollowed(_ id: UInt32, _ speed: Double) throws {
+        let profiles = try [id, 26 - id].map { try #require(SRX.profile($0)) }
+        for index in 0...1 {
+            let (clean, sent) = try Self.air(profiles, order: [index], silence: 0)
+            let air = Self.withMovingEcho(clean, sent[0], metresPerSecond: speed)
+            let without = try Self.listen([profiles[0]], air).frames
+            let frames = try Self.listen([profiles[0]], air, follow: 1).frames
+            #expect(without.first?.payload != sent[0].payload, "the echo is meant to be too much")
+            #expect(index == 0 ? frames.map(\.payload) == sent.map(\.payload) : frames == without)
+        }
+    }
+
+    /// The same beside a format hardly longer, or just as long: there is no time to hear whether the sound
+    /// goes on.
+    @Test(arguments: [[12, 14], [12, 11]] as [[UInt32]])
+    func aFrameHardlyShorterThanAnotherIsFollowed(_ ids: [UInt32]) throws {
+        let profiles = try ids.map { try #require(SRX.profile($0)) }
+        let (clean, sent) = try Self.air(profiles, order: [0], silence: 0)
+        let air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.04)
+        #expect(try Self.listen(profiles, air).frames.first?.payload != sent[0].payload)
+        #expect(try Self.listen(profiles, air, follow: 1).frames.map(\.payload) == sent.map(\.payload))
+    }
+
+    /// A tone that goes on after a short frame is not the rest of a longer one.
+    @Test(arguments: [1_000, 12_000])
+    func aToneAfterAFrameDoesNotKeepItFromBeingFollowed(_ hertz: Double) throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
+        var air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.1)
+        for i in (sent[0].end + 2_000)..<air.count {
+            air[i] += 0.1 * Float(sin(2 * Double.pi * hertz * Double(i) / 48_000))
+        }
+        #expect(try Self.listen(profiles, air).frames.first?.payload != sent[0].payload)
+        #expect(try Self.listen(profiles, air, follow: 0b10).frames.first?.payload == sent[0].payload)
+    }
+
+    /// A quieter sender that starts near the end of a short frame has most of its own to itself.
+    @Test func aQuieterSenderThatStartsLateInAFrameIsHeard() throws {
+        let profiles = try Self.family()
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [0], silence: 0)
+        var air = [Float](repeating: 0, count: 42_000) + two.map { 0.7 * $0 }
+        for (i, sample) in one.enumerated() { air[i] += sample }
+        let frames = try Self.listen(profiles, air).frames
+        #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
+    }
+
+    /// Two microphones tell two senders apart also when the second is quieter on both.
+    @Test(arguments: [8_192, 11_999])
+    func aQuieterSenderIsHeardWithTwoMicrophones(_ late: Int) throws {
+        let profiles = try Self.family()
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [0], silence: 0)
+        let a = one + [Float](repeating: 0, count: two.count + late - one.count)
+        let b = [Float](repeating: 0, count: late) + two
+        let frames = try Self.listen(
+            profiles, zip(a, b).map { $0 + 0.8 * $1 }, second: zip(a, b).map { $0 - 0.8 * $1 }
+        ).frames
+        #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
+    }
+
+    /// Both senders fade alike, so each is alone where the other one is weak. The second is quieter, starts
+    /// within the first one's whole frame, and one microphone reads both.
+    @Test func aQuieterFadingSenderIsHeardWithOneMicrophone() throws {
+        let profiles = try [UInt32(17), 14].map { try #require(SRX.profile($0)) }
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let two = try #require(
+            C3V2.encode(profiles[1], payload: C3V2.varied(first[0].payload.count, seed: 9)))
+        let start = first[0].start
+        var air = one
+        for i in air.indices { air[i] = 0 }
+        for (i, sample) in two.enumerated() {
+            let fade = Float(0.5 - 0.5 * sin(2 * Double.pi * Double(i - 6_144) / 16_384))
+            air[start + i] += fade * one[start + i]
+            air[start + 8_192 + i] += 0.8 * fade * sample
+        }
+        let frames = try Self.listen(profiles, air).frames
+        #expect(
+            frames.map(\.payload) == [first[0].payload, C3V2.varied(first[0].payload.count, seed: 9)])
+        #expect(frames.map(\.start) == [start, start + 8_192])
+    }
+
+    /// An echo of a whole frame decodes to nothing between that frame and a second sender's: that says
+    /// nothing about the second sender.
+    @Test func anEchoDoesNotHideASecondSender() throws {
+        let profiles = try [UInt32(17), 16].map { try #require(SRX.profile($0)) }
+        let (one, first) = try Self.air(profiles, order: [0], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [1], silence: 0)
+        let a = one + [Float](repeating: 0, count: two.count + 5_600 - one.count)
+        let b = [Float](repeating: 0, count: 5_600) + two
+        let near = zip(Self.echo(a, delay: 1_024, gain: 0.25), b).map { $0 + 0.1 * $1 }
+        let far = zip(a, b).map { 0.1 * $0 + $1 }
+        let frames = try Self.listen(profiles, near, second: far).frames
+        #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
+    }
+
+    /// Two senders at once, each louder on another microphone. The second chirp lies inside the first frame,
+    /// which arrives whole, but is louder than the first on one side, so it is no echo.
+    @Test(arguments: [0, 2, 3])
+    func aSecondSenderOnTheOtherMicrophoneIsHeard(_ second: Int) throws {
+        let profiles = try Self.family()
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [second], silence: 0)
+        let late = 12_000
+        let count = max(one.count, two.count + late)
+        let a = one + [Float](repeating: 0, count: count - one.count)
+        let after = [Float](repeating: 0, count: count - late - two.count)
+        let b = [Float](repeating: 0, count: late) + two + after
+        let frames = try Self.listen(
+            profiles, zip(a, b).map { $0 + 0.1 * $1 }, second: zip(a, b).map { 0.1 * $0 + $1 }
+        ).frames
+        let payloads = Set(frames.map(\.payload))
+        #expect(payloads.contains(first[0].payload))
+        #expect(payloads.contains(other[0].payload))
     }
 }
 
@@ -327,14 +456,15 @@ extension CyrinxStreamRXShapesTests {
     /// awaited.
     static func listen(
         _ profiles: [cyrinx_profile_v2_t], _ air: [Float], second: [Float]? = nil, gapAt: Int? = nil,
-        chunk: Int = 480
+        chunk: Int = 480, follow: UInt32 = 0
     ) throws -> Listened {
         let channels = second == nil ? 1 : 2
         let heard = second.map { zip(air, $0).flatMap { [$0, $1] } } ?? air
         var config = SRX.config(channels: channels)
         config.ingress_capacity_frames = UInt64(max(chunk, 96_000))
         var handle: OpaquePointer?
-        let status = cyrinx_test_stream_rx_create_shapes(profiles, UInt32(profiles.count), &config, &handle)
+        let status = cyrinx_test_stream_rx_create_shapes(
+            profiles, UInt32(profiles.count), follow, &config, &handle)
         #expect(status == CYRINX_STATUS_OK)
         let rx = try #require(handle)
         defer { cyrinx_stream_rx_destroy(rx) }
@@ -365,6 +495,15 @@ extension CyrinxStreamRXShapesTests {
             drain(rx, at: position, frames: &frames, gapsAfter: &gapsAfter)
         }
         return Listened(frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot)
+    }
+
+    /// `air` with a moving echo of one frame, and noise until a tenth of a second after it.
+    static func withMovingEcho(_ air: [Float], _ sent: Sent, metresPerSecond: Double) -> [Float] {
+        let end = sent.end + 4_800
+        let moved = DeskChannel.addMovingEcho(
+            Array(air[sent.start..<end]), metresPerSecond: metresPerSecond, seed: 21)
+        let heard = moved.dropFirst(DeskChannel.leadIn).prefix(end - sent.start)
+        return Array(air[..<sent.start] + heard + air[end...])
     }
 
     struct Sent {

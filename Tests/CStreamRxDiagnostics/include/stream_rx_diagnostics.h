@@ -19,6 +19,7 @@ void cyrinx_test_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
 
 /* A receiver that listens for any of `count` profiles, given one after another. */
 cyrinx_abi_status_t cyrinx_test_stream_rx_create_shapes(const cyrinx_profile_v2_t *profiles, uint32_t count,
+                                                        uint32_t follow,
                                                         const cyrinx_stream_rx_config_t *config,
                                                         cyrinx_stream_rx_t **out_rx);
 
