@@ -657,10 +657,17 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     if (input->epoch != session->epoch || session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return discard_stale(session); /* heard by another run's bearer, or discovery is off */
     }
-    channel_heard(session, input->arg0);
-    /* Sound it cannot read yet, or the frame that sound turned out to be. */
+    /* Sound it cannot read yet: noted first, since a turn taken back in channel_heard
+     * plans at once. Or the frame that sound turned out to be. */
     bool listened = session->sensed_until != 0;
-    session_connection_sensed(session, input->data_len == 0 ? input->arg0 : 0);
+    bool unread = input->data_len == 0 && input->arg0 != 0;
+    if (unread) {
+        session_connection_sensed(session, input->arg0);
+    }
+    channel_heard(session, input->arg0);
+    if (!unread) {
+        session_connection_sensed(session, 0);
+    }
     session_beacon_t beacon;
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */

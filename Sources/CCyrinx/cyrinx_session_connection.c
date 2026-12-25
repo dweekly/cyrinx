@@ -1283,7 +1283,8 @@ static void pump_responder(cyrinx_session_engine_t *session) {
  * Nothing is planned meanwhile either, since a plan spends a round and a wire id.
  * Whether or not it is ever read, the timer looks again when it ends. */
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime) {
-    session->sensed_until = speaks_up(session) && airtime > 0 ? session_add_ticks(session->now, airtime) : 0;
+    uint64_t until = speaks_up(session) && airtime > 0 ? session_add_ticks(session->now, airtime) : 0;
+    session->sensed_until = until == 0 || until > session->sensed_until ? until : session->sensed_until;
 }
 
 void session_connection_pump(cyrinx_session_engine_t *session) {
