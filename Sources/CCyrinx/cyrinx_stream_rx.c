@@ -47,6 +47,7 @@
 #include "cyrinx/cyrinx_batch.h"
 #include "cyrinx/cyrinx_bulk.h"
 #include "cyrinx/cyrinx_fft.h"
+#include "cyrinx_bulk_internal.h"
 #include "cyrinx_profiles_internal.h"
 #include "cyrinx_stream_rx_internal.h"
 
@@ -1336,17 +1337,8 @@ static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t inde
     result->struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
     result->abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
     memset(validity, 0, shape->n_blocks);
-    cyrinx_profile_v2_t profile = shape->profile;
-    if (follow) {
-        profile.receiver = CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL;
-        const cyrinx_abi_status_t status =
-            cyrinx_profile_v2_compute_identity(&profile, profile.identity_sha256);
-        if (status != CYRINX_STATUS_OK) {
-            return CYRINX_STATUS_ERR_INTERNAL;
-        }
-    }
-    cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
-        &profile, &input, payload, (size_t)shape->payload_bytes, validity, shape->n_blocks, result);
+    cyrinx_abi_status_t status = (follow ? cyrinx_internal_batch_decode_following : cyrinx_batch_decode_v2)(
+        &shape->profile, &input, payload, (size_t)shape->payload_bytes, validity, shape->n_blocks, result);
     if ((atomic_load_explicit(&rx->fault_flags, memory_order_relaxed) &
          CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE) != 0) {
         atomic_fetch_and_explicit(&rx->fault_flags, ~CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE,

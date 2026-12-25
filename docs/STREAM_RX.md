@@ -201,6 +201,11 @@ with at least 0.15 of the power of the frame's first guard, and only after the
 transform length, as a steady tone does not. It tries only if not. The longest
 profile and one other can be marked. Nothing marks a profile yet.
 
+A live link's audio waits while a frame is decoded, so here the echo-following
+receiver gets a fixed amount of work: 55 estimates of the channel over a frame of
+profile 14, both microphones together. It then keeps the blocks it has. A
+decode of a recording has no such limit.
+
 A wrong guess never costs a frame that the profile's own receiver reads, but it
 can cost one that only echo-following would. Known cases: a tone louder than the
 frame, a frame that starts inside the nominal length of one that was broken off,

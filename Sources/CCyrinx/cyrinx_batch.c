@@ -96,9 +96,9 @@ static void write_capacity_fields(cyrinx_batch_result_t *out_result, const cyrin
 /* Decode against a profile that has already passed its version's validation.
  * `profile` is the v1 view of it; `payload_scrambler` and `receiver` are those
  * of a v2 profile, and CYRINX_PAYLOAD_SCRAMBLER_NONE and
- * CYRINX_RECEIVER_RELEASED_V1 for a v1 one. */
+ * CYRINX_RECEIVER_RELEASED_V1 for a v1 one. `work` limits the echo-following receiver; 0 does not. */
 static cyrinx_abi_status_t decode_validated(const cyrinx_profile_t *profile, uint32_t payload_scrambler,
-                                            uint32_t receiver, const cyrinx_batch_input_t *input,
+                                            uint32_t receiver, double work, const cyrinx_batch_input_t *input,
                                             uint8_t *out_payload, size_t out_payload_cap,
                                             uint8_t *block_validity, size_t block_validity_cap,
                                             cyrinx_batch_result_t *out_result) {
@@ -177,7 +177,7 @@ static cyrinx_abi_status_t decode_validated(const cyrinx_profile_t *profile, uin
                              ? cyrinx_internal_bulk_demodulate_echo_following(
                                    &cfg, payload_scrambler, primary, (size_t)logical_min, secondary,
                                    second_len, out_payload, out_payload_cap, &blocks_ok, &blocks_total,
-                                   &evm_rms, block_validity, block_validity_cap, &diagnostics, NULL)
+                                   &evm_rms, block_validity, block_validity_cap, &diagnostics, work, NULL)
                              : cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
                                    &cfg, payload_scrambler, receiver, primary, (size_t)logical_min, secondary,
                                    second_len, out_payload, out_payload_cap, &blocks_ok, &blocks_total,
@@ -215,14 +215,14 @@ cyrinx_abi_status_t cyrinx_batch_decode(const cyrinx_profile_t *profile, const c
     if (status != CYRINX_STATUS_OK) {
         return status;
     }
-    return decode_validated(profile, CYRINX_PAYLOAD_SCRAMBLER_NONE, CYRINX_RECEIVER_RELEASED_V1, input,
+    return decode_validated(profile, CYRINX_PAYLOAD_SCRAMBLER_NONE, CYRINX_RECEIVER_RELEASED_V1, 0.0, input,
                             out_payload, out_payload_cap, block_validity, block_validity_cap, out_result);
 }
 
-cyrinx_abi_status_t cyrinx_batch_decode_v2(const cyrinx_profile_v2_t *profile,
-                                           const cyrinx_batch_input_t *input, uint8_t *out_payload,
-                                           size_t out_payload_cap, uint8_t *block_validity,
-                                           size_t block_validity_cap, cyrinx_batch_result_t *out_result) {
+static cyrinx_abi_status_t decode_v2(const cyrinx_profile_v2_t *profile, int follow,
+                                     const cyrinx_batch_input_t *input, uint8_t *out_payload,
+                                     size_t out_payload_cap, uint8_t *block_validity,
+                                     size_t block_validity_cap, cyrinx_batch_result_t *out_result) {
     if (profile == NULL || input == NULL || out_payload == NULL || block_validity == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
@@ -232,8 +232,27 @@ cyrinx_abi_status_t cyrinx_batch_decode_v2(const cyrinx_profile_v2_t *profile,
     }
     cyrinx_profile_t view;
     cyrinx_internal_profile_v1_view(profile, &view);
-    return decode_validated(&view, profile->payload_scrambler, profile->receiver, input, out_payload,
-                            out_payload_cap, block_validity, block_validity_cap, out_result);
+    return decode_validated(&view, profile->payload_scrambler,
+                            follow ? CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL : profile->receiver,
+                            follow ? CYRINX_ECHO_LIVE_WORK : 0.0, input, out_payload, out_payload_cap,
+                            block_validity, block_validity_cap, out_result);
+}
+
+cyrinx_abi_status_t cyrinx_batch_decode_v2(const cyrinx_profile_v2_t *profile,
+                                           const cyrinx_batch_input_t *input, uint8_t *out_payload,
+                                           size_t out_payload_cap, uint8_t *block_validity,
+                                           size_t block_validity_cap, cyrinx_batch_result_t *out_result) {
+    return decode_v2(profile, 0, input, out_payload, out_payload_cap, block_validity, block_validity_cap,
+                     out_result);
+}
+
+cyrinx_abi_status_t cyrinx_internal_batch_decode_following(const cyrinx_profile_v2_t *profile,
+                                                           const cyrinx_batch_input_t *input,
+                                                           uint8_t *out_payload, size_t out_payload_cap,
+                                                           uint8_t *block_validity, size_t block_validity_cap,
+                                                           cyrinx_batch_result_t *out_result) {
+    return decode_v2(profile, 1, input, out_payload, out_payload_cap, block_validity, block_validity_cap,
+                     out_result);
 }
 
 /* Encode against a profile that has already passed its version's validation;
