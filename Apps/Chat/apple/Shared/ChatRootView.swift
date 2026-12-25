@@ -93,7 +93,8 @@ struct ChatRootView: View {
 
     private func isConversationActive(_ session: ChatAppSession) -> Bool {
         switch session.model.connection {
-        case .disconnected: return false
+        // What was said by sound stays readable after the connection has ended.
+        case .disconnected: return session.isLive && !session.model.conversationRows.isEmpty
         case .connecting, .connected, .degraded: return true
         }
     }

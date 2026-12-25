@@ -55,6 +55,7 @@ object ChatBanner {
             ChatReasonStrings.PEER_LOST -> "Peer lost."
             // The live link's reasons (Apps/Chat/LIVE.md).
             "timeout" -> "Connection timed out."
+            "remoteClose" -> "The other device ended the chat."
             ChatReasonStrings.TRANSPORT_FAULT -> "Audio link failed."
             "microphoneDenied" -> "Microphone access denied."
             "audioUnavailable" -> "Audio unavailable."

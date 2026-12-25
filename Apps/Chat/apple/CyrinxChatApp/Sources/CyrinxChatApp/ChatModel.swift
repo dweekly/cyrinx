@@ -618,6 +618,8 @@ public final class ChatModel {
         // The live link's reasons (Apps/Chat/LIVE.md).
         case "timeout":
             return "Connection timed out."
+        case "remoteClose":
+            return "The other device ended the chat."
         case "transportFault":
             return "Audio link failed."
         default:

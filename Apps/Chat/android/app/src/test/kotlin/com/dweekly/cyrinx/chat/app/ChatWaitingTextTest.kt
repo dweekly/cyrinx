@@ -1,6 +1,9 @@
 package com.dweekly.cyrinx.chat.app
 
 import com.dweekly.cyrinx.chat.ChatConnectionState
+import com.dweekly.cyrinx.chat.ChatContent
+import com.dweekly.cyrinx.chat.ChatMessage
+import com.dweekly.cyrinx.chat.ChatMessageDisplayStatus
 import com.dweekly.cyrinx.chat.ChatPeer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +38,22 @@ class ChatWaitingTextTest {
             assertTrue("Listening" in live(reason).waitingText)
             assertEquals("Getting ready…", live(reason).copy(gettingReady = true).waitingText)
         }
+    }
+
+    @Test
+    fun whatWasSaidStaysOnTheScreen() {
+        val message =
+            ChatMessage(
+                ByteArray(16) { 1 }, 1, ChatMessage.Direction.INCOMING, ChatContent.Text("hi"), "b1a2c3d4", 0,
+                ChatMessageDisplayStatus.Delivered,
+            )
+        for (reason in listOf("remoteClose", "timeout", "userInitiated", "stopped")) {
+            assertFalse(reason, live(reason).showsConversation)
+            assertTrue(reason, live(reason).copy(messages = listOf(message)).showsConversation)
+        }
+        val demonstration = live("stopped").copy(liveTransport = false, messages = listOf(message))
+        assertFalse(demonstration.showsConversation)
+        assertEquals("The other device ended the chat.", ChatBanner.mapReason("remoteClose"))
     }
 
     @Test

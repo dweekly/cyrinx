@@ -83,6 +83,16 @@ struct ConversationView: View {
                     .accessibilityIdentifier(ChatAccessibilityID.errorBanner)
             }
 
+            if isLive, case .disconnected(let reason) = model.connection,
+                reason != "userInitiated", reason != "stopped"
+            {
+                Text("Listening for a nearby device. It connects by itself.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+            }
+
             Divider()
             ComposerView(model: model, text: $composerText)
         }

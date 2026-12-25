@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -53,7 +54,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
         remember(viewModel) {
             PictureActions(viewModel::cancelPicture, viewModel::resumePicture, viewModel::sendPictureToCurrentPeer)
         }
-    val showingConversation = uiState.connection !is ChatConnectionState.Disconnected
+    val isOpen = uiState.connection !is ChatConnectionState.Disconnected
     val canSend = uiState.connection is ChatConnectionState.Connected || uiState.connection is ChatConnectionState.Degraded
 
     // The screen stays on while a session by sound runs, and not on its "ended" screen.
@@ -67,7 +68,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
             TopAppBar(
                 title = { Text("Cyrinx Chat") },
                 navigationIcon = {
-                    if (showingConversation) {
+                    if (isOpen) {
                         IconButton(onClick = { viewModel.disconnect() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to peer list")
                         }
@@ -115,7 +116,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                 }
             }
 
-            if (showingConversation) {
+            if (uiState.showsConversation) {
                 MessageList(
                     messages = uiState.messages,
                     gapNotices = uiState.messageGapNotices,
@@ -124,19 +125,29 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                     modifier = Modifier.weight(1f),
                     onOpeningContacts = viewModel::onOpeningSystemScreen,
                 )
-                Composer(
-                    text = composerText,
-                    onTextChange = { composerText = it },
-                    enabled = canSend,
-                    onSend = {
-                        viewModel.sendMessage(composerText)
-                        composerText = ""
-                    },
-                    onSendContact = viewModel::sendContact,
-                    onOpeningPicker = viewModel::onOpeningSystemScreen,
-                    pictureRecipient = { viewModel.pictureRecipient },
-                    onSendPicture = viewModel::sendPicture,
-                )
+                if (!isOpen) {
+                    Text(
+                        text = uiState.waitingText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+                if (!uiState.liveEnded) {
+                    Composer(
+                        text = composerText,
+                        onTextChange = { composerText = it },
+                        enabled = canSend,
+                        onSend = {
+                            viewModel.sendMessage(composerText)
+                            composerText = ""
+                        },
+                        onSendContact = viewModel::sendContact,
+                        onOpeningPicker = viewModel::onOpeningSystemScreen,
+                        pictureRecipient = { viewModel.pictureRecipient },
+                        onSendPicture = viewModel::sendPicture,
+                    )
+                }
             } else {
                 PeerBrowser(
                     peers = uiState.offeredPeers,
