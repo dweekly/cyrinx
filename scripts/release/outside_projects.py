@@ -146,8 +146,8 @@ def android(work, version):
     copy = copy_of_the_repository(work, version)
     app = work / "app"
     (app / "third_party").mkdir(parents=True)
-    shutil.move(copy, app / "third_party/cyrinx")
-    ours = app / "third_party/cyrinx/Apps/HIL/android"
+    copy = Path(shutil.move(copy, app / "third_party/cyrinx"))
+    ours = copy / "Apps/HIL/android"
     shutil.copy(ours / "gradlew", app / "gradlew")
     shutil.copytree(ours / "gradle/wrapper", app / "gradle/wrapper")  # not our choice of Java beside it
     # The guide shows three files in one block, each after a comment with its name.
