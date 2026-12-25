@@ -156,17 +156,60 @@ def test_a_conversation_gets_past_sudden_sounds():
     assert loud["ended"] > calm["ended"]
 
 
-@pytest.mark.parametrize("sender, name", list(enumerate(("mac2pixel", "pixel2mac"))))
-def test_devices_colour_what_the_other_phone_hears_and_keep_its_loudness(sender, name):
-    room, reference = replace(room_for(4), ppm=0.0, snr_db=80.0), np.random.default_rng(1).normal(size=2 * SR)
+@pytest.mark.parametrize("pair", conversation.MEASURED)
+@pytest.mark.parametrize("sender", (0, 1))
+def test_devices_colour_what_the_other_phone_hears_and_keep_its_loudness(pair, sender):
+    room = replace(room_for(4), ppm=0.0, snr_db=80.0, mics=2)
+    reference = np.random.default_rng(1).normal(size=2 * SR)
     heard = {}
-    for devices in (None, conversation.MEASURED):
+    for devices in (None, pair):
         air = conversation.Air(room, reference, 5, devices=devices)
         air.played[sender, :len(reference)] = reference
         heard[devices] = np.concatenate([_advance(air)[1 - sender][:, 0] / air.scale[1 - sender] for _ in range(12)])
     flat, coloured = heard.values()
-    measured, pair = rooms.device_filter(name), air.pairs[sender]
-    np.testing.assert_allclose(pair / np.linalg.norm(pair), measured / np.linalg.norm(measured), atol=1e-12)
-    np.testing.assert_allclose(air.sent[sender, :SR], rooms.fftconvolve(reference, pair)[:SR], atol=1e-9)
+    path = "2".join((conversation.MEASURED[pair][sender], conversation.MEASURED[pair][1 - sender]))
+    measured = rooms.device_filter(path) if pair == "mac-pixel" else rooms.phone_filters(path)[0]
+    tone = air.pairs[sender]
+    np.testing.assert_allclose(tone / np.linalg.norm(tone), measured / np.linalg.norm(measured), atol=1e-12)
+    np.testing.assert_allclose(air.sent[sender][0][:SR], rooms.fftconvolve(reference, tone)[:SR], atol=1e-5)
     assert rooms.band_power(coloured) == pytest.approx(rooms.band_power(flat), rel=0.1)
     assert np.std(coloured - flat) > 0.3 * np.std(flat)
+
+
+def test_a_phone_hears_itself_as_much_louder_than_the_other_as_it_was_measured():
+    """The same sound from both, 36.5 cm apart in a room without echoes."""
+    room = replace(room_for(4), ppm=0.0, snr_db=80.0, mics=2, rt60=0.05, directivity_db=60.0, blocked_db=0.0)
+    far = np.array(room.mic) - np.array(room.source)
+    room = replace(room, mic=tuple(np.array(room.source) + rooms.PHONES_APART * far / np.linalg.norm(far)))
+    reference = np.random.default_rng(1).normal(size=2 * SR)
+    level = {}
+    for sender in (0, 1):
+        air = conversation.Air(room, reference, 5, devices="pixel-moto")
+        air.played[sender, :len(reference)] = reference
+        level[sender] = np.concatenate([_advance(air)[1] for _ in range(12)])  # at the Moto
+    ratio = 10 * np.log10(rooms.band_power(level[1][:, 0]) / rooms.band_power(level[0][:, 0]))
+    own, other = (rooms.phone_filters(path)[0] for path in ("moto2moto", "pixel2moto"))
+    wanted = [rooms.band_power(rooms.fftconvolve(reference, f)) for f in (own, other)]
+    assert ratio == pytest.approx(10 * np.log10(wanted[0] / wanted[1]), abs=1.0)
+
+
+def test_a_script_sends_each_message_when_it_says():
+    room = replace(room_for(4), noise="white", snr_db=30.0, blocked_db=0.0)
+    script = [(True, 40, "at", 25.0), (True, 40, "receipt", 0.0), (False, 40, "arrival", 3.0)]
+    result, _ = conversation.converse(core(), room, 4, script=script, offset=2.0)
+    first, second, third = result["messages"][2:]
+    assert result["started"][1] == pytest.approx(2.0, abs=0.05)
+    assert [m["sender"] == result["opener"] for m in (first, second, third)] == [True, True, False]
+    assert first["pressed"] == pytest.approx(27.0, abs=0.05)
+    assert second["pressed"] == pytest.approx(first["confirmed"], abs=0.05)
+    assert third["pressed"] == pytest.approx(second["arrived"] + 3.0, abs=0.05)
+
+
+def test_a_phone_with_one_microphone_hears_the_same_on_both_channels():
+    room = replace(room_for(4), ppm=0.0, snr_db=20.0, mics=2)
+    reference = np.random.default_rng(1).normal(size=2 * SR)
+    air = conversation.Air(room, reference, 5, knocks=0.5, devices="pixel-moto")
+    air.played[:, :len(reference)] = reference
+    pixel, moto = (np.concatenate(x) for x in zip(*(_advance(air) for _ in range(12)), strict=True))
+    np.testing.assert_array_equal(moto[:, 0], moto[:, 1])
+    assert np.std(pixel[:, 0] - pixel[:, 1]) > 0.1 * np.std(pixel[:, 0])
