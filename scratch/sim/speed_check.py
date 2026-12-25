@@ -2,8 +2,8 @@
 
 Plays the same conversations in the same made-up rooms with this checkout's C core and compares what a person
 would notice, from pressing send to confirmed, with the times in speed_check.json. It fails when messages got
-clearly slower or were lost. It says nothing about real rooms, or about how long a phone needs to decode: here that
-takes no time.
+clearly slower or were lost. When they got clearly faster it says that the stored times are out of date. It says
+nothing about real rooms, or about how long a phone needs to decode: here that takes no time.
 
   speed_check.py run FOLDER      into a new folder, in about three minutes on four cores; --commit HASH takes that
                                  commit's core
@@ -25,6 +25,7 @@ speed_check.json with the change.
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path as File
@@ -39,6 +40,7 @@ FIRST, END = 100, 112
 PAUSE = ("0.5", "20")  # seconds before the next message: sometimes both phones speak at once
 TEXTS = 8
 SLOWER = {"cold": 1.35, "text": 1.05, "long": 1.05}  # times the stored time
+SLOWER_ONE_PHONE = 1.2  # long messages of one of the two phones: only 3 to 9 of a size, so a wider limit
 # A text counts as at most this many seconds in the average. So a few that had to be repeated cannot fail the check,
 # and many can.
 LONGEST_TEXT = 3.5
@@ -146,12 +148,24 @@ def judge(rows, stored):
         ratios = np.array([wait / stored[what] for side in ("opener", "other")
                            for what in [f"long {size} {side}"] for wait in found["still"][what]])
         limit(f"still: {size} bytes: times as long as stored", float(np.median(ratios)), SLOWER["long"])
+        for side in ("opener", "other"):
+            what = f"long {size} {side}"
+            limit(f"still: {what}: seconds", typical(what, found["still"][what]), SLOWER_ONE_PHONE * stored[what])
         limit(f"still: {size} bytes: messages that took {FAR_SLOWER} times as long", int(np.sum(ratios > FAR_SLOWER)),
               FAR_SLOWER_LONG, "d")
     texts = [w for f in found.values() for what, waits in f.items() if what.startswith("text") for w in waits]
     limit(f"texts of {len(texts)} that took over {SLOW_TEXT:.0f} seconds", sum(w > SLOW_TEXT for w in texts),
           SLOW_TEXTS, "d")
     return lines, reasons
+
+
+def faster(rows, stored):
+    """The times that are clearly shorter than the stored ones, as lines to print. A later change could use up this
+    gain unnoticed until they are stored."""
+    limits = {"cold start": SLOWER["cold"], "text": SLOWER["text"], "long": SLOWER["long"]}
+    found = stored_times(rows)
+    return [f"{what}: {found[what]} seconds, stored {stored[what]}" for what in stored
+            if found[what] * next(limits[start] for start in limits if what.startswith(start)) < stored[what]]
 
 
 def store(rows):
@@ -178,11 +192,19 @@ def main():
     if args.what == "store":
         store(rows)
         return
-    lines, reasons = judge(rows, json.loads(STORED.read_text()))
+    stored = json.loads(STORED.read_text())
+    lines, reasons = judge(rows, stored)
     print("\n".join(["", *lines, ""]))
     if reasons:
         raise SystemExit("Messages got worse (SIMULATED):\n" + "\n".join(reasons))
     print("Messages are within the limits of this check, if decoding takes no time (SIMULATED).")
+    gains = faster(rows, stored)
+    if gains:
+        print("\n".join(["", "Clearly faster than the stored times. Store these, or a later change can lose the gain "
+                         "unnoticed:", *gains]))
+        if os.environ.get("GITHUB_ACTIONS"):  # shown on the run's page
+            print("::notice title=Messages got faster (SIMULATED)::Store the new ones with speed_check.py store FOLDER. "
+                  + "; ".join(gains))
 
 
 if __name__ == "__main__":

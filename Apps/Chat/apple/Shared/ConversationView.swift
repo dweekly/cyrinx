@@ -83,6 +83,29 @@ struct ConversationView: View {
                     .accessibilityIdentifier(ChatAccessibilityID.errorBanner)
             }
 
+            if let device = model.otherDeviceIdHex {
+                HStack {
+                    Text(
+                        "Another device is connected now, or the same one after a restart. Do you want to write to it?"
+                    )
+                    .font(.callout)
+                    Spacer()
+                    Button("Write to it") { model.write(to: device) }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 6)
+            }
+
+            if isLive, !model.hasFailed, case .disconnected(let reason) = model.connection,
+                reason != "userInitiated", reason != "stopped"
+            {
+                Text("Listening for a nearby device. It connects by itself.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+            }
+
             Divider()
             ComposerView(model: model, text: $composerText)
         }

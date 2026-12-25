@@ -258,7 +258,7 @@ fun ChatPictureExchange.Row.statusText(): String {
         is ChatPictureExchange.Row.State.Sending ->
             when (state.state) {
                 ChatPictureSender.State.SENDING -> "Sending, $percent"
-                ChatPictureSender.State.DISCONNECTED -> "Paused at $percent until the device is back"
+                ChatPictureSender.State.DISCONNECTED -> "Paused at $percent"
                 ChatPictureSender.State.STALLED -> "Interrupted at $percent"
                 ChatPictureSender.State.OTHER_PEER -> "A different device is connected now"
                 ChatPictureSender.State.AWAITING_CONFIRMATION -> "Sent, waiting for the other device to confirm"
