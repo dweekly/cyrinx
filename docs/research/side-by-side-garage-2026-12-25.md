@@ -13,7 +13,8 @@ made by Cyrinx's own developers.
 - **Under speech or music, Cyrinx's 16-byte sound held up best.** With the message about 10 dB below the programme, it
   was read in 16 of 16 tries at the main microphone, ggwave in 3, and aicodix's longer message in 3.
 - **Bigger messages depend on the phone that plays.** Cyrinx's 2,816 bytes failed only at the quietest setting from
-  the Moto. Its 5,376 bytes arrived whole in 14 of 32 tries, though often just one or two of 21 blocks were missing.
+  the Moto. Its 5,376 bytes arrived whole in 14 of 32 tries, and 5 of the 18 failures lacked just one of 21
+  blocks; the other failures were nearly all at the quieter settings.
   aicodix's 1,024 bytes were read every time from the Pixel and never from the Moto, and its 5,472 bytes never.
 - **Compression decides the order.** The same recordings were then compressed and read again. Cyrinx's short messages,
   played alone, all survived MP3, AAC and Opus at 64 kbit/s. Below that ggwave does better, and at Opus 16 Cyrinx
