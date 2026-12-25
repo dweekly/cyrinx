@@ -224,7 +224,8 @@ profile 14 sends what does not fit in one of those in profile 16, but only
 - while it hears the peer clearly and steadily: each of the peer's last four control sounds
   (or the two or three heard so far, its greeting included) measures 14 dB or more
   (`effective_snr_db`), and they lie within 1.5 dB of each other. The measurement moves when a
-  device does. Otherwise a message starts in profile 14;
+  device does. Otherwise a message starts in profile 14. The snapshot gives both ends of that range
+  (`heard_least_cdb`, `heard_most_cdb`);
 - as long as it arrives: after a break, the rest of the message and the next one go in
   profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
 

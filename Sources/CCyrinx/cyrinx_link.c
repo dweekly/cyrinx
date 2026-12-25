@@ -2073,10 +2073,14 @@ static bool collect_control(cyrinx_link_t *link) {
     return true;
 }
 
+static int32_t hundredths(double db) {
+    return (int32_t)lround(100.0 * fmin(fmax(db, -1000.0), 1000.0));
+}
+
 /* Whether the peer's last control frames came clearly and all about equally so (FAST_FROM_DB). */
-static bool clear_and_steady(const cyrinx_link_t *link) {
+static bool clear_and_steady(cyrinx_link_t *link) {
     const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
-    if (count < FAST_HEARD_MIN) {
+    if (count == 0) {
         return false;
     }
     double lowest = link->heard_db[0];
@@ -2088,13 +2092,16 @@ static bool clear_and_steady(const cyrinx_link_t *link) {
         lowest = fmin(lowest, link->heard_db[i]);
         highest = fmax(highest, link->heard_db[i]);
     }
-    return lowest >= FAST_FROM_DB && highest - lowest < FAST_STEADY_DB;
+    link->stats.heard_least_cdb = hundredths(lowest);
+    link->stats.heard_most_cdb = hundredths(highest);
+    return count >= FAST_HEARD_MIN && lowest >= FAST_FROM_DB && highest - lowest < FAST_STEADY_DB;
 }
 
 static void note_clarity(cyrinx_link_t *link, double snr_db) {
+    link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
+    const bool dense = clear_and_steady(link);
     if (link->fast_payload != 0) {
-        link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
-        session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
+        session_prefer_sturdy(link->engine, !dense);
     }
 }
 

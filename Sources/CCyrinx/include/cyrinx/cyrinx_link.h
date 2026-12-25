@@ -338,7 +338,11 @@ typedef struct cyrinx_link_snapshot {
     uint64_t carrier_deferrals;       /* transmissions held because a frame was being received */
     uint64_t render_underruns;        /* transmitter underrun samples */
     uint64_t transfers_started;       /* outbound and inbound transfers created */
-    uint64_t reserved0;
+    /* How clearly the peer's last control sounds came (up to four, with the compact control sound): the least
+     * and the greatest effective_snr_db, in hundredths. A link that can choose between two long data sounds
+     * goes by these. Both 0 before the first, and kept after the connection ends. */
+    int32_t heard_least_cdb;
+    int32_t heard_most_cdb;
 } cyrinx_link_snapshot_t;
 
 /* ---------------- Entry points ---------------- */
