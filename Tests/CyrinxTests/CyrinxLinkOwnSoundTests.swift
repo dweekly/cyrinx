@@ -1,7 +1,8 @@
 import CCyrinx
 import Testing
 
-/// Which blocks were valid in each data frame that a link hands to its engine.
+/// Which blocks were good in each data frame that a link hands to its engine, without those that it could only
+/// read by adding up copies.
 private final class HandedFrames {
     private(set) var valid: [[Bool]] = []
     private let endpoint: LinkEndpoint
@@ -13,7 +14,7 @@ private final class HandedFrames {
             { context, _, validity, blocks, _ in
                 guard let context, let validity else { return }
                 Unmanaged<HandedFrames>.fromOpaque(context).takeUnretainedValue().valid.append(
-                    (0..<Int(blocks)).map { validity[$0] != 0 })
+                    (0..<Int(blocks)).map { validity[$0] == 1 })
             }, Unmanaged.passUnretained(self).toOpaque())
     }
 
@@ -174,6 +175,8 @@ struct CyrinxLinkOwnSoundTests {
             // The start of a sound takes a moment to be found.
             let spoke = pair.b.rendered[(from + 24_000)..<(from + peers.count)].contains { $0 != 0 }
             #expect(!spoke, "seed \(seed)")
+            let silent = pair.b.snapshot().transmissions
+            #expect(pair.run(seconds: 6) { pair.b.snapshot().transmissions > silent }, "it greets again")
         }
     }
 

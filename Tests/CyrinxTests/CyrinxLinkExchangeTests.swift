@@ -269,8 +269,10 @@ struct CyrinxLinkExchangeTests {
         let pair = try makeLinkPair(seed: 43)
         let payload = linkTestPayload(600, seed: 3)
         let frame = linkProfileSizes(12).frameSamples
+        // All of its data: the frame holds many copies of the message's three blocks, and any part of it may
+        // be enough to read them.
         loseInsideFragment(
-            pair, payload: payload, fragment: 0, offset: frame / 4, length: 72000, seconds: 300)
+            pair, payload: payload, fragment: 0, offset: frame / 4, length: frame * 3 / 4, seconds: 300)
         let damage = pair.b.snapshot()
         #expect(
             damage.fragments_damaged + damage.frames_unparsed >= 1,

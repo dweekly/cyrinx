@@ -152,8 +152,21 @@ So a host whose own frames carry more can offer profile 14 as well
 - What is left of a message in this turn goes in one sturdy frame when it fits in one.
 - When an acknowledgement shows that fewer segments of the host's own frames arrived than as
   many sturdy frames could have carried, the rest of the message goes in sturdy frames,
-  provided that the rounds left can carry it with one to spare. The next message starts with
-  the host's own again.
+  provided that the rounds left can carry it with one to spare.
+- The next message then goes in sturdy frames from the start. The one after it tries the
+  host's own again; each further break in a row doubles the number of messages that go
+  without, up to eight. A message that arrives in the host's own frames ends this.
+- A host that does not expect its own frames to arrive says so (`session_prefer_sturdy`), and
+  messages begun from then on go in sturdy frames from the start.
+
+Phones use it too: they send profile 14 as before, and to a peer that reads the short frame
+also profile 16 (47 blocks in 4.48 seconds), with 14 as the sturdy frame. The rule for when is
+in [LIVE_LINK.md](LIVE_LINK.md), "The dense data sound between phones".
+
+After a data frame, a listener that lent no turn waits for the next one of the same message.
+A host that notices a sound when it begins sets `session_set_follows`: if none has begun by
+then, the listener answers at once instead of after the longest frame's time. This holds also
+after a frame of which nothing could be read (`session_frame_unread`).
 
 Short frames come first where both would do. SIMULATED, two devices that both send profile
 12 and listen for both, one of them held in a hand (random rooms, `scratch/sim/conversation.py`):

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,29 +33,34 @@ import com.dweekly.cyrinx.chat.ChatTestTags
  * dropped' caption, not a banner," so it must be able to appear even while
  * [banner] itself is null; see [GapCaption], rendered as its own independent
  * element by `ChatScreen`.
+ *
+ * Without [isWarning] it states what the person has just done, in quiet colors.
  */
 @Composable
-fun ConnectionBanner(text: String, modifier: Modifier = Modifier) {
+fun ConnectionBanner(text: String, modifier: Modifier = Modifier, isWarning: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    val background = if (isWarning) colors.errorContainer else colors.surfaceVariant
+    val foreground = if (isWarning) colors.onErrorContainer else colors.onSurfaceVariant
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.errorContainer)
+                .background(background)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .testTag(ChatTestTags.CONNECTION_BANNER)
                 .semantics(mergeDescendants = true) { contentDescription = text },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Filled.Warning,
+            if (isWarning) Icons.Filled.Warning else Icons.Filled.Info,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onErrorContainer,
+            tint = foreground,
             modifier = Modifier.size(18.dp),
         )
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = foreground,
             modifier = Modifier.padding(start = 8.dp),
         )
     }

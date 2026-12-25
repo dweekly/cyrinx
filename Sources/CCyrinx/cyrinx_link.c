@@ -16,6 +16,7 @@
  */
 #include "cyrinx/cyrinx_link.h"
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,9 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define ENGINE_MAX_CAPACITY 7u    /* outbound_capacity + mailbox_capacity must be at most 14 */
 #define ENGINE_FRAMES_PER_TURN 4u /* bulk frames per turn, so per acknowledgement */
 #define ENGINE_MAX_ROUNDS 16u     /* reliable: turns spent on one message */
+/* When a data frame follows another, its chirp is found within this time of the other's end: the silence
+ * between the two, the chirp, and the receiver's search and service interval. */
+#define FOLLOWS_TICKS 750u
 #define ENGINE_TURN_LATENCY 3000u /* frame end to delivery, including decode and service delay */
 #define AIRTIME_MARGIN_TICKS 250u /* added to every computed airtime bound */
 #define MAX_TURN_LEASE (255u * 256u)
@@ -124,6 +128,18 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  * and sends the last few blocks of a message in it to a peer that does too. */
 #define STURDY_PROFILE 14u
 #define SHORT_PROFILE 17u
+/* It listens for this one as well, in which STURDY_PROFILE's band carries four times as much, and sends in it
+ * to such a peer, if STURDY_PROFILE is its own, what does not fit in one of those. */
+#define FAST_PROFILE 16u
+/* It does so only while it hears the peer's control frames this clearly, and the last FAST_HEARD of them
+ * equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first is
+ * this one. In simulated rooms all 68 frames sent under both rules arrived, and 28 of 80 others; judged by
+ * the last two alone, about 9 in 10 of those allowed. Two still phones in a garage heard each other at 15.2
+ * to 16.3 dB and lost no block. */
+#define FAST_FROM_DB 15.0
+#define FAST_STEADY_DB 0.6
+#define FAST_HEARD 4u
+#define FAST_HEARD_MIN 2u
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
@@ -278,6 +294,7 @@ typedef struct pending_send {
 typedef struct bulk_rx {
     cyrinx_link_t *link; /* the owner, for the receiver's callback */
     cyrinx_stream_rx_t *rx;
+    cyrinx_combine_store *failed; /* blocks it could not read, to add up with their next copies */
     uint64_t frame_samples;
     uint64_t least_samples; /* the shortest frame it reads, SHORT_PROFILE included */
     uint32_t profile_id;
@@ -322,11 +339,17 @@ struct cyrinx_link {
     uint32_t short_payload;             /* its frame's bytes; 0: not used by this link */
     cyrinx_profile_v2_t sturdy_profile; /* STURDY_PROFILE, when sturdy_payload is not 0 */
     uint32_t sturdy_payload;            /* its frame's bytes; 0: no better than this link's own */
+    cyrinx_profile_v2_t fast_profile;   /* FAST_PROFILE, listened for when short_payload is not 0 */
+    uint32_t fast_payload;              /* its frame's bytes; 0: not sent by this link */
+    double heard_db[FAST_HEARD];        /* how clearly the peer's last control frames came, */
+    uint32_t heard_count;               /* of so many, */
+    uint32_t heard_from;                /* and from which device */
     uint64_t tx_frame_samples;
     uint64_t rx_frame_samples; /* the longest receive profile's */
     uint64_t rx_least_samples; /* the shortest one's, SHORT_PROFILE included */
-    uint32_t tx_payload_cap;
-    uint32_t rx_payload_cap; /* the largest receive profile's, as is rx_blocks */
+    uint32_t tx_payload;       /* this link's own profile's, as is tx_blocks */
+    uint32_t tx_payload_cap;   /* the largest one it sends */
+    uint32_t rx_payload_cap;   /* the largest receive profile's, as is rx_blocks */
     uint32_t rx_blocks;
     uint32_t tx_blocks;
     uint64_t control_frame_samples; /* MFSK: one beacon-class frame */
@@ -1006,6 +1029,18 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
     }
 }
 
+/* The control frames heard from now on are this device's: what was measured on another one says nothing. */
+static void heard_other(cyrinx_link_t *link, uint32_t wire_id) {
+    if (wire_id == 0 || wire_id == link->heard_from) {
+        return;
+    }
+    if (link->heard_from != 0) {
+        link->heard_count = 0;
+        session_prefer_sturdy(link->engine, link->fast_payload != 0);
+    }
+    link->heard_from = wire_id;
+}
+
 /* The engine's connection view, for the peer's wire id. */
 static uint32_t engine_peer_wire(const cyrinx_link_t *link, uint64_t connection) {
     cyrinx_session_snapshot_t snap;
@@ -1059,10 +1094,13 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     if (link->conn.peer_wire == 0) {
         link->conn.peer_wire = engine_peer_wire(link, c->handle);
     }
+    heard_other(link, link->conn.peer_wire);
     link->conn.state = state;
     link->conn.role = c->detail;
     if (state == CYRINX_LINK_CONNECTION_CLOSED || state == CYRINX_LINK_CONNECTION_FAILED) {
         retire_pending(link, c->handle);
+        link->heard_count = 0; /* the devices may lie elsewhere by the next one */
+        session_prefer_sturdy(link->engine, link->fast_payload != 0);
     }
     emit_connection(link, map_reason(c->reason))->value = c->reason; /* the engine's own reason */
 }
@@ -1478,13 +1516,16 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         /* The engine's frame for this profile, read while its effect is in
          * flight; its length must be this profile's whole payload. */
         uint64_t got = 0;
-        uint32_t payload = link->tx_payload_cap;
+        uint32_t payload = link->tx_payload;
         if (link->short_payload != 0 && item->profile_id == SHORT_PROFILE) {
             profile = &link->short_profile;
             payload = link->short_payload;
         } else if (link->sturdy_payload != 0 && item->profile_id == STURDY_PROFILE) {
             profile = &link->sturdy_profile;
             payload = link->sturdy_payload;
+        } else if (link->fast_payload != 0 && item->profile_id == FAST_PROFILE) {
+            profile = &link->fast_profile;
+            payload = link->fast_payload;
         } else if (item->profile_id != link->cfg.tx_profile_id) {
             return false;
         }
@@ -1866,18 +1907,21 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     link->stats.frames_received++;
     const uint8_t *p = link->rx_payload;
     const uint32_t len = get16(p + 2);
-    const bool envelope = link->rx_validity[0] != 0 && p[0] == ENVELOPE_MAGIC;
+    if (link->rx_validity[0] == CYRINX_COMBINE_ADDED && p[0] == ENVELOPE_MAGIC) {
+        link->rx_validity[0] = 0; /* maybe an earlier message, at this one's time */
+    }
+    /* A block read by adding up copies may be one of another frame: it doesn't say which frame this is. */
+    const bool first = link->rx_validity[0] == 1;
+    const bool envelope = first && p[0] == ENVELOPE_MAGIC;
     /* On the MFSK bearer control messages do not come in bulk frames. */
     const bool message = envelope && link->crx == NULL && p[1] == KIND_ENGINE &&
                          len <= CYRINX_SESSION_CONTROL_MAX &&
                          get32(p + 4 + len) == cyrinx_bulk_crc32(p, 4u + len);
-    const uint32_t content = message                     ? content_of(p + 4, len)
-                             : link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES)
-                                                         : 0;
+    const uint32_t content = message ? content_of(p + 4, len) : first ? content_of(p, BLOCK_BYTES) : 0;
     /* Without the first block, a later one still says who sent it. */
     bool peers = false;
     for (uint32_t i = 0; content == 0 && i < ev->blocks_total && i < link->bulk[r].blocks; i++) {
-        peers = peers || (link->rx_validity[i] != 0 &&
+        peers = peers || (link->rx_validity[i] == 1 &&
                           session_transfer_from_peer(link->engine, p + (size_t)i * BLOCK_BYTES));
     }
     if (!peers && own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
@@ -1893,6 +1937,9 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     uint32_t valid = 0;
     for (uint32_t i = 0; i < blocks; i++) {
         valid += link->rx_validity[i] != 0 ? 1u : 0u;
+    }
+    if (valid == 0 && link->peer_control.used && ev->frame_start_sample >= link->peer_control.end) {
+        session_frame_unread(link->engine);
     }
     if (valid == 0 && control) {
         link->stats.frames_ignored++;
@@ -1943,7 +1990,7 @@ static bool collect_control(cyrinx_link_t *link) {
             }
             cyrinx_control_rx_event_t *cev = &link->reports[link->report_count];
             memset(cev, 0, sizeof(*cev));
-            cev->struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE;
+            cev->struct_size = CYRINX_CONTROL_RX_EVENT_SIZE;
             cev->abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION;
             if (cyrinx_control_rx_drain(link->crx, cev) != CYRINX_STATUS_OK) {
                 break;
@@ -1962,6 +2009,31 @@ static bool collect_control(cyrinx_link_t *link) {
         }
     }
     return true;
+}
+
+/* Whether the peer's last control frames came clearly and all about equally so (FAST_FROM_DB). */
+static bool clear_and_steady(const cyrinx_link_t *link) {
+    const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
+    if (count < FAST_HEARD_MIN) {
+        return false;
+    }
+    double lowest = link->heard_db[0];
+    double highest = link->heard_db[0];
+    for (uint32_t i = 0; i < count; i++) {
+        if (!isfinite(link->heard_db[i])) {
+            return false;
+        }
+        lowest = fmin(lowest, link->heard_db[i]);
+        highest = fmax(highest, link->heard_db[i]);
+    }
+    return lowest >= FAST_FROM_DB && highest - lowest < FAST_STEADY_DB;
+}
+
+static void note_clarity(cyrinx_link_t *link, double snr_db) {
+    if (link->fast_payload != 0) {
+        link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
+        session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
+    }
 }
 
 /* Handle the collected control frames that ended at or before `until`. */
@@ -1984,12 +2056,26 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
         }
         channel_read(link, cev->frame_start_sample, cev->frame_end_sample);
         uint64_t heard = session_peer_heard(link->engine);
+        /* Before the message is handled, since what goes out in answer is chosen there. */
+        const bool connected = link->conn.state == CYRINX_LINK_CONNECTION_ACTIVE;
+        if (connected && session_from_peer(link->engine, cev->payload, len)) {
+            note_clarity(link, cev->effective_snr_db);
+        }
         engine_message(link, cev->payload, len,
                        airtime_heard(link, cev->frame_start_sample, cev->frame_end_sample));
+        session_beacon_t beacon;
+        if (link->conn.state != CYRINX_LINK_CONNECTION_ACTIVE &&
+            session_beacon_decode(cev->payload, len, &beacon)) {
+            heard_other(link, beacon.sender); /* most likely the one it will connect to */
+            note_clarity(link, cev->effective_snr_db);
+        }
         if (session_peer_heard(link->engine) != heard) {
             link->peer_control.first = cev->frame_start_sample;
             link->peer_control.end = cev->frame_end_sample;
             link->peer_control.used = 1;
+            if (!connected) {
+                note_clarity(link, cev->effective_snr_db);
+            }
         }
     }
 }
@@ -2365,6 +2451,8 @@ static void sense_carrier(cyrinx_link_t *link) {
         if (last - first <= CYRINX_STREAM_RX_PEAK_SEARCH_LAGS) {
             channel_sensed(link, first, air);
         } else {
+            /* As long as the channel is held: an engine that thinks it over sooner would answer. */
+            air = air > link->cfg.turn_guard_ticks ? air : link->cfg.turn_guard_ticks;
             channel_activity(link, air);
         }
         engine_control_received(link, NULL, 0, air);
@@ -2400,9 +2488,10 @@ static void apply_send(cyrinx_link_t *link, command_t *cmd) {
     in.handle = link->conn.engine_id;
     in.data = cmd->payload;
     in.data_len = cmd->length;
-    in.arg0 = link->cfg.tx_profile_id;
+    const bool fast = link->fast_payload != 0 && session_peer_reads_dense(link->engine);
+    in.arg0 = fast ? FAST_PROFILE : link->cfg.tx_profile_id;
     in.arg1 = (cmd->flags & CYRINX_LINK_SEND_BEST_EFFORT) != 0 ? 0u : CYRINX_SESSION_SEND_RELIABLE;
-    in.value = ((uint64_t)BLOCK_BYTES << 32) | link->tx_blocks;
+    in.value = ((uint64_t)BLOCK_BYTES << 32) | (fast ? link->fast_payload / BLOCK_BYTES : link->tx_blocks);
     step_out_t out;
     memset(&out, 0, sizeof(out));
     cyrinx_abi_status_t st = engine_step(link, &in, &out);
@@ -3008,6 +3097,9 @@ void cyrinx_link_destroy(cyrinx_link_t *link) {
             link_free(link, link->mailbox[i].data);
         }
     }
+    for (uint32_t r = 0; r < MAX_BULK_RX; r++) {
+        link_free(link, link->bulk[r].failed);
+    }
     link_free(link, link->mailbox);
     link_free(link, link->commands);
     link_free(link, link->command_storage);
@@ -3063,14 +3155,24 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     if (!sizes_ok) {
         return CYRINX_STATUS_ERR_UNSUPPORTED;
     }
-    cyrinx_profile_v2_t short_profile;
-    uint64_t short_frame = 0, short_payload = 0;
+    cyrinx_profile_v2_t short_profile, fast_profile;
+    uint64_t short_frame = 0, short_payload = 0, fast_frame = 0, fast_payload = 0;
     if (config->bearer == CYRINX_LINK_BEARER_MFSK &&
         (config->rx_profile_id == STURDY_PROFILE || config->second_rx_profile_id == STURDY_PROFILE)) {
         st = lookup_profile(SHORT_PROFILE, &short_profile);
         if (st != CYRINX_STATUS_OK || !link_sizes(&short_profile, &short_frame, &short_payload)) {
             return CYRINX_STATUS_ERR_INTERNAL;
         }
+        st = lookup_profile(FAST_PROFILE, &fast_profile);
+        if (st != CYRINX_STATUS_OK || !link_sizes(&fast_profile, &fast_frame, &fast_payload)) {
+            return CYRINX_STATUS_ERR_INTERNAL;
+        }
+        bulk_rx_t *family = &bulk[config->rx_profile_id == STURDY_PROFILE ? 0u : 1u];
+        family->frame_samples = fast_frame;
+        family->payload_cap = (uint32_t)fast_payload;
+        family->blocks = (uint32_t)(fast_payload / BLOCK_BYTES);
+        rx_frame = fast_frame > rx_frame ? fast_frame : rx_frame;
+        rx_payload = fast_payload > rx_payload ? fast_payload : rx_payload;
         rx_least = short_frame < rx_least ? short_frame : rx_least;
         bulk[config->rx_profile_id == STURDY_PROFILE ? 0u : 1u].least_samples = short_frame;
     }
@@ -3112,10 +3214,17 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     if (short_payload != 0) {
         link->short_profile = short_profile;
         link->short_payload = (uint32_t)short_payload;
-        const uint32_t r = config->rx_profile_id == STURDY_PROFILE ? 0u : 1u;
-        if (bulk[r].payload_cap < tx_payload) {
-            link->sturdy_profile = rx_profile[r];
-            link->sturdy_payload = bulk[r].payload_cap;
+        link->fast_profile = fast_profile;
+        link->fast_payload = config->tx_profile_id == STURDY_PROFILE ? (uint32_t)fast_payload : 0u;
+        const cyrinx_profile_v2_t *sturdy = &rx_profile[config->rx_profile_id == STURDY_PROFILE ? 0u : 1u];
+        uint64_t sturdy_frame = 0, sturdy_payload = 0;
+        if (!link_sizes(sturdy, &sturdy_frame, &sturdy_payload)) {
+            cyrinx_link_destroy(link);
+            return CYRINX_STATUS_ERR_INTERNAL;
+        }
+        if (link->fast_payload != 0 || sturdy_payload < tx_payload) {
+            link->sturdy_profile = *sturdy;
+            link->sturdy_payload = (uint32_t)sturdy_payload;
         }
     }
     memcpy(link->bulk, bulk, sizeof(bulk));
@@ -3123,7 +3232,8 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     link->tx_frame_samples = tx_frame;
     link->rx_frame_samples = rx_frame;
     link->rx_least_samples = rx_least;
-    link->tx_payload_cap = (uint32_t)tx_payload;
+    link->tx_payload = (uint32_t)tx_payload;
+    link->tx_payload_cap = link->fast_payload > link->tx_payload ? link->fast_payload : link->tx_payload;
     link->rx_payload_cap = (uint32_t)rx_payload;
     link->rx_blocks = (uint32_t)(rx_payload / BLOCK_BYTES);
     link->tx_blocks = (uint32_t)(tx_payload / BLOCK_BYTES);
@@ -3149,6 +3259,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     ALLOC(frame_buf, link->tx_payload_cap);
     ALLOC(rx_payload, link->rx_payload_cap);
     ALLOC(rx_validity, link->rx_blocks);
+    for (uint32_t r = 0; r < bulk_count; r++) {
+        ALLOC(bulk[r].failed, sizeof(cyrinx_combine_store));
+    }
     ALLOC(commands, (size_t)c->command_capacity * sizeof(command_t));
     ALLOC(command_storage, (size_t)c->command_capacity * c->max_message_bytes);
     ALLOC(events, (size_t)c->event_capacity * sizeof(cyrinx_link_event_t));
@@ -3227,11 +3340,20 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         return st == CYRINX_STATUS_ERR_INVALID_ARGUMENT ? CYRINX_STATUS_ERR_INVALID_ARGUMENT
                                                         : CYRINX_STATUS_ERR_INTERNAL;
     }
+    if (config->bearer == CYRINX_LINK_BEARER_MFSK) {
+        /* The peer leaves as much between two frames as this link would, if it is set up alike. */
+        session_set_follows(link->engine,
+                            FOLLOWS_TICKS + config->turn_guard_ticks + samples_to_ticks(config->gap_samples));
+    }
     if (short_payload != 0) {
+        session_set_reads_dense(link->engine, true); /* the receiver of the short one reads it too */
         session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
     }
     if (link->sturdy_payload != 0) {
-        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES);
+        /* A link that sends the dense frame too has these as its own. */
+        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES,
+                                 link->fast_payload != 0 ? samples_to_ticks(tx_frame) + 1u + pad_ticks : 0u);
+        session_prefer_sturdy(link->engine, link->fast_payload != 0); /* until the peer is heard */
     }
 
     /* Transmitter. */
@@ -3273,14 +3395,18 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         link->rx_alloc.user = &link->alloc;
     }
     for (uint32_t r = 0; r < bulk_count; r++) {
-        const cyrinx_profile_v2_t *listen[2] = {&rx_profile[r], &link->short_profile};
-        const bool both = link->short_payload != 0 && bulk[r].profile_id == STURDY_PROFILE;
-        st = cyrinx_internal_stream_rx_create_shapes(listen, both ? 2u : 1u, 0, &rc,
+        const cyrinx_profile_v2_t *listen[3] = {&rx_profile[r], &link->short_profile, &link->fast_profile};
+        const bool family = link->short_payload != 0 && bulk[r].profile_id == STURDY_PROFILE;
+        /* The first two are for phones, which move: a frame of theirs with blocks missing is decoded again
+         * following its echoes, which took the slowest phone at most 2.6 s, less than INGRESS_SAMPLES. The
+         * dense one is only sent where nothing gets lost. */
+        st = cyrinx_internal_stream_rx_create_shapes(listen, family ? 3u : 1u, family ? 3u : 0u, &rc,
                                                      has_alloc ? &link->rx_alloc : NULL, &link->bulk[r].rx);
         if (st != CYRINX_STATUS_OK) {
             cyrinx_link_destroy(link);
             return st;
         }
+        cyrinx_internal_stream_rx_set_store(link->bulk[r].rx, link->bulk[r].failed);
         if (bulk_count > 1) {
             cyrinx_internal_stream_rx_pair(link->bulk[r].rx);
         }

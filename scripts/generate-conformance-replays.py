@@ -26,8 +26,8 @@ CORE = ROOT / "Sources/CCyrinx"
 OUTPUT = ROOT / "Tests/Fixtures/conformance/generated"
 REGISTRY = ROOT / "Tests/Fixtures/profiles/cyrinx_profiles_v2.json"
 MANIFEST = ROOT / "Tests/Fixtures/conformance/november-batch.json"
-SOURCES = ["cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c", "cyrinx_fft.c",
-           "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c"]
+SOURCES = ["cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c",
+           "cyrinx_bulk_echo.c", "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c"]
 COMMAND = ".venv/bin/python scripts/generate-conformance-replays.py emit"
 
 

@@ -6,23 +6,20 @@ This guide shows how to let two copies of your app find each other and swap shor
 card, using only their speakers and microphones. A small library, `SoundMessenger`, does the work on a Mac and
 on Android. You can run it silently first, without a second device.
 
-It is a preview. The library is on `main`, not in a release, and can still change. It was tested in simulation
-only. The parts below it have been tried with real sound. Numbers here come from those trials, except where
-they are called simulated. Expect to wait. In [timed tests on one
-desk](research/cold-start-matrix-2026-12-02.md), a Mac and a phone swapped a short text each way, with both
-confirmed, within 90 seconds in 15 of 20 tries. Two phones, with their formats set by hand, managed it in 8 of
-10. A confirmation typically came about 70 seconds after the start.
-
-Those tests used long control sounds of about 4 seconds. Since 2026-12-24 the default is a much shorter sound.
-With it, two still phones in one garage swapped texts [in about 10.5 seconds](#how-long-a-message-takes),
-in 6 of 6 tries at full volume. No Mac has exchanged messages with the short sound yet.
+It is a preview. The library is on `main`, not in a release, and can still change. On 2026-12-25 it ran with
+real sound for the first time: a small app made from an earlier version of this guide [swapped cards between
+two Android phones](research/message-library-garage-2026-12-25.md) in one garage. All 6 swaps
+worked, and so did 8 runs with other messages. Nobody has tried it on a Mac with real sound, in another room, or with phones that move. The parts below it have
+linked a Mac with a phone, using an older and much slower control sound: [in 15 of 20
+tries](research/cold-start-matrix-2026-12-02.md) a short text went each way, confirmed, within 90 seconds.
+Where a number here is simulated, it says so.
 
 ## Will it do what you need?
 
 | Your app runs on | What you can add today |
 |---|---|
 | Mac, macOS 13 or newer | Finding a device, connecting, messages and receipts. With real sound, the parts below the library did this with an older, slower control sound |
-| Android 9 or newer | The same, by building this repository's libraries with your app. The parts below the messaging library were tried on a Pixel 7a (Android 17) and a Moto G (Android 16) |
+| Android 9 or newer | The same, by building this repository's libraries with your app. Tried with real sound between a Pixel 7a (Android 17) and a Moto G (Android 16) |
 | iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Code for playing, recording, connecting and receipts is on `main`, but it has only run in simulation, never on an iPhone |
 | Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
@@ -30,10 +27,9 @@ A Mac can talk to an Android phone, and two Android phones can talk to each othe
 but have never been tried with real sound. You do not choose signal formats: the library does. If you copied
 `SoundLink.swift` from an earlier version of this guide, the library replaces it.
 
-**It is not instant.** Two still phones in one garage needed about 10.5 seconds from starting the second one until
-both first texts were confirmed. In separate conversations, a text took about 3 seconds and 5,000 bytes about 12. In
-simulation, a message of 10,000 bytes takes about 7 seconds from a Mac and 21 from a phone. Other rooms may be slower,
-so let people see that your app is still trying.
+**It is not instant.** With this guide's app, two phones in one garage had swapped cards 8 to 17 seconds after the
+second person's tap. Once connected, a short text took about 3 seconds, and 5,000 bytes 8 seconds from one phone and
+13 to 27 from the other. Other rooms may be slower, so let people see that your app is still trying.
 [All the times](#how-long-a-message-takes) are further down.
 
 ## Before you ship it
@@ -70,8 +66,8 @@ Phone: my card: delivered
 Both cards arrived.
 ```
 
-The order changes from run to run. This swap has not been timed with real sound. [How long a message
-takes](#how-long-a-message-takes) has what was measured for the parts below the library.
+The order changes from run to run. This program has not been timed with real sound. [How long a message
+takes](#how-long-a-message-takes) has the times of an Android app that did the same.
 
 ## Mac
 
@@ -126,11 +122,11 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
     for await event in messenger.events {
         switch event {
         case .connected(let connection) where partner == nil:
+            partner = connection
             do {
                 try await messenger.send(myCard, on: connection)
-                partner = connection
             } catch SoundMessenger.SendError.notConnected {
-                // It left before anything was sent. Wait for the next device.
+                // The connection has ended already. Read on: what the device sent can still arrive.
             }
         case .received(let message, let connection) where connection == partner:
             guard message.starts(with: mark) else { break }  // not from your app
@@ -151,7 +147,9 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
 }
 ```
 
-In an app with a window, keep the messenger where your Stop button can reach it, and run the swap in a `Task`.
+The swap goes on until both cards are across, the other device leaves or somebody stops it. So give the person a
+Stop button, and set a time limit, as the [example program](../Examples/AddToYourApp/main.swift) does. In an app with a
+window, keep the messenger where that button can reach it, and run the swap in a `Task`.
 A command-line program would end before the `Task` does: write `try await swapCards(...)` there instead.
 
 ```swift
@@ -216,31 +214,99 @@ adb exec-out run-as com.dweekly.cyrinxhil cat "files/$run.summary.json"
 
 **1. Install the tools.** There is no package to download, so your build compiles the libraries from this
 repository. You need Android SDK platform 37, NDK 27.2.12479018 and CMake 4.1.2 from Android Studio's SDK
-Manager, and Java 17.
+Manager, and Java 17 or 21.
 
-**2. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`, and include its two
-libraries. Add the lines below to the blocks your files already have:
+**2. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`:
+
+```sh
+git submodule add https://github.com/dweekly/cyrinx.git third_party/cyrinx
+```
+
+Then include its two libraries. These are the complete files of a small new app. This repository's checks build that
+app from this page. In an app that you already have, add the lines that name `cyrinx` to your own files, and the
+`com.android.library` line.
 
 ```kotlin
 // settings.gradle.kts
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "CardSwap"
+include(":app")
+
 include(":cyrinx-audio", ":cyrinx-messaging")
 project(":cyrinx-audio").projectDir = file("third_party/cyrinx/Apps/HIL/android/cyrinx-audio")
 project(":cyrinx-messaging").projectDir = file("third_party/cyrinx/Apps/HIL/android/cyrinx-messaging")
+```
 
-// build.gradle.kts at the top of your project
+```kotlin
+// build.gradle.kts, at the top of the project
 plugins {
-    id("com.android.library") version "9.2.1" apply false // the version your app plugin uses
+    id("com.android.application") version "9.2.1" apply false
+    id("com.android.library") version "9.2.1" apply false // the same version as the line above
+}
+```
+
+```kotlin
+// app/build.gradle.kts
+plugins {
+    id("com.android.application")
 }
 
-// your app's build.gradle.kts, with minSdk 28 or higher
+android {
+    namespace = "com.example.cardswap"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.example.cardswap"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = 1
+        versionName = "1"
+    }
+}
+
 dependencies {
     implementation(project(":cyrinx-messaging"))
 }
 ```
 
-This repository is tested with Android plugin 9.2.1 and Gradle 9.4.1; start with those if a build fails. The
-plugin must be version 9 or newer, which compiles Kotlin without a separate plugin. The phone must be able to
-record two channels at 48,000 Hz and play at 48,000 Hz. `start` throws `SOUND_UNAVAILABLE` when it can't.
+`app/src/main/AndroidManifest.xml`, with the screen of step 5:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Card swap">
+        <activity android:name=".SwapActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+
+The Kotlin code of steps 4 and 5 goes in `app/src/main/java/com/example/cardswap/`. Begin each file with
+`package com.example.cardswap`.
+
+This repository is tested with Android plugin 9.2.1 and Gradle 9.4.1; start with those if a build fails. Android
+Studio adds the Gradle wrapper to a new project. Without it, copy `gradlew`, `gradlew.bat` and the folder
+`gradle/wrapper` from `Apps/HIL/android`, and build with `./gradlew :app:assembleDebug`. In an app that you already
+have, keep `minSdk` at 28 or higher, and an Android plugin of version 9 or newer, which compiles Kotlin without a
+separate plugin. The phone must be able to record two channels at 48,000 Hz and play at 48,000 Hz. `start` throws
+`SOUND_UNAVAILABLE` when it can't. In the trial app, the library added about 1.8 MB for each type of processor.
 
 Android Studio knows where the SDK is. To build from a terminal, set `ANDROID_HOME` to it, or write
 `sdk.dir=` and its path in `local.properties`. The first build prints CMake deprecation warnings and says that
@@ -253,46 +319,69 @@ it cannot strip `libcyrinx_audio.so`; both are harmless.
 
 ```kotlin
 import com.dweekly.cyrinx.messaging.SoundMessenger
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 const val MARK = "MYAPP1 " // your own: every card begins with it
 
-suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
-    var partner: SoundMessenger.Connection? = null // the one connection that this swap belongs to
-    var delivered = false
-    var received = false
-    try {
-        messenger.start()
-        messenger.events.collect { event ->
-            when (event) {
-                is SoundMessenger.Event.Connected -> if (partner == null) {
-                    try {
-                        messenger.send(myCard, event.connection)
-                        partner = event.connection
-                    } catch (e: SoundMessenger.SendException) {
-                        // It left before anything was sent: wait for the next device.
-                        if (e.reason != SoundMessenger.SendException.Reason.NOT_CONNECTED) throw e
-                    }
-                }
-                is SoundMessenger.Event.Received -> if (event.from == partner && isCard(event.message)) {
-                    println("Received ${event.message.size} bytes") // check the rest, then ask the person
-                    received = true
-                    if (delivered) messenger.stop() // both cards are across
-                }
-                is SoundMessenger.Event.Sent -> {
-                    println("My card: ${event.outcome}")
-                    delivered = event.outcome == SoundMessenger.Outcome.Delivered
-                    if (received || !delivered) messenger.stop()
-                }
-                is SoundMessenger.Event.Disconnected ->
-                    if (event.connection == partner) messenger.stop() // let the person decide what next
-                is SoundMessenger.Event.Failed -> println("Stopped by itself: ${event.failure}")
-                else -> {}
-            }
+/** How a swap ended: whether a phone was [found], the [card] that arrived, and what became of [mine], if sent. */
+class Swap(
+    val found: Boolean,
+    val card: ByteArray?,
+    val mine: SoundMessenger.Outcome?,
+    val failure: SoundMessenger.Failure?,
+)
+
+/**
+ * Swaps cards with the first device that connects, and stops the messenger. After two minutes it stops in any
+ * case, which can take 40 seconds more. [tell] is given what to show the person meanwhile.
+ */
+suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray, tell: (String) -> Unit): Swap =
+    coroutineScope {
+        var partner: SoundMessenger.Connection? = null // the one connection that this swap belongs to
+        var card: ByteArray? = null
+        var mine: SoundMessenger.Outcome? = null
+        var failure: SoundMessenger.Failure? = null
+        val limit = launch {
+            delay(120_000)
+            tell("Time is up. Stopping.")
+            messenger.stop() // the events that are left still arrive below
         }
-    } finally {
-        messenger.stop() // also after an error or when cancelled; does nothing if it has stopped already
+        try {
+            messenger.start()
+            messenger.events.collect { event ->
+                when (event) {
+                    is SoundMessenger.Event.Connected -> if (partner == null) {
+                        partner = event.connection
+                        tell("Connected. Swapping cards.")
+                        try {
+                            messenger.send(myCard, event.connection)
+                        } catch (e: SoundMessenger.SendException) {
+                            // The connection has ended already. Read on: what the device sent can still arrive.
+                            if (e.reason != SoundMessenger.SendException.Reason.NOT_CONNECTED) throw e
+                        }
+                    }
+                    is SoundMessenger.Event.Received -> if (event.from == partner && isCard(event.message)) {
+                        card = event.message
+                        if (mine == SoundMessenger.Outcome.Delivered) messenger.stop() // both are across
+                    }
+                    is SoundMessenger.Event.Sent -> {
+                        mine = event.outcome
+                        if (card != null || mine != SoundMessenger.Outcome.Delivered) messenger.stop()
+                    }
+                    // The next device may be somebody else's: let the person decide.
+                    is SoundMessenger.Event.Disconnected -> if (event.connection == partner) messenger.stop()
+                    is SoundMessenger.Event.Failed -> failure = event.failure
+                    else -> {}
+                }
+            }
+        } finally {
+            limit.cancel()
+            messenger.stop() // also after an error or when cancelled; does nothing if it has stopped already
+        }
+        Swap(partner != null, card, mine, failure)
     }
-}
 
 /** Whether a message begins as your app's do. That does not make it a good card: check the rest as well. */
 fun isCard(message: ByteArray) = message.decodeToString().startsWith(MARK)
@@ -301,8 +390,9 @@ fun isCard(message: ByteArray) = message.decodeToString().startsWith(MARK)
 Messages end in the same four ways as on a Mac.
 
 **5. Call it, and stop when your app leaves the screen,** because Android then takes the microphone away. This
-screen asks for the microphone, runs one swap at a time and stops. Put it beside `swapCards`, and list the activity
-in your `AndroidManifest.xml`, or move its functions into an activity that you already have:
+screen asks for the microphone, runs one swap at a time and says what is happening. Its button also stops the swap. The
+display stays on meanwhile, because a phone that locks itself ends the swap. Put it beside `swapCards`, or move its functions into
+an activity that you already have:
 
 ```kotlin
 import android.Manifest.permission.RECORD_AUDIO
@@ -310,61 +400,124 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Bundle
+import android.view.Gravity
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.dweekly.cyrinx.messaging.SoundMessenger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
  * The one swap of the app. Turning the phone replaces the screen, which stops the swap. This object is
- * still there while that swap stops, so a new screen can't open the microphone a second time.
+ * still there while that swap stops, and starts no other until it has.
  */
 object CardSwap {
+    /** What the screen shows. */
+    data class State(val text: String, val running: Boolean = false, val stopping: Boolean = false)
+
+    val state = MutableStateFlow(State("Hold the phones close together and tap on both."))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var messenger: SoundMessenger? = null
 
-    /** Does nothing while a swap is running or still stopping, which can take 40 seconds: a real app says so. */
+    /** Returns what [stop] needs, or null while the last swap has not ended. */
     @Synchronized
-    fun start(context: Context, myCard: ByteArray) {
-        if (messenger != null) return
+    fun start(context: Context, myCard: ByteArray): SoundMessenger? {
+        if (messenger != null) return null
         val current = SoundMessenger(context)
         messenger = current
+        state.value = State("Looking for the other phone. This can take a while.", running = true)
         scope.launch {
-            try {
-                swapCards(current, myCard)
+            val text = try {
+                describe(swapCards(current, myCard, ::progress))
             } catch (e: SoundMessenger.StartException) {
-                println(e.message) // the microphone is not allowed, or cannot be opened
+                if (state.value.stopping) "Stopped." else "The sound can't start: ${e.message}"
             } catch (e: SoundMessenger.SendException) {
-                println(e.message) // for example, the card is too long
-            } finally {
-                synchronized(CardSwap) { messenger = null }
+                "The card can't be sent: ${e.message}" // for example, it is too long
             }
+            ended(text)
         }
+        return current
+    }
+
+    /** Stops this swap, if it is still the one that runs. */
+    @Synchronized
+    fun stop(which: SoundMessenger?) {
+        if (which == null || which !== messenger) return
+        state.value = State("Stopping. This can take 40 seconds.", running = true, stopping = true)
+        scope.launch { which.stop() }
+    }
+
+    /** Tells the person something while no swap runs. */
+    @Synchronized
+    fun say(text: String) {
+        if (messenger == null) state.value = State(text)
     }
 
     @Synchronized
-    fun stop() {
-        messenger?.let { scope.launch { it.stop() } }
+    private fun progress(text: String) {
+        if (!state.value.stopping) state.value = State(text, running = true)
+    }
+
+    @Synchronized
+    private fun ended(text: String) {
+        messenger = null
+        state.value = State(text)
+    }
+
+    /** A real app checks the card, shows it, and asks before it saves anything. Here its bytes are counted. */
+    private fun describe(swap: Swap): String {
+        val problem = swap.failure?.let { " Something went wrong: $it" } ?: ""
+        if (!swap.found) return "No other phone was found.$problem"
+        val theirs = swap.card?.let { "A card of ${it.size} bytes arrived." } ?: "No card arrived."
+        val mine = when (swap.mine) {
+            SoundMessenger.Outcome.Delivered -> "The other phone confirmed yours."
+            SoundMessenger.Outcome.Unconfirmed -> "Yours may have arrived: nobody can tell."
+            is SoundMessenger.Outcome.NotDelivered -> "Yours was not delivered."
+            SoundMessenger.Outcome.Cancelled, null -> "Yours was not sent."
+        }
+        return "$theirs $mine$problem"
     }
 }
 
 class SwapActivity : Activity() {
     private val microphoneRequest = 1
-    private var onScreen = false
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private var watching: Job? = null // while this screen is in front
+    private var swap: SoundMessenger? = null
+    private var shown = CardSwap.state.value // what the button says and does goes by this
+    private lateinit var button: Button
+    private lateinit var status: TextView
+    private lateinit var column: LinearLayout
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val button = Button(this)
-        button.text = "Swap cards"
-        button.setOnClickListener { swap() }
-        setContentView(button)
+        button = Button(this)
+        button.setOnClickListener { if (shown.running) CardSwap.stop(swap) else begin() }
+        status = TextView(this)
+        column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.gravity = Gravity.CENTER
+        column.addView(button)
+        column.addView(status)
+        setContentView(column)
     }
 
-    private fun swap() {
+    private fun show(state: CardSwap.State) {
+        shown = state
+        status.text = state.text
+        button.text = if (state.running) "Stop" else "Swap cards"
+        button.isEnabled = !state.stopping
+        column.keepScreenOn = state.running // a phone that locks itself would end the swap
+    }
+
+    private fun begin() {
         if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) {
-            CardSwap.start(this, "${MARK}Sam Example, sam@example.com".toByteArray())
+            CardSwap.start(this, "${MARK}Sam Example, sam@example.com".toByteArray())?.let { swap = it }
         } else {
             requestPermissions(arrayOf(RECORD_AUDIO), microphoneRequest) // the answer arrives below
         }
@@ -372,18 +525,24 @@ class SwapActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (onScreen && code == microphoneRequest && results.firstOrNull() == PERMISSION_GRANTED) swap()
+        if (code != microphoneRequest || results.isEmpty()) return // empty when the question was interrupted
+        if (results[0] != PERMISSION_GRANTED) {
+            CardSwap.say("This needs the microphone. You can allow it in the phone's settings.")
+        } else if (watching != null) {
+            begin()
+        }
     }
 
     override fun onStart() {
         super.onStart()
-        onScreen = true
+        watching = scope.launch { CardSwap.state.collect { runOnUiThread { show(it) } } }
     }
 
     override fun onStop() {
         super.onStop()
-        onScreen = false
-        CardSwap.stop()
+        watching?.cancel()
+        watching = null
+        CardSwap.stop(swap)
     }
 }
 ```
@@ -392,9 +551,25 @@ Nothing else stops a messenger: one that you let go of keeps the microphone and 
 
 ## How long a message takes
 
-In a conversation between two phones, a short text took about 3 seconds. This was
-[measured with real sound](research/garage-quick-turns-2026-12-25.md) on 2026-12-25, between two phones lying
-still in one garage, at full volume:
+**With the library itself.** On 2026-12-25 an app built from this guide ran on a Pixel 7a and a Moto G that lay in a
+garage, at full volume. The distance and the noise were not recorded. Every message of the 14 runs arrived once,
+unchanged, and was confirmed ([every run](research/message-library-garage-2026-12-25.md)):
+
+| Measured with real sound, in seconds, lowest to highest | From the Pixel | From the Moto |
+|---|---|---|
+| Swapping cards, from the second tap until both were confirmed, 6 runs | 8.1 to 16.7 for the pair | |
+| 40 bytes, from sending to confirmed, 3 runs each | 2.6 to 3.0 | 2.9 to 3.0 |
+| 700 bytes, the same | 4.0 to 4.9 | 4.8 to 4.9 |
+| 5,000 bytes, the same | 13.1 to 26.9 | 7.9 to 8.0 |
+| 20,000 bytes, the same, 1 run each | 47.3 | 11.7 |
+
+The two slowest messages of 5,000 bytes, 26.5 and 26.9 seconds, came when the Moto had connected first. The
+cause is being looked into. The chat app, with an older build, was slow in the same way when a first long
+sound did not come; these runs kept no record of single sounds.
+
+**Earlier, with the parts below the library.** More messages were timed the same day [in a test of the live
+link](research/garage-quick-turns-2026-12-25.md), between the same two phones, lying still in the garage at full
+volume:
 
 | Measured, median (range), in seconds from sending to confirmed | The phone that opened the connection | The other phone |
 |---|---|---|
@@ -410,14 +585,13 @@ seconds. The starts were timed with the earlier build, in separate runs.
 These are messages sent while nothing else was being sent. Each 40-byte text went 3 seconds after the other phone's
 text arrived. With another message under way, 300 or 700 bytes took 4.7 to 10.6 seconds in the earlier build.
 
-All 176 messages of the trial were confirmed and none was sent twice, but a failure that happens once in twenty tries
-could have been missed for the longer ones. Starts can also take much longer than these six did: with an earlier
-build, [the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds, because both phones had begun
-to greet at the same moment. The phones ran the [live link](LIVE_LINK.md) below the library, not `SoundMessenger`
-itself, and listened for phones only, where the library listens for Macs too. What that difference does to the times
-was not measured. Nobody has tried the short control sound in another room or with moving devices, or exchanged
-messages with a Mac using it. An earlier version of the sound was played between a Mac and phones, and the recordings
-were decoded afterwards.
+All 176 messages of the trial were confirmed and none was sent twice, but a failure that happens once in
+twenty tries could have been missed for the longer ones. Starts can also take much longer than these six did:
+with an earlier build, [the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds,
+because both phones had begun to greet at the same moment. The phones listened for phones only, where the
+library listens for Macs too. Nobody has tried the short control sound in another room or with moving devices,
+or exchanged messages with a Mac using it. An earlier version of the sound was played between a Mac and
+phones, and the recordings were decoded afterwards.
 
 The sample chat app, which also runs on the live link, was tried the same day in 14 runs between the same two phones
 in a garage, at full volume. The distance, the background noise and whether the phones were moved were not recorded.
@@ -440,33 +614,41 @@ each part it is sent in; the largest one here went in two parts.
 "Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
 a noisy room, or with a Mac.
 
-With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo
-and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These are 30
-simulated runs for each figure, on 2026-12-25, with the formats that the library uses. They stop at the link's
-receipt, so they leave out the chat app's own check of a picture
+With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no
+echo and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These
+are 30 simulated runs for each figure, on 2026-12-25, with the formats that the library uses and the code of
+that evening. They stop at the link's receipt, so they leave out the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
 | Simulated, in seconds, the same in all 30 runs | Mac to phone | Phone to Mac |
 |---|---|---|
 | A contact card (90 bytes), from connected to confirmed | 3.0 | 3.0 |
 | A long text (300 bytes), the same | 4.8 | 4.8 |
-| 10,000 bytes, such as a small picture, the same | 7.4 | 20.8 |
+| 10,000 bytes, such as a small picture, the same | 7.4 | 7.9 |
 
 Connecting took a median of 6.4 seconds in those 180 simulated runs, and the longest took 12.7.
+
+In the earlier simulation, 10,000 bytes took 20.8 seconds from a phone. A phone can now send a long message in
+a denser sound, if the other device can read that and its last few sounds were strong and steady. [In 20
+simulated rooms](LIVE_LINK.md#bearer-mapping-and-airtime) with still phones, 10,800 bytes were confirmed
+sooner in 27 of 40 tries and later in 6. With phones held in the hand there was no clear gain. The real
+messages of 5,000 and 20,000 bytes above were sent by a build that has it; which sounds the phones chose was
+not recorded.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
-to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones.
+to 10,416 bytes from a Mac, and from a phone 2,728, or 11,656 [while it hears the other device
+clearly](LIVE_LINK.md). The last part can go in short ones.
 A Mac can also send the phones' long sound, which carries less but breaks less easily. It does so for messages of up
 to 2,728 bytes that do not go in short sounds, and it may for the rest of a longer one after much of it was lost. In
 simulation that helped with a device held in the hand; it has [not been tried on real
 devices](SESSION_MESSAGES.md#the-sturdy-data-frame).
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
-one way without a pause for replies. The simulated picture above moves at about 4 kbps from a phone and 11 kbps from
-a Mac. The devices take turns, and the desk formats carry less than the benchmark one, partly because they have
-long guard times for echoes: by calculation, at most about 21 kbps from the Mac and 5 kbps from a phone.
+one way without a pause for replies. The simulated picture above moves at about 10 kbps. The devices take turns, and
+the desk formats carry less than the benchmark one, partly because they have long guard times for echoes: by
+calculation, at most about 21 kbps from a Mac, and from a phone about 5 in its usual long sound or 21 in the dense one.
 
 To try a file of your own, of up to 32,768 bytes, silently on a Mac:
 
@@ -488,11 +670,11 @@ A `SoundMessenger` message can have up to 32,768 bytes. For more, raise `maxMess
 at most 65,536.
 
 The sample chat apps can send small pictures; the iPhone one has run only in Apple's simulator, never on an
-iPhone. They shrink each picture to one of three sizes and check what arrives before showing it. From a phone the
-sizes are at most 5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data sounds hold more, so from there
-they are at most 10,321, 20,737 or 31,153 bytes, each in one part. A picture
-that fills the smallest size needs one 4-second data sound from a Mac and two from a phone. The
-[picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
+iPhone. They shrink each picture to one of three sizes and check what arrives before showing it. From a phone
+the sizes are at most 5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data
+sounds hold more, so from there they are at most 10,321, 20,737 or 31,153 bytes, each in one part. A picture
+that fills the smallest size needs one long data sound from a Mac. From a phone it needs two of the usual
+ones, or one dense one. The [picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
 [more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
 
 ## iPhone, and turning bytes into sound yourself

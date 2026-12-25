@@ -195,8 +195,11 @@ receiver for several profiles, a shorter frame may also be the start of a longer
 one. There the receiver also listens whether the sound goes on: whether, where
 a longer profile would have its next guard interval, the audio repeats itself
 with at least 0.15 of the power of the frame's first guard, and only after the
-transform length, as a steady tone does not. It tries only if not. The longest
-profile and one other can be marked. Nothing marks a profile yet.
+transform length, as a steady tone does not. It tries only if not. Any
+profile can be marked, but of two that are both shorter than a third, the longer
+must last long enough to hear, before it is tried, whether the sound ended with
+the shorter. The live link marks 14 and 17, the sturdy sounds phones send to each
+other, and not the dense 16.
 
 A live link's audio waits while a frame is decoded, so here the echo-following
 receiver goes on from what the profile's own gave, with a fixed amount of work:
@@ -211,6 +214,34 @@ frame, a frame that starts inside the nominal length of one that was broken off,
 and a quieter frame that starts inside a louder one tried in vain. When the
 audio itself stops after a frame, the second try waits until more arrives or a
 gap is declared.
+
+**Copies of a block.** A receiver can be given a store
+(`cyrinx_internal_stream_rx_set_store`; the live link does so). It then keeps
+what it heard of each block that fails its CRC, and adds it up with the next
+copy of the same block (`cyrinx_bulk_combine.c`). The link sends lost blocks
+again anyway, and fills a frame that has room to spare with copies of its
+blocks, so nothing changes on the air. The next copy is usually at another place
+in the frame, where the scrambler differs, and can be in a frame of another
+profile. The code is linear, so the scrambler's part can be taken out. Nothing
+tells the receiver which blocks are copies: it compares what it heard of
+them, and two copies agree over thousands of coded bits. The store holds 64
+blocks, 267 KB, and drops the oldest.
+
+What can go wrong: two blocks with nearly equal bytes, such as two of a run of
+zeros, agree as well. Their CRCs differ, so the receiver looks at that part
+separately, but in much noise it cannot always tell. The sum of two different
+blocks is usually unreadable, and after 12 sounds it is started again. It can
+also read as the one of the two that was heard better: a block that was really
+sent, with its own header and CRC, but at the other one's place or in an earlier
+frame. A mixture that was never sent would have to match a 32-bit CRC. That is
+as unlikely as for noise unless the CRC was hardly heard, and the session engine
+checks the finished message once more. So this is for callers that go by a
+block's header, as the session engine does. A block read this way has validity 2
+instead of 1, and the live link does not ask it whether the frame was its own.
+A sound that is found twice, for example by its echo, is not added to itself,
+and what has had no copy for 60 seconds is no longer used. A copy that is read
+by itself later is reported even if nothing else about it is new. A block that was read never
+changes.
 
 One valid block names the profile, so the profiles must be ones that cannot be
 read as each other: guard intervals at least 1,024 samples apart, or equal ones
@@ -373,6 +404,9 @@ Five Swift Testing suites, all digital and deterministic:
   one; gaps; seeded mixtures of all these pushed in pieces of four sizes; and
   refusal of profiles that begin differently or could be mistaken for each
   other.
+- `CyrinxStreamRXCopiesTests`: noisy frames whose blocks come again in another
+  order, in one frame, or in a frame of another profile are read by adding up,
+  and hardly or not without it; different blocks, and a frame's echo, change nothing.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
   back, half after up to 3,000 samples of silence) with no duplicate, missing or
   reordered delivery, exactly one allocation of the declared size for the whole

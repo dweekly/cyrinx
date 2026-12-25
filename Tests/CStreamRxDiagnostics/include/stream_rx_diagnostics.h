@@ -29,11 +29,15 @@ cyrinx_abi_status_t cyrinx_test_stream_rx_create_shapes(const cyrinx_profile_v2_
 void cyrinx_test_bulk_choice(const double *heard_db, const double *share_ok, uint32_t count, bool *dense);
 uint32_t cyrinx_test_bulk_choice_profile(bool dense, uint32_t blocks, uint32_t frames);
 
+/* Give the receiver a store for blocks that fail. The caller frees it, after the receiver. */
+void *cyrinx_test_stream_rx_add_copies(cyrinx_stream_rx_t *rx);
+
 /* Count in *cuts the frames that a gap cuts off, as the live link is told of them. */
 void cyrinx_test_stream_rx_count_cuts(cyrinx_stream_rx_t *rx, uint32_t *cuts);
 
 /* How many channel estimates the echo-following receiver makes for one frame, with the limit of a live link
  * or without. */
-int cyrinx_test_echo_solves(const cyrinx_profile_v2_t *profile, const float *samples, size_t count, bool live);
+int cyrinx_test_echo_solves(const cyrinx_profile_v2_t *profile, const float *samples, size_t count,
+                            bool live);
 
 #endif /* CYRINX_STREAM_RX_DIAGNOSTICS_H */

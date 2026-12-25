@@ -24,13 +24,16 @@ trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/gara
 free channel a 40-byte text took about 3 seconds from sending to confirmed, 700 bytes 4 to 5 seconds and 5,000 bytes
 about 12. In separate runs, a text each way was confirmed about 10.5 seconds after the second app started (median
 of 6 starts). When both phones sent at once it took longer.
-The phones ran the live link, the layer below `SoundMessenger`. No Mac has exchanged messages with the short control
+The phones ran the live link, the layer below `SoundMessenger`. The library itself then ran with real sound for the first
+time: [in all 14 runs](docs/research/message-library-garage-2026-12-25.md) between the same phones, every message
+arrived once and was confirmed. 5,000 bytes took 8 seconds from one phone and 13 to 27 from the other. No Mac has exchanged messages with the short control
 sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
 that uses the new.
 The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
 picture between those phones in each of 14 runs. All 42 were confirmed: ten pictures of about 5 kilobytes in
 13 to 15 seconds each, and two of 21 kilobytes in 43. Whether the phones were moved was not recorded.
-In simulation, a message of 10,000 bytes takes about 7 seconds from a Mac to a phone and 21 the other way, once connected.
+In a simulation without echo or noise, 10,000 bytes take 7.4 seconds from a Mac to a phone and 7.9 the other way, once
+connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
@@ -42,7 +45,7 @@ between devices on that desk (profiles 1 and 2, and a scrambled version of 2) re
 desk results use newer ones with longer gaps for echoes.
 
 More detail: [the touching-distance results and how strong they are](docs/RESULTS.md) ·
-[every two-way attempt, failures included](docs/research/cold-start-matrix-2026-12-02.md) ·
+[every attempt of the December 2 study, failures included](docs/research/cold-start-matrix-2026-12-02.md) ·
 [what failed and why](docs/NEGATIVE_FINDINGS.md).
 
 ### Evidence availability and claim boundary
@@ -132,7 +135,7 @@ Newer code on `main`, all experimental and not in 2.0:
   older Kotlin decoder, `BulkDemod.kt`, for one fixed format;
   [which one is used where](Apps/HIL/android/README.md).)
 - [`SoundMessenger`](docs/MESSAGING.md): a small library for apps, in Swift and Kotlin, that finds a device,
-  connects and sends messages. Tested in simulation only.
+  connects and sends messages. Tried with real sound between two Android phones, and in simulation.
 - [The live link](docs/LIVE_LINK.md): the C code below it, which does the finding, the turns and the receipts.
 
 Messages are **not encrypted or authenticated**. The optional encryption code is experimental and
@@ -302,6 +305,7 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
 - [Receiver tracking and acknowledged acoustic file transfers](docs/research/receiver-tracking-and-acoustic-acks-2026-11-22.md): session record for 64 KiB files delivered to two phones with acoustic acknowledgments, the one-, two- and four-frame acknowledgment spacing sweeps, combining repeated acknowledgments, offline receiver-tracking comparisons, the zero-payload sensitivity and the whitening trials, with limits and reproduction. (updated 2026-11-22; update when: the transfer runs without USB turn scheduling, a spacing sweep is repeated with controlled host load, or a scrambler enters the codec)
 - [Across desk air, 2026-11-30 and 2026-12-01](docs/research/desk-distance-2026-11-30.md): ranging to two phones, why registered profile 2 recovered nothing there, which long-guard settings decoded in each direction, the effect of speaker choice and of combining microphones, and the first transfers through the desk profiles and the streaming audio adapters. (updated 2026-12-01; update when: the placements are measured by hand, the transfers are repeated on `main`, or another placement or device is tried)
 - [Cold starts and a device-pair matrix, 2026-12-02](docs/research/cold-start-matrix-2026-12-02.md): the method, fixed in advance, and every scored attempt of two idle bench devices (a Mac and two Android phones, in pairs) finding each other over sound and exchanging a short text each way with receipts by a deadline, with the stage of each failure; per-pair ranging, sweeps and known-frame recordings. One room. (updated 2026-12-02; update when: the attempts are repeated on a later `main`, in another room, or with an iPhone)
+- [The message library with real sound, 2026-12-25](docs/research/message-library-garage-2026-12-25.md): 14 runs of a small app that uses only `SoundMessenger`, between two Android phones in a garage, with the time of every message and a fault that made some long ones slow. (updated 2026-12-25; update when: the library runs with a Mac, an iPhone or in another room, or the fault is fixed)
 - [Gate evidence, 2026-12-01](docs/research/gate-evidence-2026-12-01.md): streaming-receiver throughput, memory and allocation counts on a Mac, a Pixel 7a and a Moto G (2026); transmitter render cost against buffer deadlines into a null sink; the desk-air captures added as cross-binding replay fixtures; how each number is defined, the commands, and which C3-09 and C3-10 gate items each meets. (updated 2026-12-01; update when: a live-audio render or capture measurement is made, a release-build APK is measured, or the decoder's allocations move into the receiver's allocator)
 - [Launch push, 2026-11-30](docs/LAUNCH_PUSH_2026-11-30.md): the plan for one twelve-hour session toward Cyrinx 3.0: why off-contact decoding and the streaming contexts come first, the named workstreams, their pass-or-fail gates, the departures from the 3.0 plan and who decided them, and progress. (updated 2026-11-30; update when: a workstream lands or stops, David answers its questions, or the session ends)
 - [C3-11 bootstrap bearer spike](docs/spikes/c3-11-bootstrap-bearer-20261130.md): offline, preregistered comparison of the legacy D-CSS chirp bearer and the RS(15,11) MFSK floor for discovery, acknowledgement and capability messages in simulated and recorded desk rooms; neither met the bar and the MFSK floor is selected as the conservative incumbent, by a run on the harness as merged that is compared with the earlier run. (updated 2026-12-02; update when: C3-12 implements the selected bearer, a Rank 12 symbol-duration spike reports, or the comparison is repeated over the air)

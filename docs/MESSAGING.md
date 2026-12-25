@@ -9,9 +9,10 @@ each message. You write no audio code and choose no signal formats.
 There is one for Swift and one for Kotlin, with the same calls, events and rules; the few differences are
 [listed below](#where-swift-and-kotlin-differ). Both are experimental: they are on `main` and not in a release
 or a package registry, and they can still change. They play real sound on a Mac and on Android 9 or newer.
-**It has been tested in simulation, not yet with real sound.** The parts below it, the
-[live link](LIVE_LINK.md) and the audio code, have been tried with real sound on their own; that page says how
-far.
+**It has run with real sound once:** in 14 runs between two Android phones in a garage every message arrived and was
+confirmed ([times and a fault](research/message-library-garage-2026-12-25.md)). With a Mac it has only been
+run in simulation. The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real
+sound on their own; that page says how far.
 
 ## Try it without sound
 
@@ -60,7 +61,8 @@ phone.stop()
 laptop.stop()
 ```
 
-It needs the library's C code, so run it on a phone or an emulator, not in a plain unit test.
+It needs the library's C code. On a phone or an emulator that is there. In a unit test on a computer, it must
+be built first: `cyrinx-messaging/build.gradle.kts` shows how.
 
 The pair runs as fast as the processor allows, so this takes seconds. Success says nothing about real rooms.
 With real sound, use `SoundMessenger()`, or `SoundMessenger(context)` in Kotlin, in place of the pair; the
@@ -180,10 +182,10 @@ profile 12 and a phone profile 14, and each listens for both, so any two devices
 ## What was tested
 
 SIMULATED only. In [Swift](../Tests/CyrinxMessagingTests/SoundMessengerTests.swift) and in
-[Kotlin](../Apps/HIL/android/cyrinx-messaging/src/androidTest/java/com/dweekly/cyrinx/messaging/SoundMessengerPairTest.kt),
+[Kotlin](../Apps/HIL/android/cyrinx-messaging/src/sharedTest/java/com/dweekly/cyrinx/messaging/SoundMessengerPairTest.kt),
 two joined messengers exchange messages both ways, each with one outcome, and a device that stops right after
 a message arrived still confirms it. Messages that arrived but were not read survive `stop`. Two phones find
 each other, and in Swift also two Macs. Other tests check that refused microphones, sound that stops, unread
 events, bad messages and stopping during `start` end the way this page says. The pair has no echo, noise or
-loss, and nothing here has been tried with real sound. The Kotlin pair test needs a phone or an emulator, so
-CI does not run it.
+loss, and nothing here has been tried with real sound. Both pairs run in CI, the Kotlin one on Linux with the
+C code and its JNI layer built for that computer.
