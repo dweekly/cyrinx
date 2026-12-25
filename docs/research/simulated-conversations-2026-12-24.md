@@ -263,9 +263,10 @@ Profiles 11 and 12 were tried for the longer messages in 20 other rooms at 5 dB,
 Added on 2026-12-25. The phones above play and hear all pitches alike. `--devices` gives them the strength at each
 pitch that was measured between a Mac and a Pixel 7a on 2026-06-11, averaged over 1 kHz: Mac to Pixel for the first
 phone's sound, and Pixel to Mac for the second's
-([how](simulated-rooms-2026-12-24.md#with-a-measured-speaker-and-microphone)). A data frame arrives as loud between
-2 and 20 kHz as before, so the weak pitches come closer to the noise. A phone's own sound in its own microphone
-stays as it was, because nobody has measured that. Rooms 460 to 499, one microphone, 4 texts and 3 longer messages
+([how](simulated-rooms-2026-12-24.md#with-a-measured-speaker-and-microphone)). A data frame leaves as loud between
+2 and 20 kHz as before, so the weak pitches come closer to the noise. (After the room it arrives within 0.4 dB of
+that, and the noise is set from what arrives.) A phone's own sound in its own microphone stays as it was: only the
+two measurements between the devices are used. Rooms 460 to 499, one microphone, 4 texts and 3 longer messages
 at random moments, main with #369. The numbers are confirmed messages of 40, and the last column is about the
 photo.
 
@@ -276,10 +277,18 @@ photo.
 | one held | all pitches alike | 34 | 33 | 30 | 18 |
 | one held | measured | 33 | 31 | 27 | 18 |
 
-All 160 texts were confirmed in each of the four rows. With both phones still, the photo was more than 3 seconds
-slower or lost in 6 rooms, all with noise less than 15 dB below the data frame, out of 10 such rooms. So real
-speakers and microphones cost little in quiet, and make noise count for more. One pair on one desk was measured,
-and with it some of that desk.
+All 160 texts were confirmed in each of the four rows. With both phones still, four photos took more than 3 seconds
+longer and two were never confirmed. All six were among the ten rooms with noise less than 15 dB below the data
+frame. Shorter messages also slowed in two quieter rooms (noise 18 and 20 dB below). With one phone held, four
+photos were lost and one was gained; the photo was tried in 33 rooms without the measured pitches and 31 with them.
+Differences of 40 to 38 and 30 to 27 can be chance.
+
+The way back seems to suffer more. With both phones still, 15 of the 66 longer messages sent through the Pixel to
+Mac measurement were lost or took more than 3 seconds longer, against 3 of 54 the other way. With one held it was
+18 of 59 against 5 of 38. That fits the measurement, where Pixel to Mac is weaker at the high pitches the data
+sound uses. It is a lead, not proof: the noise is not shared evenly between the two directions.
+
+One pair on one desk was measured, and with it some of that desk.
 
 ## Limits
 
@@ -288,7 +297,9 @@ and with it some of that desk.
 - A held phone hears its own sound through a room that stands still.
 - Decoding times are good to about 0.04 s.
 - The held movement was fitted to recordings of up to 2 seconds. Over minutes it is a guess.
-- Except in the table above, decoding takes no time. On a phone it does, and it adds to every wait.
-- No speaker distortion, no audio processing by the phone, and only one measured pair of devices. The background noise
+- Except in the table with decoding times, decoding takes no time. On a phone it does, and it adds to every wait.
+- No speaker distortion, no audio processing by the phone, and only one measured pair of devices. The noise
+  does not pass through the measured microphone, which would also weaken it at some pitches, so `--devices` may
+  overstate the harm. The background noise
   does not change during a conversation, except for the sudden sounds above. Those have no echo, and the loudest are
   cut off at the microphone's limit as they start.

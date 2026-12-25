@@ -442,10 +442,11 @@ def one(job):
 
 
 def code_version(source):
-    """What the rows depend on: the C core's sources and the simulator's, as a short hash."""
+    """What the rows depend on, as a short hash: the sources of the C core and simulator, and the measured devices."""
     digest = hashlib.sha256()
     for path in [*sorted(p for p in source.rglob("*") if p.suffix in (".c", ".h")),
-                 *(HERE / name for name in ("channel.py", "conversation.py", "core.py", "rooms.py", "study.py"))]:
+                 *(HERE / name for name in ("channel.py", "conversation.py", "core.py", "rooms.py", "study.py")),
+                 *(rooms.SOUNDINGS / name for name in rooms.DEVICES.values())]:
         digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
