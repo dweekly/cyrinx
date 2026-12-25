@@ -159,6 +159,27 @@ public final class ChatModel {
     private var clientFailedReason: String?
     /// The session is over: only a new one can connect again.
     public var hasFailed: Bool { clientFailedReason != nil }
+    /// The device that the person writes to: the first one, until they choose to write to another.
+    private var chatPeerIdHex: String?
+    /// The last connected device.
+    private var lastPeerIdHex: String?
+    /// Another device than the one the person was writing to has connected. A message begun before must not
+    /// go there unasked. A device whose app was started anew counts as another.
+    public var otherDeviceIdHex: String? { pictures.peer == chatPeerIdHex ? nil : pictures.peer }
+
+    /// The person wants to write to `peerIdHex`, the device that they were asked about.
+    public func write(to peerIdHex: String) { chatPeerIdHex = peerIdHex }
+
+    private func notePeer() {
+        guard let peer = pictures.peer else { return }
+        if let lastPeerIdHex, lastPeerIdHex != peer, !messages.isEmpty || !pictures.rows.isEmpty {
+            messageGapNotices.append(
+                ChatMessageGapNotice(anotherDeviceAfter: messages.count, number: messageGapNotices.count))
+        }
+        lastPeerIdHex = peer
+        chatPeerIdHex = chatPeerIdHex ?? peer
+    }
+
     /// Set by a `peerLost` event that names `connectedPeerIdHex`, for the
     /// defensive banner fallback described on `recomputeBanner()`. Cleared
     /// alongside `connectedPeerIdHex` on the same transitions.
@@ -343,8 +364,9 @@ public final class ChatModel {
         beginSend()
         defer { endSend() }
         do {
-            // For the device on the screen now, even if another connects before this message's turn comes.
-            let recipient = pictures.peer
+            // For the device on the screen now, even if another connects before this message's turn comes, and
+            // never for one that the person was not told of.
+            let recipient = pictures.peer == nil ? nil : chatPeerIdHex
             var gapsBefore = eventGaps
             let messageIdHex = try await command {
                 gapsBefore = eventGaps
@@ -490,6 +512,7 @@ public final class ChatModel {
         }
 
         updatePictureConnection()
+        notePeer()
         // Only now: this event may be the very end that a picture's message waits for.
         if eventGaps > gapsBefore { reconcileAfterLostEvents() }
         takePictureTurns()

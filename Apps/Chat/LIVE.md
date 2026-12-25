@@ -133,7 +133,7 @@ another one is connected by then, the picture waits and asks.
 
 Times below are SIMULATED (engine as at commit 00a761bc, default settings), with two links joined in memory,
 mild echo and no loss. They count from the connection to the receipt. For small pictures between two real phones, see
-[below](#two-phones-in-a-garage-2026-12-25). No larger picture, and none to or from a Mac, has
+[below](#two-phones-in-a-garage-2026-12-25). No picture to or from a Mac has
 crossed the air yet.
 
 | Picture | Phone to phone | Mac to phone |
@@ -223,9 +223,9 @@ seen on the other phone, and to confirmed on the sending one:
 | 1 | Pixel 7a | sender | 4.4 | 1.7 / 3.1 | 1.7 / 3.0 | 5,078 | 10.4 / 12.8 | not heard |
 | 2 | Moto G | sender | 4.6 | 1.7 / 3.0 | 1.8 / 3.1 | 5,078 | 10.2 / 12.7 | 1.2 |
 | 3 | Pixel 7a | receiver | 9.7 | 1.7 / 3.1 | 1.8 / 3.1 | 5,078 | 10.3 / 12.7 | 1.1 |
-| 4 | Moto G | receiver | 8.0 | 1.8 / 3.1 | 1.9 / 3.1 | 5,078 | 10.3 / 12.7 | 1.2 |
-| 5 | Pixel 7a | sender | 4.9 | 1.8 / 3.1 | 1.7 / 3.0 | 5,078 | 10.4 / 12.9 | not heard |
-| 6 | Moto G | sender | 3.7 | 3.9 / 5.3 | 1.8 / 3.2 | 5,078 | 10.3 / 12.6 | 1.1 |
+| 4 | Moto G | receiver | 8.0 | 1.8 / 3.1 | 1.8 / 3.1 | 5,078 | 10.3 / 12.7 | 1.2 |
+| 5 | Pixel 7a | sender | 4.9 | 1.7 / 3.1 | 1.7 / 3.0 | 5,078 | 10.4 / 12.9 | not heard |
+| 6 | Moto G | sender | 3.7 | 3.9 / 5.3 | 1.8 / 3.2 | 5,078 | 10.2 / 12.6 | 1.1 |
 | 7 | Pixel 7a | receiver | 6.3 | 1.8 / 5.9 | 1.7 / 3.1 | 5,078 | 10.4 / 14.7 | 1.1 |
 | 8 | Moto G | receiver | 14.9 | 1.7 / 3.1 | 1.7 / 3.1 | 5,078 | 10.2 / 14.5 | 1.1 |
 | 9 | Pixel 7a | receiver | 5.7 | 1.7 / 3.0 | 1.7 / 3.0 | 5,078 | 10.5 / 14.8 | 1.1 |
@@ -239,7 +239,9 @@ seen on the other phone, and to confirmed on the sending one:
 with causes read from the times of the sounds and not proven:
 
 - Two goodbyes were not heard. In both runs the staying phone began a sound of its own at about the moment the
-  goodbye was in the air. It still showed itself connected when its record ended 23 s later.
+  goodbye was in the air. It still showed itself connected when its record ended 23 s later. The bench ended the receiver
+  at a fixed time (90 s after its start in runs 1 to 10, at most 120 s in 11 and 12), so 2 in 14 is not a natural
+  rate.
 - Run 6: the text waited for one more exchange of turns, because the link had just sent a control sound.
 - Run 7: the receiver took the text's sound for a long one as well, and confirmed 2.8 s late.
 - Run 8: both phones called at the same time and neither heard the other.
@@ -248,14 +250,15 @@ with causes read from the times of the sounds and not proven:
 Earlier the same day the same phones ran two older versions. Seconds, lowest to highest, "seen" only for the
 card and the small picture without a pause:
 
-| Commit | Runs without a pause | Card, sender opened | Card, receiver opened | Small picture, sender opened | Small picture, receiver opened |
+| Commit | Runs with these | Card, sender opened | Card, receiver opened | Small picture, sender opened | Small picture, receiver opened |
 |---|---:|---:|---:|---:|---:|
 | 35f9bbfe | 6 | 1.7 to 2.1 | 4.1 to 8.5 | 10.4 to 10.5 | 15.2 to 15.9 |
 | 40c60683 | 6 | 1.7 | 4.1 to 4.2 | 10.4 to 10.7 | 15.0 to 15.5 |
-| 8d47b4d6 | 6 | 1.7 to 1.8 | 1.8 to 1.9 | 10.2 to 10.4 | 10.3 |
+| 8d47b4d6 | 6 | 1.7 to 1.8 | 1.8 | 10.2 to 10.4 | 10.3 |
 
-The phone that had not opened the connection used to wait for its turn; now it may speak up by itself. All 18
-messages of the first version and all 33 of the second (11 runs) were confirmed too.
+In between, the phone that had not opened the connection was allowed to send longer messages without waiting for
+its turn, each phone keeps its turn for a moment after a receipt, and the bench asks for the next message sooner.
+How much each of these contributed was not measured. All 18 messages of the first version and all 33 of the second (11 runs) were confirmed too.
 
 This is one placement. The distance, the noise and whether the phones were moved were not recorded, and
 it says nothing about a noisy room or a phone in the hand.

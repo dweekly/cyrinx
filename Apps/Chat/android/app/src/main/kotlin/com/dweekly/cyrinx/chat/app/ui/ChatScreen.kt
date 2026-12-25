@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dweekly.cyrinx.chat.ChatConnectionState
 import com.dweekly.cyrinx.chat.ChatTestTags
+import com.dweekly.cyrinx.chat.app.ChatBanner
 import com.dweekly.cyrinx.chat.app.ChatViewModel
 
 /**
@@ -55,7 +57,9 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
             PictureActions(viewModel::cancelPicture, viewModel::resumePicture, viewModel::sendPictureToCurrentPeer)
         }
     val isOpen = uiState.connection !is ChatConnectionState.Disconnected
-    val canSend = uiState.connection is ChatConnectionState.Connected || uiState.connection is ChatConnectionState.Degraded
+    val canSend =
+        !uiState.otherDeviceConnected &&
+            (uiState.connection is ChatConnectionState.Connected || uiState.connection is ChatConnectionState.Degraded)
 
     // The screen stays on while a session by sound runs, and not on its "ended" screen.
     val view = LocalView.current
@@ -70,7 +74,7 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                 navigationIcon = {
                     if (isOpen) {
                         IconButton(onClick = { viewModel.disconnect() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to peer list")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "End this chat")
                         }
                     } else {
                         IconButton(onClick = onLeave) {
@@ -132,6 +136,15 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
                     )
+                }
+                uiState.currentPeerIdHex?.takeIf { uiState.otherDeviceConnected }?.let { peer ->
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(ChatBanner.OTHER_DEVICE_TEXT, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { viewModel.writeTo(peer) }) { Text("Write to it") }
+                    }
                 }
                 if (!uiState.liveEnded) {
                     Composer(
