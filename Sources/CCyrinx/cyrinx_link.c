@@ -1048,6 +1048,9 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
 /* Whether to begin messages in sturdy frames, by how the peer's last control frames were heard. */
 static bool prefers_sturdy(const cyrinx_link_t *link) {
     const bool fast = link->fast_payload != 0;
+    if (!fast && link->cfg.control_geometry != CYRINX_CONTROL_GEOMETRY_COMPACT) {
+        return false; /* the others are not measured, and report 0 dB */
+    }
     const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
     if (count < FAST_HEARD_MIN) {
         return fast; /* the fast frame is the exception, a link's own frame the rule */
