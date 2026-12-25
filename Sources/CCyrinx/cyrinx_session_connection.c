@@ -622,6 +622,37 @@ static uint64_t first_moment(const cyrinx_session_engine_t *session) {
                                                                : session->idle_poll_ticks;
 }
 
+/* A frame was read. If it completed a message, the turn is ours now and the receipt went back at once, what
+ * the application says in answer, such as that a picture is good, would need a turn of its own, about 2 s
+ * later. So wait for it a little: a phone took up to 0.11 s to check and unpack a picture, and with the live
+ * link's guard this is 0.2 s. It ends as soon as a message is waiting. An application that did not answer
+ * twice in a row is not waited for again until it sends something. */
+#define REPLIES_MISSED_MAX 2u
+void session_connection_await_reply(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
+        (session->association_flags & CYRINX_SESSION_BUNDLE) != 0 && session_transfer_delivered(session) &&
+        conn->replies_missed < REPLIES_MISSED_MAX && !conn->close_pending) {
+        conn->reply_until =
+            session_add_ticks(session->now, first_moment(session) + first_moment(session) / 3u);
+    }
+}
+
+/* Whether that wait goes on. */
+static bool awaiting_reply(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->reply_until == 0) {
+        return false;
+    }
+    const bool answered = session_transfer_queued(session);
+    if (!answered && !conn->close_pending && session->now < conn->reply_until) {
+        return true;
+    }
+    conn->replies_missed = answered ? 0u : conn->replies_missed + 1u;
+    conn->reply_until = 0;
+    return false;
+}
+
 static void receive_accept(cyrinx_session_engine_t *session, const session_assoc_t *accept) {
     session_connection_t *conn = &session->conn;
     if (!session_connection_live(session) || conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING ||
@@ -1360,7 +1391,8 @@ void session_connection_unread(cyrinx_session_engine_t *session) {
 
 static void pump_initiator(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    if (conn->turn != CYRINX_SESSION_TURN_LOCAL || session->now < session_connection_held_until(conn)) {
+    if (conn->turn != CYRINX_SESSION_TURN_LOCAL || session->now < session_connection_held_until(conn) ||
+        awaiting_reply(session)) {
         return;
     }
     if (conn->close_pending) {
@@ -1625,6 +1657,9 @@ static void pump_responder(cyrinx_session_engine_t *session) {
     }
     if (conn->spoke_up) {
         pump_floor(session);
+        return;
+    }
+    if (awaiting_reply(session)) {
         return;
     }
     uint64_t left = lease_left(session);
@@ -1942,6 +1977,7 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
                 next = held; /* a waiting message goes as soon as the hold-off ends */
             }
             act = next > held ? next : held;
+            act = conn->reply_until != 0 ? conn->reply_until : act;
         }
     } else if (conn->close_pending && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
@@ -1950,6 +1986,10 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && conn->hold_until != 0) {
         /* first_moment: a tick already due stays armed here too. */
         act = conn->hold_until;
+    }
+    if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle &&
+        !conn->close_pending && conn->reply_until != 0) {
+        act = conn->reply_until;
     }
     if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && session->sensed_until != 0) {
         act = session->sensed_until; /* until then the pump does nothing, whatever is due or waiting */

@@ -813,6 +813,10 @@ bool session_transfer_settled(const cyrinx_session_engine_t *session) {
     return session->msg.settled_at != 0 && session->msg.settled_at == session->now && !session->msg.ack_due;
 }
 
+bool session_transfer_delivered(const cyrinx_session_engine_t *session) {
+    return session->msg.delivered_at != 0 && session->msg.delivered_at == session->now;
+}
+
 bool session_transfer_pending(const cyrinx_session_engine_t *session) {
     return session_transfer_queued(session) || session->msg.ack_due;
 }
@@ -920,6 +924,7 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     memset(bytes, 0, session->max_message_bytes);
     memcpy(bytes, input->data, length);
     msg->outbound_used[slot] = true;
+    session->conn.replies_missed = 0; /* it does say something */
     transfer->direction = CYRINX_SESSION_DIRECTION_OUTBOUND;
     transfer->flags = input->arg1;
     transfer->length = length;
@@ -1912,6 +1917,7 @@ static void rx_complete(cyrinx_session_engine_t *session, transfer_t *transfer) 
     transfer->slot = slot;
     transfer->flags |= CYRINX_SESSION_TRANSFER_IN_MAILBOX;
     finish(session, transfer, CYRINX_SESSION_OUTCOME_RECEIVED, CYRINX_SESSION_REASON_NONE);
+    msg->delivered_at = transfer->profile_id != 0 ? session->now : msg->delivered_at;
 }
 
 /* One CRC-valid data block: admitted only at its exact place. `again` says that the same frame already
