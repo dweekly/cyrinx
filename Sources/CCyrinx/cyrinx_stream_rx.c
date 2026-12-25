@@ -1410,8 +1410,11 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
         (own > 0 || srx_keeps_time(rx, frame, shape, end)) &&
         (status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE)) {
         status = srx_run_decoder(rx, index, 1, start, end, slot, &result);
-        if ((status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE) && result.blocks_ok <= own) {
-            status = srx_run_decoder(rx, index, 0, start, end, slot, &result); /* nothing gained */
+        /* That one starts from what the clock-corrected receiver reads, so with nothing gained its result is
+         * what that receiver gave. */
+        if ((status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE) && result.blocks_ok <= own &&
+            shape->profile.receiver != CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1) {
+            status = srx_run_decoder(rx, index, 0, start, end, slot, &result);
         }
     }
     if (status != CYRINX_STATUS_OK && status != CYRINX_STATUS_ERR_DECODE) {
