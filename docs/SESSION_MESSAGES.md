@@ -409,7 +409,8 @@ Receiving:
   with `BLOCK_CONFLICT` and clears its buffer.
 - When a data frame completes a message and this endpoint has the turn, it waits for the application's
   answer before it sends the receipt: 4/3 of the turn guard, 0.2 s on the live link, or until a message is
-  queued. Then both go in one sound. After two messages without an answer it no longer waits, until the
+  queued. The time begins at the first input or timer after the message was handed over, because a host that was
+  busy decoding has a clock that is behind until then. Then both go in one sound. After two messages without an answer it no longer waits, until the
   application sends something. SIMULATED: a short answer to 10,800 bytes arrives 6.5 s after sending, before that
   after 8.1 to 8.6; without an answer the receipt comes up to 0.06 s later. Two phones took 0.03 to 0.09 s to check
   and unpack a picture.

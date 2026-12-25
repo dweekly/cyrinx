@@ -21,13 +21,19 @@ struct CyrinxLinkReplyTests {
         end.terminal(direction: direction).count
     }
 
-    @Test("Sent a tenth of a second after the message, it needs no turn of its own", arguments: [0, 1])
-    func anAnswer(sender: Int) throws {
+    @Test(
+        "Sent a tenth of a second after the message, it needs no turn of its own",
+        arguments: [0, 1], [0, 0.8])
+    func anAnswer(sender: Int, decoding: Double) throws {
         let pair = try connected()
         let (own, other) = sender == 0 ? (pair.a, pair.b) : (pair.b, pair.a)
         own.send((0..<2_500).map { UInt8(truncatingIfNeeded: $0) })
         try #require(pair.run(seconds: 30) { ended(other, CYRINX_LINK_DIRECTION_INBOUND) == 1 })
         let arrived = pair.position
+        // A slow phone: when the message is handed over, its clock is behind by the time that decoding took.
+        other.stalled = true
+        pair.run(seconds: decoding) { false }
+        other.stalled = false
         pair.run(seconds: 0.1) { false }
         other.send([1, 2, 3])
         try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_INBOUND) == 1 })
