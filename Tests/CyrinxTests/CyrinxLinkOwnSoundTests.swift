@@ -87,6 +87,70 @@ struct CyrinxLinkOwnSoundTests {
         }
     }
 
+    /// Decoding one takes a phone up to half a second, just when its next sound is due.
+    @Test("The data sounds a device plays are not decoded by itself", arguments: [0, 1], [480, 12_000])
+    func ownDataIsSkipped(sender: Int, delay: Int) throws {
+        var options = LinkVirtualChannel.Options()
+        options.selfDelay = delay
+        let phone = { (config: inout cyrinx_link_config_t) in
+            ControlSound.byDefault.apply(&config)
+            (config.tx_profile_id, config.rx_profile_id) = (14, 14)
+        }
+        let pair = try makeLinkPair(seed: 7, options: options, configureA: phone, configureB: phone)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        let (end, other) = sender == 0 ? (pair.a, pair.b) : (pair.b, pair.a)
+        for bytes in [600, 2_700, 4_000] {
+            let sent = end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
+            end.send([UInt8](repeating: 3, count: bytes))
+            pair.run(seconds: 60) { end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > sent }
+        }
+        #expect(end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 3)
+        #expect(other.snapshot().frames_received >= 3)
+        #expect(end.snapshot().frames_received == 0, "it decoded its own")
+    }
+
+    /// The room can make the start of a data sound out of the end of our own short one. The one that gave the
+    /// turn back idle used to keep silent for 14 seconds then.
+    @Test(
+        "What sounds like a start right after our own short sound does not keep us quiet",
+        arguments: [1, 3, 5, 6])
+    func aFalseStartBehindOurOwn(seed: UInt64) throws {
+        var waits: [Double] = []
+        for falseStart in [false, true] {
+            var options = LinkVirtualChannel.Options()
+            options.selfDelay = 7_200
+            let phone = { (config: inout cyrinx_link_config_t) in
+                ControlSound.byDefault.apply(&config)
+                (config.tx_profile_id, config.rx_profile_id) = (14, 14)
+            }
+            let pair = try makeLinkPair(seed: seed, options: options, configureA: phone, configureB: phone)
+            pair.a.start()
+            pair.b.start()
+            try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+            let role = pair.b.connection(CYRINX_LINK_CONNECTION_ACTIVE)?.role
+            try #require(role == CYRINX_LINK_ROLE_RESPONDER)  // gives turns back, with these seeds
+            pair.b.send([UInt8](repeating: 1, count: 600))
+            pair.run(seconds: 60) { !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty }
+            let data = try #require(pair.sounds.last { $0.end == 1 && $0.to - $0.from > 48_000 })
+            // Its idle return, and then 0.15 s after that was heard here.
+            let received = pair.position
+            try #require(pair.run(seconds: 3) { pair.sounds.contains { $0.end == 1 && $0.from > received } })
+            let last = try #require(pair.sounds.last { $0.end == 1 })
+            pair.run(seconds: 10) { pair.position >= last.to + 7_200 + 7_200 }
+            if falseStart {
+                pair.injectIntoB = pair.b.rendered[data.from..<data.from + 4_096].map { $0 * 0.2 }
+            }
+            pair.run(seconds: 0.2)
+            let from = pair.position
+            pair.b.send([UInt8](repeating: 2, count: 600))
+            pair.run(seconds: 60) { pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count == 2 }
+            waits.append(Double(pair.position - from) / 48_000)
+        }
+        #expect(waits[1] < waits[0] + 0.5, "\(waits)")
+    }
+
     @Test("A data sound that follows our own is read, also right after recording was lost")
     func dataBehindAnOwnSound() throws {
         let pair = try makeLinkPair(

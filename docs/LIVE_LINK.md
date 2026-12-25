@@ -255,7 +255,11 @@ have finished by then is handled in the order the frames ended. With two bulk re
 control frame the link has read, a peer's or its own, is dismissed, and the bulk
 receiver goes back to searching, so a real bulk frame just behind the control
 frame is still found. One that only lies where the link expects its own sound is not
-dismissed: that place can be wrong, and a peer's frame would be lost. A bulk chirp that no control frame has explained yet
+dismissed: that place can be wrong, and a peer's frame would be lost. The exception is one at the
+place where the link's own data frame began, or up to 0.2 s later: decoding its own frames cost a phone about
+half a second just when the next one was due. A bulk chirp in the link's own control frame, or up to 0.2 s
+after it, is still tried, but does not hold the channel: it is most likely an echo, and the peer needs longer to
+answer. A bulk frame of which nothing could be read holds the channel no longer than it lasted. A bulk chirp that no control frame has explained yet
 holds the channel only for as long as a control frame could last; after that
 it is taken for a bulk frame. If the audio system reports lost samples in the
 middle of a bulk frame, the frame cannot be decoded, but the link still keeps
