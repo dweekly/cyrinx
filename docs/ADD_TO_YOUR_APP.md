@@ -30,8 +30,9 @@ but have never been tried with real sound. You do not choose signal formats: the
 `SoundLink.swift` from an earlier version of this guide, the library replaces it.
 
 **It is not instant.** Two still phones in one garage needed about 12 seconds from the start until both first
-texts were confirmed. In separate conversations, a text took about 3 seconds. A small picture, at most 5,361 bytes, took 13 to 18
-seconds, and one of 10,000 bytes takes roughly 10 to 25 in simulation. Other rooms may be slower, so let people see that your app is still trying.
+texts were confirmed. In separate conversations, a text took about 3 seconds. The sample chat app needed 13 to 18
+seconds for a picture of at most 5,361 bytes. In simulation, a message of 10,000 bytes takes about 10 seconds from
+a Mac and 24 from a phone. Other rooms may be slower, so let people see that your app is still trying.
 [All the times](#how-long-a-message-takes) are further down.
 
 ## Before you ship it
@@ -292,9 +293,10 @@ library listens for Macs too. What that difference does to the times was not mea
 sound in another room or with moving devices, or exchanged messages with a Mac using it. An earlier version of the
 sound was played between a Mac and phones, and the recordings were decoded afterwards.
 
-On 2026-12-25 the sample chat app, which also runs on the live link, sent three messages in each of six runs between
-the same two phones, lying still in the same quiet garage. All 18 were confirmed
-([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
+On 2026-12-25 the sample chat app, which also runs on the live link, was tried in six runs between the
+same two phones, lying still in the same quiet garage. In each, one phone sent a text, a made-up contact card and a
+small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
+were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
 
 | Measured, in seconds, lowest to highest | From sending to seen on the other phone | From sending to confirmed |
 |---|---|---|
@@ -303,19 +305,26 @@ the same two phones, lying still in the same quiet garage. All 18 were confirmed
 | A picture of at most 5,361 bytes, from the phone that opened the connection, 3 runs | 10.4 to 10.5 | 12.7 to 13.0 |
 | The same from the other phone, 3 runs | 15.2 to 15.9 | 17.6 to 18.2 |
 
-The other phone is probably slower because it has to ask for a turn first. Nobody has tried this with phones in the
-hand, in a noisy room, with a larger picture, or with a Mac.
+A picture counts as confirmed when the other app says that it has checked and opened it. The pictures' real sizes
+were not recorded, only the limit they had to fit. The sizes of the text and the card include the 34 bytes that the
+chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
+to within 0.07 seconds.
 
-The larger sizes, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
+Cards and pictures took longer when the sender had not opened the connection. That is probably because it has to ask
+for a turn first, but that wait was not timed by itself. Nobody has tried this with phones in the hand, in a noisy
+room, with a larger picture, or with a Mac.
+
+Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
 of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
-figure, on 2026-12-24, with the formats that the library uses
+figure, on 2026-12-24, with the formats that the library uses. They stop at the link's receipt, so they leave out
+the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
 | Simulated, median (range), in seconds | Mac to phone | Phone to Mac |
 |---|---|---|
 | A contact card (90 bytes), from connected to confirmed | 3.2 (3.2 to 3.2) | 3.2 (3.2 to 3.2) |
 | A long text (300 bytes), the same | 10.2 (7.6 to 10.2) | 10.4 (7.9 to 10.4) |
-| A small picture (10,000 bytes), the same | 10.2 (7.6 to 10.2) | 23.5 (20.9 to 23.5) |
+| 10,000 bytes, such as a small picture, the same | 10.2 (7.6 to 10.2) | 23.5 (20.9 to 23.5) |
 
 Connecting took 4 to 13 seconds in most of those runs. The longest took 35.
 
@@ -349,9 +358,9 @@ at most 65,536.
 
 The sample chat apps can send small pictures; the iPhone app has only a simulated chat. They shrink each
 picture to one of three sizes and check what arrives before showing it. From a phone the sizes are at most
-5,361, 10,817 or 32,451 bytes, and the largest goes in three parts. A Mac's data sounds hold more, so from there
-they are at most 10,321, 20,737 or 31,153 bytes, each in one part. The smallest needs one 4-second data sound
-from a Mac and two from a phone. The
+5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data sounds hold more, so from there
+they are at most 10,321, 20,737 or 31,153 bytes, each in one part. A picture
+that fills the smallest size needs one 4-second data sound from a Mac and two from a phone. The
 [picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
 [more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
 
