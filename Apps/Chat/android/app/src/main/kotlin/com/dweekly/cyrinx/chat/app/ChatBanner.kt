@@ -24,6 +24,13 @@ object ChatBanner {
      * this literal string. */
     const val GAP_CAPTION_TEXT: String = "Some events were dropped — state may be stale"
 
+    /** The caption between the messages with one device and those with the next. */
+    const val OTHER_DEVICE_CAPTION: String = "Another device connected"
+
+    /** Before the person may write to it. */
+    const val OTHER_DEVICE_TEXT: String =
+        "Another device is connected now, or the same one after a restart. Do you want to write to it?"
+
     /**
      * Sequence amendment (CONTRACT.md section 4's "Model-trace cross-
      * reference" paragraph): orchestrator-pinned, EXACT text for a consumed
@@ -55,6 +62,7 @@ object ChatBanner {
             ChatReasonStrings.PEER_LOST -> "Peer lost."
             // The live link's reasons (Apps/Chat/LIVE.md).
             "timeout" -> "Connection timed out."
+            "remoteClose" -> "The other device ended the chat."
             ChatReasonStrings.TRANSPORT_FAULT -> "Audio link failed."
             "microphoneDenied" -> "Microphone access denied."
             "audioUnavailable" -> "Audio unavailable."

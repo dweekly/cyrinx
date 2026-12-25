@@ -201,6 +201,27 @@ struct ChatModelPictureTests {
         #expect(two.b.pictures.rows.map(\.state) == [.received])
     }
 
+    @Test("a message begun for one device does not go to another unasked")
+    func anotherDevice() async throws {
+        let two = Two()
+        await wait { two.a.pictureRecipient != nil }
+        await two.a.send("for b")
+        two.transportA.emit(.connectionChanged(.disconnected(reason: "remoteClose")))
+        await wait { two.a.pictureRecipient == nil }
+        #expect(two.a.otherDeviceIdHex == nil)
+        two.transportA.becomeConnected(to: "cccccccc")
+        two.transportA.emit(.connectionChanged(.connected))
+        await wait { two.a.pictureRecipient != nil }
+        #expect(two.a.otherDeviceIdHex == "cccccccc")
+        #expect(two.a.messageGapNotices.map(\.text) == ["Another device connected"])
+        await two.a.send("still for b")
+        #expect(two.transportA.sent.count == 1)
+        two.a.write(to: "cccccccc")
+        #expect(two.a.otherDeviceIdHex == nil)
+        await two.a.send("for c")
+        #expect(two.transportA.sent.last == .text("for c"))
+    }
+
     @Test("stopping a picture cancels the part on its way")
     func stops() async throws {
         let two = Two()

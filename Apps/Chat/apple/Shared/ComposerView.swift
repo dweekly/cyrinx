@@ -15,6 +15,7 @@ struct ComposerView: View {
     /// Sends are accepted only while connected; a live handshake takes seconds, so the draft
     /// stays in the field until then.
     private var canSend: Bool {
+        if model.otherDeviceIdHex != nil || model.hasFailed { return false }
         switch model.connection {
         case .connected, .degraded: return true
         case .connecting, .disconnected: return false

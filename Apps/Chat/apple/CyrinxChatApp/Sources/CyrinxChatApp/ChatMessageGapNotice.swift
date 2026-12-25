@@ -20,20 +20,28 @@ public struct ChatMessageGapNotice: Identifiable, Equatable, Sendable {
     /// timeline where the missing messages would have appeared, rather than
     /// always trailing at the end. See `ChatModel.conversationRows`.
     public let precedingMessageCount: Int
+    public let text: String
 
     public init(fromSequence: UInt64, toSequence: UInt64, precedingMessageCount: Int) {
         self.id = "messageGap-\(fromSequence)-\(toSequence)"
         self.fromSequence = fromSequence
         self.toSequence = toSequence
         self.precedingMessageCount = precedingMessageCount
+        // "Messages missing: sequences X-Y" -- pinned verbatim by the C3-29
+        // sequence amendment (ORCHESTRATOR PINS #1). A single missing sequence
+        // (`fromSequence == toSequence`) renders "sequences X-X", not a
+        // special-cased singular form.
+        text = "Messages missing: sequences \(fromSequence)-\(toSequence)"
     }
 
-    /// "Messages missing: sequences X-Y" -- pinned verbatim by the C3-29
-    /// sequence amendment (ORCHESTRATOR PINS #1). A single missing sequence
-    /// (`fromSequence == toSequence`) renders "sequences X-X", not a
-    /// special-cased singular form.
-    public var text: String {
-        "Messages missing: sequences \(fromSequence)-\(toSequence)"
+    /// The caption between the messages with one device and those with the next, the `number`th caption of
+    /// the conversation. No sequences are missing.
+    init(anotherDeviceAfter precedingMessageCount: Int, number: Int) {
+        id = "anotherDevice-\(number)"
+        fromSequence = 0
+        toSequence = 0
+        self.precedingMessageCount = precedingMessageCount
+        text = "Another device connected"
     }
 }
 
