@@ -1739,6 +1739,14 @@ bool session_peer_reads_short(const cyrinx_session_engine_t *session) {
     return session->conn.peer_reads_short;
 }
 
+void session_set_reads_dense(cyrinx_session_engine_t *session, bool reads) {
+    session->reads_dense = reads;
+}
+
+bool session_peer_reads_dense(const cyrinx_session_engine_t *session) {
+    return session->conn.peer_reads_dense;
+}
+
 void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks) {
     session->sturdy_profile_id = profile_id;
     session->sturdy_blocks = blocks;

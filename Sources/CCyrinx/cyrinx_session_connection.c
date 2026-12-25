@@ -25,6 +25,16 @@
 #include "cyrinx_session_internal.h"
 #include "cyrinx_session_wire.h"
 
+/* A request's number on the wire: they start again after SESSION_WIRE_MAX_REQUESTS. */
+static uint8_t request_number(uint32_t attempt) {
+    return (uint8_t)((attempt - 1u) % SESSION_WIRE_MAX_REQUESTS + 1u);
+}
+
+static bool request_newer(uint8_t number, uint8_t than) {
+    const uint32_t ahead = (number + SESSION_WIRE_MAX_REQUESTS - than) % SESSION_WIRE_MAX_REQUESTS;
+    return ahead != 0 && ahead <= SESSION_WIRE_MAX_REQUESTS / 2u;
+}
+
 #define MAX_REQUEST_DEFERRALS 3u
 /* Turn numbers run from 1 to 255 and a responder tells newer from older over
  * half of them: once it has missed more it takes no grant any more, so an
@@ -374,7 +384,7 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
      * another copy of it may arrive when its requester, who heard the answer,
      * is already speaking. A newer one needs no second acceptance while one
      * is on the air. */
-    if (!repeated || request->number > conn->answered) {
+    if (!repeated || request_newer(request->number, conn->answered)) {
         conn->answered = request->number;
         conn->asked_for = session->now;
         if (!repeated || !accept_on_air(session)) {
@@ -404,6 +414,7 @@ static bool target_silent(const cyrinx_session_engine_t *session);
 static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     session_connection_t *conn = &session->conn;
     conn->peer_reads_short = request->reads_short;
+    conn->peer_reads_dense = request->dense;
     uint64_t lent = (uint64_t)request->timing * SESSION_WIRE_LEASE_UNIT;
     uint64_t lease = lent < session->turn_lease_ticks ? lent : session->turn_lease_ticks;
     uint64_t silence = lease + CYRINX_SESSION_MAX_IDLE_POLL_TICKS + 2u * session->turn_latency_ticks +
@@ -613,6 +624,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
         return;
     }
     conn->peer_reads_short = accept->reads_short;
+    conn->peer_reads_dense = session->reads_dense && !accept->dense;
     conn->peer_return_ticks = (uint64_t)accept->timing * SESSION_WIRE_LEASE_UNIT;
     if (conn->peer_return_ticks > session->turn_lease_ticks ||
         accept->timing == SESSION_WIRE_TIMING_REFUSED) {
@@ -629,7 +641,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     /* An acceptance of the last request is the only one it draws, and the
      * last of all (adopt_request). After one of an earlier request, that of
      * the last may still follow: hold off until it would be over. */
-    uint64_t hold = conn->last_request_done == 0 || conn->answered == conn->attempts
+    uint64_t hold = conn->last_request_done == 0 || conn->answered == request_number(conn->attempts)
                         ? session->now
                         : session_add_ticks(conn->last_request_done, remote_window(session));
     conn->hold_until = hold > session->now ? hold : session->now;
@@ -924,7 +936,9 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
     if (type == SESSION_WIRE_ASSOC_ACCEPT && conn->refusal_stated) {
         units = SESSION_WIRE_TIMING_REFUSED;
     }
-    uint8_t number = type == SESSION_WIRE_ASSOC_REQUEST ? (uint8_t)conn->attempts : conn->answered;
+    uint8_t number = type == SESSION_WIRE_ASSOC_REQUEST ? request_number(conn->attempts) : conn->answered;
+    const bool dense = type == SESSION_WIRE_ASSOC_REQUEST ? session->reads_dense
+                                                          : conn->peer_reads_dense && !session->reads_dense;
     session_assoc_t assoc = {type,
                              false,
                              number,
@@ -932,7 +946,8 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
                              conn->peer_wire_id,
                              conn->association,
                              units,
-                             session->short_profile_id != 0};
+                             session->short_profile_id != 0,
+                             dense};
     session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;
@@ -1484,7 +1499,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
     if (message == SESSION_WIRE_ASSOC_REQUEST) {
         conn->last_request_done = session->now;
         if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
-            if (conn->answered == conn->attempts) {
+            if (conn->answered == request_number(conn->attempts)) {
                 return; /* this very request was accepted: nothing else is due */
             }
             /* Accepted while this request was on the air: its own acceptance

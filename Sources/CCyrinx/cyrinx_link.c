@@ -1098,6 +1098,8 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     link->conn.role = c->detail;
     if (state == CYRINX_LINK_CONNECTION_CLOSED || state == CYRINX_LINK_CONNECTION_FAILED) {
         retire_pending(link, c->handle);
+        link->heard_count = 0; /* the devices may lie elsewhere by the next one */
+        session_prefer_sturdy(link->engine, link->fast_payload != 0);
     }
     emit_connection(link, map_reason(c->reason))->value = c->reason; /* the engine's own reason */
 }
@@ -2020,7 +2022,7 @@ static bool clear_and_steady(const cyrinx_link_t *link) {
 static void note_clarity(cyrinx_link_t *link, double snr_db) {
     if (link->fast_payload != 0) {
         link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
-        session_prefer_sturdy(link->engine, !clear_and_steady(link));
+        session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
     }
 }
 
@@ -2044,6 +2046,12 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
         }
         channel_read(link, cev->frame_start_sample, cev->frame_end_sample);
         uint64_t heard = session_peer_heard(link->engine);
+        /* Before the message is handled, since what goes out in answer is chosen there. */
+        const bool connected = link->conn.state == CYRINX_LINK_CONNECTION_ACTIVE;
+        const double replaced = link->heard_db[link->heard_count % FAST_HEARD];
+        if (connected) {
+            note_clarity(link, cev->effective_snr_db);
+        }
         engine_message(link, cev->payload, len,
                        airtime_heard(link, cev->frame_start_sample, cev->frame_end_sample));
         session_beacon_t beacon;
@@ -2056,7 +2064,12 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
             link->peer_control.first = cev->frame_start_sample;
             link->peer_control.end = cev->frame_end_sample;
             link->peer_control.used = 1;
-            note_clarity(link, cev->effective_snr_db);
+            if (!connected) {
+                note_clarity(link, cev->effective_snr_db);
+            }
+        } else if (connected && link->heard_count > 0) {
+            link->heard_db[--link->heard_count % FAST_HEARD] = replaced; /* somebody else's */
+            session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
         }
     }
 }
@@ -2465,7 +2478,7 @@ static void apply_send(cyrinx_link_t *link, command_t *cmd) {
     in.handle = link->conn.engine_id;
     in.data = cmd->payload;
     in.data_len = cmd->length;
-    const bool fast = link->fast_payload != 0 && session_peer_reads_short(link->engine);
+    const bool fast = link->fast_payload != 0 && session_peer_reads_dense(link->engine);
     in.arg0 = fast ? FAST_PROFILE : link->cfg.tx_profile_id;
     in.arg1 = (cmd->flags & CYRINX_LINK_SEND_BEST_EFFORT) != 0 ? 0u : CYRINX_SESSION_SEND_RELIABLE;
     in.value = ((uint64_t)BLOCK_BYTES << 32) | (fast ? link->fast_payload / BLOCK_BYTES : link->tx_blocks);
@@ -3312,9 +3325,12 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
                                                         : CYRINX_STATUS_ERR_INTERNAL;
     }
     if (config->bearer == CYRINX_LINK_BEARER_MFSK) {
-        session_set_follows(link->engine, FOLLOWS_TICKS);
+        /* The peer leaves as much between two frames as this link would, if it is set up alike. */
+        session_set_follows(link->engine,
+                            FOLLOWS_TICKS + config->turn_guard_ticks + samples_to_ticks(config->gap_samples));
     }
     if (short_payload != 0) {
+        session_set_reads_dense(link->engine, true); /* the receiver of the short one reads it too */
         session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
     }
     if (link->sturdy_payload != 0) {
