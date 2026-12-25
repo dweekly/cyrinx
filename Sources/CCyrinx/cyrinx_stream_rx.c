@@ -47,6 +47,7 @@
 #include "cyrinx/cyrinx_batch.h"
 #include "cyrinx/cyrinx_bulk.h"
 #include "cyrinx/cyrinx_fft.h"
+#include "cyrinx_batch_internal.h"
 #include "cyrinx_profiles_internal.h"
 #include "cyrinx_stream_rx_internal.h"
 
@@ -139,6 +140,7 @@ typedef struct {
     int untried;      /* a longer one could not be tried, for want of audio: no block, no frame */
     int quiet;        /* not reported when no block is valid: it starts inside a frame that was reported,
                        * or a readable frame started inside its longest span (SRX_QUIET) */
+    cyrinx_batch_result_t own; /* with `unread`: what the profile's own receiver gave, with no valid block */
 } srx_located;
 
 /* The same, but nothing of that frame could be read: it may have been a false chirp, and this one the start
@@ -207,6 +209,7 @@ struct cyrinx_stream_rx {
     uint64_t search_pos;
     uint64_t trigger_lag;
     uint32_t trigger_channel;
+    int trigger_late;   /* found in the last few lags before a gap */
     srx_located found;  /* FRAME_PENDING: awaiting its shortest shape. PEAK_PENDING: peak in progress */
     int secondary_peak; /* PEAK_PENDING: peak found on a secondary channel, primary check due */
     srx_located waiting[SRX_WAITING]; /* no valid block as a shorter shape; in no order */
@@ -531,6 +534,7 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->search_pos = 0;
     rx->trigger_lag = 0;
     rx->trigger_channel = 0;
+    rx->trigger_late = 0;
     memset(&rx->found, 0, sizeof(rx->found));
     rx->secondary_peak = 0;
     rx->waiting_count = 0;
@@ -971,8 +975,9 @@ static uint64_t srx_goes_on_needs(const cyrinx_stream_rx_t *rx, const srx_locate
 /* Whether the next thing to do with a frame is to see if the sound ended with the shape it was last tried
  * as, rather than to try the next one. */
 static int srx_asks_first(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
-    return frame->unread != 0 && srx_goes_on_needs(rx, frame, &rx->shapes[frame->unread - 1]) <=
-                                     srx_window(rx, frame, frame->shape);
+    return frame->unread != 0 && !frame->quiet &&
+           srx_goes_on_needs(rx, frame, &rx->shapes[frame->unread - 1]) <=
+               srx_window(rx, frame, frame->shape);
 }
 
 /* Samples from its chirp on that the next thing to do with it needs. */
@@ -1303,15 +1308,8 @@ static int srx_duplicates_last(const cyrinx_stream_rx_t *rx, uint32_t index, con
     return shared > 0;
 }
 
-/* Decode [start, end) as shape `index`, with the echo-following receiver if `follow`, into the event slot's
- * buffers. A status other than OK or ERR_DECODE means that the decoder could not run, for example for want
- * of memory; that says nothing about the frame. */
-static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t index, int follow, uint64_t start,
-                                           uint64_t end, uint32_t slot, cyrinx_batch_result_t *result) {
-    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
-    const srx_shape *shape = &rx->shapes[index];
-    uint8_t *payload = rx->event_payload + (size_t)slot * rx->payload_stride;
-    uint8_t *validity = rx->event_validity + (size_t)slot * rx->block_stride;
+/* The input of a decode of [start, end). */
+static cyrinx_batch_input_t srx_batch_input(const cyrinx_stream_rx_t *rx, uint64_t start, uint64_t end) {
     cyrinx_batch_input_t input;
     memset(&input, 0, sizeof(input));
     input.struct_size = CYRINX_BATCH_INPUT_V1_SIZE;
@@ -1324,21 +1322,24 @@ static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t inde
         input.channels[c].stride = 1;
         input.channels[c].role = c == 0 ? CYRINX_BATCH_ROLE_PRIMARY : CYRINX_BATCH_ROLE_SECONDARY;
     }
+    return input;
+}
+
+/* Decode [start, end) as shape `index` into the event slot's buffers. A status other than OK or ERR_DECODE
+ * means that the decoder could not run, for example for want of memory; that says nothing about the frame. */
+static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t index, uint64_t start,
+                                           uint64_t end, uint32_t slot, cyrinx_batch_result_t *result) {
+    srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
+    const srx_shape *shape = &rx->shapes[index];
+    uint8_t *payload = rx->event_payload + (size_t)slot * rx->payload_stride;
+    uint8_t *validity = rx->event_validity + (size_t)slot * rx->block_stride;
+    const cyrinx_batch_input_t input = srx_batch_input(rx, start, end);
     memset(result, 0, sizeof(*result));
     result->struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
     result->abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
     memset(validity, 0, shape->n_blocks);
-    cyrinx_profile_v2_t profile = shape->profile;
-    if (follow) {
-        profile.receiver = CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL;
-        const cyrinx_abi_status_t status =
-            cyrinx_profile_v2_compute_identity(&profile, profile.identity_sha256);
-        if (status != CYRINX_STATUS_OK) {
-            return CYRINX_STATUS_ERR_INTERNAL;
-        }
-    }
     cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
-        &profile, &input, payload, (size_t)shape->payload_bytes, validity, shape->n_blocks, result);
+        &shape->profile, &input, payload, (size_t)shape->payload_bytes, validity, shape->n_blocks, result);
     if ((atomic_load_explicit(&rx->fault_flags, memory_order_relaxed) &
          CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE) != 0) {
         atomic_fetch_and_explicit(&rx->fault_flags, ~CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE,
@@ -1419,15 +1420,15 @@ static int srx_looks_longer(const cyrinx_stream_rx_t *rx, const srx_located *fra
 }
 
 /* Decode a located frame as shape `index` over [peak - LEAD, end) and queue the FRAME event. With
- * `follow` only the echo-following receiver is tried; otherwise the profile's own, and after it the
- * echo-following one if the shape asks for that and either some blocks were read, so that this is the right
- * shape, or there is no longer one to wait for and the guard intervals are where this shape has them.
- * *out_settled is 0, and nothing is queued, when no block is valid and either another shape is left to
- * try (`more`) or, with `cut_short`, the audio ended before the frame's nominal length (only a CRC-valid
- * block proves a frame then). *out_valid is the number of valid blocks. A status other than OK or ERR_DECODE
- * (the decoder could not run, for example for want of memory) is returned without queuing anything, so the
- * caller can retry the same frame. */
-static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index,
+ * `follow` only the echo-following receiver is tried, going on from what frame->own holds; otherwise the
+ * profile's own, and after it the echo-following one if the shape asks for that and either some blocks were
+ * read, so that this is the right shape, or there is no longer one to wait for and the guard intervals are
+ * where this shape has them. *out_settled is 0, and nothing is queued, when no block is valid and either
+ * another shape is left to try (`more`) or, with `cut_short`, the audio ended before the frame's nominal
+ * length (only a CRC-valid block proves a frame then). *out_valid is the number of valid blocks. A status
+ * other than OK or ERR_DECODE (the decoder could not run, for example for want of memory) is returned without
+ * queuing anything, so the caller can retry the same frame. */
+static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, srx_located *frame, uint32_t index,
                                             int follow, uint64_t end, int cut_short, int more,
                                             int *out_settled, uint32_t *out_valid) {
     *out_settled = 0;
@@ -1438,17 +1439,26 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     cyrinx_stream_rx_event_t *event = srx_queue_tail(rx, shape, &slot);
     uint8_t *payload = rx->event_payload + (size_t)slot * rx->payload_stride;
     uint8_t *validity = rx->event_validity + (size_t)slot * rx->block_stride;
-    cyrinx_batch_result_t result;
-    cyrinx_abi_status_t status = srx_run_decoder(rx, index, follow, start, end, slot, &result);
-    const uint32_t own = result.blocks_ok;
-    if (!follow && shape->follow && own < shape->n_blocks && !frame->quiet &&
-        !srx_inside_last(rx, frame->peak) && (own > 0 || index + 1 == rx->shape_count) &&
-        (own > 0 || srx_keeps_time(rx, frame, shape, end)) &&
-        (status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE)) {
-        status = srx_run_decoder(rx, index, 1, start, end, slot, &result);
-        if ((status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE) && result.blocks_ok <= own) {
-            status = srx_run_decoder(rx, index, 0, start, end, slot, &result); /* nothing gained */
+    cyrinx_batch_result_t result = frame->own;
+    cyrinx_abi_status_t status = CYRINX_STATUS_OK;
+    if (follow) {
+        if (result.payload_bytes_produced == 0) {
+            return CYRINX_STATUS_OK; /* not even a chirp was found */
         }
+        memset(payload, 0, (size_t)shape->payload_bytes);
+        memset(validity, 0, shape->n_blocks);
+    } else {
+        status = srx_run_decoder(rx, index, start, end, slot, &result);
+    }
+    const uint32_t own = result.blocks_ok;
+    if (follow || (status == CYRINX_STATUS_OK && shape->follow && own < shape->n_blocks && !frame->quiet &&
+                   !srx_inside_last(rx, frame->peak) && (own > 0 || index + 1 == rx->shape_count) &&
+                   (own > 0 || srx_keeps_time(rx, frame, shape, end)))) {
+        const cyrinx_batch_input_t input = srx_batch_input(rx, start, end);
+        srx_rt_check(rx, CYRINX_STREAM_RX_RT_SITE_DECODE);
+        status = cyrinx_internal_batch_follow_echoes(&shape->profile, &input, payload,
+                                                     (size_t)shape->payload_bytes, validity, shape->n_blocks,
+                                                     &result);
     }
     if (status != CYRINX_STATUS_OK && status != CYRINX_STATUS_ERR_DECODE) {
         return status;
@@ -1456,6 +1466,9 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     uint32_t valid = status == CYRINX_STATUS_OK ? result.blocks_ok : 0;
     *out_valid = valid;
     if (valid == 0 && (follow || cut_short || more)) {
+        if (shape->follow && !frame->back) {
+            frame->own = result;
+        }
         return CYRINX_STATUS_OK;
     }
     *out_settled = 1;
@@ -1554,7 +1567,7 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
             if (srx_inside_last(rx, rx->found.peak)) {
                 rx->found.quiet = srx_quieter(rx, rx->found.quiet);
             }
-            rx->found.unread = rx->shapes[0].follow && !rx->found.quiet ? 1 : 0;
+            rx->found.unread = rx->shapes[0].follow && !rx->found.quiet && rx->found.skipped == 0 ? 1 : 0;
             srx_list(rx, &rx->found);
         }
     }
@@ -1632,9 +1645,6 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     const int longest = listed->back || index + 1 == rx->shape_count;
     if (!asks && !longest && !cut_short && srx_looks_longer(rx, listed, index, end)) {
         listed->skipped |= 1u << index;
-        if (rx->shapes[index].follow) {
-            listed->unread = index + 1;
-        }
         listed->shape += 1;
         return CYRINX_STATUS_OK;
     }
@@ -1830,9 +1840,13 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
         } else if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
             const uint64_t at = rx->search_pos - rx->hist_start; /* the scan never falls behind */
             const uint64_t stop = next != NULL ? srx_due(rx, next) - SRX_SCAN_BEHIND : UINT64_MAX;
-            if (at < stop && rx->hist_len >= at + SRX_CHIRP_LEN - 1 + SRX_DETECT_MIN_LAGS) {
+            /* No more audio comes before a gap, so there every chirp that is whole is looked for: the live
+             * link keeps silent for the rest of its frame. */
+            const uint64_t fewest = at_gap ? 1 : SRX_DETECT_MIN_LAGS;
+            if (at < stop && rx->hist_len >= at + SRX_CHIRP_LEN - 1 + fewest) {
                 uint64_t lags = rx->hist_len - at - SRX_CHIRP_LEN + 1;
                 lags = lags < SRX_DETECT_LAGS ? lags : SRX_DETECT_LAGS;
+                rx->trigger_late = lags < SRX_DETECT_MIN_LAGS;
                 srx_detect_block(rx, lags < stop - at ? lags : stop - at);
                 continue;
             }
@@ -1933,7 +1947,10 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
                 continue;
             }
             uint64_t start = 0, resume = 0;
+            /* What was found last inside a frame that was read is seldom another one, and nothing can tell.
+             */
             if (rx->on_cut != NULL && srx_scan_candidate(rx, &start) &&
+                !(rx->trigger_late && rx->last_readable && srx_inside_last(rx, start)) &&
                 rx->on_cut(rx->on_cut_context, start, rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING,
                            &resume)) {
                 cyrinx_internal_stream_rx_dismiss(rx, resume);

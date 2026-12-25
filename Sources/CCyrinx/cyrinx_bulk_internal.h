@@ -114,6 +114,14 @@ long cyrinx_internal_bulk_demodulate_echo_following(const cyrinx_bulk_config *cf
                                                     cyrinx_bulk_diversity_diagnostics *diagnostics,
                                                     cyrinx_echo_report *report);
 
+/* The slower one alone, going on from another receiver's result on the same samples: `payload` and `valid`
+ * hold it, with blocks_ok valid blocks. It ends after about `work` points of channel estimates, or by its own
+ * rules if `work` is 0. Returns the number of blocks that are valid now. */
+int cyrinx_internal_bulk_follow_echoes(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                       const float *rx, size_t rx_len, const float *rx2, size_t rx2_len,
+                                       uint8_t *payload, uint8_t *valid, int blocks_ok, double work,
+                                       cyrinx_echo_report *report);
+
 /* Pieces of cyrinx_bulk.c that cyrinx_bulk_echo.c shares. */
 #define CYRINX_CLOCK_TAPS 128    /* resampler filter length, samples */
 #define CYRINX_CLOCK_PHASES 1024 /* fractional-delay table resolution */

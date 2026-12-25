@@ -172,9 +172,10 @@ frame off and start another, louder or quieter. What is decoded next depends
 on positions in the stream only: the decode that is due first goes first, and
 the search is held back to a fixed distance from it. Pushing the same audio in
 pieces of any size therefore gives the same events in the same order, as long
-as nothing overflows. Two rare cases are left, as in the receiver for one
-profile: a chirp exactly on the detection threshold, and a chirp so shortly
-before a gap that the last piece of audio is too short to be searched.
+as nothing overflows. One rare case is left, as in the receiver for one
+profile: a chirp exactly on the detection threshold. Audio is searched up to a
+gap: a frame that a gap cuts off right after its chirp cannot be read, but the
+live link has to keep silent while the rest of it is sent.
 
 A chirp just after a frame's own (within its preamble) is dropped as its echo
 if every block of that frame was valid. Two devices that send less than 0.17 s
@@ -196,6 +197,13 @@ a longer profile would have its next guard interval, the audio repeats itself
 with at least 0.15 of the power of the frame's first guard, and only after the
 transform length, as a steady tone does not. It tries only if not. The longest
 profile and one other can be marked. Nothing marks a profile yet.
+
+A live link's audio waits while a frame is decoded, so here the echo-following
+receiver goes on from what the profile's own gave, with a fixed amount of work:
+55 estimates of the channel over a frame of profile 14, both microphones
+together, with one search for a starting point for the two. It then keeps the
+blocks it has. A decode of a recording has no
+such limit.
 
 A wrong guess never costs a frame that the profile's own receiver reads, but it
 can cost one that only echo-following would. Known cases: a tone louder than the

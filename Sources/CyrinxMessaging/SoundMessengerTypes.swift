@@ -153,7 +153,8 @@ extension SoundMessenger {
 }
 
 extension SoundMessenger.Configuration {
-    /// What this device is. It decides the kind of sound sent; every device listens for both kinds.
+    /// What this device is. It decides which kind of sound carries long messages; every device
+    /// listens for both kinds.
     public enum Device: Sendable, Equatable {
         /// Speakers that can play very high notes, as in a Mac.
         case computer
