@@ -33,7 +33,8 @@ seeing the message confirmed.
 - **Later: sudden noise delays messages and lost none** between still phones. With a short burst about every 7 seconds,
   17 of 40 photos took over 25 seconds instead of 2 ([details](#sudden-loud-sounds)).
 
-A failure here is a reason to look closer. A success is not evidence about a real room.
+A failure here is a reason to look closer. A success is not evidence about a real room. The timing was later
+checked against 20 real conversations ([comparison](simulated-garage-2026-12-25.md)).
 
 ## Does it agree with real phones?
 
@@ -260,7 +261,7 @@ Profiles 11 and 12 were tried for the longer messages in 20 other rooms at 5 dB,
 
 ## Through measured speakers and microphones
 
-Added on 2026-12-25. The phones above play and hear all pitches alike. `--devices` gives them the strength at each
+Added on 2026-12-25. The phones above play and hear all pitches alike. `--devices mac-pixel` gives them the strength at each
 pitch that was measured between a Mac and a Pixel 7a on 2026-06-11, averaged over 1 kHz: Mac to Pixel for the first
 phone's sound, and Pixel to Mac for the second's
 ([how](simulated-rooms-2026-12-24.md#with-a-measured-speaker-and-microphone)). A data frame leaves as loud between

@@ -36,6 +36,8 @@ PHONE = 0.14           # metres between the two microphones, about a phone's len
 BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
 # Speaker and microphone together, from sweeps with the phone against the laptop in one session (2026-06-11).
 DEVICES = {name: f"{name}_palmrest_stand_fan.json" for name in ("mac2pixel", "pixel2mac")}
+PHONES = Path(__file__).with_name("phones.json")
+PHONES_APART = json.loads(PHONES.read_text())["metres"]
 SOUNDINGS = Path(__file__).resolve().parents[1] / "hw20k/data/freqresp"
 SOURCE_SEED = 1 << 32  # added to a room's seed for the speaker's own movement
 NOISES = ("white", "pink", "babble", "clicks", "fan")
@@ -169,8 +171,22 @@ def device_filter(name, taps=1024):
     f, power = np.array(sounding["freqs_hz"]), 10 ** (np.array(sounding["H_mag_db"]) / 10)
     running = np.concatenate([[0.0], np.cumsum(power)])
     low, high = np.searchsorted(f, f - 500), np.searchsorted(f, f + 500)
+    return _minimum_phase(f, (running[high] - running[low]) / (high - low), taps)
+
+
+@lru_cache
+def phone_filters(path, taps=1024):
+    """The same for a path of phones.json, a filter for each microphone. They keep how loud it was."""
+    phones = json.loads(PHONES.read_text())
+    f = 1000 * np.array(phones["bands_khz"])
+    fine = np.arange(f[0], f[-1], 25.0)
+    return [_minimum_phase(fine, 10 ** ((np.interp(fine, f, mic["db"]) + mic["loudness_db"]) / 10), taps)
+            for mic in phones[path]]
+
+
+def _minimum_phase(f, power, taps):
     size = 1 << 16
-    smooth = np.interp(np.fft.rfftfreq(size, 1 / SR), f, (running[high] - running[low]) / (high - low))
+    smooth = np.interp(np.fft.rfftfreq(size, 1 / SR), f, power)
     cepstrum = np.fft.irfft(0.5 * np.log(np.maximum(smooth, smooth.max() * 1e-9)), size)
     cepstrum[1:size // 2] *= 2
     cepstrum[size // 2 + 1:] = 0
