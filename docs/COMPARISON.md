@@ -16,7 +16,7 @@ Three kinds of evidence appear here, and they are not worth the same:
 - **Claimed** means that the package's own page says so. We have not checked it.
 
 The uses are ideas. Nobody has shown any of them working with Cyrinx, except swapping messages and small pictures
-between two still phones in a garage.
+between two phones in a garage.
 
 ## The short version
 
