@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write or check the desk profiles' rows in the canonical profile registry source.
 
-Desk profiles 11 to 16 (docs/DESK_PROFILES.md) are scrambled and decoded by the clock-corrected
+Desk profiles 11 to 18 (docs/DESK_PROFILES.md) are scrambled and decoded by the clock-corrected
 receiver. Their identity uses the v3 serialization: the domain string
 "cyrinx-profile-identity-v3", the v1 identity fields big-endian (doubles as IEEE-754 bit
 patterns), then the scrambler mode and the receiver as big-endian 32-bit values. This computes
@@ -9,7 +9,7 @@ the stream and its SHA-256 here, with struct and hashlib, and each block count w
 reference modem, so the fixture is not taken from the C library it is used to test.
 
 Usage:
-  desk_profile_identities.py emit     # add or replace rows 11 to 16 in cyrinx_profiles_v2.json
+  desk_profile_identities.py emit     # add or replace rows 11 to 18 in cyrinx_profiles_v2.json
   desk_profile_identities.py verify   # recompute and compare with the committed rows
 """
 import hashlib
@@ -44,6 +44,10 @@ DESK = [
      "the uplink ladder cell 16qam-full-g171"),
     (16, "Desk 16-QAM, narrow band, fast", QAM16, RATE_2_3, 300.0, 17000.0, 4096, 15,
      "a comparison of seven signals between two phones on 2026-12-24"),
+    (17, "Desk QPSK, narrow band, short", QPSK, RATE_1_2, 300.0, 17000.0, 4096, 3,
+     "a comparison of ten signals between two phones on 2026-12-24"),
+    (18, "Desk 16-QAM, narrow band, short", QAM16, RATE_2_3, 300.0, 17000.0, 4096, 4,
+     "a comparison of ten signals between two phones on 2026-12-24"),
 ]
 FFT, SAMPLE_RATE, PILOT_EVERY = 8192, 48000, 8
 AMPLITUDE, CLIP_SIGMA, CHIRP_F0, CHIRP_F1 = 0.5, 3.3, 2000.0, 16000.0

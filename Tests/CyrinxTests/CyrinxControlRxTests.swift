@@ -9,7 +9,8 @@ import Testing
 @Suite struct CyrinxControlRxTests {
     @Test func structuresHaveTheirNamedSizes() {
         #expect(MemoryLayout<cyrinx_control_rx_config_t>.size == Int(CYRINX_CONTROL_RX_CONFIG_V1_SIZE))
-        #expect(MemoryLayout<cyrinx_control_rx_event_t>.size == Int(CYRINX_CONTROL_RX_EVENT_V1_SIZE))
+        #expect(MemoryLayout<cyrinx_control_rx_event_t>.size == Int(CYRINX_CONTROL_RX_EVENT_SIZE))
+        #expect(CYRINX_CONTROL_RX_EVENT_V1_SIZE == 368)  // what callers built before effective_snr_db pass
         #expect(MemoryLayout<cyrinx_control_rx_snapshot_t>.size == Int(CYRINX_CONTROL_RX_SNAPSHOT_V1_SIZE))
         #expect(MemoryLayout<cyrinx_control_rx_config_t>.offset(of: \.detection_threshold) == 32)
         #expect(MemoryLayout<cyrinx_control_rx_event_t>.offset(of: \.payload) == 120)

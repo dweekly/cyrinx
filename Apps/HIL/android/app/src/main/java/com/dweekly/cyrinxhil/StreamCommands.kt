@@ -471,7 +471,7 @@ class StreamCommands(private val context: Context, private val log: (String) -> 
         private val REQUEST_ID = Regex("[A-Za-z0-9._-]+")
         val COMMANDS = setOf("stream_rx", "stream_tx", "stream_file", "stream_selftest", "stream_profiles")
 
-        /** The default profile until a desk profile (11 to 16) is chosen as the default. */
+        /** The default profile until a desk profile (11 to 18) is chosen as the default. */
         const val DEFAULT_PROFILE = 8
 
         fun flat(map: Map<String, String>): String = map.entries.joinToString(" ") { (k, v) ->
