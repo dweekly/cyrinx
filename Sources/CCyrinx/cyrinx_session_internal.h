@@ -180,6 +180,7 @@ typedef struct session_connection {
     bool peer_reads_dense;      /* and this */
     uint32_t own_skip;          /* so many more messages go without the host's own frames: those broke, */
     uint32_t own_failures;      /* so many messages in a row that tried them */
+    uint64_t lent_at;           /* initiator: when the grant had gone out */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
@@ -200,7 +201,6 @@ typedef struct session_connection {
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     bool unread;                /* responder: then asks for a turn, as a frame could not be read */
-    uint64_t unread_at;         /* when it came */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
     struct {
         uint64_t at;       /* a sound was reported here */
@@ -274,6 +274,7 @@ struct cyrinx_session_engine {
     uint32_t sturdy_blocks;
     bool prefer_sturdy;     /* session_prefer_sturdy */
     bool reads_dense;       /* session_set_reads_dense */
+    bool unread;            /* nothing of the frame reported next could be read (session_frame_unread) */
     uint64_t follows_ticks; /* session_set_follows; 0: a frame is only known once it is read */
 
     uint64_t random_state;
@@ -498,8 +499,6 @@ void session_transfer_turn_renewed(cyrinx_session_engine_t *session);
 /* Request this endpoint's next transfer transmission if one fits in `budget`
  * ticks of airtime; true when one was requested. */
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget);
-/* The head's rounds are spent and its peer is owed one more turn for a late
- * receipt: the initiator lends it in full. */
 /* A data frame came in of which nothing could be read, and none was expected. A responder may have spoken up,
  * and its announcement was in there: an initiator that has the turn lends it soon. Or an initiator lent its
  * turn in there: a responder asks for one, which shortens the wait for its answer. Unless something follows.
@@ -525,6 +524,8 @@ uint32_t session_transfer_bundle_write(cyrinx_session_engine_t *session, const s
 /* Hands the frame, `length` bytes in frame storage, to the host. */
 void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t length);
 uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
+/* The head's rounds are spent and its peer is owed one more turn for a late
+ * receipt: the initiator lends it in full. */
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* The host can also send, and receives, bulk frames of `profile_id`: the same `block_bytes` as in the long
  * ones, only `blocks` of them. A peer that said that it reads them too gets the last few blocks of a message
@@ -547,14 +548,15 @@ void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer);
  * that follows another at once has been reported `ticks` after that one was read or given up, or none
  * follows. */
 void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks);
-/* Such a host heard a whole frame after the peer's last control message, and could read nothing of it. */
+/* Such a host heard a whole frame after the peer's last control message, and could read nothing of it. Called
+ * just before the input that reports it. */
 void session_frame_unread(cyrinx_session_engine_t *session);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
-/* The application has a message under way. */
 /* The peer says or shows that it could not read the frame sent last: the next round repeats it without asking
  * first what arrived. */
 void session_transfer_broken(cyrinx_session_engine_t *session);
+/* The application has a message under way. */
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);

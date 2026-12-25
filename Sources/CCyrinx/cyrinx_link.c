@@ -1902,7 +1902,7 @@ static bool mistaken_control(const cyrinx_link_t *link, const cyrinx_stream_rx_e
 
 /* A frame receiver `r` found, with its payload and validity in the link's buffers. `control`: without a
  * valid block it is taken for a control frame. */
-static bool take_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_event_t *ev, bool control) {
+static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_event_t *ev, bool control) {
     link->stats.frames_received++;
     const uint8_t *p = link->rx_payload;
     const uint32_t len = get16(p + 2);
@@ -1916,11 +1916,11 @@ static bool take_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_e
                                                          : 0;
     if (own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
         link->stats.self_frames_gated++;
-        return false;
+        return;
     }
     if (ev->frame_start_sample < link->open_capture_pos) {
         link->stats.frames_ignored++; /* began before this run's bearer opened */
-        return false;
+        return;
     }
     uint64_t air = airtime_heard(link, ev->frame_start_sample, ev->frame_end_sample);
     uint32_t blocks = ev->blocks_total < link->bulk[r].blocks ? ev->blocks_total : link->bulk[r].blocks;
@@ -1928,15 +1928,16 @@ static bool take_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_e
     for (uint32_t i = 0; i < blocks; i++) {
         valid += link->rx_validity[i] != 0 ? 1u : 0u;
     }
-    const bool unread =
-        valid == 0 && link->peer_control.used && ev->frame_start_sample >= link->peer_control.end;
     if (valid == 0 && control) {
         link->stats.frames_ignored++;
-        return unread;
+        return;
+    }
+    if (valid == 0 && link->peer_control.used && ev->frame_start_sample >= link->peer_control.end) {
+        session_frame_unread(link->engine); /* the one reported next */
     }
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
         foreign_frame(link, &link->stats.frames_unparsed);
-        return unread;
+        return;
     }
     if (valid > 0) {
         link->read_bulk =
@@ -1945,20 +1946,13 @@ static bool take_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_e
     if (envelope) {
         if (!message) {
             foreign_frame(link, &link->stats.frames_unparsed);
-            return unread;
+            return;
         }
         channel_read(link, ev->frame_start_sample, ev->frame_end_sample);
         engine_message(link, p + 4, len, air);
-        return unread;
+        return;
     }
     bulk_frame(link, ev, blocks, air);
-    return unread;
-}
-
-static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx_event_t *ev, bool control) {
-    if (take_frame(link, r, ev, control)) {
-        session_frame_unread(link->engine); /* after its sound was reported, which puts other things off */
-    }
 }
 
 static void note_failure(cyrinx_link_t *link, cyrinx_abi_status_t status) {

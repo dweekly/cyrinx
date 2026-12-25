@@ -576,6 +576,19 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     session_transfer_expire(session); /* and an overdue reassembly; completion waits for the timer */
 }
 
+/* What session_frame_unread said of the frame reported by this input. */
+static void take_unread(cyrinx_session_engine_t *session) {
+    if (!session->unread) {
+        return;
+    }
+    session->unread = false;
+    if (session->conn.expect_until != 0) {
+        session_connection_frame_read(session, true);
+    } else {
+        session_connection_unread(session);
+    }
+}
+
 /* The next beacon is due a full randomized interval after the last. While two
  * others talk, OTHERS_BEACON_FACTOR of them, or a third of the peer expiry if
  * that is sooner: neither can answer, and every beacon may cover a message. */
@@ -688,6 +701,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
         session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
         session->greeting_crossed = session->now < session->sought_until;
     }
+    take_unread(session);
     if (listened) {
         session_transfer_replan(session);
     }
@@ -733,6 +747,7 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
         !receive_message(session, tail[parts - 1u].data, tail[parts - 1u].length, input->arg0)) {
         session->control_rejected++;
     }
+    take_unread(session);
     if (listened) {
         session_transfer_replan(session);
     }
@@ -1110,6 +1125,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
+            session->unread = false;
             session->sensed_until = 0;
             session->greeted_by = 0;
             session->sought_until = 0;
@@ -1777,14 +1793,7 @@ void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks) {
 }
 
 void session_frame_unread(cyrinx_session_engine_t *session) {
-    if (session->follows_ticks == 0) {
-        return;
-    }
-    if (session->conn.expect_until != 0) {
-        session_connection_frame_read(session, true);
-    } else {
-        session_connection_unread(session);
-    }
+    session->unread = session->follows_ticks != 0;
 }
 
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,

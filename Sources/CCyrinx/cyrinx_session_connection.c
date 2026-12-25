@@ -669,6 +669,18 @@ static bool speaks_up(const cyrinx_session_engine_t *session) {
     return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
 }
 
+/* Whether a responder returns the turn before the one it was lent: it could not read the frame that lent it
+ * (session_connection_unread). It asks a while after that frame, so nothing sooner counts: that was sent
+ * before it, or is an echo of what was. */
+static bool asks_again(const cyrinx_session_engine_t *session, const session_turn_t *turn) {
+    const session_connection_t *conn = &session->conn;
+    return turn->type == SESSION_WIRE_RETURN && (turn->arg & SESSION_RETURN_PENDING) != 0 &&
+           turn->sequence == sequence_before(conn->turn_sequence) &&
+           conn->turn == CYRINX_SESSION_TURN_REMOTE && speaks_up(session) && session->follows_ticks != 0 &&
+           conn->reclaim_at != UINT64_MAX &&
+           session->now >= session_add_ticks(conn->lent_at, session->follows_ticks);
+}
+
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
     session_connection_t *conn = &session->conn;
     /* Addressed: from the connection's peer, to us, under this association. */
@@ -719,18 +731,12 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         }
         return;
     }
-    if (turn->type == SESSION_WIRE_RETURN && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
-        session->follows_ticks != 0 && speaks_up(session) && (turn->arg & SESSION_RETURN_PENDING) != 0 &&
-        turn->sequence == sequence_before(conn->turn_sequence)) {
-        /* It could not read the frame that lent it this turn (session_connection_unread), or this is an old
-         * copy: then its answer begins now. So only wait less for one. */
-        const uint64_t silent = session_add_ticks(session->now, session->follows_ticks);
+    const bool unread = asks_again(session, turn);
+    if (unread) {
         session_transfer_broken(session);
-        conn->reclaim_at = silent < conn->reclaim_at ? silent : conn->reclaim_at;
-        return;
     }
     /* Initiator: only a return of the grant in force counts. */
-    if (turn->type != SESSION_WIRE_RETURN || turn->sequence != conn->turn_sequence) {
+    if (turn->type != SESSION_WIRE_RETURN || (turn->sequence != conn->turn_sequence && !unread)) {
         session->turn_rejected++;
         return;
     }
@@ -1226,7 +1232,6 @@ void session_connection_unread(cyrinx_session_engine_t *session) {
         }
     } else if (conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->speak_ups < MAX_SPEAK_UPS) {
         conn->unread = true;
-        conn->unread_at = session->now;
         conn->floor_from = due;
         conn->puts = 0;
     }
@@ -1283,13 +1288,19 @@ static uint64_t *silence_ends(cyrinx_session_engine_t *session) {
  * channel until the next return. */
 void session_connection_sound(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
+    if (conn->unread) {
+        /* The question waits for what is still coming in, and no longer: if that is read, there is none. */
+        conn->floor_from =
+            session->sensed_until > conn->floor_from ? session->sensed_until : conn->floor_from;
+        return;
+    }
     uint64_t *moment = silence_ends(session);
     uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
     if (moment == &conn->reclaim_at && quiet > conn->reclaim_by) {
         quiet = conn->reclaim_by;
     }
-    if (moment == NULL || quiet <= *moment || (conn->unread && session->now == conn->unread_at)) {
-        return; /* or it is what could not be read */
+    if (moment == NULL || quiet <= *moment) {
+        return;
     }
     const uint32_t kept = sizeof(conn->put_off) / sizeof(conn->put_off[0]);
     if (conn->puts == kept) {
@@ -1609,6 +1620,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
          * latency) and its return ends inside the lease; the return is
          * decoded here by one more latency bound. Reclaiming earlier would
          * supersede a return still on its way. */
+        conn->lent_at = session->now;
         conn->reclaim_by = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
         conn->reclaim_at = conn->reclaim_by;
