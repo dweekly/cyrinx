@@ -134,11 +134,13 @@ struct CyrinxLinkOwnSoundTests {
             pair.b.send([UInt8](repeating: 1, count: 600))
             pair.run(seconds: 60) { !pair.b.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty }
             let data = try #require(pair.sounds.last { $0.end == 1 && $0.to - $0.from > 48_000 })
-            // Its idle return, and then 0.15 s after that was heard here.
+            // Its idle return, and then 0.15 s after the end of that was heard here.
             let received = pair.position
-            try #require(pair.run(seconds: 3) { pair.sounds.contains { $0.end == 1 && $0.from > received } })
-            let last = try #require(pair.sounds.last { $0.end == 1 })
-            pair.run(seconds: 10) { pair.position >= last.to + 7_200 + 7_200 }
+            let over = pair.run(seconds: 5) {
+                guard let last = pair.sounds.last, last.end == 1, last.from > received else { return false }
+                return pair.position >= last.to + options.selfDelay + 7_200
+            }
+            try #require(over)
             if falseStart {
                 pair.injectIntoB = pair.b.rendered[data.from..<data.from + 4_096].map { $0 * 0.2 }
             }
