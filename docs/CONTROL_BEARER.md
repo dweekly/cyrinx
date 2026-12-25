@@ -264,6 +264,11 @@ microphone / two (SIMULATED, no wrong message accepted):
 | 64 bytes | 10 cm/s | 80 | 62 / 75 | 77 / 79 |
 | 248 bytes | 10 cm/s | 80 | 33 / 52 | 56 / 73 |
 
+In 40 whole conversations at 10 cm/s, one microphone, 38 cold starts succeeded
+instead of 33, and 21 of 320 texts were lost or took over 5 seconds instead of 109
+(SIMULATED). Messages of 600 bytes and more did not gain, because the data sounds
+that carry them break first.
+
 It costs about 4 ms of processor time for each microphone in a cloud container
 (not timed on a phone), and only after a chirp whose frame could not be read. It
 does not help while a steady tone inside the band is as loud as the signal: of 40
