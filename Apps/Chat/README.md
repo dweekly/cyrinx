@@ -150,7 +150,7 @@ The apps follow the same specification but look native, so some things differ:
 On both, some buttons show only an icon, with a label for screen readers. While
 disconnected, both show the list of nearby devices and keep an unsent draft. By
 sound, a conversation stays on the screen instead once something was said. If
-another device connects then, the app asks before you write to it.
+another device than the first connects, the app asks before you write to it.
 
 The Apple app also takes a launch argument of its own, `-chat.attachTo a` or
 `-chat.attachTo b`, which picks the simulated device it shows. Its simulated

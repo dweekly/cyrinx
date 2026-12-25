@@ -132,7 +132,7 @@ A picture goes only to the device that was connected when you began to choose it
 another one is connected by then, the picture waits and asks.
 
 Times below are SIMULATED (engine as at commit 00a761bc, default settings), with two links joined in memory,
-mild echo and no loss. They count from the connection to the receipt. For small pictures between two real phones, see
+mild echo and no loss. They count from the connection to the receipt. For pictures between two real phones, see
 [below](#two-phones-in-a-garage-2026-12-25). No picture to or from a Mac has
 crossed the air yet.
 
