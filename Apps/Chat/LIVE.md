@@ -326,7 +326,8 @@ late, 5.2 to 5.3 s instead of 3.0 to 3.2. One goodbye was not heard and one is u
 [PR 404](https://github.com/dweekly/cyrinx/pull/404) (67ee128e, 8 runs) no picture was late, but the first text still was in
 two runs: the Moto had begun a short sound at the moment it reported itself connected. With
 [PR 407](https://github.com/dweekly/cyrinx/pull/407) as well (375093ce, 16 runs, 12 with the Moto sending) no text was late;
-before, 5 of the Moto's 15 were. (That PR later changed how missed answers are counted; these runs came before that.) In all 24 runs the picture was confirmed after 6.7 to 7.1 s, all 72 messages arrived once
+before, 5 of the Moto's 15 were. (Two later changes in
+that PR, to how missed answers are counted and to two first texts at once, were tried in simulation only.) In all 24 runs the picture was confirmed after 6.7 to 7.1 s, all 72 messages arrived once
 and were confirmed, and every goodbye was heard. In the last 16 a text or contact card was confirmed after 2.9 to 3.1 s.
 The test sends its text the moment the phones are connected; somebody who sends later can still wait for the next turn.
 
