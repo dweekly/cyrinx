@@ -199,10 +199,12 @@ App-only launch arguments (not in `CONTRACT.md` 5's registry):
 `chat.live.result` (Mac: a path; Android: a file name in the app's files
 directory) and `chat.live.seconds`. On Android the bench can also send
 `chat.live.sendCard` (`1`: a made-up contact card) and
-`chat.live.sendPicture` (a picture's file name in the same directory), one
-after the other with `chat.live.pause` milliseconds between them (default 0),
-and waits for `chat.live.expect` things to arrive (default 1). Its result then
-lists when each was asked for, seen and ended, and a picture's size.
+`chat.live.sendPicture` (a picture's file name in the same directory, sent at
+`chat.live.pictureSize`: `small`, the default, `medium` or `large`), one after
+the other with `chat.live.pause` milliseconds between them (default 0), and
+waits for `chat.live.expect` things to arrive (default 1). Its result then lists
+when each was asked for, seen and ended, a picture's size, and when the link's
+counts of sounds sent and heard changed.
 
 ## Two phones in a garage (2026-12-25)
 

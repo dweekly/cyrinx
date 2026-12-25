@@ -21,10 +21,12 @@ import org.json.JSONObject
  * and delivery state at this end. Never message text.
  *
  * With `chat.live.sendCard` and `chat.live.sendPicture` (the name of a picture in the app's files
- * directory) it then sends a made-up contact card and that picture at the smallest size, each once the
- * one before has ended and `chat.live.pause` milliseconds (0) have passed. `chat.live.expect` says how
- * many things have to arrive here. The result's `timeline` has the times of each, by this phone's own
- * clock, and the size of a picture.
+ * directory) it then sends a made-up contact card and that picture at `chat.live.pictureSize` (`small`,
+ * `medium` or `large`), each once the one before has ended and `chat.live.pause` milliseconds (0) have
+ * passed. `chat.live.expect` says how many things have to arrive here. The result's `timeline` has the
+ * times of each, by this phone's own clock, and the size of a picture; its `signals` say when the link's
+ * counts of sounds sent and heard changed, to about 0.1 s. Beside the other phone's they show which
+ * sound was not heard.
  */
 class LiveChatBench(
     val sendText: String?,
@@ -41,6 +43,9 @@ class LiveChatBench(
     private val expect: Int = 1,
     /** Between the end of one step and the next. */
     private val pauseMs: Int = 0,
+    /** The name of a [com.dweekly.cyrinx.chat.app.ChatPictureImages.Size], in small letters. Another name
+     * refuses the picture. */
+    val pictureSize: String = "small",
 ) {
     /** The view model's ways to send. Each returns the id of the row it made, or null when refused. */
     interface Sender {
@@ -115,6 +120,8 @@ class LiveChatBench(
             )
         val items = LinkedHashMap<String, Item>()
         val sentIds = ArrayList<String?>()
+        val signals = JSONArray()
+        var lastSignals: List<Long>? = null
         var discoveredAt: Double? = null
         var connectedAt: Double? = null
         var peer: String? = null
@@ -126,6 +133,11 @@ class LiveChatBench(
             if (elapsed() - lastReport >= 5) {
                 lastReport = elapsed()
                 log("chat live health: result=${resultName ?: "none"} t=${elapsed().toInt()}s ${healthLine(health)}")
+            }
+            val counts = SIGNALS.map { health.linkCounters[it] ?: 0 }
+            if (counts != lastSignals && signals.length() < MAX_SIGNALS) {
+                lastSignals = counts
+                signals.put(JSONArray(listOf<Any>(elapsed()) + counts))
             }
             failure = startFailure(health, elapsed(), STARTUP_SECONDS)
             if (failure != null) {
@@ -175,6 +187,7 @@ class LiveChatBench(
                 .put("connection_peer", peer ?: JSONObject.NULL)
                 .put("messages", messages)
                 .put("timeline", JSONArray(items.map { (id, item) -> item.json().put("id", id) }))
+                .put("signals", JSONObject().put("columns", JSONArray(listOf("t_s") + SIGNALS)).put("rows", signals))
                 .put("message_gaps", finalState.messageGaps)
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
@@ -227,6 +240,10 @@ class LiveChatBench(
     companion object {
         const val STARTUP_SECONDS = 15.0
 
+        /** The link's counts of sounds sent and heard ([LinkPort.counters]). */
+        private val SIGNALS = listOf("transmissions", "control_received", "frames_received", "carrier_deferrals")
+        private const val MAX_SIGNALS = 5_000
+
         fun healthLine(d: LiveChatTransportClient.Diagnostics): String {
             val c = d.linkCounters
             return "lifecycle=${d.linkLifecycle} captured=${c["captured_samples"] ?: 0} rendered=${c["rendered_samples"] ?: 0} " +
@@ -262,6 +279,7 @@ class LiveChatBench(
         const val SEND_PICTURE = "chat.live.sendPicture"
         const val EXPECT = "chat.live.expect"
         const val PAUSE = "chat.live.pause"
+        const val PICTURE_SIZE = "chat.live.pictureSize"
 
         /** Made up: whoever is in earshot can receive it. */
         private val CARD =
@@ -284,6 +302,7 @@ class LiveChatBench(
                 sendCard = get(SEND_CARD) == "1", sendPicture = get(SEND_PICTURE),
                 expect = get(EXPECT)?.toIntOrNull()?.coerceIn(0, 100) ?: 1,
                 pauseMs = get(PAUSE)?.toIntOrNull()?.coerceIn(0, 60_000) ?: 0,
+                pictureSize = get(PICTURE_SIZE) ?: "small",
             )
         }
     }
