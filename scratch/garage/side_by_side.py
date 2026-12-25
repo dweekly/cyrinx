@@ -4,6 +4,7 @@
     AICODIX=folder side_by_side.py build FOLDER [--speech a.wav --music b.wav]   makes the sounds, plays nothing
     side_by_side.py record FOLDER                                               plays and records, about 45 minutes
     AICODIX=folder side_by_side.py score FOLDER                                 decodes, prints the tables
+    side_by_side.py report ROWS                                                 prints the tables of a finished test
     side_by_side.py rehearse FOLDER                                             fakes the recordings, plays nothing
 
 Every signal is made equally loud: the K-weighted level of ITU-R BS.1770, the measure broadcasters use, taken while
@@ -15,9 +16,10 @@ A label test plays short messages mixed into speech or music from the same phone
 Sounds go in pieces of about 16 s, the most the phone app plays at once. Each piece starts with a short chirp at a
 fixed level, which only tells `score` where the messages are: every decoder gets the same stretch of the recording,
 from 0.3 s before its message to 0.4 s after it, from each microphone alone. Messages and order are drawn from a
-fixed seed. The folder needs a Python environment with ggwave.
+fixed seed. It needs a Python environment with ggwave.
 """
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -261,8 +263,8 @@ def report(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("what", choices=("build", "record", "score", "rehearse"))
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("what", choices=("build", "record", "score", "rehearse", "report"))
+    parser.add_argument("folder", type=Path, help="report: a rows file, plain or .gz")
     parser.add_argument("--speech", help="a sound file with at least a minute of speech")
     parser.add_argument("--music", help="a sound file with at least a minute of music")
     parser.add_argument("--noise", type=float, default=-65, help="rehearse: hiss in dB below full scale")
@@ -271,6 +273,9 @@ def main():
         build(args.folder, {k: v for k, v in (("speech", args.speech), ("music", args.music)) if v})
     elif args.what == "record":
         record(args.folder)
+    elif args.what == "report":
+        with (gzip.open if args.folder.suffix == ".gz" else open)(args.folder, "rt") as rows:
+            report([json.loads(line) for line in rows])
     elif args.what == "rehearse":
         rehearse(args.folder, args.noise)
     else:

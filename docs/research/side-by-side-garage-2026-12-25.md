@@ -1,0 +1,93 @@
+# Cyrinx, ggwave and aicodix in real sound, 2026-12-25
+
+## In plain English
+
+A phone played the same kinds of short messages with three open source sound modems, equally loud, and another
+phone recorded them. **This is real sound, but one garage, one placement and two phones lying still.** It was
+made by Cyrinx's own developers.
+
+- **Short messages: all three work, and Cyrinx is quickest.** Cyrinx read every 16- and 140-byte message at every
+  loudness, in both directions. ggwave missed a few, only at the loudest setting. For 140 bytes it needs 9.26 s of
+  sound, against 1.15 s for Cyrinx. aicodix/modem sent 128 bytes in 1.09 s and read all of them at the main
+  microphone, and half at the Pixel's second one.
+- **Under speech or music, Cyrinx's 16-byte sound held up best.** At a tenth of the programme's power it was read
+  every time, ggwave in 3 of 16 tries (7 at the Pixel's better microphone), and aicodix's
+  longer message in 3.
+- **Bigger messages depend on the phone that plays.** Cyrinx's 2,816 bytes failed only at the quietest setting from
+  the Moto. Its 5,376 bytes are not dependable here: 14 of 32 arrived whole. aicodix's 1,024 bytes were read every
+  time from the Pixel and never from the Moto, and its 5,472 bytes never.
+- **Nothing wrong was given out** by any of them.
+
+**What it does not show:** a recording that is then compressed, other rooms, distances or phones, movement, or a
+voice memo app. In simulation, heavy compression turns the order around: at Opus 16 kbit/s ggwave still arrives and
+Cyrinx does not ([compression study](audio-compression-2026-12-25.md)).
+
+## Messages by themselves
+
+Messages read whole. Each cell gives the four loudness settings in turn: the loudest, then 12, 24 and 36 dB below it.
+The Pixel has two microphones and each was scored alone. The Moto's app recorded only one.
+
+| Signal | Bytes | Sound | Sent, each setting | Pixel plays, Moto hears | Moto plays, Pixel hears, microphone 0 | The same, microphone 1 |
+|---|---:|---:|---:|---|---|---|
+| Cyrinx short control | 16 | 0.64 s | 4 | 4, 4, 4, 4 | 4, 4, 4, 4 | 4, 4, 4, 4 |
+| ggwave fast | 16 | 1.83 s | 4 | 4, 4, 4, 4 | 0, 4, 4, 4 | 4, 4, 4, 4 |
+| ggwave normal | 16 | 2.41 s | 2 | 2, 2, 2, 2 | 2, 2, 2, 2 | 2, 2, 2, 2 |
+| Cyrinx short control | 140 | 1.15 s | 4 | 4, 4, 4, 4 | 4, 4, 4, 4 | 4, 4, 4, 4 |
+| ggwave fast | 140 | 9.26 s | 4 | 3, 4, 4, 4 | 3, 4, 4, 4 | 4, 4, 4, 4 |
+| aicodix QPSK 1/2 short | 128 | 1.09 s | 4 | 4, 4, 4, 4 | 4, 4, 4, 4 | 2, 2, 3, 1 |
+| Cyrinx profile 17 | 768 | 1.41 s | 2 | 2, 2, 2, 2 | 2, 2, 1, 0 | 2, 2, 2, 0 |
+| aicodix QAM16 1/2 normal | 1,024 | 2.73 s | 4 | 4, 4, 4, 4 | 0, 0, 0, 0 | 0, 0, 0, 0 |
+| Cyrinx profile 14 | 2,816 | 4.22 s | 4 | 4, 4, 4, 4 | 4, 4, 4, 0 | 4, 4, 4, 0 |
+| Cyrinx profile 11 | 5,376 | 3.97 s | 4 | 3, 2, 2, 0 | 4, 3, 0, 0 | 3, 2, 0, 0 |
+| aicodix QAM1024 2/3 normal | 5,472 | 4.10 s | 2 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0, 0, 0, 0 |
+
+aicodix's QAM1024 is read from the sound files themselves, so its build works.
+
+## Messages under speech or music
+
+The message was mixed into the programme and both came from the same phone. Each cell gives the messages read
+whole, of 8, with the message as loud as the programme, then 10 and 20 dB below it. Speech and music are added
+together, 4 tries each.
+
+| Signal | Bytes | Pixel plays | Moto plays, microphone 0 | Moto plays, microphone 1 |
+|---|---:|---|---|---|
+| Cyrinx short control | 16 | 8, 8, 6 | 8, 8, 7 | 8, 8, 7 |
+| ggwave fast | 16 | 8, 3, 0 | 7, 0, 1 | 8, 4, 3 |
+| Cyrinx short control | 140 | 8, 7, 2 | 8, 8, 5 | 8, 7, 2 |
+| aicodix QPSK 1/2 short | 128 | 6, 2, 0 | 4, 1, 0 | 0, 0, 0 |
+
+Speech was easier than music for most. The split is in the rows.
+
+## How the loudness was matched
+
+- Every signal was given the same level by the K weighting of ITU-R BS.1770, which broadcasters use to compare
+  loudness, measured while it sounds. The loudest setting is as loud as the peakiest signal allows without clipping.
+  Less peaky signals could have been played louder than this test did.
+- **They were equal in the files, not in the air.** At the listening phone aicodix arrived 1 to 10 dB weaker than
+  Cyrinx's short sound. The likely reason is that phone speakers are weak at the low pitches it uses, 0.3 to 2.7 kHz. That was
+  not tested. It is a real drawback on phones, but it says little about aicodix with a bigger speaker.
+- From the loudest setting to the next, sounds fell by only 4 to 11 dB instead of 12, most of all
+  from the Pixel. The phones probably hold back loud sound. So the labels of the loudest two settings are nominal.
+- At the quietest setting the 16-byte Cyrinx sound still arrived 10 to 20 dB above the room's noise, by the same measure.
+  This garage was too quiet to find where the short messages stop working.
+
+## The test
+
+- Pixel 7a (volume 25 of 25) and Moto G (2026) (volume 15 of 15), lying still in one garage. The distance was not
+  measured this time. It was 38 to 41 cm on 2026-12-02, and as far as anyone knows nobody has moved them.
+- 2026-12-25, 05:29 to 06:15 UTC, in one pass: 104 pieces of up to 16 s in random order, the phones taking turns. All 14
+  recordings were scored. Within a piece the messages have a fixed order.
+- The recording phone used Android's unprocessed microphone source at 48 kHz. Every decoder got the same stretch of the
+  recording, from 0.3 s before its message to 0.4 s after it.
+- Hardware test app 0.1.0, SHA-256 `728b6516…`. Cyrinx decoder at `6eb9e00`, ggwave 0.4.3, aicodix/modem `8fb4ea7`.
+- Speech: LibriSpeech dev-clean, speaker 2277, chapter 149896, CC BY 4.0. Music: "Return to Wesnoth" by Mattias
+  Westlund, CC BY-SA 4.0.
+- A cell holds 2 to 8 tries. A difference of one or two means nothing.
+
+[`side_by_side.py`](../../scratch/garage/side_by_side.py) builds, plays and scores the test. The rows and the plan are in
+`scratch/garage/results/side-by-side-2026-12-25-*.gz`; the recordings are kept outside the repository. The rows
+print as tables with:
+
+```sh
+.venv/bin/python scratch/garage/side_by_side.py report scratch/garage/results/side-by-side-2026-12-25-rows.jsonl.gz
+```
