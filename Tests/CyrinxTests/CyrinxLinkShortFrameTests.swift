@@ -23,12 +23,12 @@ struct CyrinxLinkShortFrameTests {
             seed: 5,
             configureA: {
                 ControlSound.byDefault.apply(&$0)
-                $0.max_message_bytes = 8_192
+                $0.max_message_bytes = 16_384
                 if !toMac { ($0.tx_profile_id, $0.rx_profile_id) = (14, 14) }
             },
             configureB: {
                 ControlSound.byDefault.apply(&$0)
-                $0.max_message_bytes = 8_192
+                $0.max_message_bytes = 16_384
                 if !toMac { $0.rx_profile_id = 14 }
                 $0.second_rx_profile_id = secondRx
             })
@@ -117,6 +117,16 @@ struct CyrinxLinkShortFrameTests {
         let photo = try send(5_000, from: 0, toMac: true, secondRx: 14)
         #expect(
             photo.arrived && photo.data.count == 1 && Self.dense.contains(photo.data[0]), "\(photo.data)")
+    }
+
+    /// 53 blocks: 42 in the Mac's sound, which is lost, and 11 in the phones', which is not.
+    @Test("What the phones' sound brought does not speak for the Mac's")
+    func onlyItsOwnSoundIsJudged() throws {
+        let first = try #require(try send(13_000, from: 0, toMac: true, secondRx: 14).first)
+        let sent = try send(
+            13_000, from: 0, toMac: true, secondRx: 14, lost: first.from..<(first.to + 1))
+        #expect(sent.arrived && Self.dense.contains(sent.data[0]), "\(sent.data)")
+        #expect(sent.data.count == 6 && sent.data.dropFirst().allSatisfy(Self.sturdy.contains), "\(sent.data)")
     }
 
     @Test("A Mac's sound that brought nothing is followed by the phones' sound, to such a device only")

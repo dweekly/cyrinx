@@ -83,8 +83,10 @@ typedef struct session_messages {
     bool short_sent;                        /* a short frame carried some of it (session_set_short_frame) */
     bool short_lost;                        /* and then something had to go again: no more of them */
     bool sturdy;                            /* the host's own frames bring too little: no more of them */
-    uint32_t own_frames;                    /* the host's own frames sent since that was last judged, */
-    uint32_t judged_acked;                  /* and the segments confirmed by then */
+    uint32_t own_frames;                    /* the host's own frames played since that was last judged, */
+    uint64_t own[SESSION_SEGMENT_WORDS];    /* the segments they carried, */
+    uint64_t listed[SESSION_SEGMENT_WORDS]; /* and those that acknowledgements since said anything about */
+    bool own_flight;                        /* the frame on the air is one of them */
     uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
