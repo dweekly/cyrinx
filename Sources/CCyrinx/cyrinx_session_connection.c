@@ -389,6 +389,7 @@ static void adopt_request(cyrinx_session_engine_t *session, const session_assoc_
 
 static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t *request,
                          const session_peer_t *peer);
+static bool target_silent(const cyrinx_session_engine_t *session);
 
 /* Responder: take the initiator's stated lease and decide whether the
  * pairing's timing can work (docs/SESSION_ENGINE.md, "Timing"). The lent
@@ -444,6 +445,22 @@ static bool inbound_admitted(cyrinx_session_engine_t *session, const session_ass
     return true;
 }
 
+/* Give up the connection being established, for `reason`, and answer this request in its place. */
+static void answer_instead(cyrinx_session_engine_t *session, const session_assoc_t *request,
+                           const session_peer_t *peer, uint32_t reason) {
+    if (!inbound_admitted(session, request)) {
+        return;
+    }
+    set_state(session, CYRINX_SESSION_CONNECTION_FAILED, reason);
+    if (end_unseen(session)) {
+        session->associations_ignored++; /* opened by a retry once the end is acknowledged */
+    } else if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
+        session->retired_table_full++; /* defensive: the configuration check keeps room */
+    } else {
+        open_inbound(session, request, peer);
+    }
+}
+
 static void receive_request(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     session_connection_t *conn = &session->conn;
     if (request->target != session->local_wire_id) {
@@ -484,7 +501,12 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
     peer->last_heard = session->now; /* it has stopped beaconing, but it is there */
     if (session_connection_live(session)) {
         bool establishing = conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING;
-        if (conn->peer_wire_id != request->sender || !establishing) {
+        if (conn->peer_wire_id != request->sender && session->tx_token == 0 && target_silent(session) &&
+            !request_insecure(request, peer) && version_compatible(peer)) {
+            /* The device we ask seems gone, and this one asks us. If it is the same one, restarted under
+             * a new wire id, it sends no beacon to say so while it asks. */
+            answer_instead(session, request, peer, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+        } else if (conn->peer_wire_id != request->sender || !establishing) {
             /* One connection at a time; an active one is never replaced. */
             session->associations_ignored++;
         } else if (conn->requesting) {
@@ -527,16 +549,7 @@ static void receive_request(cyrinx_session_engine_t *session, const session_asso
              * abandoned. A different association within the latency bound of
              * the last adoption may be an older request delivered late, so it
              * never displaces the newer one. */
-            if (inbound_admitted(session, request)) {
-                set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_SUPERSEDED);
-                if (end_unseen(session)) {
-                    session->associations_ignored++; /* opened by a retry once the end is acknowledged */
-                } else if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
-                    session->retired_table_full++; /* defensive: the configuration check keeps room */
-                } else {
-                    open_inbound(session, request, peer);
-                }
-            }
+            answer_instead(session, request, peer, CYRINX_SESSION_REASON_SUPERSEDED);
         } else {
             session->associations_ignored++;
         }
@@ -775,6 +788,17 @@ static uint64_t answer_window(const cyrinx_session_engine_t *session) {
     return answer > session->establish_retry_ticks ? answer : session->establish_retry_ticks;
 }
 
+/* Whether the device we ask for a connection seems gone: two requests unanswered, the last one's answer
+ * overdue, and nothing heard from it for two of the longest beacon intervals. Sooner, a request may just
+ * have been lost. */
+static bool target_silent(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
+    return conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING && conn->requesting && conn->attempts >= 2 &&
+           session->now >= session_add_ticks(conn->last_request_done, answer_window(session)) &&
+           session->now >= session_add_ticks(conn->target_heard, silence);
+}
+
 void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wire_id) {
     session_connection_t *conn = &session->conn;
     if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting ||
@@ -845,14 +869,8 @@ bool session_connection_other_heard(cyrinx_session_engine_t *session, const sess
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
         return true;
     }
-    if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting) {
+    if (!target_silent(session)) {
         return false;
-    }
-    uint64_t silence = 2u * (session->beacon_interval_ticks + session->beacon_jitter_ticks);
-    if (conn->attempts < 2 ||
-        session->now < session_add_ticks(conn->last_request_done, answer_window(session)) ||
-        session->now < session_add_ticks(conn->target_heard, silence)) {
-        return false; /* a request may just have been lost, or its answer is still to come */
     }
     set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
     return true;

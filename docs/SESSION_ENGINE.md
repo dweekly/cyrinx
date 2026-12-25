@@ -222,7 +222,10 @@ zero). Connection ids are unique within an epoch.
   longest beacon intervals. The same commit then reports the peer heard
   (`PEER_UPDATED`), so the host can turn to it. A device that restarts comes
   back under a new wire id, so this is how the other side stops calling the
-  old one. The last request must be older than `establish_retry_ticks` and
+  old one. A request from another device, addressed to this endpoint, does the
+  same: a device that is itself asking sends no beacons. Unless the host has yet to
+  acknowledge the end, that request is then answered at once; otherwise its next retry
+  is. The last request must be older than `establish_retry_ticks` and
   than two control messages with their latency. That covers an acceptance sent
   at once by a peer whose control messages are no longer than this endpoint's,
   even if it had one on the air first. This is an exception to the full reply

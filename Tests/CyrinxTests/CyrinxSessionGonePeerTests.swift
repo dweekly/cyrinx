@@ -126,6 +126,50 @@ struct CyrinxSessionGonePeerTests {
         }
     }
 
+    @Test("A call from another device is answered once the one being called has long been silent")
+    func aCallFromAnotherDevice() throws {
+        // Restarted under a new wire id and calling, a device sends no beacons.
+        func call(_ pair: HandPair, after ticks: UInt64, target: UInt32? = nil, security: UInt8 = 0) {
+            pair.engine.now += ticks
+            pair.hear(
+                makeAssociation(
+                    request: true, sender: 0x55, target: target ?? pair.local, tag: 0x691, security: security)
+            )
+        }
+        for seen in [false, true] {
+            let pair = try Self.calling()
+            if seen { pair.engine.receive(makeBeacon(sender: 0x55, nonce: 1, flags: 1)) }
+            call(pair, after: 5000)  // its answer can still come
+            #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == pair.peerId)
+            call(pair, after: 19_000)
+            #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == 0x55)
+            #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)
+            #expect(pair.inFlight != nil, "its acceptance goes out")
+        }
+        // Not for a call to someone else, nor for one that could not lead to a connection.
+        let pair = try Self.calling()
+        call(pair, after: 24_000, target: 0x77)
+        call(pair, after: 1, security: 1)
+        #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == pair.peerId)
+    }
+
+    @Test("With a subscriber the end is reported first, and the next call is answered")
+    func aCallAfterTheEndWasReported() throws {
+        let pair = try Self.calling()
+        let cursor = pair.engine.subscribe().0.handle
+        let call = makeAssociation(request: true, sender: 0x55, target: pair.local, tag: 0x691)
+        pair.engine.now += 24_000
+        pair.hear(call)
+        #expect(pair.connection.state == Self.failed)
+        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+        while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+            pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        pair.engine.now += 5000
+        pair.hear(call)
+        #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == 0x55)
+    }
+
     @Test("A request counts as hearing the device even when the peer table admits nobody")
     func aRequestCountsWithoutAPeerEntry() throws {
         let pair = try Self.calling { $0.peer_expiry_ticks = 5000 }
