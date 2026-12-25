@@ -1,0 +1,21 @@
+part,build,attempt,started_utc,first_started,start_difference_s,opener,passed,both_receipts_s,messages,confirmed,mac_load,pixel_volume_before,pixel_volume_after,pixel_sounds_sent,pixel_short_sounds_read,pixel_long_sounds_read,pixel_damaged_blocks,pixel_overflows,pixel_encoding_silence_ms,pixel_false_long_chirps_offline,pixel_short_chirps_given_up_offline,moto_volume_before,moto_volume_after,moto_sounds_sent,moto_short_sounds_read,moto_long_sounds_read,moto_damaged_blocks,moto_overflows,moto_encoding_silence_ms,moto_false_long_chirps_offline,moto_short_chirps_given_up_offline
+1 conversations,7c51bb8c,HQ-1,2026-12-25 02:13,pixel,4.03,pixel,yes,10.77,8,8,42,25,25,12,24,0,0,0,0,2,1,15,15,13,23,0,0,0,0,0,1
+1 conversations,7c51bb8c,HQ-2,2026-12-25 02:19,moto,4.05,moto,yes,13.29,8,8,75,25,25,13,23,0,0,0,0,3,1,15,15,12,24,0,0,0,0,1,1
+1 conversations,7c51bb8c,HQ-3,2026-12-25 02:25,pixel,4.16,pixel,yes,9.55,8,8,70,25,25,12,24,0,0,0,0,2,1,15,15,13,23,0,0,0,0,1,1
+1 conversations,7c51bb8c,HQ-4,2026-12-25 02:30,moto,4.24,pixel,yes,8.22,8,8,66,25,25,10,24,0,0,0,0,1,2,15,15,15,24,0,0,0,0,2,1
+1 conversations,7c51bb8c,HQ-5,2026-12-25 02:36,pixel,4.11,moto,yes,8.66,8,8,129,25,25,16,25,0,0,0,0,2,1,15,15,10,24,0,0,0,0,4,1
+1 conversations,7c51bb8c,HQ-6,2026-12-25 02:41,moto,4.22,moto,yes,16.97,8,8,65,25,25,14,24,0,0,0,0,2,2,15,15,13,25,0,0,0,0,2,1
+2 after a receipt,7c51bb8c,RQ-1,2026-12-25 03:04,pixel,3.98,pixel,yes,13.70,18,18,22,25,25,24,46,0,0,0,0,3,1,15,15,24,46,0,0,0,0,8,1
+2 after a receipt,7c51bb8c,RQ-2,2026-12-25 03:10,moto,4.37,moto,yes,12.45,18,18,46,25,25,23,45,0,0,0,0,5,1,15,15,24,46,0,0,0,0,1,2
+3 300 and 700 bytes,7c51bb8c,MQ-1,2026-12-25 03:16,pixel,4.05,pixel,yes,12.39,18,18,81,25,25,45,82,9,0,0,160,2,2,15,15,55,81,8,0,0,90,3,13
+3 300 and 700 bytes,7c51bb8c,MQ-2,2026-12-25 03:25,moto,4.21,moto,yes,11.80,18,18,47,25,25,52,78,8,0,0,130,7,1,15,15,44,79,8,0,0,70,3,11
+4 5000 bytes,7c51bb8c,PQ-1,2026-12-25 03:35,pixel,4.09,pixel,yes,18.95,6,6,42,25,25,27,42,5,0,0,160,5,4,15,15,26,40,4,0,0,90,4,4
+4 5000 bytes,7c51bb8c,PQ-2,2026-12-25 03:44,moto,4.03,moto,yes,10.91,6,6,52,25,25,24,38,4,0,0,130,3,6,15,15,24,39,4,0,0,60,2,14
+5 cold starts,7c51bb8c,Q-1,2026-12-25 03:54,pixel,2.79,pixel,yes,12.68,2,2,63,25,25,8,13,0,0,0,0,1,1,15,15,6,12,0,0,0,0,0,1
+5 cold starts,7c51bb8c,Q-2,2026-12-25 03:58,moto,4.63,moto,yes,9.50,2,2,55,25,25,6,12,0,0,0,0,0,1,15,15,8,13,0,0,0,0,1,2
+5 cold starts,7c51bb8c,Q-3,2026-12-25 04:02,pixel,9.02,moto,yes,8.80,2,2,22,25,25,7,13,0,0,0,0,1,1,15,15,7,12,0,0,0,0,1,2
+5 cold starts,7c51bb8c,Q-4,2026-12-25 04:06,pixel,10.15,pixel,yes,10.56,2,2,17,25,25,9,14,1,0,0,0,5,1,15,15,6,12,0,0,0,0,2,1
+5 cold starts,7c51bb8c,Q-5,2026-12-25 04:09,moto,8.33,pixel,yes,10.46,2,2,31,25,25,7,12,1,0,0,0,3,1,15,15,7,13,0,0,0,0,0,1
+5 cold starts,7c51bb8c,Q-6,2026-12-25 04:13,moto,1.95,moto,yes,11.75,2,2,39,25,25,6,12,0,0,0,0,0,1,15,15,8,13,0,0,0,0,0,2
+6 PR 350,77296a0f,RR-1,2026-12-25 04:17,pixel,4.06,pixel,yes,20.81,16,16,29,25,25,27,53,8,0,0,40,4,4,15,15,38,52,2,0,0,110,8,2
+6 PR 350,77296a0f,RR-2,2026-12-25 04:26,moto,4.21,pixel,yes,9.54,16,16,24,25,25,25,51,9,1,0,40,5,9,15,15,37,51,2,0,0,120,4,5

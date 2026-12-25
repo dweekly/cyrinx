@@ -114,11 +114,12 @@ This is what Cyrinx is being built for, so we would expect it to come first.
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | Cyrinx | It is the only one here for which we have evidence. *Measured* between two still phones in a garage: 18 of 18 messages confirmed, each picture of at most 5,361 bytes in 13 to 18 s. *Simulated:* 5,376 bytes one way were read in 22 of 24 rooms. Not shown with a moving device |
+| 1 | Cyrinx | It is the only one here for which we have evidence. *Measured* between two still phones in a garage: 176 of 176 messages of 40 to 5,000 bytes confirmed, a text in about 3 s and 5,000 bytes in about 12 s. *Simulated:* 5,376 bytes one way were read in 22 of 24 rooms. Not shown with a moving device |
 | Not ranked | ggwave | Good for short texts. A picture must be cut into messages of at most 140 bytes, and your app must find and resend the missing ones. At the 16 bytes a second it *claims*, 5,000 bytes are over five minutes of sound |
 | Not ranked | Quiet | It *claims* 7 kbps and has Android code for connections. *Simulated:* 5,000 bytes were read whole in 3 of 24 rooms. Its resending was not tested |
 
-The Cyrinx figures come from the sample chat app. The `SoundMessenger` library for other apps has run only in
+The Cyrinx times come from [a trial of the link](research/garage-quick-turns-2026-12-25.md) that the sample chat app
+also uses. The app itself sent six small pictures, all confirmed. The `SoundMessenger` library for other apps has run only in
 simulation.
 
 ## The same test for every package

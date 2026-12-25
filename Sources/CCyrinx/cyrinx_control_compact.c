@@ -11,6 +11,7 @@
 #include "cyrinx_control_compact.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cyrinx/cyrinx_bulk.h"
@@ -41,6 +42,23 @@ enum {
 /* Noise is never taken to be below 25 dB under the carrier's own power: clipping leaves distortion
  * near that level, which two training symbols cannot show. */
 #define NOISE_FLOOR_RATIO 0.0031622776601683794
+
+/* For the second attempt at a frame. Delays are in samples after the located start; echoes are looked for
+ * from RESCUE_EARLY before it to RESCUE_LATE after, and noise where no sound can arrive. */
+enum {
+    RESCUE_EARLY = 64,
+    RESCUE_LATE = 3584,
+    RESCUE_NOISE = 450, /* noise is measured from this long before the start to RESCUE_EARLY before it */
+    RESCUE_SMOOTH = 129 /* carriers averaged for the smooth response */
+};
+#define MEDIAN_OF_TWO 0.839 /* median over mean of the average of two noise powers */
+#define SOUND_SPEED 343.0
+#define SAMPLE_RATE 48000.0
+/* Spread of the clocks' difference that the prediction allows for. */
+#define CLOCK_SPREAD 35e-6
+/* How far a hand at 10 cm/s has moved by each data symbol since the second training symbol, metres RMS. */
+static const double k_moved[COMPACT_MAX_DATA_SYMBOLS] = {0.015, 0.022, 0.028, 0.032};
+
 static uint32_t packed_bit(const uint32_t *words, uint32_t i) {
     return (words[i / 32u] >> (i % 32u)) & 1u;
 }
@@ -554,5 +572,229 @@ bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t
     }
     *payload_len = body[1];
     memcpy(payload, body + 2, body[1]);
+    return true;
+}
+
+/* ---------------- The second attempt ---------------- */
+
+/* compact_soft_bits takes the channel from the training symbols and lets it change by one delay and one
+ * phase. When a device moves at 10 cm/s every echo changes at a rate of its own, and by the last symbols
+ * little of that channel is left. How much sound arrives at each delay stays much the same, though. That
+ * pattern says how alike the channel is on neighbouring carriers, and so how to fill in the carriers between
+ * a symbol's own pilots (a Wiener filter). What the second training symbol still says about the channel is
+ * the starting point, trusted less at higher frequencies and in later symbols. */
+
+static int by_value(const void *a, const void *b) {
+    const double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+/* Undo what reading COMPACT_BACKOFF early does to carrier k's phase, and the smooth response. */
+static void level_carrier(const compact_rescue_t *r, uint32_t k, double *re, double *im) {
+    const double a = COMPACT_TWO_PI * (double)(((COMPACT_FIRST_BIN + k) * COMPACT_BACKOFF) % COMPACT_FFT) /
+                     (double)COMPACT_FFT;
+    const double c = cos(a) / r->gain[k], d = sin(a) / r->gain[k];
+    const double x = *re, y = *im;
+    *re = x * c - y * d;
+    *im = x * d + y * c;
+}
+
+/* From both training estimates: the smooth response, and the power at each delay with its noise removed,
+ * adding up to 1. Returns the noise on a carrier against the signal's mean power, or 0 when there is no
+ * signal. */
+static double delay_profile(compact_work_t *w, cyrinx_rfft_plan *plan) {
+    compact_rescue_t *r = &w->rescue;
+    double power[COMPACT_CARRIERS], mean = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        power[k] = 0.5 * (w->first_re[k] * w->first_re[k] + w->first_im[k] * w->first_im[k] +
+                          w->channel_re[k] * w->channel_re[k] + w->channel_im[k] * w->channel_im[k]);
+        mean += power[k] / (double)COMPACT_CARRIERS;
+    }
+    if (!(mean > 1e-30) || !isfinite(mean)) {
+        return 0.0;
+    }
+    for (int k = 0; k < COMPACT_CARRIERS; ++k) {
+        double sum = 0.0;
+        for (int j = k - RESCUE_SMOOTH / 2; j <= k + RESCUE_SMOOTH / 2; ++j) {
+            sum += power[j < 0 ? 0 : (j < COMPACT_CARRIERS ? j : COMPACT_CARRIERS - 1)];
+        }
+        r->gain[k] = sqrt(fmax(0.03 * mean, sum / (double)RESCUE_SMOOTH));
+    }
+    memset(r->profile, 0, sizeof r->profile);
+    for (uint32_t s = 0; s < COMPACT_TRAINING; ++s) {
+        double *hr = s == 0 ? w->first_re : w->channel_re;
+        double *hi = s == 0 ? w->first_im : w->channel_im;
+        for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+            level_carrier(r, k, &hr[k], &hi[k]);
+        }
+        /* The response at delay d is the inverse transform of the carriers, a + ib. With A and B the
+         * transforms of a and b, it is conj(A[d] - i B[d]) / N, and A and B come from real transforms. */
+        for (uint32_t part = 0; part < 2; ++part) {
+            memset(w->time, 0, sizeof w->time);
+            memcpy(w->time, part == 0 ? hr : hi, COMPACT_CARRIERS * sizeof(double));
+            if (part == 0) {
+                cyrinx_rfft(plan, w->time, w->re, w->im);
+            } else {
+                cyrinx_rfft(plan, w->time, r->spare_re, r->spare_im);
+            }
+        }
+        for (uint32_t d = 0; d < COMPACT_FFT; ++d) {
+            const uint32_t at = d <= COMPACT_FFT / 2 ? d : COMPACT_FFT - d;
+            const double sign = d <= COMPACT_FFT / 2 ? 1.0 : -1.0;
+            const double re = w->re[at] + sign * r->spare_im[at];
+            const double im = sign * w->im[at] - r->spare_re[at];
+            r->profile[d] += (re * re + im * im) / (2.0 * (double)COMPACT_FFT * (double)COMPACT_CARRIERS);
+        }
+    }
+    double quiet[RESCUE_NOISE - RESCUE_EARLY];
+    const uint32_t count = RESCUE_NOISE - RESCUE_EARLY;
+    memcpy(quiet, r->profile + COMPACT_FFT - RESCUE_NOISE, sizeof quiet);
+    qsort(quiet, count, sizeof quiet[0], by_value);
+    const double noise = 0.5 * (quiet[count / 2 - 1] + quiet[count / 2]) / MEDIAN_OF_TWO;
+    double sum = 0.0;
+    for (uint32_t d = 0; d < COMPACT_FFT; ++d) {
+        const bool used = d <= RESCUE_LATE || d >= COMPACT_FFT - RESCUE_EARLY;
+        r->profile[d] = used ? fmax(r->profile[d] - noise, 0.0) : 0.0;
+        sum += r->profile[d];
+    }
+    if (!(sum > 1e-6)) {
+        return 0.0;
+    }
+    for (uint32_t d = 0; d < COMPACT_FFT; ++d) {
+        r->profile[d] /= sum;
+    }
+    return fmin(fmax((double)COMPACT_FFT * noise, 0.02), 0.35);
+}
+
+/* How alike the channel is on carriers k and j: the profile's transform at k - j. */
+static void agreement(const compact_rescue_t *r, uint32_t k, uint32_t j, double *re, double *im) {
+    *re = r->agree_re[k >= j ? k - j : j - k];
+    *im = k >= j ? r->agree_im[k - j] : -r->agree_im[j - k];
+}
+
+/* Solve L y = b in place, for the factor L that factor_pilots left. */
+static void solve_down(const compact_rescue_t *r, double *re, double *im) {
+    for (uint32_t i = 0; i < COMPACT_PILOTS; ++i) {
+        double x = re[i], y = im[i];
+        for (uint32_t j = 0; j < i; ++j) {
+            x -= r->factor_re[i][j] * re[j] - r->factor_im[i][j] * im[j];
+            y -= r->factor_re[i][j] * im[j] + r->factor_im[i][j] * re[j];
+        }
+        re[i] = x / r->factor_re[i][i];
+        im[i] = y / r->factor_re[i][i];
+    }
+}
+
+/* Solve L* x = y in place, L* being the conjugate transpose. */
+static void solve_up(const compact_rescue_t *r, double *re, double *im) {
+    for (uint32_t i = COMPACT_PILOTS; i-- > 0;) {
+        double x = re[i], y = im[i];
+        for (uint32_t j = i + 1u; j < COMPACT_PILOTS; ++j) {
+            x -= r->factor_re[j][i] * re[j] + r->factor_im[j][i] * im[j];
+            y -= r->factor_re[j][i] * im[j] - r->factor_im[j][i] * re[j];
+        }
+        re[i] = x / r->factor_re[i][i];
+        im[i] = y / r->factor_re[i][i];
+    }
+}
+
+/* Cholesky factor of the pilots' agreement plus noise, and how unsure each carrier stays given them. */
+static bool factor_pilots(compact_rescue_t *r, double noise) {
+    for (uint32_t i = 0; i < COMPACT_PILOTS; ++i) {
+        for (uint32_t j = 0; j <= i; ++j) {
+            double x, y;
+            agreement(r, i * COMPACT_PILOT_EVERY, j * COMPACT_PILOT_EVERY, &x, &y);
+            x += i == j ? noise : 0.0;
+            for (uint32_t m = 0; m < j; ++m) {
+                x -= r->factor_re[i][m] * r->factor_re[j][m] + r->factor_im[i][m] * r->factor_im[j][m];
+                y -= r->factor_im[i][m] * r->factor_re[j][m] - r->factor_re[i][m] * r->factor_im[j][m];
+            }
+            if (i == j) {
+                if (!(x > 0.0)) {
+                    return false;
+                }
+                r->factor_re[i][i] = sqrt(x);
+                r->factor_im[i][i] = 0.0;
+            } else {
+                r->factor_re[i][j] = x / r->factor_re[j][j];
+                r->factor_im[i][j] = y / r->factor_re[j][j];
+            }
+        }
+    }
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        double re[COMPACT_PILOTS], im[COMPACT_PILOTS], known = 0.0;
+        for (uint32_t p = 0; p < COMPACT_PILOTS; ++p) {
+            agreement(r, p * COMPACT_PILOT_EVERY, k, &re[p], &im[p]);
+        }
+        solve_down(r, re, im);
+        for (uint32_t p = 0; p < COMPACT_PILOTS; ++p) {
+            known += re[p] * re[p] + im[p] * im[p];
+        }
+        r->unsure[k] = fmax(1.0 - known, 0.0);
+    }
+    return true;
+}
+
+bool compact_rescue_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *frame, uint32_t data_symbols,
+                         double *llr) {
+    compact_rescue_t *r = &w->rescue;
+    /* As the samples came, without removing a slip: one measured early in the frame need not go on. */
+    const float *symbols = frame + COMPACT_CHIRP + COMPACT_GAP - COMPACT_BACKOFF;
+    training_estimates(w, plan, symbols);
+    const double noise = delay_profile(w, plan);
+    if (noise <= 0.0) {
+        return false;
+    }
+    cyrinx_rfft(plan, r->profile, w->re, w->im);
+    memcpy(r->agree_re, w->re, sizeof r->agree_re);
+    memcpy(r->agree_im, w->im, sizeof r->agree_im);
+    if (!factor_pilots(r, noise)) {
+        return false;
+    }
+    for (uint32_t s = 0; s < data_symbols; ++s) {
+        symbol_spectrum(w, plan, symbols, COMPACT_TRAINING + s);
+        const double moved = k_moved[s] / SOUND_SPEED;
+        const double drift = (double)((s + 1u) * COMPACT_SYMBOL) / SAMPLE_RATE * CLOCK_SPREAD;
+        const double spread = moved * moved / 3.0 + drift * drift; /* of a path's delay, s^2 */
+        double from_training[COMPACT_CARRIERS], open[COMPACT_CARRIERS];
+        for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+            const double omega =
+                COMPACT_TWO_PI * SAMPLE_RATE * (double)(COMPACT_FIRST_BIN + k) / (double)COMPACT_FFT;
+            const double rho = exp(-0.5 * omega * omega * spread);
+            from_training[k] = rho / (1.0 + noise);
+            open[k] = sqrt(1.0 - rho * rho / (1.0 + noise));
+            level_carrier(r, k, &w->re[COMPACT_FIRST_BIN + k], &w->im[COMPACT_FIRST_BIN + k]);
+        }
+        double ur[COMPACT_PILOTS], ui[COMPACT_PILOTS];
+        for (uint32_t p = 0; p < COMPACT_PILOTS; ++p) {
+            const uint32_t k = p * COMPACT_PILOT_EVERY;
+            const double pr = sign_of(k_compact_pilots, 2u * p), pi = sign_of(k_compact_pilots, 2u * p + 1u);
+            const double a = w->re[COMPACT_FIRST_BIN + k], b = w->im[COMPACT_FIRST_BIN + k];
+            ur[p] = (a * pr + b * pi - from_training[k] * w->channel_re[k]) / open[k];
+            ui[p] = (b * pr - a * pi - from_training[k] * w->channel_im[k]) / open[k];
+        }
+        solve_down(r, ur, ui);
+        solve_up(r, ur, ui);
+        for (uint32_t k = 0, data = 0; k < COMPACT_CARRIERS; ++k) {
+            if (k % COMPACT_PILOT_EVERY == 0) {
+                continue;
+            }
+            double hr = 0.0, hi = 0.0;
+            for (uint32_t p = 0; p < COMPACT_PILOTS; ++p) {
+                double x, y;
+                agreement(r, k, p * COMPACT_PILOT_EVERY, &x, &y);
+                hr += x * ur[p] - y * ui[p];
+                hi += x * ui[p] + y * ur[p];
+            }
+            hr = from_training[k] * w->channel_re[k] + open[k] * hr;
+            hi = from_training[k] * w->channel_im[k] + open[k] * hi;
+            const double yr = w->re[COMPACT_FIRST_BIN + k], yi = w->im[COMPACT_FIRST_BIN + k];
+            const double weight = 2.0 * sqrt(2.0) / (noise + open[k] * open[k] * r->unsure[k]);
+            double *out = llr + 2u * (COMPACT_DATA * s + data);
+            out[0] += (yr * hr + yi * hi) * weight;
+            out[1] += (yi * hr - yr * hi) * weight;
+            data++;
+        }
+    }
     return true;
 }

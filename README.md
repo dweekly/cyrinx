@@ -19,17 +19,18 @@ finished file-transfer product.
 | Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
 | Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. | On `main`, experimental, not released |
 
-**How long does a text take?** Between two still phones in one quiet garage, a 40-byte text each way was
-confirmed about 12 seconds after the second phone started (median of 6 starts, at about half volume). In separate
-conversations at full volume, with a 3-second pause before each answer, a text was confirmed about 3 seconds
-after sending. The phones ran the live link, the layer below `SoundMessenger`.
-[Measured on 2026-12-24](docs/research/garage-short-sounds-2026-12-24.md), with the short control sound that has
-since become the default. No Mac has exchanged messages with it yet. Update both devices together: one that
-uses the old default, a longer control sound, cannot connect to one that uses the new.
-On 2026-12-25 the [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) sent a text, a contact
-card and a small picture between the same two phones in each of six runs in a garage, at full volume and with nobody
-handling them. All 18 messages were confirmed, each picture 13 to 18 seconds after sending. The app keeps such pictures to at most 5,361 bytes. In simulation, a
-message of 10,000 bytes takes about 10 seconds from a Mac to a phone and 24 the other way, once connected.
+**How long does a message take?** Between two phones lying still in one garage, both at full volume, all 176 messages of a
+trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/garage-quick-turns-2026-12-25.md). On a
+free channel a 40-byte text took about 3 seconds from sending to confirmed, 700 bytes 4 to 5 seconds and 5,000 bytes
+about 12. In separate runs, a text each way was confirmed about 10.5 seconds after the second app started (median
+of 6 starts). When both phones sent at once it took longer.
+The phones ran the live link, the layer below `SoundMessenger`. No Mac has exchanged messages with the short control
+sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
+that uses the new.
+The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a small
+picture between those phones in each of six runs. All 18 were confirmed, each picture of at most 5,361 bytes in 13 to
+18 seconds, with a build from before the newest speedups. In simulation, a message of 10,000 bytes takes about 7
+seconds from a Mac to a phone and 21 the other way, once connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
@@ -282,6 +283,10 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   frame, how the desk receiver now uses the second one alone, and how it avoids
   mixing two senders; mostly simulated (fresh as of 2026-12-24; revisit when a
   real recording has a microphone that turns noisy).
+- [docs/research/garage-quick-turns-2026-12-25.md](docs/research/garage-quick-turns-2026-12-25.md)
+  — how long 40 to 5,000 bytes take from sending to confirmed between two still phones in one
+  garage, before and after the second phone may send a longer message at once, and what echoes
+  still cost (fresh as of 2026-12-25; revisit with other rooms or moving phones).
 - [docs/research/garage-short-sounds-2026-12-24.md](docs/research/garage-short-sounds-2026-12-24.md)
   — every attempt of a day of short texts between two still phones in one garage:
   the short control sounds against the defaults of that day, two quicker ways of taking
