@@ -45,6 +45,8 @@ The runner compares each record with the list field by field. Status, identity, 
 
 On the KISS lane the direct C probe is also built with AddressSanitizer and UndefinedBehaviorSanitizer and run on every fixture. A report from either ends the run.
 
+`check-memory-failures.py` builds `memory.c` with the C core and both sanitizers, refuses each request the codec makes for memory in turn while encoding and decoding one frame, and requires every such call to fail with a status or to give the complete result. On Linux it also fails when a refused request leaves memory behind.
+
 Generated faults in the capture sit beside the dropout case: a capture cut shorter than one frame, which every binding must reject with the invalid-argument status; a capture holding one not-a-number sample, counted as non-finite evidence; a capture overdriven eightfold and clamped, counted as clipping evidence; and `spliced-capture`, a discontinuity in which one sample is missing at sample 20,000, so time jumps forward inside the frame. The batch input cannot say that a span is missing, so the decoder sees one continuous capture; every binding must report the same partial result, mask `0110`, whose two valid blocks are the transmitted bytes at their own offsets.
 
 ## Channel layouts

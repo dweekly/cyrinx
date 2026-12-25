@@ -160,7 +160,7 @@ extension ChatPictureExchange.Row {
         case .refused: return "Not a picture this app can show"
         case .abandoned: return "Never finished"
         case .sending(.sending): return "Sending, \(percent)"
-        case .sending(.disconnected): return "Paused at \(percent) until the device is back"
+        case .sending(.disconnected): return "Paused at \(percent)"
         case .sending(.stalled): return "Interrupted at \(percent)"
         case .sending(.otherPeer): return "A different device is connected now"
         case .sending(.awaitingConfirmation): return "Sent, waiting for the other device to confirm"

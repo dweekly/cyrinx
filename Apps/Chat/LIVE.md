@@ -132,8 +132,8 @@ A picture goes only to the device that was connected when you began to choose it
 another one is connected by then, the picture waits and asks.
 
 Times below are SIMULATED (engine as at commit 00a761bc, default settings), with two links joined in memory,
-mild echo and no loss. They count from the connection to the receipt. For small pictures between two real phones, see
-[below](#two-phones-in-a-garage-2026-12-25). No larger picture, and none to or from a Mac, has
+mild echo and no loss. They count from the connection to the receipt. For pictures between two real phones, see
+[below](#two-phones-in-a-garage-2026-12-25). No picture to or from a Mac has
 crossed the air yet.
 
 | Picture | Phone to phone | Mac to phone |
@@ -212,30 +212,53 @@ counts of sounds changed.
 
 ## Two phones in a garage (2026-12-25)
 
-A Pixel 7a and a Moto G in a garage, both at full media volume, the app as at commit 35f9bbfe, started
-by the bench above. In each of six runs, three each way, one phone sent a text, a made-up contact card
-and a small picture, each as soon as the one before was confirmed. All 18 arrived and were
-confirmed, with no message lost or damaged. Seconds from sending to seen on the other phone, and to
-confirmed on the sending one:
+A Pixel 7a and a Moto G in a garage, both at full media volume, the app as at commit 8d47b4d6, started by
+the bench above. In each of 14 runs one phone sent a text (70 or 71 bytes), a made-up contact card (114
+bytes) and a picture, each once the one before was confirmed. All 42 arrived and were confirmed.
+In runs 7 to 10 the sender waited 3 s before the card and before the picture. Seconds from sending to
+seen on the other phone, and to confirmed on the sending one:
 
-| Run | From | Connection opened by | Sender connected after | Text, 70 or 71 bytes | Card, 114 bytes | Small picture |
-|---|---|---|---:|---:|---:|---:|
-| 4 | Moto G | sender | 7.5 | 1.9 / 3.2 | 1.7 / 3.0 | 10.5 / 13.0 |
-| 5 | Pixel 7a | sender | 6.1 | 1.8 / 3.3 | 2.1 / 3.5 | 10.5 / 12.7 |
-| 6 | Moto G | sender | 7.1 | 1.7 / 3.2 | 2.1 / 3.4 | 10.4 / 12.7 |
-| 1 | Pixel 7a | receiver | 5.4 | 1.9 / 3.4 | 4.1 / 5.4 | 15.4 / 17.9 |
-| 2 | Moto G | receiver | 6.1 | 1.8 / 3.1 | 8.5 / 10.0 | 15.2 / 17.6 |
-| 3 | Pixel 7a | receiver | 14.5 | 1.9 / 3.1 | 4.2 / 5.6 | 15.9 / 18.2 |
+| Run | From | Connection opened by | Sender connected after | Text | Card | Picture, bytes | Picture | Goodbye heard after |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Pixel 7a | sender | 4.4 | 1.7 / 3.1 | 1.7 / 3.0 | 5,078 | 10.4 / 12.8 | not heard |
+| 2 | Moto G | sender | 4.6 | 1.7 / 3.0 | 1.8 / 3.1 | 5,078 | 10.2 / 12.7 | 1.2 |
+| 3 | Pixel 7a | receiver | 9.7 | 1.7 / 3.1 | 1.8 / 3.1 | 5,078 | 10.3 / 12.7 | 1.1 |
+| 4 | Moto G | receiver | 8.0 | 1.8 / 3.1 | 1.8 / 3.1 | 5,078 | 10.3 / 12.7 | 1.2 |
+| 5 | Pixel 7a | sender | 4.9 | 1.7 / 3.1 | 1.7 / 3.0 | 5,078 | 10.4 / 12.9 | not heard |
+| 6 | Moto G | sender | 3.7 | 3.9 / 5.3 | 1.8 / 3.2 | 5,078 | 10.2 / 12.6 | 1.1 |
+| 7 | Pixel 7a | receiver | 6.3 | 1.8 / 5.9 | 1.7 / 3.1 | 5,078 | 10.4 / 14.7 | 1.1 |
+| 8 | Moto G | receiver | 14.9 | 1.7 / 3.1 | 1.7 / 3.1 | 5,078 | 10.2 / 14.5 | 1.1 |
+| 9 | Pixel 7a | receiver | 5.7 | 1.7 / 3.0 | 1.7 / 3.0 | 5,078 | 10.5 / 14.8 | 1.1 |
+| 10 | Moto G | receiver | 6.5 | 1.8 / 3.1 | 1.6 / 3.0 | 5,078 | 10.3 / 14.5 | 1.1 |
+| 11 | Pixel 7a | receiver | 6.8 | 1.8 / 3.2 | 1.7 / 3.1 | 8,461 | 16.3 / 19.0 | 1.2 |
+| 12 | Moto G | receiver | 5.1 | 1.8 / 3.1 | 1.7 / 3.0 | 8,461 | 16.1 / 18.5 | 1.2 |
+| 13 | Pixel 7a | receiver | 8.0 | 1.7 / 3.1 | 1.8 / 3.1 | 21,318 | 40.6 / 43.0 | 1.1 |
+| 14 | Moto G | sender | 4.4 | 1.7 / 3.1 | 1.7 / 3.1 | 21,318 | 40.5 / 42.8 | 1.2 |
 
-"Seen" compares the clocks of two phones, which were matched to between 0.04 and 0.08 s. The app did not
-record the picture's size; the size it was asked for allows at most 5,361 bytes.
+"Seen" compares the clocks of two phones, which were matched to between 0.04 and 0.06 s. What stands out,
+with causes read from the times of the sounds and not proven:
 
-The card and the picture took longer whenever the other phone had opened the connection. The reason was
-not measured. It is probably the taking of turns: the two devices speak alternately, and the one that
-opened the connection offers the turns. SIMULATED, a message of 114 bytes sent right after a receipt
-arrives after 1.4 s from the device that opened the connection and 3.7 s from the other one, and one of
-5,456 bytes after 9.7 and 14.0 s. What delayed the card in run 2 for 8.5 s is not known; both phones heard
-every sound the other sent.
+- Two goodbyes were not heard. In both runs the staying phone began a sound of its own at about the moment the
+  goodbye was in the air. It still showed itself connected when its record ended 23 s later. The bench ended the receiver
+  at a fixed time (90 s after its start in runs 1 to 10, at most 120 s in 11 and 12), so 2 in 14 is not a natural
+  rate.
+- Run 6: the text waited for one more exchange of turns, because the link had just sent a control sound.
+- Run 7: the receiver took the text's sound for a long one as well, and confirmed 2.8 s late.
+- Run 8: both phones called at the same time and neither heard the other.
+- With the 3 s pause the picture is seen as soon but confirmed about 2 s later: one more exchange of turns.
+
+Earlier the same day the same phones ran two older versions. Seconds, lowest to highest, "seen" only for the
+card and the small picture without a pause:
+
+| Commit | Runs with these | Card, sender opened | Card, receiver opened | Small picture, sender opened | Small picture, receiver opened |
+|---|---:|---:|---:|---:|---:|
+| 35f9bbfe | 6 | 1.7 to 2.1 | 4.1 to 8.5 | 10.4 to 10.5 | 15.2 to 15.9 |
+| 40c60683 | 6 | 1.7 | 4.1 to 4.2 | 10.4 to 10.7 | 15.0 to 15.5 |
+| 8d47b4d6 | 6 | 1.7 to 1.8 | 1.8 | 10.2 to 10.4 | 10.3 |
+
+In between, the phone that had not opened the connection was allowed to send longer messages without waiting for
+its turn, each phone keeps its turn for a moment after a receipt, and the bench asks for the next message sooner.
+How much each of these contributed was not measured. All 18 messages of the first version and all 33 of the second (11 runs) were confirmed too.
 
 This is one placement. The distance, the noise and whether the phones were moved were not recorded, and
 it says nothing about a noisy room or a phone in the hand.
