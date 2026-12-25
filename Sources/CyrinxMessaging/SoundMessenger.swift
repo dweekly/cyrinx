@@ -85,10 +85,12 @@ public actor SoundMessenger {
     }
 
     /// `maxUnread` is how many received messages wait to be read here before the rest stay in the link.
-    init(configuration: Configuration, sound: any MessengerSound, maxUnread: Int = 16) {
+    init(
+        configuration: Configuration, sound: any MessengerSound, maxUnread: Int = 16,
+        queue: EventQueue = EventQueue()
+    ) {
         self.configuration = configuration
         self.sound = sound
-        let queue = EventQueue()
         record = MessengerRecord(queue: queue, maxUnread: maxUnread)
         events = AsyncStream(unfolding: { await queue.next() }, onCancel: nil)
     }
