@@ -39,6 +39,22 @@ def test_a_chunk_agrees_with_the_whole_wave_renderer(noisy, motion, speed):
     assert np.std(got - whole) < (1e-9 if motion == "still" else 0.03) * np.std(whole)
 
 
+def test_the_first_phones_second_microphone_is_beside_its_first():
+    room, place = room_for(4), np.array([0.0, 0.1, 0.05])
+    there = conversation.Path(room, place, back=True).response.arrivals(np.zeros(3), place)[0].min()
+    metres = np.linalg.norm(np.array(room.source) + place - np.array(room.mic))
+    assert there == pytest.approx(metres / rooms.SPEED * SR)
+    both, one = (conversation.Path(room, place, back).still for back in (True, False))
+    assert not np.allclose(both, one)
+
+
+def test_no_message_arrives_before_it_could_be_decoded():
+    room = replace(room_for(4), noise="white", snr_db=30.0, blocked_db=0.0)
+    quick, slow = (conversation.converse(core(), room, 4, texts=0, sizes=(600,), decode=d)[0]["messages"][-1]
+                   for d in (0.0, 1.0))
+    assert slow["arrived"] - quick["arrived"] == pytest.approx(1.0, abs=0.06)
+
+
 def test_a_microphone_hears_nothing_before_it_could():
     room = room_for(4)
     air = conversation.Air(room, np.random.default_rng(1).normal(size=SR), 5)
@@ -89,8 +105,9 @@ def test_a_phone_is_busy_after_each_data_frame_and_not_after_a_control_sound():
     decoding, delay = conversation.Decoding(3.0), conversation.PLAYBACK / SR
     busy = [decoding.busy(k * step, np.full(conversation.STEP, x)) for k, x in enumerate(sound)]
     first = 4.0 + delay  # the first frame's end; the second is decoded after it, without a pause
+    assert busy.index(True) * step <= first - step  # not after the step in which the link could read it
     assert [k * step for k in (busy.index(True), len(busy) - busy[::-1].index(True))] == pytest.approx(
-        [first, first + 6.0], abs=2 * step)
+        [first, first + 6.0], abs=3 * step)
     assert sum(busy) * step == pytest.approx(6.0, abs=2 * step)
 
 
@@ -104,3 +121,12 @@ def test_a_message_never_confirmed_counts_as_the_slowest():
     assert conversation.waits(rows, 40, side="other") == [np.inf]
     assert "| still | 40 bytes | other | never | never | never | 0 of 1 |" in conversation.table(rows)
     assert "| 7: 40 |" in conversation.table(rows)
+
+
+def test_rows_of_other_settings_are_not_continued(tmp_path, monkeypatch):
+    rows = tmp_path / "rows.jsonl"
+    command = ["conversation.py", "run", str(rows), "--rooms", "0", "0"]
+    rows.write_text('{"seed": 0, "hold": "still", "made_by": {"decode": 1.0}}\n')
+    monkeypatch.setattr("sys.argv", command)
+    with pytest.raises(SystemExit, match="other code or settings"):
+        conversation.main()
