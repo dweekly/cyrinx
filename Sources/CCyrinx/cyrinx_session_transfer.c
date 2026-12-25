@@ -405,6 +405,7 @@ static bool plan_empty(const session_messages_t *msg);
  * terminal outcome it publishes. A message whose rounds are spent ends here
  * and the next one is planned instead. */
 static uint32_t ack_fragments(const session_messages_t *msg);
+static bool ack_fits_bundle(const session_messages_t *msg);
 
 /* Whether an acknowledgement is to go out in this turn. */
 static bool ack_owed(const cyrinx_session_engine_t *session) {
@@ -651,9 +652,10 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
          * the answer to an announcement alone would take. */
         const bool broken = msg->broken && !msg->ack_seen;
         msg->broken = false;
-        msg->tail = transfer->rounds == 0 || broken;
         msg->unasked = reliable && !msg->ack_seen && plan_empty(msg) &&
                        (broken || fits_short_frame(session, transfer, unconfirmed(msg, transfer->segments)));
+        /* Not a third time: a peer that answered neither may not know that form. */
+        msg->tail = transfer->rounds == 0 || (msg->unasked && transfer->rounds == 1u);
         if (msg->unasked) {
             plan_repairs(msg, msg->sent, transfer->segments, &room);
         }
@@ -703,6 +705,8 @@ void session_transfer_turn_renewed(cyrinx_session_engine_t *session) {
 
 void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
+    msg->ack_due = msg->ack_due || msg->ack_again;
+    msg->ack_again = false;
     msg->planned = false;
     msg->announce_due = false;
     memset(msg->plan, 0, sizeof(msg->plan));
@@ -753,7 +757,8 @@ void session_transfer_broken(cyrinx_session_engine_t *session) {
     if (transfer == NULL || terminal(transfer) || transfer->text || msg->ack_seen) {
         return;
     }
-    msg->broken = true;
+    /* A message of several sounds is repeated whole only as far as it is known what arrived. */
+    msg->broken = (transfer->rounds == 1u && msg->turn_frames <= 1u) || bit_count(msg->acked) > 0;
     msg->short_lost = msg->short_lost || msg->short_sent;
     if (msg->own_frames != 0 && !msg->sturdy) {
         if (!msg->own_broke) {
@@ -763,6 +768,21 @@ void session_transfer_broken(cyrinx_session_engine_t *session) {
         msg->sturdy = true;
         start_judging(msg);
     }
+}
+
+void session_transfer_turn_unanswered(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
+    msg->ack_again = msg->acked_this_turn && (msg->done_valid || (msg->rx_valid && msg->rx.reliable));
+}
+
+bool session_transfer_unread(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
+    if (!msg->rx_valid || !msg->rx.reliable) {
+        return false;
+    }
+    msg->ack_due = true;
+    msg->ack_sent = 0;
+    return ack_fits_bundle(msg);
 }
 
 bool session_transfer_queued(const cyrinx_session_engine_t *session) {

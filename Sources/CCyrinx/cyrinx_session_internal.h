@@ -130,6 +130,7 @@ typedef struct session_messages {
      * the last reliable message that ended here, so its receipt (or refusal)
      * can be repeated for a sender that did not hear it. */
     bool ack_due;
+    bool ack_again;    /* the turn that carried one got no answer: it goes along with the next */
     uint32_t ack_sent; /* fragments of this turn's acknowledgement already sent */
     bool done_valid;
     bool done_refused;
@@ -565,6 +566,13 @@ bool session_transfer_settled(const cyrinx_session_engine_t *session);
 /* The peer says or shows that it could not read the frame sent last: the next round repeats it without asking
  * first what arrived. */
 void session_transfer_broken(cyrinx_session_engine_t *session);
+/* Initiator: the turn it lent last got no answer. If a receipt went with it, that is owed again, since
+ * silence does not tell whether it arrived. The sender takes a turn lent without one for a sound that was not
+ * read. */
+void session_transfer_turn_unanswered(cyrinx_session_engine_t *session);
+/* A sound was heard and not read: if a message is half received, tell its sender what arrived. Whether that
+ * fits beside a change of turn. */
+bool session_transfer_unread(cyrinx_session_engine_t *session);
 /* The application has a message under way. */
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */

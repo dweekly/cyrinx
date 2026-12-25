@@ -1235,8 +1235,12 @@ void session_connection_unread(cyrinx_session_engine_t *session) {
     }
     const uint64_t due = session_add_ticks(session->now, session->follows_ticks);
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
-        uint64_t *next = conn->turn == CYRINX_SESSION_TURN_LOCAL ? &conn->next_poll_at : &conn->reclaim_at;
-        *next = due < *next ? due : *next;
+        (void)session_transfer_unread(session);
+        if (conn->turn == CYRINX_SESSION_TURN_LOCAL) {
+            conn->next_poll_at = due < conn->next_poll_at ? due : conn->next_poll_at;
+        } else if (conn->reclaim_at != UINT64_MAX) { /* else the grant has not gone out yet */
+            conn->reclaim_at = due < conn->reclaim_at ? due : conn->reclaim_at;
+        }
     } else if (conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->speak_ups < MAX_SPEAK_UPS) {
         conn->unread = true;
         conn->floor_from = due;
@@ -1426,8 +1430,27 @@ static void take_floor(cyrinx_session_engine_t *session) {
     session_transfer_turn_started(session);
 }
 
+/* The same return with what arrived of a message whose next sound could not be read, so that only the rest is
+ * sent again. False when there is no such message or the list is too long for one frame. */
+static bool return_with_ack(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if ((session->association_flags & CYRINX_SESSION_BUNDLE) == 0 || !session_transfer_unread(session)) {
+        return false;
+    }
+    const session_bundle_t bundle = {.ack = true, .text = false, .ends = true};
+    uint8_t *out = session_transfer_frame(session);
+    out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_BUNDLE);
+    uint32_t length = 1u + session_transfer_bundle_write(session, &bundle, out + 1u);
+    conn->tx_message = 0;
+    out[length] = SESSION_WIRE_CONNECTION_SIZE;
+    write_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence, out + length + 1u);
+    session_transfer_bundle_send(session, length + 1u + SESSION_WIRE_CONNECTION_SIZE);
+    return true;
+}
+
 static void ask_for_turn(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
+    const bool unread = conn->unread;
     conn->floor_from = 0;
     conn->unread = false;
     conn->speak_ups++;
@@ -1437,7 +1460,9 @@ static void ask_for_turn(cyrinx_session_engine_t *session) {
     /* No turn is handed over here, so what arrives from now on may be older than this. */
     uint64_t handed_at = conn->handed_at;
     uint64_t answers_after = conn->answers_after;
-    transmit_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence);
+    if (!unread || !return_with_ack(session)) {
+        transmit_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence);
+    }
     conn->handed_at = handed_at;
     conn->answers_after = answers_after;
 }
@@ -1729,6 +1754,7 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
             conn->peer_pending = true;
             conn->peer_short = false;
         }
+        session_transfer_turn_unanswered(session);
         session_transfer_turn_started(session);
     }
     take_floor(session);

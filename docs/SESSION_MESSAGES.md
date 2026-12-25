@@ -186,8 +186,9 @@ and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or
 
 - Only to a peer that said that it reads the dense data frame (it reads these blocks too), and only
   if there is room: 18 bytes for one of the two, 35 for both. Otherwise the control frames go as before.
-- Only in a message's first round, and again after a frame that the peer said it could not read.
-  Every other repeat has its own announcement, which asks what is missing.
+- Only in a message's first round, and in the second when that repeats the message without asking what arrived.
+  Every other repeat has its own announcement, which asks what is missing. So a peer that reads the dense
+  frame but not these blocks (some development builds of 2026-12-25) gets the message in the third round.
 - The block with the announcement goes first in its frame. When the frame has room to spare, it is also the
   first to be carried again, so that one damaged block does not cost the message.
 - The receiver takes them as if each had come alone, the announcement before the message and the
@@ -195,8 +196,11 @@ and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or
 - If such a frame is lost, its announcement is lost with it. When the listener heard the frame but
   could read nothing of it, or only blocks of a message that it knows nothing about, it says so once no other has followed: a responder returns the turn that it
   had before, with the pending flag, and an initiator lends its turn or takes back the one it had
-  lent. The sender then repeats the whole message without asking first what arrived. When nothing was
-  heard at all, the waits for an unanswered turn apply.
+  lent. If it holds a part of a message, its acknowledgement goes along, and only the rest is sent again.
+  Without one the sender repeats a message that went in one frame whole; for a longer one it asks first.
+  When nothing was heard at all, the waits for an unanswered turn apply.
+- An initiator that lent its turn together with a receipt, and got no answer, repeats the receipt with the next
+  one. A turn without a receipt therefore says that the message did not arrive.
 
 ## Bundles
 
