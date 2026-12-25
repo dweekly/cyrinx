@@ -11,7 +11,10 @@ takes no time.
   speed_check.py store FOLDER    keeps the times of those rows as the ones to compare with
 
 A change to the link shifts when every sound is played, so one room can turn out differently by chance. All limits
-are therefore on the rooms together. RUNS_BY_CHANCE
+are therefore on the rooms together. Eight runs in which only the pauses differed by up to 0.3 seconds, with the C
+core from before and after #328, all passed: against the times of the first, texts took at most 3% longer on average
+and longer messages 1%. The cold start comes before any pause, so those runs don't show how much it varies. In 400
+draws of 12 from 40 rooms its middle one changed by up to 26%, hence its wide limit.
 
 One run plays 276 messages that must arrive, so it notices when one in twenty is lost, not when one in a thousand is.
 
@@ -66,10 +69,13 @@ def read(folder):
         if sorted(r["seed"] for r in group) != list(range(FIRST, END)):
             raise SystemExit(f"{hold}: not one conversation for each of the rooms {FIRST} to {END - 1}")
         expected = sorted([("cold", 40)] * 2 + [("text", 40)] * TEXTS + [("long", size) for size in RUNS[hold]])
+        settings = dict(sound=14, texts=TEXTS, sizes=list(RUNS[hold]), pause=[float(p) for p in PAUSE], decode=0.0)
         for r in group:
-            if (r["hold"], r["sound"], r["decode"]) != (hold, 14, 0.0) or \
+            if r["hold"] != hold or {k: r["made_by"][k] for k in settings} != settings or \
                     sorted((m["kind"], m["size"]) for m in r["messages"]) != expected:
                 raise SystemExit(f"{hold}: room {r['seed']} holds another conversation than this check plays")
+    if len({(r["made_by"]["core"], r["made_by"]["code"]) for group in rows.values() for r in group}) != 1:
+        raise SystemExit("these conversations were made by different code")
     return rows
 
 

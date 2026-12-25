@@ -20,7 +20,9 @@ def conversation(seed, hold):
     for size in speed_check.RUNS[hold]:
         side = (seed + size // 100) % 2
         messages.append(message("long", size, side, STORED[f"long {size} {SIDES[side]}"]))
-    return dict(seed=seed, hold=hold, sound=14, decode=0.0, opener=0, started=[0.0, 5.0], wrong=0, extra=0,
+    made_by = dict(core="checkout", code="abc", sound=14, texts=speed_check.TEXTS, sizes=list(speed_check.RUNS[hold]),
+                   pause=[0.5, 20.0], decode=0.0)
+    return dict(seed=seed, hold=hold, made_by=made_by, opener=0, started=[0.0, 5.0], wrong=0, extra=0,
                 messages=messages)
 
 
@@ -116,8 +118,10 @@ def test_rows_of_another_run_are_refused(rows, tmp_path):
 
     refused(rows | {"held": rows["held"][1:]})
     refused(rows | {"held": rows["still"]})
-    refused(rows | {"held": [rows["held"][0] | {"decode": 1.0}] + rows["held"][1:]})
-    refused(rows | {"held": [rows["held"][0] | {"messages": rows["held"][0]["messages"][:-1]}] + rows["held"][1:]})
+    first = rows["held"][0]
+    for change in (dict(messages=first["messages"][:-1]), dict(made_by=first["made_by"] | {"decode": 1.0}),
+                   dict(made_by=first["made_by"] | {"code": "def"})):
+        refused(rows | {"held": [first | change] + rows["held"][1:]})
 
 
 def test_only_a_run_in_which_all_went_well_is_stored(rows, tmp_path, monkeypatch):
