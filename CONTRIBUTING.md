@@ -106,14 +106,16 @@ Each CI step and its local equivalent, from the repository root:
 | static | No writable global or `static` variable in the C core | `./scripts/check-shared-state.sh` (Linux) |
 | c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
 | c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
-| c-core | A refused memory request is reported or does no harm (ASan/UBSan) | `.venv/bin/python Tests/BatchReplay/check-memory-failures.py` |
+| c-core | A refused memory request is reported or does no harm: codec and live link (ASan/UBSan) | `.venv/bin/python Tests/BatchReplay/check-memory-failures.py` |
 | c-core | C layout on four Android ABIs (NDK 27.2) | `.venv/bin/python scripts/check-abi-layout.py` |
 | android | Chat envelope oracle | `.venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test` |
 | android | Chat Gradle | `cd Apps/Chat/android && ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug` |
 | android | HIL Gradle | `cd Apps/HIL/android && ./gradlew --no-daemon testDebugUnitTest assembleDebug` |
+| android | Kotlin against the real C code: the message library and the chat's live link, two at a time | part of the two lines above. They build the JNI library for your computer first, with its C compiler |
 | android | No skipped tests, every module with `src/test` ran some | `.venv/bin/python scripts/ci/check-test-results.py junit <module>/build/test-results...` |
 | chatkit-swift | CyrinxChatKit on Linux | `swift test --package-path Apps/Chat/CyrinxChatKit -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors` |
-| chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the line above (create the directory first), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
+| chatkit-swift | CyrinxChatApp and CyrinxChatLive on Linux, with a stand-in for Apple's CryptoKit and no pictures decoded | `swift test --package-path Apps/Chat/apple/CyrinxChatApp`, and the same with `CyrinxChatLive` |
+| chatkit-swift | No skipped tests | add `--xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml` to the first of them (create the directory first; use another for each package), then `.venv/bin/python scripts/ci/check-test-results.py junit artifacts/ci-logs/chatkit-xunit` |
 | core-tests | The tests of the C core with every seed, on arm64 | `./scripts/test-package.sh` (needs the locales below; arm64 needs only `toolchain.sh shell swift`) |
 | core-sanitizers | The tests of the C core under the address sanitizer, with leak checks (arm64 on pull requests, x86_64 on `main`) | `./scripts/test-sanitizers.sh address` (needs the `de_DE`, `ps_AF` and `fr_FR` UTF-8 locales) |
 | core-sanitizers | On pull requests: those that use threads, under the thread sanitizer | `./scripts/test-sanitizers.sh thread --threaded-only` |
@@ -161,6 +163,9 @@ test file takes minutes, so `--apple-only`, `--mac-only` and `test-accelerate.sh
 `Package.swift` lists for them; a helper one of them newly needs goes in `sharedTestSupport`. A
 test of the C core that depends on the platform itself, such as its number formatting, allocator or
 threads, also goes in `macCoreTests`, so that a pull request runs it on a Mac as well.
+
+To try a release without publishing it, start the `release-rehearsal` workflow by hand
+([docs/RELEASING.md](docs/RELEASING.md)).
 
 **Not run by any CI; run these locally before merging a change they cover:**
 

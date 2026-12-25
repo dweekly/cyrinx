@@ -54,6 +54,12 @@ android {
         }
     }
 
+    // Tests with the real C code run in the unit tests and on a phone.
+    sourceSets {
+        getByName("test").kotlin.directories += "src/sharedTest/kotlin"
+        getByName("androidTest").kotlin.directories += "src/sharedTest/kotlin"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -65,7 +71,7 @@ android {
 
     // JVM unit tests (:app:testDebugUnitTest) are plain-JVM tests of pure Kotlin
     // logic (ChatProjection, ChatViewModel wired to a SimulatedChatPair running
-    // under kotlinx-coroutines-test virtual time) -- none of this module's tested
+    // under kotlinx-coroutines-test virtual time) and of the live link's C code -- none of this module's tested
     // code touches an actual android.* framework class, so the AGP default
     // (unmocked android.* calls throw) stays on rather than silently returning
     // stub zero/null values, which would mask an accidental framework dependency
@@ -146,4 +152,10 @@ tasks.withType<Test>().configureEach {
     inputs.file(rootProject.file("../fixtures/display-text.jsonl"))
     inputs.file(rootProject.file("../fixtures/emoji-ranges.txt"))
     inputs.file(rootProject.file("../fixtures/model-traces/happyPair.jsonl"))
+    // The C code and its JNI layer, built for this computer: cyrinx-audio/build.gradle.kts.
+    val library = project(":cyrinx-audio").layout.buildDirectory.dir("host-native/lib")
+    dependsOn(":cyrinx-audio:hostNative")
+    inputs.dir(library)
+    inputs.dir(rootProject.file("../../../Sources/CCyrinx/include")) // LinkCodesTest reads the headers
+    jvmArgs("-Djava.library.path=${library.get().asFile}", "-Xcheck:jni")
 }

@@ -1,11 +1,8 @@
-package com.dweekly.cyrinx.chat.app
+package com.dweekly.cyrinx.chat.app.live
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.PcmEncoding
 import com.dweekly.cyrinx.chat.ChatConnectionState
-import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
-import com.dweekly.cyrinx.chat.app.live.LiveLinkPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,7 +11,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -26,8 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ends must report the link started and running, audio counted, a local identity and a
  * connection. Simulation only.
  */
-@RunWith(AndroidJUnit4::class)
-class LiveChatAutoPumpInstrumentedTest {
+class LiveChatAutoPumpTest {
     @Test
     fun selfPumpingAdaptersStartDiscoverAndConnect() = runBlocking {
         val chunk = 960
@@ -76,11 +71,13 @@ class LiveChatAutoPumpInstrumentedTest {
         while (System.nanoTime() < deadline && clients.any { it.connectionState != ChatConnectionState.Connected }) {
             Thread.sleep(100)
         }
+        val states = clients.map { it.connectionState }
         val health = clients.map { it.diagnostics() }
         clients.forEach { it.stop() }
         running.set(false)
         channel.join(5_000)
         scope.cancel()
+        assertEquals(List(2) { ChatConnectionState.Connected }, states)
         for (h in health) {
             assertTrue(h.startRequested)
             assertEquals(2, h.linkLifecycle)

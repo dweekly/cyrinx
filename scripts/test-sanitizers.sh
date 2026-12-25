@@ -153,7 +153,8 @@ if [ "$apple_only" -eq 1 ]; then
 else
     files="$(cd Tests/CyrinxTests && printf '%s\n' *.swift)"
     [ "$(uname)" != Linux ] || files="$(echo "$files" | grep -vxF "$apple_files")"
-    files+=$'\n'../CyrinxMessagingTests/SoundMessengerTests.swift # the messaging library's own target
+    # The messaging library's own target.
+    files+=$'\n'"$(cd Tests/CyrinxTests && printf '%s\n' ../CyrinxMessagingTests/*.swift)"
 fi
 if [ "$threaded_only" -eq 1 ]; then
     files="$(cd Tests/CyrinxTests && echo "$files" |
