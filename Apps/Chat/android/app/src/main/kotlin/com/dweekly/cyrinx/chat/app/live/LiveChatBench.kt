@@ -124,7 +124,8 @@ class LiveChatBench(
         val signals = JSONArray()
         var lastSignals: List<Long>? = null
         fun noteSignals(counters: Map<String, Long>) {
-            val counts = SIGNALS.map { counters[it] ?: return } // no counters: the link is gone
+            val counts = SIGNALS.map { counters[it] ?: return } + // no counters: the link is gone
+                (counters[LinkCodes.LOST_FRAMES] ?: 0L)
             if (counts == lastSignals || signals.length() >= MAX_SIGNALS) return
             lastSignals = counts
             signals.put(JSONArray(listOf<Any>(elapsed()) + counts))
@@ -171,6 +172,7 @@ class LiveChatBench(
         }
         val lastHealth = client.diagnostics()
         noteSignals(lastHealth.linkCounters)
+        val microphone = client.microphone()
         observe(state.value, items, elapsed()) // before ending, which changes the state of what is unfinished
         end()
         // After the session ended: the transport's terminal records, not a frozen UI row.
@@ -193,7 +195,7 @@ class LiveChatBench(
                 .put("connection_peer", peer ?: JSONObject.NULL)
                 .put("messages", messages)
                 .put("timeline", JSONArray(items.map { (id, item) -> item.json().put("id", id) }))
-                .put("signals", JSONObject().put("columns", JSONArray(listOf("t_s") + SIGNALS)).put("rows", signals))
+                .put("signals", JSONObject().put("columns", JSONArray(listOf("t_s") + SIGNALS + LinkCodes.LOST_FRAMES)).put("rows", signals))
                 .put("message_gaps", finalState.messageGaps)
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
@@ -204,6 +206,7 @@ class LiveChatBench(
                 .put("link_lifecycle_reason", lastHealth.linkLifecycleReason ?: JSONObject.NULL)
                 .put("link_rejections", JSONArray(lastHealth.linkRejections))
                 .put("link_counters", JSONObject(lastHealth.linkCounters as Map<*, *>))
+                .put("microphone", JSONObject(microphone as Map<*, *>))
         // A run whose requested result could not be written does not pass: the file of that
         // name, if any, is an earlier run's.
         val written = if (resultRejected) false else resultName?.let { write(it, result.toString(1)) } ?: true

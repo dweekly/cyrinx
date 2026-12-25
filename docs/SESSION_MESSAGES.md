@@ -396,6 +396,13 @@ Receiving:
   exactly the length the announcement implies. Every length is checked before
   any copy, and `BULK_RECEIVED` bounds `aux_len` (1 to 64), `arg1` (9 to 263)
   and `data_len` (`aux_len * arg1`) before reading a byte.
+- Blocks of a newer message that was never announced are kept while no announced message is being
+  received, at the place their index gives. They make no record and prove nothing. When that message is announced with
+  the same block size, they count as received, and the digest decides as always. Blocks of a still newer
+  message, another announcement, two different blocks for one place or the end of the connection clear
+  them. So a lost announcement of about half a second does not cost the data sounds that follow it. SIMULATED, still
+  phones, nothing else lost: 30,000 bytes confirmed after 19 s, before that 73 s, because the sender took the
+  silence for broken sounds and sent everything again in the sturdy one.
 - A held segment is never overwritten. An identical copy in a later frame
   counts as `blocks_duplicate`; copies within one frame count once. Blocks that
   fail validation count each time, as `messages_rejected`. A copy with different bytes ends the message `failed`

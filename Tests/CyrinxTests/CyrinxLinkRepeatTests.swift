@@ -62,4 +62,15 @@ struct CyrinxLinkRepeatTests {
         let again = data(try sounds(15_000, from: sender, end: sender, lost: content), from: sender)
         #expect(again.count <= 4, "\(again)")
     }
+
+    /// The half second that announces a message of several sounds. The sounds themselves arrive.
+    @Test("When only the announcement is lost, no data goes again", arguments: [0, 1])
+    func aLostAnnouncement(sender: Int) throws {
+        let whole = try sounds(15_000, from: sender)
+        let first = try #require(data(whole, from: sender).first)
+        let announcement = try #require(whole.last { $0.end == sender && $0.to <= first.from })
+        let span = announcement.from..<(announcement.to + 1)
+        let again = try sounds(15_000, from: sender, end: sender, lost: span)
+        #expect(data(again, from: sender).count == 2, "\(again)")
+    }
 }

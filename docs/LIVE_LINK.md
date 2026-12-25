@@ -94,7 +94,7 @@ How each engine interaction is carried out:
 
 | Role | Calls | Restrictions |
 |---|---|---|
-| Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
+| Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; takes out what lies below 500 Hz and copies into the receivers' rings, no allocation, lock, wait, log or decode |
 | Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
 | Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one call at a time. They may come from different threads if a lock, or a Swift actor, orders them |
 | Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
@@ -253,7 +253,24 @@ confirmed within two minutes). Not yet measured with real phones over the live l
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
 it (2,728 bytes), and for the rest of a message after its own sound brought little
-([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame"). A longer message goes in
+the sturdy sound from the start if the link hears the peer poorly: one of the peer's last four control
+sounds (or of the two or three heard so far) measures less than 14 dB, or less than 10 dB
+if they lie within 0.6 dB of each other. Only the compact control sound is measured; with
+another one the link begins in its own data sound.
+
+SIMULATED, 488 messages of 5,000 and 10,800 bytes in 64 random rooms, phones lying still,
+held or carried at 3 cm/s, all begun in profile 12. "Broke" means that a message's sounds of
+profile 12 brought less than as many of profile 14 can hold. In the 40 rooms the limits were
+chosen on, 34 of the 201 messages broke that the rule leaves in profile 12, and 94 of the 109
+others; in the 24 other rooms, 31 of 113 and 58 of 65.
+
+SIMULATED, whole conversations in another 24 rooms, from sending to the receipt, without this
+rule and with it: 10,800 bytes 23.1 and 20.7 s on average, 23 of 72 sooner by more than a
+second and one later; 5,000 bytes 12.0 and 11.6 s, 9 sooner and 6 later, because one sound of
+profile 12 holds that much and two of 14 are needed. One conversation of 72 stalled in each
+run, not in the same room; its messages count as 120 s here. No real device has been tried
+with it.
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
@@ -484,6 +501,15 @@ worker, as their own documents say. The engine's message memory is
 `max_message_bytes * (1 + outbound + mailbox)` plus 16,832 bytes, allocated
 twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
+
+**Rumble.** A receiver finds a frame by comparing its chirp with all the sound in the chirp's
+time, at every pitch. A fan or an engine far below the chirps, which begin at 2 kHz, could therefore
+hide a frame that it does not cover: in simulated rooms two phones never connected beside
+noise that grows toward low pitches. The link takes such sound out before its receivers get it, with a
+second-order high-pass at 500 Hz (24 dB less at 125 Hz, 0.02 dB at 2 kHz). The formats a link sends carry
+data from 300 Hz up: about one tone in a hundred lies below 500 Hz and gets up to 9 dB weaker, and the noise
+beside it as much, so little should change for them. After a declared gap the filter starts anew. An app that uses `cyrinx_control_rx` or `cyrinx_stream_rx` without the link has to do
+this itself. Rumble so strong that the microphone clips cannot be repaired.
 
 Captured audio waits in each receiver while a service call runs. There is room for
 three seconds, the engine's turn latency. If one call takes longer than that, the sound
