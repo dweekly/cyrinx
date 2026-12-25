@@ -14,6 +14,8 @@ import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.LiveLinkAudio
 import com.dweekly.cyrinx.audio.RenderRequest
 import java.security.SecureRandom
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * A [LinkPort] over one cyrinx-audio [LiveLink]. [shutdown] runs [beforeDestroy] (stop the audio,
@@ -30,6 +32,8 @@ class LiveLinkPort(
     override fun start(): Boolean = link.start() == LinkCodes.STATUS_OK
 
     override fun stop(): Boolean = link.stop() == LinkCodes.STATUS_OK
+
+    override fun disconnect(): Boolean = link.disconnect() == LinkCodes.STATUS_OK
 
     override fun send(payload: ByteArray, connection: Long): LinkSendResult =
         try {
@@ -98,9 +102,31 @@ class LiveLinkPort(
          * Opens the microphone (stereo, unprocessed source, as the HIL `link` command does) and the
          * speaker, creates the link and starts the audio threads. The caller must hold
          * RECORD_AUDIO; [com.dweekly.cyrinx.audio.CaptureUnavailableException] says why capture
-         * could not open. Everything opened is released if a later step fails.
+         * could not open. Everything opened is released if a later step fails. It lets an earlier session
+         * finish first; cancelled meanwhile, it opens nothing.
          */
-        fun open(context: Context, channels: Int = 2): LiveLinkPort {
+        suspend fun open(context: Context, channels: Int = 2): LiveLinkPort {
+            // An earlier session may still be telling its device that it ended: two at once would talk over
+            // each other. One that never lets go must not keep the person from chatting, so the wait ends.
+            var alone = soundInUse.tryAcquire()
+            var waitedMs = 0L
+            while (!alone && waitedMs < 20_000) {
+                delay(50)
+                waitedMs += 50
+                alone = soundInUse.tryAcquire()
+            }
+            val release = { if (alone) soundInUse.release() }
+            try {
+                return openAudio(context, channels, release)
+            } catch (t: Throwable) {
+                release()
+                throw t
+            }
+        }
+
+        private val soundInUse = Semaphore(1)
+
+        private fun openAudio(context: Context, channels: Int, onClosed: () -> Unit): LiveLinkPort {
             // cyrinx-audio describes the capture route with AudioDeviceInfo.getAddress (API 28).
             check(android.os.Build.VERSION.SDK_INT >= 28) { "live audio needs API 28" }
             val capture =
@@ -113,9 +139,13 @@ class LiveLinkPort(
                         val audio = LiveLinkAudio(link, capture, render)
                         audio.start()
                         return LiveLinkPort(link) {
-                            audio.stop()
-                            render.release()
-                            capture.release()
+                            try {
+                                audio.stop()
+                                render.release()
+                                capture.release()
+                            } finally {
+                                onClosed()
+                            }
                         }
                     } catch (t: Throwable) {
                         link.close()
