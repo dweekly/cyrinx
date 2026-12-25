@@ -372,6 +372,19 @@ zero). Connection ids are unique within an epoch.
   Each sound it is told of, read or not, puts the moment off to one answer time
   after that sound, if that is later, but never past the lease's own limit above.
   So the host must report sound as soon as it senses it, as the live link does.
+  A sound that turns out to be the beacon or the turn message of a third endpoint
+  counts no more than for speaking up (see above), except that the peer is left half a
+  `turn_latency_ticks` to begin an answer that waited for it to end. When a short text of
+  the peer's is read, the turn comes back after half a `turn_latency_ticks` of silence: a
+  peer that has the turn sends something right behind its text, at least the return, so
+  one that falls silent probably never got the grant. Both hold only for the first turn
+  that goes unanswered. The return may have ended and still be on its way to the
+  initiator, and then a turn is wasted; the next wait is a full one, so a peer that is
+  there gets a return through.
+  *Known limit (2026-12-25):* a turn taken back early counts as one of the two
+  unanswered turns after which a newly heard device can end the connection ("A connected
+  peer that restarted", below). That still takes a second one, waited for in full, and a
+  peer unheard for as long as said there.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules
   keep the rest as it was:
