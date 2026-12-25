@@ -225,12 +225,19 @@ them, and two copies agree over thousands of coded bits. The store holds 64
 blocks, 267 KB, and drops the oldest.
 
 What can go wrong: two blocks with nearly equal bytes, such as two of a run of
-zeros, can be taken for copies. Then their sum is usually unreadable, and after
-12 sounds it is started again. It can also read as the one of the two that was
-heard better. That is a block that was really sent, with its own header and
-CRC, but at the other one's place. So this is for callers that go by a block's
-header, as the session engine does. A sound that is found twice, for example by
-its echo, is not added to itself. A block that was read never changes.
+zeros, agree as well. Their CRCs differ, so the receiver looks at that part
+separately, but in much noise it cannot always tell. The sum of two different
+blocks is usually unreadable, and after 12 sounds it is started again. It can
+also read as the one of the two that was heard better: a block that was really
+sent, with its own header and CRC, but at the other one's place or in an earlier
+frame. A mixture that was never sent would have to match a 32-bit CRC. That is
+as unlikely as for noise unless the CRC was hardly heard, and the session engine
+checks the finished message once more. So this is for callers that go by a
+block's header, as the session engine does. A block read this way has validity 2
+instead of 1, and the live link does not ask it whether the frame was its own.
+A sound that is found twice, for example by its echo, is not added to itself,
+and what was heard over 60 seconds ago is dropped. A block that was read never
+changes.
 
 One valid block names the profile, so the profiles must be ones that cannot be
 read as each other: guard intervals at least 1,024 samples apart, or equal ones

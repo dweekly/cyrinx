@@ -1867,18 +1867,21 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     link->stats.frames_received++;
     const uint8_t *p = link->rx_payload;
     const uint32_t len = get16(p + 2);
-    const bool envelope = link->rx_validity[0] != 0 && p[0] == ENVELOPE_MAGIC;
+    if (link->rx_validity[0] == CYRINX_COMBINE_ADDED && p[0] == ENVELOPE_MAGIC) {
+        link->rx_validity[0] = 0; /* maybe an earlier message, at this one's time */
+    }
+    /* A block read by adding up copies may be one of another frame: it doesn't say which frame this is. */
+    const bool first = link->rx_validity[0] == 1;
+    const bool envelope = first && p[0] == ENVELOPE_MAGIC;
     /* On the MFSK bearer control messages do not come in bulk frames. */
     const bool message = envelope && link->crx == NULL && p[1] == KIND_ENGINE &&
                          len <= CYRINX_SESSION_CONTROL_MAX &&
                          get32(p + 4 + len) == cyrinx_bulk_crc32(p, 4u + len);
-    const uint32_t content = message                     ? content_of(p + 4, len)
-                             : link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES)
-                                                         : 0;
+    const uint32_t content = message ? content_of(p + 4, len) : first ? content_of(p, BLOCK_BYTES) : 0;
     /* Without the first block, a later one still says who sent it. */
     bool peers = false;
     for (uint32_t i = 0; content == 0 && i < ev->blocks_total && i < link->bulk[r].blocks; i++) {
-        peers = peers || (link->rx_validity[i] != 0 &&
+        peers = peers || (link->rx_validity[i] == 1 &&
                           session_transfer_from_peer(link->engine, p + (size_t)i * BLOCK_BYTES));
     }
     if (!peers && own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {

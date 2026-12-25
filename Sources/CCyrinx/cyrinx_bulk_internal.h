@@ -66,10 +66,11 @@ int cyrinx_internal_bulk_decode_coded(const cyrinx_bulk_config *cfg, uint32_t pa
 /* ---- Adding up the copies of a block: cyrinx_bulk_combine.c ---- */
 #define CYRINX_COMBINE_BITS (2 * 8 * (CYRINX_BULK_CRC_BLOCK + 4)) /* coded bits of one block */
 #define CYRINX_COMBINE_SLOTS 64
+#define CYRINX_COMBINE_ADDED 2 /* the validity of a block that was read by adding up copies, instead of 1 */
 typedef struct {
-    uint32_t used;    /* 0: free; otherwise larger means later */
-    uint32_t sounds;  /* added up here */
-    uint64_t at, end; /* first sample of the last one, and the one after it */
+    uint32_t used;   /* 0: free; otherwise larger means later */
+    uint32_t sounds; /* added up here */
+    uint64_t end;    /* the sample after the last one of them */
     int8_t soft[CYRINX_COMBINE_BITS];
 } cyrinx_combine_slot;
 /* Blocks that failed before. It starts as zeros. */
@@ -80,10 +81,10 @@ typedef struct {
 
 /* Go on with a frame that has blocks missing: add up the copies of a block that it holds, and what `store`
  * has of it. `soft`, `payload` and `valid` are the results of a decode with blocks_ok valid blocks. Blocks
- * that become valid are added to them; a valid one never changes. Then the store keeps what is still missing
- * and forgets what is not. `at` is the first sample of the sound, in a count that goes on: a sound found
- * twice is not added to itself. Returns the number of valid blocks. Or -1 if out of
- * memory, with nothing changed. */
+ * that become valid are added to them, with validity CYRINX_COMBINE_ADDED; a valid one never changes. Then
+ * the store keeps what is still missing and forgets what is not. `at` is the first sample of the sound, in a
+ * count that goes on: a sound found twice is not added to itself. Returns the number of valid blocks. Or -1
+ * if out of memory, with nothing changed. */
 int cyrinx_internal_bulk_combine(cyrinx_combine_store *store, const cyrinx_bulk_config *cfg,
                                  uint32_t payload_scrambler, const double *soft, uint64_t at,
                                  uint8_t *payload, uint8_t *valid, int blocks_ok);

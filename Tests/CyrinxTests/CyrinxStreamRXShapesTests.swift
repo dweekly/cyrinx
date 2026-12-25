@@ -500,7 +500,7 @@ extension CyrinxStreamRXShapesTests {
             let drained = cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
             #expect(drained == CYRINX_STATUS_OK || drained == CYRINX_STATUS_ERR_NOT_FOUND)
             guard drained == CYRINX_STATUS_OK else { break }
-            #expect(mask.reduce(0) { $0 + UInt32($1) } == event.blocks_ok)
+            #expect(mask.count { $0 != 0 } == Int(event.blocks_ok))
             guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else {
                 gapsAfter.append(frames.count)
                 continue

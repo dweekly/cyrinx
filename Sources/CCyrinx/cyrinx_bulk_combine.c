@@ -7,9 +7,11 @@
  * first six steps, which depend on the block before; those are left out. Nothing says which block is a copy
  * of which. It shows in the soft bits, which agree over thousands of positions.
  *
- * Two blocks with nearly equal bytes, such as two of a run of zeros, can be taken for copies. The sum then
- * reads as neither, or as the one heard better: a block that was sent, with its own header and CRC, found at
- * the place of the other. So a caller has to go by what a block says it is, not by its place. */
+ * Two blocks with nearly equal bytes, such as two of a run of zeros, agree as well. Their CRCs do not, so
+ * that part is looked at separately, but in much noise it does not settle it. The sum of two different blocks
+ * mostly reads as neither, or as the one heard better: a block that was sent, with its own header and CRC,
+ * found at the place of the other. So a caller has to go by what a block says it is, not by its place, and a
+ * block that was read this way is marked. */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,27 +26,42 @@
 /* Of two that agree, the better one is chosen with this extra weight on the coded bits of a block's first 16
  * bytes and its CRC, where nearly equal blocks differ. */
 #define COMBINE_NAMES 8
+#define COMBINE_CRC (CYRINX_COMBINE_BITS - 2 * 8 * 4) /* first coded bit of a block's CRC */
+/* How likely the CRC part must make it that they are copies, as the logarithm of the ratio: to add them, and
+ * to forget what was kept because the block has arrived. */
+#define COMBINE_ADD (-1.0)
+#define COMBINE_FORGET 0.0
+/* What is older than this belongs to something that was given up. The link sends lost blocks again within
+ * seconds, but a noisy link takes many rounds. */
+#define COMBINE_SECONDS 60
 /* After this many sounds that did not make it readable, a sum may be of different blocks: start again. */
 #define COMBINE_SOUNDS 12
 
-/* How far the agreement of two blocks exceeds that of unrelated ones, in standard deviations, or 0 if that is
- * not enough. *out_choice says which of several is the most alike. */
-static double combine_alike(const int8_t *a, const int8_t *b, double *out_choice) {
-    int64_t sum = 0, square = 0, names = 0;
+/* Whether two blocks are copies as far as one can hear. *out_choice says which of several is the most alike.
+ */
+static int combine_alike(const int8_t *a, const int8_t *b, double least, double *out_choice) {
+    int64_t sum = 0, square = 0, names = 0, crc = 0, crc_square = 0;
     for (int i = COMBINE_FIRST; i < CYRINX_COMBINE_BITS; ++i) {
         const int32_t p = (int32_t)a[i] * b[i];
         sum += p, square += (int64_t)p * p;
-        if (i < 2 * 8 * 16 || i >= CYRINX_COMBINE_BITS - 2 * 8 * 4)
+        if (i < 2 * 8 * 16 || i >= COMBINE_CRC)
             names += p;
+        if (i >= COMBINE_CRC)
+            crc += p, crc_square += (int64_t)p * p;
     }
     const double root = sqrt((double)square + 1.0), alike = (double)sum / root;
     *out_choice = alike + COMBINE_NAMES * (double)names / root;
-    return alike > COMBINE_ALIKE ? alike : 0.0;
+    if (!(alike > COMBINE_ALIKE))
+        return 0;
+    /* The CRC parts of copies agree as the rest does, and those of others do not agree at all. */
+    const double expected = (double)sum * (double)crc_square / ((double)square + 1.0);
+    return expected * ((double)crc - expected / 2.0) >= least * (double)crc_square;
 }
 
-/* Whether the slot already holds the sound from `at` to `end`, perhaps with a slightly different start. */
-static int combine_again(const cyrinx_combine_slot *slot, uint64_t at, uint64_t end) {
-    return at < slot->end && slot->at < end;
+/* Whether the slot may already hold the sound that starts at `at`: it began before the last one there ended.
+ */
+static int combine_again(const cyrinx_combine_slot *slot, uint64_t at) {
+    return at < slot->end;
 }
 
 static int8_t combine_clip(int v) {
@@ -57,6 +74,15 @@ int cyrinx_internal_bulk_combine(cyrinx_combine_store *store, const cyrinx_bulk_
     cyrinx_bulk_geometry g;
     if (cyrinx_bulk_compute_geometry(cfg, &g) != 0)
         return -1;
+    int held = 0;
+    for (int s = 0; s < CYRINX_COMBINE_SLOTS; ++s) {
+        cyrinx_combine_slot *old = &store->slot[s];
+        if (old->used && at > old->end && at - old->end > (uint64_t)COMBINE_SECONDS * (uint64_t)cfg->sr)
+            old->used = 0;
+        held += old->used != 0;
+    }
+    if (held == 0 && blocks_ok == g.n_blocks)
+        return blocks_ok; /* nothing to add and nothing to forget */
     int result = -1;
     const uint64_t end = at + (uint64_t)g.frame_samples;
     enum { BITS = CYRINX_COMBINE_BITS };
@@ -83,17 +109,18 @@ int cyrinx_internal_bulk_combine(cyrinx_combine_store *store, const cyrinx_bulk_
         double best = -INFINITY, choice;
         for (size_t c = 0; c < b; ++c)
             if (first[c] == (int)c && !valid[b] && !valid[c] &&
-                combine_alike(mine, own + c * BITS, &choice) > 0.0 && choice > best)
+                combine_alike(mine, own + c * BITS, COMBINE_ADD, &choice) && choice > best)
                 best = choice, first[b] = (int)c;
         for (size_t i = 0; i < BITS; ++i)
             sum[(size_t)first[b] * BITS + i] += mine[i];
         added += first[b] != (int)b;
         best = -INFINITY;
+        const double least = valid[b] ? COMBINE_FORGET : COMBINE_ADD;
         for (int s = 0; s < CYRINX_COMBINE_SLOTS && first[b] == (int)b; ++s)
-            if (store->slot[s].used && combine_alike(mine, store->slot[s].soft, &choice) > 0.0 &&
+            if (store->slot[s].used && combine_alike(mine, store->slot[s].soft, least, &choice) &&
                 choice > best)
                 best = choice, slot[b] = s;
-        if (slot[b] < 0 || valid[b] || combine_again(&store->slot[slot[b]], at, end))
+        if (slot[b] < 0 || valid[b] || combine_again(&store->slot[slot[b]], at))
             continue;
         for (size_t i = 0; i < BITS; ++i)
             sum[b * BITS + i] += store->slot[slot[b]].soft[i];
@@ -112,7 +139,7 @@ int cyrinx_internal_bulk_combine(cyrinx_combine_store *store, const cyrinx_bulk_
             if (good[b] && !valid[b]) {
                 memcpy(payload + b * CYRINX_BULK_CRC_BLOCK, bytes + b * CYRINX_BULK_CRC_BLOCK,
                        CYRINX_BULK_CRC_BLOCK);
-                valid[b] = 1, ++blocks_ok;
+                valid[b] = CYRINX_COMBINE_ADDED, ++blocks_ok;
             }
     }
     /* What has arrived is no longer needed, also not at the place of another copy. */
@@ -130,7 +157,7 @@ int cyrinx_internal_bulk_combine(cyrinx_combine_store *store, const cyrinx_bulk_
         if (first[b] != (int)b || good[b])
             continue;
         cyrinx_combine_slot *to = slot[b] < 0 ? &store->slot[0] : &store->slot[slot[b]];
-        if (slot[b] >= 0 && combine_again(to, at, end))
+        if (slot[b] >= 0 && combine_again(to, at))
             continue;
         for (int s = 0; s < CYRINX_COMBINE_SLOTS && slot[b] < 0; ++s)
             if (store->slot[s].used < to->used)
@@ -139,7 +166,7 @@ int cyrinx_internal_bulk_combine(cyrinx_combine_store *store, const cyrinx_bulk_
         for (size_t i = 0; i < BITS; ++i)
             to->soft[i] = combine_clip(sum[b * BITS + i] - (afresh && slot[b] >= 0 ? to->soft[i] : 0));
         to->sounds = afresh ? 1 : to->sounds + 1;
-        to->used = store->clock, to->at = at, to->end = end;
+        to->used = store->clock, to->end = end;
     }
     result = blocks_ok;
 done:

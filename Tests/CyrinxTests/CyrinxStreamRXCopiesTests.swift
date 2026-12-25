@@ -49,6 +49,42 @@ import Testing
         #expect(added == first)
     }
 
+    /// Blocks that differ in one byte, and so in their CRC, are told apart, and mostly added to their own copies.
+    @Test func nearlyEqualBlocksAreToldApart() throws {
+        let profile = try #require(SRX.profile(14))
+        var payload = [UInt8](repeating: 0, count: 11 * 256)
+        for block in 0..<11 {
+            payload[block * 256 + 7] = UInt8(block)
+        }
+        let frames = [1, 4, 7, 3].map { step in
+            (profile, Self.blocks(payload, (0..<11).map { ($0 * step + step) % 11 }))
+        }
+        var apart = 0
+        var added = 0
+        for seed in UInt64(1)...3 {
+            let air = try Self.noisy(frames, noise: Self.loud, seed: seed)
+            apart += try Self.read([profile], air, of: payload, addCopies: false).count
+            added += try Self.read([profile], air, of: payload, addCopies: true).count
+        }
+        #expect(added >= 27 && added > apart, "of 33: \(added), and \(apart) without adding up")
+    }
+
+    /// The live link does not go by such a block when it asks whose sound this was.
+    @Test func aBlockReadFromSeveralCopiesIsMarked() throws {
+        let profile = try #require(SRX.profile(14))
+        let payload = C3V2.varied(11 * 256, seed: 1)
+        let order = Array(0..<11)
+        let air = try Self.noisy(
+            [(profile, Self.blocks(payload, order)), (profile, Self.blocks(payload, order))],
+            noise: Self.loud, seed: 1)
+        let alone = try Shapes.listen([profile], air).frames
+        let frames = try Shapes.listen([profile], air, addCopies: true).frames
+        #expect(alone.first?.validity == frames.first?.validity)
+        let (before, after) = (try #require(alone.last).validity, try #require(frames.last).validity)
+        #expect(after.contains(2))
+        #expect(zip(before, after).allSatisfy { $0 == $1 || ($0 == 0 && $1 == 2) })
+    }
+
     /// Frames of different blocks, with an echo that is tried as a frame of its own, are read as without it.
     @Test func differentBlocksAreNotAddedUp() throws {
         let profile = try #require(SRX.profile(14))
@@ -84,7 +120,7 @@ import Testing
         let sent = (0..<(payload.count / 256)).map { blocks(payload, [$0]) }
         var found: Set<Int> = []
         for frame in try Shapes.listen(profiles, air, addCopies: addCopies).frames {
-            for (place, valid) in frame.validity.enumerated() where valid == 1 {
+            for (place, valid) in frame.validity.enumerated() where valid != 0 {
                 found.insert(try #require(sent.firstIndex(of: blocks(frame.payload, [place]))))
             }
         }

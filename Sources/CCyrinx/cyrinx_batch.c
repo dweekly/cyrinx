@@ -184,7 +184,8 @@ static cyrinx_abi_status_t decode_validated(const cyrinx_profile_t *profile, uin
     diagnostics.abi_version = CYRINX_BULK_DIVERSITY_DIAGNOSTICS_ABI_VERSION;
 
     double *soft = NULL;
-    if (store != NULL) {
+    /* The other receiver does not say what it knew of each bit. */
+    if (store != NULL && receiver != CYRINX_RECEIVER_ECHO_FOLLOWING_EXPERIMENTAL) {
         soft = (double *)malloc(2 * ((size_t)geometry.info_bits + 6) * sizeof(double));
         if (soft == NULL) {
             free(primary);
