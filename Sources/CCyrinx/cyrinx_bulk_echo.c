@@ -36,8 +36,9 @@
 enum {
     ECHO_SYMBOLS = 64, /* training and data symbols in a frame, at most */
     ECHO_GROUP = 16,   /* bins that share one correlation between symbols */
-    /* When to stop. Of the 246 simulated frames to which 24 rounds a start added blocks, 235 got their first
-     * new one within four rounds. Most of the time went into frames that never got any. */
+    /* When to stop. In 40 simulated rooms with phones moving at up to 10 cm/s, limits several times as high
+     * added blocks to few frames, and took two to three times as long over a hopeless one. */
+    ECHO_WORK = 64,   /* solutions of the channel for each microphone, which take most of the time */
     ECHO_ROUNDS = 20, /* of all starts together */
     ECHO_QUICK = 3,   /* of the quick start, without any valid block */
     ECHO_FIRST = 9,   /* without any valid block */
@@ -1255,7 +1256,8 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             ++report->rounds;
             const int fresh = echo_check(code, plain, payload, valid);
             total += fresh;
-            stop = report->rounds >= ECHO_ROUNDS || (total == 0 && report->rounds >= ECHO_FIRST);
+            stop = m->solves >= ECHO_WORK * ears || report->rounds >= ECHO_ROUNDS ||
+                   (total == 0 && report->rounds >= ECHO_FIRST);
             if (total == g->n_blocks || stop || (t == 0 && total == 0 && r + 1 == ECHO_QUICK))
                 break;
             if (fresh) {
