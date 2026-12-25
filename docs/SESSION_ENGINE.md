@@ -351,16 +351,12 @@ zero). Connection ids are unique within an epoch.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules
   keep the rest as it was:
-  - The turn is not taken back before the lease's own limit while the initiator owes
-    a list of what is missing of a reliable message, or while the turn is the one
-    left for the receipt of its own message, whose rounds are spent.
-  - If a message begins to arrive only after an early take-back, the list of what is
-    missing waits until that limit or the return of the turn taken back. Before, the
-    responder may still be sending those parts, and the list would seem to prove them
-    lost.
-    Once the list has gone out with a turn, that turn is taken back early like any
-    other. If the responder answers it later than that wait and a part is lost in
-    the same turn, the list for it comes a round later.
+  - The turn is not taken back before the lease's own limit while it is the one
+    left for the receipt of the initiator's own message, whose rounds are spent.
+  - A list of what is missing goes out as usual, but until that limit or the return of
+    the turn taken back it is marked early: the responder may still be sending those
+    parts. It says what to send again, and proves nothing lost
+    ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), wire format).
   - A turn lent after an unanswered one is never shorter than that one.
   - A responder lent a turn it is still using goes on with its plan.
 

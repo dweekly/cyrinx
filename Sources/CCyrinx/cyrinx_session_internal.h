@@ -482,10 +482,9 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session);
  * in these. Before the first input. */
 void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t block_bytes,
                              uint32_t blocks);
-/* The application has a message under way. */
-bool session_transfer_waits(const cyrinx_session_engine_t *session);
-/* An outcome of one arrived at this tick, and nothing is owed to the peer. */
+/* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
+/* The application has a message under way. */
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);

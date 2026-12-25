@@ -402,9 +402,9 @@ bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, se
     out->bitmap_bytes = (uint8_t)(length - SESSION_WIRE_ACK_OVERHEAD);
     memcpy(out->bitmap, data + 11, out->bitmap_bytes);
     uint8_t final = out->flags & (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED);
-    bool flags_valid =
-        (out->flags & ~(SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED | SESSION_ACK_CUMULATIVE)) == 0 &&
-        final != (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED) &&
-        (final == 0 || (out->bitmap_bytes == 0 && (out->flags & SESSION_ACK_CUMULATIVE) == 0));
+    bool flags_valid = (out->flags & ~(SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED | SESSION_ACK_CUMULATIVE |
+                                       SESSION_ACK_EARLY)) == 0 &&
+                       final != (SESSION_ACK_COMPLETE | SESSION_ACK_REFUSED) &&
+                       (final == 0 || (out->bitmap_bytes == 0 && out->flags == final));
     return flags_valid && out->association != 0 && out->message_id != 0;
 }

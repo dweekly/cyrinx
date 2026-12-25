@@ -1392,10 +1392,8 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
         return NULL;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
-        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_waits(session)) {
-        /* Not early while a list of what is missing is owed, which after an early
-         * take-back would have to wait (partial_from); nor when the peer has this
-         * turn for its receipt, after which the message is given up. */
+        now >= conn->reclaim_at && now < conn->reclaim_by && session_transfer_grace(session)) {
+        /* Not early when the peer has this turn for its receipt, after which the message is given up. */
         conn->reclaim_at = conn->reclaim_by;
     }
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&

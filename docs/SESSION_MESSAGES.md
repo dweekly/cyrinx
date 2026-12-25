@@ -235,7 +235,7 @@ Acknowledgement fragment, 13 to 64 bytes (C3-22):
 | 1 | association id, u24, never 0 |
 | 4 | the acknowledged message's id, u16 |
 | 6 | the first two bytes of its announced digest |
-| 8 | flags: bit 0 complete (a receipt), bit 1 refused, bit 2 cumulative; complete and refused exclude each other and carry no bitmap |
+| 8 | flags: bit 0 complete (a receipt), bit 1 refused, bit 2 cumulative, bit 3 early (what the list lacks may still be on its way); complete and refused exclude each other, go without the other bits and carry no bitmap |
 | 9 | start, u16: the segment that bit 0 of the bitmap describes; with the cumulative bit, every segment below it is held |
 | 11 | bitmap, 0 to 51 bytes: bit k (least significant first) of byte j is set when segment start + 8j + k is held |
 | 11 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |
@@ -408,9 +408,7 @@ Reliable delivery (C3-22):
   `REMOTE_REFUSED`; `CANCEL` while awaiting is `cancelled`,
   `CANCEL_AFTER_RENDER`.
 - **Receiver.** It owes an acknowledgement after any announcement or valid
-  block of a reliable message, and sends it first in its next turn (one that
-  lists missing parts can wait longer after an early take-back,
-  SESSION_ENGINE.md): a cumulative fragment from the first missing segment, then bitmaps up to
+  block of a reliable message, and sends it first in its next turn: a cumulative fragment from the first missing segment, then bitmaps up to
   the last held one. When the message is admitted to the mailbox it owes a
   receipt; when it ends any other way (`INTEGRITY`, `MAILBOX_FULL`,
   `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
@@ -450,7 +448,8 @@ Reliable delivery (C3-22):
   - this endpoint requested its own handover more than one
     `turn_latency_ticks` after the `TX_DONE` of the message's last data frame,
     so every frame that will ever be decoded had been;
-  - it marks as missing a segment that no acknowledgement ever confirmed, and
+  - it is not marked early, and marks as missing a segment that no acknowledgement ever
+    confirmed, and
     no data frame of the message is on the air.
 
   A later data frame of the message withdraws the proof, also one the sink

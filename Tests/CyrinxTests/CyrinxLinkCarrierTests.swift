@@ -227,6 +227,30 @@ struct CyrinxLinkCarrierTests {
         }
     }
 
+    /// Something like the start of a data sound, then a real one before the first could have ended. The
+    /// receiver tries the first as a short and as a long sound, in vain, while the real one is still on.
+    @Test("A false start does not hide the real sound that begins after it")
+    func aFalseStartHidesNothing() throws {
+        let long: UInt32 = 14
+        let sender = try LinkEndpoint(name: "sender") {
+            liveLinkConfig(&$0, seed: 9, txProfile: long, rxProfile: long)
+        }
+        let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
+        let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
+        for laterMs in [1_000, 2_000, 3_000] {
+            let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
+            let gap = try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 40
+            ) {
+                Self.busyCompact(&$0)
+                ($0.tx_profile_id, $0.rx_profile_id) = (long, long)
+                $0.beacon_interval_ticks = 1_000
+                $0.beacon_jitter_ticks = 250
+            }
+            #expect(gap >= 200 + 900 + laterMs + 4_224, "\(laterMs) ms later")
+        }
+    }
+
     /// Two receive formats, and the delay is not known yet. With these seeds the first beacon after the
     /// restart is due while the other device can be heard.
     @Test("Nor is a control sound heard just after a restart", arguments: [UInt64(5), 8, 16])

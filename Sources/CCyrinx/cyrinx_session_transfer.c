@@ -376,14 +376,10 @@ static bool plan_empty(const session_messages_t *msg);
  * and the next one is planned instead. */
 static uint32_t ack_fragments(const session_messages_t *msg);
 
-/* Whether an acknowledgement is to go out in this turn. Not one that lists parts
- * while the peer may still be sending them (see partial_from): held up on its way,
- * it would seem to answer the peer's next handover and prove a loss that is none. */
+/* Whether an acknowledgement is to go out in this turn. */
 static bool ack_owed(const cyrinx_session_engine_t *session) {
     const session_messages_t *msg = &session->msg;
-    bool partial = msg->rx_valid && msg->rx.reliable;
-    return msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0) &&
-           !(partial && session->now < session->conn.partial_from);
+    return msg->ack_due && (!msg->acked_this_turn || msg->ack_sent > 0);
 }
 
 /* What the turn leaves for this endpoint's messages: acknowledgements owed
@@ -609,13 +605,6 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session) {
         }
     }
     return false;
-}
-
-/* Whether the turn lent is one that something hangs on: the list of what is missing of
- * the peer's message is still owed, or the peer has this turn only to send its receipt. */
-bool session_transfer_waits(const cyrinx_session_engine_t *session) {
-    const session_messages_t *msg = &session->msg;
-    return (msg->rx_valid && msg->rx.reliable && msg->ack_due) || session_transfer_grace(session);
 }
 
 bool session_transfer_queued(const cyrinx_session_engine_t *session) {
@@ -1010,6 +999,8 @@ static uint32_t write_ack(cyrinx_session_engine_t *session, uint8_t *out) {
         ack.message_id = msg->rx.message_id;
         memcpy(ack.digest, msg->rx.digest, 2);
         ack.flags = msg->ack_sent == 0 ? SESSION_ACK_CUMULATIVE : 0u;
+        /* The peer may still be sending what this list lacks. */
+        ack.flags |= session->now < session->conn.partial_from ? SESSION_ACK_EARLY : 0u;
         ack.start = (uint16_t)start;
         ack.bitmap_bytes = (uint8_t)bytes;
         for (uint32_t bit = 0; bit < bits && start + bit < msg->rx_segments; bit++) {
@@ -1509,7 +1500,8 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         }
     }
     session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
-    msg->loss_proven = msg->loss_proven || (gap && composed_after_data(session));
+    bool proof = (ack->flags & SESSION_ACK_EARLY) == 0 && composed_after_data(session);
+    msg->loss_proven = msg->loss_proven || (gap && proof);
     msg->acks_conflicting += conflict ? 1u : 0u;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
         msg->acked[i] |= claims[i];

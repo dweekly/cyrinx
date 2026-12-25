@@ -72,6 +72,7 @@
 #define SESSION_ACK_COMPLETE 0x01u   /* receipt: the whole message is in the receiver's mailbox */
 #define SESSION_ACK_REFUSED 0x02u    /* the receiver ended the message without admitting it */
 #define SESSION_ACK_CUMULATIVE 0x04u /* every segment below `start` is held */
+#define SESSION_ACK_EARLY 0x08u      /* sent while parts may be on their way: what it lacks is not lost */
 
 /* A bundle: its type byte, then each message behind its length byte. */
 #define SESSION_BUNDLE_PARTS 3u
