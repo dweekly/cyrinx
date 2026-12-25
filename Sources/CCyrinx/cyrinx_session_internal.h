@@ -515,7 +515,7 @@ void session_connection_sound(cyrinx_session_engine_t *session);
 /* The message of `airtime` just read came from neither the peer nor us. */
 void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime);
 /* A short text of the peer's was read, and is of this connection. */
-void session_connection_text_read(cyrinx_session_engine_t *session);
+void session_connection_message_read(cyrinx_session_engine_t *session);
 /* `wire_id` was heard giving a turn to somebody else, so it is connected: ask it
  * no more. The attempt ends at once, or, as it may have accepted a request that is
  * already sent, when that can no longer be answered. The host learns of it again

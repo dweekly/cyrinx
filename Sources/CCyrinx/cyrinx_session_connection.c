@@ -1238,17 +1238,17 @@ void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t send
     conn->puts = i;
 }
 
-/* The peer's text was read. One that has the turn sends its next frame, or the return,
+/* The peer's text, or the end of its longer message, was read. One that has the turn sends its next frame, or the return,
  * right behind it. So silence now probably means that it never got the turn. That frame
  * may also have ended and still be on its way to us, and then a turn is wasted. A second
  * one is waited for in full: it must reach a peer that is there, whose return counts. */
-void session_connection_text_read(cyrinx_session_engine_t *session) {
+void session_connection_message_read(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     uint64_t *moment = silence_ends(session);
     if (moment != &conn->reclaim_at || conn->unanswered > 0) {
         return;
     }
-    /* From the end of any sound still on: that frame may have been noticed before this text was read. */
+    /* From the end of any sound still on: that frame may have been noticed before this one was read. */
     uint64_t begun =
         session_add_ticks(session->busy_until > session->now ? session->busy_until : session->now,
                           session->turn_latency_ticks / 2u);

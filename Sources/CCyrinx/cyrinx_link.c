@@ -113,6 +113,8 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* How far from where it is expected a chirp may start and still be our own: what a receiver's first
  * estimate of the start can be off by, and 20 ms for a delay that has changed since it was measured. */
 #define OWN_SOUND_SLACK (CYRINX_STREAM_RX_PEAK_SEARCH_LAGS + 960u)
+/* How far clocks_apart may be off, 100 ms: half the default margin of the gate for our own sound. */
+#define CLOCKS_SLACK 4800
 #define MAX_PENDING_INPUTS 8u
 #define MAX_BULK_RX 2u
 /* A link that listens for STURDY_PROFILE also listens for SHORT_PROFILE, the same signal a third as long,
@@ -421,8 +423,10 @@ struct cyrinx_link {
     uint64_t capture_now;   /* capture position when this service call read the clock */
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
     uint64_t own_delay;     /* samples from handing out our own sound to hearing it, NO_END: not known */
-    int64_t clocks_apart;   /* what the capture clock counts more than the render clock beside own_delay, as
-                               when either missed samples that nobody could count */
+    int64_t clocks_apart;   /* what the capture clock shows more than the render clock (track_clocks) */
+    int64_t apart_low[2];   /* least and most of that seen in this second [0] and the one before [1] */
+    int64_t apart_high[2];
+    uint64_t apart_since; /* tick at which this second began */
     uint32_t carrier;       /* CARRIER_*: a foreign frame is being received */
 
     cyrinx_link_snapshot_t stats; /* counters; prefix and derived fields filled by snapshot */
@@ -1486,7 +1490,9 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     memset(f, 0, sizeof(*f));
     f->handle = handle;
     f->kind = item->kind;
-    f->content = content_of(p, BLOCK_BYTES);
+    /* Not of a message's envelope: over data that ends in its own CRC-32 another says little. */
+    f->content =
+        item->kind == TX_ENGINE ? content_of(item->bytes, item->length) : content_of(p, BLOCK_BYTES);
     f->epoch = item->epoch;
     f->token = item->token;
     f->transfer = item->kind == TX_BULK ? frame_transfer(link, p) : 0;
@@ -1713,50 +1719,41 @@ static bool own_beacon(const cyrinx_link_t *link, const session_beacon_t *beacon
     return beacon->sender == link->local_wire && beacon->nonce == link->local_nonce;
 }
 
-/* Whether a frame that was read at `start` is one we sent, and if so, note how late it was heard. Its bytes
- * show it. Its place cannot: after a break of unknown length in the capture, or in what was rendered, the
- * two clocks are apart by that much, and the gate for our own sound lies where the peer's answers are. A
- * delay that no device has is taken for such a difference. `content` is 0 when it could not be read or is
- * more than we take: then only its place is left. */
+/* Whether a frame that was read at `start` is one we sent. Its bytes show it, wherever it lies: a peer's
+ * answer may overlap our own sound's place when that is not known well. If it is ours and may have been
+ * heard directly, note how late. `content` is 0 when it could not be read or is more than we take: then
+ * only its place is left. */
 static bool own_frame(cyrinx_link_t *link, uint32_t content, uint64_t start, uint64_t end) {
     if (content == 0) {
         return self_gated(link, start, end);
     }
-    if (link->crx != NULL && content == link->ctl_content &&
-        atomic_load_explicit(&link->ctl_first_pub, memory_order_acquire) != 0) {
-        return true; /* its tail is still being rendered: not in the history yet */
-    }
     const int64_t margin = link->cfg.self_gate_margin_samples;
     const int64_t longest = margin > (int64_t)MAX_PLAYOUT_DELAY ? margin : (int64_t)MAX_PLAYOUT_DELAY;
-    int64_t late = 0;
-    const interval_t *sent = NULL; /* the last one, but rather one that can have been heard here */
-    bool fits = false;
-    for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
-        const interval_t *h = &link->history[i];
-        if (!h->used || h->sound == NO_END || h->content != content) {
+    int64_t late = INT64_MAX; /* of the last one that can have been heard here */
+    bool own = false;
+    for (uint32_t i = 0; i <= CYRINX_LINK_TX_HISTORY; i++) {
+        uint64_t sound = NO_END;
+        if (i < CYRINX_LINK_TX_HISTORY) {
+            const interval_t *h = &link->history[i];
+            sound = h->used && h->content == content ? h->sound : NO_END;
+        } else if (link->crx != NULL && link->ctl_content == content) {
+            /* A control frame whose tail is still being rendered is not in the history yet. */
+            const uint64_t pub = atomic_load_explicit(&link->ctl_first_pub, memory_order_acquire);
+            sound = pub != 0 ? pub - 1u + link->cfg.lead_in_samples : NO_END;
+        }
+        if (sound == NO_END) {
             continue;
         }
-        const int64_t behind = (int64_t)start - (int64_t)h->sound - link->clocks_apart;
-        const bool can = behind >= -(int64_t)CYRINX_STREAM_RX_PEAK_SEARCH_LAGS && behind <= longest;
-        if (sent == NULL || (can && !fits) || (can == fits && h->sound > sent->sound)) {
-            sent = h;
+        own = true;
+        const int64_t behind = (int64_t)start - (int64_t)as_captured(link, sound);
+        if (behind >= -(int64_t)CYRINX_STREAM_RX_PEAK_SEARCH_LAGS && behind <= longest && behind < late) {
             late = behind;
-            fits = can;
         }
     }
-    if (sent == NULL) {
-        return false;
+    if (late != INT64_MAX && start >= link->open_capture_pos) {
+        link->own_delay = late > 0 ? (uint64_t)late : 0;
     }
-    if (start < link->open_capture_pos) {
-        return true; /* sent before this run */
-    }
-    if (!fits) {
-        const int64_t delay = link->own_delay != NO_END ? (int64_t)link->own_delay : 0;
-        link->clocks_apart += late - delay;
-        late = delay;
-    }
-    link->own_delay = late > 0 ? (uint64_t)late : 0;
-    return true;
+    return own;
 }
 
 /* Ticks from this service call's clock reading until the capture reaches `end`, rounded up. */
@@ -1861,7 +1858,9 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     const bool message = envelope && link->crx == NULL && p[1] == KIND_ENGINE &&
                          len <= CYRINX_SESSION_CONTROL_MAX &&
                          get32(p + 4 + len) == cyrinx_bulk_crc32(p, 4u + len);
-    const uint32_t content = link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES) : 0;
+    const uint32_t content = message                     ? content_of(p + 4, len)
+                             : link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES)
+                                                         : 0;
     if (own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
         link->stats.self_frames_gated++;
         return;
@@ -2578,6 +2577,30 @@ static void finish_close(cyrinx_link_t *link) {
     link->stop_command = 0;
 }
 
+/* Follow how far the capture clock is ahead of the render clock. They run together, but either misses
+ * samples that nobody can count: a gap of unknown length in the capture, or an output that stopped asking
+ * for sound. Then every own sound lies elsewhere in the capture than its render position says, and the
+ * place where we expect it would be where the peer's answers are. One side may also only be late and catch
+ * up, so a difference counts when none of the last one to two seconds was near the one we go by. */
+static void track_clocks(cyrinx_link_t *link, uint64_t captured, uint64_t rendered) {
+    const int64_t apart = (int64_t)captured - (int64_t)rendered;
+    if (link->now - link->apart_since >= 1000u) {
+        link->apart_low[1] = link->apart_low[0];
+        link->apart_high[1] = link->apart_high[0];
+        link->apart_low[0] = link->apart_high[0] = apart;
+        link->apart_since = link->now;
+    }
+    link->apart_low[0] = apart < link->apart_low[0] ? apart : link->apart_low[0];
+    link->apart_high[0] = apart > link->apart_high[0] ? apart : link->apart_high[0];
+    const int64_t low =
+        link->apart_low[0] < link->apart_low[1] ? link->apart_low[0] : link->apart_low[1];
+    const int64_t high =
+        link->apart_high[0] > link->apart_high[1] ? link->apart_high[0] : link->apart_high[1];
+    if (link->clocks_apart < low - CLOCKS_SLACK || link->clocks_apart > high + CLOCKS_SLACK) {
+        link->clocks_apart = low + (high - low) / 2;
+    }
+}
+
 cyrinx_abi_status_t cyrinx_link_service(cyrinx_link_t *link) {
     if (link == NULL) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
@@ -2587,6 +2610,7 @@ cyrinx_abi_status_t cyrinx_link_service(cyrinx_link_t *link) {
     uint64_t now = samples_to_ticks(cap > ren ? cap : ren);
     link->now = now > link->now ? now : link->now;
     link->capture_now = cap;
+    track_clocks(link, cap, ren);
     link->service_status = CYRINX_STATUS_OK;
 
     poll_transmitter(link);

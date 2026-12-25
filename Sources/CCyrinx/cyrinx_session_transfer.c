@@ -1601,7 +1601,7 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
         uint64_t heard = session_peer_heard(session);
         receive_text(session, &announce, data);
         if (session_peer_heard(session) != heard) { /* not refused */
-            session_connection_text_read(session);
+            session_connection_message_read(session);
         }
         return true;
     }
@@ -1768,6 +1768,9 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
     }
     if (heard) {
         session_connection_frame_read(session, msg->rx_valid && !last);
+        if (last) {
+            session_connection_message_read(session);
+        }
     }
 }
 
