@@ -79,8 +79,10 @@ struct JoinedLinkChatTests {
         let da = a.diagnostics()
         let db = b.diagnostics()
         await a.stop()
+        let told = await waitFor(seconds: 60) { b.connectionState == .disconnected(reason: "remoteClose") }
         await b.stop()
         pair.stop()
+        #expect(told, "the other end learns that this one ended")
         try #require(done, "both messages ended and both arrived")
         #expect(da.outbound.map(\.status) == ["delivered"])
         #expect(db.outbound.map(\.status) == ["delivered"])

@@ -48,6 +48,25 @@ struct LiveChatRobustnessTests {
         await client.stop()
     }
 
+    @Test("the other device is told before the link stops, if there is one and for a while only")
+    func goodbye() async throws {
+        let port = ScriptedLinkPort()
+        try await connected(port).stop()
+        #expect([port.disconnectCount, port.stopCount, port.shutDownCount] == [1, 1, 1])
+
+        let silent = ScriptedLinkPort()
+        silent.answersDisconnect = false
+        try await connected(silent).stop()
+        #expect([silent.disconnectCount, silent.stopCount, silent.shutDownCount] == [1, 1, 1])
+
+        let alone = ScriptedLinkPort()
+        let client = try await connected(alone)
+        alone.events.append(Script.connection(LinkConstants.connectionFailed, reason: 1))
+        client.pumpOnce()
+        await client.stop()
+        #expect([alone.disconnectCount, alone.stopCount, alone.shutDownCount] == [0, 1, 1])
+    }
+
     @Test("a cancel refused by a full command queue is retried after service")
     func cancelRetried() async throws {
         let port = ScriptedLinkPort()

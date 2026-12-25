@@ -31,6 +31,8 @@ class LiveLinkPort(
 
     override fun stop(): Boolean = link.stop() == LinkCodes.STATUS_OK
 
+    override fun disconnect(): Boolean = link.disconnect() == LinkCodes.STATUS_OK
+
     override fun send(payload: ByteArray, connection: Long): LinkSendResult =
         try {
             LinkSendResult.Accepted(link.send(payload, connection = connection))

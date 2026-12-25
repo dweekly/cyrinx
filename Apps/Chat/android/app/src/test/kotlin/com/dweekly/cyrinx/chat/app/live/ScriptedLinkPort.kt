@@ -28,7 +28,22 @@ class ScriptedLinkPort : LinkPort {
 
     override fun start() = true
 
-    /** How many stop and cancel commands to refuse as a full queue would, before accepting. */
+    var disconnectCount = 0
+
+    /** Report the end of the connection, as the link does once the other device was told. */
+    var answersDisconnect = true
+
+    override fun disconnect(): Boolean {
+        if (refuseCommands > 0) {
+            refuseCommands -= 1
+            return false
+        }
+        disconnectCount += 1
+        if (answersDisconnect) events += Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 1)
+        return true
+    }
+
+    /** How many stop, disconnect and cancel commands to refuse as a full queue would, before accepting. */
     var refuseCommands = 0
 
     override fun stop(): Boolean {
@@ -146,7 +161,7 @@ object Script {
 fun makeClient(port: ScriptedLinkPort, scope: CoroutineScope): LiveChatTransportClient {
     var counter = 0
     return LiveChatTransportClient(
-        port, scope, pumpIntervalMs = null, stopTimeoutMs = 200, nowWallClockMs = { 1234 },
+        port, scope, pumpIntervalMs = null, stopTimeoutMs = 200, goodbyeTimeoutMs = 100, nowWallClockMs = { 1234 },
         randomBytes = { n -> counter += 1; ByteArray(n) { counter.toByte() } },
     )
 }

@@ -18,6 +18,10 @@ interface LinkPort {
 
     fun stop(): Boolean
 
+    /** Ends the connection and tells the other device, with a receipt still owed to it, at this end's next
+     * turn; the connection's closed event follows. False when the command queue was full. */
+    fun disconnect(): Boolean
+
     /** Queue a message with a receipt requested, to be sent only over [connection]. */
     fun send(payload: ByteArray, connection: Long): LinkSendResult
 

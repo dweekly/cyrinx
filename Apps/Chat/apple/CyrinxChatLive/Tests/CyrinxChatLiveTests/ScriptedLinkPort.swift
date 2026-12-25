@@ -42,7 +42,21 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
         return .accepted(command: nextCommand)
     }
 
-    /// How many stop and cancel commands to refuse as a full queue would, before accepting.
+    var disconnectCount = 0
+    /// Report the end of the connection, as the link does once the other device was told.
+    var answersDisconnect = true
+
+    func disconnect() -> Bool {
+        if refuseCommands > 0 {
+            refuseCommands -= 1
+            return false
+        }
+        disconnectCount += 1
+        if answersDisconnect { events.append(Script.connection(LinkConstants.connectionClosed, reason: 1)) }
+        return true
+    }
+
+    /// How many stop, disconnect and cancel commands to refuse as a full queue would, before accepting.
     var refuseCommands = 0
 
     func cancel(transfer: UInt64) -> Bool {
@@ -166,7 +180,8 @@ func allEvents(_ client: LiveChatTransportClient) async -> [ChatEvent.Kind] {
 func makeClient(_ port: ScriptedLinkPort) -> LiveChatTransportClient {
     let counter = Counter()
     return LiveChatTransportClient(
-        port: port, pumpInterval: nil, stopTimeout: .milliseconds(200), nowWallClockMs: { 1234 },
+        port: port, pumpInterval: nil, stopTimeout: .milliseconds(200), goodbyeTimeout: .milliseconds(100),
+        nowWallClockMs: { 1234 },
         randomBytes: { count in [UInt8](repeating: counter.next(), count: count) })
 }
 

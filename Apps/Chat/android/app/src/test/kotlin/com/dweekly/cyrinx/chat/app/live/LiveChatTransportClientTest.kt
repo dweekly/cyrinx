@@ -256,6 +256,36 @@ class LiveChatTransportClientTest {
     }
 
     @Test
+    fun theOtherDeviceIsToldBeforeTheLinkStops() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        port.refuseCommands = 1 // a full queue: asked again
+        client.disconnect()
+        assertEquals(listOf(1, 1, 1), listOf(port.disconnectCount, port.stopCount, port.shutDownCount))
+        client.stop()
+        assertEquals("connection:disconnected(userInitiated)", described(client).last())
+    }
+
+    @Test
+    fun theLinkStopsWhenItCannotTellTheOtherDevice() = runTest {
+        val port = ScriptedLinkPort()
+        port.answersDisconnect = false
+        val client = connected(port, backgroundScope)
+        client.stop()
+        assertEquals(listOf(1, 1, 1), listOf(port.disconnectCount, port.stopCount, port.shutDownCount))
+    }
+
+    @Test
+    fun withoutAConnectionThereIsNobodyToTell() = runTest {
+        val port = ScriptedLinkPort()
+        val client = connected(port, backgroundScope)
+        port.events += Script.connection(LinkCodes.CONNECTION_FAILED, reason = 1)
+        client.pumpOnce()
+        client.stop()
+        assertEquals(listOf(0, 1, 1), listOf(port.disconnectCount, port.stopCount, port.shutDownCount))
+    }
+
+    @Test
     fun disconnectFailsOpenSendsStopsTheLinkThenEmitsNothing() = runTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)

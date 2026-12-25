@@ -51,6 +51,8 @@ class LiveChatTransportClient(
     private val scope: CoroutineScope,
     private val pumpIntervalMs: Long? = 10,
     private val stopTimeoutMs: Long = 10_000,
+    /** How long to wait, before stopping, for the turn in which to tell the other device. */
+    private val goodbyeTimeoutMs: Long = 8_000,
     private val nowWallClockMs: () -> Long = { System.currentTimeMillis() },
     private val randomBytes: (Int) -> ByteArray = { n -> ByteArray(n).also { SecureRandom().nextBytes(it) } },
 ) : ChatTransportClient {
@@ -63,6 +65,10 @@ class LiveChatTransportClient(
     private var finished = false
     private var failureShown = false
     private var portShutDown = false
+
+    /** The session has ended here, and the other device is still to be told. */
+    private var goodbye = false
+    private var goodbyeAccepted = false
     private var pumpJob: Job? = null
     private var connection: ChatConnectionState = ChatConnectionState.Disconnected(null)
     private var localWireId: Long? = null
@@ -324,6 +330,7 @@ class LiveChatTransportClient(
                 linkLifecycle = e.state
                 linkLifecycleReason = LinkCodes.sessionReasonName(e.reason)
                 if (e.state == LinkCodes.LIFECYCLE_FAILED) {
+                    goodbye = false
                     failureShown = true
                     emit { ChatEvent.ClientFailed(it, LinkCodes.sessionReasonName(e.reason)) }
                 }
@@ -355,6 +362,7 @@ class LiveChatTransportClient(
                 if (message != null) {
                     finish(message, ChatMessageDisplayStatus.Failed(LinkCodes.reasonName(e.reason)), "rejected")
                 } else {
+                    goodbye = false // no connection to end
                     linkRejections += "command ${e.command}: ${LinkCodes.reasonName(e.reason)} status ${e.status}"
                 }
             }
@@ -395,6 +403,7 @@ class LiveChatTransportClient(
             }
             LinkCodes.CONNECTION_CLOSED, LinkCodes.CONNECTION_FAILED -> {
                 connectionPeer = null
+                goodbye = false
                 val reason = if (e.reason == 0) ChatReasons.TRANSPORT_FAULT else LinkCodes.reasonName(e.reason)
                 setConnection(ChatConnectionState.Disconnected(reason))
             }
@@ -473,32 +482,47 @@ class LiveChatTransportClient(
         emit { ChatEvent.MessageReceived(it, message) }
     }
 
-    /** CONTRACT.md 2's terminal sweep, then the link stop; nothing is emitted afterwards. */
+    /** CONTRACT.md 2's terminal sweep, then the link's goodbye or stop; nothing is emitted afterwards. */
     private fun terminate(statusReason: String, connectionReason: String) {
         for (message in outgoing) {
             if (!message.terminal) finish(message, ChatMessageDisplayStatus.Failed(statusReason), message.linkOutcome ?: "abandoned")
         }
+        val connected = connection == ChatConnectionState.Connected
         val alreadyDisconnected = connection is ChatConnectionState.Disconnected
         // stop() emits its state only when not already disconnected; disconnect() always does.
         if (!(alreadyDisconnected && connectionReason == ChatReasons.STOPPED)) {
             setConnection(ChatConnectionState.Disconnected(connectionReason))
         }
         terminal = true
-        if (started) stopAccepted = port.stop()
+        goodbye = started && connected
+        askLinkToEnd()
+    }
+
+    /** Without the goodbye the other device shows this one as connected until it has heard nothing for minutes.
+     * A command that a full queue refused is given again by the next call. */
+    private fun askLinkToEnd() {
+        if (!started) return
+        if (goodbye) {
+            if (!goodbyeAccepted) goodbyeAccepted = port.disconnect()
+        } else if (!stopAccepted) {
+            stopAccepted = port.stop()
+        }
     }
 
     /** Services the link (emitting nothing) until it reports stopped or the timeout runs out, with
      * the audio still running so the transmitter drains, then shuts the port down. */
     private suspend fun drainAndShutDown() {
-        val deadline = System.nanoTime() + stopTimeoutMs * 1_000_000
+        val goodbyeDeadline = System.nanoTime() + goodbyeTimeoutMs * 1_000_000
+        var deadline = goodbyeDeadline + stopTimeoutMs * 1_000_000
         while (System.nanoTime() < deadline) {
             val done =
                 synchronized(lock) {
                     if (portShutDown || !started) {
                         true
                     } else {
-                        // A full command queue refused the stop: ask again once a slot is free.
-                        if (!stopAccepted) stopAccepted = port.stop()
+                        if (System.nanoTime() >= goodbyeDeadline) goodbye = false
+                        if (!goodbye) deadline = minOf(deadline, System.nanoTime() + stopTimeoutMs * 1_000_000)
+                        askLinkToEnd()
                         serviceLocked()
                         port.lifecycle() == LinkCodes.LIFECYCLE_STOPPED
                     }

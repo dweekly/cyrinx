@@ -17,4 +17,14 @@ struct CyrinxChatMacApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Quits once a live session has told the other device, which takes a second or two as a rule.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let session = ChatAppSession.live else { return .terminateNow }
+        Task { @MainActor in
+            await session.stop()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
 }
