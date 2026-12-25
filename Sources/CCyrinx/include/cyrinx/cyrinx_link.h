@@ -49,8 +49,9 @@
  *
  * Threads. Three roles:
  *   - capture (real-time safe): cyrinx_link_push_capture and
- *     cyrinx_link_declare_gap. One thread at a time. They copy PCM into the
- *     receivers' rings and advance a counter; no allocation, lock, wait,
+ *     cyrinx_link_declare_gap. One thread at a time. They take out what lies
+ *     below 500 Hz (rumble would hide frames from the receivers), copy PCM into
+ *     the receivers' rings and advance a counter; no allocation, lock, wait,
  *     logging, FFT, decode or application code.
  *   - render (real-time safe): cyrinx_link_render. One thread at a time. It
  *     copies prepared PCM (or writes silence) and advances a counter, under the

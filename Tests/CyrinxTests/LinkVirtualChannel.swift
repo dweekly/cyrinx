@@ -173,6 +173,8 @@ final class LinkVirtualChannel {
         var noiseRMS: Float = 0.002
         /// Clock offset of B relative to A, parts per million (B's sample n is A's n * (1 + ppm)).
         var clockPPM = 0.0
+        /// Amplitude of a steady 60 Hz tone that both ends hear, as from a fan or an engine.
+        var rumble: Float = 0
     }
 
     let a: LinkEndpoint
@@ -251,7 +253,7 @@ final class LinkVirtualChannel {
         position += count
         let rateBtoA = 1.0 + options.clockPPM * 1e-6
         let rateAtoB = 1.0 / rateBtoA
-        let captureA = capture(a, far: b, farRate: rateBtoA, lost: lostSpansFromB, noiseOffset: 0)
+        var captureA = capture(a, far: b, farRate: rateBtoA, lost: lostSpansFromB, noiseOffset: 0)
         let captureB = capture(
             b, far: a, farRate: rateAtoB, lost: lostSpansFromA, noiseOffset: 40503)
         var mixedB = captureB
@@ -259,6 +261,13 @@ final class LinkVirtualChannel {
             for k in 0..<count where injectedB < injectIntoB.count {
                 mixedB[k] += injectIntoB[injectedB]
                 injectedB += 1
+            }
+        }
+        if options.rumble > 0 {
+            for k in 0..<count {
+                let tone = options.rumble * Float(sin(2 * Double.pi * Double((position + k) % 800) / 800))
+                captureA[k] += tone
+                mixedB[k] += tone
             }
         }
         a.capture(a.channelCount == 2 ? captureA.flatMap { [$0, $0] } : captureA)
