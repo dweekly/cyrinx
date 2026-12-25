@@ -3,20 +3,23 @@
 
     AICODIX=folder side_by_side.py build FOLDER [--speech a.wav --music b.wav]   makes the sounds, plays nothing
     side_by_side.py record FOLDER                                               plays and records, about 45 minutes
-    AICODIX=folder side_by_side.py score FOLDER                                 decodes, prints the tables
+    AICODIX=folder side_by_side.py score FOLDER [--codecs none,mp3-64]          decodes, prints the tables
     side_by_side.py report ROWS                                                 prints the tables of a finished test
     side_by_side.py rehearse FOLDER                                             fakes the recordings, plays nothing
 
-Every signal is made equally loud: the K-weighted level of ITU-R BS.1770, the measure broadcasters use, taken while
-the signal sounds. All are then turned down together, in LEVELS steps, to find where each stops working. The phones
+Every signal is made equally loud: the K-weighted level of ITU-R BS.1770, applied to the 20 ms
+pieces in which the signal sounds. It is not the full broadcast measurement. All are then turned down together, in LEVELS steps, to find where each stops working. The phones
 stay at full media volume, and both microphones of the other phone record without processing.
+
+With --codecs each recording is first compressed and decompressed as a whole, as a voice memo would be, with the
+settings named in scratch/sim/codec_study.py. Needs ffmpeg. A microphone that is only a copy is left out.
 
 A label test plays short messages mixed into speech or music from the same phone, RATIOS dB louder than it.
 
 Sounds go in pieces of about 16 s, the most the phone app plays at once. Each piece starts with a short chirp at a
 fixed level, which only tells `score` where the messages are: every decoder gets the same stretch of the recording,
 from 0.3 s before its message to 0.4 s after it, from each microphone alone. Messages and order are drawn from a
-fixed seed. It needs a Python environment with ggwave.
+fixed seed. (In the test of 2026-12-25 the order within a piece was still the same every time.) It needs a Python environment with ggwave.
 """
 import argparse
 import gzip
@@ -51,6 +54,7 @@ BLOCK = 8  # pieces in one recording
 MARKER = 0.3 * chirp(np.arange(SR // 4) / SR, 1500, 0.25, 7000) * np.hanning(SR // 4) ** 0.25
 CLEAR = 500  # a marker stands out from the middle value by more than this; false ones have reached 88
 PHONES = ("pixel", "moto")
+FAKE = "REHEARSAL"  # this file marks a folder whose recordings are made up
 
 
 def weighted(x):
@@ -105,6 +109,7 @@ def build(folder, sources):
                 for ratio in RATIOS:
                     todo.append(dict(sender=sender, test=kind, piece="label", repeat=repeat, level=ratio, signals=LABELS))
     for item in todo:
+        item["signals"] = [item["signals"][j] for j in rng.permutation(len(item["signals"]))]
         item["seeds"] = list(range(seed, seed + len(item["signals"])))
         seed += len(item["signals"])
         made[id(item)] = [make(s, k) for s, k in zip(item["signals"], item["seeds"], strict=True)]
@@ -146,6 +151,8 @@ def record(folder):
     def volume(phone):
         return pm.adb(pm.SERIALS[phone], "shell", "cmd", "media_session", "volume", "--stream", "3", "--get").stdout
 
+    if (folder / FAKE).exists():
+        raise SystemExit(f"{folder} holds rehearsed recordings: build a new folder")
     plan = json.loads((folder / "plan.json").read_text())
     facts = dict(began=time.time(), volume={p: volume(p) for p in PHONES}, blocks=[])
     print(facts["volume"])
@@ -176,6 +183,9 @@ def record(folder):
 
 def rehearse(folder, noise_db):
     """Recordings as they might be: an echo that dies away in 0.3 s, and hiss. Not a model of the garage."""
+    if list(folder.glob("rx-*")) and not (folder / FAKE).exists():
+        raise SystemExit(f"{folder} holds real recordings: rehearse in a copy without them")
+    (folder / FAKE).touch()
     rng = np.random.default_rng(5)
     n = int(0.3 * SR)
     echo = 0.02 * rng.normal(size=n) * 10 ** (-3 * np.arange(n) / n)
@@ -203,7 +213,7 @@ def markers(x, count, apart):
 
 
 def score_block(job):
-    folder, b, block = job
+    folder, b, block, codec = job
     x = np.fromfile(folder / f"rx-{b:02d}.pcm", "<i2").reshape(-1, 2) / 32768
     found = markers(x.sum(axis=1), len(block), int(8 * SR))
     if min(sharp for _, sharp in found) < CLEAR:  # then nothing says which piece is which
@@ -213,50 +223,64 @@ def score_block(job):
         print(f"block {b}: NOT SCORED, the recording ends too early", flush=True)
         return []
     ambient = [10 * np.log10(np.mean(weighted(x[SR:2 * SR + SR // 2, m]) ** 2)) for m in range(2)]
+    mics = [0] if codec != "none" and np.array_equal(x[:, 0], x[:, 1]) else [0, 1]
+    if codec != "none":
+        y = np.zeros_like(x)
+        for mic in mics:
+            squeezed = packages.codecs.squeeze(x[:, mic], codec)[0][:len(x)]
+            y[:len(squeezed), mic] = squeezed
+        x = y
     rows = []
     for item, (start, sharp) in zip(block, found, strict=True):
         for signal, seed, at, length in zip(item["signals"], item["seeds"], item["starts"], item["lengths"], strict=True):
             payload = packages.make(signal, seed)[1]
-            for mic in range(2):
+            for mic in mics:
                 piece = x[max(0, start + at - BEFORE):start + at + length + AFTER, mic]
                 got = packages.read(signal, piece.astype(np.float32), payload)
                 got.pop("output", None)
-                rows.append(dict(evidence_class="real_air", sender=item["sender"], test=item["test"], block=b,
-                                 file=item["file"], level=item["level"], signal=signal, mic=mic, bytes=len(payload),
+                rows.append(dict(evidence_class="rehearsal" if (folder / FAKE).exists() else "real_air", sender=item["sender"], test=item["test"], block=b,
+                                 file=item["file"], level=item["level"], signal=signal, mic=mic, codec=codec,
+                                 bytes=len(payload),
                                  seconds=round(length / SR, 2), marker=sharp,
                                  heard_db=round(loudness(x[start + at:start + at + length, mic]), 1),
                                  ambient_db=round(ambient[mic], 1)) | got)
     return rows
 
 
-def score(folder):
+def score(folder, codecs):
     blocks = json.loads((folder / "plan.json").read_text())["blocks"]
-    jobs = [(folder, b, block) for b, block in enumerate(blocks) if (folder / f"rx-{b:02d}.pcm").exists()]
+    jobs = [(folder, b, block, codec) for codec in codecs for b, block in enumerate(blocks)
+            if (folder / f"rx-{b:02d}.pcm").exists()]
     packages.core()
     with ProcessPoolExecutor(min(8, os.cpu_count())) as pool:
         rows = [r for part in pool.map(score_block, jobs) for r in part]
-    (folder / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    name = "rows.jsonl" if codecs == ["none"] else f"rows-{'-'.join(codecs)}.jsonl"
+    (folder / name).write_text("".join(json.dumps(r) + "\n" for r in rows))
     report(rows)
     print(f"\nweakest marker of the scored blocks {min(r['marker'] for r in rows)} times the middle value; "
           f"{len({r['block'] for r in rows})} of {len(blocks)} blocks scored")
 
 
 def report(rows):
-    for test in dict.fromkeys(r["test"] for r in rows):
+    kinds = dict.fromkeys((r.get("codec", "none"), r["test"]) for r in rows)
+    for codec, test in kinds:
         for sender in PHONES:
-            here = [r for r in rows if r["test"] == test and r["sender"] == sender]
+            here = [r for r in rows if (r.get("codec", "none"), r["test"], r["sender"]) == (codec, test, sender)]
             if not here:
                 continue
             steps = sorted({r["level"] for r in here}, reverse=True)
-            print(f"\n{test}, {sender} plays: messages read whole at microphone 0, 1 / sent, by level in dB\n")
+            print(f"\n{test}, {sender} plays, compression {codec}: messages read whole at each microphone / sent, by level in dB\n")
             print("| Signal | Bytes | Sound | " + " | ".join(map(str, steps)) + " |\n|---|---:|---:|" + "---:|" * len(steps))
             for signal in dict.fromkeys(r["signal"] for r in here):
                 cells = []
                 for step in steps:
                     r = [r for r in here if r["signal"] == signal and r["level"] == step]
-                    ok = [sum(q["ok"] for q in r if q["mic"] == mic) for mic in range(2)]
+                    if not r:
+                        cells.append("")
+                        continue
+                    ok = [sum(q["ok"] for q in r if q["mic"] == mic) for mic in sorted({q["mic"] for q in r})]
                     extra = sum(q["extra"] for q in r)
-                    cells.append(f"{ok[0]}, {ok[1]} / {len(r) // 2}" + (f" ({extra} wrong)" if extra else ""))
+                    cells.append(f"{', '.join(map(str, ok))} / {len(r) // len(ok)}" + (f" ({extra} wrong)" if extra else ""))
                 one = next(r for r in here if r["signal"] == signal)
                 print(f"| {signal} | {one['bytes']} | {one['seconds']} s | " + " | ".join(cells) + " |")
 
@@ -267,6 +291,7 @@ def main():
     parser.add_argument("folder", type=Path, help="report: a rows file, plain or .gz")
     parser.add_argument("--speech", help="a sound file with at least a minute of speech")
     parser.add_argument("--music", help="a sound file with at least a minute of music")
+    parser.add_argument("--codecs", type=lambda v: v.split(","), default=["none"])
     parser.add_argument("--noise", type=float, default=-65, help="rehearse: hiss in dB below full scale")
     args = parser.parse_args()
     if args.what == "build":
@@ -279,7 +304,7 @@ def main():
     elif args.what == "rehearse":
         rehearse(args.folder, args.noise)
     else:
-        score(args.folder)
+        score(args.folder, args.codecs)
 
 
 if __name__ == "__main__":
