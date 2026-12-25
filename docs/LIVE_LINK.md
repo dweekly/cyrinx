@@ -140,7 +140,10 @@ heard where its own are expected move the measurement by at most 1 ms each, to
 follow the two sample clocks. Carrier sense then ignores a pending chirp, of
 either receiver or of the control receiver, that starts within about 30 ms of
 where the link's own sound is expected, and a bulk receiver's chirp inside its
-own control frame as heard. Any other chirp may be another station's, also one
+own control frame as heard. It also ignores a chirp inside a control frame it has
+just decoded, or up to about 90 ms after its end: that is an echo of the frame, because
+a sender leaves more silence than that before its next sound, and nobody else who
+heard the frame begins so soon. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.

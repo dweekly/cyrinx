@@ -1245,7 +1245,7 @@ static bool self_gated(const cyrinx_link_t *link, uint64_t first, uint64_t end) 
     return false;
 }
 
-/* True when a bulk chirp found at `start` belongs to a control frame we received; *out_end is where a
+/* True when a chirp found at `start` belongs to a control frame we received; *out_end is where a
  * real one can start. The control and bulk signals share frequencies, so the bulk receiver sometimes
  * takes one, or the echo after it, for its chirp. A sender leaves its tail and lead-in between frames;
  * what is found early in that silence is an echo. (The peer's padding is not known: this uses the
@@ -1262,6 +1262,13 @@ static bool in_heard_control(const cyrinx_link_t *link, uint64_t start, uint64_t
         }
     }
     return false;
+}
+
+/* The same for a chirp that is only being located: wherever it is finally found. */
+static bool surely_in_heard_control(const cyrinx_link_t *link, uint64_t chirp) {
+    uint64_t unused = 0;
+    return in_heard_control(link, chirp, &unused) &&
+           in_heard_control(link, chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, &unused);
 }
 
 /* True when the connected peer sent a whole control frame inside the time a bulk frame from `start` would
@@ -2177,14 +2184,14 @@ static void sense_carrier(cyrinx_link_t *link) {
     bool control =
         link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp, &awaited);
     const uint64_t own_end = control ? own_control_end(link, control_chirp, awaited) : 0;
-    control = control && own_end == 0;
+    /* A chirp right after a frame just decoded is an echo of its end, for the control receiver too: taken
+     * for a new sound, it would hold back the answer to that frame. */
+    control = control && own_end == 0 && !surely_in_heard_control(link, control_chirp);
     for (uint32_t r = 0; r < link->bulk_count; r++) {
-        uint64_t chirp = 0, unused = 0;
+        uint64_t chirp = 0;
         if (!cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, &chirp) ||
-            /* inside a control frame just decoded, wherever it is finally located */
-            (in_heard_control(link, chirp, &unused) &&
-             in_heard_control(link, chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, &unused)) ||
-            own_bulk_chirp(link, chirp) || (chirp >= control_chirp && chirp < own_end) ||
+            surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
+            (chirp >= control_chirp && chirp < own_end) ||
             (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
             continue;
         }
