@@ -445,7 +445,10 @@ Reliable delivery (C3-22):
   `CANCEL_AFTER_RENDER`.
 - **Receiver.** It owes an acknowledgement after any announcement or valid
   block of a reliable message, and sends it first in its next turn: a cumulative fragment from the first missing segment, then bitmaps up to
-  the last held one. When the message is admitted to the mailbox it owes a
+  the last held one. It also owes one when a turn arrives with nothing heard of an
+  incomplete reliable message since the last acknowledgement: the data before
+  that turn was lost, and the sender need not spend a turn on asking. It does
+  so at most four turns in a row, because the sender may have given the message up. When the message is admitted to the mailbox it owes a
   receipt; when it ends any other way (`INTEGRITY`, `MAILBOX_FULL`,
   `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
   message that ended (id and four-byte digest) and repeats the same receipt

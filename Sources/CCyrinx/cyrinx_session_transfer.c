@@ -23,6 +23,7 @@
 
 /* At most 2^3 messages in a row go without the host's own frames before those are tried again. */
 #define OWN_FAILURES_MAX 4u
+#define REMINDERS_MAX 4u /* turns in a row in which a receiver says again what is missing */
 
 typedef session_transfer_t transfer_t;
 
@@ -697,6 +698,19 @@ void session_transfer_turn_renewed(cyrinx_session_engine_t *session) {
     session->msg.acked_this_turn = session->msg.acked_this_turn && session->msg.ack_sent > 0;
 }
 
+/* A turn that arrives while a reliable message is incomplete, with nothing heard of it since our
+ * last acknowledgement: what came before the turn was lost. Say again what is missing, or its
+ * sender has to spend a turn on asking. Not without end: the sender may have dropped the message. */
+static void remind_missing(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
+    if (!msg->rx_valid || msg->ack_due) {
+        msg->rx_reminders = 0;
+    } else if (msg->rx.reliable && msg->rx_reminders < REMINDERS_MAX) {
+        msg->rx_reminders++;
+        msg->ack_due = true;
+    }
+}
+
 void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
     msg->planned = false;
@@ -712,6 +726,7 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     msg->acked_this_turn = false;
     msg->grace_this_turn = false;
     msg->ack_sent = 0;
+    remind_missing(session);
     /* A responder whose turn (after acknowledgements it owes) cannot carry
      * an announcement and a frame
      * returns it with the pending flag. When the turn that follows (the
