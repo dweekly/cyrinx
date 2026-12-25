@@ -122,10 +122,9 @@ struct CyrinxSessionLostTurnTests {
         let start: UInt64 = 500
         let after = try takenBackAfter { link in
             let tag = link.nodes[0].snapshot().connection.tag
-            return [
-                Sound(start: start, bytes: makeAnnounce(tag: tag, id: 1, length: 600, digest: [1, 2, 3, 4])),
-                Sound(start: start, bytes: makeText(tag: tag, id: 0x8001, [5])),
-            ]
+            let announced = makeAnnounce(tag: tag, id: 1, length: 600, digest: [1, 2, 3, 4])
+            let refused = makeText(tag: tag, id: 0x8001, [5])
+            return [announced, refused].map { Sound(start: start, bytes: $0) }
         }
         #expect(after >= start + 1_100 + 5_200, "\(after)")
     }
