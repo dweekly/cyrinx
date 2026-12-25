@@ -5,8 +5,8 @@ import Testing
 /// endpoint that speaks up asks the peer (docs/SESSION_ENGINE.md, "Asking a doubted peer").
 @Suite("A new device is heard during a conversation")
 struct CyrinxSessionDoubtedPeerTests {
-    private static let active = CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
-    private static let stranger: UInt32 = 0x7777_7777
+    static let active = CYRINX_SESSION_CONNECTION_ACTIVE.rawValue
+    static let stranger: UInt32 = 0x7777_7777
     /// Two of the longest beacon intervals of the default configuration, 6,000 ticks and as much jitter.
     private static let leastSilence: UInt64 = 24_000
 
@@ -20,7 +20,7 @@ struct CyrinxSessionDoubtedPeerTests {
     }
 
     /// An idle conversation, and which node has the role.
-    private static func idle(
+    static func idle(
         initiator: Bool, seed: UInt64, poll: UInt64 = 30_000
     ) throws -> (MessageLink, Int) {
         let link = try MessageLink(seed: seed) { _, config in
@@ -40,7 +40,7 @@ struct CyrinxSessionDoubtedPeerTests {
     }
 
     /// `node` hears a beacon now and every `interval` after.
-    private static func beacons(
+    static func beacons(
         _ link: MessageLink, to node: Int, from sender: UInt32 = stranger, count: Int = 1,
         every interval: UInt64 = 9_000
     ) {
@@ -54,8 +54,7 @@ struct CyrinxSessionDoubtedPeerTests {
     }
 
     /// The turn messages `node` sent since `tick`: grants, or returns.
-    private static func questions(_ link: MessageLink, _ node: Int, since tick: UInt64) -> [VirtualAir.Frame]
-    {
+    static func questions(_ link: MessageLink, _ node: Int, since tick: UInt64) -> [VirtualAir.Frame] {
         link.air.frames.filter {
             $0.sender == node && $0.start > tick && [4, 6].contains(wireType($0.bytes))
         }

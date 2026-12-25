@@ -45,7 +45,9 @@ SLOWER_ONE_PHONE = 1.2  # long messages of one of the two phones: only 3 to 9 of
 # and many can.
 LONGEST_TEXT = 3.5
 SLOW_TEXT, SLOW_TEXTS = 5.0, 15  # at most 15 of 192 texts over 5 seconds, when a sound or its receipt was lost or late
-FAR_SLOWER, FAR_SLOWER_LONG = 1.5, 2  # at most 2 of the 12 long messages of a size over 1.5 times the stored time
+# At most 2 more of the 12 long messages of a size over 1.5 times the stored time than when it was stored. Some are
+# then too: in some rooms the phones choose the sturdy sound, which takes 20 seconds and not 6.
+FAR_SLOWER, FAR_SLOWER_LONG = 1.5, 2
 # A phone held in a hand still loses many long messages. So those are not timed yet, and only this many rooms of 12
 # must get both through.
 HELD_LONG = 4
@@ -102,6 +104,16 @@ def stored_times(rows):
     return {what: round(typical(what, waits), 3) for what, waits in times(rows["still"]).items()}
 
 
+def long_ratios(found, stored, size):
+    """How many times the stored time each long message of this size took"""
+    return np.array([wait / stored[what] for side in ("opener", "other")
+                     for what in [f"long {size} {side}"] for wait in found[what]])
+
+
+def far_slower(found, stored, size):
+    return int(np.sum(long_ratios(found, stored, size) > FAR_SLOWER))
+
+
 def delivery(rows):
     """(lines to print, reasons to fail) about what arrived, whatever time it took"""
     lines, reasons = [], []
@@ -145,14 +157,13 @@ def judge(rows, stored):
     limit("still: cold start: seconds", typical("cold start", found["still"]["cold start"]),
           SLOWER["cold"] * stored["cold start"])
     for size in RUNS["still"]:
-        ratios = np.array([wait / stored[what] for side in ("opener", "other")
-                           for what in [f"long {size} {side}"] for wait in found["still"][what]])
-        limit(f"still: {size} bytes: times as long as stored", float(np.median(ratios)), SLOWER["long"])
+        limit(f"still: {size} bytes: times as long as stored",
+              float(np.median(long_ratios(found["still"], stored, size))), SLOWER["long"])
         for side in ("opener", "other"):
             what = f"long {size} {side}"
             limit(f"still: {what}: seconds", typical(what, found["still"][what]), SLOWER_ONE_PHONE * stored[what])
-        limit(f"still: {size} bytes: messages that took {FAR_SLOWER} times as long", int(np.sum(ratios > FAR_SLOWER)),
-              FAR_SLOWER_LONG, "d")
+        limit(f"still: {size} bytes: messages that took {FAR_SLOWER} times as long",
+              far_slower(found["still"], stored, size), stored[f"far slower {size}"] + FAR_SLOWER_LONG, "d")
     texts = [w for f in found.values() for what, waits in f.items() if what.startswith("text") for w in waits]
     limit(f"texts of {len(texts)} that took over {SLOW_TEXT:.0f} seconds", sum(w > SLOW_TEXT for w in texts),
           SLOW_TEXTS, "d")
@@ -164,7 +175,7 @@ def faster(rows, stored):
     gain unnoticed until they are stored."""
     limits = {"cold start": SLOWER["cold"], "text": SLOWER["text"], "long": SLOWER["long"]}
     found = stored_times(rows)
-    return [f"{what}: {found[what]} seconds, stored {stored[what]}" for what in stored
+    return [f"{what}: {found[what]} seconds, stored {stored[what]}" for what in found
             if found[what] * next(limits[start] for start in limits if what.startswith(start)) < stored[what]]
 
 
@@ -174,8 +185,9 @@ def store(rows):
         raise SystemExit("Not stored, because messages went wrong (SIMULATED):\n" + "\n".join(reasons))
     old = json.loads(STORED.read_text()) if STORED.exists() else {}
     new = stored_times(rows)
-    for what, seconds in new.items():
-        print(f"{what}: {old.get(what, 'nothing')} -> {seconds}")
+    new |= {f"far slower {size}": far_slower(times(rows["still"]), new, size) for size in RUNS["still"]}
+    for what, value in new.items():
+        print(f"{what}: {old.get(what, 'nothing')} -> {value}")
     STORED.write_text(json.dumps(new, indent=2, allow_nan=False) + "\n")
 
 

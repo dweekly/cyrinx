@@ -32,6 +32,7 @@ What it found on 2026-12-24 is in the write-ups on
 | `study.py`, `report.py` | The studies, `timing`, `motion`, `rooms`, `devices`, `mics`, `held`, `speaker` and `length`, and their tables |
 | `conversation.py` | Two phones holding a conversation in a random room, and its tables |
 | `garage_talks.py` | The garage trial of 2026-12-25 held again, beside the real times ([results](../../docs/research/simulated-garage-2026-12-25.md)) |
+| `distance_study.py` | Two phones in three ordinary rooms, 0.5 to 3 m apart, with more or less noise ([results](../../docs/research/simulated-distances-2026-12-25.md)) |
 | `phones.json` | Measured strength at each pitch between a Pixel 7a and a Moto G, and to their own microphones |
 | `compare.py` | Decodes the same simulated sound with two versions of the receiver, with and without a loud burst |
 | `codec_study.py` | Compresses each signal as MP3, AAC or Opus, clean or after a room, and decodes it; compares ggwave. Needs ffmpeg ([results](../../docs/research/audio-compression-2026-12-25.md)) |
@@ -40,7 +41,7 @@ What it found on 2026-12-24 is in the write-ups on
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
 | `test_trouble.py` | Messages still arrive, once, after steps of the live link failed for a while or one phone was interrupted |
 | `test_second_microphone.py` | Running out of memory while two microphones are decoded is a failure, not an empty frame |
-| `test_rooms.py`, `test_replay.py`, `test_compare.py`, `test_conversation.py`, `test_garage_talks.py` | Checks on the rooms, on the replay with a made-up recording, on the comparison and on the conversations |
+| `test_rooms.py`, `test_replay.py`, `test_compare.py`, `test_conversation.py`, `test_garage_talks.py`, `test_distance_study.py` | Checks on the rooms, on the replay with a made-up recording, on the comparison and on the conversations |
 | `results/` | The rows and tables behind the write-up |
 
 ## Running

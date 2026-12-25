@@ -139,14 +139,21 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  * to such a peer, if STURDY_PROFILE is its own, what does not fit in one of those. */
 #define FAST_PROFILE 16u
 /* It does so only while it hears the peer's control frames this clearly, and the last FAST_HEARD of them
- * equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first is
- * this one. In simulated rooms all 68 frames sent under both rules arrived, and 28 of 80 others; judged by
- * the last two alone, about 9 in 10 of those allowed. Two still phones in a garage heard each other at 15.2
- * to 16.3 dB and lost no block. */
-#define FAST_FROM_DB 15.0
-#define FAST_STEADY_DB 0.6
+ * about equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first
+ * is this one. In 22 simulated rooms, 68 of the 77 sounds these limits allow arrived with most of their
+ * blocks, and 17 of the 54 others. With 15 and 0.6 dB it was 49 of 52, but a phone lying still in a garage,
+ * which heard the other at 14.5 to 15.2 dB, seldom sent one, though every one it sent since arrived whole. */
+#define FAST_FROM_DB 14.0
+#define FAST_STEADY_DB 1.5
 #define FAST_HEARD 4u
 #define FAST_HEARD_MIN 2u
+/* A link whose own frames are of another, denser profile than STURDY_PROFILE begins a message in that one
+ * when it hears the peer less clearly than OWN_FROM_DB; equally clear frames (OWN_STEADY_DB) may be as weak
+ * as OWN_STEADY_FROM_DB. A frame that breaks costs about as much time as the sturdy ones take longer, so
+ * this asks for even odds only. */
+#define OWN_FROM_DB 14.0
+#define OWN_STEADY_FROM_DB 10.0
+#define OWN_STEADY_DB 0.6
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
@@ -336,6 +343,12 @@ enum { CARRIER_NONE = 0, CARRIER_SHORT = 1, CARRIER_LONG = 2 };
 
 enum { CTL_IDLE = 0, CTL_ARMED = 1, CTL_DONE = 2 };
 
+/* One capture channel's high-pass filter (without_rumble): what it carries from sample to sample. */
+typedef struct highpass {
+    double z1;
+    double z2;
+} highpass_t;
+
 struct cyrinx_link {
     cyrinx_link_config_t cfg;
     cyrinx_link_allocator_t alloc;
@@ -369,6 +382,8 @@ struct cyrinx_link {
     bulk_rx_t bulk[MAX_BULK_RX]; /* the first bulk_count are in use */
     uint32_t bulk_count;
     cyrinx_control_rx_t *crx;
+
+    highpass_t highpass[CYRINX_STREAM_RX_MAX_CHANNELS]; /* capture-owned */
 
     /* Shared with the real-time roles. */
     _Atomic uint64_t captured;
@@ -604,6 +619,55 @@ static cyrinx_link_event_t *emit_connection(cyrinx_link_t *link, uint32_t reason
  * Real-time entry points
  * ====================================================================== */
 
+/* Second-order Butterworth high-pass at 500 Hz for 48,000 samples a second, bilinear transform: with
+ * k = tan(pi 500 / 48000) and n = 1 + sqrt(2) k + k^2, B0 = 1 / n, A1 = 2 (k^2 - 1) / n and
+ * A2 = (1 - sqrt(2) k + k^2) / n. It takes 24 dB from 125 Hz and 0.02 dB from 2,000 Hz. */
+#define HIGHPASS_B0 0.9547740306615091
+#define HIGHPASS_A1 (-1.9075016260460764)
+#define HIGHPASS_A2 0.91159449659996
+#define HIGHPASS_FRAMES 256u /* filtered at a time, on the stack */
+/* Smaller is taken for silence, 180 dB below full scale. In silence without any noise the filter would ring
+ * on, fainter and fainter, until a receiver took its own rounding errors for a chirp. */
+#define HIGHPASS_QUIET 1e-9
+
+/* What the microphones hear without the rumble far below our chirps. The receivers compare a chirp
+ * with all the sound in its time, so a fan or a car could hide it from them without covering it. A sample
+ * that is no number passes as it is (the receivers know what to do with it) and leaves the filter alone. */
+static void without_rumble(cyrinx_link_t *link, const float *in, float *out, size_t frames) {
+    const uint32_t channels = link->cfg.channel_count;
+    for (uint32_t c = 0; c < channels; c++) {
+        highpass_t state = link->highpass[c];
+        for (size_t i = c; i < frames * channels; i += channels) {
+            const double x = in[i];
+            if (!isfinite(x)) {
+                out[i] = in[i];
+                continue;
+            }
+            const double scaled = HIGHPASS_B0 * x;
+            const double y = scaled + state.z1;
+            state.z1 = -2.0 * scaled - HIGHPASS_A1 * y + state.z2;
+            state.z2 = scaled - HIGHPASS_A2 * y;
+            out[i] = fabs(y) < HIGHPASS_QUIET ? 0.0f : (float)y;
+        }
+        if (fabs(state.z1) < HIGHPASS_QUIET && fabs(state.z2) < HIGHPASS_QUIET) {
+            state = (highpass_t){0.0, 0.0};
+        }
+        link->highpass[c] = state;
+    }
+}
+
+/* A few frames for every receiver. Whether all had room. */
+static bool push_filtered(cyrinx_link_t *link, const float *interleaved, size_t frames) {
+    bool taken = true;
+    for (uint32_t r = 0; r < link->bulk_count; r++) {
+        taken =
+            cyrinx_stream_rx_push(link->bulk[r].rx, interleaved, frames) != CYRINX_STATUS_ERR_BUSY && taken;
+    }
+    return (link->crx == NULL ||
+            cyrinx_control_rx_push(link->crx, interleaved, frames) != CYRINX_STATUS_ERR_BUSY) &&
+           taken;
+}
+
 cyrinx_abi_status_t cyrinx_link_push_capture(cyrinx_link_t *link, const float *interleaved, size_t frames) {
     if (link == NULL || (interleaved == NULL && frames != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
@@ -612,16 +676,19 @@ cyrinx_abi_status_t cyrinx_link_push_capture(cyrinx_link_t *link, const float *i
     if ((uint64_t)frames > MAX_POSITION - pos) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    cyrinx_abi_status_t status = CYRINX_STATUS_OK;
-    for (uint32_t r = 0; r < link->bulk_count; r++) {
-        if (cyrinx_stream_rx_push(link->bulk[r].rx, interleaved, frames) == CYRINX_STATUS_ERR_BUSY) {
-            status = CYRINX_STATUS_ERR_BUSY;
+    const uint32_t channels = link->cfg.channel_count;
+    float filtered[HIGHPASS_FRAMES * CYRINX_STREAM_RX_MAX_CHANNELS];
+    bool taken = true;
+    size_t done = 0;
+    do { /* once without frames too: that hands over a gap still pending */
+        const size_t count = frames - done < HIGHPASS_FRAMES ? frames - done : HIGHPASS_FRAMES;
+        if (count > 0) {
+            without_rumble(link, interleaved + done * channels, filtered, count);
         }
-    }
-    if (link->crx != NULL &&
-        cyrinx_control_rx_push(link->crx, interleaved, frames) == CYRINX_STATUS_ERR_BUSY) {
-        status = CYRINX_STATUS_ERR_BUSY;
-    }
+        taken = push_filtered(link, filtered, count) && taken;
+        done += count;
+    } while (done < frames);
+    const cyrinx_abi_status_t status = taken ? CYRINX_STATUS_OK : CYRINX_STATUS_ERR_BUSY;
     if (status != CYRINX_STATUS_OK) {
         atomic_fetch_add_explicit(&link->rx_overflows, 1, memory_order_relaxed);
     }
@@ -637,6 +704,7 @@ cyrinx_abi_status_t cyrinx_link_declare_gap(cyrinx_link_t *link, uint64_t missin
     if (missing_frames > MAX_POSITION - pos) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
+    memset(link->highpass, 0, sizeof(link->highpass)); /* what follows is another sound */
     cyrinx_abi_status_t status = CYRINX_STATUS_OK;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         if (cyrinx_stream_rx_declare_gap(link->bulk[r].rx, missing_frames) == CYRINX_STATUS_ERR_BUSY) {
@@ -1039,6 +1107,39 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
     }
 }
 
+/* How clearly the peer's last control frames were heard, and how many they are: 0 if one has no measure. */
+static uint32_t heard_range(const cyrinx_link_t *link, double *lowest, double *highest) {
+    const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
+    *lowest = link->heard_db[0];
+    *highest = link->heard_db[0];
+    for (uint32_t i = 0; i < count; i++) {
+        if (!isfinite(link->heard_db[i])) {
+            return 0;
+        }
+        *lowest = fmin(*lowest, link->heard_db[i]);
+        *highest = fmax(*highest, link->heard_db[i]);
+    }
+    return count;
+}
+
+/* Whether to begin messages in sturdy frames, by how the peer's last control frames were heard. */
+static bool prefers_sturdy(const cyrinx_link_t *link) {
+    const bool fast = link->fast_payload != 0;
+    if (!fast && link->cfg.control_geometry != CYRINX_CONTROL_GEOMETRY_COMPACT) {
+        return false; /* the others are not measured, and report 0 dB */
+    }
+    double lowest;
+    double highest;
+    if (heard_range(link, &lowest, &highest) < FAST_HEARD_MIN) {
+        return fast; /* the fast frame is the exception, a link's own frame the rule */
+    }
+    const double spread = highest - lowest;
+    if (fast) {
+        return lowest < FAST_FROM_DB || spread >= FAST_STEADY_DB;
+    }
+    return lowest < (spread < OWN_STEADY_DB ? OWN_STEADY_FROM_DB : OWN_FROM_DB);
+}
+
 /* The control frames heard from now on are this device's: what was measured on another one says nothing. */
 static void heard_other(cyrinx_link_t *link, uint32_t wire_id) {
     if (wire_id == 0 || wire_id == link->heard_from) {
@@ -1046,7 +1147,7 @@ static void heard_other(cyrinx_link_t *link, uint32_t wire_id) {
     }
     if (link->heard_from != 0) {
         link->heard_count = 0;
-        session_prefer_sturdy(link->engine, link->fast_payload != 0);
+        session_prefer_sturdy(link->engine, prefers_sturdy(link));
     }
     link->heard_from = wire_id;
 }
@@ -1110,7 +1211,7 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     if (state == CYRINX_LINK_CONNECTION_CLOSED || state == CYRINX_LINK_CONNECTION_FAILED) {
         retire_pending(link, c->handle);
         link->heard_count = 0; /* the devices may lie elsewhere by the next one */
-        session_prefer_sturdy(link->engine, link->fast_payload != 0);
+        session_prefer_sturdy(link->engine, prefers_sturdy(link));
     }
     emit_connection(link, map_reason(c->reason))->value = c->reason; /* the engine's own reason */
 }
@@ -2073,28 +2174,20 @@ static bool collect_control(cyrinx_link_t *link) {
     return true;
 }
 
-/* Whether the peer's last control frames came clearly and all about equally so (FAST_FROM_DB). */
-static bool clear_and_steady(const cyrinx_link_t *link) {
-    const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
-    if (count < FAST_HEARD_MIN) {
-        return false;
-    }
-    double lowest = link->heard_db[0];
-    double highest = link->heard_db[0];
-    for (uint32_t i = 0; i < count; i++) {
-        if (!isfinite(link->heard_db[i])) {
-            return false;
-        }
-        lowest = fmin(lowest, link->heard_db[i]);
-        highest = fmax(highest, link->heard_db[i]);
-    }
-    return lowest >= FAST_FROM_DB && highest - lowest < FAST_STEADY_DB;
+static int32_t hundredths(double db) {
+    return (int32_t)lround(100.0 * fmin(fmax(db, -1000.0), 1000.0));
 }
 
 static void note_clarity(cyrinx_link_t *link, double snr_db) {
-    if (link->fast_payload != 0) {
-        link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
-        session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
+    link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
+    double lowest;
+    double highest;
+    if (heard_range(link, &lowest, &highest) > 0) {
+        link->stats.heard_least_cdb = hundredths(lowest);
+        link->stats.heard_most_cdb = hundredths(highest);
+    }
+    if (link->sturdy_payload != 0) {
+        session_prefer_sturdy(link->engine, prefers_sturdy(link));
     }
 }
 
@@ -3451,7 +3544,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         /* A link that sends the dense frame too has these as its own. */
         session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES,
                                  link->fast_payload != 0 ? samples_to_ticks(tx_frame) + 1u + pad_ticks : 0u);
-        session_prefer_sturdy(link->engine, link->fast_payload != 0); /* until the peer is heard */
+        session_prefer_sturdy(link->engine, prefers_sturdy(link)); /* until the peer is heard */
     }
 
     /* Transmitter. */

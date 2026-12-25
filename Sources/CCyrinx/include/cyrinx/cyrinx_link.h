@@ -49,8 +49,9 @@
  *
  * Threads. Three roles:
  *   - capture (real-time safe): cyrinx_link_push_capture and
- *     cyrinx_link_declare_gap. One thread at a time. They copy PCM into the
- *     receivers' rings and advance a counter; no allocation, lock, wait,
+ *     cyrinx_link_declare_gap. One thread at a time. They take out what lies
+ *     below 500 Hz (rumble would hide frames from the receivers), copy PCM into
+ *     the receivers' rings and advance a counter; no allocation, lock, wait,
  *     logging, FFT, decode or application code.
  *   - render (real-time safe): cyrinx_link_render. One thread at a time. It
  *     copies prepared PCM (or writes silence) and advances a counter, under the
@@ -338,7 +339,11 @@ typedef struct cyrinx_link_snapshot {
     uint64_t carrier_deferrals;       /* transmissions held because a frame was being received */
     uint64_t render_underruns;        /* transmitter underrun samples */
     uint64_t transfers_started;       /* outbound and inbound transfers created */
-    uint64_t reserved0;
+    /* How clearly the peer's last control sounds came (up to four, with the compact control sound): the least
+     * and the greatest effective_snr_db, in hundredths. A link that can choose between two long data sounds
+     * goes by these. Both 0 before the first, and kept after the connection ends. */
+    int32_t heard_least_cdb;
+    int32_t heard_most_cdb;
 } cyrinx_link_snapshot_t;
 
 /* ---------------- Entry points ---------------- */
@@ -358,8 +363,8 @@ CYRINX_API void cyrinx_link_destroy(cyrinx_link_t *link);
 
 /* Capture role, real-time safe. `frames` sample frames of interleaved PCM
  * (channel_count floats each). Returns OK, CYRINX_STATUS_ERR_BUSY when a
- * receiver dropped samples (recorded by it as an overflow gap with an exact
- * range), or INVALID_ARGUMENT for a NULL link or NULL samples with nonzero
+ * receiver dropped samples (recorded by it as overflow gaps with exact
+ * ranges), or INVALID_ARGUMENT for a NULL link or NULL samples with nonzero
  * frames, or a count that would carry the capture clock past 2^62. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_push_capture(cyrinx_link_t *link, const float *interleaved,
                                                         size_t frames);

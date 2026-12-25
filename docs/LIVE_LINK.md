@@ -94,7 +94,7 @@ How each engine interaction is carried out:
 
 | Role | Calls | Restrictions |
 |---|---|---|
-| Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; copies into the receivers' rings, no allocation, lock, wait, log or decode |
+| Capture (real time) | `cyrinx_link_push_capture`, `cyrinx_link_declare_gap` | one thread; takes out what lies below 500 Hz and copies into the receivers' rings, no allocation, lock, wait, log or decode |
 | Render (real time) | `cyrinx_link_render` | one thread; copies prepared PCM or silence |
 | Worker | everything else: commands, `cyrinx_link_service`, `cyrinx_link_poll_event`, `cyrinx_link_claim`, `cyrinx_link_mailbox_peek`, `cyrinx_link_mailbox_peek_entry`, `cyrinx_link_snapshot`, `cyrinx_link_set_rx_filter` | one call at a time. They may come from different threads if a lock, or a Swift actor, orders them |
 | Exclusive | `cyrinx_link_create`, `cyrinx_link_destroy` | no other call in progress |
@@ -222,32 +222,57 @@ profile 14 sends what does not fit in one of those in profile 16, but only
 
 - to a peer that said, when they connected, that it reads that sound;
 - while it hears the peer clearly and steadily: each of the peer's last four control sounds
-  (or the two or three heard so far, its greeting included) measures 15 dB or more
-  (`effective_snr_db`), and they lie within 0.6 dB of each other. The measurement moves when a
-  device does. Otherwise a message starts in profile 14;
+  (or the two or three heard so far, its greeting included) measures 14 dB or more
+  (`effective_snr_db`), and they lie less than 1.5 dB apart. The measurement moves when a
+  device does. Otherwise a message starts in profile 14. The snapshot gives both ends of that range
+  (`heard_least_cdb`, `heard_most_cdb`);
 - as long as it arrives: after a break, the rest of the message and the next one go in
   profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
 
 The sender measures the wrong direction: the listener's noise and the difference between the
 two devices' speakers are not in it. What limits the dense sound in a room is mostly the
 echo, and that is much the same both ways: in simulated rooms the directions differed by
-1 dB on average. SIMULATED, 148 dense sounds between phones lying still or held in random rooms,
-two or so per pair of phones: all 68 that these rules would have allowed arrived with most of their
-blocks, and 28 of the 80 others did. Judged by the
-last two control sounds alone, 75 of 85 allowed ones did. The limits were chosen on those sounds. REAL, a Pixel 7a
-and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
-about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel,
-so the Pixel may now and then choose the slower sound.
+1 dB on average. SIMULATED, 131 dense sounds between phones lying still or held in 22 random rooms:
+68 of the 77 that these rules allow arrived with most of their blocks, and 17 of the 54 others.
+Until December 25, 2026 the limits were 15 and 0.6 dB, which allowed 52, of which 49 arrived.
+The new limits were chosen on those same rooms, so other rooms may do worse. REAL, a Pixel
+7a and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
+about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel.
+In later trials there the Pixel heard the Moto G at 14.5 to 15.1 dB, wavering by at most 0.7 dB, so with the old
+limits it chose the dense sound in 1 of 7 connections. With the new ones both phones chose it in 7 of 7, no long
+sound was damaged, and pictures from the Pixel were confirmed sooner: 5,078 bytes after 9.4 to 9.5 s (before
+9.5 to 17.0), 21,318 bytes after 17.6 and 17.7 s (before 44.8, one
+run). The later build had two other changes that shorten a message. Two phones in one place, no more than that.
+SIMULATED in 46 rooms, sending to confirmed with the old and the new limits: 10,800 bytes between still phones
+14.1 and 13.5 s on average (7 of 92 faster, 1 slower), between held ones 19.4 and 19.0 s (10 faster,
+8 slower, those by about 7 s); 5,000 bytes 8.6 and 8.3 s, and 10.7 and 10.1 s.
 
 SIMULATED, 20 other rooms, from sending to the receipt, before this sound and with it. Phones lying still:
 10,800 bytes 20.4 and 12.5 s on average (median 20.7 and 7.8; 27 of 40 faster, 6 slower, by about 3 s), 5,000
 bytes 11.6 and 10.0 s. Phones held in the hand: no clear difference (10,800 bytes 34.7 and 33.8 s, 33 and 32 of 40
-confirmed within two minutes). Not yet measured with real phones over the live link.
+confirmed within two minutes).
 
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
 it (2,728 bytes), and for the rest of a message after its own sound brought little
-([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame"). A longer message goes in
+the sturdy sound from the start if the link hears the peer poorly: one of the peer's last four control
+sounds (or of the two or three heard so far) measures less than 14 dB, or less than 10 dB
+if they lie within 0.6 dB of each other. Only the compact control sound is measured; with
+another one the link begins in its own data sound.
+
+SIMULATED, 488 messages of 5,000 and 10,800 bytes in 64 random rooms, phones lying still,
+held or carried at 3 cm/s, all begun in profile 12. "Broke" means that a message's sounds of
+profile 12 brought less than as many of profile 14 can hold. In the 40 rooms the limits were
+chosen on, 34 of the 201 messages broke that the rule leaves in profile 12, and 94 of the 109
+others; in the 24 other rooms, 31 of 113 and 58 of 65.
+
+SIMULATED, whole conversations in another 24 rooms, from sending to the receipt, without this
+rule and with it: 10,800 bytes 23.1 and 20.7 s on average, 23 of 72 sooner by more than a
+second and one later; 5,000 bytes 12.0 and 11.6 s, 9 sooner and 6 later, because one sound of
+profile 12 holds that much and two of 14 are needed. One conversation of 72 stalled in each
+run, not in the same room; its messages count as 120 s here. No real device has been tried
+with it.
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
@@ -478,6 +503,15 @@ worker, as their own documents say. The engine's message memory is
 `max_message_bytes * (1 + outbound + mailbox)` plus 16,832 bytes, allocated
 twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
+
+**Rumble.** A receiver finds a frame by comparing its chirp with all the sound in the chirp's
+time, at every pitch. A fan or an engine far below the chirps, which begin at 2 kHz, could therefore
+hide a frame that it does not cover: in simulated rooms two phones never connected beside
+noise that grows toward low pitches. The link takes such sound out before its receivers get it, with a
+second-order high-pass at 500 Hz (24 dB less at 125 Hz, 0.02 dB at 2 kHz). The formats a link sends carry
+data from 300 Hz up: about one tone in a hundred lies below 500 Hz and gets up to 9 dB weaker, and the noise
+beside it as much, so little should change for them. After a declared gap the filter starts anew. An app that uses `cyrinx_control_rx` or `cyrinx_stream_rx` without the link has to do
+this itself. Rumble so strong that the microphone clips cannot be repaired.
 
 Captured audio waits in each receiver while a service call runs. There is room for
 three seconds, the engine's turn latency. If one call takes longer than that, the sound

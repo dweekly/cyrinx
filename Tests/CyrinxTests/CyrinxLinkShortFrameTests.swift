@@ -19,17 +19,22 @@ struct CyrinxLinkShortFrameTests {
     /// `bytes` from one end of a new pair to the other, each with the default control sound. `lost` is silence
     /// for the receiver.
     private func send(
-        _ bytes: Int, from sender: Int, toMac: Bool = false, secondRx: UInt32 = 0, lost: Range<Int>? = nil
+        _ bytes: Int, from sender: Int, toMac: Bool = false, secondRx: UInt32 = 0, lost: Range<Int>? = nil,
+        noise: Float = 0.002, control: UInt32 = CYRINX_CONTROL_GEOMETRY_COMPACT
     ) throws -> Sent {
+        var options = LinkVirtualChannel.Options()
+        options.noiseRMS = noise
         let pair = try makeLinkPair(
-            seed: 5,
+            seed: 5, options: options,
             configureA: {
                 ControlSound.byDefault.apply(&$0)
+                $0.control_geometry = control
                 $0.max_message_bytes = 16_384
                 if !toMac { ($0.tx_profile_id, $0.rx_profile_id) = (14, 14) }
             },
             configureB: {
                 ControlSound.byDefault.apply(&$0)
+                $0.control_geometry = control
                 $0.max_message_bytes = 16_384
                 if !toMac { $0.rx_profile_id = 14 }
                 $0.second_rx_profile_id = secondRx
@@ -141,6 +146,25 @@ struct CyrinxLinkShortFrameTests {
             photo.arrived && photo.data.count == 1 && Self.dense.contains(photo.data[0]), "\(photo.data)")
     }
 
+    @Test("A Mac that hears a phone poorly sends in the phones' sound from the start, to such a phone only")
+    func aMacOnAPoorPath() throws {
+        for secondRx: UInt32 in [14, 0] {
+            let sent = try send(5_000, from: 0, toMac: true, secondRx: secondRx, noise: 0.05)
+            let first = try #require(sent.data.first)
+            #expect((secondRx == 14 ? Self.sturdy : Self.dense).contains(first), "\(sent.data)")
+        }
+    }
+
+    /// Only the compact control sound is measured. The older ones say nothing about the path.
+    @Test(
+        "A Mac that hears a phone well sends in its own sound, whatever the control sound",
+        arguments: [CYRINX_CONTROL_GEOMETRY_COMPACT, CYRINX_CONTROL_GEOMETRY_S120_K45])
+    func aMacOnAGoodPath(control: UInt32) throws {
+        let sent = try send(5_000, from: 0, toMac: true, secondRx: 14, control: control)
+        let first = try #require(sent.data.first)
+        #expect(sent.arrived && Self.dense.contains(first), "\(sent.data)")
+    }
+
     /// 53 blocks: 42 in the Mac's sound, which is lost, and 11 in the phones', which is not.
     @Test("What the phones' sound brought does not speak for the Mac's")
     func onlyItsOwnSoundIsJudged() throws {
@@ -234,13 +258,15 @@ extension CyrinxLinkShortFrameTests {
         let sent = try photos(1, options: options).map(lengths)
         #expect(!sent[0].isEmpty && !sent[0].contains(where: Self.fast.contains), "\(sent)")
     }
+    /// The clarity falls from 25 to 18 dB: more than two phones lying still waver, and above the limit of 14.
+    private static let moved: Float = 0.03
     /// The phones still hear each other clearly afterwards, but fainter and with more echo: what stops the
     /// dense sound is the change. One signal before it is among the last four heard for three photos more, each answered by one signal.
     /// The first photo after the change isn't judged: its sender has heard nothing since.
     @Test("After a phone was moved, photos avoid the dense sound until it has lain still for a while")
     func aMovedPhone() throws {
         let sent = try photos(6) { pair, next in
-            if next == 1 { pair.options.gain = 0.2 }
+            if next == 1 { pair.options.gain = Self.moved }
         }.map(lengths)
         try #require(sent.count == 6)
         #expect(sent[0].count == 1 && Self.fast.contains(sent[0][0]), "\(sent)")
@@ -249,6 +275,14 @@ extension CyrinxLinkShortFrameTests {
         }
         #expect(sent[5].count == 1 && Self.fast.contains(sent[5][0]), "\(sent)")
     }
+    /// As lying phones do in a real room: heard at 23.8 dB instead of 25, and still far above the limit.
+    @Test("A small change in how the other phone is heard does not end the dense sound")
+    func aSmallChange() throws {
+        let sent = try photos(4) { pair, next in
+            if next == 1 { pair.options.gain = 0.2 }
+        }.map(lengths)
+        #expect(sent.allSatisfy { $0.count == 1 && Self.fast.contains($0[0]) }, "\(sent)")
+    }
     /// The first photo of the new conversation is judged by what was heard since the old one ended.
     @Test("What was heard before the connection ended does not count in the next one")
     func movedBetweenConnections() throws {
@@ -256,7 +290,7 @@ extension CyrinxLinkShortFrameTests {
             guard next == 1 else { return }
             _ = pair.b.disconnectCommand()
             #expect(pair.run(seconds: 30) { !pair.a.isConnected && !pair.b.isConnected })
-            pair.options.gain = 0.2
+            pair.options.gain = Self.moved
             #expect(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
         }.map(lengths)
         #expect(sent.allSatisfy { $0.count == 1 && Self.fast.contains($0[0]) }, "\(sent)")

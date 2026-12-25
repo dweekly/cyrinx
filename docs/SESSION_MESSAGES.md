@@ -182,7 +182,8 @@ its announcement there when one frame carries the whole message, and the grant o
 nothing else is left to send. So the message needs no control frame of its own before or after
 the data. SIMULATED, two still phones with nothing lost: 700 bytes were confirmed after 2.6 seconds
 and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or 6.3, and
-10,800 bytes in a dense frame after 5.7 and not 7.3 or 6.5. Not yet tried on real devices.
+10,800 bytes in a dense frame after 5.7 and not 7.3 or 6.5. Two phones in a garage lost none of 42 messages with it
+([times](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
 
 - Only to a peer that said that it reads the dense data frame (it reads these blocks too), and only
   if there is room: 18 bytes for one of the two, 35 for both. Otherwise the control frames go as before.
@@ -396,10 +397,24 @@ Receiving:
   exactly the length the announcement implies. Every length is checked before
   any copy, and `BULK_RECEIVED` bounds `aux_len` (1 to 64), `arg1` (9 to 263)
   and `data_len` (`aux_len * arg1`) before reading a byte.
+- Blocks of a newer message that was never announced are kept while no announced message is being
+  received, at the place their index gives. They make no record and prove nothing. When that message is announced with
+  the same block size, they count as received, and the digest decides as always. Blocks of a still newer
+  message, another announcement, two different blocks for one place, the reassembly timeout or the end of
+  the connection clear them. So a lost announcement of about half a second does not cost the data sounds that follow it. SIMULATED, still
+  phones, nothing else lost: 30,000 bytes confirmed after 19 s, before that 73 s, because the sender took the
+  silence for broken sounds and sent everything again in the sturdy one.
 - A held segment is never overwritten. An identical copy in a later frame
   counts as `blocks_duplicate`; copies within one frame count once. Blocks that
   fail validation count each time, as `messages_rejected`. A copy with different bytes ends the message `failed`
   with `BLOCK_CONFLICT` and clears its buffer.
+- When a data frame completes a reliable message and this endpoint has the turn, it waits for the application's
+  answer before it sends the receipt: 4/3 of the turn guard, 0.2 s on the live link, or until a message is
+  queued. The time begins at the first input or timer after the message was handed over, because a host that was
+  busy decoding has a clock that is behind until then. Then both go in one sound. It does not wait when too little of its turn is left for
+  the answer. After two messages without an answer it no longer waits, until the application sends something. SIMULATED: a short answer to 10,800 bytes arrives 6.5 s after sending, before that
+  after 8.1 to 8.6; without an answer the receipt comes up to 0.06 s later. Two phones took 0.03 to 0.09 s to check
+  and unpack a picture.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a
   copy (`failed`, `MAILBOX_FULL` if none); only then is the transfer

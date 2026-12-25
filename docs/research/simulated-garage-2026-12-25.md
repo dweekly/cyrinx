@@ -49,6 +49,10 @@ phones have the measured response; without it the medians differ by at most 0.02
   100).
 - **Very slow texts are too common with the measured response.** 13 of 600 simulated texts took 10 to 21 s. In the
   garage the slowest of 120 took 5.3 s. That could still be chance. Without the measured response none took over 8 s.
+  11 of the 13 were in one of the five rooms and 2 in another, the two where a phone hears its own echoes loudest,
+  about 4 dB louder than measured in the first. Perhaps those echoes are counted twice; that was not tested.
+- **Left out of the table:** the first text of the second phone in two conversations of `7c51bb8c`, 4.33 s in the garage
+  and 3.44 s simulated. There were only 2 real ones.
 - **The chat app's runs** ([times](../../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)), its version
   `8d47b4d6`, held again in four of the rooms with a one-off script whose rows were not kept, the link alone, and phones that treat all pitches
   alike. The card took 3.0 s (garage 3.0 to 3.2), a picture of 5,078 bytes 12.0 s (12.6 to 12.9) and one of 8,461
