@@ -304,7 +304,8 @@ Pictures, seconds from sending to seen on the other phone, and to confirmed:
 
 The Moto used the dense sound in all seven runs, the Pixel in one of seven; which sound it was is read from the number of
 sounds. Confirming a picture took 4.1 to 4.3 s after it was complete, about 1.8 s longer than before.
-Why the Pixel seldom chose it is not known. A missing second microphone is not the reason: the Pixel's two channels are different
+The Pixel seldom chose it because it heard the Moto at 14.5 to 15.1 dB, and the limit was 15; since then it is 14
+([LIVE_LINK.md](../../docs/LIVE_LINK.md)). A missing second microphone is not the reason: the Pixel's two channels are different
 microphones ([ANDROID_AUDIO.md](../../docs/ANDROID_AUDIO.md#audio-source-and-format-choice)).
 
 **A rehearsal of the test planned for January, with the same commit:** both apps started fresh, one short text each way, 10

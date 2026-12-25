@@ -223,7 +223,7 @@ profile 14 sends what does not fit in one of those in profile 16, but only
 - to a peer that said, when they connected, that it reads that sound;
 - while it hears the peer clearly and steadily: each of the peer's last four control sounds
   (or the two or three heard so far, its greeting included) measures 14 dB or more
-  (`effective_snr_db`), and they lie within 1.5 dB of each other. The measurement moves when a
+  (`effective_snr_db`), and they lie less than 1.5 dB apart. The measurement moves when a
   device does. Otherwise a message starts in profile 14. The snapshot gives both ends of that range
   (`heard_least_cdb`, `heard_most_cdb`);
 - as long as it arrives: after a break, the rest of the message and the next one go in
@@ -234,13 +234,15 @@ two devices' speakers are not in it. What limits the dense sound in a room is mo
 echo, and that is much the same both ways: in simulated rooms the directions differed by
 1 dB on average. SIMULATED, 131 dense sounds between phones lying still or held in 22 random rooms:
 68 of the 77 that these rules allow arrived with most of their blocks, and 17 of the 54 others.
-Until December 25, 2026 the limits were 15 and 0.6 dB, which allowed 52, of which 49 arrived. REAL, a Pixel
+Until December 25, 2026 the limits were 15 and 0.6 dB, which allowed 52, of which 49 arrived.
+The new limits were chosen on those same rooms, so other rooms may do worse. REAL, a Pixel
 7a and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
 about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel.
 In later trials there the Pixel heard the Moto G at 14.5 to 15.1 dB, wavering by at most 0.7 dB, so with the old
 limits it chose the dense sound in 1 of 7 connections. With the new ones both phones chose it in 7 of 7, no long
 sound was damaged, and pictures from the Pixel were confirmed sooner: 5,078 bytes after 9.4 to 9.5 s (before
-9.5 to 17.0), 21,318 bytes after 17.6 and 17.7 s (before 44.8). Two phones in one place, no more than that.
+9.5 to 17.0), 21,318 bytes after 17.6 and 17.7 s (before 44.8, one
+run). The later build had two other changes that shorten a message. Two phones in one place, no more than that.
 SIMULATED in 46 rooms, sending to confirmed with the old and the new limits: 10,800 bytes between still phones
 14.1 and 13.5 s on average (7 of 92 faster, 1 slower), between held ones 19.4 and 19.0 s (10 faster,
 8 slower, those by about 7 s); 5,000 bytes 8.6 and 8.3 s, and 10.7 and 10.1 s.
@@ -248,7 +250,7 @@ SIMULATED in 46 rooms, sending to confirmed with the old and the new limits: 10,
 SIMULATED, 20 other rooms, from sending to the receipt, before this sound and with it. Phones lying still:
 10,800 bytes 20.4 and 12.5 s on average (median 20.7 and 7.8; 27 of 40 faster, 6 slower, by about 3 s), 5,000
 bytes 11.6 and 10.0 s. Phones held in the hand: no clear difference (10,800 bytes 34.7 and 33.8 s, 33 and 32 of 40
-confirmed within two minutes). Not yet measured with real phones over the live link.
+confirmed within two minutes).
 
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
