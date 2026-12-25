@@ -21,6 +21,7 @@ struct JoinedLinkChatTests {
         #expect(LinkConstants.eventCommandRejected == CYRINX_LINK_EVENT_COMMAND_REJECTED)
         #expect(LinkConstants.eventEventsLost == CYRINX_LINK_EVENT_EVENTS_LOST)
         #expect(LinkConstants.connectionEstablishing == CYRINX_LINK_CONNECTION_ESTABLISHING)
+        #expect(LinkConstants.reasonNotConnected == CYRINX_LINK_REASON_NOT_CONNECTED)
         #expect(LinkConstants.connectionActive == CYRINX_LINK_CONNECTION_ACTIVE)
         #expect(LinkConstants.connectionClosed == CYRINX_LINK_CONNECTION_CLOSED)
         #expect(LinkConstants.connectionFailed == CYRINX_LINK_CONNECTION_FAILED)
@@ -79,8 +80,10 @@ struct JoinedLinkChatTests {
         let da = a.diagnostics()
         let db = b.diagnostics()
         await a.stop()
+        let told = await waitFor(seconds: 60) { b.connectionState == .disconnected(reason: "remoteClose") }
         await b.stop()
         pair.stop()
+        #expect(told, "the other end learns that this one ended")
         try #require(done, "both messages ended and both arrived")
         #expect(da.outbound.map(\.status) == ["delivered"])
         #expect(db.outbound.map(\.status) == ["delivered"])

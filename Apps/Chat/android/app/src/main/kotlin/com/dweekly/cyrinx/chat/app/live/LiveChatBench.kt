@@ -23,11 +23,11 @@ import org.json.JSONObject
  * With `chat.live.sendCard` and `chat.live.sendPicture` (the name of a picture in the app's files
  * directory) it then sends a made-up contact card and that picture at `chat.live.pictureSize` (`small`,
  * `medium` or `large`), each once the one before has ended and at least `chat.live.pause` milliseconds
- * (0, at most 60,000) have passed; the pauses count towards `chat.live.seconds`. `chat.live.expect` says how many things have to arrive here. The result's `timeline` has the
- * times of each, by this phone's own clock, and the size of a picture; its `signals` say when the link's
- * counts of sounds changed, to about 0.1 s. `transmissions` counts a sound when it is handed over to be
- * played, and `control_received` counts this phone's own sounds too, which `self_frames_gated` counts
- * alone.
+ * (0, at most 60,000) have passed; the pauses count towards `chat.live.seconds`. `chat.live.expect` says
+ * how many things have to arrive here. The result's `timeline` has the times of each, by this phone's own
+ * clock, and the size of a picture; its `signals` say when the link's counts of sounds changed, to about
+ * 0.02 s. `transmissions` counts a sound when it is handed over to be played, and `control_received` counts
+ * this phone's own sounds too, which `self_frames_gated` counts alone.
  */
 class LiveChatBench(
     val sendText: String?,
@@ -167,7 +167,7 @@ class LiveChatBench(
                 doneAt = System.nanoTime()
             }
             if (doneAt != null && System.nanoTime() - doneAt >= lingerMs * 1_000_000) break
-            delay(100)
+            delay(LOOP_MS)
         }
         val lastHealth = client.diagnostics()
         noteSignals(lastHealth.linkCounters)
@@ -246,10 +246,14 @@ class LiveChatBench(
     companion object {
         const val STARTUP_SECONDS = 15.0
 
+        /** Short beside the moment (150 ms) for which a device keeps its turn after a receipt, so that a step
+         * without a pause goes out in that turn, as the app's own answers do. */
+        private const val LOOP_MS = 20L
+
         private fun refusedKey(step: Int) = "refused $step"
 
         /** The link's counts of sounds ([LinkPort.counters]). */
-        private val SIGNALS = 
+        private val SIGNALS =
             listOf("transmissions", "control_received", "self_frames_gated", "frames_received", "carrier_deferrals")
         private const val MAX_SIGNALS = 5_000
 
