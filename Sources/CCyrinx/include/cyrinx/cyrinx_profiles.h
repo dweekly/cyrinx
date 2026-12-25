@@ -26,7 +26,7 @@
  * table by CyrinxProfileV2IdentityTests.
  *
  * A v2 profile also names the receiver its frames are decoded with
- * (cyrinx_receiver_t). Desk profiles 11 to 16 (docs/DESK_PROFILES.md) name the
+ * (cyrinx_receiver_t). Desk profiles 11 to 18 (docs/DESK_PROFILES.md) name the
  * clock-corrected receiver. They are in neither the v1 nor the v2 view, which
  * keep their counts, but in a third, whole-registry view
  * (cyrinx_profile_v2_get_count_all and its lookups), and the same JSON file.
@@ -254,7 +254,7 @@ CYRINX_API size_t cyrinx_profile_v2_get_count(void);
  * view. The caller pre-sets struct_size (at least CYRINX_PROFILE_V2_SIZE) and
  * abi_version (CYRINX_PROFILE_V2_ABI_VERSION). The first
  * cyrinx_profile_get_count() indices are the v1 profiles in the v1 order. A
- * profile outside the v2 view, such as desk profiles 11 to 16, is not found
+ * profile outside the v2 view, such as desk profiles 11 to 18, is not found
  * here. */
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_index(size_t index, cyrinx_profile_v2_t *out_profile);
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_id(uint32_t id, cyrinx_profile_v2_t *out_profile);

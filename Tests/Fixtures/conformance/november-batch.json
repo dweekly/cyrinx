@@ -76,6 +76,14 @@
     "16": {
       "identity": "a5427df375e8f54acf37846ca17d790e10089ed2ce395d96e0f26441ebfa577d",
       "frame_samples": 215040
+    },
+    "17": {
+      "identity": "44a1eadee6f99ac94f84608323851a12a2bde564cd6dc7ce2287e18656d04d15",
+      "frame_samples": 67584
+    },
+    "18": {
+      "identity": "2206dbb01d23e25ec87ef844d6b87007dea7b150c4630833253e5b1f9e4a6c39",
+      "frame_samples": 79872
     }
   },
   "cases": [
@@ -567,7 +575,7 @@
     },
     {
       "name": "unknown-registered-profile",
-      "registered_profile": 17,
+      "registered_profile": 19,
       "path": "Tests/Fixtures/golden/qpsk_r12/rx_wave.bin",
       "origin": "generated",
       "generator": ".venv/bin/python scratch/hw20k/golden_vectors.py emit, then the transform this case names",
@@ -1180,6 +1188,64 @@
       "metrics": {
         "evm_rms": {
           "value": 0.02421848091487535,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-17",
+      "registered_profile": 17,
+      "path": "Tests/Fixtures/conformance/generated/registered-17.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "979d589c7686add4f68271f53b55c1ee1581d919d2be91e8da6e142afe279bf7",
+      "mask": "111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "8a191e1cea8d90b7a8959b0c241837f7c474168d27dbb6de0567a7ca60d4e24e",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.025879413246038045,
+          "tolerance": 1e-09
+        },
+        "primary_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        },
+        "mrc_holdout_pilot_rms": {
+          "value": "inf",
+          "tolerance": 0
+        }
+      }
+    },
+    {
+      "name": "generated-registered-18",
+      "registered_profile": 18,
+      "path": "Tests/Fixtures/conformance/generated/registered-18.s16",
+      "pcm_format": "s16le",
+      "origin": "generated",
+      "generator": ".venv/bin/python scripts/generate-conformance-replays.py emit",
+      "pcm_sha256": "e23082d668e3a48cfc53dc6a575ff5dd7e778392a0d97a140d3ffe90c495017b",
+      "mask": "111111111111",
+      "receiver": 0,
+      "reason": 6,
+      "valid_payload_sha256": "3d29419720d175da78266c44c7a760f40d740fcd33016bbbd9f4471bdfaf3fa6",
+      "clipping": 0,
+      "nonfinite": 0,
+      "metrics": {
+        "evm_rms": {
+          "value": 0.024452923497788107,
           "tolerance": 1e-09
         },
         "primary_holdout_pilot_rms": {

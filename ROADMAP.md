@@ -237,7 +237,7 @@ digital loopback
 ([NEGATIVE_FINDINGS entry 26](docs/NEGATIVE_FINDINGS.md)). The cause is measured: an all-zero fill concentrates the data bins on one
 constellation point and the transmitter's amplitude clip removes the resulting
 peaks. David chose on 2026-11-22 to add scrambled profiles under new IDs
-beside the existing five, which stay as released. Profiles 6 to 16 are
+beside the existing five, which stay as released. Profiles 6 to 18 are
 scrambled and accept a payload of any length up to a full frame
 ([docs/SCRAMBLER_PLAN.md](docs/SCRAMBLER_PLAN.md)). On the five released
 profiles the caller should still fill a frame with varied bytes, because one
