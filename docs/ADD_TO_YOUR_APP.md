@@ -620,7 +620,7 @@ are 30 simulated runs for each figure, on 2026-12-25, with the formats that the 
 that evening. They stop at the link's receipt, so they leave out the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
-| Simulated, in seconds, the same in all 30 runs | Mac to phone | Phone to Mac |
+| Simulated median in seconds, 30 runs for each figure | Mac to phone | Phone to Mac |
 |---|---|---|
 | A contact card (90 bytes), from connected to confirmed | 3.0 | 3.0 |
 | A long text (300 bytes), the same | 3.2 | 3.2 |
@@ -628,12 +628,14 @@ that evening. They stop at the link's receipt, so they leave out the chat app's 
 
 Connecting took a median of 6.4 seconds in those 180 simulated runs, and the longest took 12.7.
 
-These times are shorter than those of an earlier version that day: 300 bytes took 4.8 seconds then, and 10,000 took
-7.4 from a Mac and 7.9 from a phone. When a message fits in one sound, what announces it and what hands over the turn
-now travel in that same sound, if it has room ([pull request 382](https://github.com/dweekly/cyrinx/pull/382)). The
-app library's measured times above are from before that change.
+In a simulation of an earlier version that day, 90 bytes took the same time, 300 bytes took 4.8 seconds, and 10,000 took
+7.4 from a Mac and 7.9 from a phone. Since then a message that fits in one data sound can carry its announcement in the
+unused end of that sound, if the other device can read that ([pull request
+382](https://github.com/dweekly/cyrinx/pull/382)). With enough room, and nothing more to send, the sound hands over the
+turn as well. Otherwise separate sounds are needed, as before. The app library's measured times above are from
+before this change.
 
-Before the dense sound, 10,000 bytes took 20.8 seconds from a phone. A phone can now send a long message in
+Before the dense sound, the same simulated 10,000 bytes from a phone took 20.8 seconds. A phone can now send a long message in
 a denser sound, if the other device can read that and its last few sounds were strong and steady. [In 20
 simulated rooms](LIVE_LINK.md#bearer-mapping-and-airtime) with still phones, 10,800 bytes were confirmed
 sooner in 27 of 40 tries and later in 6. With phones held in the hand there was no clear gain. The real
@@ -649,7 +651,8 @@ slowest 41. That is simulated only: no moving phone has been tried with real sou
 use this.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
-of 0.8 or 1.2 seconds. A longer one has to be announced, within the same sound when it fits in one and leaves room. A few sentences, up to 744 bytes, then take one
+of 0.8 or 1.2 seconds. A longer one has to be announced, in a sound of its own or in the
+unused end of its only data sound. A few sentences, up to 744 bytes, take one data
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
 to 10,416 bytes from a Mac, and from a phone 2,728, or 11,656 [while it hears the other device
 clearly](LIVE_LINK.md). The last part can go in short ones.

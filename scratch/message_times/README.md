@@ -21,8 +21,8 @@ sound (`default`, or `frame` for the 4-second one used until 2026-12-24) and the
 Each output line is one run.
 
 [`results-2026-12-25-one-sound.csv`](results-2026-12-25-one-sound.csv), at commit `e893fa74`, is behind the table: 30
-runs for each size and sender with a 250 ms delay. There a message that fits in one data sound carries its
-announcement and the turn in that sound. 300 bytes were confirmed after 3.2 seconds instead of 4.8, and 10,000 after
+runs for each size and sender with a 250 ms delay. There the 300-byte and 10,000-byte messages carry their
+announcement and the turn in their one data sound. 300 bytes were confirmed after 3.2 seconds instead of 4.8, and 10,000 after
 5.8 from a Mac instead of 7.4 and 6.3 from a phone instead of 7.9. The 90-byte rows and the connecting times did not
 change.
 
