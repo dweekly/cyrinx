@@ -37,6 +37,7 @@ BAND = (2000.0, 20000.0)  # Hz: where signal and noise power are compared
 # Speaker and microphone together, from sweeps with the phone against the laptop in one session (2026-06-11).
 DEVICES = {name: f"{name}_palmrest_stand_fan.json" for name in ("mac2pixel", "pixel2mac")}
 SOUNDINGS = Path(__file__).resolve().parents[1] / "hw20k/data/freqresp"
+SOURCE_SEED = 1 << 32  # added to a room's seed for the speaker's own movement
 NOISES = ("white", "pink", "babble", "clicks", "fan")
 
 
@@ -57,6 +58,7 @@ class Room:
     devices: str = "flat"  # or a key of DEVICES
     mics: int = 1          # 2 adds one PHONE away in a random direction, moving with the first
     speaker_error_db: float | None = None  # how far below the signal the speaker's own error is
+    both: bool = False     # the speaker moves too, the same way as the microphone but on a path of its own
 
     def still(self):
         return replace(self, motion="still", speed=0.0)
@@ -67,6 +69,13 @@ class Room:
 
 def _rng(room, purpose):
     return np.random.default_rng([purpose, room.seed])
+
+
+def source_track(room, t):
+    """The same for the speaker, which moves only if both do."""
+    if not room.both:
+        return np.zeros((len(t), 3))
+    return track(replace(room, seed=room.seed + SOURCE_SEED, source=room.mic, mic=room.source), t)
 
 
 def track(room, t):
@@ -102,7 +111,8 @@ def track(room, t):
 
 
 def _images(room):
-    """Positions and gains of the image sources whose sound arrives within EARLY of the direct."""
+    """Positions and gains of the image sources whose sound arrives within EARLY of the direct, and the signs with
+    which each follows the speaker's movement along the three axes."""
     size, src, mic = (np.array(v, float) for v in (room.size, room.source, room.mic))
     volume, area = np.prod(size), 2 * (size[0] * size[1] + size[1] * size[2] + size[0] * size[2])
     keep = np.exp(-24 * np.log(10) * volume / (SPEED * area * room.rt60))  # Eyring: energy kept per bounce
@@ -110,7 +120,7 @@ def _images(room):
     reach = direct + EARLY * SPEED
     span = [np.arange(-n, n + 1) for n in np.ceil(reach / (2 * size)).astype(int) + 1]
     grid = np.stack(np.meshgrid(*span, indexing="ij"), -1).reshape(-1, 3)
-    spots, gains = [], []
+    spots, gains, mirror = [], [], []
     for flip in np.ndindex(2, 2, 2):
         flip = np.array(flip)
         where = 2 * grid * size + np.where(flip, -src, src)
@@ -122,8 +132,9 @@ def _images(room):
         gain[first] *= 10 ** (-room.blocked_db / 20)
         gain[~first] *= 10 ** (-room.directivity_db / 20)
         spots.append(where[near])
+        mirror.append(np.broadcast_to(np.where(flip, -1.0, 1.0), where[near].shape))
         gains.append(gain)
-    return np.concatenate(spots), np.concatenate(gains), reach
+    return np.concatenate(spots), np.concatenate(gains), np.concatenate(mirror), reach
 
 
 def _late(room, reach):
@@ -171,18 +182,22 @@ class Response:
 
     def __init__(self, room):
         self.room = room
-        self.spots, self.gains, reach = _images(room)
+        self.spots, self.gains, self.mirror, reach = _images(room)
         self.reach = np.linalg.norm(self.spots - np.array(room.mic), axis=1)
         self.late, self.ways, self.late_gains = _late(room, reach)
+        leave = _rng(room, 38).normal(size=self.ways.shape)
+        self.leaves = leave / np.linalg.norm(leave, axis=1)[:, None]  # directions late arrivals leave the speaker in
         self.length = int(np.ceil((self.late.max() + 0.02) * SR)) + 2 * TAPS
 
-    def arrivals(self, offset):
-        distance = np.linalg.norm(self.spots - (np.array(self.room.mic) + offset), axis=1)
-        delay = np.concatenate([distance / SPEED, self.late - self.ways @ offset / SPEED])
+    def arrivals(self, offset, source=(0.0, 0.0, 0.0)):
+        """Delays in samples and gains, with the microphone displaced by `offset` and the speaker by `source`."""
+        source = np.asarray(source)
+        distance = np.linalg.norm(self.spots + self.mirror * source - (np.array(self.room.mic) + offset), axis=1)
+        delay = np.concatenate([distance / SPEED, self.late - (self.ways @ offset + self.leaves @ source) / SPEED])
         return delay * SR, np.concatenate([self.gains * self.reach / distance, self.late_gains])
 
-    def at(self, offset):
-        delay, gain = self.arrivals(offset)
+    def at(self, offset, source=(0.0, 0.0, 0.0)):
+        delay, gain = self.arrivals(offset, source)
         whole = np.floor(delay).astype(int)
         phase = np.rint((delay - whole) * PHASES).astype(int)
         where = whole[:, None] + np.arange(TAPS)[None, :]  # TAPS // 2 - 1 samples late; render() allows for it
@@ -250,8 +265,7 @@ def _dry(room, response, padded, place, start, n):
     """What a microphone displaced by `place` hears, without noise. Sample 0 is `start` into `padded`."""
     dry = np.zeros(n)
     # Knots close enough together that the microphone moves under STEP between them.
-    fine = track(room, (np.arange(0, n + 1, 48) - LEAD) / SR)
-    moved = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))])
+    moved = path_length(room, (np.arange(0, n + 1, 48) - LEAD) / SR)
     knots = max(1, int(np.ceil(moved[-1] / STEP)))
     if moved[-1] == 0:
         dry = _filter(padded, response.at(place), start, n)
@@ -259,16 +273,23 @@ def _dry(room, response, padded, place, start, n):
         edges = np.unique(np.rint(np.interp(np.linspace(0, moved[-1], knots + 1), moved,
                                             np.arange(len(moved)) * 48.0)).astype(int))
         edges[0], edges[-1] = 0, n
-        spots = track(room, (edges - LEAD) / SR)
-        for j, (at, spot) in enumerate(zip(edges, spots, strict=True)):  # crossfade from each knot to the next
+        times = (edges - LEAD) / SR
+        spots = zip(edges, track(room, times), source_track(room, times), strict=True)
+        for j, (at, spot, source) in enumerate(spots):  # crossfade from each knot to the next
             a = edges[j - 1] if j else at
             b = edges[j + 1] if j + 1 < len(edges) else at
             fade = np.concatenate([(np.arange(a, at) - a) / max(at - a, 1), 1 - (np.arange(at, b) - at) / max(b - at, 1)])
             if b > a:
-                dry[a:b] += fade * _filter(padded, response.at(spot + place), start + a, b - a)
+                dry[a:b] += fade * _filter(padded, response.at(spot + place, source), start + a, b - a)
     if room.ppm:
         dry = resample(dry, room.ppm)
     return dry
+
+
+def path_length(room, t):
+    """Metres both ends have travelled by each of the times `t`."""
+    steps = sum(np.linalg.norm(np.diff(way(room, t), axis=0), axis=1) for way in (track, source_track))
+    return np.concatenate([[0.0], np.cumsum(steps)])
 
 
 def _filter(x, h, start, count):
