@@ -89,7 +89,7 @@ def test_messages_arrive_after_the_link_failed_for_a_while(fragile, monkeypatch,
 
 @pytest.mark.parametrize("trouble, who, start, seconds", [
     ("app paused", 0, 14, 10), ("app paused", 1, 28, 10), ("microphone off", 0, 32, 10),
-    ("speaker silent", 1, 32, 10), ("app stuck", 1, 14, 10)])
+    ("speaker silent", 1, 28, 10), ("app stuck", 1, 14, 10)])
 def test_messages_arrive_after_one_phone_was_interrupted(monkeypatch, trouble, who, start, seconds):
     phones, missed = [], []
 

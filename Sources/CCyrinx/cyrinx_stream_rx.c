@@ -113,6 +113,10 @@ _Static_assert(SRX_SCAN_BEHIND >= SRX_CHIRP_LEN + 2u * SRX_PEAK_LAGS, "the peak 
  * repeats inside them. Being wrong costs computing time, or a frame that only following echoes would read. */
 #define SRX_OUTSIDE_SHARE 0.5
 
+/* There are symbols when at least this share of the power received in what should be guard intervals repeats.
+ * In noise 7 dB louder than the sound that much still does. */
+#define SRX_SYMBOL_SHARE 0.15
+
 typedef struct {
     uint64_t stored_index; /* ring frames stored before the gap */
     uint64_t start;        /* first missing absolute index */
@@ -1634,15 +1638,18 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     return CYRINX_STATUS_OK;
 }
 
+/* At one of these many samples more or less, any tone from 50 Hz to 20 kHz still agrees with itself to 0.7.
+ */
+static const uint32_t srx_sooner[] = {103, 157, 206, 260, 363};
+
 /* Whether what looks like a guard interval of this power is a steady tone, which repeats after any time that
  * holds a whole number of its waves. A guard interval repeats after the transform length alone. */
 static int srx_is_hum(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *profile,
                       double power) {
-    /* At one of these or more, any tone from 50 Hz to 20 kHz still agrees to 0.7. */
-    static const uint32_t sooner[] = {103, 157, 206, 260, 363};
-    for (size_t i = 0; i < sizeof(sooner) / sizeof(sooner[0]); ++i) {
-        if (sooner[i] < profile->fft_size &&
-            fabs(srx_repeated(rx, at, profile->cyclic_prefix, profile->fft_size - sooner[i])) > 0.5 * power) {
+    for (size_t i = 0; i < sizeof(srx_sooner) / sizeof(srx_sooner[0]); ++i) {
+        if (srx_sooner[i] < profile->fft_size &&
+            fabs(srx_repeated(rx, at, profile->cyclic_prefix, profile->fft_size - srx_sooner[i])) >
+                0.5 * power) {
             return 1;
         }
     }
@@ -2071,6 +2078,59 @@ bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t 
         }
     }
     return index == 0 && srx_scan_candidate(rx, out_start);
+}
+
+/* What `count` samples from `at` have in common with those `later` samples on, and *out_power, what they
+ * would have if both were the same. Of the differences between neighbouring samples, so that rumble below the
+ * profiles' band counts for little. */
+static double srx_likeness(const cyrinx_stream_rx_t *rx, uint64_t at, uint32_t count, uint32_t later,
+                           double *out_power) {
+    double sum = 0.0;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        const float *x = rx->hist[c] + (at - rx->hist_start);
+        for (uint32_t i = 0; i < count; ++i) {
+            const double a = srx_finite(x[i + 1]) - srx_finite(x[i]);
+            const double b = srx_finite(x[i + later + 1]) - srx_finite(x[i + later]);
+            sum += a * b;
+            *out_power += 0.5 * (a * a + b * b);
+        }
+    }
+    return sum;
+}
+
+/* Whether a guard interval of this profile starts at `at`: it repeats after the transform length, and unlike
+ * a steady tone not sooner too (srx_is_hum). */
+static int srx_is_guard(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *p) {
+    double power = 0.0, unused = 0.0;
+    const double same = srx_likeness(rx, at, p->cyclic_prefix, p->fft_size, &power);
+    if (same <= SRX_SYMBOL_SHARE * power) {
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof(srx_sooner) / sizeof(srx_sooner[0]); ++i) {
+        if (srx_sooner[i] < p->fft_size &&
+            fabs(srx_likeness(rx, at, p->cyclic_prefix, p->fft_size - srx_sooner[i], &unused)) > 0.5 * same) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int cyrinx_internal_stream_rx_has_symbols(const cyrinx_stream_rx_t *rx, uint64_t start) {
+    int answer = start < rx->hist_start ? 1 : 0; /* too long ago to tell */
+    for (uint32_t s = 0; s < rx->shape_count && answer <= 0; ++s) {
+        const cyrinx_profile_v2_t *p = &rx->shapes[s].profile;
+        const uint64_t symbol = (uint64_t)p->cyclic_prefix + p->fft_size;
+        /* The first can lie under the end of a loud sound of this device's own. */
+        for (uint32_t i = 0; i < 2 && answer <= 0; ++i) {
+            const uint64_t at = start + SRX_TRAINING + i * symbol;
+            if (srx_hist_end(rx) < at + symbol + 1) {
+                answer = -1;
+            } else if (srx_is_guard(rx, at, p)) {
+                answer = 1;
+            }
+        }
+    }
+    return answer;
 }
 
 bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {

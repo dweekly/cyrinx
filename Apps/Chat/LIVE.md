@@ -133,7 +133,8 @@ on the air is not interrupted: in simulation, the receipt for a text queued
 behind a four-frame part from a phone took up to 22 seconds. The app
 offers three sizes. From a phone, "small", the first choice, fits two sound frames,
 "medium" one part of four frames, and "large" three parts. A Mac's frames hold more:
-there the sizes are one, two and three frames, always in one part.
+there the sizes are one, two and three frames, always in one part. Two phones that hear each other clearly and
+steadily use a dense sound instead, which holds "small" or "medium" whole; the times below are older than that.
 
 A picture goes only to the device that was connected when you began to choose it. If
 another one is connected by then, the picture waits and asks.
@@ -187,6 +188,21 @@ At an acoustic bench only (plays and records):
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
 
+Two devices at once, with the results of both compared, is `scratch/chat_trial/chat_trial.py`. It and its earlier versions made the
+runs [below](#two-phones-in-a-garage-2026-12-25), and the test planned for January uses it. Without `--run`
+it only prints its plan:
+
+```console
+cd scratch/chat_trial
+python3 chat_trial.py --apk app-debug.apk --picture photo.jpg --run        # text, card and picture, 3 runs each way
+python3 chat_trial.py --bar --directions pixel-moto --apk app-debug.apk \
+    --room NAME --distance "50 cm, both lying flat" --commit ID --run      # 10 cold runs of one text each way
+python3 -m unittest test_chat_trial                                        # pretend phones, no sound; 16 minutes
+```
+
+It needs a Mac with `adb`, and `devicectl` for an iPhone. The two Android phones' serial numbers are written
+into it. With an iPhone it has been tried only against a pretend one.
+
 To try the Android app, you need an Android phone and a second device: another Android phone with the same
 version of the app, or a Mac running Cyrinx Chat in live mode, built from this repository (below). Two phones
 have chatted with it ([times](#two-phones-in-a-garage-2026-12-25)); a phone and a Mac have not yet, in its
@@ -216,7 +232,8 @@ directory; iPhone: a file name in the app's Documents) and `chat.live.seconds`. 
 the other with `chat.live.pause` milliseconds between them (default 0), and
 waits for `chat.live.expect` things to arrive (default 1). Its result then lists
 when each was asked for, seen and ended, a picture's size, and when the link's
-counts of sounds changed.
+counts of sounds changed. On Android it also says how the phone opened its microphone and how
+many samples it is known to have dropped (`capture_frames_lost`, a lower bound).
 
 ## Two phones in a garage (2026-12-25)
 
@@ -271,8 +288,24 @@ How much each of these contributed was not measured. All 18 messages of the firs
 **The same 14 runs with commit 0951e651, later that day:** all 42 messages were confirmed again. Seconds from sending
 to confirmed: text 3.0 to 3.3, card 3.0 to 3.2, small picture 13.5 to 17.5 and once 28.7, medium 18.9 and 20.2, large
 47.4 and 47.9. Pictures were slower than in the table above. The long sounds followed each other about every 4.9 s instead of
-4.4, and in three runs the first sound of the picture did not come and the picture was announced a second time. The cause of either
-is not known yet. One goodbye of 14 was not heard: the staying phone had begun to speak 0.3 s after it.
+4.4, and in three runs the first sound of the picture did not come and the picture was announced a second time.
+[PR 387](https://github.com/dweekly/cyrinx/pull/387) fixed the causes: a phone decoded its own long sounds, and took an echo of its own
+short sound for one. One goodbye of 14 was not heard: the staying phone had begun to speak 0.3 s after it.
+
+**The 14 runs once more, with commit 5a04eb67** (that fix, and PR 382, which puts the announcement and the change of turn
+inside the last long sound): all 42 messages arrived once and were confirmed, and all 14 goodbyes were heard. Text and card 3.0 to 3.1 s.
+Pictures, seconds from sending to seen on the other phone, and to confirmed:
+
+| Picture | From the Moto G | From the Pixel 7a, sturdy sound | From the Pixel 7a, dense sound |
+|---|---:|---:|---:|
+| 5,078 bytes | 5.2 to 7.5 / 9.4 to 11.7 (5 runs) | 10.4 to 12.8 / 14.5 to 17.0 (4 runs) | 5.2 / 9.5 (1 run) |
+| 8,461 bytes | 5.2 / 9.4 (1 run) | 16.3 / 20.6 (1 run) | |
+| 21,318 bytes | 13.4 / 17.6 (1 run) | 40.7 / 44.8 (1 run) | |
+
+The Moto used the dense sound in all seven runs, the Pixel in one of seven; which sound it was is read from the number of
+sounds. Confirming a picture took 4.1 to 4.3 s after it was complete, about 1.8 s longer than before.
+Why the Pixel seldom chose it is not known. A missing second microphone is not the reason: the Pixel's two channels are different
+microphones ([ANDROID_AUDIO.md](../../docs/ANDROID_AUDIO.md#audio-source-and-format-choice)).
 
 **A rehearsal of the test planned for January, with the same commit:** both apps started fresh, one short text each way, 10
 runs with the rule fixed beforehand that 9 must have both texts confirmed within 60 s of the second app's start, and

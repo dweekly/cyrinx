@@ -82,8 +82,8 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
 
     // MARK: Really lost: still reported
 
-    /// Every data frame is lost and the acknowledgements arrive. The last
-    /// round only asks, and its answer says that nothing was held.
+    /// Every data frame is lost and the acknowledgements arrive. The answer
+    /// to the grace turn says that nothing was held.
     @Test(arguments: [0, 1])
     func aMessageThatWasLostIsReportedFailed(sender: Int) throws {
         let ending = try send(from: sender, rounds: 3) { link in
@@ -133,14 +133,14 @@ private func deliver(_ bytes: [UInt8], to node: Int, at tick: UInt64, _ link: Me
                 guard !bulk else { return true }
                 guard from == 1, wireType(bytes) == ackType else { return false }
                 acks += 1
-                return acks == 1
+                return acks != 2  // the answers to later grants would prove it too
             }
             air.deliveryOverride = { index, _ in
                 let slow = Self.isAck(air.frames[index], from: 1)
                 return (air.frames[index].end + (slow ? latency : 0), false)
             }
         }
-        #expect(acks == 2 && !ending.received)
+        #expect(acks >= 2 && !ending.received)
         #expect(ending.outcome == failed)
     }
 

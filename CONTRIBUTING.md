@@ -154,6 +154,7 @@ macOS jobs run at once for the account, so work that can run on Linux belongs th
 | sanitizers | `./scripts/test-sanitizers.sh --apple-only` | pull requests |
 | sanitizers | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread --apple-only` | `main`, or by hand |
 | research | `./scripts/test-research.sh --mac-only`, then `./scripts/test-accelerate.sh` | pull requests |
+| research | `swift build --build-tests`: compile all tests, run none | pull requests that change tests, `Package.swift` or this workflow |
 | research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | `main`, or by hand |
 
 The Swift library imports CryptoKit and Accelerate, which do not exist on Linux, so there the

@@ -175,6 +175,33 @@ Short frames come first where both would do. SIMULATED, two devices that both se
 first failure. With both devices still, nothing got slower. Waiting for a second bad round
 before the change made photos slower. Not yet tried on real devices.
 
+## The announcement and the turn inside the last block
+
+A message's last segment seldom fills its block. The rest used to be filler. A sender now puts
+its announcement there when one frame carries the whole message, and the grant or return when
+nothing else is left to send. So the message needs no control frame of its own before or after
+the data. SIMULATED, two still phones with nothing lost: 700 bytes were confirmed after 2.6 seconds
+and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or 6.3, and
+10,800 bytes in a dense frame after 5.7 and not 7.3 or 6.5. Not yet tried on real devices.
+
+- Only to a peer that said that it reads the dense data frame (it reads these blocks too), and only
+  if there is room: 18 bytes for one of the two, 35 for both. Otherwise the control frames go as before.
+- Only in a message's first round, and in the second when that repeats the message without asking what arrived.
+  Every other repeat has its own announcement, which asks what is missing. So a peer that reads the dense
+  frame but not these blocks (some development builds of 2026-12-25) gets the message in the third round.
+- The block with the announcement goes first in its frame. When the frame has room to spare, it is also the
+  first to be carried again, so that one damaged block does not cost the message.
+- The receiver takes them as if each had come alone, the announcement before the message and the
+  turn after it.
+- If such a frame is lost, its announcement is lost with it. When the listener heard the frame but
+  could read nothing of it, or only blocks of a message that it knows nothing about, it says so once no other has followed: a responder returns the turn that it
+  had before, with the pending flag, and an initiator lends its turn or takes back the one it had
+  lent. If it holds a part of a message, its acknowledgement goes along, and only the rest is sent again.
+  Without one the sender repeats a message that went in one frame whole; for a longer one it asks first.
+  When nothing was heard at all, the waits for an unanswered turn apply.
+- An initiator that lent its turn together with a receipt, and got no answer, repeats the receipt with the next
+  one. A turn without a receipt therefore says that the message did not arrive.
+
 ## Bundles
 
 A turn that carries a receipt, a short text and the change of turn is three
@@ -235,6 +262,14 @@ per-block CRC covers it, so it has no CRC of its own):
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
 | 8 | the segment: `segment bytes` long, or the remainder for the last; filler after it |
+
+Last data block: type 13 instead of 9, and at the block's end, in place of filler:
+
+| Offset from the end | Field |
+|---:|---|
+| 1 | how many bytes the messages before it take, with their lengths, u8 |
+| 1 + that | length of the first message, u8, then the message: type 7, or 4 or 6, with its version |
+| ... | the second one, behind its length: type 4 or 6, after a type 7 |
 
 Short text, 11 to 248 bytes, capability, text or long-text class:
 
@@ -445,7 +480,13 @@ Reliable delivery (C3-22):
   `CANCEL_AFTER_RENDER`.
 - **Receiver.** It owes an acknowledgement after any announcement or valid
   block of a reliable message, and sends it first in its next turn: a cumulative fragment from the first missing segment, then bitmaps up to
-  the last held one. When the message is admitted to the mailbox it owes a
+  the last held one. It also owes one when a turn arrives with nothing heard of an
+  incomplete reliable message since the last acknowledgement: the data before
+  that turn was probably lost (or is still being decoded), and the sender need
+  not spend a turn on asking. Such a reminder restarts the reassembly timeout
+  and counts against the receiver's rounds, as the announcement it saves would. There are at most four after each
+  announcement or new block, because the sender may have given the message up,
+  and none in a turn taken without a grant. When the message is admitted to the mailbox it owes a
   receipt; when it ends any other way (`INTEGRITY`, `MAILBOX_FULL`,
   `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
   message that ended (id and four-byte digest) and repeats the same receipt
@@ -492,9 +533,9 @@ Reliable delivery (C3-22):
   then refuses, since part of it may have played. The only time bound used is
   `turn_latency_ticks`; there is no bound on how long a link waits for the
   channel, and none is needed. The cost: the answer to the last data round is
-  normally composed too soon to count, so a message really lost in that round
-  ends `unconfirmed`. A round that only asks, or a grace turn answered late,
-  gives the proof. One condition is the host's: a frame still waiting for
+  normally composed too soon to count. A round that only asks, or a grace turn
+  answered late, gives the proof; without either, a message really lost in
+  that round ends `unconfirmed`. One condition is the host's: a frame still waiting for
   the channel when its connection ends must never play. A refusal held over
   into a later connection that drew the same 24-bit id could end a delivered
   message `failed`; the live link drops such frames (#263).
@@ -675,7 +716,7 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
   and channel waits, in which no message the receiver
   admitted is reported `failed` or `partial`;
 - lost acknowledgements, lost receipts (asked for again, one mailbox entry),
-  the round limit (`unconfirmed` and `partial`), a full mailbox (refused, never
+  the round limit (`failed` and `partial`), a full mailbox (refused, never
   confirmed), cancellation while awaiting the receipt;
 - forged acknowledgements for another message id, replayed ones from an
   earlier message, another digest, association or direction, cumulative
