@@ -30,12 +30,13 @@ private final class HandMovedSound: MessengerSound, @unchecked Sendable {
 
 @Suite("SoundMessenger: sound that stops and messages given up")
 struct SoundMessengerTroubleTests {
-    @Test("Sound that stands still for five seconds ends the messenger, and not before", .timeLimit(.minutes(10)))
+    @Test("Sound that stands still for five seconds, and no less, is a failure", .timeLimit(.minutes(10)))
     func standingStill() async throws {
         let sound = HandMovedSound()
         let messenger = SoundMessenger(configuration: .init(), sound: sound)
         try await messenger.start()
-        var (moved, longest) = (ContinuousClock.now, Duration.zero)  // on a busy machine this can stand still too
+        // On a busy machine this loop can stand still too, so its longest pause counts.
+        var (moved, longest) = (ContinuousClock.now, Duration.zero)
         for _ in 0..<100 {
             sound.move()
             longest = max(longest, moved.duration(to: .now))
