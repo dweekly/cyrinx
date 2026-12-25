@@ -93,7 +93,7 @@ func runLive(_ args: Arguments) async -> Bool {
     #if os(macOS)
         let port: CLinkPort
         do {
-            port = try MacLiveLink.makePort(
+            port = try DeviceLiveLink.makePort(
                 .init(speakers: args.speakers, capture: args.capture, seed: args.seed))
         } catch { fail("\(error)", code: 2) }
         let client = LiveChatTransportClient(port: port)

@@ -2,7 +2,7 @@
 
 ## In plain English
 
-The Mac chat app and the Android chat app can now run on the experimental
+The chat apps for the Mac, iPhone and Android can run on the experimental
 live link (`docs/LIVE_LINK.md`) instead of their simulated transport: the two
 devices find each other over sound, connect, and each typed message travels
 as a chat envelope (`ENVELOPE.md`) inside one link message. Each message shows
@@ -12,7 +12,7 @@ it holds exactly those bytes, or failed with a reason.
 
 Two Android phones have exchanged texts, contact cards and small pictures with the
 present app ([measured times](#two-phones-in-a-garage-2026-12-25)). No run of the Mac app
-over the air is recorded since the link got its present protocol.
+over the air is recorded since the link got its present protocol, and none of the iPhone app ever.
 
 Before that, one chat message each way crossed the air between the Mac chat client and
 each of two Android phones, on one desk on 2026-12-01. Two earlier runs failed
@@ -29,20 +29,27 @@ library instead is planned for 3.0.
 
 ## What is connected
 
-| Piece | Apple (macOS) | Android |
-|---|---|---|
-| Adapter | `apple/CyrinxChatLive`, `LiveChatTransportClient` over a `LinkPort` | `android/app/.../live/LiveChatTransportClient.kt` over a `LinkPort` |
-| Link | `CLinkPort` over `cyrinx_link_t`; `MacLiveLink` on the default devices through `LiveLinkAudioIO` | `LiveLinkPort` over cyrinx-audio's `LiveLink` and `LiveLinkAudio` (built in place from `Apps/HIL/android/cyrinx-audio`) |
-| Profiles | transmit 12, receive 14 and 12 | transmit 14, receive 12 and 14, stereo unprocessed capture |
-| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | "Chat by sound" on the start screen (debug and preview builds), or `-e chat.simulated false` from a computer (debuggable builds only) |
-| Speakers | toolbar menu or `-chat.speakers left\|right\|both` | the phone's route |
-| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug and preview builds, removed from the release manifest |
-| Trusted launch | the app's own launch arguments | the person's tap, through the `.SoundChat` alias that other apps cannot start; from a computer: debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
-| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | the session ends about 10 s after leaving the app (up to 120 s after opening a system screen such as the picture picker), and its last sound plays out |
-| Without a window | `chat-live-peer` (same model and adapter) | none |
+| Piece | Mac | iPhone | Android |
+|---|---|---|---|
+| Adapter | `apple/CyrinxChatLive`, `LiveChatTransportClient` over a `LinkPort` | the same | `android/app/.../live/LiveChatTransportClient.kt` over a `LinkPort` |
+| Link | `CLinkPort` over `cyrinx_link_t`; `DeviceLiveLink` on the default devices through `LiveLinkAudioIO` | the same, on the built-in microphone and speaker | `LiveLinkPort` over cyrinx-audio's `LiveLink` and `LiveLinkAudio` (built in place from `Apps/HIL/android/cyrinx-audio`) |
+| Profiles | transmit 12, receive 14 and 12 | transmit 14, receive 12 and 14 | transmit 14, receive 12 and 14, stereo unprocessed capture |
+| Selected by | `-chat.simulated false` (`CONTRACT.md` 5) | "Chat by sound" on the start screen, or `-chat.simulated false` from a computer | "Chat by sound" on the start screen (debug and preview builds), or `-e chat.simulated false` from a computer (debuggable builds only) |
+| Speakers | toolbar menu or `-chat.speakers left\|right\|both` | both, or `-chat.speakers` | the phone's route |
+| Microphone | audio-input entitlement; permission checked or requested before any audio opens | system permission dialog before any audio opens | system permission dialog before any audio opens; `RECORD_AUDIO` in the debug and preview builds, removed from the release manifest |
+| Trusted launch | the app's own launch arguments | the person's tap; launch arguments only from a computer that the phone trusts | the person's tap, through the `.SoundChat` alias that other apps cannot start; from a computer: debuggable build, `adb shell setprop debug.cyrinx.chat.live 1`, and the `.LiveLaunch` alias (DUMP, shell only) |
+| Lifetime | one window; closing it quits; Cmd-N starts a fresh live session | leaving the app says goodbye and ends the session; so does a call, an alarm or plugging in headphones, without the goodbye | the session ends about 10 s after leaving the app (up to 120 s after opening a system screen such as the picture picker), and its last sound plays out |
+| Without a window | `chat-live-peer` (same model and adapter) | none | none |
 
 The simulated pair stays the default on both platforms, and its golden traces
-are unchanged. iOS runs the simulated transport only.
+are unchanged.
+
+**The iPhone app has never chatted by sound on a phone.** Its audio code has run only in Apple's simulator. On
+2026-12-25 the app in one simulated iPhone (iOS 26.5) chatted with the same app in another, both playing to and
+recording from one silent virtual sound device on a Mac: in 4 of 4 runs both texts were confirmed, 7.8 to 11.2 s
+after the second app started. SIMULATED: there was no air, room, noise, loudspeaker or microphone in between, so
+this says that the app, the link and the iOS sound code work together, and nothing about range or a real iPhone.
+Whether its goodbye is still heard once the person has left the app is not known either.
 
 ## How link events become chat states
 
@@ -199,9 +206,9 @@ app's intent cannot start recording; API 28 or later); type on either side
 once both show connected.
 
 App-only launch arguments (not in `CONTRACT.md` 5's registry):
-`chat.speakers` (Mac), and for the bench `chat.live.sendText`,
+`chat.speakers` (Mac and iPhone), and for the bench `chat.live.sendText`,
 `chat.live.result` (Mac: a path; Android: a file name in the app's files
-directory) and `chat.live.seconds`. On Android the bench can also send
+directory; iPhone: a file name in the app's Documents) and `chat.live.seconds`. The bench can also send
 `chat.live.sendCard` (`1`: a made-up contact card) and
 `chat.live.sendPicture` (a picture's file name in the same directory, sent at
 `chat.live.pictureSize`: `small`, the default, `medium` or `large`), one after
