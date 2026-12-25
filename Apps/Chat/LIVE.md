@@ -102,9 +102,13 @@ versions.
   end that stops sooner makes its peer report a delivered message as
   unconfirmed (issue #205); the bench lingers for this: 45 s on a Mac, 90 s on Android.
 - `peerLost` does not end the connection: the link has no liveness check.
-- `disconnect()` stops the link (the contract's terminal disconnect); the link
-  sends nothing on stop, so the peer's connection stays up until its own
-  timeouts.
+- `disconnect()` and `stop()` end the session for the app at once (the contract's terminal state). The
+  microphone and speaker stay open a little longer to tell the other device, which then shows
+  `disconnected(remoteClose)`: up to 8 seconds for that, usually far less, and then until the link has
+  stopped. SIMULATED, the device that opened the connection needs 1 to 4 seconds. The other one can speak
+  only when it has the turn: in a quiet chat that comes about every 20 seconds, so its goodbye often does
+  not go out in time. Then, or if the goodbye is not heard, the connection stays up at the other end until
+  its own timeouts. A message that arrives meanwhile is confirmed to its sender but no longer shown.
 - A cancel cannot recall frames already played; the message may still be
   delivered.
 - Sequence scope is one link connection: a new connection restarts sequences
@@ -234,8 +238,8 @@ arrives after 1.4 s from the device that opened the connection and 3.7 s from th
 5,456 bytes after 9.7 and 14.0 s. What delayed the card in run 2 for 8.5 s is not known; both phones heard
 every sound the other sent.
 
-This is one placement. Nobody was there to handle the phones, but the distance and the noise were not
-recorded, and it says nothing about a noisy room or a phone in the hand.
+This is one placement. The distance, the noise and whether the phones were moved were not recorded, and
+it says nothing about a noisy room or a phone in the hand.
 
 ## What should change elsewhere
 

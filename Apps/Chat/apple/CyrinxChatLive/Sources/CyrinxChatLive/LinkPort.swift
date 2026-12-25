@@ -13,6 +13,10 @@ public protocol LinkPort: AnyObject {
     func start() -> Bool
     /// `cyrinx_link_stop`; false when the command could not be queued.
     func stop() -> Bool
+    /// `cyrinx_link_disconnect`: ends the connection and tells the other device, with a receipt still owed to
+    /// it, at this end's next turn; the connection's closed event follows. False when the command could not
+    /// be queued.
+    func disconnect() -> Bool
     /// `cyrinx_link_send_on` with no flags (a receipt is requested): sent only over that connection.
     func send(_ payload: [UInt8], on connection: UInt64) -> LinkSendResult
     /// `cyrinx_link_cancel`; false when the command could not be queued (try again later).
@@ -88,6 +92,9 @@ public enum LinkConstants {
     public static let eventTransfer: UInt32 = 5
     public static let eventCommandRejected: UInt32 = 6
     public static let eventEventsLost: UInt32 = 7
+
+    /// Of a refused command: there is no such connection, or no longer.
+    public static let reasonNotConnected: UInt32 = 2
 
     public static let connectionEstablishing: UInt32 = 1
     public static let connectionActive: UInt32 = 2
