@@ -201,6 +201,7 @@ typedef struct session_connection {
     bool refusal_stated;        /* responder: the acceptance states SESSION_WIRE_TIMING_REFUSED */
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
+    bool returned_along;        /* responder: a data frame returned the turn, and nothing was heard since */
     bool unread;                /* responder: then asks for a turn, as a frame could not be read */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
     struct {

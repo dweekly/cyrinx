@@ -348,6 +348,7 @@ void session_connection_heard(cyrinx_session_engine_t *session) {
     conn->last_heard = session->now;
     conn->floor_from = 0;
     conn->unread = false;
+    conn->returned_along = false;
     conn->speak_ups = 0;
     /* The peer does not beacon while connected: keep its observation alive. */
     session_peer_t *peer = session_find_peer(session, conn->peer_wire_id);
@@ -711,8 +712,8 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             session->turn_rejected++; /* a return is never ours to receive; a grant is used once */
             return;
         }
-        if (conn->speak_ups > 0) {
-            session_transfer_broken(session); /* what we said without a turn got no answer but this */
+        if (conn->speak_ups > 0 || conn->returned_along) {
+            session_transfer_broken(session); /* what we said last got no answer but this */
         }
         session_connection_heard(session);
         uint64_t first = session_add_ticks(session->now, first_moment(session));
@@ -1184,6 +1185,7 @@ bool session_connection_pass_turn(cyrinx_session_engine_t *session, uint8_t *out
         return false; /* spoke_up: nothing was lent, so nothing goes back */
     }
     conn->data_turn = initiator; /* a message goes out in it */
+    conn->returned_along = !initiator;
     const uint8_t arg = initiator ? lend_turn(session) : hand_back(session);
     write_turn(session, initiator ? SESSION_WIRE_GRANT : SESSION_WIRE_RETURN, arg, conn->turn_sequence, out);
     return true;
@@ -1233,9 +1235,8 @@ void session_connection_unread(cyrinx_session_engine_t *session) {
     }
     const uint64_t due = session_add_ticks(session->now, session->follows_ticks);
     if (conn->role == CYRINX_SESSION_ROLE_INITIATOR) {
-        if (conn->turn == CYRINX_SESSION_TURN_LOCAL && due < conn->next_poll_at) {
-            conn->next_poll_at = due;
-        }
+        uint64_t *next = conn->turn == CYRINX_SESSION_TURN_LOCAL ? &conn->next_poll_at : &conn->reclaim_at;
+        *next = due < *next ? due : *next;
     } else if (conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->speak_ups < MAX_SPEAK_UPS) {
         conn->unread = true;
         conn->floor_from = due;
