@@ -41,8 +41,12 @@ interface LinkPort {
     /** cyrinx_session_lifecycle_t from the snapshot. */
     fun lifecycle(): Int
 
-    /** cyrinx_link_snapshot's counters by name, for diagnostics; empty when unavailable. */
+    /** cyrinx_link_snapshot's counters by name, and with real audio [LinkCodes.LOST_FRAMES], for diagnostics;
+     * empty when unavailable. */
     fun counters(): Map<String, Long> = emptyMap()
+
+    /** How the platform says it opened the microphone, for diagnostics; empty without one. */
+    fun microphone(): Map<String, String> = emptyMap()
 
     fun shutdown()
 }
@@ -95,6 +99,9 @@ object LinkCodes {
     const val LIFECYCLE_FAILED = 4
 
     const val STATUS_OK = 0
+
+    /** Counted by the audio threads, not the link: frames the platform dropped, at least. */
+    const val LOST_FRAMES = "capture_frames_lost"
 
     /** CYRINX_LINK_REASON_* as the chat contract's free-text reasons (CONTRACT.md 1.2). */
     fun reasonName(reason: Int): String =

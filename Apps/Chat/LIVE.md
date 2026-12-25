@@ -232,7 +232,8 @@ directory; iPhone: a file name in the app's Documents) and `chat.live.seconds`. 
 the other with `chat.live.pause` milliseconds between them (default 0), and
 waits for `chat.live.expect` things to arrive (default 1). Its result then lists
 when each was asked for, seen and ended, a picture's size, and when the link's
-counts of sounds changed.
+counts of sounds changed. On Android it also says how the phone opened its microphone and how
+many samples it is known to have dropped (`capture_frames_lost`, a lower bound).
 
 ## Two phones in a garage (2026-12-25)
 
@@ -287,8 +288,22 @@ How much each of these contributed was not measured. All 18 messages of the firs
 **The same 14 runs with commit 0951e651, later that day:** all 42 messages were confirmed again. Seconds from sending
 to confirmed: text 3.0 to 3.3, card 3.0 to 3.2, small picture 13.5 to 17.5 and once 28.7, medium 18.9 and 20.2, large
 47.4 and 47.9. Pictures were slower than in the table above. The long sounds followed each other about every 4.9 s instead of
-4.4, and in three runs the first sound of the picture did not come and the picture was announced a second time. The cause of either
-is not known yet. One goodbye of 14 was not heard: the staying phone had begun to speak 0.3 s after it.
+4.4, and in three runs the first sound of the picture did not come and the picture was announced a second time.
+[PR 387](https://github.com/dweekly/cyrinx/pull/387) fixed the causes: a phone decoded its own long sounds, and took an echo of its own
+short sound for one. One goodbye of 14 was not heard: the staying phone had begun to speak 0.3 s after it.
+
+**The 14 runs once more, with commit 5a04eb67** (that fix, and PR 382, which puts the announcement and the change of turn
+inside the last long sound): all 42 messages arrived once and were confirmed, and all 14 goodbyes were heard. Text and card 3.0 to 3.1 s.
+Pictures, seconds from sending to seen on the other phone, and to confirmed:
+
+| Picture | From the Moto G | From the Pixel 7a, sturdy sound | From the Pixel 7a, dense sound |
+|---|---:|---:|---:|
+| 5,078 bytes | 5.2 to 7.5 / 9.4 to 11.7 (5 runs) | 10.4 to 12.8 / 14.5 to 17.0 (4 runs) | 5.2 / 9.5 (1 run) |
+| 8,461 bytes | 5.2 / 9.4 (1 run) | 16.3 / 20.6 (1 run) | |
+| 21,318 bytes | 13.4 / 17.6 (1 run) | 40.7 / 44.8 (1 run) | |
+
+The Moto used the dense sound in all seven runs, the Pixel in one of seven; which sound it was is read from the number of
+sounds. Confirming a picture took 4.1 to 4.3 s after it was complete, about 1.8 s longer than before.
 
 **A rehearsal of the test planned for January, with the same commit:** both apps started fresh, one short text each way, 10
 runs with the rule fixed beforehand that 9 must have both texts confirmed within 60 s of the second app's start, and
