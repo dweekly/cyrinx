@@ -1003,8 +1003,11 @@ static uint8_t lend_turn(cyrinx_session_engine_t *session) {
     conn->reclaim_at = UINT64_MAX;           /* set when the grant has gone out */
     /* An idle poll, or a turn that carried only receipts and short
      * texts, lends a short lease, so a lost grant costs little; a peer
-     * that said it has more than that to send gets the full lease. */
-    bool full = (conn->peer_pending && !conn->peer_short) || session_transfer_grace(session) ||
+     * that said it has more than that to send gets the full lease. Where we
+     * speak up, silence tells of a lost grant long before either lease ends:
+     * then always the full one, which saves asking for it. */
+    bool full = speaks_up(session) || (conn->peer_pending && !conn->peer_short) ||
+                session_transfer_grace(session) ||
                 (conn->data_turn && (session->text_max_bytes == 0 || session->msg.turn_bulk));
     uint64_t lease = full ? session->turn_lease_ticks : short_lease(session);
     /* The peer may still be using an unanswered turn: never cut that one short. */
