@@ -105,6 +105,31 @@ struct CyrinxSessionLostTurnTests {
         #expect(refused >= read + 5_200, "\(refused)")
     }
 
+    /// Its return may have ended and still be on its way. If every wait were short, a peer that sends a text in
+    /// each turn, and whose returns are always read late, would have none of them accepted.
+    @Test("The second wait in a row is a full one, also after a text")
+    func aTextDoesNotShortenTheSecond() throws {
+        let start: UInt64 = 500
+        let after = try takenBackAfter(second: true) { link in
+            let text = makeText(tag: link.nodes[0].snapshot().connection.tag, id: 1, [5])
+            return [Sound(start: start, bytes: text)]
+        }
+        #expect(after >= start + 1_100 + 5_200, "\(after)")
+    }
+
+    @Test("A refused text is not taken for one, also right after a message that was accepted")
+    func aRefusedTextInTheSameTick() throws {
+        let start: UInt64 = 500
+        let after = try takenBackAfter { link in
+            let tag = link.nodes[0].snapshot().connection.tag
+            return [
+                Sound(start: start, bytes: makeAnnounce(tag: tag, id: 1, length: 600, digest: [1, 2, 3, 4])),
+                Sound(start: start, bytes: makeText(tag: tag, id: 0x8001, [5])),
+            ]
+        }
+        #expect(after >= start + 1_100 + 5_200, "\(after)")
+    }
+
     /// Texts both ways, with a beacon of a third device right after every turn lent.
     @Test("A peer that answers is not talked over")
     func aLivePeerKeepsItsTurn() throws {
