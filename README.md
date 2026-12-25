@@ -56,6 +56,24 @@ notes](docs/releases/v2.0.0.md#scope-and-limitations) list the limits.
 A new claim to be faster than something else needs recordings, decoder and a replay command that
 anyone can run.
 
+## What it could be used for, and what to use instead
+
+These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment, mostly
+from a test in which each package's real program sent messages through the same 24 **simulated** rooms.
+[COMPARISON.md](docs/COMPARISON.md) gives the reasons, the numbers and what the test cannot show.
+
+| Use | First choice | Where Cyrinx stands |
+|---|---|---|
+| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave), which survives heavier compression | Second. About eight times shorter for 140 bytes, but unreadable after a 16 kbit/s speech setting |
+| Send a code through each microphone to label a mixing desk | ggwave, ready to use | Second. Faster, with more to build |
+| Teach a class networking that it can hear | Cyrinx | Connecting, taking turns and receipts are built in |
+| Keep a synthesizer's settings inside a recording | Cyrinx, if the recording is kept at 128 kbit/s or better | First, on thin evidence. Unreadable after MP3 at 64 kbit/s |
+| Send text through an old lift's intercom or a walkie-talkie | [Rattlegram](https://github.com/aicodix/rattlegram) or [aicodix modem](https://github.com/aicodix/modem), made for narrow voice channels | Not suitable |
+| Swap messages and small pictures between two devices | Cyrinx | First. Measured between two still phones in a garage |
+
+For sound that people should not hear, for a web page, or for a small chip, use ggwave. Cyrinx has no
+version for browsers or small chips, and its only near-inaudible mode is an old, slow one.
+
 ## Choose where to start
 
 | You want to | Start with |
@@ -155,7 +173,7 @@ The techniques are standard ones from radio: many parallel tones (OFDM), known r
 error-correcting codes and checksums. Sending data by sound is also well explored, for example by
 minimodem, ggwave, Quiet, Google Nearby Messages, Chirp, LISNR and BatNet. What this project adds is
 measured end-to-end results on ordinary devices, the methods used to diagnose failures, and a record
-of what did not work.
+of what did not work. [How it compares](docs/COMPARISON.md) with the open source ones, use by use.
 
 AI agents wrote and reviewed most of the code, website and papers under human direction.
 [AI_DISCLOSURE.md](AI_DISCLOSURE.md) says who did what.
@@ -167,6 +185,7 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
 
 - [Glossary](docs/GLOSSARY.md): plain explanations of the signal terms, the numbered profiles and the plan's labels used in this repository. (updated 2026-12-24; update when: a profile, label or term is added)
 - [Measured results in detail](docs/RESULTS.md): the main touching-distance speeds, how they were counted, what changed in 2.0, and how strong the evidence is. (updated 2026-12-24; update when: a result is added, corrected or repeated)
+- [Cyrinx and other open source packages](docs/COMPARISON.md): which package suits which use, with what was measured, simulated or only claimed. (updated 2026-12-25; update when: a package is tested again, tested with real sound, or gains a feature named there)
 - [Running measurements over the air](docs/BENCH.md): volumes, placements and commands for the touching-distance bench. (updated 2026-12-24; update when: the bench Mac, phones or scripts change)
 - [The original transport API](docs/LEGACY_TRANSPORT.md): the slow near-ultrasonic protocol behind `CyrinxSession`, its streams, settings and status codes. (updated 2026-12-24; update when: that API changes or is removed)
 - [ROADMAP.md](ROADMAP.md) — the single forward-looking, stack-ranked plan

@@ -53,8 +53,9 @@
   <nav aria-label="Primary navigation">
     <a href="#results">Results</a>
     <a href="#how">How it works</a>
+    <a href="#uses">Uses</a>
     <a href="#compare">Comparison</a>
-    <a href="#use">Use it</a>
+    <a href="#use">Add it</a>
     <a href="#status">Status</a>
     <a href="https://github.com/dweekly/cyrinx">GitHub</a>
   </nav>
@@ -484,6 +485,72 @@
       </p>
     </article>
   </div>
+</section>
+
+<section class="section" id="uses">
+  <div class="section-heading">
+    <p class="eyebrow">Uses</p>
+    <h2>What could you do with it?</h2>
+    <p>
+      Sound can go where a radio link or a cable cannot: into a recording, or
+      through a microphone and its wiring. Cyrinx is not always the best tool
+      for that, so here is the open source package we would try first.
+    </p>
+  </div>
+
+  <div class="comparison-wrap" tabindex="0" role="region" aria-label="Which package for which use, scrollable">
+    <table class="comparison uses-table">
+      <caption>Which package for which use</caption>
+      <thead>
+        <tr>
+          <th scope="col">Use</th>
+          <th scope="col">Our first choice</th>
+          <th scope="col">Where Cyrinx stands</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Put the scene, date or place inside every recording in a room</th>
+          <td><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a></strong></td>
+          <td>Second. About eight times shorter for 140 bytes, but it could not be read after heavy speech compression, and ggwave mostly could</td>
+        </tr>
+        <tr>
+          <th scope="row">Label a mixing desk by sending a code through each microphone</th>
+          <td><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a></strong></td>
+          <td>Second. Faster, but there is more to build</td>
+        </tr>
+        <tr class="cyrinx-row">
+          <th scope="row">Teach a class networking that it can hear</th>
+          <td><strong>Cyrinx</strong></td>
+          <td>First. Connecting, taking turns and receipts are built in</td>
+        </tr>
+        <tr class="cyrinx-row">
+          <th scope="row">Keep a synthesizer’s settings inside the recording of a performance</th>
+          <td><strong>Cyrinx</strong></td>
+          <td>First, on thin evidence, and only if the recording is kept at 128 kbit/s or better</td>
+        </tr>
+        <tr>
+          <th scope="row">Send text through an old lift’s intercom or a walkie-talkie</th>
+          <td><strong><a href="https://github.com/aicodix/rattlegram">Rattlegram</a> or <a href="https://github.com/aicodix/modem">aicodix modem</a></strong></td>
+          <td>Not suitable. Its signals are much wider than a voice channel</td>
+        </tr>
+        <tr class="cyrinx-row">
+          <th scope="row">Swap messages and small pictures between two devices</th>
+          <td><strong>Cyrinx</strong></td>
+          <td>First. Measured with real sound between two still phones in a garage</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="use-note">
+    <strong>Only the last use has been shown working with Cyrinx.</strong> The
+    rest are ideas. The ranks are our judgment, mostly from a simulation: each
+    package’s real program sent messages through the same 24 made-up rooms,
+    which came from Cyrinx’s own simulator. For sound that people should not
+    hear, for a web page or for a small chip, choose ggwave.
+    <a href="https://github.com/dweekly/cyrinx/blob/main/docs/COMPARISON.md">See every rank, number and doubt</a>
+  </p>
 </section>
 
 <section class="section" id="compare">
