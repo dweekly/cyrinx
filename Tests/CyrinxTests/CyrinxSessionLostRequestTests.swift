@@ -1,8 +1,8 @@
 import CCyrinx
 import Testing
 
-/// A target that read a connection request answers it and sends no more beacons, so a beacon that comes
-/// after the answer was due says that the request was lost (docs/SESSION_ENGINE.md, "Association").
+/// A target that took a connection request answers it and sends no more beacons, so a beacon that comes well
+/// after the request suggests that it was lost (docs/SESSION_ENGINE.md, "Association").
 @Suite("A connection request is lost")
 struct CyrinxSessionLostRequestTests {
     /// The ticks from the end of the first request to the start of the second; the target's beacon ends
@@ -28,23 +28,28 @@ struct CyrinxSessionLostRequestTests {
         return pair.engine.now - asked
     }
 
+    /// The latency and the longest control message of the default configuration.
+    private static let answerable: UInt64 = 2_000 + 3_200
+
     @Test("It is repeated soon after the target's next beacon", arguments: testSeeds(20))
     func repeatedAfterABeacon(seed: UInt64) throws {
         let ordinary = try Self.repeated(beacon: nil, seed: seed)
         #expect(ordinary >= 8_000 && ordinary <= 16_000)
-        let soon = try Self.repeated(beacon: 6_000, seed: seed)
-        #expect(soon >= 6_000 && soon <= 12_500, "\(soon)")
+        let soon = try Self.repeated(beacon: Self.answerable, seed: seed)
+        // Half the spacing, and what listening before the request can add.
+        #expect(soon >= Self.answerable && soon <= Self.answerable + 4_000 + 2_000, "\(soon)")
     }
 
     /// It may have begun before the request was read, and the answer follows it.
-    @Test("A beacon right after the request changes nothing", arguments: testSeeds(20))
+    @Test("An earlier beacon changes nothing", arguments: testSeeds(20))
     func aBeaconUnderway(seed: UInt64) throws {
         let ordinary = try Self.repeated(beacon: nil, seed: seed)
-        #expect(try Self.repeated(beacon: 2_000, seed: seed) >= min(ordinary, 8_000))
+        #expect(try Self.repeated(beacon: Self.answerable - 1, seed: seed) == ordinary)
     }
 
     @Test("While two others talk it waits as before", arguments: testSeeds(20))
     func othersTalk(seed: UInt64) throws {
-        #expect(try Self.repeated(beacon: 6_000, othersTalk: true, seed: seed) >= 8_000)
+        let ordinary = try Self.repeated(beacon: nil, othersTalk: true, seed: seed)
+        #expect(try Self.repeated(beacon: Self.answerable, othersTalk: true, seed: seed) == ordinary)
     }
 }

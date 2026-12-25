@@ -809,9 +809,10 @@ static bool others_talk(const cyrinx_session_engine_t *session) {
     return session->now < session->others_until;
 }
 
-/* A target that read our request answers it and sends no more beacons. A beacon that began after the request
- * must have been read says that it was lost: ask again soon, not after the whole backoff. The jitter keeps
- * two devices that ask the same target from colliding after each of its beacons. */
+/* A target that took our request answers it and sends no more beacons. A beacon that comes well after the
+ * request suggests that it was lost: ask again soon, not after the whole backoff. It is no proof: that beacon
+ * may have waited for a quiet channel, or the target may have refused. Then one of our requests is spent
+ * early. The jitter keeps apart two devices that ask the same target. */
 static void request_was_lost(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting || conn->attempts == 0 ||
